@@ -1,0 +1,16 @@
+[package]
+name = "modules"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "core"
+
+[dependencies]
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
