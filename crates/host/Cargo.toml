@@ -16,6 +16,7 @@ soft = ["dep:render_soft"]
 
 [dependencies]
 diagnostics.workspace = true
+modules.workspace = true
 render_api.workspace = true
 content.workspace = true
 game_client.workspace = true
@@ -26,3 +27,6 @@ render_soft = { workspace = true, optional = true }
 glam.workspace = true
 png.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+render_soft.workspace = true

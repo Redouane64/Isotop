@@ -18,11 +18,14 @@ content.workspace = true
 diagnostics.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
+map_api.workspace = true
 map_text.workspace = true
+modules.workspace = true
+net_api.workspace = true
 net_udp.workspace = true
+physics_api.workspace = true
 physics_classic.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 game_client.workspace = true
-physics_api.workspace = true

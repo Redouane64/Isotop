@@ -1,33 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The only crate that knows which renderers exist. Cargo features choose what
-//! is compiled in; `open` chooses among those at run time.
+//! The parts of the screenshot program that its tests need as well.
 
-use render_api::{Backend, RenderError, Renderer, Target};
+use modules::Module;
 
-/// In order of preference.
-pub const BACKENDS: &[Backend] = &[
+/// What this program is made of. Renderers are in order of preference, and Cargo
+/// features leave them out.
+pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "gl")]
-    render_gl::BACKEND,
+    &render_gl::GlModule,
     #[cfg(feature = "soft")]
-    render_soft::BACKEND,
+    &render_soft::SoftModule,
+    &map_text::TextModule,
 ];
-
-/// `None` takes the first backend that works here. A named one never falls back.
-pub fn open(name: Option<&str>, target: Target) -> Result<Box<dyn Renderer>, RenderError> {
-    let mut reasons = Vec::new();
-    for backend in BACKENDS.iter().filter(|b| name.is_none_or(|n| n == b.name)) {
-        match (backend.create)(target.clone()) {
-            Err(RenderError::Unavailable(why)) => {
-                tracing::warn!(renderer = backend.name, why, "renderer unavailable");
-                reasons.push(format!("{}: {why}", backend.name));
-            }
-            other => return other,
-        }
-    }
-    if reasons.is_empty() {
-        reasons.push("no such renderer in this build".into());
-    }
-    Err(RenderError::Unavailable(reasons.join("; ")))
-}
