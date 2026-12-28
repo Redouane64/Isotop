@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What a map is, whichever file format it came from.
+//!
+//! A map is made of brushes: solid convex shapes, each the space behind a set
+//! of flat faces. The renderer's geometry and the walls that players bump into
+//! both come from them. World space is as in `render_api`: metres, +Z up.
+
+use glam::{DMat3, DVec3, Vec3, Vec4};
+use std::fmt;
+
+/// Limits every format must respect, because a map can come from a stranger.
+pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_BRUSHES: usize = 8192;
+pub const MAX_LIGHTS: usize = 1024;
+pub const MAX_SPAWNS: usize = 256;
+pub const MAX_TEXTURES: usize = 256;
+/// Furthest any corner may be from the origin, on each axis.
+pub const MAX_COORDINATE: f32 = 1000.0;
+const MAX_FACES: usize = 32;
+/// Corners closer than this are the same corner.
+const TOLERANCE: f64 = 1e-4;
+
+#[derive(Clone, Debug, Default)]
+pub struct Map {
+    /// Light that reaches everywhere. 1 shows textures as they are.
+    pub ambient: Vec3,
+    /// Texture names, which faces refer to by position.
+    pub textures: Vec<String>,
+    pub brushes: Vec<Brush>,
+    pub lights: Vec<Light>,
+    pub spawns: Vec<Spawn>,
+}
+
+/// A point light that fades out completely at `radius`.
+#[derive(Clone, Copy, Debug)]
+pub struct Light {
+    pub position: Vec3,
+    pub color: Vec3,
+    pub radius: f32,
+}
+
+/// Where a player appears.
+#[derive(Clone, Copy, Debug)]
+pub struct Spawn {
+    /// The middle of the player's feet.
+    pub position: Vec3,
+    /// Radians around +Z; 0 looks along +X.
+    pub yaw: f32,
+}
+
+/// The points `p` where `normal.dot(p) == distance`.
+#[derive(Clone, Copy, Debug)]
+pub struct Plane {
+    pub normal: Vec3,
+    pub distance: f32,
+}
+
+/// How a face is painted.
+#[derive(Clone, Copy, Debug)]
+pub struct Paint {
+    /// Index into `Map::textures`.
+    pub texture: usize,
+    /// The texture coordinates of a point are its dot products with these,
+    /// taking the point's fourth component as 1.
+    pub u: Vec4,
+    pub v: Vec4,
+}
+
+#[derive(Clone, Debug)]
+pub struct Face {
+    pub plane: Plane,
+    pub paint: Paint,
+    corners: Vec<Vec3>,
+}
+
+impl Face {
+    /// Counter-clockwise, seen from outside the brush. At least three.
+    pub fn corners(&self) -> &[Vec3] {
+        &self.corners
+    }
+}
+
+/// A solid convex shape. One that exists is always closed and has volume.
+#[derive(Clone, Debug)]
+pub struct Brush {
+    faces: Vec<Face>,
+    min: Vec3,
+    max: Vec3,
+}
+
+impl Brush {
+    /// The space behind all the planes, whose normals point out of the brush.
+    pub fn new(sides: &[(Plane, Paint)]) -> Result<Self, &'static str> {
+        if sides.len() > MAX_FACES {
+            return Err("too many faces");
+        }
+        let mut planes = Vec::with_capacity(sides.len());
+        for (plane, _) in sides {
+            let (normal, distance) = (plane.normal.as_dvec3(), f64::from(plane.distance));
+            let length = normal.length();
+            if !length.is_finite() || length < 1e-6 || !distance.is_finite() {
+                return Err("a face has no direction");
+            }
+            planes.push((normal / length, distance / length));
+        }
+        let corners = corners(&planes);
+        let faces: Vec<Face> = sides
+            .iter()
+            .zip(&planes)
+            .filter_map(|((_, paint), &(normal, distance))| {
+                let corners = outline(&corners, normal, distance);
+                (corners.len() >= 3).then(|| Face {
+                    plane: Plane {
+                        normal: normal.as_vec3(),
+                        distance: distance as f32,
+                    },
+                    paint: *paint,
+                    corners,
+                })
+            })
+            .collect();
+        if !is_closed(&faces) {
+            return Err("the faces do not enclose a solid shape");
+        }
+        let all = || faces.iter().flat_map(|f| f.corners.iter().copied());
+        let min = all().fold(Vec3::MAX, Vec3::min);
+        let max = all().fold(Vec3::MIN, Vec3::max);
+        if min.min_element() < -MAX_COORDINATE || max.max_element() > MAX_COORDINATE {
+            return Err("too far from the middle of the map");
+        }
+        if (max - min).min_element() < 0.001 {
+            return Err("too thin");
+        }
+        Ok(Self { faces, min, max })
+    }
+
+    pub fn faces(&self) -> &[Face] {
+        &self.faces
+    }
+
+    /// The smallest box around the brush.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        (self.min, self.max)
+    }
+}
+
+/// Every point where three planes meet that is not outside another plane.
+fn corners(planes: &[(DVec3, f64)]) -> Vec<DVec3> {
+    let mut found: Vec<DVec3> = Vec::new();
+    for (i, a) in planes.iter().enumerate() {
+        for (j, b) in planes.iter().enumerate().skip(i + 1) {
+            for c in &planes[j + 1..] {
+                let matrix = DMat3::from_cols(a.0, b.0, c.0).transpose();
+                if matrix.determinant().abs() < 1e-6 {
+                    continue;
+                }
+                let point = matrix.inverse() * DVec3::new(a.1, b.1, c.1);
+                let inside = planes.iter().all(|(n, d)| n.dot(point) <= d + TOLERANCE);
+                if inside && found.iter().all(|p| p.distance(point) > TOLERANCE) {
+                    found.push(point);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The corners on one plane, in counter-clockwise order around its normal.
+fn outline(corners: &[DVec3], normal: DVec3, distance: f64) -> Vec<Vec3> {
+    let mut on: Vec<DVec3> = corners
+        .iter()
+        .copied()
+        .filter(|p| (normal.dot(*p) - distance).abs() <= 2.0 * TOLERANCE)
+        .collect();
+    if on.len() < 3 {
+        return Vec::new();
+    }
+    let middle = on.iter().sum::<DVec3>() / on.len() as f64;
+    let right = normal.any_orthonormal_vector();
+    let up = normal.cross(right);
+    let angle = |p: &DVec3| (*p - middle).dot(up).atan2((*p - middle).dot(right));
+    on.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
+    on.into_iter().map(|p| p.as_vec3()).collect()
+}
+
+/// Each edge of a closed shape is used once in each direction.
+fn is_closed(faces: &[Face]) -> bool {
+    let edges: Vec<(Vec3, Vec3)> = faces
+        .iter()
+        .flat_map(|f| {
+            let next = f.corners.iter().cycle().skip(1);
+            f.corners.iter().copied().zip(next.copied())
+        })
+        .collect();
+    faces.len() >= 4 && edges.iter().all(|&(a, b)| edges.contains(&(b, a)))
+}
+
+/// What went wrong, and on which line of the file if it has lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapError {
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+impl fmt::Display for MapError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "map error on line {line}: {}", self.message),
+            None => write!(f, "map error: {}", self.message),
+        }
+    }
+}
+
+impl std::error::Error for MapError {}
+
+/// What a map format crate exports.
+#[derive(Clone, Copy)]
+pub struct Format {
+    pub name: &'static str,
+    pub parse: fn(&[u8]) -> Result<Map, MapError>,
+}

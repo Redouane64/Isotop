@@ -1,0 +1,37 @@
+[package]
+name = "isotope_game"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "program"
+
+[[bin]]
+name = "isotope-game"
+path = "src/main.rs"
+
+[dependencies]
+content.workspace = true
+diagnostics.workspace = true
+game_client.workspace = true
+game_server.workspace = true
+game_shared.workspace = true
+host.workspace = true
+map_api.workspace = true
+map_text.workspace = true
+net_api.workspace = true
+net_memory.workspace = true
+net_udp.workspace = true
+physics_classic.workspace = true
+platform_api.workspace = true
+platform_winit.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+glam.workspace = true
+physics_api.workspace = true
+platform_test.workspace = true
+render_api.workspace = true

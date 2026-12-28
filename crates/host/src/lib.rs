@@ -18,7 +18,7 @@ pub const BACKENDS: &[Backend] = &[
 pub fn open(name: Option<&str>, target: Target) -> Result<Box<dyn Renderer>, RenderError> {
     let mut reasons = Vec::new();
     for backend in BACKENDS.iter().filter(|b| name.is_none_or(|n| n == b.name)) {
-        match (backend.create)(target) {
+        match (backend.create)(target.clone()) {
             Err(RenderError::Unavailable(why)) => {
                 tracing::warn!(renderer = backend.name, why, "renderer unavailable");
                 reasons.push(format!("{}: {why}", backend.name));

@@ -1,0 +1,574 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The packets that clients and servers exchange.
+//!
+//! Joining takes two round trips. The server only remembers a client once the
+//! client has repeated a token sent to its address, so nobody can fill the
+//! server, or aim its answers at a stranger, by forging addresses:
+//!
+//! ```text
+//! client                     server
+//! Hello      ------------>
+//!            <------------   Challenge
+//! Join       ------------>
+//!            <------------   Welcome, or Refused
+//! Input      ------------>
+//!            <------------   Snapshot
+//! ```
+//!
+//! After that every packet carries a random session number, which someone who
+//! cannot read the traffic cannot guess. The traffic is not encrypted, so
+//! someone who can read it could still interfere.
+//!
+//! Every packet starts with two fixed bytes, the protocol version and its kind.
+//! That start, and the whole of `Hello` and `Refused`, must stay the same in
+//! every version, so that different versions can tell each other so.
+
+use glam::Vec3;
+use net_api::MAX_PACKET;
+use physics_api::{Command, PlayerState};
+
+/// Raise this whenever packets, movement or game rules change.
+pub const VERSION: u16 = 1;
+const MARK: [u8; 2] = *b"IS";
+/// `Hello` is padded to this, so that no answer to it is larger than itself.
+pub const HELLO_SIZE: usize = 64;
+pub const MAX_PLAYERS: usize = 32;
+/// Recent commands are repeated in every packet in case some were lost.
+pub const MAX_COMMANDS: usize = 16;
+pub const MAX_NAME: usize = 64;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToServer {
+    Hello {
+        nonce: u64,
+    },
+    Join {
+        nonce: u64,
+        token: u64,
+    },
+    Input {
+        session: u64,
+        /// The number of the last command. The ones before it count down.
+        last: u32,
+        commands: Vec<Command>,
+    },
+    Bye {
+        session: u64,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToClient {
+    Challenge {
+        nonce: u64,
+        token: u64,
+    },
+    Refused {
+        nonce: u64,
+        reason: Refusal,
+    },
+    Welcome {
+        nonce: u64,
+        session: u64,
+        map: String,
+        checksum: u64,
+        /// Which way to look at first.
+        yaw: f32,
+    },
+    Snapshot {
+        session: u64,
+        snapshot: Snapshot,
+    },
+    Bye {
+        session: u64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Full,
+    Version,
+}
+
+/// The world as one player needs to know it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    pub tick: u32,
+    /// The last command that `you` includes.
+    pub command: u32,
+    pub you: PlayerState,
+    pub others: Vec<Other>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Other {
+    pub id: u8,
+    pub position: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub ducked: bool,
+}
+
+/// Why a packet was not understood.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Invalid {
+    /// A `Hello` from a client that speaks another version.
+    OtherVersion {
+        nonce: u64,
+    },
+    Malformed,
+}
+
+struct Writer(Vec<u8>);
+
+impl Writer {
+    fn new(kind: u8) -> Self {
+        let mut bytes = Vec::with_capacity(MAX_PACKET);
+        bytes.extend(MARK);
+        bytes.extend(VERSION.to_le_bytes());
+        bytes.push(kind);
+        Self(bytes)
+    }
+    fn u8(mut self, v: u8) -> Self {
+        self.0.push(v);
+        self
+    }
+    fn u32(mut self, v: u32) -> Self {
+        self.0.extend(v.to_le_bytes());
+        self
+    }
+    fn u64(mut self, v: u64) -> Self {
+        self.0.extend(v.to_le_bytes());
+        self
+    }
+    fn f32(mut self, v: f32) -> Self {
+        self.0.extend(v.to_le_bytes());
+        self
+    }
+    fn vec3(self, v: Vec3) -> Self {
+        self.f32(v.x).f32(v.y).f32(v.z)
+    }
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl Reader<'_> {
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], Invalid> {
+        let (first, rest) = self.0.split_first_chunk().ok_or(Invalid::Malformed)?;
+        self.0 = rest;
+        Ok(*first)
+    }
+    fn u8(&mut self) -> Result<u8, Invalid> {
+        Ok(self.array::<1>()?[0])
+    }
+    fn u16(&mut self) -> Result<u16, Invalid> {
+        Ok(u16::from_le_bytes(self.array()?))
+    }
+    fn u32(&mut self) -> Result<u32, Invalid> {
+        Ok(u32::from_le_bytes(self.array()?))
+    }
+    fn u64(&mut self) -> Result<u64, Invalid> {
+        Ok(u64::from_le_bytes(self.array()?))
+    }
+    /// Refuses infinity and "not a number", which would spread through
+    /// everything calculated from them, and sizes no map can have.
+    fn f32(&mut self) -> Result<f32, Invalid> {
+        let v = f32::from_le_bytes(self.array()?);
+        if v.abs() <= 1e5 {
+            Ok(v)
+        } else {
+            Err(Invalid::Malformed)
+        }
+    }
+    fn vec3(&mut self) -> Result<Vec3, Invalid> {
+        Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
+    }
+    fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
+        let v = self.u8()?;
+        if v & !known == 0 {
+            Ok(v)
+        } else {
+            Err(Invalid::Malformed)
+        }
+    }
+    fn count(&mut self, max: usize) -> Result<usize, Invalid> {
+        let v = usize::from(self.u8()?);
+        if v <= max {
+            Ok(v)
+        } else {
+            Err(Invalid::Malformed)
+        }
+    }
+    fn end<T>(self, value: T) -> Result<T, Invalid> {
+        if self.0.is_empty() {
+            Ok(value)
+        } else {
+            Err(Invalid::Malformed)
+        }
+    }
+}
+
+const HELLO: u8 = 0;
+const JOIN: u8 = 1;
+const INPUT: u8 = 2;
+const CLIENT_BYE: u8 = 3;
+const REFUSED: u8 = 128;
+const CHALLENGE: u8 = 129;
+const WELCOME: u8 = 130;
+const SNAPSHOT: u8 = 131;
+const SERVER_BYE: u8 = 132;
+
+/// The version and kind of a packet, and a reader for the rest.
+fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
+    let mut reader = Reader(packet);
+    if packet.len() > MAX_PACKET || reader.array()? != MARK {
+        return Err(Invalid::Malformed);
+    }
+    Ok((reader.u16()?, reader.u8()?, reader))
+}
+
+impl ToServer {
+    pub fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Hello { nonce } => {
+                let mut bytes = Writer::new(HELLO).u64(*nonce).0;
+                bytes.resize(HELLO_SIZE, 0);
+                bytes
+            }
+            Self::Join { nonce, token } => Writer::new(JOIN).u64(*nonce).u64(*token).0,
+            Self::Input {
+                session,
+                last,
+                commands,
+            } => {
+                let w = Writer::new(INPUT).u64(*session).u32(*last);
+                let w = w.u8(commands.len() as u8);
+                commands
+                    .iter()
+                    .fold(w, |w, c| {
+                        w.u8(c.forward as u8)
+                            .u8(c.side as u8)
+                            .f32(c.yaw)
+                            .f32(c.pitch)
+                            .u8(u8::from(c.jump) | u8::from(c.duck) << 1)
+                    })
+                    .0
+            }
+            Self::Bye { session } => Writer::new(CLIENT_BYE).u64(*session).0,
+        }
+    }
+
+    pub fn decode(packet: &[u8]) -> Result<Self, Invalid> {
+        let (version, kind, mut r) = open(packet)?;
+        if kind == HELLO {
+            if packet.len() != HELLO_SIZE {
+                return Err(Invalid::Malformed);
+            }
+            let nonce = r.u64()?;
+            return if version == VERSION {
+                Ok(Self::Hello { nonce })
+            } else {
+                Err(Invalid::OtherVersion { nonce })
+            };
+        }
+        if version != VERSION {
+            return Err(Invalid::Malformed);
+        }
+        let message = match kind {
+            JOIN => Self::Join {
+                nonce: r.u64()?,
+                token: r.u64()?,
+            },
+            INPUT => {
+                let (session, last) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_COMMANDS)?;
+                let mut commands = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (forward, side) = (r.u8()? as i8, r.u8()? as i8);
+                    let (yaw, pitch) = (r.f32()?, r.f32()?);
+                    let flags = r.flags(3)?;
+                    commands.push(Command {
+                        forward,
+                        side,
+                        yaw,
+                        pitch,
+                        jump: flags & 1 != 0,
+                        duck: flags & 2 != 0,
+                    });
+                }
+                Self::Input {
+                    session,
+                    last,
+                    commands,
+                }
+            }
+            CLIENT_BYE => Self::Bye { session: r.u64()? },
+            _ => return Err(Invalid::Malformed),
+        };
+        r.end(message)
+    }
+}
+
+impl ToClient {
+    pub fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Challenge { nonce, token } => Writer::new(CHALLENGE).u64(*nonce).u64(*token).0,
+            Self::Refused { nonce, reason } => {
+                let reason = match reason {
+                    Refusal::Full => 0,
+                    Refusal::Version => 1,
+                };
+                Writer::new(REFUSED).u64(*nonce).u8(reason).0
+            }
+            Self::Welcome {
+                nonce,
+                session,
+                map,
+                checksum,
+                yaw,
+            } => {
+                let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
+                let mut w = w.u64(*checksum).f32(*yaw).u8(map.len() as u8);
+                w.0.extend(map.as_bytes());
+                w.0
+            }
+            Self::Snapshot { session, snapshot } => {
+                let you = &snapshot.you;
+                let flags = u8::from(you.on_ground)
+                    | u8::from(you.ducked) << 1
+                    | u8::from(you.jump_held) << 2;
+                let w = Writer::new(SNAPSHOT).u64(*session);
+                let w = w.u32(snapshot.tick).u32(snapshot.command);
+                let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
+                let w = w.u8(snapshot.others.len() as u8);
+                snapshot
+                    .others
+                    .iter()
+                    .fold(w, |w, o| {
+                        w.u8(o.id)
+                            .vec3(o.position)
+                            .f32(o.yaw)
+                            .f32(o.pitch)
+                            .u8(o.ducked.into())
+                    })
+                    .0
+            }
+            Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
+        }
+    }
+
+    pub fn decode(packet: &[u8]) -> Result<Self, Invalid> {
+        let (version, kind, mut r) = open(packet)?;
+        if version != VERSION && kind != REFUSED {
+            return Err(Invalid::Malformed);
+        }
+        let message = match kind {
+            CHALLENGE => Self::Challenge {
+                nonce: r.u64()?,
+                token: r.u64()?,
+            },
+            REFUSED => Self::Refused {
+                nonce: r.u64()?,
+                reason: match r.u8()? {
+                    0 => Refusal::Full,
+                    1 => Refusal::Version,
+                    _ => return Err(Invalid::Malformed),
+                },
+            },
+            WELCOME => {
+                let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
+                let yaw = r.f32()?;
+                let length = r.count(MAX_NAME)?;
+                let (name, rest) = r.0.split_at_checked(length).ok_or(Invalid::Malformed)?;
+                r.0 = rest;
+                let map = std::str::from_utf8(name).map_err(|_| Invalid::Malformed)?;
+                Self::Welcome {
+                    nonce,
+                    session,
+                    map: map.into(),
+                    checksum,
+                    yaw,
+                }
+            }
+            SNAPSHOT => {
+                let (session, tick, command) = (r.u64()?, r.u32()?, r.u32()?);
+                let (position, velocity) = (r.vec3()?, r.vec3()?);
+                let flags = r.flags(7)?;
+                let count = r.count(MAX_PLAYERS)?;
+                let mut others = Vec::with_capacity(count);
+                for _ in 0..count {
+                    others.push(Other {
+                        id: r.u8()?,
+                        position: r.vec3()?,
+                        yaw: r.f32()?,
+                        pitch: r.f32()?,
+                        ducked: r.flags(1)? != 0,
+                    });
+                }
+                let you = PlayerState {
+                    position,
+                    velocity,
+                    on_ground: flags & 1 != 0,
+                    ducked: flags & 2 != 0,
+                    jump_held: flags & 4 != 0,
+                };
+                Self::Snapshot {
+                    session,
+                    snapshot: Snapshot {
+                        tick,
+                        command,
+                        you,
+                        others,
+                    },
+                }
+            }
+            SERVER_BYE => Self::Bye { session: r.u64()? },
+            _ => return Err(Invalid::Malformed),
+        };
+        r.end(message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(n: u8) -> Command {
+        Command {
+            forward: -127,
+            side: n as i8,
+            yaw: 1.5,
+            pitch: -0.25,
+            jump: n.is_multiple_of(2),
+            duck: n.is_multiple_of(3),
+        }
+    }
+
+    fn to_server() -> Vec<ToServer> {
+        vec![
+            ToServer::Hello { nonce: 7 },
+            ToServer::Join { nonce: 7, token: 9 },
+            ToServer::Input {
+                session: u64::MAX,
+                last: 100,
+                commands: (0..MAX_COMMANDS as u8).map(command).collect(),
+            },
+            ToServer::Bye { session: 3 },
+        ]
+    }
+
+    fn to_client() -> Vec<ToClient> {
+        let other = |id| Other {
+            id,
+            position: Vec3::new(1.0, -2.0, 3.0),
+            yaw: 0.5,
+            pitch: 0.1,
+            ducked: id % 2 == 0,
+        };
+        let you = PlayerState {
+            on_ground: true,
+            jump_held: true,
+            ..PlayerState::at(Vec3::new(4.0, 5.0, 6.0))
+        };
+        vec![
+            ToClient::Challenge { nonce: 1, token: 2 },
+            ToClient::Refused {
+                nonce: 1,
+                reason: Refusal::Version,
+            },
+            ToClient::Welcome {
+                nonce: 1,
+                session: 2,
+                map: "é".repeat(MAX_NAME / 2),
+                checksum: 3,
+                yaw: 0.5,
+            },
+            ToClient::Snapshot {
+                session: 1,
+                snapshot: Snapshot {
+                    tick: 5,
+                    command: 6,
+                    you,
+                    others: (0..MAX_PLAYERS as u8).map(other).collect(),
+                },
+            },
+            ToClient::Bye { session: 3 },
+        ]
+    }
+
+    #[test]
+    fn packets_survive_the_trip_and_fit() {
+        for message in to_server() {
+            let packet = message.encode();
+            assert!(packet.len() <= MAX_PACKET);
+            assert_eq!(ToServer::decode(&packet), Ok(message));
+        }
+        for message in to_client() {
+            let packet = message.encode();
+            assert!(packet.len() <= MAX_PACKET);
+            assert_eq!(ToClient::decode(&packet), Ok(message));
+        }
+    }
+
+    #[test]
+    fn answers_to_strangers_are_never_larger_than_the_question() {
+        for message in &to_client()[..2] {
+            assert!(message.encode().len() <= HELLO_SIZE);
+        }
+    }
+
+    #[test]
+    fn another_version_is_recognised() {
+        let mut packet = ToServer::Hello { nonce: 7 }.encode();
+        packet[2] += 1;
+        let other = Err(Invalid::OtherVersion { nonce: 7 });
+        assert_eq!(ToServer::decode(&packet), other);
+        let mut packet = to_client()[1].encode();
+        packet[2] += 1;
+        assert_eq!(ToClient::decode(&packet).as_ref(), Ok(&to_client()[1]));
+    }
+
+    #[test]
+    fn numbers_that_are_not_numbers_are_refused() {
+        for bad in [f32::NAN, f32::INFINITY, 1e30] {
+            let packet = ToServer::Input {
+                session: 1,
+                last: 1,
+                commands: vec![Command {
+                    yaw: bad,
+                    ..command(0)
+                }],
+            };
+            let result = ToServer::decode(&packet.encode());
+            assert_eq!(result, Err(Invalid::Malformed));
+        }
+    }
+
+    #[test]
+    fn damaged_packets_never_panic() {
+        let packets: Vec<Vec<u8>> = to_server()
+            .iter()
+            .map(ToServer::encode)
+            .chain(to_client().iter().map(ToClient::encode))
+            .collect();
+        let mut random = 1u64;
+        for packet in &packets {
+            for length in 0..packet.len() {
+                assert!(ToServer::decode(&packet[..length]).is_err());
+                assert!(ToClient::decode(&packet[..length]).is_err());
+            }
+            for _ in 0..5000 {
+                random = random
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let mut damaged = packet.clone();
+                let at = (random >> 40) as usize % damaged.len();
+                damaged[at] = (random >> 32) as u8;
+                let _ = ToServer::decode(&damaged);
+                let _ = ToClient::decode(&damaged);
+            }
+        }
+    }
+}
