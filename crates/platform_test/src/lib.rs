@@ -4,16 +4,33 @@
 //! A platform without a screen: it plays a script of input at a fixed frame
 //! rate, as fast as the computer can go. For tests and coding agents.
 
+use modules::{Module, Provides, RegisterError, Registry};
 use platform_api::*;
 use render_api::Target;
 use std::time::Duration;
 
+#[derive(Clone)]
 pub struct Scripted {
     pub frame_time: Duration,
     /// The app is stopped after this many frames.
     pub frames: u32,
     /// Each event is sent just before the frame it is listed with.
     pub events: Vec<(u32, Event)>,
+}
+
+impl Module for Scripted {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "platform_test",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("platform")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide::<Box<dyn Platform>>(Box::new(self.clone()))
+    }
 }
 
 struct Offscreen {

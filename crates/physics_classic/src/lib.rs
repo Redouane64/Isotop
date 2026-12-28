@@ -6,12 +6,30 @@
 
 use glam::Vec3;
 use map_api::{Brush, Map, Plane};
+use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
 pub const BACKEND: Backend = Backend {
     name: "classic",
     create: |map| Box::new(Classic::new(map)),
 };
+
+pub struct ClassicModule;
+
+impl Module for ClassicModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "physics_classic",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("physics")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(BACKEND)
+    }
+}
 
 /// One Half-Life unit, an inch, in metres. The values below are the original's.
 const UNIT: f32 = 0.0254;

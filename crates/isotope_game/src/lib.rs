@@ -1,36 +1,119 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The parts of the game program that its tests need as well.
+//! The game, whatever modules it is made of. Tests run it with other ones.
 
-use game_client::LoadMap;
+use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
-use net_memory::Network;
+use map_api::Format;
+use modules::{Module, Registry};
+use net_api::{LocalNetwork, Network, OnlineNetwork};
+use render_api::{Info, Renderers};
 use std::error::Error;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 
-pub fn load_map() -> LoadMap {
-    Box::new(|name| {
+/// What the game is made of. Renderers are in order of preference, and Cargo
+/// features leave them out.
+pub const MODULES: &[&dyn Module] = &[
+    #[cfg(feature = "gl")]
+    &render_gl::GlModule,
+    #[cfg(feature = "soft")]
+    &render_soft::SoftModule,
+    &platform_winit::WinitModule,
+    &net_udp::UdpModule,
+    &net_memory::MemoryModule,
+    &physics_classic::ClassicModule,
+    &map_text::TextModule,
+];
+
+const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+
+#[derive(Default)]
+pub struct Options {
+    /// The server to join. Without one, the player plays alone.
+    pub connect: Option<String>,
+    /// The map to play alone.
+    pub map: Option<String>,
+    /// Use only this renderer.
+    pub renderer: Option<String>,
+}
+
+/// Prepares the client, and a server to play alone on if it needs one.
+/// `on_renderer` runs when the renderer is ready.
+pub fn start(
+    registry: &mut Registry,
+    options: Options,
+    on_renderer: impl Fn(Info) + 'static,
+) -> Result<Client, Box<dyn Error>> {
+    let physics: physics_api::Backend = registry.take()?;
+    let map_format: Format = registry.take()?;
+    let renderers: Renderers = registry.take()?;
+    let mut companion: Option<Companion> = None;
+    let (transport, server) = if let Some(host) = &options.connect {
+        let OnlineNetwork(network) = registry.take()?;
+        let server = resolve(host)?;
+        let any = match server {
+            SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+            SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+        };
+        (network.open(SocketAddr::new(any, 0))?, server)
+    } else {
+        let LocalNetwork(network) = registry.take()?;
+        let map = options.map.as_deref().unwrap_or("room");
+        let (mut local, address) = local_server(network.as_ref(), physics, map_format, map, 1)?;
+        companion = Some(Box::new(move |now| {
+            local.update(now);
+        }));
+        (network.open(ANY_LOCAL)?, address)
+    };
+    let client = Client::new(game_client::Config {
+        transport,
+        server,
+        physics,
+        load_map: load_map(map_format),
+        open_renderer: Box::new(move |target| {
+            let renderer = renderers.open(options.renderer.as_deref(), target)?;
+            on_renderer(renderer.info());
+            Ok(renderer)
+        }),
+        companion,
+    })?;
+    Ok(client)
+}
+
+/// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`.
+fn resolve(host: &str) -> Result<SocketAddr, Box<dyn Error>> {
+    let found = match host.to_socket_addrs() {
+        Ok(found) => Ok(found),
+        Err(_) => (host, game_shared::DEFAULT_PORT).to_socket_addrs(),
+    };
+    let first = found.ok().and_then(|mut addresses| addresses.next());
+    first.ok_or_else(|| format!("cannot find the server {host:?}").into())
+}
+
+pub fn load_map(format: Format) -> LoadMap {
+    Box::new(move |name| {
         let file = content::map(name).ok_or_else(|| format!("this game has no map {name:?}"))?;
-        Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
+        Ok(((format.parse)(file)?, game_shared::checksum(file)))
     })
 }
 
 /// A server inside this program, and where on the network to reach it.
 pub fn local_server(
-    network: &Network,
+    network: &dyn Network,
+    physics: physics_api::Backend,
+    map_format: Format,
     map_name: &str,
     max_players: usize,
 ) -> Result<(Server, SocketAddr), Box<dyn Error>> {
-    let (map, map_checksum) = load_map()(map_name)?;
-    let endpoint = network.endpoint();
-    let address = endpoint.address();
+    let (map, map_checksum) = load_map(map_format)(map_name)?;
+    let transport = network.open(ANY_LOCAL)?;
+    let address = transport.address()?;
     let config = Config {
         map: &map,
         map_name: map_name.into(),
         map_checksum,
         max_players,
     };
-    let server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config)?;
-    Ok((server, address))
+    Ok((Server::new(transport, physics, config)?, address))
 }

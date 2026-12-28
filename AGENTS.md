@@ -34,7 +34,7 @@ Add a map file to see your own map; [docs/maps.md](docs/maps.md) explains the fo
 
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.
 - Every crate names its layer in its own `Cargo.toml`, as described in [Add a crate](#add-a-crate).
-- Only programs (`host`, `isotope_game` and `isotope_server`) choose which modules are included. Each program builds to one executable.
+- Only programs (`host`, `isotope_game` and `isotope_server`) choose which modules are included, each in a list called `MODULES`. Each program builds to one executable, and none depends on another.
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p host`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
@@ -58,14 +58,16 @@ Say which layer it belongs to in its `Cargo.toml`:
 | `rules` | Game rules and content shared with the server | `rules`, `core` |
 | `view` | Camera, HUD, effects, and turning maps into things to draw | `view`, `rules`, `interface`, `core` |
 | `backend` | Anything that implements an interface | `interface`, `core` |
-| `program` | Executables, which choose the modules | everything |
+| `program` | Executables, which choose the modules | everything except `program` |
 
 `crates/modules/tests/layers.rs` checks this and fails for a crate without a layer. Dev-dependencies are not checked.
 
-To let programs include the crate, implement `modules::Module`; the documentation of `crates/modules` has an example.
+To let programs include the crate, implement `modules::Module` and add it to their `MODULES`; the documentation of `crates/modules` has an example. `crates/isotope_game/tests/test_program.rs` runs the game on another list, without a screen or network.
+
+In `register`, call `Registry::provide` for something that a program has only one of, such as the physics, and `Registry::slot` for a list that several modules add to, such as the renderers. Its type comes from the crate with the interface.
 
 ## Add a renderer
 
-1. Create a crate that implements `render_api::Renderer` and exports a `BACKEND`.
-2. Add it, behind a Cargo feature, to `BACKENDS` in `crates/host/src/lib.rs`.
+1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.
+2. Add the module, behind a Cargo feature, to `MODULES` in `crates/host/src/lib.rs` and `crates/isotope_game/src/lib.rs`.
 3. Pass `crates/host/tests/backends.rs`, which compares it with `soft`.

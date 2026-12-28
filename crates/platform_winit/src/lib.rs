@@ -3,6 +3,7 @@
 
 //! Windows on desktop systems, through winit.
 
+use modules::{Module, Provides, RegisterError, Registry};
 use platform_api::*;
 use render_api::{NativeWindow, Target};
 use std::sync::Arc;
@@ -14,7 +15,24 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, WindowId};
 
-pub struct Winit;
+struct Winit;
+
+pub struct WinitModule;
+
+impl Module for WinitModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "platform_winit",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("platform")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide::<Box<dyn Platform>>(Box::new(Winit))
+    }
+}
 
 impl Platform for Winit {
     fn run(

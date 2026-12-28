@@ -7,17 +7,17 @@
 
 use game_client::scene::{Scene, camera};
 use glam::Vec3;
-use map_api::Map;
-use render_api::{Camera, Frame, Target};
+use map_api::{Format, Map};
+use render_api::{Camera, Frame, Renderers, Target};
 use std::io::{self, BufWriter, Read};
 use std::{env, error::Error, fs::File};
 
-fn load_map(name: &str) -> Result<Map, Box<dyn Error>> {
+fn load_map(format: Format, name: &str) -> Result<Map, Box<dyn Error>> {
     let file = match content::map(name) {
         Some(file) => file.to_vec(),
         None => read_file(name).map_err(|e| format!("cannot read the map {name}: {e}"))?,
     };
-    let map = (map_text::FORMAT.parse)(&file).map_err(|e| format!("{name}: {e}"))?;
+    let map = (format.parse)(&file).map_err(|e| format!("{name}: {e}"))?;
     Ok(map)
 }
 
@@ -55,17 +55,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         version: env!("CARGO_PKG_VERSION"),
         directory: "logs".into(),
     })?;
+    let mut registry = modules::assemble(host::MODULES)?;
     let mut args = env::args().skip(1);
     let name = args.next().unwrap_or_else(|| "auto".into());
     let path = args.next().unwrap_or_else(|| "room.png".into());
-    let map = load_map(&args.next().unwrap_or_else(|| "room".into()))?;
+    let map = load_map(
+        registry.take()?,
+        &args.next().unwrap_or_else(|| "room".into()),
+    )?;
     let camera = view(&map, args.next().as_deref())?;
 
     let target = Target::Offscreen {
         width: 1280,
         height: 720,
     };
-    let mut renderer = host::open((name != "auto").then_some(name.as_str()), target)?;
+    let mut renderer = registry
+        .take::<Renderers>()?
+        .open((name != "auto").then_some(name.as_str()), target)?;
     let info = renderer.info();
     diagnostics.set_fact("renderer", format!("{} ({})", info.backend, info.device));
     tracing::info!(

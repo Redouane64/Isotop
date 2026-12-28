@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "backend"
 
 [dependencies]
+modules.workspace = true
 render_api.workspace = true
 glam.workspace = true
 glow.workspace = true

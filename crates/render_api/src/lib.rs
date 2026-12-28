@@ -207,3 +207,32 @@ pub struct Backend {
     pub name: &'static str,
     pub create: fn(Target) -> Result<Box<dyn Renderer>, RenderError>,
 }
+
+/// The renderers in a program, in order of preference. Each renderer's module
+/// adds its own.
+#[derive(Default)]
+pub struct Renderers(pub Vec<Backend>);
+
+impl Renderers {
+    /// `None` takes the first that works here. A named one never falls back.
+    pub fn open(
+        &self,
+        name: Option<&str>,
+        target: Target,
+    ) -> Result<Box<dyn Renderer>, RenderError> {
+        let mut reasons = Vec::new();
+        for backend in self.0.iter().filter(|b| name.is_none_or(|n| n == b.name)) {
+            match (backend.create)(target.clone()) {
+                Err(RenderError::Unavailable(why)) => {
+                    tracing::warn!(renderer = backend.name, why, "renderer unavailable");
+                    reasons.push(format!("{}: {why}", backend.name));
+                }
+                other => return other,
+            }
+        }
+        if reasons.is_empty() {
+            reasons.push("no such renderer in this build".into());
+        }
+        Err(RenderError::Unavailable(reasons.join("; ")))
+    }
+}

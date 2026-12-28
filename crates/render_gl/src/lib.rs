@@ -19,7 +19,7 @@ mod offscreen;
 #[cfg(not(target_arch = "wasm32"))]
 mod window;
 #[cfg(not(target_arch = "wasm32"))]
-pub use context::BACKEND;
+pub use context::{BACKEND, GlModule};
 
 const VERTEX: &str = "
 in vec3 a_position;
