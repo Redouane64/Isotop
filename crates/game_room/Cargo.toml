@@ -1,0 +1,9 @@
+[package]
+name = "game_room"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+render_api.workspace = true
+glam.workspace = true
