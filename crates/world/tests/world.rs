@@ -131,6 +131,8 @@ fn programs_can_list_types_and_entity_state() {
     let a = world.create("door").unwrap();
     world.set(a, "origin", Vec3::new(0.1, -2.0, 3.5)).unwrap();
     world.set(a, "partner", a).unwrap();
+    // Changes in the last digit unless JSON numbers are read exactly.
+    world.set(a, "speed", 632.0 / 7.0).unwrap();
     let state: Vec<(&str, &Value)> = world.values(a).unwrap().collect();
     let text = serde_json::to_string(&state).unwrap();
     let back: Vec<(String, Value)> = serde_json::from_str(&text).unwrap();
@@ -291,6 +293,24 @@ fn a_map_fills_the_world_and_reports_what_it_skips() {
             r#"map entity 2: "door" has no property "colour""#,
         ]
     );
+}
+
+#[test]
+fn messages_shorten_huge_text() {
+    let mut world = world([door()]);
+    let huge = "\u{e9}".repeat(1_000_000);
+    let warnings = world.create_from_map(&[
+        map_entity(&huge, &[]),
+        map_entity(
+            "door",
+            &[("speed", &huge), ("partner", &huge), (&huge, "1")],
+        ),
+    ]);
+    assert_eq!(warnings.len(), 4);
+    for warning in warnings {
+        let message = warning.to_string();
+        assert!(message.len() < 300 && message.contains("..."), "{message}");
+    }
 }
 
 #[test]

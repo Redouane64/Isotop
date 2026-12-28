@@ -4,7 +4,8 @@
 use crate::{EntityId, world::MAX_ENTITIES};
 use std::fmt;
 
-/// Names and text can come from a map or a script, so messages print them escaped.
+/// Names and text can come from a map or a script, so messages print them
+/// escaped and shortened.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
     /// An entity type can't be registered as described.
@@ -42,26 +43,61 @@ pub enum Error {
     TooManyEntities,
 }
 
+/// Keeps one huge name or text from filling the log.
+struct Quoted<'a>(&'a str);
+
+impl fmt::Display for Quoted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.0.char_indices().nth(100) {
+            Some((end, _)) => write!(f, "{:?}...", &self.0[..end]),
+            None => write!(f, "{:?}", self.0),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::InvalidType { type_name, reason } => {
-                write!(f, "can't register entity type {type_name:?}: {reason}")
+                write!(
+                    f,
+                    "can't register entity type {}: {reason}",
+                    Quoted(type_name)
+                )
             }
-            Self::UnknownType(name) => write!(f, "there is no entity type {name:?}"),
+            Self::UnknownType(name) => write!(f, "there is no entity type {}", Quoted(name)),
             Self::UnknownProperty {
                 type_name,
                 property,
-            } => write!(f, "{type_name:?} has no property {property:?}"),
-            Self::WrongKind { property, holds } => write!(f, "{property:?} holds a {holds}"),
-            Self::NotFinite { property } => write!(f, "{property:?} must be a finite number"),
+            } => write!(
+                f,
+                "{} has no property {}",
+                Quoted(type_name),
+                Quoted(property)
+            ),
+            Self::WrongKind { property, holds } => {
+                write!(f, "{} holds a {holds}", Quoted(property))
+            }
+            Self::NotFinite { property } => {
+                write!(f, "{} must be a finite number", Quoted(property))
+            }
             Self::BadText {
                 property,
                 text,
                 expected,
-            } => write!(f, "{property:?} needs a {expected}, not {text:?}"),
+            } => write!(
+                f,
+                "{} needs a {expected}, not {}",
+                Quoted(property),
+                Quoted(text)
+            ),
             Self::UnknownTarget { property, target } => {
-                write!(f, "{property:?} refers to {target:?}, which does not exist")
+                write!(
+                    f,
+                    "{} refers to {}, which does not exist",
+                    Quoted(property),
+                    Quoted(target)
+                )
             }
             Self::Removed(id) => write!(f, "entity {id} no longer exists"),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),

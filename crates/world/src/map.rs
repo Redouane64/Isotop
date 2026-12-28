@@ -9,7 +9,7 @@ use std::fmt;
 #[derive(Clone, Debug, Default)]
 pub struct MapEntity<'a> {
     pub type_name: &'a str,
-    /// `name` names the entity. If a key is repeated, the last one counts.
+    /// `name` names the entity. If a key is repeated, the last valid one counts.
     pub properties: Vec<(&'a str, &'a str)>,
 }
 

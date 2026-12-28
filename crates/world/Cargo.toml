@@ -13,6 +13,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+tracing-subscriber.workspace = true
 
 [[bench]]
 name = "step"

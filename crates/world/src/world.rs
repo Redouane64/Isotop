@@ -200,7 +200,8 @@ impl World {
     /// this once per [`step_length`](Self::step_length) of game time.
     ///
     /// Logic may create and remove any entity, including its own. If it fails,
-    /// the failure is logged and the other entities still run.
+    /// the failure is logged and the other entities still run. Logic must not
+    /// call `step` itself, which would never end.
     pub fn step(&mut self) {
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
