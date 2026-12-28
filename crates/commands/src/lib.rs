@@ -7,8 +7,8 @@
 //! A command is a function from one Rust type to another. The input type
 //! describes itself through `Deserialize` and `JsonSchema`: doc comments become
 //! descriptions, `#[serde(default)]` gives defaults (shown to callers if the
-//! field's type is `Serialize`) and `#[schemars(range(..))]` gives limits. Input is checked against that description before the function
-//! runs.
+//! field's type is `Serialize`) and `#[schemars(range(..))]` gives limits. Input
+//! is checked against that description before the function runs.
 //!
 //! ```
 //! use commands::{Call, Command, Commands, Context, Error};

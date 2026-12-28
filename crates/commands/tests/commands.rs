@@ -38,7 +38,14 @@ mod map_module {
         doors: Vec<f32>,
         /// Seed for the decoration.
         #[serde(default)]
+        #[schemars(range(max = 9_007_199_254_740_992_u64))]
         seed: u64,
+        /// Height above the ground.
+        #[serde(default)]
+        height: i64,
+        /// Shape of the roof.
+        #[serde(default)]
+        roof: Option<Roof>,
     }
 
     fn one() -> u8 {
@@ -58,6 +65,15 @@ mod map_module {
     enum Light {
         Lamp { power: f32 },
         Window { side: String },
+        Sky,
+    }
+
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    enum Roof {
+        Flat,
+        Dome(f32),
+        Slope(f32),
     }
 
     #[derive(Deserialize, JsonSchema)]
@@ -242,6 +258,23 @@ fn wrong_input_names_the_field_and_the_expected_value() {
         problems(json!({ "walls": { "north": "mud" } })),
         [problem("walls.north", "\"brick\" or \"wood\"", "\"mud\"")]
     );
+    // Just past the limits, where `f64` would round.
+    assert_eq!(
+        problems(json!({ "seed": 9_007_199_254_740_993_u64 })),
+        [problem(
+            "seed",
+            "a whole number from 0 to 9007199254740992",
+            "9007199254740993"
+        )]
+    );
+    assert_eq!(
+        problems(json!({ "height": 9_223_372_036_854_775_808_u64 })),
+        [problem(
+            "height",
+            "a whole number from -9223372036854775808 to 9223372036854775807",
+            "9223372036854775808"
+        )]
+    );
 }
 
 #[test]
@@ -252,7 +285,31 @@ fn problems_in_a_choice_point_at_the_closest_option() {
     );
     assert_eq!(
         problems(json!({ "light": { "kind": "sun" } })),
-        [problem("light.kind", "\"lamp\" or \"window\"", "\"sun\"")]
+        [problem(
+            "light.kind",
+            "\"lamp\" or \"window\" or \"sky\"",
+            "\"sun\""
+        )]
+    );
+    assert_eq!(
+        problems(json!({ "light": { "kind": "lamp" } })),
+        [problem("light.power", "a number", "nothing")]
+    );
+    assert_eq!(
+        problems(json!({ "light": { "kind": "sky", "power": 1 } })),
+        [problem(
+            "light.power",
+            "only the fields kind",
+            "an unknown field"
+        )]
+    );
+    assert_eq!(
+        problems(json!({ "roof": { "slop": 1 } })),
+        [problem(
+            "roof",
+            "only the fields dome or only the fields slope or null",
+            "an object"
+        )]
     );
     assert_eq!(
         problems(json!({ "light": 3 })),
@@ -318,6 +375,9 @@ fn hostile_input_is_refused_with_short_errors() {
     let error = run(&long, json!({})).unwrap_err();
     assert!(error.to_string().len() < 1000, "{error}");
     assert_eq!(problems(json!({ "doors": vec!["x"; 1000] })).len(), 20);
+
+    let error = run("show-rooms", json!({ "x\nname": 1 })).unwrap_err();
+    assert_eq!(error.to_string().lines().count(), 1, "{error}");
 }
 
 #[test]
@@ -395,6 +455,18 @@ fn commands_that_callers_could_not_use_are_refused() {
         #[schemars(regex(pattern = "^[a-z]+$"))]
         _name: String,
     }
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(tag = "kind")]
+    enum Shape {
+        Round,
+    }
+    #[derive(Deserialize, JsonSchema)]
+    struct Flattened {
+        /// Size of the shape.
+        _size: u8,
+        #[serde(flatten)]
+        _shape: Shape,
+    }
     #[track_caller]
     fn register<I: serde::de::DeserializeOwned + JsonSchema>(name: &str, about: &str) -> String {
         let command = Command::read_only(name, about, |_: &Context, _: I| Ok(()));
@@ -417,6 +489,7 @@ fn commands_that_callers_could_not_use_are_refused() {
     assert!(register::<Undocumented>("x", "Does it.").contains("input._size has no description"));
     assert!(register::<Endless>("x", "Does it.").contains("contain themselves"));
     assert!(register::<Unchecked>("x", "Does it.").contains("pattern"));
+    assert!(register::<Flattened>("x", "Does it.").contains("flattened enum"));
 }
 
 #[test]

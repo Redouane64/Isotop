@@ -7,7 +7,7 @@
 
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Number, Value, json};
 
 use crate::error::{Error, Problem, shorten};
 
@@ -85,10 +85,19 @@ fn prepare(schema: &mut Value, path: &str, variant: bool) -> Result<(), String> 
             }
         }
     }
+    // `check_value` looks only at the options, and closes each one to the fields
+    // around it, so no correct input would fit.
+    let is_note = |k: &str| matches!(k, "title" | "description" | "default");
+    if options(schema).is_some() && schema.keys().filter(|k| !is_note(k)).count() > 1 {
+        return Err(format!(
+            "{path}: a flattened enum is not supported; make it a normal field"
+        ));
+    }
     if schema.get("type").is_some_and(|t| t == "object") {
         schema.entry("additionalProperties").or_insert(json!(false));
     }
     let range = match schema.get("format").and_then(Value::as_str) {
+        Some("int64" | "int") => Some((json!(i64::MIN), json!(i64::MAX))),
         Some("int32") => Some((json!(i32::MIN), json!(i32::MAX))),
         Some("uint32") => Some((json!(0), json!(u32::MAX))),
         _ => None,
@@ -131,7 +140,7 @@ pub fn read<T: DeserializeOwned>(input: Value) -> Result<T, Error> {
             .unwrap_or((&message, "a valid value"));
         invalid(vec![Problem {
             field,
-            expected: expected.into(),
+            expected: shorten(expected),
             found: shorten(found),
         }])
     })
@@ -220,20 +229,23 @@ fn check_fields(
         let path = join(path, name);
         match known.get(name).or(others) {
             Some(Value::Bool(false)) => {
-                let names: Vec<_> = known.keys().map(String::as_str).collect();
-                let expected = match names[..] {
-                    [] => "no fields".into(),
-                    _ => format!("only the fields {}", names.join(", ")),
-                };
                 problems.push(Problem {
                     field: path,
-                    expected,
+                    expected: only_fields(known),
                     found: UNKNOWN_FIELD.into(),
                 });
             }
             Some(schema) => check_value(schema, value, &path, problems),
             None => {}
         }
+    }
+}
+
+fn only_fields(known: &Map<String, Value>) -> String {
+    let names: Vec<_> = known.keys().map(String::as_str).collect();
+    match names[..] {
+        [] => "no fields".into(),
+        _ => format!("only the fields {}", names.join(", ")),
     }
 }
 
@@ -249,33 +261,62 @@ fn check_options(options: &[Value], value: &Value, path: &str, problems: &mut Ve
         }
         failures.push(failure);
     }
-    let Some(first) = failures.first() else {
-        return;
-    };
-    // Every option refuses the same value: say what each of them expects there.
-    for shared in first.iter().filter(|p| p.found != UNKNOWN_FIELD) {
-        let same: Vec<_> = failures
-            .iter()
-            .filter_map(|failure| {
-                failure
-                    .iter()
-                    .find(|p| p.field == shared.field && p.found == shared.found)
-            })
-            .collect();
-        if same.len() == failures.len() {
-            let expected = either(same.iter().map(|p| p.expected.clone()));
-            problems.push(Problem {
-                expected,
-                ..shared.clone()
-            });
-            return;
-        }
+    if let Some(shared) = shared_problem(&failures) {
+        return problems.push(shared);
     }
     let here = field(path);
-    let closest = failures
-        .into_iter()
-        .min_by_key(|failure| (failure.iter().any(|p| p.field == here), failure.len()));
-    problems.extend(closest.into_iter().flatten());
+    let distance = |option: &Value, failure: &[Problem]| {
+        let far = is_other_variant(option, value) || failure.iter().any(|p| p.field == here);
+        (far, failure.len())
+    };
+    let tried = || options.iter().zip(&failures);
+    let least = tried().map(|(o, f)| distance(o, f)).min();
+    let (closest, mut failures): (Vec<_>, Vec<_>) = tried()
+        .filter(|(o, f)| Some(distance(o, f)) == least)
+        .map(|(option, failure)| (option, failure.clone()))
+        .unzip();
+    if let Some(shared) = shared_problem(&failures) {
+        return problems.push(shared);
+    }
+    // Equally close, such as for a misspelled variant: name the fields of each.
+    let fields: Vec<_> = closest
+        .iter()
+        .filter_map(|option| option["properties"].as_object())
+        .collect();
+    if fields.len() > 1 {
+        let expected = either(fields.into_iter().map(only_fields));
+        problems.push(problem(path, expected, value));
+    } else if let Some(first) = failures.first_mut() {
+        problems.append(first);
+    }
+}
+
+/// Whether a tag such as `kind` names another variant than this one.
+fn is_other_variant(option: &Value, value: &Value) -> bool {
+    let fields = option["properties"].as_object();
+    fields.into_iter().flatten().any(|(name, field)| {
+        let tag = field.get("const").zip(value.get(name));
+        tag.is_some_and(|(only, found)| only != found)
+    })
+}
+
+/// A value that every option refuses, with what each of them expects there.
+fn shared_problem(failures: &[Vec<Problem>]) -> Option<Problem> {
+    let candidates = failures
+        .first()?
+        .iter()
+        .filter(|p| p.found != UNKNOWN_FIELD);
+    candidates.into_iter().find_map(|shared| {
+        let same = failures.iter().map(|failure| {
+            let mut problems = failure.iter();
+            problems.find(|p| p.field == shared.field && p.found == shared.found)
+        });
+        let same: Vec<_> = same.collect::<Option<_>>()?;
+        Some(Problem {
+            expected: either(same.iter().map(|p| p.expected.clone())),
+            ..shared.clone()
+        })
+    })
 }
 
 fn matches(schema: &Map<String, Value>, value: &Value) -> bool {
@@ -284,9 +325,10 @@ fn matches(schema: &Map<String, Value>, value: &Value) -> bool {
         Some(one) => std::slice::from_ref(one),
         None => &[],
     };
-    let limit = |keyword| schema.get(keyword).and_then(Value::as_f64);
-    let within = |amount: f64, min, max| {
-        limit(min).is_none_or(|min| amount >= min) && limit(max).is_none_or(|max| amount <= max)
+    let within = |amount: &Number, min, max| {
+        let limit = |keyword| schema.get(keyword).and_then(Value::as_number);
+        limit(min).is_none_or(|min| at_most(min, amount))
+            && limit(max).is_none_or(|max| at_most(amount, max))
     };
     (types.is_empty() || types.iter().any(|t| has_type(value, t)))
         && schema.get("const").is_none_or(|only| only == value)
@@ -295,12 +337,20 @@ fn matches(schema: &Map<String, Value>, value: &Value) -> bool {
             Value::Number(number) => number.as_f64().is_some_and(|n| {
                 let fits =
                     schema.get("format").is_none_or(|f| f != "float") || (n as f32).is_finite();
-                fits && within(n, "minimum", "maximum")
+                fits && within(number, "minimum", "maximum")
             }),
-            Value::String(text) => within(text.chars().count() as f64, "minLength", "maxLength"),
-            Value::Array(items) => within(items.len() as f64, "minItems", "maxItems"),
+            Value::String(text) => within(&text.chars().count().into(), "minLength", "maxLength"),
+            Value::Array(items) => within(&items.len().into(), "minItems", "maxItems"),
             _ => true,
         }
+}
+
+/// Compares whole numbers exactly; as `f64`, large ones would be rounded.
+fn at_most(a: &Number, b: &Number) -> bool {
+    match (a.as_i128(), b.as_i128()) {
+        (Some(a), Some(b)) => a <= b,
+        _ => a.as_f64() <= b.as_f64(),
+    }
 }
 
 fn has_type(value: &Value, name: &Value) -> bool {

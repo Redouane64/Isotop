@@ -58,6 +58,8 @@ impl fmt::Display for Error {
                         found,
                     } = problem;
                     let separator = if i == 0 { "" } else { "\n" };
+                    // A caller chooses the names of unknown fields; keep each on its line.
+                    let field = field.escape_debug();
                     write!(f, "{separator}{field}: expected {expected}, found {found}")?;
                 }
                 Ok(())
