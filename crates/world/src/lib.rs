@@ -42,7 +42,7 @@ mod world;
 
 pub use error::Error;
 pub use glam::Vec3;
-pub use map::{MapEntity, MapWarning};
+pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};
 pub use types::{EntityType, EntityTypes, Property};
 pub use value::{EntityId, Value};
 pub use world::{MAX_ENTITIES, World};

@@ -46,6 +46,7 @@ impl Game {
             &network,
             physics_classic::BACKEND,
             map_text::FORMAT,
+            Default::default(),
             "room",
             max_players,
         )

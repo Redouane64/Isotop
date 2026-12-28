@@ -66,6 +66,12 @@ To let programs include the crate, implement `modules::Module` and add it to the
 
 In `register`, call `Registry::provide` for something that a program has only one of, such as the physics, and `Registry::slot` for a list that several modules add to, such as the renderers. Its type comes from the crate with the interface.
 
+## Add an entity type
+
+In a module's `register`, call `registry.slot::<world::EntityTypes>().register(...)` with a `world::EntityType`: its name, its properties with their defaults, and its logic. Maps can use it at once. `crates/game_server/tests/entities.rs` has a complete example, from the text of a map to a running server.
+
+Logic runs on the server at every tick, oldest entity first. Keep its state in properties, not in the closure. Clients don't see entities yet.
+
 ## Add a renderer
 
 1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.

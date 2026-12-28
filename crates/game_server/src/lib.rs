@@ -15,11 +15,13 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::time::Duration;
+use world::{EntityTypes, MapEntity, World};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// A challenge is good for at least one of these and at most two.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(10);
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 const TICKS_PER_SNAPSHOT: u32 = 2;
 /// Packets handled in one update. The rest waits, so that a flood cannot stop
 /// the world.
@@ -42,6 +44,8 @@ pub struct Config<'a> {
     /// From `game_shared::checksum`.
     pub map_checksum: u64,
     pub max_players: usize,
+    /// What the entities of the map can be.
+    pub entity_types: EntityTypes,
 }
 
 #[derive(Debug)]
@@ -83,6 +87,7 @@ struct Player {
 pub struct Server {
     transport: Box<dyn Transport>,
     physics: Box<dyn Physics>,
+    world: World,
     spawns: Vec<Spawn>,
     next_spawn: usize,
     map_name: String,
@@ -114,6 +119,8 @@ impl Server {
         }
         let mut secret = [0; 16];
         getrandom::fill(&mut secret).map_err(SetupError::Random)?;
+        let mut world = World::new(config.entity_types, TICK);
+        create_entities(&mut world, config.map);
         tracing::info!(
             map = config.map_name,
             max_players = config.max_players,
@@ -123,6 +130,7 @@ impl Server {
         Ok(Self {
             transport,
             physics: (physics.create)(config.map),
+            world,
             spawns: config.map.spawns.clone(),
             next_spawn: 0,
             map_name: config.map_name,
@@ -134,6 +142,10 @@ impl Server {
             now: Duration::ZERO,
             next_tick: None,
         })
+    }
+
+    pub fn world(&self) -> &World {
+        &self.world
     }
 
     pub fn player_count(&self) -> usize {
@@ -151,15 +163,14 @@ impl Server {
         self.now = now;
         self.receive();
         self.drop_silent();
-        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         let mut next = self.next_tick.unwrap_or(now);
-        if now > next + tick * MAX_CATCH_UP {
+        if now > next + TICK * MAX_CATCH_UP {
             tracing::warn!(late = ?(now - next), "the server cannot keep up");
             next = now;
         }
         while next <= now {
             self.run_tick();
-            next += tick;
+            next += TICK;
         }
         self.next_tick = Some(next);
         next - now
@@ -383,6 +394,7 @@ impl Server {
             }
             self.players[index] = Some(player);
         }
+        self.world.step();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
         }
@@ -423,6 +435,32 @@ impl Server {
             self.send(address, &message);
         }
     }
+}
+
+/// A mistake in an entity only skips that part, because the modules it was made
+/// for may not be in this program.
+fn create_entities(world: &mut World, map: &Map) {
+    let entities: Vec<MapEntity> = map
+        .entities
+        .iter()
+        .map(|entity| {
+            let properties = entity.properties.iter();
+            MapEntity {
+                type_name: &entity.type_name,
+                properties: properties.map(|(n, v)| (n.as_str(), v.as_str())).collect(),
+            }
+        })
+        .collect();
+    let warnings = world.create_from_map(&entities);
+    for warning in &warnings.first {
+        let line = map.entities[warning.entity].line;
+        tracing::warn!(line, error = %warning.error, "skipped a part of the map");
+    }
+    tracing::info!(
+        entities = world.ids().count(),
+        warnings = warnings.total,
+        "map entities created"
+    );
 }
 
 impl Player {

@@ -11,6 +11,7 @@ use net_api::{LocalNetwork, Network, OnlineNetwork};
 use render_api::{Info, Renderers};
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use world::EntityTypes;
 
 /// What the game is made of. Renderers are in order of preference, and Cargo
 /// features leave them out.
@@ -59,8 +60,11 @@ pub fn start(
         (network.open(SocketAddr::new(any, 0))?, server)
     } else {
         let LocalNetwork(network) = registry.take()?;
+        // A game may have no entity types.
+        let entity_types: EntityTypes = registry.take().unwrap_or_default();
         let map = options.map.as_deref().unwrap_or("room");
-        let (mut local, address) = local_server(network.as_ref(), physics, map_format, map, 1)?;
+        let (mut local, address) =
+            local_server(network.as_ref(), physics, map_format, entity_types, map, 1)?;
         companion = Some(Box::new(move |now| {
             local.update(now);
         }));
@@ -103,6 +107,7 @@ pub fn local_server(
     network: &dyn Network,
     physics: physics_api::Backend,
     map_format: Format,
+    entity_types: EntityTypes,
     map_name: &str,
     max_players: usize,
 ) -> Result<(Server, SocketAddr), Box<dyn Error>> {
@@ -114,6 +119,7 @@ pub fn local_server(
         map_name: map_name.into(),
         map_checksum,
         max_players,
+        entity_types,
     };
     Ok((Server::new(transport, physics, config)?, address))
 }
