@@ -26,14 +26,17 @@ An issue labelled `size: L` may need several pull requests. If a design decision
     cargo test --workspace
     cargo run -p host -- soft room.png   # then look at the picture
 
+Add a map file to see your own map; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
+
 `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
 ## Rules
 
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.
-- Only programs (`host` today) choose which modules are included. Each program builds to one executable.
+- Only programs (`host`, `isotope_game` and `isotope_server`) choose which modules are included. Each program builds to one executable.
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p host`.
+- Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.

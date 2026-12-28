@@ -2,20 +2,29 @@
 
 A modular game engine, and a first-person game built with it, inspired by Half-Life. Written in Rust.
 
-This is an early start: one lit room, drawn through a single interface by two interchangeable renderers. There is no window, input, sound or networking yet, and it has only been run on Linux.
+This is an early start: a lit room where players on a dedicated server see each other walk around. There is no sound, shooting or editor yet.
 
-    cargo run -p host -- auto room.png   # draw the room and save a screenshot
-    cargo run -p host -- soft room.png   # same, on the CPU
+    cargo run --release -p isotope_game                          # play alone
+    cargo run --release -p isotope_server                        # start a server
+    cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
+
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks and Shift walks. Both programs explain their options with `--help`.
+
+    cargo run -p host -- soft room.png       # draw a map without a window
     cargo test --workspace
 
-| Crate | Role | Depends on |
-|---|---|---|
-| `render_api` | The renderer interface | no other crate here |
-| `render_gl` | OpenGL renderer | `render_api` |
-| `render_soft` | CPU renderer for tests and screenshots | `render_api` |
-| `diagnostics` | Logging and crash reports for every program | no other crate here |
-| `game_room` | Stand-in game | `render_api` |
-| `host` | Program that picks the modules | all of them |
+| Crate | Role |
+|---|---|
+| `isotope_game`, `isotope_server` | The programs people run |
+| `host` | Takes screenshots of maps, and lists the renderers |
+| `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
+| `content` | The game's own maps and textures |
+| `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
+| `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
+| `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
+| `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
+| `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
+| `diagnostics` | Logging and crash reports for every program |
 
 Programs write logs and crash reports to `logs/`. Set `ISOTOPE_LOG=debug` to see more in the console.
 

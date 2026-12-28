@@ -13,9 +13,13 @@ use render_api::*;
 use std::collections::HashMap;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod context;
+#[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
 #[cfg(not(target_arch = "wasm32"))]
-pub use offscreen::BACKEND;
+mod window;
+#[cfg(not(target_arch = "wasm32"))]
+pub use context::BACKEND;
 
 const VERTEX: &str = "
 in vec3 a_position;
@@ -62,6 +66,7 @@ pub struct GlRenderer {
     textures: HashMap<TextureId, glow::Texture>,
     next_id: u32,
     max_texture: u32,
+    max_target: u32,
     device: String,
 }
 
@@ -162,32 +167,12 @@ impl GlRenderer {
         unsafe {
             let max_texture = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) as u32;
             let max_target = gl.get_parameter_i32(glow::MAX_RENDERBUFFER_SIZE) as u32;
-            if width == 0 || height == 0 || width > max_target || height > max_target {
-                return Err(RenderError::InvalidData("target size out of range"));
-            }
-            let (width, height) = (width as i32, height as i32);
             let framebuffer = gl.create_framebuffer().map_err(device)?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            let attach = |format, slot| {
-                let buffer = gl.create_renderbuffer().map_err(device)?;
-                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(buffer));
-                gl.renderbuffer_storage(glow::RENDERBUFFER, format, width, height);
-                gl.framebuffer_renderbuffer(
-                    glow::FRAMEBUFFER,
-                    slot,
-                    glow::RENDERBUFFER,
-                    Some(buffer),
-                );
-                Ok(buffer)
-            };
-            let color = attach(glow::RGBA8, glow::COLOR_ATTACHMENT0)?;
-            let depth = attach(glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)?;
-            if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
-                return Err(RenderError::Device("framebuffer is incomplete".into()));
-            }
-            Ok(Self {
-                width,
-                height,
+            let color = gl.create_renderbuffer().map_err(device)?;
+            let depth = gl.create_renderbuffer().map_err(device)?;
+            let mut renderer = Self {
+                width: 0,
+                height: 0,
                 framebuffer,
                 color,
                 depth,
@@ -198,13 +183,16 @@ impl GlRenderer {
                 textures: HashMap::new(),
                 next_id: 1,
                 max_texture,
+                max_target,
                 device: format!(
                     "{} / {}",
                     gl.get_parameter_string(glow::RENDERER),
                     gl.get_parameter_string(glow::VERSION)
                 ),
                 gl,
-            })
+            };
+            renderer.resize(width, height)?;
+            Ok(renderer)
         }
     }
 
@@ -351,6 +339,60 @@ impl Renderer for GlRenderer {
                 gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }
             gl.bind_vertex_array(None);
+        }
+        self.check()
+    }
+
+    /// Copies the frame to the context's own framebuffer. The context then
+    /// swaps its buffers.
+    fn present(&mut self) -> Result<(), RenderError> {
+        let (w, h) = (self.width, self.height);
+        // SAFETY: both framebuffers belong to this context.
+        unsafe {
+            let gl = &self.gl;
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.framebuffer));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            gl.blit_framebuffer(
+                0,
+                0,
+                w,
+                h,
+                0,
+                0,
+                w,
+                h,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+        }
+        self.check()
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        if width == 0 || height == 0 || width > self.max_target || height > self.max_target {
+            return Err(RenderError::InvalidData("target size out of range"));
+        }
+        let gl = &self.gl;
+        (self.width, self.height) = (width as i32, height as i32);
+        // SAFETY: the framebuffer and its buffers belong to this renderer.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
+            for (buffer, format, slot) in [
+                (self.color, glow::RGBA8, glow::COLOR_ATTACHMENT0),
+                (self.depth, glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT),
+            ] {
+                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(buffer));
+                gl.renderbuffer_storage(glow::RENDERBUFFER, format, self.width, self.height);
+                gl.framebuffer_renderbuffer(
+                    glow::FRAMEBUFFER,
+                    slot,
+                    glow::RENDERBUFFER,
+                    Some(buffer),
+                );
+            }
+            if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                return Err(RenderError::Device("framebuffer is incomplete".into()));
+            }
         }
         self.check()
     }
