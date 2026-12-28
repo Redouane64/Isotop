@@ -13,7 +13,10 @@ This is an early start: one lit room, drawn through a single interface by two in
 | `render_api` | The renderer interface | no other crate here |
 | `render_gl` | OpenGL renderer | `render_api` |
 | `render_soft` | CPU renderer for tests and screenshots | `render_api` |
+| `diagnostics` | Logging and crash reports for every program | no other crate here |
 | `game_room` | Stand-in game | `render_api` |
 | `host` | Program that picks the modules | all of them |
+
+Programs write logs and crash reports to `logs/`. Set `ISOTOPE_LOG=debug` to see more in the console.
 
 Coding agents should read [AGENTS.md](AGENTS.md).

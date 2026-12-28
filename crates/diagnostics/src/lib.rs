@@ -1,0 +1,250 @@
+//! Logging and crash reports for every program: editor, game and server.
+//!
+//! Modules only write `tracing` events (`tracing::info!` and friends). A program
+//! calls [`init`] once, which sends those events to the console, to a file with
+//! one JSON object per line, and to a short in-memory history that goes into the
+//! report if the program crashes.
+
+use std::backtrace::Backtrace;
+use std::collections::{BTreeMap, VecDeque};
+use std::fs::{self, File};
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tracing_subscriber::{EnvFilter, Layer, fmt, prelude::*};
+
+const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_FILES_PER_KIND: usize = 10;
+const HISTORY_LINES: usize = 200;
+/// Overrides the console level, for example `debug` or `render_gl=trace,info`.
+const CONSOLE_VARIABLE: &str = "ISOTOPE_LOG";
+
+pub struct Config {
+    pub program: &'static str,
+    pub version: &'static str,
+    pub directory: PathBuf,
+}
+
+/// A handle for the running program's log.
+#[derive(Clone)]
+pub struct Diagnostics {
+    log_path: PathBuf,
+    facts: Arc<Mutex<BTreeMap<String, String>>>,
+}
+
+impl Diagnostics {
+    pub fn log_path(&self) -> &Path {
+        &self.log_path
+    }
+
+    /// Records something a crash report should mention, such as the graphics
+    /// card or the current map. Never pass personal data: players share reports.
+    pub fn set_fact(&self, name: &str, value: impl Into<String>) {
+        lock(&self.facts).insert(name.into(), value.into());
+    }
+}
+
+/// A panic elsewhere must not stop us from logging it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Stops writing at a size limit, so a message in a loop cannot fill the disk.
+struct CappedFile {
+    file: File,
+    left: u64,
+}
+
+impl CappedFile {
+    fn write_line(&mut self, line: &[u8]) -> io::Result<()> {
+        let size = line.len() as u64;
+        if self.left == 0 {
+            return Ok(());
+        }
+        if size > self.left {
+            self.left = 0;
+            return self
+                .file
+                .write_all(b"{\"message\":\"log size limit reached\"}\n");
+        }
+        self.left -= size;
+        self.file.write_all(line)
+    }
+}
+
+/// `fmt` layers hand each formatted event over in one `write_all`.
+#[derive(Clone)]
+struct FileWriter(Arc<Mutex<CappedFile>>);
+
+impl Write for FileWriter {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        lock(&self.0).write_line(line).map(|()| line.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default)]
+struct History(Arc<Mutex<VecDeque<String>>>);
+
+impl Write for History {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        let mut lines = lock(&self.0);
+        if lines.len() == HISTORY_LINES {
+            lines.pop_front();
+        }
+        lines.push_back(String::from_utf8_lossy(line).into_owned());
+        Ok(line.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Leaves room for one more file by deleting this program's oldest ones.
+fn remove_old(directory: &Path, prefix: &str) -> io::Result<()> {
+    let mut files: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix))
+        })
+        .collect();
+    // Names contain the start time, so they sort by age.
+    files.sort();
+    let extra = (files.len() + 1).saturating_sub(MAX_FILES_PER_KIND);
+    files.iter().take(extra).try_for_each(fs::remove_file)
+}
+
+fn stamp() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    format!("{:013}-{}", now.as_millis(), std::process::id())
+}
+
+/// Call once, first thing in `main`.
+pub fn init(config: Config) -> io::Result<Diagnostics> {
+    let Config {
+        program,
+        version,
+        directory,
+    } = config;
+    fs::create_dir_all(&directory)?;
+    let log_prefix = format!("{program}-log-");
+    remove_old(&directory, &log_prefix)?;
+    let log_path = directory.join(format!("{log_prefix}{}.jsonl", stamp()));
+    let file = CappedFile {
+        file: File::create_new(&log_path)?,
+        left: MAX_FILE_BYTES,
+    };
+    let file = FileWriter(Arc::new(Mutex::new(file)));
+    let history = History::default();
+
+    let console = EnvFilter::try_from_env(CONSOLE_VARIABLE).unwrap_or_else(|_| "info".into());
+    let recent = history.clone();
+    tracing_subscriber::registry()
+        .with(
+            fmt::layer()
+                .with_ansi(io::stderr().is_terminal())
+                .with_writer(io::stderr)
+                .with_filter(console),
+        )
+        .with(
+            fmt::layer()
+                .json()
+                .flatten_event(true)
+                .with_writer(move || file.clone())
+                .with_filter(EnvFilter::new("debug")),
+        )
+        .with(
+            fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || recent.clone())
+                .with_filter(EnvFilter::new("debug")),
+        )
+        .try_init()
+        .map_err(io::Error::other)?;
+
+    let diagnostics = Diagnostics {
+        log_path,
+        facts: Arc::default(),
+    };
+    let facts = diagnostics.facts.clone();
+    std::panic::set_hook(Box::new(move |panic| {
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_owned();
+        tracing::error!(thread, "crashed: {panic}");
+        let mut report = format!(
+            "{program} {version} crashed\nsystem: {} {}\nthread: {thread}\n",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        for (name, value) in lock(&facts).iter() {
+            report += &format!("{name}: {value}\n");
+        }
+        report += &format!(
+            "\n{panic}\n\n{}\n\nLast messages:\n",
+            Backtrace::force_capture()
+        );
+        report.extend(lock(&history.0).iter().map(String::as_str));
+
+        let prefix = format!("{program}-crash-");
+        let path = directory.join(format!("{prefix}{}.txt", stamp()));
+        let saved = remove_old(&directory, &prefix).and_then(|()| fs::write(&path, report));
+        match saved {
+            Ok(()) => eprintln!("A crash report was saved to {}", path.display()),
+            Err(e) => eprintln!("The crash report could not be saved: {e}"),
+        }
+    }));
+    tracing::info!(program, version, os = std::env::consts::OS, "started");
+    Ok(diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("isotope-{name}-{}", stamp()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_full_log_stops_growing() {
+        let dir = folder("cap");
+        let path = dir.join("log");
+        let mut log = CappedFile {
+            file: File::create(&path).unwrap(),
+            left: 25,
+        };
+        for _ in 0..100 {
+            log.write_line(b"0123456789").unwrap();
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("01234567890123456789{"));
+        assert_eq!(text.matches("log size limit reached").count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_this_programs_oldest_files_are_removed() {
+        let dir = folder("old");
+        for i in 10..30 {
+            File::create(dir.join(format!("game-log-{i}"))).unwrap();
+        }
+        File::create(dir.join("save-game")).unwrap();
+        remove_old(&dir, "game-log-").unwrap();
+        assert!(dir.join("save-game").exists());
+        assert!(!dir.join("game-log-20").exists());
+        assert!(dir.join("game-log-21").exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), MAX_FILES_PER_KIND);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

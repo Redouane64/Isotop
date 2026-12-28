@@ -10,8 +10,10 @@ gl = ["dep:render_gl"]
 soft = ["dep:render_soft"]
 
 [dependencies]
+diagnostics.workspace = true
 render_api.workspace = true
 game_room.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 png.workspace = true
+tracing.workspace = true
