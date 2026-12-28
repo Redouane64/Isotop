@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use std::fs;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+
+use commands::{Call, Commands, Context};
+use physics_api::{Command, PlayerState};
+use project::{
+    Error, HARD_LIMIT, MachineSettings, PlayerSettings, ProjectSettings, Workspace, load, open,
+    parse,
+};
+use serde_json::{Value, json};
+
+/// An empty folder that is deleted afterwards.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(test: &str) -> Self {
+        let name = format!("isotope-project-{}-{test}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        fs::create_dir(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Deref for Temp {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run(folder: &Path, command: &str, input: Value) -> Result<Value, commands::Error> {
+    let mut commands = Commands::default();
+    for command in project::commands() {
+        commands.register(command).unwrap();
+    }
+    let mut context = Context::default();
+    context.insert(Workspace {
+        folder: folder.into(),
+        modules: vec!["doors"],
+    });
+    let call = Call {
+        command,
+        input,
+        confirmed: false,
+    };
+    commands.run(&mut context, call)
+}
+
+/// A new project called `game`, with this line of its settings replaced.
+fn game_with(parent: &Path, old: &str, new: &str) -> PathBuf {
+    run(
+        parent,
+        "create-project",
+        json!({ "folder": "game", "author": "Ada" }),
+    )
+    .unwrap();
+    let folder = parent.join("game");
+    let file = folder.join("isotope.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains(old), "{old}");
+    fs::write(file, text.replace(old, new)).unwrap();
+    folder
+}
+
+const VALID: &str = r#"format = 1
+name = "Game"
+version = "1.0.0"
+author = "Ada"
+license = "MIT"
+start_map = "maps/start.map"
+"#;
+
+fn error_with(more: &str) -> Error {
+    parse::<ProjectSettings>(format!("{VALID}{more}").as_bytes()).unwrap_err()
+}
+
+#[test]
+fn a_new_project_can_be_played() {
+    let temp = Temp::new("new");
+    let input = json!({ "folder": "my-game", "author": "Ada \"A\" # Lovelace", "license": "MIT" });
+    let created = run(&temp, "create-project", input).unwrap();
+    assert_eq!(created["license"], "MIT");
+    let folder = temp.join("my-game");
+    for file in created["files"].as_array().unwrap() {
+        fs::read_to_string(folder.join(file.as_str().unwrap())).expect("a text file");
+    }
+    let settings = fs::read_to_string(folder.join("isotope.toml")).unwrap();
+    assert!(
+        settings.contains("# The map that opens first."),
+        "{settings}"
+    );
+
+    assert_eq!(
+        run(&temp, "check-project", json!({ "folder": "my-game" })).unwrap(),
+        json!({
+            "name": "my-game",
+            "version": "0.1.0",
+            "author": "Ada \"A\" # Lovelace",
+            "license": "MIT",
+            "start_map": "maps/start.map",
+        })
+    );
+
+    let project = open(&folder, &[]).unwrap();
+    let map = map_text::parse(&project.read_start_map().unwrap()).unwrap();
+    map_build::build(&map).unwrap();
+    for texture in &map.textures {
+        assert!(content::texture(texture).is_some(), "{texture}");
+    }
+    let physics = (physics_classic::BACKEND.create)(&map);
+    for spawn in &map.spawns {
+        let mut player = PlayerState::at(spawn.position);
+        let walk = Command {
+            forward: 127,
+            yaw: spawn.yaw,
+            ..Command::default()
+        };
+        for _ in 0..50 {
+            physics.move_player(&mut player, &walk, &[], 0.01);
+        }
+        let moved = player.position - spawn.position;
+        assert!(moved.truncate().length() > 1.0, "stuck at {spawn:?}");
+        assert!(moved.z.abs() < 0.1, "not on the floor at {spawn:?}");
+    }
+}
+
+#[test]
+fn creating_never_touches_what_exists() {
+    let temp = Temp::new("exists");
+    fs::create_dir(temp.join("empty")).unwrap();
+    fs::write(temp.join("file"), "mine").unwrap();
+    for folder in ["empty", "file"] {
+        let input = json!({ "folder": folder, "author": "Ada" });
+        let error = run(&temp, "create-project", input).unwrap_err();
+        assert!(error.to_string().contains("already exists"), "{error}");
+    }
+    assert_eq!(fs::read_dir(temp.join("empty")).unwrap().count(), 0);
+    assert_eq!(fs::read_to_string(temp.join("file")).unwrap(), "mine");
+}
+
+#[test]
+fn creating_refuses_unsafe_names() {
+    let temp = Temp::new("names");
+    let long = "x".repeat(65);
+    let names = [
+        "", ".", "..", "../game", "a/b", "a\\b", "/game", "C:game", ".git", "-rf", " a", "a ",
+        "a.", "a\nb", "a\0b", "con", "Aux.txt", "com1", "LPT¹", "nul .x", &long,
+    ];
+    for name in names {
+        let input = json!({ "folder": name, "author": "Ada" });
+        let error = run(&temp, "create-project", input).unwrap_err();
+        assert!(
+            error.to_string().starts_with("folder: expected"),
+            "{name:?}: {error}"
+        );
+    }
+    for (field, value) in [
+        ("author", ""),
+        ("author", " "),
+        ("license", ""),
+        ("name", "a\nb"),
+    ] {
+        let mut input = json!({ "folder": "game", "author": "Ada" });
+        input[field] = value.into();
+        let error = run(&temp, "create-project", input).unwrap_err();
+        assert!(error.to_string().starts_with(field), "{error}");
+    }
+    let error = run(&temp, "create-project", json!({ "folder": "game" })).unwrap_err();
+    assert!(error.to_string().starts_with("author: expected"), "{error}");
+    assert_eq!(fs::read_dir(&*temp).unwrap().count(), 0);
+
+    for name in ["console", "com10", "Spiel für zwei", "v1.2"] {
+        run(
+            &temp,
+            "create-project",
+            json!({ "folder": name, "author": "Ada" }),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn a_license_nobody_chose_allows_nothing() {
+    let temp = Temp::new("license");
+    let input = json!({ "folder": "game", "author": "Ada" });
+    let created = run(&temp, "create-project", input).unwrap();
+    assert_eq!(created["license"], "All rights reserved");
+}
+
+#[test]
+fn errors_name_the_line_and_what_belongs_there() {
+    let number = "expected a whole number from 1 to 50000";
+    for (more, line, parts) in [
+        ("colour = 1", 7, vec!["unknown field `colour`", "`license`"]),
+        (
+            "\n[models.tree]",
+            8,
+            vec!["unknown field `tree`", "`small_prop`"],
+        ),
+        (
+            "[models.character]\n\nbone = 1",
+            9,
+            vec!["unknown field `bone`", "`bones`"],
+        ),
+        (
+            "[models.character]\ntriangles = 50_001",
+            8,
+            vec!["`50001`", number],
+        ),
+        (
+            "[models.character]\ntriangles = -1",
+            8,
+            vec!["`-1`", number],
+        ),
+        (
+            "[models.character]\ntriangles = 4294967297",
+            8,
+            vec![number],
+        ),
+        (
+            "[models.character]\ntriangles = \"many\"",
+            8,
+            vec!["\"many\"", number],
+        ),
+        ("[models.character]\nbones = 129", 8, vec!["from 0 to 128"]),
+        (
+            "[models.character]\ntexture_size = 4096",
+            8,
+            vec!["from 1 to 2048"],
+        ),
+        ("models = 3", 7, vec!["integer `3`", "expected a table"]),
+        (
+            "modules = \"doors\"",
+            7,
+            vec!["\"doors\"", "expected a sequence"],
+        ),
+        (
+            "modules = [\n\"a\",\n5]",
+            9,
+            vec!["integer `5`", "expected one line"],
+        ),
+        ("modules = [", 7, vec![]),
+        ("name = \"Again\"", 7, vec!["duplicate key"]),
+    ] {
+        let error = error_with(more);
+        assert_eq!(
+            (&*error.file, error.line),
+            ("isotope.toml", Some(line)),
+            "{error}"
+        );
+        for part in parts {
+            assert!(error.message.contains(part), "{part:?} is not in {error}");
+        }
+    }
+    assert_eq!(
+        error_with("[models.character]\r\nbones = 1.5").to_string(),
+        "isotope.toml, line 8: invalid type: floating point `1.5`, \
+         expected a whole number from 0 to 128"
+    );
+}
+
+#[test]
+fn each_field_is_checked() {
+    let edit = |old, new| {
+        assert!(VALID.contains(old));
+        parse::<ProjectSettings>(VALID.replacen(old, new, 1).as_bytes())
+    };
+    for (line, old, new) in [
+        (1, "format = 1", "format = 2"),
+        (1, "format = 1", "format = 2\nnew = 1"),
+        (2, "\"Game\"", "7"),
+        (2, "\"Game\"", "\"\""),
+        (2, "\"Game\"", "\"a\\u001Bb\""),
+        (3, "1.0.0", "1.0"),
+        (3, "1.0.0", "1.0.x"),
+        (3, "1.0.0", "1.0.+1"),
+        (3, "1.0.0", "1.0.01"),
+        (3, "1.0.0", "1.0."),
+        (3, "1.0.0", "1.0.9999999999"),
+        (4, "Ada", " "),
+        (5, "\"MIT\"", "true"),
+        (6, "maps/start.map", "start.map"),
+        (6, "maps/start.map", "/maps/start.map"),
+        (6, "maps/start.map", "maps/../../secret"),
+        (6, "maps/start.map", "maps//start.map"),
+        (6, "maps/start.map", "maps/C:start.map"),
+        (6, "maps/start.map", "maps\\\\start.map"),
+    ] {
+        let error = edit(old, new).unwrap_err();
+        assert_eq!(error.line, Some(line), "{new}: {error}");
+        assert!(error.message.contains("expected"), "{error}");
+    }
+    for name in [
+        "format",
+        "name",
+        "version",
+        "author",
+        "license",
+        "start_map",
+    ] {
+        let without: String = VALID
+            .lines()
+            .filter(|l| !l.starts_with(name))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let error = parse::<ProjectSettings>(without.as_bytes()).unwrap_err();
+        assert!(
+            error.message.contains(&format!("missing field `{name}`")),
+            "{error}"
+        );
+    }
+    assert!(edit("maps/start.map", "maps/town/start.map").is_ok());
+    assert!(parse::<ProjectSettings>(format!("\u{feff}{VALID}").as_bytes()).is_ok());
+}
+
+#[test]
+fn hostile_text_gives_short_errors_on_one_line() {
+    let error = parse::<ProjectSettings>(b"name = \"a\"\n\xff").unwrap_err();
+    assert_eq!(error.line, Some(2));
+    for text in [
+        "x".repeat(60_000),
+        "x".repeat(70_000),
+        "[".repeat(60_000),
+        format!("x = {}", "[".repeat(60_000)),
+        format!("{}x = 1", "a.".repeat(30_000)),
+        "\"\\u001B]0;\\n\" = 1".into(),
+    ] {
+        let message = parse::<ProjectSettings>(text.as_bytes())
+            .unwrap_err()
+            .message;
+        assert!(message.chars().count() <= 500);
+        assert!(!message.contains(char::is_control), "{message:?}");
+    }
+}
+
+#[test]
+fn a_project_changes_only_the_budgets_it_names() {
+    let text = format!("{VALID}[models.character]\ntriangles = 50_000\nbones = 0");
+    let changed = parse::<ProjectSettings>(text.as_bytes()).unwrap().models;
+    let engine = parse::<ProjectSettings>(VALID.as_bytes()).unwrap().models;
+    let numbers = |b: project::Budget| [b.triangles, b.texture_size, b.bones];
+    // The table in docs/architecture.md.
+    assert_eq!(numbers(engine.small_prop), [1_500, 512, 16]);
+    assert_eq!(numbers(engine.character), [5_000, 1024, 64]);
+    assert_eq!(numbers(engine.held_weapon), [5_000, 1024, 64]);
+    assert_eq!(numbers(engine.large_object), [10_000, 1024, 64]);
+    assert_eq!(numbers(HARD_LIMIT), [50_000, 2048, 128]);
+    assert_eq!(numbers(changed.character), [50_000, 1024, 0]);
+    let others = |m: project::ModelBudgets| [m.small_prop, m.held_weapon, m.large_object];
+    assert_eq!(others(changed), others(engine));
+}
+
+#[test]
+fn a_program_without_a_needed_module_says_so() {
+    let temp = Temp::new("modules");
+    let folder = game_with(
+        &temp,
+        "modules = []",
+        "modules = [\n  \"doors\",\n  \"lifts\",\n]",
+    );
+    assert!(open(&folder, &["doors", "lifts"]).is_ok());
+    let error = open(&folder, &["doors"]).unwrap_err();
+    let text = fs::read_to_string(folder.join("isotope.toml")).unwrap();
+    let line = 1 + text.lines().position(|l| l.contains("lifts")).unwrap();
+    assert_eq!(error.line, Some(line));
+    assert!(error.message.contains("\"lifts\""), "{error}");
+}
+
+#[test]
+fn a_project_that_is_not_complete_is_refused() {
+    let temp = Temp::new("incomplete");
+    let check = || {
+        let error = run(&temp, "check-project", json!({ "folder": "game" })).unwrap_err();
+        error.to_string()
+    };
+    assert!(check().contains("folder does not exist"));
+    let folder = game_with(&temp, "maps/start.map", "maps/gone.map");
+    assert!(
+        check().contains("line 11: \"maps/gone.map\": does not exist"),
+        "{}",
+        check()
+    );
+
+    let map = folder.join("maps/gone.map");
+    fs::create_dir(&map).unwrap();
+    assert!(check().contains("is not a file"));
+    fs::remove_dir(&map).unwrap();
+    fs::write(&map, vec![b'#'; map_api::MAX_FILE_BYTES + 1]).unwrap();
+    assert!(check().contains("larger"), "{}", check());
+    fs::write(&map, "").unwrap();
+    // Git does not keep empty folders.
+    fs::remove_dir(folder.join("sounds")).unwrap();
+    run(&temp, "check-project", json!({ "folder": "game" })).unwrap();
+
+    fs::write(folder.join("sounds"), "").unwrap();
+    assert_eq!(check(), "sounds: is not a folder");
+    fs::remove_file(folder.join("isotope.toml")).unwrap();
+    assert_eq!(check(), "isotope.toml: does not exist");
+}
+
+#[cfg(unix)]
+#[test]
+fn links_cannot_lead_out_of_a_project() {
+    use std::os::unix::fs::symlink;
+    let temp = Temp::new("links");
+    let folder = game_with(&temp, "maps/start.map", "maps/link.map");
+    let secret = temp.join("secret");
+    fs::write(&secret, VALID).unwrap();
+    let check = |name: &str| run(&temp, "check-project", json!({ "folder": name }));
+    let refused = |name| {
+        let error = check(name).unwrap_err().to_string();
+        assert!(error.contains("link"), "{error}");
+        assert!(
+            !error.contains("secret") && !error.contains("Ada"),
+            "{error}"
+        );
+    };
+
+    let link = folder.join("maps/link.map");
+    symlink("start.map", &link).unwrap();
+    check("game").unwrap();
+    let project = open(&folder, &[]).unwrap();
+    fs::remove_file(&link).unwrap();
+    symlink(&secret, &link).unwrap();
+    refused("game");
+    assert!(project.read_start_map().is_err());
+    fs::remove_file(&link).unwrap();
+    symlink("start.map", &link).unwrap();
+
+    let elsewhere = temp.join("elsewhere");
+    fs::rename(folder.join("maps"), &elsewhere).unwrap();
+    symlink(&elsewhere, folder.join("maps")).unwrap();
+    refused("game");
+    fs::remove_file(folder.join("maps")).unwrap();
+    fs::rename(&elsewhere, folder.join("maps")).unwrap();
+    check("game").unwrap();
+
+    fs::remove_dir(folder.join("models")).unwrap();
+    symlink(&*temp, folder.join("models")).unwrap();
+    refused("game");
+    fs::remove_file(folder.join("models")).unwrap();
+
+    fs::remove_file(folder.join("isotope.toml")).unwrap();
+    symlink(&secret, folder.join("isotope.toml")).unwrap();
+    refused("game");
+
+    symlink(&folder, temp.join("other")).unwrap();
+    refused("other");
+    symlink(temp.join("nowhere"), temp.join("dangling")).unwrap();
+    let input = json!({ "folder": "dangling", "author": "Ada" });
+    run(&temp, "create-project", input).unwrap_err();
+    assert!(!temp.join("nowhere").exists());
+}
+
+#[test]
+fn player_and_machine_settings_have_their_own_files() {
+    let temp = Temp::new("user");
+    let load_both = || {
+        (
+            load::<PlayerSettings>(&temp).unwrap(),
+            load::<MachineSettings>(&temp).unwrap(),
+        )
+    };
+    assert_eq!(load_both(), Default::default());
+
+    fs::write(temp.join("player.toml"), "mouse_sensitivity = 5").unwrap();
+    fs::write(temp.join("machine.toml"), "renderer = \"soft\"").unwrap();
+    let (player, machine) = load_both();
+    assert_eq!(player.mouse_sensitivity, 5.0);
+    assert_eq!(machine.renderer.as_deref(), Some("soft"));
+
+    for value in ["0", "21", "nan", "inf", "\"fast\""] {
+        let text = format!("\nmouse_sensitivity = {value}");
+        fs::write(temp.join("player.toml"), text).unwrap();
+        let error = load::<PlayerSettings>(&temp).unwrap_err();
+        assert_eq!(error.line, Some(2));
+        assert!(
+            error.message.contains("expected a number from 0.1 to 20"),
+            "{error}"
+        );
+    }
+    // Neither may come with a project.
+    for text in ["renderer = \"soft\"", "mouse_sensitivity = 5"] {
+        assert!(error_with(text).message.contains("unknown field"));
+    }
+}
