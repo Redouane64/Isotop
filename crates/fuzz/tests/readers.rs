@@ -42,6 +42,7 @@ const FETCH: &[&str] = &[
     "recv_from",
     "receive",
     "from_slice",
+    "from_str",
     "from_reader",
     "stdin",
 ];
@@ -129,7 +130,9 @@ impl<'a> Visit<'a> for Outside {
     }
 
     fn visit_path_segment(&mut self, segment: &'a syn::PathSegment) {
-        self.0 |= DATA.iter().any(|name| segment.ident == name);
+        // `Map<String, Value>` is a JSON object that something else has read.
+        let other_map = segment.ident == "Map" && !segment.arguments.is_none();
+        self.0 |= !other_map && DATA.iter().any(|name| segment.ident == name);
         visit::visit_path_segment(self, segment);
     }
 }
@@ -140,8 +143,11 @@ struct Fetches<'b>(&'b mut bool);
 impl<'a> Visit<'a> for Fetches<'_> {
     fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
         if let syn::Expr::Path(function) = &*call.func {
-            let name = &function.path.segments.last().unwrap().ident;
-            *self.0 |= FETCH.iter().any(|f| name == f);
+            let mut names = function.path.segments.iter().rev().map(|s| &s.ident);
+            let name = names.next().unwrap();
+            // Others may well call a function of their own `read`.
+            let other_read = name == "read" && names.next().is_none_or(|module| module != "fs");
+            *self.0 |= !other_read && FETCH.iter().any(|f| name == f);
         }
         visit::visit_expr_call(self, call);
     }
@@ -216,6 +222,7 @@ fn readers_are_recognised() {
         pub fn any(a: impl std::io::Read) {}
         pub fn bounded<R: Read>(a: R) {}
         pub fn map(a: &map_api::Map) {}
+        pub fn object(a: &Map<String, Value>) { schema::read(a) }
         fn fetches() { let a = std::fs::read(name); }
         pub fn numbers(a: &[u32]) {}
         fn private(a: &[u8]) {}

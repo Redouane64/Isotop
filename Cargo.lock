@@ -403,6 +403,7 @@ dependencies = [
 name = "fuzz"
 version = "0.1.0"
 dependencies = [
+ "commands",
  "content",
  "game_client",
  "game_server",
@@ -416,6 +417,9 @@ dependencies = [
  "net_udp",
  "physics_api",
  "physics_classic",
+ "schemars",
+ "serde",
+ "serde_json",
  "syn 2.0.119",
  "world",
 ]

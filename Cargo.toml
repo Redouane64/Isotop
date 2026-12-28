@@ -10,6 +10,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+commands = { path = "crates/commands" }
 content = { path = "crates/content" }
 diagnostics = { path = "crates/diagnostics" }
 game_client = { path = "crates/game_client" }
