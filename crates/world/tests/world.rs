@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Uses only the public interface, as a module or a program would.
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use world::{
+    EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MapEntity, Value, Vec3, World,
+};
+
+fn world(types: impl IntoIterator<Item = EntityType>) -> World {
+    let mut list = EntityTypes::default();
+    for entity_type in types {
+        list.register(entity_type).unwrap();
+    }
+    World::new(list, Duration::from_millis(10))
+}
+
+fn door() -> EntityType {
+    EntityType::new("door", "Slides open")
+        .property("locked", false, "Needs a key")
+        .property("speed", 2.0, "Metres per second")
+        .property("sound", "creak", "Played when it moves")
+        .property("origin", Vec3::ZERO, "Position in metres")
+        .property("partner", None, "Opens at the same time")
+}
+
+fn map_entity<'a>(type_name: &'a str, properties: &[(&'a str, &'a str)]) -> MapEntity<'a> {
+    MapEntity {
+        type_name,
+        properties: properties.to_vec(),
+    }
+}
+
+#[test]
+fn an_id_never_refers_to_a_later_entity() {
+    let mut world = world([door()]);
+    let old = world.create("door").unwrap();
+    world.set_name(old, "gate").unwrap();
+    world.remove(old).unwrap();
+    let new = world.create("door").unwrap();
+
+    assert_ne!(old, new);
+    assert!(world.contains(new));
+    assert!(!world.contains(old));
+    assert_eq!(world.set(old, "speed", 1.0), Err(Error::Removed(old)));
+    assert_eq!(world.remove(old), Err(Error::Removed(old)));
+    assert_eq!(world.find("gate").count(), 0);
+    assert_eq!(world.name(new), Ok(""));
+}
+
+#[test]
+fn properties_start_at_their_default_and_keep_their_kind() {
+    let mut world = world([door()]);
+    let a = world.create("door").unwrap();
+    let b = world.create("door").unwrap();
+    world.set(a, "speed", 5.0).unwrap();
+    world.set(a, "partner", b).unwrap();
+
+    assert_eq!(world.get(a, "speed"), Ok(5.0));
+    assert_eq!(world.get(b, "speed"), Ok(2.0));
+    assert_eq!(world.get(a, "sound"), Ok("creak"));
+    assert_eq!(world.get(a, "partner"), Ok(Some(b)));
+
+    let wrong_kind = Error::WrongKind {
+        property: "speed".into(),
+        holds: "number",
+    };
+    assert_eq!(world.set(a, "speed", "fast"), Err(wrong_kind.clone()));
+    assert_eq!(world.get::<bool>(a, "speed"), Err(wrong_kind));
+    let not_finite = |property: &str| {
+        Err(Error::NotFinite {
+            property: property.into(),
+        })
+    };
+    assert_eq!(world.set(a, "speed", f64::NAN), not_finite("speed"));
+    let far = Vec3::splat(f32::INFINITY);
+    assert_eq!(world.set(a, "origin", far), not_finite("origin"));
+    assert!(matches!(
+        world.set(a, "colour", 1.0),
+        Err(Error::UnknownProperty { .. })
+    ));
+    assert_eq!(world.get(a, "speed"), Ok(5.0));
+}
+
+#[test]
+fn mistakes_in_a_type_are_refused() {
+    let mut types = EntityTypes::default();
+    types.register(door()).unwrap();
+    let new = |name: &str| EntityType::new(name, "");
+    for (bad, reason) in [
+        (door(), "already taken"),
+        (new(""), "has no name"),
+        (new("a").property("", 1.0, ""), "property has no name"),
+        (new("a").property("name", "x", ""), "already has"),
+        (
+            new("a").property("x", 1.0, "").property("x", 2.0, ""),
+            "two properties",
+        ),
+        (new("a").property("x", f64::INFINITY, ""), "not finite"),
+    ] {
+        let error = types.register(bad).unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+    assert_eq!(types.iter().count(), 1);
+}
+
+#[test]
+fn programs_can_list_types_and_entity_state() {
+    let mut world = world([
+        EntityType::new("lamp", "Gives light").property("on", true, "Shines at the start"),
+        door(),
+    ]);
+    let types = serde_json::to_value(world.types()).unwrap();
+    assert_eq!(types[0]["name"], "door");
+    assert_eq!(types[0]["properties"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        types[1],
+        serde_json::json!({
+            "name": "lamp",
+            "description": "Gives light",
+            "properties": [
+                { "name": "on", "description": "Shines at the start", "default": { "bool": true } },
+            ],
+        })
+    );
+
+    let a = world.create("door").unwrap();
+    world.set(a, "origin", Vec3::new(0.1, -2.0, 3.5)).unwrap();
+    world.set(a, "partner", a).unwrap();
+    let state: Vec<(&str, &Value)> = world.values(a).unwrap().collect();
+    let text = serde_json::to_string(&state).unwrap();
+    let back: Vec<(String, Value)> = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.len(), 5);
+    for (name, value) in back {
+        assert_eq!(world.value(a, &name), Ok(&value));
+    }
+}
+
+#[test]
+fn entities_run_oldest_first_and_new_ones_wait_for_the_next_step() {
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&ran);
+    let mut world = world([EntityType::new("spawner", "")
+        .property("child", None, "")
+        .logic(move |world, id| {
+            log.lock().unwrap().push(id);
+            if world.get::<Option<EntityId>>(id, "child")?.is_none() && world.ids().count() < 4 {
+                let child = world.create("spawner")?;
+                world.set(id, "child", child)?;
+            }
+            Ok(())
+        })]);
+    let ran_in_step = |world: &mut World| {
+        world.step();
+        std::mem::take(&mut *ran.lock().unwrap())
+    };
+    // `b` reuses the first slot, but is younger than `a`.
+    let removed = world.create("spawner").unwrap();
+    let a = world.create("spawner").unwrap();
+    world.remove(removed).unwrap();
+    let b = world.create("spawner").unwrap();
+
+    assert_eq!(ran_in_step(&mut world), [a, b]);
+    let all: Vec<EntityId> = world.ids().collect();
+    assert_eq!(all.len(), 4);
+    assert_eq!(ran_in_step(&mut world), all);
+    assert_eq!(world.steps(), 2);
+}
+
+#[test]
+fn entities_can_remove_themselves_and_others_during_a_step() {
+    let mut world = world([
+        EntityType::new("bomb", "")
+            .property("target", None, "")
+            .logic(|world, id| {
+                if let Some(target) = world.get(id, "target")? {
+                    world.remove(target)?;
+                    // Takes over the slot, and must not run in its place.
+                    world.create("counter")?;
+                }
+                world.remove(id)
+            }),
+        EntityType::new("counter", "")
+            .property("count", 0.0, "")
+            .logic(|world, id| {
+                let count: f64 = world.get(id, "count")?;
+                world.set(id, "count", count + 1.0)
+            }),
+    ]);
+    let bomb = world.create("bomb").unwrap();
+    let target = world.create("counter").unwrap();
+    let bystander = world.create("counter").unwrap();
+    world.set(bomb, "target", target).unwrap();
+    world.step();
+
+    assert!(!world.contains(bomb));
+    assert!(!world.contains(target));
+    let left: Vec<EntityId> = world.ids().collect();
+    assert_eq!(left.len(), 2);
+    assert_eq!(left[0], bystander);
+    assert_eq!(world.get(bystander, "count"), Ok(1.0));
+    assert_eq!(world.get(left[1], "count"), Ok(0.0));
+}
+
+#[test]
+fn failing_logic_does_not_stop_the_others() {
+    let mut world = world([
+        EntityType::new("broken", "").logic(|world, id| world.set(id, "missing", 1.0)),
+        EntityType::new("working", "")
+            .property("ran", false, "")
+            .logic(|world, id| world.set(id, "ran", true)),
+    ]);
+    world.create("broken").unwrap();
+    let working = world.create("working").unwrap();
+    world.step();
+    assert_eq!(world.get(working, "ran"), Ok(true));
+}
+
+#[test]
+fn names_are_shared_and_follow_changes() {
+    let mut world = world([door()]);
+    let [a, b, c] = [(); 3].map(|()| world.create("door").unwrap());
+    for id in [c, a, b] {
+        world.set_name(id, "gate").unwrap();
+    }
+    world.set_name(b, "exit").unwrap();
+    assert_eq!(world.find("gate").collect::<Vec<_>>(), [a, c]);
+    assert_eq!(world.find("exit").collect::<Vec<_>>(), [b]);
+    world.set_name(b, "").unwrap();
+    assert_eq!(world.find("exit").count(), 0);
+    assert_eq!(world.find("").count(), 0);
+}
+
+#[test]
+fn a_map_fills_the_world_and_reports_what_it_skips() {
+    let mut world = world([door()]);
+    // Left over from before the map, so the map must not refer to it.
+    let old = world.create("door").unwrap();
+    world.set_name(old, "right").unwrap();
+
+    let warnings = world.create_from_map(&[
+        map_entity(
+            "door",
+            &[
+                ("name", "left"),
+                ("partner", "right"),
+                ("origin", "1 -2.5 3"),
+                ("speed", "4"),
+                ("locked", "true"),
+                ("sound", "a b"),
+            ],
+        ),
+        map_entity("dragon", &[("name", "smaug")]),
+        map_entity(
+            "door",
+            &[
+                ("name", "right"),
+                ("partner", "smaug"),
+                ("origin", "1 2"),
+                ("speed", "inf"),
+                ("locked", "maybe"),
+                ("colour", "red"),
+            ],
+        ),
+    ]);
+
+    let left = world.find("left").next().unwrap();
+    let right = world.find("right").nth(1).unwrap();
+    assert_eq!(world.get(left, "partner"), Ok(Some(right)));
+    assert_eq!(world.get(left, "origin"), Ok(Vec3::new(1.0, -2.5, 3.0)));
+    assert_eq!(world.get(left, "speed"), Ok(4.0));
+    assert_eq!(world.get(left, "locked"), Ok(true));
+    assert_eq!(world.get(left, "sound"), Ok("a b"));
+
+    for property in door().properties() {
+        assert_eq!(world.value(right, &property.name), Ok(&property.default));
+    }
+    let messages: Vec<String> = warnings.iter().map(|w| w.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            r#"map entity 1: there is no entity type "dragon""#,
+            r#"map entity 2: "partner" refers to "smaug", which does not exist"#,
+            r#"map entity 2: "origin" needs a vector, not "1 2""#,
+            r#"map entity 2: "speed" must be a finite number"#,
+            r#"map entity 2: "locked" needs a true or false value, not "maybe""#,
+            r#"map entity 2: "door" has no property "colour""#,
+        ]
+    );
+}
+
+#[test]
+fn vectors_in_a_map_need_three_finite_numbers() {
+    let mut world = world([door()]);
+    for text in ["", "1 2", "1 2 3 4", "1 2 x", "1 2 nan", "1 2 1e99"] {
+        let warnings = world.create_from_map(&[map_entity("door", &[("origin", text)])]);
+        assert_eq!(warnings.len(), 1, "{text:?}");
+    }
+}
+
+#[test]
+fn an_oversized_map_fills_the_world_and_stops_with_one_warning() {
+    let mut world = world([EntityType::new("item", "")]);
+    let map = vec![map_entity("item", &[]); MAX_ENTITIES + 100];
+    let warnings = world.create_from_map(&map);
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].entity, MAX_ENTITIES);
+    assert_eq!(warnings[0].error, Error::TooManyEntities);
+    assert_eq!(world.ids().count(), MAX_ENTITIES);
+}

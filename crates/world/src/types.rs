@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::{EntityId, Error, Value, World};
+use serde::Serialize;
+
+type Logic = Box<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Property {
+    pub name: String,
+    pub description: String,
+    /// Also decides which kind of value the property holds.
+    pub default: Value,
+}
+
+/// A kind of entity. Besides its properties, every entity has a name.
+#[derive(Serialize)]
+pub struct EntityType {
+    name: String,
+    description: String,
+    properties: Vec<Property>,
+    #[serde(skip)]
+    pub(crate) logic: Option<Logic>,
+}
+
+impl EntityType {
+    pub fn new(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            properties: Vec::new(),
+            logic: None,
+        }
+    }
+
+    pub fn property(
+        mut self,
+        name: impl Into<String>,
+        default: impl Into<Value>,
+        description: impl Into<String>,
+    ) -> Self {
+        self.properties.push(Property {
+            name: name.into(),
+            description: description.into(),
+            default: default.into(),
+        });
+        self
+    }
+
+    /// Runs on every step for each entity of this type. Keep state in
+    /// properties, not in the closure, or it is lost when a game is saved.
+    pub fn logic(
+        mut self,
+        logic: impl Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.logic = Some(Box::new(logic));
+        self
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    pub fn properties(&self) -> &[Property] {
+        &self.properties
+    }
+
+    pub(crate) fn index_of(&self, property: &str) -> Result<usize, Error> {
+        self.properties
+            .iter()
+            .position(|p| p.name == property)
+            .ok_or_else(|| Error::UnknownProperty {
+                type_name: self.name.clone(),
+                property: property.into(),
+            })
+    }
+
+    fn problem(&self) -> Option<String> {
+        if self.name.is_empty() {
+            return Some("it has no name".into());
+        }
+        for (i, Property { name, default, .. }) in self.properties.iter().enumerate() {
+            if name.is_empty() {
+                return Some("a property has no name".into());
+            }
+            if name == "name" {
+                return Some("every entity already has a \"name\"".into());
+            }
+            if self.properties[..i].iter().any(|p| p.name == *name) {
+                return Some(format!("it has two properties called {name:?}"));
+            }
+            if !default.is_finite() {
+                return Some(format!("the default of {name:?} is not finite"));
+            }
+        }
+        None
+    }
+}
+
+/// The entity types of a program, filled in by its modules. Serializes to a
+/// list for editors, scripts and coding agents.
+#[derive(Default, Serialize)]
+#[serde(transparent)]
+pub struct EntityTypes {
+    /// Sorted by name, so the order modules register in changes nothing.
+    pub(crate) list: Vec<EntityType>,
+}
+
+impl EntityTypes {
+    pub fn register(&mut self, entity_type: EntityType) -> Result<(), Error> {
+        let invalid = |reason| Error::InvalidType {
+            type_name: entity_type.name.clone(),
+            reason,
+        };
+        if let Some(reason) = entity_type.problem() {
+            return Err(invalid(reason));
+        }
+        match self.position(&entity_type.name) {
+            Ok(_) => Err(invalid("the name is already taken".into())),
+            Err(place) => {
+                self.list.insert(place, entity_type);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&EntityType> {
+        self.position(name).ok().map(|i| &self.list[i])
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &EntityType> {
+        self.list.iter()
+    }
+
+    pub(crate) fn position(&self, name: &str) -> Result<usize, usize> {
+        self.list.binary_search_by(|t| t.name.as_str().cmp(name))
+    }
+}

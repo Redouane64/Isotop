@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::{EntityId, EntityType, EntityTypes, Error, Value};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+/// Keeps a hostile map or a runaway script from using up all memory.
+pub const MAX_ENTITIES: usize = 65_536;
+
+struct Entity {
+    type_index: usize,
+    name: String,
+    /// In the order the type lists its properties.
+    values: Vec<Value>,
+    /// Counts up with each creation, unlike the slot, which is reused.
+    order: u64,
+    /// The last run of its logic failed, so don't log the same failure every step.
+    failing: bool,
+}
+
+#[derive(Default)]
+struct Slot {
+    generation: u32,
+    entity: Option<Entity>,
+}
+
+pub struct World {
+    types: Arc<EntityTypes>,
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    by_order: BTreeMap<u64, EntityId>,
+    /// Entities may share a name, so that one trigger can open several doors.
+    by_name: BTreeMap<String, BTreeMap<u64, EntityId>>,
+    next_order: u64,
+    step_length: Duration,
+    steps: u64,
+}
+
+impl World {
+    pub fn new(types: EntityTypes, step_length: Duration) -> Self {
+        Self {
+            types: Arc::new(types),
+            slots: Vec::new(),
+            free: Vec::new(),
+            by_order: BTreeMap::new(),
+            by_name: BTreeMap::new(),
+            next_order: 0,
+            step_length,
+            steps: 0,
+        }
+    }
+
+    pub fn types(&self) -> &EntityTypes {
+        &self.types
+    }
+
+    /// The new entity has no name and default properties. Its logic first runs
+    /// on the next step, even when it is created during one.
+    pub fn create(&mut self, type_name: &str) -> Result<EntityId, Error> {
+        let type_index = self
+            .types
+            .position(type_name)
+            .map_err(|_| Error::UnknownType(type_name.into()))?;
+        if self.by_order.len() >= MAX_ENTITIES {
+            return Err(Error::TooManyEntities);
+        }
+        let index = self.free.pop().unwrap_or_else(|| {
+            self.slots.push(Slot::default());
+            self.slots.len() as u32 - 1
+        });
+        let slot = &mut self.slots[index as usize];
+        let id = EntityId {
+            index,
+            generation: slot.generation,
+        };
+        let properties = self.types.list[type_index].properties();
+        slot.entity = Some(Entity {
+            type_index,
+            name: String::new(),
+            values: properties.iter().map(|p| p.default.clone()).collect(),
+            order: self.next_order,
+            failing: false,
+        });
+        self.by_order.insert(self.next_order, id);
+        self.next_order += 1;
+        Ok(id)
+    }
+
+    /// Takes effect at once: an entity removed during a step doesn't run again.
+    pub fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+        self.set_name(id, "")?;
+        let order = self.entity(id)?.order;
+        self.by_order.remove(&order);
+        let slot = &mut self.slots[id.index as usize];
+        slot.entity = None;
+        // A slot that has used every generation is retired, so no id ever repeats.
+        if let Some(next) = slot.generation.checked_add(1) {
+            slot.generation = next;
+            self.free.push(id.index);
+        }
+        Ok(())
+    }
+
+    pub fn contains(&self, id: EntityId) -> bool {
+        self.entity(id).is_ok()
+    }
+
+    /// Every entity, oldest first.
+    pub fn ids(&self) -> impl Iterator<Item = EntityId> {
+        self.by_order.values().copied()
+    }
+
+    /// Every entity with this name, oldest first. An empty name finds nothing.
+    pub fn find(&self, name: &str) -> impl Iterator<Item = EntityId> {
+        self.by_name
+            .get(name)
+            .into_iter()
+            .flat_map(|ids| ids.values().copied())
+    }
+
+    pub fn name(&self, id: EntityId) -> Result<&str, Error> {
+        Ok(&self.entity(id)?.name)
+    }
+
+    /// An empty name removes it.
+    pub fn set_name(&mut self, id: EntityId, name: &str) -> Result<(), Error> {
+        let entity = entity_mut(&mut self.slots, id)?;
+        if let Some(ids) = self.by_name.get_mut(&entity.name) {
+            ids.remove(&entity.order);
+            if ids.is_empty() {
+                self.by_name.remove(&entity.name);
+            }
+        }
+        entity.name = name.into();
+        if !name.is_empty() {
+            let ids = self.by_name.entry(name.into()).or_default();
+            ids.insert(entity.order, id);
+        }
+        Ok(())
+    }
+
+    pub fn type_of(&self, id: EntityId) -> Result<&EntityType, Error> {
+        Ok(&self.types.list[self.entity(id)?.type_index])
+    }
+
+    /// Reads a property as `bool`, `f64`, `&str`, `String`, `Vec3` or
+    /// `Option<EntityId>`.
+    pub fn get<'a, T>(&'a self, id: EntityId, property: &str) -> Result<T, Error>
+    where
+        T: TryFrom<&'a Value, Error = ()>,
+    {
+        let value = self.value(id, property)?;
+        T::try_from(value).map_err(|()| Error::WrongKind {
+            property: property.into(),
+            holds: value.kind(),
+        })
+    }
+
+    /// Reads a property whose kind is not known in advance.
+    pub fn value(&self, id: EntityId, property: &str) -> Result<&Value, Error> {
+        let entity = self.entity(id)?;
+        let index = self.types.list[entity.type_index].index_of(property)?;
+        Ok(&entity.values[index])
+    }
+
+    /// Every property with its current value.
+    pub fn values(&self, id: EntityId) -> Result<impl Iterator<Item = (&str, &Value)>, Error> {
+        let properties = self.type_of(id)?.properties().iter();
+        let values = &self.entity(id)?.values;
+        Ok(properties.map(|p| p.name.as_str()).zip(values))
+    }
+
+    /// Writes a property. It keeps its kind, and numbers must be finite.
+    pub fn set(
+        &mut self,
+        id: EntityId,
+        property: &str,
+        value: impl Into<Value>,
+    ) -> Result<(), Error> {
+        let value = value.into();
+        let entity = entity_mut(&mut self.slots, id)?;
+        let index = self.types.list[entity.type_index].index_of(property)?;
+        let current = &mut entity.values[index];
+        if std::mem::discriminant(current) != std::mem::discriminant(&value) {
+            return Err(Error::WrongKind {
+                property: property.into(),
+                holds: current.kind(),
+            });
+        }
+        if !value.is_finite() {
+            return Err(Error::NotFinite {
+                property: property.into(),
+            });
+        }
+        *current = value;
+        Ok(())
+    }
+
+    /// Runs the logic of every entity once, oldest first. The program calls
+    /// this once per [`step_length`](Self::step_length) of game time.
+    ///
+    /// Logic may create and remove any entity, including its own. If it fails,
+    /// the failure is logged and the other entities still run.
+    pub fn step(&mut self) {
+        let types = Arc::clone(&self.types);
+        let ids: Vec<EntityId> = self.ids().collect();
+        for id in ids {
+            let Ok(entity) = self.entity(id) else {
+                continue;
+            };
+            let entity_type = &types.list[entity.type_index];
+            let Some(logic) = &entity_type.logic else {
+                continue;
+            };
+            let result = logic(self, id);
+            let was_failing = match entity_mut(&mut self.slots, id) {
+                Ok(entity) => std::mem::replace(&mut entity.failing, result.is_err()),
+                Err(_) => false,
+            };
+            if let Err(error) = result
+                && !was_failing
+            {
+                tracing::warn!(entity = %id, entity_type = entity_type.name(), %error, "entity logic failed");
+            }
+        }
+        self.steps += 1;
+    }
+
+    pub fn step_length(&self) -> Duration {
+        self.step_length
+    }
+
+    /// Completed steps. Logic that waits should compare this, not the real clock.
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// The first entity with this name among those created since `order`.
+    pub(crate) fn find_since(&self, order: u64, name: &str) -> Option<EntityId> {
+        let (_, id) = self.by_name.get(name)?.range(order..).next()?;
+        Some(*id)
+    }
+
+    pub(crate) fn next_order(&self) -> u64 {
+        self.next_order
+    }
+
+    fn entity(&self, id: EntityId) -> Result<&Entity, Error> {
+        self.slots
+            .get(id.index as usize)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.entity.as_ref())
+            .ok_or(Error::Removed(id))
+    }
+}
+
+/// Borrows only the slots, so callers can use the rest of the world meanwhile.
+fn entity_mut(slots: &mut [Slot], id: EntityId) -> Result<&mut Entity, Error> {
+    slots
+        .get_mut(id.index as usize)
+        .filter(|slot| slot.generation == id.generation)
+        .and_then(|slot| slot.entity.as_mut())
+        .ok_or(Error::Removed(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slot_is_retired_when_its_generations_run_out() {
+        let mut types = EntityTypes::default();
+        types.register(EntityType::new("item", "")).unwrap();
+        let mut world = World::new(types, Duration::from_millis(10));
+        let first = world.create("item").unwrap();
+        world.remove(first).unwrap();
+        world.slots[0].generation = u32::MAX;
+
+        let last = world.create("item").unwrap();
+        assert_eq!((last.index, last.generation), (0, u32::MAX));
+        world.remove(last).unwrap();
+        assert!(!world.contains(last));
+
+        let next = world.create("item").unwrap();
+        assert_eq!(next.index, 1);
+        assert!(!world.contains(last));
+    }
+}
