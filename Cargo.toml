@@ -39,8 +39,10 @@ glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl
 khronos-egl = { version = "6", features = ["dynamic"] }
 png = "0.18"
 raw-window-handle = "0.6"
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_path_to_error = "0.1"
 siphasher = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
