@@ -67,8 +67,11 @@ jobs:
           cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc --target aarch64-apple-darwin -- -D warnings
       - if: runner.os == 'Linux'
         run: cargo test --workspace --locked
-      - if: runner.os != 'Linux'
+      - if: runner.os == 'Windows'
         run: cargo test --workspace --locked --release
+      # Fuzzing here would find what it finds on Linux, but at ten times the price.
+      - if: runner.os == 'macOS'
+        run: cargo test --workspace --locked --release --exclude fuzz
 
       - run: cargo build --locked --release -p isotope_game -p isotope_server
       - name: The programs start and need nothing installed
