@@ -15,6 +15,15 @@ use syn::visit::{self, Visit};
 
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
+    ("assets::cache::key", "adds up bytes, whatever they mean"),
+    ("assets::engine_file::write", "writes our own files"),
+    (
+        "assets::importer::Importer::new",
+        "takes the function that reads",
+    ),
+    ("assets::live::Assets::read", "copies files as they are"),
+    ("assets::loader::Loader::read", "copies files as they are"),
+    ("assets::source::read_file", "copies files as they are"),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (

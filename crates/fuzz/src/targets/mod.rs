@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+mod assets;
 mod commands;
 mod conversations;
 mod entities;
@@ -14,6 +15,10 @@ pub static TARGETS: &[Target] = &[
     maps::BUILD,
     maps::PHYSICS,
     entities::ENTITIES,
+    assets::PNG,
+    assets::TEXTURE,
+    assets::ENGINE_FILE,
+    assets::NAME,
     commands::INPUT,
     packets::TO_SERVER,
     packets::TO_CLIENT,

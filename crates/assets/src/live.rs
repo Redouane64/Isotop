@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
+
+use crate::loader::Loader;
+use crate::source::Stamp;
+use crate::{Asset, Cache, Error, Importers, Name, Source};
+
+/// How often files are checked. A change counts when two checks in a row agree
+/// on it, so that a file is not read while something still writes to it.
+const INTERVAL: Duration = Duration::from_millis(200);
+
+/// Loads assets by name.
+pub struct Assets {
+    loader: Arc<Loader>,
+    entries: Arc<Entries>,
+    /// Dropping it ends the thread.
+    watcher: Option<Sender<()>>,
+}
+
+type Entries = Mutex<HashMap<(TypeId, String), Weak<dyn Reload>>>;
+
+impl Assets {
+    /// Without a cache, source files are converted again in every run.
+    pub fn new(sources: Vec<Box<dyn Source>>, importers: Importers, cache: Option<Cache>) -> Self {
+        let loader = Loader {
+            sources,
+            importers,
+            cache,
+        };
+        Self {
+            loader: Arc::new(loader),
+            entries: Arc::default(),
+            watcher: None,
+        }
+    }
+
+    /// A placeholder if there is no such asset or it is broken, with one
+    /// message in the log. The name can come from a stranger.
+    ///
+    /// The asset stays loaded while something holds a handle to it. Loading it
+    /// again meanwhile costs nothing and logs nothing.
+    pub fn load<T: Asset>(&self, name: &str) -> Handle<T> {
+        let mut entries = lock(&self.entries);
+        let key = (TypeId::of::<T>(), name.to_string());
+        if let Some(loaded) = entries.get(&key).and_then(Weak::upgrade) {
+            let loaded: Arc<dyn Any + Send + Sync> = loaded;
+            let entry = loaded.downcast().expect("the key holds the type");
+            return Handle(entry);
+        }
+        let entry = Arc::new(Entry::<T>::load(&self.loader, name));
+        entries.retain(|_, entry| entry.strong_count() > 0);
+        let weak = Arc::downgrade(&entry);
+        entries.insert(key, weak);
+        Handle(entry)
+    }
+
+    /// A file as it is, for what needs no conversion, such as a map.
+    pub fn read(&self, name: &str, max_bytes: usize) -> Result<Vec<u8>, Error> {
+        self.loader.read(&Name::new(name)?, max_bytes)
+    }
+
+    /// What an exported game holds under this name. It loads the same asset
+    /// without needing the importer.
+    pub fn engine_file<T: Asset>(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let (_, file) = self.loader.load::<T>(&Name::new(name)?)?;
+        Ok(file)
+    }
+
+    /// From now on, loaded assets follow their files. A thread of its own does
+    /// the work, so frames never wait for it.
+    pub fn watch(&mut self) -> std::io::Result<()> {
+        let (sender, stop) = channel();
+        let (loader, entries) = (self.loader.clone(), self.entries.clone());
+        let watch = move || {
+            while stop.recv_timeout(INTERVAL) == Err(RecvTimeoutError::Timeout) {
+                let loaded: Vec<_> = lock(&entries).values().filter_map(Weak::upgrade).collect();
+                loaded.iter().for_each(|entry| entry.reload(&loader));
+            }
+        };
+        std::thread::Builder::new()
+            .name("assets".into())
+            .spawn(watch)?;
+        self.watcher = Some(sender);
+        Ok(())
+    }
+}
+
+/// Keeps an asset loaded, and gives its newest version.
+pub struct Handle<T>(Arc<Entry<T>>);
+
+impl<T> Clone for Handle<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Handle<T> {
+    pub fn get(&self) -> Arc<T> {
+        lock(&self.0.current).1.clone()
+    }
+
+    /// The asset, if it is not the version in `seen`, which is then updated.
+    /// Start with 0. For what makes something of the asset, such as a texture
+    /// on the graphics card.
+    pub fn changed(&self, seen: &mut u64) -> Option<Arc<T>> {
+        let (version, asset) = &*lock(&self.0.current);
+        (*version != *seen).then(|| {
+            *seen = *version;
+            asset.clone()
+        })
+    }
+}
+
+struct Entry<T> {
+    /// `None` if the name is not allowed, so no file can have it.
+    name: Option<Name>,
+    /// Counts from 1.
+    current: Mutex<(u64, Arc<T>)>,
+    files: Mutex<Files>,
+}
+
+struct Files {
+    loaded: Vec<Option<Stamp>>,
+    /// Changed files, as the last check found them.
+    changed: Option<Vec<Option<Stamp>>>,
+}
+
+impl<T: Asset> Entry<T> {
+    fn load(loader: &Loader, name: &str) -> Self {
+        let (name, stamps, asset) = match Name::new(name) {
+            Ok(name) => {
+                // Before reading, so that a change in between is noticed.
+                let stamps = loader.stamps(&name);
+                let asset = or_placeholder(name.as_str(), loader.load(&name));
+                (Some(name), stamps, asset)
+            }
+            Err(error) => (None, Vec::new(), or_placeholder(name, Err(error))),
+        };
+        Self {
+            name,
+            current: Mutex::new((1, Arc::new(asset))),
+            files: Mutex::new(Files {
+                loaded: stamps,
+                changed: None,
+            }),
+        }
+    }
+}
+
+trait Reload: Any + Send + Sync {
+    /// Loads the asset again if its files have changed.
+    fn reload(&self, loader: &Loader);
+}
+
+impl<T: Asset> Reload for Entry<T> {
+    fn reload(&self, loader: &Loader) {
+        let Some(name) = &self.name else { return };
+        let now = loader.stamps(name);
+        let mut files = lock(&self.files);
+        if now == files.loaded {
+            files.changed = None;
+        } else if files.changed.as_ref() != Some(&now) {
+            files.changed = Some(now);
+        } else {
+            let loaded = loader.load(name);
+            if loaded.is_ok() {
+                tracing::info!(%name, "asset reloaded");
+            }
+            let asset = Arc::new(or_placeholder(name.as_str(), loaded));
+            files.loaded = now;
+            let mut current = lock(&self.current);
+            *current = (current.0 + 1, asset);
+        }
+    }
+}
+
+fn or_placeholder<T: Asset>(name: &str, loaded: Result<(T, Vec<u8>), Error>) -> T {
+    match loaded {
+        Ok((asset, _)) => asset,
+        Err(error) => {
+            // A map can hold any name, of any length.
+            let name: String = name.chars().take(200).collect();
+            tracing::warn!(name, kind = T::KIND, %error, "asset replaced by a placeholder");
+            T::placeholder()
+        }
+    }
+}
+
+/// A panic in an importer leaves nothing half done here.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Importer, Texture};
+    use std::time::SystemTime;
+
+    /// One file, and when it was changed.
+    #[derive(Clone, Default)]
+    struct Fake(Arc<Mutex<(Vec<u8>, u64)>>);
+
+    impl Source for Fake {
+        fn read(&self, _: &Name, _: usize) -> Result<Vec<u8>, Error> {
+            Ok(lock(&self.0).0.clone())
+        }
+
+        fn stamp(&self, _: &Name) -> Option<Stamp> {
+            let time = Duration::from_secs(lock(&self.0).1);
+            Some((SystemTime::UNIX_EPOCH + time, 0))
+        }
+    }
+
+    fn loader(source: Box<dyn Source>) -> Loader {
+        let mut importers = Importers::default();
+        let import = |file: &[u8]| {
+            Ok(Texture {
+                width: 1,
+                height: 1,
+                rgba: file.into(),
+            })
+        };
+        importers
+            .add(Importer::new("test", 1, &["raw"], import))
+            .unwrap();
+        Loader {
+            sources: vec![source],
+            importers,
+            cache: None,
+        }
+    }
+
+    #[test]
+    fn a_file_is_read_again_only_when_it_has_stopped_changing() {
+        let file = Fake::default();
+        let write = |bytes: &[u8], time| *lock(&file.0) = (bytes.into(), time);
+        write(&[1; 4], 1);
+        let loader = loader(Box::new(file.clone()));
+        let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw"));
+        let handle = Handle(entry.clone());
+        let mut seen = 0;
+        assert_eq!(handle.changed(&mut seen).unwrap().rgba, [1; 4]);
+
+        write(&[2; 2], 2);
+        entry.reload(&loader);
+        write(&[2; 3], 3);
+        entry.reload(&loader);
+        write(&[2; 4], 4);
+        entry.reload(&loader);
+        assert!(handle.changed(&mut seen).is_none());
+        entry.reload(&loader);
+        assert_eq!(handle.changed(&mut seen).unwrap().rgba, [2; 4]);
+
+        entry.reload(&loader);
+        entry.reload(&loader);
+        assert!(handle.changed(&mut seen).is_none());
+    }
+
+    #[test]
+    fn the_thread_ends_with_the_assets() {
+        let file = Fake::default();
+        let source = Arc::downgrade(&file.0);
+        let mut assets = Assets::new(vec![Box::new(file)], Importers::default(), None);
+        assets.watch().unwrap();
+        drop(assets);
+        let start = std::time::Instant::now();
+        while source.strong_count() > 0 {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::yield_now();
+        }
+    }
+}

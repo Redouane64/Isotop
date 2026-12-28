@@ -87,6 +87,8 @@ Modules work in two ways:
 - **Replace:** a module implements an existing interface, such as a new renderer or audio system.
 - **Add:** a module registers something new at startup, such as an entity type, a file importer, a script function or an editor tool.
 
+Everything is loaded [by name](assets.md), the same way from a project folder and from inside a program.
+
 Programs are assembled from a list of modules, and everything on the list is built into the one executable. Two limits keep this manageable:
 
 - **Matching rules:** the client and server must use the same physics and game rules, so they compare versions when a player connects.

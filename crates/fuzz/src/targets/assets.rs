@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Pictures, engine files and the names of assets.
+
+use crate::{Shape, Target};
+use assets::{Asset, Assets, Embedded, Importer, Importers, Name, Texture};
+use png::{BitDepth, ColorType, Encoder};
+use std::path::{Component, Path};
+use std::time::Duration;
+
+const MIB: usize = 1 << 20;
+
+pub const PNG: Target = Target {
+    name: "png",
+    readers: &["texture_png::import"],
+    shape: Shape::Packet,
+    seeds: || {
+        let mut seeds = Vec::new();
+        for (color, depth, row) in [
+            (ColorType::Rgba, BitDepth::Eight, 4 * 9),
+            (ColorType::Rgb, BitDepth::Sixteen, 6 * 9),
+            (ColorType::GrayscaleAlpha, BitDepth::Eight, 2 * 9),
+            (ColorType::Grayscale, BitDepth::One, 2),
+            (ColorType::Indexed, BitDepth::Two, 3),
+        ] {
+            let mut file = Vec::new();
+            let mut encoder = Encoder::new(&mut file, 9, 5);
+            encoder.set_color(color);
+            encoder.set_depth(depth);
+            if color == ColorType::Indexed {
+                encoder.set_palette([9; 12].as_slice());
+                encoder.set_trns([0, 100].as_slice());
+            }
+            if color == ColorType::Rgba {
+                encoder.set_animated(2, 0).unwrap();
+            }
+            let pixels: Vec<u8> = (0..row * 5).map(|i| i as u8).collect();
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&pixels).unwrap();
+            if color == ColorType::Rgba {
+                writer.write_image_data(&pixels).unwrap();
+            }
+            writer.finish().unwrap();
+            seeds.push(file);
+        }
+        seeds
+    },
+    max_len: 4096,
+    // The decoded picture, its RGBA copy, and what the decoder may use itself.
+    max_memory: 2 * Texture::MAX_FILE_BYTES + 2 * 16 * MIB,
+    max_time: Duration::from_secs(5),
+    run: |input| {
+        let mut input = input.to_vec();
+        repair_checksums(&mut input);
+        let Ok(texture) = texture_png::import(&input) else {
+            return false;
+        };
+        assert_eq!(Texture::decode(&texture.encode()), Ok(texture));
+        true
+    },
+};
+
+/// Otherwise nearly every damaged picture would be refused for its checksums.
+fn repair_checksums(file: &mut [u8]) {
+    let mut at = 8;
+    while let Some(&[a, b, c, d]) = file.get(at..).and_then(|rest| rest.first_chunk()) {
+        let end = at + 8 + u32::from_be_bytes([a, b, c, d]) as usize;
+        let Some(chunk) = file.get(at + 4..end) else {
+            return;
+        };
+        let sum = !chunk.iter().fold(!0u32, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
+                (sum >> 1) ^ (0xEDB8_8320 * (sum & 1))
+            })
+        });
+        let Some(place) = file.get_mut(end..end + 4) else {
+            return;
+        };
+        place.copy_from_slice(&sum.to_be_bytes());
+        at = end + 4;
+    }
+}
+
+fn picture() -> Texture {
+    Texture {
+        width: 3,
+        height: 2,
+        rgba: (0..24).collect(),
+    }
+}
+
+/// What a texture's engine file holds, without the header.
+pub const TEXTURE: Target = Target {
+    name: "texture",
+    readers: &["assets::texture::Texture::decode"],
+    shape: Shape::Packet,
+    seeds: || vec![picture().encode()],
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let texture = Texture::decode(input);
+        if let Ok(texture) = &texture {
+            assert_eq!(texture.encode(), input);
+        }
+        texture.is_ok()
+    },
+};
+
+const FILE: &str = "textures/a.png";
+
+/// A whole file that says it is an engine file, as a source hands it over.
+pub const ENGINE_FILE: Target = Target {
+    name: "engine_file",
+    readers: &[
+        "assets::engine_file::read",
+        "assets::engine_file::is_engine_file",
+        "assets::loader::Loader::load",
+    ],
+    shape: Shape::Packet,
+    seeds: || {
+        let mut importers = Importers::default();
+        let importer = Importer::new("fuzz", 1, &["png"], |_| Ok(picture()));
+        importers.add(importer).unwrap();
+        let source = Embedded(&[(FILE, b"")]);
+        let assets = Assets::new(vec![Box::new(source)], importers, None);
+        vec![assets.engine_file::<Texture>(FILE).unwrap()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        struct Given(Vec<u8>);
+        impl assets::Source for Given {
+            fn read(&self, _: &Name, _: usize) -> Result<Vec<u8>, assets::Error> {
+                Ok(self.0.clone())
+            }
+            fn stamp(&self, _: &Name) -> Option<assets::Stamp> {
+                None
+            }
+        }
+        let source = Box::new(Given(input.into()));
+        let assets = Assets::new(vec![source], Importers::default(), None);
+        let file = assets.engine_file::<Texture>(FILE);
+        assert!(file.as_ref().is_ok_and(|file| file == input) || file.is_err());
+        file.is_ok()
+    },
+};
+
+/// Maps name their textures.
+pub const NAME: Target = Target {
+    name: "asset_name",
+    readers: &[],
+    shape: Shape::Packet,
+    seeds: || {
+        [
+            "textures/brick wall.png",
+            "a/b/c.d.e",
+            "sounds/\u{e9}.ogg",
+            "aux1/con-1",
+        ]
+        .map(Vec::from)
+        .into()
+    },
+    max_len: 300,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(text) = std::str::from_utf8(input) else {
+            return false;
+        };
+        let Ok(name) = Name::new(text) else {
+            return false;
+        };
+        assert_eq!(name.as_str(), text);
+        // The system must see the same folders in it, and nothing else.
+        let parts = Path::new(text).components().map(|part| match part {
+            Component::Normal(part) => part.to_str().unwrap(),
+            other => panic!("{other:?} in {text:?}"),
+        });
+        assert!(parts.eq(text.split('/')));
+        assert!(!text.contains(['\\', ':']) && !text.contains(char::is_control));
+        true
+    },
+};
