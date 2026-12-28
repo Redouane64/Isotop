@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+mod commands;
+mod conversations;
+mod entities;
+mod maps;
+mod packets;
+
+use crate::Target;
+
+pub static TARGETS: &[Target] = &[
+    maps::TEXT,
+    maps::BUILD,
+    maps::PHYSICS,
+    entities::ENTITIES,
+    commands::INPUT,
+    packets::TO_SERVER,
+    packets::TO_CLIENT,
+    packets::UDP,
+    conversations::SERVER,
+    conversations::CLIENT,
+];
