@@ -1,7 +1,8 @@
 name: Fuzz
 on:
   schedule:
-    - cron: "17 2 * * *"
+    # Mondays. Every run costs about 11 Actions minutes.
+    - cron: "17 2 * * 1"
   workflow_dispatch:
     inputs:
       seconds:
@@ -15,13 +16,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup update stable && rustup default stable
       - run: cargo run --locked --profile fuzz -p fuzz -- "$SECONDS_EACH"
         env:
           SECONDS_EACH: ${{ inputs.seconds || 100 }}
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failing-inputs
           path: target/fuzzing/

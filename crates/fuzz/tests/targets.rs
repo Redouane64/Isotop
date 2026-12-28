@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 /// The same inputs every time, so that a change is not blamed for an old
-/// mistake. The nightly run looks for new ones.
+/// mistake. The weekly run looks for new ones.
 #[test]
 fn a_short_pass_over_every_target() {
     let targets: Vec<_> = TARGETS.iter().collect();
@@ -36,7 +36,7 @@ static BROKEN: Target = Target {
     seeds: || vec![b"ok".into()],
     max_len: 100,
     max_memory: 1 << 20,
-    max_time: Duration::from_secs(1),
+    max_time: Duration::from_secs(3),
     run: |input| {
         if input.first() == Some(&0) {
             match std::env::var("BROKEN").unwrap().as_str() {

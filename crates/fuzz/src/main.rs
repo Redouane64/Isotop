@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if targets.len() != fuzz::TARGETS.len() && targets.len() != names.len() {
         return Err("there is no such target; see `fuzz help`".into());
     }
-    // Different every time, so that every night tries something new.
+    // Different every time, so that every run tries something new.
     let seed = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
     let failures = fuzz::run_all(&targets, Duration::from_secs(seconds), seed);
     if failures.is_empty() {

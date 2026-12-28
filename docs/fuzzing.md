@@ -9,11 +9,11 @@ Maps and packets can come from strangers. The `fuzz` crate takes valid ones, dam
     cargo run --profile fuzz -p fuzz -- 600 server   # only this target
     cargo run --profile fuzz -p fuzz -- help         # list the targets
 
-Two targets run at once. The `Fuzz` workflow runs all of them every night, for 100 seconds each. Start it by hand on GitHub to choose a longer time.
+Two targets run at once. The `Fuzz` workflow runs all of them every Monday, for 100 seconds each. Start it by hand on GitHub to choose a longer time.
 
 ## When it finds something
 
-The error names the file with the input, in `target/fuzzing`. After a nightly run it is in the artifact `failing-inputs`.
+The error names the file with the input, in `target/fuzzing`. After a run on GitHub it is in the artifact `failing-inputs`.
 
 1. Move the file to `crates/fuzz/failures/<target>/`, with a name that says what is wrong. `cargo test -p fuzz` now fails every time.
 2. Fix the reader, and leave the file there. Every later run reads it first.

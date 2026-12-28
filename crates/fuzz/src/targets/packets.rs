@@ -67,12 +67,12 @@ pub const UDP: Target = Target {
     max_memory: MAX_MEMORY,
     max_time: MAX_TIME,
     run: |input| {
+        let bind = || Udp::bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
         thread_local! {
-            static SOCKETS: RefCell<[Udp; 2]> = RefCell::new(
-                [0; 2].map(|_| Udp::bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap()),
-            );
+            static SOCKETS: RefCell<Option<[Udp; 2]>> = const { RefCell::new(None) };
         }
-        SOCKETS.with_borrow_mut(|[from, to]| {
+        SOCKETS.with_borrow_mut(|sockets| {
+            let [from, to] = sockets.get_or_insert_with(|| [bind(), bind()]);
             let address = to.address().unwrap();
             from.send(address, input).unwrap();
             let mut buffer = [0; MAX_PACKET + 1];
@@ -84,10 +84,12 @@ pub const UDP: Target = Target {
                     return true;
                 }
                 if cfg!(windows) && input.len() > buffer.len() {
-                    break; // Windows drops these.
+                    return true; // Windows drops these.
                 }
                 std::thread::yield_now();
             }
+            // If it still arrives, it must not be taken for the next one.
+            *sockets = None;
             true
         })
     },
