@@ -37,7 +37,7 @@ Add a map file to see your own map; [docs/maps.md](docs/maps.md) explains the fo
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p host`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
-- Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking.
+- Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.

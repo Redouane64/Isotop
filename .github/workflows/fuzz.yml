@@ -1,0 +1,27 @@
+name: Fuzz
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds for each target. Two targets run at once.
+        type: number
+        default: 100
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo run --locked --profile fuzz -p fuzz -- "$SECONDS_EACH"
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || 100 }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failing-inputs
+          path: target/fuzzing/

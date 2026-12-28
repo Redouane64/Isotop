@@ -45,3 +45,9 @@ tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
 # Unoptimised, the CPU renderer and the lighting are too slow to test with.
 [profile.dev]
 opt-level = 1
+
+# Fast, but still notices numbers that overflow.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

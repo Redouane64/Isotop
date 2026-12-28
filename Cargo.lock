@@ -383,6 +383,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "fuzz"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "game_client",
+ "game_server",
+ "game_shared",
+ "glam",
+ "map_api",
+ "map_build",
+ "map_text",
+ "net_api",
+ "net_memory",
+ "net_udp",
+ "physics_api",
+ "physics_classic",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "game_client"
 version = "0.1.0"
 dependencies = [
