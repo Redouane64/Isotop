@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! The only crate that knows which renderers exist. Cargo features choose what
 //! is compiled in; `open` chooses among those at run time.
 

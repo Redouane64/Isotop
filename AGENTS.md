@@ -18,6 +18,7 @@
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
+- Start every Rust file with the two license lines that the existing files have. CI checks this.
 - Any capability a person gets in the editor must also be available as a command, so agents can use it.
 
 ## Add a renderer

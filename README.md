@@ -20,3 +20,7 @@ This is an early start: one lit room, drawn through a single interface by two in
 Programs write logs and crash reports to `logs/`. Set `ISOTOPE_LOG=debug` to see more in the console.
 
 Coding agents should read [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE), copyright (c) 2026 Redhouane Sobaihi.

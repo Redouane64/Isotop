@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! `host [auto|gl|soft] [out.png]` draws the room and saves a screenshot.
 
 use render_api::Target;

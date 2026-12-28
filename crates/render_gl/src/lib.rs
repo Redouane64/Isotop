@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! OpenGL 3.1+, OpenGL ES 3.0 and WebGL2.
 //!
 //! The code sticks to what all three share, so there are no `layout(location)`

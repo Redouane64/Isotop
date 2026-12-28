@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! Renders on the CPU. Slow, but it needs no GPU or driver, which suits
 //! automated tests and screenshots, and it keeps the renderer contract honest.
 

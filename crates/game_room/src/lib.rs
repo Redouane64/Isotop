@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! A stand-in for the game: one lit room with a crate in it. It depends on
 //! `render_api` only, so it cannot tell which renderer is drawing it.
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! Every backend must pass these. A new renderer is done when it does.
 
 use host::{BACKENDS, open};

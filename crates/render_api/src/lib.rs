@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! The contract between the engine and any renderer.
 //!
 //! Nothing here names a graphics API. Games describe *what* to draw (meshes,

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
 //! Logging and crash reports for every program: editor, game and server.
 //!
 //! Modules only write `tracing` events (`tracing::info!` and friends). A program
