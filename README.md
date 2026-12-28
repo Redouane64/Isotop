@@ -13,6 +13,7 @@ This is an early start: one lit room, drawn through a single interface by two in
 | `render_api` | The renderer interface | no other crate here |
 | `render_gl` | OpenGL renderer | `render_api` |
 | `render_soft` | CPU renderer for tests and screenshots | `render_api` |
+| `commands` | Every action as a named command, for people and coding agents | no other crate here |
 | `diagnostics` | Logging and crash reports for every program | no other crate here |
 | `game_room` | Stand-in game | `render_api` |
 | `host` | Program that picks the modules | all of them |
