@@ -28,7 +28,7 @@ See it with `cargo run -p host -- soft room.png my.map`. Add a camera as `x,y,z,
 |---|---|
 | `ambient R G B` | Light that reaches everywhere |
 | `light` | `at X Y Z` and `radius` are required. `color` is white and `brightness` is 1 unless given. The light fades to nothing at its radius. |
-| `spawn` | `at X Y Z` is where the feet go. `facing` is 0 unless given. A map needs at least one. |
+| `spawn` | `at X Y Z` is where the feet go. Leave as much space as a player needs, or whoever appears there is stuck. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
 
@@ -55,4 +55,4 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures, and 1,000 metres from the middle in each direction.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate.

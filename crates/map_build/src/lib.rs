@@ -15,6 +15,9 @@ const SPACING: f32 = 0.25;
 /// Larger faces get wider spacing instead of more points.
 const MAX_POINTS: u32 = 128;
 const MAX_PAGES: usize = 64;
+/// How often a point or a line may be compared with a brush in one map. That is
+/// about half a minute of work, where a hostile map could ask for years.
+const MAX_WORK: u64 = 10_000_000_000;
 
 pub struct Level {
     pub parts: Vec<Part>,
@@ -32,16 +35,22 @@ pub struct Part {
     pub indices: Vec<u32>,
 }
 
-/// Fails only if the map needs more lightmaps than the limit.
+/// Fails only if the map needs more lightmaps or more work than the limits.
 pub fn build(map: &Map) -> Result<Level, &'static str> {
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
     };
     let mut shelf = Shelf::default();
+    let mut work = 0;
     for face in map.brushes.iter().flat_map(Brush::faces) {
         let grid = Grid::new(face);
-        let Some(light) = grid.light(map, face) else {
+        let around = Around::new(map, face);
+        work += around.work(map, &grid);
+        if work > MAX_WORK {
+            return Err("the map has too many shapes and lights close together to light");
+        }
+        let Some(light) = grid.light(map, face, &around) else {
             continue; // Buried in other brushes, so nobody can see it.
         };
         let (page, x, y) = shelf.place(grid.width, grid.height);
@@ -130,6 +139,49 @@ impl Shelf {
     }
 }
 
+/// What can matter to the light on one face.
+struct Around<'a> {
+    /// Brushes that may cover parts of the face.
+    covers: Vec<&'a Brush>,
+    /// Lights that may reach it, each with the brushes that may be in between.
+    lights: Vec<(&'a Light, Vec<&'a Brush>)>,
+}
+
+impl<'a> Around<'a> {
+    fn new(map: &'a Map, face: &Face) -> Self {
+        // Light is calculated slightly above the face.
+        let min = face.corners().iter().copied().fold(Vec3::MAX, Vec3::min) - 0.02;
+        let max = face.corners().iter().copied().fold(Vec3::MIN, Vec3::max) + 0.02;
+        let within = |min: Vec3, max: Vec3| -> Vec<&Brush> {
+            let touches = |b: &&Brush| {
+                let (low, high) = b.bounds();
+                low.cmple(max).all() && high.cmpge(min).all()
+            };
+            map.brushes.iter().filter(touches).collect()
+        };
+        let reaches = |l: &&Light| {
+            let height = face.plane.normal.dot(l.position) - face.plane.distance;
+            height > 0.0 && l.position.distance(l.position.clamp(min, max)) < l.radius
+        };
+        let lights = map.lights.iter().filter(reaches);
+        Self {
+            covers: within(min, max),
+            lights: lights
+                .map(|l| (l, within(min.min(l.position), max.max(l.position))))
+                .collect(),
+        }
+    }
+
+    /// Finding the brushes, comparing every sample with them, and `Grid::fill`.
+    fn work(&self, map: &Map, grid: &Grid) -> u64 {
+        let find = map.brushes.len() * (1 + self.lights.len()) + map.lights.len();
+        let between: usize = self.lights.iter().map(|(_, b)| 1 + b.len()).sum();
+        let sample = 4 * (1 + self.covers.len() + between) as u64;
+        let (width, height) = (u64::from(grid.width), u64::from(grid.height));
+        find as u64 + width * height * (sample + width + height)
+    }
+}
+
 /// The points on a face where light is calculated.
 struct Grid {
     right: Vec3,
@@ -180,16 +232,8 @@ impl Grid {
     }
 
     /// The light at every point, row by row. `None` if none of them is in the open.
-    fn light(&self, map: &Map, face: &Face) -> Option<Vec<Vec3>> {
+    fn light(&self, map: &Map, face: &Face, around: &Around) -> Option<Vec<Vec3>> {
         let normal = face.plane.normal;
-        let lights: Vec<&Light> = map
-            .lights
-            .iter()
-            .filter(|l| {
-                let height = normal.dot(l.position) - face.plane.distance;
-                height > 0.0 && height < l.radius
-            })
-            .collect();
         let mut points: Vec<Option<Vec3>> = Vec::new();
         for y in 0..self.height {
             for x in 0..self.width {
@@ -198,8 +242,8 @@ impl Grid {
                 for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
                     let point = Vec2::new(x as f32 + dx, y as f32 + dy);
                     let p = pull_inside(self.position(point), face) + normal * 0.01;
-                    if !map.brushes.iter().any(|b| contains(b, p)) {
-                        sum += light_at(map, &lights, p, normal);
+                    if !around.covers.iter().any(|b| contains(b, p)) {
+                        sum += map.ambient + light_at(&around.lights, p, normal);
                         count += 1.0;
                     }
                 }
@@ -261,14 +305,14 @@ fn contains(brush: &Brush, p: Vec3) -> bool {
             .all(|f| f.plane.normal.dot(p) < f.plane.distance)
 }
 
-fn light_at(map: &Map, lights: &[&Light], p: Vec3, normal: Vec3) -> Vec3 {
-    let mut total = map.ambient;
-    for light in lights {
+fn light_at(lights: &[(&Light, Vec<&Brush>)], p: Vec3, normal: Vec3) -> Vec3 {
+    let mut total = Vec3::ZERO;
+    for (light, between) in lights {
         let to_light = light.position - p;
         let distance = to_light.length().max(0.001);
         let facing = normal.dot(to_light) / distance;
         let near = 1.0 - distance / light.radius;
-        if facing > 0.0 && near > 0.0 && !map.brushes.iter().any(|b| blocks(b, p, light.position)) {
+        if facing > 0.0 && near > 0.0 && !between.iter().any(|b| blocks(b, p, light.position)) {
             total += light.color * facing * near * near;
         }
     }
@@ -339,6 +383,14 @@ mod tests {
         assert!(floor(&level, 1.5, 0.0) > floor(&level, 3.5, 0.0));
         assert!(floor(&level, 3.5, 0.0) > 10);
         assert_eq!(floor(&level, 1.5, 0.0), floor(&level, 0.0, -1.5));
+    }
+
+    #[test]
+    fn maps_that_would_take_forever_are_refused() {
+        let mut map = map_text::parse(ROOM.as_bytes()).unwrap();
+        map.brushes = vec![map.brushes[0].clone(); map_api::MAX_BRUSHES];
+        map.lights = vec![map.lights[0]; map_api::MAX_LIGHTS];
+        assert!(build(&map).is_err());
     }
 
     #[test]

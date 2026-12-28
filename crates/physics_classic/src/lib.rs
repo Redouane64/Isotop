@@ -37,6 +37,12 @@ const MAX_VELOCITY: f32 = 2000.0 * UNIT;
 const GAP: f32 = 0.001;
 /// Rounding, or a spawn exactly on the floor, still counts as outside.
 const TOUCHING: f32 = GAP / 2.0;
+/// Coming closer to a surface by less than this in one move is only rounding.
+/// Without it, players sliding along a turned wall would hang in the air.
+const PARALLEL: f32 = 1e-4;
+/// Speed away from a surface after touching it: more than rounding can add up to
+/// at the edge of the largest map.
+const NUDGE: f32 = 0.004;
 
 pub struct Classic {
     solids: Vec<Solid>,
@@ -128,7 +134,8 @@ impl Solid {
             let a = plane.normal.dot(from) - distance;
             let b = plane.normal.dot(to) - distance;
             if a > -TOUCHING {
-                if b >= a || b >= GAP {
+                let parallel = b >= a || (a - b < PARALLEL && b > 0.0);
+                if parallel || b >= GAP {
                     return; // Never gets to this face.
                 }
                 starts_outside = true;
@@ -280,8 +287,8 @@ impl Step<'_> {
 
 /// The part of a velocity that runs along every surface touched so far.
 fn redirect(velocity: Vec3, surfaces: &[Vec3]) -> Vec3 {
-    let along = |v: Vec3, normal: Vec3| v - normal * v.dot(normal);
-    let is_free = |v: Vec3| surfaces.iter().all(|n| v.dot(*n) >= -1e-4);
+    let along = |v: Vec3, normal: Vec3| v - normal * (v.dot(normal) - NUDGE);
+    let is_free = |v: Vec3| surfaces.iter().all(|n| v.dot(*n) >= -2.0 * NUDGE);
     for &normal in surfaces {
         let v = along(velocity, normal);
         if is_free(v) {
@@ -433,6 +440,26 @@ mod tests {
         let slanted = walk(&world(""), Vec3::new(8.0, 0.0, 0.0), command, 60);
         assert!((slanted.position.x - wall).abs() < 0.01);
         assert!(slanted.position.y > 2.0, "slides along the wall");
+    }
+
+    #[test]
+    fn falling_along_a_turned_wall_never_stops() {
+        for degrees in 1..90 {
+            let world = world(&format!(
+                "box min -2 -2 0 max 2 2 5 texture a turn {degrees}"
+            ));
+            for i in 0..20 {
+                let yaw = i as f32 * 0.3;
+                let from = Vec3::new(-4.0 * yaw.cos(), -4.0 * yaw.sin(), 2.0);
+                let mut player = PlayerState::at(from);
+                player.velocity = -from * 2.0;
+                let command = Command { yaw, ..RUN };
+                for _ in 0..60 {
+                    world.move_player(&mut player, &command, &[], TICK);
+                }
+                assert!(player.on_ground, "turned {degrees}: {player:?}");
+            }
+        }
     }
 
     #[test]

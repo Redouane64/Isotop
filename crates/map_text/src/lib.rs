@@ -14,6 +14,7 @@ pub const FORMAT: Format = Format {
 
 /// Metres that one copy of a texture covers unless the map says otherwise.
 const DEFAULT_TILE: f32 = 2.0;
+const MAX_MESSAGE: usize = 200;
 
 pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     let whole = |message: &str| MapError {
@@ -39,7 +40,8 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
         };
         result.map_err(|message| MapError {
             line: Some(i + 1),
-            message,
+            // It repeats words from the file, which can be megabytes long.
+            message: message.chars().take(MAX_MESSAGE).collect(),
         })?;
     }
     if !has_header {
@@ -377,6 +379,8 @@ mod tests {
                 .contains("spawn")
         );
         assert!(parse(b"\xff").is_err());
+        let long = with(&"x".repeat(100_000)).unwrap_err();
+        assert!(long.message.len() <= MAX_MESSAGE);
     }
 
     /// Shuffled pieces of real statements must give a map or an error.

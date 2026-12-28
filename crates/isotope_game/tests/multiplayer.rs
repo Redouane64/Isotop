@@ -196,6 +196,27 @@ fn a_client_that_vanishes_makes_room() {
     assert_eq!(game.server.player_count(), 0);
 }
 
+#[test]
+fn every_spawn_leaves_room_to_walk() {
+    for name in content::map_names() {
+        let (map, _) = load_map()(name).unwrap();
+        let physics = (physics_classic::BACKEND.create)(&map);
+        for spawn in &map.spawns {
+            let mut player = PlayerState::at(spawn.position);
+            let walk = Command {
+                forward: 127,
+                yaw: spawn.yaw,
+                ..STILL
+            };
+            for _ in 0..30 {
+                physics.move_player(&mut player, &walk, &[], TICK_SECONDS);
+            }
+            let moved = player.position.distance(spawn.position);
+            assert!(moved > 0.5, "stuck in {name} at {}", spawn.position);
+        }
+    }
+}
+
 /// Speaks the protocol by hand, to do what the real client never would.
 struct Attacker {
     endpoint: Endpoint,

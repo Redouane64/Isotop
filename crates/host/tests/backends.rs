@@ -174,7 +174,15 @@ fn game_code_depends_only_on_interfaces() {
 fn the_server_has_no_graphics() {
     let found = dependencies("isotope_server");
     assert!(found.iter().any(|d| d == "game_server"));
-    for banned in ["render_api", "platform_api", "winit", "glow", "glutin"] {
+    for banned in [
+        "render_api",
+        "platform_api",
+        "winit",
+        "glow",
+        "glutin",
+        "cpal",
+        "rodio",
+    ] {
         assert!(
             !found.iter().any(|d| d == banned),
             "the server depends on {banned}"
