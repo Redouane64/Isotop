@@ -170,7 +170,10 @@ pub fn fuzz(target: &'static Target, time: Duration, seed: u64) -> Result<(), St
             pool.extend(known);
             let mut random = Random(seed);
             while start.elapsed() < time {
-                let mut input = mutate(target.shape, &pool, &mut random);
+                // Without a steady return to the seeds, the inputs drift to
+                // simple ones, which survive damage best.
+                let from = if random.below(2) == 0 { fixed } else { pool.len() };
+                let mut input = mutate(target.shape, &pool[..from], &mut random);
                 input.truncate(target.max_len);
                 if run(&input).ok_or("it panicked")? && kept_sizes.contains(&input.len()) {
                     if pool.len() < fixed + MAX_KEPT {
