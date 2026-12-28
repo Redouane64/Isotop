@@ -45,7 +45,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ matrix.system }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ matrix.system }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', '.github/workflows/ci.yml') }}
           restore-keys: cargo-${{ matrix.system }}-${{ env.RUST }}-
 
       # Linux checks the code with overflow checks on. The other two test the

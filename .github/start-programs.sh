@@ -60,4 +60,15 @@ start() {
 check_libraries isotope-server
 check_libraries isotope-game
 start isotope-server "listening port=" "$programs/isotope-server" --listen 127.0.0.1:0
-start isotope-game "map ready to draw" "$programs/isotope-game"
+if [ "$RUNNER_OS" = Windows ]; then
+  # Without a graphics driver, as here, Windows offers only OpenGL 1.1. The game
+  # can open its window and ask for more, but not draw.
+  timeout 30 "$programs/isotope-game" 2>game.log || true
+  cat game.log
+  if ! grep -q "needs OpenGL 3.1 .* found 1.1" game.log || ls logs/*crash* 2>/dev/null; then
+    echo "::error::isotope-game did not get as far as asking for OpenGL"
+    exit 1
+  fi
+else
+  start isotope-game "map ready to draw" "$programs/isotope-game"
+fi
