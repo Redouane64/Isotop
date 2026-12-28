@@ -68,6 +68,9 @@ jobs:
       - name: The programs start and need nothing installed
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} .github/start-programs.sh target/release
 
+      - if: runner.os == 'Linux'
+        run: cargo bench -p world --locked
+
       - name: Pack the programs
         if: true
         run: |
