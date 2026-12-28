@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Every reader of outside data must have a fuzz target.
+//!
+//! A function counts as a reader if it is public, or part of a public type or
+//! an interface, and takes bytes or what was read from a map; or if it reads a
+//! file or receives a packet itself. This works on the text of the source, so
+//! it misses a reader that gets its data in some other form.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use syn::visit::{self, Visit};
+
+/// Functions that look like readers, and why nothing has to fuzz them.
+const NOT_READERS: &[(&str, &str)] = &[
+    ("diagnostics::FileWriter::write", "writes our own log"),
+    ("diagnostics::History::write", "writes our own log"),
+    (
+        "game_client::scene::Scene::load",
+        "leaves the map to map_build",
+    ),
+    ("game_shared::checksum", "adds up bytes, whatever they mean"),
+    ("host::read_file", "leaves the file to map_text"),
+    (
+        "net_memory::Endpoint::receive",
+        "copies packets as they are",
+    ),
+    ("net_memory::Endpoint::send", "copies packets as they are"),
+    ("net_udp::Udp::send", "sends our own packets"),
+];
+
+/// Types that hold outside data.
+const DATA: &[&str] = &["Read", "BufRead", "Map", "MapEntity", "Call"];
+/// Functions that fetch it.
+const FETCH: &[&str] = &[
+    "read",
+    "read_to_end",
+    "read_to_string",
+    "recv",
+    "recv_from",
+    "receive",
+    "from_slice",
+    "from_str",
+    "from_reader",
+    "stdin",
+];
+
+struct Finder {
+    path: Vec<String>,
+    found: BTreeSet<String>,
+}
+
+impl Finder {
+    fn check(&mut self, public: bool, signature: &syn::Signature, body: Option<&syn::Block>) {
+        let mut outside = Outside(false);
+        if public {
+            signature
+                .inputs
+                .iter()
+                .for_each(|i| outside.visit_fn_arg(i));
+            outside.visit_generics(&signature.generics);
+        }
+        if let Some(body) = body {
+            Fetches(&mut outside.0).visit_block(body);
+        }
+        if outside.0 {
+            let path = self.path.join("::");
+            self.found.insert(format!("{path}::{}", signature.ident));
+        }
+    }
+
+    fn inside(&mut self, name: String, visit: impl FnOnce(&mut Self)) {
+        self.path.push(name);
+        visit(self);
+        self.path.pop();
+    }
+}
+
+fn is_test(attributes: &[syn::Attribute]) -> bool {
+    let is_test = |a: &syn::Attribute| {
+        a.path().is_ident("cfg")
+            && a.parse_args::<syn::Ident>()
+                .is_ok_and(|condition| condition == "test")
+    };
+    attributes.iter().any(is_test)
+}
+
+fn is_public(visibility: &syn::Visibility) -> bool {
+    matches!(visibility, syn::Visibility::Public(_))
+}
+
+impl<'a> Visit<'a> for Finder {
+    fn visit_item_mod(&mut self, item: &'a syn::ItemMod) {
+        if !is_test(&item.attrs) {
+            self.inside(item.ident.to_string(), |s| visit::visit_item_mod(s, item));
+        }
+    }
+
+    fn visit_item_fn(&mut self, item: &'a syn::ItemFn) {
+        self.check(is_public(&item.vis), &item.sig, Some(&item.block));
+    }
+
+    fn visit_item_impl(&mut self, item: &'a syn::ItemImpl) {
+        let syn::Type::Path(own) = &*item.self_ty else {
+            return;
+        };
+        let name = own.path.segments.last().unwrap().ident.to_string();
+        self.inside(name, |s| {
+            for inner in &item.items {
+                if let syn::ImplItem::Fn(f) = inner {
+                    let public = is_public(&f.vis) || item.trait_.is_some();
+                    s.check(public, &f.sig, Some(&f.block));
+                }
+            }
+        });
+    }
+}
+
+/// Whether a signature takes outside data.
+struct Outside(bool);
+
+impl<'a> Visit<'a> for Outside {
+    fn visit_type_slice(&mut self, slice: &'a syn::TypeSlice) {
+        if let syn::Type::Path(element) = &*slice.elem {
+            self.0 |= element.path.is_ident("u8");
+        }
+        visit::visit_type_slice(self, slice);
+    }
+
+    fn visit_path_segment(&mut self, segment: &'a syn::PathSegment) {
+        // `Map<String, Value>` is a JSON object that something else has read.
+        let other_map = segment.ident == "Map" && !segment.arguments.is_none();
+        self.0 |= !other_map && DATA.iter().any(|name| segment.ident == name);
+        visit::visit_path_segment(self, segment);
+    }
+}
+
+/// Whether a body fetches outside data.
+struct Fetches<'b>(&'b mut bool);
+
+impl<'a> Visit<'a> for Fetches<'_> {
+    fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
+        if let syn::Expr::Path(function) = &*call.func {
+            let mut names = function.path.segments.iter().rev().map(|s| &s.ident);
+            let name = names.next().unwrap();
+            // Others may well call a function of their own `read`.
+            let other_read = name == "read" && names.next().is_none_or(|module| module != "fs");
+            *self.0 |= !other_read && FETCH.iter().any(|f| name == f);
+        }
+        visit::visit_expr_call(self, call);
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'a syn::ExprMethodCall) {
+        // The function that `self.receive()` calls is found by itself.
+        let own = matches!(&*call.receiver, syn::Expr::Path(p) if p.path.is_ident("self"));
+        *self.0 |= !own && FETCH.iter().any(|f| call.method == f);
+        visit::visit_expr_method_call(self, call);
+    }
+}
+
+fn find(source: &str, module: Vec<String>) -> BTreeSet<String> {
+    let mut finder = Finder {
+        path: module,
+        found: BTreeSet::new(),
+    };
+    finder.visit_file(&syn::parse_file(source).unwrap());
+    finder.found
+}
+
+fn source_files(directory: &Path, module: &[String]) -> Vec<(PathBuf, Vec<String>)> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        let mut module = module.to_vec();
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        if !["lib", "main", "mod"].contains(&name) {
+            module.push(name.into());
+        }
+        if path.is_dir() {
+            files.extend(source_files(&path, &module));
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            files.push((path, module));
+        }
+    }
+    files
+}
+
+#[test]
+fn every_reader_has_a_fuzz_target() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut found = BTreeSet::new();
+    for entry in fs::read_dir(crates).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        if name == "fuzz" || !entry.path().join("src").is_dir() {
+            continue;
+        }
+        for (path, module) in source_files(&entry.path().join("src"), &[name]) {
+            found.extend(find(&fs::read_to_string(path).unwrap(), module));
+        }
+    }
+    let fuzzed = fuzz::TARGETS.iter().flat_map(|t| t.readers.iter().copied());
+    let known: BTreeSet<String> = fuzzed
+        .chain(NOT_READERS.iter().map(|(name, _)| *name))
+        .map(String::from)
+        .collect();
+    let missing: Vec<_> = found.difference(&known).collect();
+    assert!(
+        missing.is_empty(),
+        "these read outside data without a fuzz target (docs/fuzzing.md): {missing:#?}"
+    );
+    let gone: Vec<_> = known.difference(&found).collect();
+    assert!(gone.is_empty(), "these no longer exist: {gone:#?}");
+}
+
+#[test]
+fn readers_are_recognised() {
+    let source = "
+        pub fn bytes(a: &[u8]) {}
+        pub fn any(a: impl std::io::Read) {}
+        pub fn bounded<R: Read>(a: R) {}
+        pub fn map(a: &map_api::Map) {}
+        pub fn object(a: &Map<String, Value>) { schema::read(a) }
+        fn fetches() { let a = std::fs::read(name); }
+        pub fn numbers(a: &[u32]) {}
+        fn private(a: &[u8]) {}
+        impl Transport for Udp { fn receive(&mut self, a: &mut [u8]) {} }
+        impl Udp { fn private(&self, a: &[u8]) {} fn polls(&self) { self.0.recv_from(b) }
+            fn calls(&self) { self.polls(); self.receive(b) } }
+        mod inner { pub fn bytes(a: &[u8]) {} }
+        #[cfg(test)] mod tests { pub fn bytes(a: &[u8]) {} }";
+    let found = find(source, vec!["x".into()]);
+    let expected = [
+        "x::Udp::polls",
+        "x::Udp::receive",
+        "x::any",
+        "x::bounded",
+        "x::bytes",
+        "x::fetches",
+        "x::inner::bytes",
+        "x::map",
+    ];
+    assert_eq!(found, expected.map(String::from).into());
+}
