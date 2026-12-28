@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Whole games in one process: a real server and real clients on a network
+//! that can be made as bad as a test needs.
+
+use game_client::session::{Session, SessionError};
+use game_client::{Client, Config};
+use game_server::Server;
+use game_shared::protocol::*;
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
+use isotope_game::{load_map, local_server};
+use net_api::{MAX_PACKET, Transport};
+use net_memory::{Endpoint, Network};
+use physics_api::{Command, PlayerState};
+use platform_api::{Event, Key, MouseButton, Platform, WindowOptions};
+use platform_test::Scripted;
+use std::cell::RefCell;
+use std::net::SocketAddr;
+use std::rc::Rc;
+use std::time::Duration;
+
+const STILL: Command = Command {
+    forward: 0,
+    side: 0,
+    yaw: 0.0,
+    pitch: 0.0,
+    jump: false,
+    duck: false,
+};
+
+struct Game {
+    network: Network,
+    server: Server,
+    address: SocketAddr,
+    now: Duration,
+}
+
+impl Game {
+    fn new(network: Network, max_players: usize) -> Self {
+        let (server, address) = local_server(&network, "room", max_players).unwrap();
+        Self {
+            network,
+            server,
+            address,
+            now: Duration::ZERO,
+        }
+    }
+
+    fn session(&self) -> Session {
+        let transport = Box::new(self.network.endpoint());
+        Session::new(
+            transport,
+            self.address,
+            physics_classic::BACKEND,
+            load_map(),
+        )
+        .unwrap()
+    }
+
+    /// One tick for the network, the server and every client.
+    fn step(&mut self, clients: &mut [(&mut Session, Command)]) -> Result<(), SessionError> {
+        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+        self.now += tick;
+        self.network.advance(tick);
+        self.server.update(self.now);
+        for (session, command) in clients {
+            session.update(self.now, *command)?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn two_players_walk_and_see_each_other_on_a_bad_connection() {
+    // A long way away, and nearer with a terrible connection.
+    for (delay, loss_percent) in [(100, 2), (40, 15)] {
+        let network = Network::with_faults(Duration::from_millis(delay), loss_percent);
+        play_together(network);
+    }
+}
+
+fn play_together(network: Network) {
+    let mut game = Game::new(network, 4);
+    let (mut a, mut b) = (game.session(), game.session());
+    for _ in 0..120 {
+        game.step(&mut [(&mut a, STILL), (&mut b, STILL)]).unwrap();
+    }
+    assert_eq!(game.server.player_count(), 2);
+    let start = a.player().unwrap().position;
+
+    // The first player answers at once, long before the server can.
+    let walk = Command {
+        forward: 127,
+        yaw: 0.3,
+        ..STILL
+    };
+    for _ in 0..6 {
+        game.step(&mut [(&mut a, walk), (&mut b, STILL)]).unwrap();
+    }
+    assert!(a.player().unwrap().position.distance(start) > 0.15);
+
+    let (mut largest_jump, mut largest_other) = (0.0f32, 0.0f32);
+    let seen = |b: &Session, now| b.figures(now)[0].position;
+    for tick in 0..240 {
+        let before = a.eye(game.now).unwrap();
+        let other_before = seen(&b, game.now);
+        let command = Command {
+            yaw: tick as f32 * 0.03,
+            jump: tick % 50 == 0,
+            ..walk
+        };
+        let other = Command {
+            forward: -127,
+            ..command
+        };
+        game.step(&mut [(&mut a, command), (&mut b, other)])
+            .unwrap();
+        largest_jump = largest_jump.max(a.eye(game.now).unwrap().distance(before));
+        largest_other = largest_other.max(seen(&b, game.now).distance(other_before));
+    }
+    println!("largest movement in one tick: {largest_jump} own, {largest_other} other");
+    // Running covers 0.14 m a tick, and jumping up another 0.11 m.
+    assert!(largest_jump < 0.3, "the view jumped by {largest_jump} m");
+    assert!(
+        largest_other < 0.5,
+        "the other player jumped by {largest_other} m"
+    );
+
+    for _ in 0..120 {
+        game.step(&mut [(&mut a, STILL), (&mut b, STILL)]).unwrap();
+    }
+    for (own, viewer) in [(&a, &b), (&b, &a)] {
+        let own = own.player().unwrap().position;
+        let [seen] = viewer.figures(game.now)[..] else {
+            panic!("exactly one other player should be visible");
+        };
+        assert!(seen.position.distance(own) < 0.01, "{seen:?} is at {own}");
+    }
+    assert!(a.player().unwrap().position.distance(start) > 0.5);
+
+    b.leave();
+    for _ in 0..30 {
+        game.step(&mut [(&mut a, STILL)]).unwrap();
+    }
+    assert_eq!(game.server.player_count(), 1);
+    assert!(a.figures(game.now).is_empty());
+}
+
+#[test]
+fn a_full_or_silent_server_gives_a_clear_error() {
+    let mut game = Game::new(Network::default(), 1);
+    let (mut a, mut b) = (game.session(), game.session());
+    for _ in 0..10 {
+        game.step(&mut [(&mut a, STILL)]).unwrap();
+    }
+    let refused = (0..10).find_map(|_| game.step(&mut [(&mut b, STILL)]).err());
+    assert!(matches!(
+        refused,
+        Some(SessionError::Refused(Refusal::Full))
+    ));
+
+    game.server.close();
+    assert!(matches!(
+        a.update(game.now, STILL),
+        Err(SessionError::Closed)
+    ));
+
+    let network = Network::default();
+    let nobody = network.endpoint().address();
+    let mut lonely = Session::new(
+        Box::new(network.endpoint()),
+        nobody,
+        physics_classic::BACKEND,
+        load_map(),
+    )
+    .unwrap();
+    lonely.update(Duration::ZERO, STILL).unwrap();
+    assert!(matches!(
+        lonely.update(Duration::from_secs(11), STILL),
+        Err(SessionError::NoAnswer)
+    ));
+}
+
+#[test]
+fn a_client_that_vanishes_makes_room() {
+    let mut game = Game::new(Network::default(), 1);
+    let mut a = game.session();
+    for _ in 0..10 {
+        game.step(&mut [(&mut a, STILL)]).unwrap();
+    }
+    assert_eq!(game.server.player_count(), 1);
+    for _ in 0..11 * TICKS_PER_SECOND {
+        game.step(&mut []).unwrap();
+    }
+    assert_eq!(game.server.player_count(), 0);
+}
+
+#[test]
+fn every_spawn_leaves_room_to_walk() {
+    for name in content::map_names() {
+        let (map, _) = load_map()(name).unwrap();
+        let physics = (physics_classic::BACKEND.create)(&map);
+        for spawn in &map.spawns {
+            let mut player = PlayerState::at(spawn.position);
+            let walk = Command {
+                forward: 127,
+                yaw: spawn.yaw,
+                ..STILL
+            };
+            for _ in 0..30 {
+                physics.move_player(&mut player, &walk, &[], TICK_SECONDS);
+            }
+            let moved = player.position.distance(spawn.position);
+            assert!(moved > 0.5, "stuck in {name} at {}", spawn.position);
+        }
+    }
+}
+
+/// Speaks the protocol by hand, to do what the real client never would.
+struct Attacker {
+    endpoint: Endpoint,
+    server: SocketAddr,
+}
+
+impl Attacker {
+    fn new(game: &Game) -> Self {
+        Self {
+            endpoint: game.network.endpoint(),
+            server: game.address,
+        }
+    }
+
+    fn send(&mut self, message: ToServer) {
+        self.endpoint.send(self.server, &message.encode()).unwrap();
+    }
+
+    fn answers(&mut self) -> Vec<ToClient> {
+        let mut buffer = [0; MAX_PACKET];
+        let mut answers = Vec::new();
+        while let Some((size, _)) = self.endpoint.receive(&mut buffer).unwrap() {
+            answers.push(ToClient::decode(&buffer[..size]).unwrap());
+        }
+        answers
+    }
+
+    fn token(&mut self, game: &mut Game) -> u64 {
+        self.send(ToServer::Hello { nonce: 1 });
+        game.step(&mut []).unwrap();
+        match self.answers()[..] {
+            [ToClient::Challenge { nonce: 1, token }] => token,
+            ref other => panic!("{other:?}"),
+        }
+    }
+
+    fn join(&mut self, game: &mut Game) -> u64 {
+        let token = self.token(game);
+        self.send(ToServer::Join { nonce: 1, token });
+        game.step(&mut []).unwrap();
+        let welcome = self.answers().into_iter().find_map(|m| match m {
+            ToClient::Welcome { session, .. } => Some(session),
+            _ => None,
+        });
+        welcome.unwrap()
+    }
+}
+
+#[test]
+fn only_the_address_that_got_a_token_can_use_it() {
+    let mut game = Game::new(Network::default(), 4);
+    let (mut honest, mut thief) = (Attacker::new(&game), Attacker::new(&game));
+    let token = honest.token(&mut game);
+    assert_eq!(game.server.player_count(), 0, "a greeting costs nothing");
+    thief.send(ToServer::Join { nonce: 1, token });
+    honest.send(ToServer::Join {
+        nonce: 1,
+        token: token ^ 1,
+    });
+    honest.send(ToServer::Join { nonce: 2, token });
+    game.step(&mut []).unwrap();
+    assert_eq!(game.server.player_count(), 0);
+    honest.send(ToServer::Join { nonce: 1, token });
+    honest.send(ToServer::Join { nonce: 1, token });
+    game.step(&mut []).unwrap();
+    assert_eq!(
+        game.server.player_count(),
+        1,
+        "a repeat is not a new player"
+    );
+}
+
+#[test]
+fn nobody_can_act_for_another_player() {
+    let mut game = Game::new(Network::default(), 4);
+    let (mut victim, mut thief) = (Attacker::new(&game), Attacker::new(&game));
+    let session = victim.join(&mut game);
+    thief.send(ToServer::Bye { session });
+    victim.send(ToServer::Bye {
+        session: session ^ 1,
+    });
+    game.step(&mut []).unwrap();
+    assert_eq!(game.server.player_count(), 1);
+    victim.send(ToServer::Bye { session });
+    game.step(&mut []).unwrap();
+    assert_eq!(game.server.player_count(), 0);
+}
+
+#[test]
+fn sending_more_commands_does_not_make_a_player_faster() {
+    let run = |commands_per_tick: u32| -> PlayerState {
+        let mut game = Game::new(Network::default(), 4);
+        let mut player = Attacker::new(&game);
+        let session = player.join(&mut game);
+        let mut last = 0;
+        for _ in 0..60 {
+            last += commands_per_tick;
+            let walk = Command {
+                forward: 127,
+                yaw: 0.4,
+                ..STILL
+            };
+            player.send(ToServer::Input {
+                session,
+                last,
+                commands: vec![walk; commands_per_tick as usize],
+            });
+            game.step(&mut []).unwrap();
+        }
+        let mut snapshots = player.answers().into_iter().filter_map(|m| match m {
+            ToClient::Snapshot { snapshot, .. } => Some(snapshot.you),
+            _ => None,
+        });
+        snapshots.next_back().unwrap()
+    };
+    let start = PlayerState::at(glam::Vec3::new(-6.0, -3.0, 0.0)).position;
+    let honest = run(1).position.distance(start);
+    let cheat = run(8).position.distance(start);
+    assert!(honest > 5.0, "{honest}");
+    // The saved-up commands, 8 at most, are all that is gained.
+    let allowed = 11.0 * 8.128 * TICK_SECONDS;
+    assert!(cheat < honest + allowed, "{cheat} against {honest}");
+}
+
+#[test]
+fn a_flood_of_garbage_changes_nothing() {
+    let mut game = Game::new(Network::default(), 4);
+    let mut a = game.session();
+    let mut attacker = Attacker::new(&game);
+    for round in 0..120u32 {
+        for i in 0..20u32 {
+            let mut packet = ToServer::Hello { nonce: 0 }.encode();
+            packet.truncate((i * 7 % 65) as usize);
+            if let Some(byte) = packet.get_mut((round % 60) as usize) {
+                *byte = (round * i) as u8;
+            }
+            attacker.endpoint.send(game.address, &packet).unwrap();
+        }
+        game.step(&mut [(&mut a, STILL)]).unwrap();
+    }
+    assert_eq!(game.server.player_count(), 1);
+    assert!(game.server.malformed_packets() > 1000);
+    assert!(a.player().unwrap().on_ground);
+}
+
+/// The same five seconds of input, whatever the picture does.
+#[test]
+fn frame_rate_does_not_change_movement() {
+    let run = |frames_per_tick: u32, ticks_per_frame: u32| {
+        let mut game = Game::new(Network::default(), 1);
+        let mut a = game.session();
+        for _ in 0..12 {
+            game.step(&mut [(&mut a, STILL)]).unwrap();
+        }
+        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+        let start = game.now;
+        let mut top = 0.0f32;
+        let frames = 60 * frames_per_tick / ticks_per_frame;
+        for frame in 1..=frames {
+            let now = start + tick * ticks_per_frame * frame / frames_per_tick;
+            let command = Command {
+                forward: 127,
+                yaw: 0.3,
+                jump: true,
+                ..STILL
+            };
+            game.server.update(now);
+            a.update(now, command).unwrap();
+            top = top.max(a.player().unwrap().position.z);
+        }
+        (a.player().unwrap().position, top)
+    };
+    let (position, top) = run(1, 1);
+    assert!(top > 1.1 && position.x > -4.5, "{position} {top}");
+    for (frames_per_tick, ticks_per_frame) in [(4, 1), (1, 2), (1, 4)] {
+        let (other, other_top) = run(frames_per_tick, ticks_per_frame);
+        assert!(
+            other.distance(position) < 0.001,
+            "{other} is not {position}"
+        );
+        // Slow pictures may miss the highest moment.
+        assert!((other_top - top).abs() < 0.05, "{other_top} is not {top}");
+    }
+}
+
+/// Runs the real client on the screenless platform, with a second player who
+/// stands in view or does not join at all.
+fn play(events: Vec<(u32, Event)>, second_player: bool) -> (Client, render_api::Image) {
+    let mut game = Game::new(Network::default(), 4);
+    let transport = Box::new(game.network.endpoint());
+    let server = game.address;
+    let mut other = game.session();
+    let started = Rc::new(RefCell::new(0));
+    let mut client = Client::new(Config {
+        transport,
+        server,
+        physics: physics_classic::BACKEND,
+        load_map: load_map(),
+        open_renderer: Box::new(|target| host::open(Some("soft"), target)),
+        companion: Some(Box::new(move |now| {
+            game.server.update(now);
+            *started.borrow_mut() += 1;
+            // Joins second, so the first player gets the first spawn.
+            if second_player && *started.borrow() > 20 {
+                other.update(now, STILL).unwrap();
+            }
+        })),
+    })
+    .unwrap();
+    let platform = Scripted {
+        frame_time: Duration::from_secs(1) / TICKS_PER_SECOND,
+        frames: 80,
+        events,
+    };
+    let options = WindowOptions {
+        title: String::new(),
+        width: 160,
+        height: 90,
+    };
+    Box::new(platform).run(options, &mut client).unwrap();
+    let picture = client.capture().unwrap().unwrap();
+    (client, picture)
+}
+
+fn difference(a: &render_api::Image, b: &render_api::Image) -> usize {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let pixels = a
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba.as_chunks::<4>().0);
+    pixels.filter(|(a, b)| a != b).count()
+}
+
+#[test]
+fn the_other_player_appears_in_the_picture() {
+    // From the first spawn, turn a little right to face the second.
+    let click = Event::MouseButton {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    let turn = vec![(30, click), (31, Event::MouseMoved { dx: 480.0, dy: 0.0 })];
+    let (_, alone) = play(turn.clone(), false);
+    let (_, again) = play(turn.clone(), false);
+    let (_, together) = play(turn, true);
+    assert_eq!(difference(&alone, &again), 0);
+    let changed = difference(&alone, &together);
+    assert!((20..4000).contains(&changed), "{changed} pixels changed");
+}
+
+#[test]
+fn keys_move_the_player_until_released_or_unfocused() {
+    let key = |pressed| Event::Key {
+        key: Key::Letter('W'),
+        pressed,
+    };
+    let x = |events| play(events, false).0.session().player().unwrap().position.x;
+    let still = x(vec![]);
+    let short = x(vec![(20, key(true)), (30, key(false))]);
+    let unfocused = x(vec![(20, key(true)), (30, Event::FocusLost)]);
+    let long = x(vec![(20, key(true))]);
+    assert!(still < short && short < long, "{still} {short} {long}");
+    assert_eq!(short, unfocused);
+}
+
+#[test]
+fn the_window_can_change_size() {
+    let resize = Event::Resized {
+        width: 100,
+        height: 60,
+    };
+    let (_, picture) = play(vec![(40, resize)], false);
+    assert_eq!((picture.width, picture.height), (100, 60));
+}

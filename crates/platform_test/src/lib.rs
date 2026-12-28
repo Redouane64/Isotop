@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! A platform without a screen: it plays a script of input at a fixed frame
+//! rate, as fast as the computer can go. For tests and coding agents.
+
+use platform_api::*;
+use render_api::Target;
+use std::time::Duration;
+
+pub struct Scripted {
+    pub frame_time: Duration,
+    /// The app is stopped after this many frames.
+    pub frames: u32,
+    /// Each event is sent just before the frame it is listed with.
+    pub events: Vec<(u32, Event)>,
+}
+
+struct Offscreen {
+    width: u32,
+    height: u32,
+}
+
+impl Window for Offscreen {
+    fn target(&self) -> Target {
+        Target::Offscreen {
+            width: self.width,
+            height: self.height,
+        }
+    }
+    fn set_title(&mut self, _title: &str) {}
+    fn capture_mouse(&mut self, _captured: bool) {}
+}
+
+impl Platform for Scripted {
+    fn run(
+        self: Box<Self>,
+        options: WindowOptions,
+        app: &mut dyn App,
+    ) -> Result<(), PlatformError> {
+        let mut window = Offscreen {
+            width: options.width,
+            height: options.height,
+        };
+        app.start(&mut window).map_err(PlatformError::App)?;
+        for frame in 0..self.frames {
+            for &(_, event) in self.events.iter().filter(|(at, _)| *at == frame) {
+                if let Event::Resized { width, height } = event {
+                    window = Offscreen { width, height };
+                }
+                if app.event(&mut window, event).map_err(PlatformError::App)? == Flow::Exit {
+                    return Ok(());
+                }
+            }
+            let now = self.frame_time * frame;
+            if app.frame(&mut window, now).map_err(PlatformError::App)? == Flow::Exit {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+}

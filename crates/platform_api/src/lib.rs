@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The contract between the engine and whatever provides the window, the
+//! keyboard, the mouse and the clock.
+//!
+//! The platform owns the main loop, because some systems insist on it. A program
+//! implements [`App`] and hands it to [`Platform::run`].
+
+use render_api::Target;
+use std::error::Error;
+use std::fmt;
+use std::time::Duration;
+
+/// A key by its position, named after the US layout, so that WASD is in the
+/// same place on every keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    /// `A` to `Z`, in upper case.
+    Letter(char),
+    /// `0` to `9`, above the letters.
+    Digit(u8),
+    /// `F1` to `F12`.
+    Function(u8),
+    Up,
+    Down,
+    Left,
+    Right,
+    Space,
+    Shift,
+    Control,
+    Alt,
+    Tab,
+    Enter,
+    Backspace,
+    Escape,
+    /// The key that opens the console in Half-Life, left of `1`.
+    Backquote,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    /// Never sent with a zero size, such as when the window is minimised.
+    Resized {
+        width: u32,
+        height: u32,
+    },
+    /// Sent once per press; holding a key down does not repeat it.
+    Key {
+        key: Key,
+        pressed: bool,
+    },
+    MouseButton {
+        button: MouseButton,
+        pressed: bool,
+    },
+    /// Raw movement, without the system's pointer acceleration where possible.
+    /// Positive is right and down.
+    MouseMoved {
+        dx: f32,
+        dy: f32,
+    },
+    /// Keys may be released without an event from now on.
+    FocusLost,
+    CloseRequested,
+}
+
+pub trait Window {
+    /// Where a renderer should draw to appear in this window.
+    fn target(&self) -> Target;
+    fn set_title(&mut self, title: &str);
+    /// Hides the pointer and keeps it in the window, for looking around.
+    fn capture_mouse(&mut self, captured: bool);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Continue,
+    Exit,
+}
+
+/// Any error from an app ends the main loop and comes back out of `run`.
+pub type AppResult<T> = Result<T, Box<dyn Error>>;
+
+pub trait App {
+    /// The window exists. Called once, before anything else.
+    fn start(&mut self, window: &mut dyn Window) -> AppResult<()>;
+    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow>;
+    /// Draw one frame. `now` only moves forward, from an arbitrary start.
+    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow>;
+}
+
+#[derive(Clone, Debug)]
+pub struct WindowOptions {
+    pub title: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug)]
+pub enum PlatformError {
+    /// There is no screen to open a window on, for example.
+    Unavailable(String),
+    App(Box<dyn Error>),
+}
+
+impl fmt::Display for PlatformError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(why) => write!(f, "cannot open a window: {why}"),
+            Self::App(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for PlatformError {}
+
+pub trait Platform {
+    /// Returns when the app asks to exit or fails.
+    fn run(self: Box<Self>, options: WindowOptions, app: &mut dyn App)
+    -> Result<(), PlatformError>;
+}

@@ -1,0 +1,14 @@
+[package]
+name = "platform_test"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "backend"
+
+[dependencies]
+platform_api.workspace = true
+render_api.workspace = true

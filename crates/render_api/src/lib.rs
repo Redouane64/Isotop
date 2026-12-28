@@ -13,7 +13,9 @@
 //!   because clip-space depth differs between OpenGL, Direct3D and Metal.
 
 use glam::{Mat4, Vec3};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::fmt;
+use std::sync::Arc;
 
 /// Ids are never reused within a renderer, so a stale id is always an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -172,15 +174,31 @@ pub trait Renderer {
     fn destroy_mesh(&mut self, id: MeshId);
     fn destroy_texture(&mut self, id: TextureId);
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError>;
+    /// Shows the last rendered frame in the window. Does nothing offscreen.
+    fn present(&mut self) -> Result<(), RenderError>;
+    /// Later frames have this size. The last rendered frame is lost.
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError>;
     /// The last rendered frame, for screenshots, tests and coding agents.
     fn capture(&mut self) -> Result<Image, RenderError>;
 }
 
-/// Where a backend draws. A window variant joins this when the platform
-/// module exists; the backend always creates its own graphics context.
-#[derive(Clone, Copy, Debug)]
+/// A window from the platform module, as the operating system knows it.
+pub trait NativeWindow: HasWindowHandle + HasDisplayHandle + Send + Sync {}
+impl<T: HasWindowHandle + HasDisplayHandle + Send + Sync> NativeWindow for T {}
+
+/// Where a backend draws. The backend always creates its own graphics context,
+/// and keeps the window alive for as long as it draws to it.
+#[derive(Clone)]
 pub enum Target {
-    Offscreen { width: u32, height: u32 },
+    Offscreen {
+        width: u32,
+        height: u32,
+    },
+    Window {
+        window: Arc<dyn NativeWindow>,
+        width: u32,
+        height: u32,
+    },
 }
 
 /// What a backend crate exports.

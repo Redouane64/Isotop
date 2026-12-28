@@ -6,10 +6,14 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.isotope]
+layer = "backend"
+
 [dependencies]
 render_api.workspace = true
 glam.workspace = true
 glow.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+glutin.workspace = true
 khronos-egl.workspace = true
