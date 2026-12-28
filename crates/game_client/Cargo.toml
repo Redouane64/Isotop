@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.isotope]
+layer = "view"
+
 [dependencies]
 content.workspace = true
 game_shared.workspace = true

@@ -26,6 +26,7 @@ Every change on `main` also leaves ready-made programs for Windows, Linux and ma
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
+| `modules` | Builds a program from a list of modules |
 | `diagnostics` | Logging and crash reports for every program |
 
 Programs write logs and crash reports to `logs/`. Set `ISOTOPE_LOG=debug` to see more in the console.

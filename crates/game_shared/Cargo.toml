@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.isotope]
+layer = "rules"
+
 [dependencies]
 glam.workspace = true
 net_api.workspace = true
