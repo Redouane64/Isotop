@@ -9,8 +9,10 @@ permissions:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+# Clippy does this on Linux. RUSTFLAGS would replace the flags in .cargo/config.toml.
 env:
-  CARGO_BUILD_WARNINGS: deny
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -D warnings
+  CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -D warnings
 jobs:
   check:
     name: ${{ matrix.system }}
