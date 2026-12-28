@@ -9,7 +9,8 @@ cd "$work"
 
 # Runners have many extra libraries, so starting there proves too little.
 check_libraries() {
-  local program=$1 found extra
+  local program=$programs/$1 found extra
+  if [ "$RUNNER_OS" = Windows ]; then program+=.exe; fi
   case $RUNNER_OS in
     Linux)
       found=$(objdump -p "$program" | awk '$1 == "NEEDED" { print $2 }')
@@ -28,9 +29,9 @@ check_libraries() {
       extra=$(grep -iE '^(vcruntime|msvcp|libgcc|libstdc|libwinpthread)' <<<"$found" || true)
       ;;
   esac
-  echo "$(basename "$program") links:" $found
+  echo "$1 links:" $found
   if [ -z "$found" ] || [ -n "$extra" ]; then
-    echo "::error::$(basename "$program") needs more than a clean system has: $extra"
+    echo "::error::$1 needs more than a clean system has: $extra"
     exit 1
   fi
 }
@@ -56,7 +57,7 @@ start() {
   fi
 }
 
-check_libraries "$(ls "$programs"/isotope-server{,.exe} 2>/dev/null)"
-check_libraries "$(ls "$programs"/isotope-game{,.exe} 2>/dev/null)"
+check_libraries isotope-server
+check_libraries isotope-game
 start isotope-server "listening port=" "$programs/isotope-server" --listen 127.0.0.1:0
 start isotope-game "map ready to draw" "$programs/isotope-game"
