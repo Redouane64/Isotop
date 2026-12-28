@@ -1,5 +1,18 @@
 # Guide for coding agents
 
+Read [docs/architecture.md](docs/architecture.md) for the design and the reasons behind it.
+
+## Pick up an issue
+
+1. Choose an open issue from the lowest-numbered milestone that has one ready: `is:issue is:open -is:blocked -label:"status: in progress"`. Prefer `priority: high`.
+2. Skip issues labelled `needs: owner`, unless the owner asked you to prepare them.
+3. Add the label `status: in progress`, so that nobody else starts it.
+4. Work on a branch, and keep to the scope in the issue. Open a new issue for anything else you find.
+5. Open a pull request with `Closes #<number>`. Say how each "Done when" line was checked, and name any that could not be.
+6. If you stop before finishing, remove the label and write down what is left.
+
+An issue labelled `size: L` may need several pull requests. If a design decision turns out wrong, explain it in the issue instead of quietly doing something else.
+
 ## Check your work
 
     cargo fmt --check

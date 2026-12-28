@@ -1,0 +1,354 @@
+# Isotope engine architecture
+
+Last updated on December 28, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
+
+Every part of Isotope is a module behind an interface, so new technologies, platforms and capabilities can be added without rewriting the rest. OpenGL is the first case: another renderer can replace it or ship beside it without changes to the game.
+
+## Decisions
+
+| Topic | Decision | Standing |
+| --- | --- | --- |
+| Language | Rust, with our own engine | Rust decided by Redouane |
+| Graphics | OpenGL first, behind a swappable renderer interface | Decided by Redouane |
+| Programs | One self-contained executable each, with everything embedded | Decided by Redouane |
+| Game | Compiled to its own executable | Decided by Redouane |
+| Platforms | Desktop: Windows, Linux and macOS | Browsers and mobile set aside by Redouane |
+| Old hardware | Supported as far back as is practical | Decided by Redouane |
+| Map editor | Our own, built into the Isotope Editor | Follows from embedding everything |
+| Models | Blender files used directly, with their skeletons and animations | Blender decided by Redouane |
+| Scripts | Luau, sandboxed | Working assumption |
+| Plugins | Sandboxed WebAssembly, after the basics work | Working assumption |
+
+The renderer asks for OpenGL 3.1, a low version that covers everything Half-Life-style graphics need.
+
+## Programs
+
+Isotope ships as three programs. Each is one executable that needs no separate libraries or tools beside it.
+
+| Program | What is inside |
+| --- | --- |
+| Isotope Editor | Map editor, map compiler and lighting, Blender model import, play-testing, game export, commands for coding agents |
+| Game | Engine, game rules, scripts, maps, models, textures and sounds |
+| Dedicated server | Engine core, game rules, scripts and maps, without graphics or audio |
+
+Blender is the only outside tool, and only people making models need it. Players need just the game file. Maps and mods they add later are extra data files that the game loads and checks.
+
+## Modules
+
+```mermaid
+flowchart TD
+    client["<b>Isotope Editor and Game</b><br/>Two programs, each assembled from a list of modules"]
+    server["<b>Dedicated server</b><br/>Its own list of modules, with no graphics, audio or window"]
+    backends["<b>Backends</b><br/>Renderer, audio output, window and input"]
+    view["<b>Game view</b><br/>Camera, HUD, effects, sounds, movement prediction"]
+    rules["<b>Game rules</b><br/>Weapons, enemies, triggers, scripts"]
+    interfaces["<b>Interfaces</b><br/>Render, audio, platform"]
+    core["<b>Engine core</b><br/>World, entities, module list, interfaces for physics, scripts, network and file formats"]
+    client --> backends --> interfaces
+    client --> view --> interfaces
+    view --> rules
+    server --> rules --> core
+```
+
+Isotope Editor and Game · Two programs, each assembled from a list of modules. · Nothing below knows which modules were chosen.\
+Dedicated server · Its own list of modules, with · no graphics, audio or window.\
+Backends · Renderer: OpenGL, CPU · Later: Direct3D 11, Metal · Audio output · Window and input\
+Game view · First and third person camera · HUD, effects, sounds · Movement prediction\
+Game rules · Weapons, enemies, triggers · Shared by all programs · Extended with Luau scripts\
+Interfaces · Render: meshes, textures, materials, camera · Audio: sounds, positions, volume · Platform: window size, keys, mouse, time\
+Engine core · World, entities, module list · Interfaces for physics, scripts, · network and file formats
+
+Arrows show dependencies, and there are none between the game and a backend. Three rules keep it that way. The prototype already tests the first automatically, and the others get tests as those modules are built:
+
+1. Game code depends on interfaces and the engine core, never on a backend.
+2. The engine core defines interfaces but never depends on what implements them.
+3. Only the programs choose which modules are included.
+
+The Isotope Editor uses the same modules as the game, so a map looks and plays the same in both.
+
+## Every part can be swapped or extended
+
+Each part has an interface, a first version we build now, and room for others later. The later options are examples, not commitments.
+
+| Part | First version | Could be added later |
+| --- | --- | --- |
+| Renderer | OpenGL, plus CPU for tests | Direct3D 11, Metal, Vulkan |
+| Platform | Windows, Linux, macOS | Browsers, phones, consoles |
+| Audio | Simple 3D sound | Other audio systems, reverb, voice chat |
+| Physics | Half-Life-style movement and collision | Ragdolls, vehicles, a full physics library |
+| Scripting | Luau | Other languages, through WebAssembly |
+| Networking | Our own UDP protocol | Relay services, WebSockets |
+| File formats | Our text maps, glTF models | Other map and model formats |
+| Editor | Map editing | New tools, panels and importers |
+| Game | First-person shooter | Third person, other kinds of game |
+
+Modules work in two ways:
+
+- **Replace:** a module implements an existing interface, such as a new renderer or audio system.
+- **Add:** a module registers something new at startup, such as an entity type, a file importer, a script function or an editor tool.
+
+Programs are assembled from a list of modules, and everything on the list is built into the one executable. Two limits keep this manageable:
+
+- **Matching rules:** the client and server must use the same physics and game rules, so they compare versions when a player connects.
+- **Interfaces come from real use:** we build one working version first, then settle its interface. The renderer already has two versions to prove its interface; other parts get simple test versions.
+
+## Swapping the renderer
+
+The game describes what to draw, and the renderer decides how. The interface sits at the level of a scene, not at the level of graphics commands. That keeps it small and lets each renderer use whatever suits its own graphics system.
+
+**What crosses the interface**
+
+- Meshes, textures and lightmaps, handed over once and then referred to by id
+- A short, fixed list of materials, such as lightmapped, unlit, model, sprite, water and sky
+- Each frame: a camera and a list of things to draw
+- A screenshot request, which tests and coding agents use
+
+**What never crosses it**
+
+- OpenGL objects, shader code or graphics state
+- Projection matrices, because OpenGL and Direct3D disagree on depth range; each renderer builds its own from the camera
+
+The build decides which renderers are included, and a setting chooses among them at startup. If the preferred one cannot start, the program tries the next. If the player asked for one by name, it reports the failure instead.
+
+### What the prototype showed
+
+A working prototype draws one lit room through two renderers, OpenGL and a CPU renderer. The game code is identical for both and never links either one.
+
+| Check | Result |
+| --- | --- |
+| Same picture from both renderers | No pixel differed by more than 8 of 255 levels |
+| OpenGL limited to version 3.1 | Passed |
+| OpenGL version too low | Fell back to the CPU renderer |
+| Build with only one renderer | Works for either; the CPU-only build contains no OpenGL shaders |
+
+These checks used Mesa’s software driver on Linux. Real graphics cards, Windows and macOS are still untested.
+
+### Adding another renderer
+
+1. Write a module that implements the interface.
+2. Add it to the list of renderers in the editor and game.
+3. Pass the shared tests, which compare its picture with the CPU renderer's.
+
+Direct3D 11 is the likely second renderer if Windows OpenGL drivers cause trouble. Metal follows if Apple removes OpenGL.
+
+The cost of this design is that a new visual effect must be written once for each renderer we ship. Keeping the material list short keeps that affordable.
+
+## Swapping the scripting language
+
+Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
+
+**What the interface covers**
+
+- Load a script, call it when something happens in the game, and stop it
+- Memory and time limits, which every language must enforce
+- Errors that name the file and line
+
+**What keeps the engine independent of Luau**
+
+- **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
+- **Plain data only:** scripts and the engine exchange numbers, text, positions and entity ids, never Luau objects.
+- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script.
+- **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
+
+The file ending decides which module runs a script, so one game can mix languages while it moves from one to another.
+
+Replacing the language does not translate scripts already written in Luau. They would need rewriting, or the Luau module can stay in the build to run them.
+
+## Extending the engine
+
+There are four ways to extend Isotope, from the safest to the most powerful.
+
+| Way | Good for | Runs as | Can come from a server |
+| --- | --- | --- | --- |
+| Content | Maps, models, sounds, textures | Checked data | Yes |
+| Luau scripts | Game rules, weapons, triggers, HUD | Sandboxed script | Yes |
+| WebAssembly plugins | Heavier logic such as AI or map generators | Sandboxed module | No, installed by the player |
+| Rust modules | Renderers, audio, platforms, whole games | Native code, built in | Never |
+
+Rust modules are linked when the program is built, not loaded as separate library files. Rust [gives no guarantee](https://users.rust-lang.org/t/abi-stability-guarantee-of-dylib-vs-cdylib/50879) that separately built libraries can share its types safely. This also gives the single executable per program that we want, and WebAssembly covers plugins added after the build.
+
+Coding agents use the same routes. Source formats are text where possible, and commands in the Isotope Editor build a map, check it and save a screenshot without opening a window. The CPU renderer lets that work on a machine with no graphics card.
+
+## Models and animation from Blender
+
+Save a Blender file into the project and its model, skeleton and animations appear in the engine. There is no export step and there are no export settings to learn.
+
+1. The Isotope Editor notices a new or changed Blender file.
+2. It runs the Blender installed on that computer in the background, which converts the file to glTF.
+3. It checks the result, reports problems in plain words, and reloads the model in the open map.
+
+Only people editing Blender files need Blender. The finished game contains the converted models, and ready-made glTF files import without Blender.
+
+### What Blender features become
+
+| In Blender | In the engine |
+| --- | --- |
+| Armature | Skeleton |
+| Weight painting | Skin that bends with up to 4 bones per point |
+| Action named “walk” | Animation named “walk” |
+| Cyclic setting on an action | Looping animation |
+| Marker on an action, such as “footstep” | Event that plays a sound or runs a script |
+| Empty attached to a bone | Attachment point, such as a weapon in a hand |
+| IK, constraints and control bones | Baked into the animation, so any rig works |
+| Material color and texture | Simple engine material |
+
+Complex shader materials do not carry over, only their color and texture.
+
+### Every kind of animation
+
+| Kind | Example | How it reaches the engine |
+| --- | --- | --- |
+| Skeleton | Walking, shooting | Read directly |
+| Shape keys | Faces, talking | Read directly |
+| Moving objects | Doors, lifts, machines, cameras | Read directly |
+| Materials | Glowing or color-changing surfaces | Read directly |
+| Cloth and soft bodies | Flags, curtains | Recorded frame by frame during import |
+| Fluids and other changing shapes | Splashes, explosions | Recorded as a short sequence of models |
+| Calculated in the game | Aiming, feet on stairs, ragdolls | Made by engine modules, not in Blender |
+
+The recorded kinds use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
+
+### What the engine does with them
+
+- **Play and blend:** move smoothly from walking to running.
+- **Layers:** reload with the upper body while the legs keep running.
+- **Aiming:** bend the spine towards the target.
+- **Sharing:** characters with the same skeleton share animations.
+- **Hitboxes:** follow the bones, and the server uses the same poses to judge hits.
+
+Animation is a module like the others. It calculates the pose, and the renderer interface gains support for bone positions, shape keys and recorded frames.
+
+### Keeping models light
+
+Each model has a type, and each type has a detail budget. A model over budget is reduced automatically during import, so nobody has to understand polygon counts to get a working model.
+
+| Model type | Triangles | Largest texture | Bones |
+| --- | --- | --- | --- |
+| Small prop | 1,500 | 512 × 512 | 16 |
+| Character | 5,000 | 1024 × 1024 | 64 |
+| Weapon in the player’s hands | 5,000 | 1024 × 1024 | 64 |
+| Large object or vehicle | 10,000 | 1024 × 1024 | 64 |
+| Hard limit for any model | 50,000 | 2048 × 2048 | 128 |
+
+Redouane approved these limits. We will check them against a real map.
+
+- **Within budget:** the model is used as it is.
+- **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed.
+- **Too many bones:** the editor names the problem and asks for a simpler rig, because removing bones automatically could break animations.
+- **Over the hard limit after reduction:** the model is refused with a clear reason. The game applies the same limit to anything a server sends.
+- **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
+- **Whole map:** the editor shows the total cost of what is on screen and warns when a scene gets too heavy.
+
+A game can raise or lower its budgets in its settings, up to the hard limit. The hard limit is part of the engine, because it protects players from harmful downloads.
+
+### What the test showed
+
+A test leg with an IK rig, a control bone and two animations was converted by Blender 5.3.1. At all 10 frames checked, the shape calculated from the converted file matched Blender’s own shape. The control bone was left out and an attachment point survived.
+
+Markers do not come through Blender’s [standard converter](https://docs.blender.org/manual/en/4.4/addons/import_export/scene_gltf2.html), so our import step reads those itself, along with the cyclic setting. Blender files can also contain scripts, so the import runs with automatic scripts turned off.
+
+Further tests on simple models covered the other kinds and automatic reduction:
+
+- Face, moving-object and material color animations all came through the converter.
+- Cloth did not, but recording it frame by frame worked.
+- A test head of 251,904 triangles was reduced to 5,000, and no checked point moved more than 0.2% of its height. At 1,500 triangles the figure was 0.7%.
+- A reduced leg kept its skeleton and both animations.
+
+Fluids have not been tested. Detailed models with thin parts will lose more in reduction than this smooth head did.
+
+## Sharing and reuse
+
+People can share a finished game or any part of one, and others can reuse it without installing Rust.
+
+| What is shared | Form | Who it is for |
+| --- | --- | --- |
+| A game | One executable per system | Players |
+| A package | One file with maps, models, animations, sounds, scripts or plugins | Other creators |
+| A project | A folder of text and source files, suited to Git | Teams and coding agents |
+
+- **Export:** the Isotope Editor packs a project into a ready-made game executable. Only changes to the engine’s own Rust code need a compiler.
+- **Reuse:** drop a package into a project and everything in it becomes available. A package can build on other packages, and each project records the exact versions it uses.
+- **Credit:** every package names its author and license, and the editor keeps that information in the exported game.
+- **Portable:** the same package works on every system, because it never contains native code.
+- **Safe:** packages pass the same checks, limits and script sandbox as anything a server sends.
+
+Packages are shared as files or through Git at first. An online library can come later as another module.
+
+## Coding agents
+
+Coding agents can do everything a person can: work on the engine, build maps and models, write game logic, test and export.
+
+Every action in the engine is a named command with described inputs and results. The editor’s buttons call those same commands, so nothing exists only in the visual interface. A module that adds a command makes it available to people and agents at the same time.
+
+| An agent wants to | It uses |
+| --- | --- |
+| Learn what is possible | A list of all commands, entity types and script functions, produced by the engine itself |
+| Build or change a map | Text map files, or commands such as adding a room or placing an enemy |
+| Make a model | Blender scripts, with the result imported automatically |
+| Write game logic | Luau scripts, with errors that name the file and line |
+| See the result | Screenshots from any camera position |
+| Test the game | A game run without a window, with scripted player input and a report of what happened |
+| Extend the engine | The Rust modules, their tests, and a guide in the repository |
+| Share the work | Commands to build packages and export games |
+
+Agents reach the commands in two ways, both built into the Isotope Editor: a command line with machine-readable results, and [MCP](https://modelcontextprotocol.io), a common standard for connecting agents to tools. MCP also lets an agent work in the map a person has open, and its changes can be undone like any others.
+
+This access is off until the user turns it on, accepts connections only from the same computer, and is limited to the open project’s folder. Games given to players do not contain it.
+
+## Multiplayer and security
+
+The server decides everything, as in Half-Life. Clients send only their inputs, and the server sends back the state of the world. Single-player runs the same server code inside the game, so there is one set of game rules.
+
+- **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
+- **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
+- **Downloads:** a server can send content and scripts, but never native code.
+- **Scripts:** they get no file, network or system access, only the functions the engine offers.
+- **Limits:** each script has a memory cap and a time limit.
+
+Luau’s authors say its sandbox [isn’t formally proven](https://luau.org/sandbox), and that running out of memory can still end the host process. Before we allow scripts from unknown servers, the client should run them in a separate, restricted process.
+
+## Logging and diagnostics
+
+Every program has the same logging and diagnostics built in: the Isotope Editor, the dedicated server, and every game made with the engine.
+
+| Capability | What it gives | State |
+| --- | --- | --- |
+| Log | Messages with a level, a source module and named values, in the console and in a file | First version built |
+| Crash report | What failed and where, the system and graphics card, and the last 200 messages | First version built |
+| In-game console | Live messages and commands while playing | Planned |
+| Performance view | Frame time split by module, memory, and what is being drawn | Planned |
+| Network view | Delay, lost packets and traffic per player | Planned |
+| Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | Planned |
+| Session recording | Player input saved so that a bug can be played again | Planned |
+
+- **Scripts and plugins** log through the same system, with their file and line.
+- **Games choose** how much players see. A released game keeps its log and crash reports, and its developer can switch the console and debug views off.
+- **Coding agents** can read everything: log files hold one JSON object per line, and commands return the same measurements the views show.
+- **Modules** can add their own measurements and views, and new destinations for logs.
+
+### Safety and privacy
+
+- Logs and reports stay on the player’s computer. Nothing is sent anywhere unless a game adds that and the player agrees.
+- Personal data is kept out of logs, because players share them when asking for help.
+- Text from servers and other players cannot forge log entries, and a log file stops growing at 10 MB.
+- The 10 newest logs and 10 newest crash reports of each program are kept.
+
+The first version catches failures in our own Rust code. A crash inside a graphics driver ends the program before a report can be written, so a small separate watcher process will be added to catch those.
+
+## Build order
+
+1. **Window and renderer:** open a window on Windows and Linux with OpenGL.
+2. **Map pipeline:** define our text map format, then compile a map into a lit room.
+3. **Movement:** walk around it with Half-Life-style movement and collision.
+4. **Networking:** connect two players to a dedicated server, with the game and server each built as one executable. This completes the first milestone.
+5. **Isotope Editor:** edit maps visually, import Blender models with skeletons and animations, play-test, share packages and export a game. Its commands for coding agents are built alongside each feature, starting with the first milestone.
+6. **Game systems:** audio, animation blending and layers, Luau scripts, weapons and enemies.
+7. **Plugins:** sandboxed WebAssembly.
+
+The first map is written as text, by hand or by a coding agent, because the visual editor comes after the first milestone.
+
+## License
+
+The engine uses the MIT license, copyright 2026 Redhouane Sobaihi, and every source file names both.
+
+Anyone may use the engine for free or paid games, as long as they keep the license notice. The Isotope Editor adds that notice to exported games automatically. Games and shared packages keep whatever license their own authors choose.

@@ -19,7 +19,7 @@ This is an early start: one lit room, drawn through a single interface by two in
 
 Programs write logs and crash reports to `logs/`. Set `ISOTOPE_LOG=debug` to see more in the console.
 
-Coding agents should read [AGENTS.md](AGENTS.md).
+The design is in [docs/architecture.md](docs/architecture.md), and planned work is in the [milestones](https://github.com/Redouane64/Isotop/milestones). Coding agents should read [AGENTS.md](AGENTS.md).
 
 ## License
 
