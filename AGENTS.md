@@ -31,6 +31,7 @@ An issue labelled `size: L` may need several pull requests. If a design decision
 ## Rules
 
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.
+- Every crate names its layer in its own `Cargo.toml`, as described in [Add a crate](#add-a-crate).
 - Only programs (`host` today) choose which modules are included. Each program builds to one executable.
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p host`.
@@ -39,6 +40,26 @@ An issue labelled `size: L` may need several pull requests. If a design decision
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
 - Any capability a person gets in the editor must also be available as a command, so agents can use it.
+
+## Add a crate
+
+Say which layer it belongs to in its `Cargo.toml`:
+
+    [package.metadata.isotope]
+    layer = "core"
+
+| Layer | Holds | May depend on |
+| --- | --- | --- |
+| `core` | World, module list, interfaces for physics, scripts, network and files | `core` |
+| `interface` | Interfaces for rendering, audio and platform | `interface` |
+| `rules` | Game rules shared with the server | `rules`, `core` |
+| `view` | Camera, HUD, effects | `view`, `rules`, `interface`, `core` |
+| `backend` | Anything that implements an interface | `interface`, `core` |
+| `program` | Executables, which choose the modules | everything |
+
+`crates/modules/tests/layers.rs` checks this and fails for a crate without a layer. Dev-dependencies are not checked.
+
+To let programs include the crate, implement `modules::Module`; the documentation of `crates/modules` has an example.
 
 ## Add a renderer
 

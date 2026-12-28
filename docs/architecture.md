@@ -58,7 +58,7 @@ Game rules · Weapons, enemies, triggers · Shared by all programs · Extended w
 Interfaces · Render: meshes, textures, materials, camera · Audio: sounds, positions, volume · Platform: window size, keys, mouse, time\
 Engine core · World, entities, module list · Interfaces for physics, scripts, · network and file formats
 
-Arrows show dependencies, and there are none between the game and a backend. Three rules keep it that way. The prototype already tests the first automatically, and the others get tests as those modules are built:
+Arrows show dependencies, and there are none between the game and a backend. Three rules keep it that way, and a test checks every crate against them:
 
 1. Game code depends on interfaces and the engine core, never on a backend.
 2. The engine core defines interfaces but never depends on what implements them.

@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 diagnostics = { path = "crates/diagnostics" }
+modules = { path = "crates/modules" }
 render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
@@ -19,5 +20,6 @@ glam = "0.30"
 glow = "0.18"
 khronos-egl = { version = "6", features = ["dynamic"] }
 png = "0.18"
+serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
