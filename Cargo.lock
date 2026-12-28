@@ -400,6 +400,7 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "syn 2.0.119",
+ "world",
 ]
 
 [[package]]

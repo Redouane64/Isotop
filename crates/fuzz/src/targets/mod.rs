@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 mod conversations;
+mod entities;
 mod maps;
 mod packets;
 
@@ -11,6 +12,7 @@ pub static TARGETS: &[Target] = &[
     maps::TEXT,
     maps::BUILD,
     maps::PHYSICS,
+    entities::ENTITIES,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,

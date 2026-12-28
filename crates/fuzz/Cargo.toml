@@ -23,6 +23,7 @@ net_memory.workspace = true
 net_udp.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
+world.workspace = true
 
 [dev-dependencies]
 syn = { version = "2", features = ["full", "visit"] }

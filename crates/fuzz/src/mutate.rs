@@ -181,8 +181,9 @@ fn lines(input: &[u8], other: &[u8], words: &[&str], random: &mut Random) -> Vec
     if !parts(&mut list, &others, random) && !list.is_empty() {
         let at = random.below(list.len());
         let mut line: Vec<String> = list[at].split_whitespace().map(String::from).collect();
-        let borrowed: Vec<String> = random
-            .pick(&others[..])
+        let borrowed = others.get(random.below(others.len() + 1));
+        let borrowed: Vec<String> = borrowed
+            .map_or("", |line| line)
             .split_whitespace()
             .map(String::from)
             .collect();
@@ -234,5 +235,30 @@ fn number(random: &mut Random) -> String {
         // Close to other shapes, where rounding matters.
         2 => format!("{:.3}", random.below(20_001) as f32 / 1000.0 - 10.0),
         _ => f32::from_bits(random.next() as u32).to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shape_can_start_from_anything() {
+        let pool = [vec![], vec![0], b"\n\n".into(), vec![255; 40]];
+        let mut random = Random(1);
+        for shape in [Shape::Packet, Shape::Frames, Shape::Text(&["word"])] {
+            for _ in 0..5000 {
+                mutate(shape, &pool, &mut random);
+            }
+        }
+    }
+
+    #[test]
+    fn frames_survive_the_trip() {
+        let input = [frame(1, b"abc"), frame(2, b""), frame(3, b"x")].concat();
+        let read: Vec<_> = frames(&input).iter().map(|f| (f.kind, f.content)).collect();
+        assert_eq!(read, [(1, &b"abc"[..]), (2, b""), (3, b"x")]);
+        let cut = frames(&input[..5]);
+        assert_eq!((cut.len(), cut[0].content), (1, &b"ab"[..]));
     }
 }

@@ -113,7 +113,15 @@ pub fn fuzz(target: &'static Target, time: Duration, seed: u64) -> Result<(), St
     // When the input being read must be done.
     let deadline = AtomicU64::new(u64::MAX);
     let finished = AtomicBool::new(false);
+    /// Also on a panic of this crate itself, which would wait forever otherwise.
+    struct Finish<'a>(&'a AtomicBool);
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Relaxed);
+        }
+    }
     std::thread::scope(|scope| {
+        let finish = Finish(&finished);
         let watchdog = scope.spawn(|| {
             while !finished.load(Relaxed) {
                 if millis() > deadline.load(Relaxed) {
@@ -154,15 +162,17 @@ pub fn fuzz(target: &'static Target, time: Duration, seed: u64) -> Result<(), St
                 run(input).ok_or("it panicked")?;
             }
             let fixed = seeds.len() + known.len();
-            // Larger ones would crowd out the rest, and take most of the time.
-            let small = 4 * seeds.iter().map(Vec::len).max().unwrap_or(0);
+            // Inputs much larger or smaller than the seeds would crowd out the
+            // rest: the large ones are slow, and the small ones hold nothing.
+            let sizes = || seeds.iter().map(Vec::len);
+            let kept_sizes = sizes().min().unwrap_or(0) / 2..=sizes().max().unwrap_or(0) * 4;
             let mut pool = seeds;
             pool.extend(known);
             let mut random = Random(seed);
             while start.elapsed() < time {
                 let mut input = mutate(target.shape, &pool, &mut random);
                 input.truncate(target.max_len);
-                if run(&input).ok_or("it panicked")? && input.len() <= small {
+                if run(&input).ok_or("it panicked")? && kept_sizes.contains(&input.len()) {
                     if pool.len() < fixed + MAX_KEPT {
                         pool.push(input);
                     } else {
@@ -173,7 +183,7 @@ pub fn fuzz(target: &'static Target, time: Duration, seed: u64) -> Result<(), St
             Ok(())
         };
         let result = work();
-        finished.store(true, Relaxed);
+        drop(finish);
         watchdog.thread().unpark();
         println!(
             "{}: {runs} inputs in {:.0?}, {accepted} accepted, at most {} KiB and {slowest:.1?} each",
