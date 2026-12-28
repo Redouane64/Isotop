@@ -72,7 +72,7 @@ jobs:
         run: cargo bench -p world --locked
 
       - name: Pack the programs
-        if: true
+        if: github.event_name == 'push'
         run: |
           mkdir dist
           if [ "$RUNNER_OS" = Windows ]; then
@@ -91,10 +91,10 @@ jobs:
 
       # Only main saves, because other branches cannot read a pull request's cache.
       - name: Leave only dependencies in the cache
-        if: true && steps.cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace && cargo clean --workspace --release
       - uses: actions/cache/save@v6
-        if: true && steps.cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
         with:
           path: *cached
           key: ${{ steps.cache.outputs.cache-primary-key }}
