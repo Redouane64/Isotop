@@ -23,7 +23,7 @@ The programs do not offer these yet; the crate `project` has them ready.
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
 | `check-project` | `folder` | Checks the settings, the folders and that the start map exists |
 
-Creating needs a folder name that nothing has yet, so it never changes existing files. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
+Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
 `check-project` does not read the contents of the map. Opening the map does that.
 
@@ -82,7 +82,7 @@ A mistake stops the project from opening. The error names the file, the line and
 
     isotope.toml, line 14: invalid value: integer `90000`, expected a whole number from 1 to 50000
 
-A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link.
+A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link. Links deeper inside the folders are not looked for, so whatever loads a file from them must check it too.
 
 ## For programs
 

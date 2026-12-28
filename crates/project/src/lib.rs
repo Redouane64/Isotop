@@ -5,7 +5,8 @@
 //! describes both.
 //!
 //! A project can come from a stranger: opening one never reads outside its
-//! folder.
+//! folder. This holds for a folder that stays as it is: a program that swaps
+//! files for links at the same time already runs on this computer.
 
 mod commands;
 mod create;

@@ -315,7 +315,9 @@ fn each_field_is_checked() {
             .collect();
         let error = parse::<ProjectSettings>(without.as_bytes()).unwrap_err();
         assert!(
-            error.message.contains(&format!("missing field `{name}`")),
+            error
+                .message
+                .contains(&format!("missing field `{name}`, expected ")),
             "{error}"
         );
     }
@@ -460,6 +462,49 @@ fn links_cannot_lead_out_of_a_project() {
     let input = json!({ "folder": "dangling", "author": "Ada" });
     run(&temp, "create-project", input).unwrap_err();
     assert!(!temp.join("nowhere").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_is_refused_without_waiting_for_it() {
+    let temp = Temp::new("pipe");
+    let folder = game_with(&temp, "maps/start.map", "maps/pipe.map");
+    for file in ["maps/pipe.map", "isotope.toml"] {
+        let _ = fs::remove_file(folder.join(file));
+        let mut mkfifo = std::process::Command::new("mkfifo");
+        assert!(mkfifo.arg(folder.join(file)).status().unwrap().success());
+        let error = open(&folder, &[]).unwrap_err().to_string();
+        assert!(
+            error.contains(file) && error.contains("not a file"),
+            "{error}"
+        );
+    }
+}
+
+/// Unlike other links on Windows, anyone can make a junction.
+#[cfg(windows)]
+#[test]
+fn junctions_cannot_lead_out_of_a_project() {
+    let temp = Temp::new("junctions");
+    let folder = game_with(&temp, "[models", "[models");
+    let elsewhere = temp.join("elsewhere");
+    fs::rename(folder.join("maps"), &elsewhere).unwrap();
+    let junction = |link: &Path, target: &Path| {
+        let mut mklink = std::process::Command::new("cmd");
+        mklink.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        assert!(mklink.output().unwrap().status.success());
+    };
+    let refused = |name: &str| {
+        let error = run(&temp, "check-project", json!({ "folder": name })).unwrap_err();
+        assert!(error.to_string().contains("link"), "{error}");
+    };
+    junction(&folder.join("maps"), &elsewhere);
+    refused("game");
+    fs::remove_dir(folder.join("maps")).unwrap();
+    fs::rename(&elsewhere, folder.join("maps")).unwrap();
+    run(&temp, "check-project", json!({ "folder": "game" })).unwrap();
+    junction(&temp.join("other"), &folder);
+    refused("other");
 }
 
 #[test]

@@ -417,6 +417,7 @@ dependencies = [
  "net_udp",
  "physics_api",
  "physics_classic",
+ "project",
  "schemars",
  "serde",
  "serde_json",

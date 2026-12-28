@@ -19,6 +19,8 @@ const MAX_MESSAGE: usize = 500;
 /// shares nothing about the person or their computer.
 pub trait SettingsFile: DeserializeOwned {
     const FILE: &str;
+    /// The settings that must be there, and what belongs in them.
+    const REQUIRED: &[(&str, &str)] = &[];
 }
 
 /// What the game is. Everybody who works on it shares these.
@@ -41,6 +43,14 @@ pub struct ProjectSettings {
 
 impl SettingsFile for ProjectSettings {
     const FILE: &str = "isotope.toml";
+    const REQUIRED: &[(&str, &str)] = &[
+        ("format", "1"),
+        ("name", Line::EXPECTED),
+        ("version", Version::EXPECTED),
+        ("author", Line::EXPECTED),
+        ("license", Line::EXPECTED),
+        ("start_map", MapPath::EXPECTED),
+    ];
 }
 
 /// The most detail a kind of model may have.
@@ -218,18 +228,23 @@ pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
     toml_edit::de::from_str(text).map_err(|error| {
         // It can repeat text from the file, of any length and with control codes.
         let shown = |c: char| if c.is_control() { ' ' } else { c };
-        let message: String = error
+        let mut message: String = error
             .message()
             .chars()
             .map(shown)
             .take(MAX_MESSAGE)
             .collect();
+        for (name, expected) in S::REQUIRED {
+            if message == format!("missing field `{name}`") {
+                message += &format!(", expected {expected}");
+            }
+        }
         fail(error.span().map(|span| span.start), &message)
     })
 }
 
 /// The line that holds the byte at this position.
-pub fn line_at(bytes: &[u8], position: usize) -> usize {
+pub(crate) fn line_at(bytes: &[u8], position: usize) -> usize {
     let before = &bytes[..position.min(bytes.len())];
     1 + before.iter().filter(|b| **b == b'\n').count()
 }
