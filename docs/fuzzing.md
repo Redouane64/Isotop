@@ -9,7 +9,7 @@ Maps and packets can come from strangers. The `fuzz` crate takes valid ones, dam
     cargo run --profile fuzz -p fuzz -- 600 server   # only this target
     cargo run --profile fuzz -p fuzz -- help         # list the targets
 
-Two targets run at once. The `Fuzz` workflow runs all of them every Monday, for 100 seconds each. Start it by hand on GitHub to choose a longer time.
+Two targets run at once. The checks on GitHub run the short pass on Linux and Windows, but not on macOS, where a minute costs ten times as much. The `Fuzz` workflow runs all of them every Monday, for 100 seconds each. Start it by hand on GitHub to choose a longer time.
 
 ## When it finds something
 
