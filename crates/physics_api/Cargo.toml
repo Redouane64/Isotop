@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.isotope]
+layer = "core"
+
 [dependencies]
 glam.workspace = true
 map_api.workspace = true

@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.isotope]
+layer = "program"
+
 [[bin]]
 name = "isotope-server"
 path = "src/main.rs"
