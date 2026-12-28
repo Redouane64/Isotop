@@ -10,4 +10,5 @@ publish.workspace = true
 layer = "backend"
 
 [dependencies]
+modules.workspace = true
 net_api.workspace = true

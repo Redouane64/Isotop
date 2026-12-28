@@ -31,7 +31,7 @@ fn fake(name: &'static str, provides: &'static [Provides], needs: &'static [&'st
 
 fn order(modules: &[&dyn Module]) -> Vec<&'static str> {
     let mut registry = assemble(modules).unwrap();
-    std::mem::take(&mut registry.slot::<Registered>().0)
+    registry.take::<Registered>().unwrap().0
 }
 
 fn error(modules: &[&dyn Module]) -> String {
@@ -119,41 +119,75 @@ fn a_circle_lists_only_the_modules_in_it() {
     );
 }
 
-struct Broken;
-impl Module for Broken {
+/// Does something else than record its name.
+struct Custom(Fake, fn(&mut Registry) -> Result<(), RegisterError>);
+impl Module for Custom {
     fn info(&self) -> Info {
-        fake("broken", &[], &[]).0
+        self.0.info()
     }
-    fn register(&self, _: &mut Registry) -> Result<(), RegisterError> {
-        Err("no sound card".into())
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        self.1(registry)
     }
+}
+
+fn broken() -> Custom {
+    Custom(fake("broken", &[], &[]), |_| Err("no sound card".into()))
 }
 
 #[test]
 fn a_failed_registration_names_the_module() {
     assert_eq!(
-        error(&[&Broken]),
+        error(&[&broken()]),
         "module `broken` failed to register: no sound card"
     );
 }
 
 #[test]
 fn a_wrong_list_is_reported_before_anything_registers() {
-    // `Broken` comes first, so its own error would win if it had been run.
+    // `broken` comes first, so its own error would win if it had been run.
     let door = fake("door", &[], &["entities"]);
     assert!(matches!(
-        assemble(&[&Broken, &door]),
+        assemble(&[&broken(), &door]),
         Err(AssembleError::Missing { .. })
     ));
 }
 
 #[test]
+fn a_module_that_provides_something_must_register_it() {
+    let empty = Custom(fake("silent", &[Choice("audio")], &[]), |_| Ok(()));
+    // Another module that registers something does not make up for it.
+    let other = fake("other", &[Choice("audio")], &[]);
+    for list in [[&empty as &dyn Module, &other], [&other, &empty]] {
+        assert_eq!(
+            error(&list),
+            "module `silent` says it provides `audio`, but registered nothing"
+        );
+    }
+    let honest = Custom(fake("passive", &[], &[]), |_| Ok(()));
+    assert!(assemble(&[&honest]).is_ok());
+}
+
+#[test]
+fn a_single_value_can_be_provided_once() {
+    let a = Custom(fake("a", &[], &[]), |r| r.provide(1u8));
+    let b = Custom(fake("b", &[], &[]), |r| r.provide(2u8));
+    assert_eq!(assemble(&[&a]).unwrap().take::<u8>().unwrap(), 1);
+    assert_eq!(
+        error(&[&a, &b]),
+        "module `b` failed to register: there already is a `u8`"
+    );
+}
+
+#[test]
 fn slots_are_separate_for_each_type() {
     let mut registry = Registry::default();
-    assert!(registry.get::<Vec<u8>>().is_none());
     registry.slot::<Vec<u8>>().push(1);
     registry.slot::<Vec<u8>>().push(2);
     registry.slot::<Vec<u16>>().push(3);
-    assert_eq!(registry.get::<Vec<u8>>().unwrap(), &[1, 2]);
-    assert_eq!(registry.get::<Vec<u16>>().unwrap(), &[3]);
+    assert_eq!(registry.take::<Vec<u8>>().unwrap(), [1, 2]);
+    assert_eq!(registry.take::<Vec<u16>>().unwrap(), [3]);
+    assert_eq!(
+        registry.take::<Vec<u8>>().unwrap_err().to_string(),
+        "no module in the list registered a `alloc::vec::Vec<u8>`"
+    );
 }

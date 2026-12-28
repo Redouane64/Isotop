@@ -20,7 +20,8 @@
 //!             needs: &[],
 //!         }
 //!     }
-//!     fn register(&self, _: &mut Registry) -> Result<(), RegisterError> {
+//!     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+//!         registry.slot::<EntityTypes>();
 //!         Ok(())
 //!     }
 //! }
@@ -42,12 +43,12 @@
 //! }
 //!
 //! const GAME: &[&dyn Module] = &[&Doors, &World];
-//! let registry = assemble(GAME)?;
-//! assert_eq!(registry.get::<EntityTypes>().unwrap().0, ["door"]);
-//! # Ok::<(), modules::AssembleError>(())
+//! let mut registry = assemble(GAME)?;
+//! assert_eq!(registry.take::<EntityTypes>()?.0, ["door"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::any::{Any, TypeId};
+use std::any::{Any, TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -66,6 +67,7 @@ pub struct Info {
     /// Unique within a program.
     pub name: &'static str,
     pub version: &'static str,
+    /// A module that provides something must put it in the registry.
     pub provides: &'static [Provides],
     /// Capabilities that another module in the list must provide. Every provider
     /// registers first, so a module can't need what it provides itself.
@@ -91,21 +93,52 @@ impl Provides {
 
 /// Holds one value of each type that modules ask for.
 #[derive(Default)]
-pub struct Registry(HashMap<TypeId, Box<dyn Any>>);
+pub struct Registry {
+    values: HashMap<TypeId, Box<dyn Any>>,
+    /// Whether the module that registers now has registered anything.
+    used: bool,
+}
+
+/// No module put a value of this type in the registry.
+#[derive(Debug)]
+pub struct NotRegistered(&'static str);
+
+impl fmt::Display for NotRegistered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "no module in the list registered a `{}`", self.0)
+    }
+}
+
+impl std::error::Error for NotRegistered {}
 
 impl Registry {
-    /// Creates the value on first use. `std::mem::take` moves it out.
+    /// Registers something that only one module can, such as the physics.
+    pub fn provide<T: 'static>(&mut self, value: T) -> Result<(), RegisterError> {
+        self.used = true;
+        match self.values.insert(TypeId::of::<T>(), Box::new(value)) {
+            None => Ok(()),
+            Some(_) => Err(format!("there already is a `{}`", type_name::<T>()).into()),
+        }
+    }
+
+    /// A value that several modules add to, such as a list. The first use
+    /// creates it.
     pub fn slot<T: Default + 'static>(&mut self) -> &mut T {
-        self.0
+        self.used = true;
+        self.values
             .entry(TypeId::of::<T>())
             .or_insert_with(|| Box::new(T::default()))
             .downcast_mut()
             .expect("values are stored under their own type")
     }
 
-    /// `None` if no module used this slot.
-    pub fn get<T: 'static>(&self) -> Option<&T> {
-        self.0.get(&TypeId::of::<T>())?.downcast_ref()
+    /// Moves a value out, for the program to use.
+    pub fn take<T: 'static>(&mut self) -> Result<T, NotRegistered> {
+        let value = self.values.remove(&TypeId::of::<T>());
+        value
+            .and_then(|value| value.downcast().ok())
+            .map(|value| *value)
+            .ok_or(NotRegistered(type_name::<T>()))
     }
 }
 
@@ -125,6 +158,11 @@ pub enum AssembleError {
     Register {
         module: &'static str,
         source: RegisterError,
+    },
+    /// The module says it provides this, but put nothing in the registry.
+    NothingRegistered {
+        module: &'static str,
+        capability: &'static str,
     },
 }
 
@@ -155,6 +193,10 @@ impl fmt::Display for AssembleError {
             Self::Register { module, source } => {
                 write!(f, "module `{module}` failed to register: {source}")
             }
+            Self::NothingRegistered { module, capability } => write!(
+                f,
+                "module `{module}` says it provides `{capability}`, but registered nothing"
+            ),
         }
     }
 }
@@ -174,13 +216,27 @@ pub fn assemble(modules: &[&dyn Module]) -> Result<Registry, AssembleError> {
     let infos: Vec<Info> = modules.iter().map(|m| m.info()).collect();
     let mut registry = Registry::default();
     for i in registration_order(&infos)? {
-        let Info { name, version, .. } = infos[i];
+        let Info {
+            name,
+            version,
+            provides,
+            ..
+        } = infos[i];
+        registry.used = false;
         modules[i]
             .register(&mut registry)
             .map_err(|source| AssembleError::Register {
                 module: name,
                 source,
             })?;
+        if !registry.used
+            && let Some(claim) = provides.first()
+        {
+            return Err(AssembleError::NothingRegistered {
+                module: name,
+                capability: claim.capability(),
+            });
+        }
         tracing::info!(module = name, version, "module registered");
     }
     Ok(registry)

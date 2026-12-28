@@ -16,7 +16,7 @@ Click to look around and press Esc to free the mouse. W A S D move, Space jumps,
 | Crate | Role |
 |---|---|
 | `isotope_game`, `isotope_server` | The programs people run |
-| `host` | Takes screenshots of maps, and lists the renderers |
+| `host` | Takes screenshots of maps |
 | `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
 | `content` | The game's own maps and textures |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |

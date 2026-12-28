@@ -3,7 +3,8 @@
 
 //! Packets over the internet or a local network.
 
-use net_api::Transport;
+use modules::{Module, Provides, RegisterError, Registry};
+use net_api::{Network, OnlineNetwork, Transport};
 use std::io::{self, ErrorKind};
 use std::net::{SocketAddr, UdpSocket};
 
@@ -16,9 +17,30 @@ impl Udp {
         socket.set_nonblocking(true)?;
         Ok(Self(socket))
     }
+}
 
-    pub fn address(&self) -> io::Result<SocketAddr> {
-        self.0.local_addr()
+struct UdpNetwork;
+
+impl Network for UdpNetwork {
+    fn open(&self, address: SocketAddr) -> io::Result<Box<dyn Transport>> {
+        Ok(Box::new(Udp::bind(address)?))
+    }
+}
+
+pub struct UdpModule;
+
+impl Module for UdpModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "net_udp",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("online network")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(OnlineNetwork(Box::new(UdpNetwork)))
     }
 }
 
@@ -50,5 +72,9 @@ impl Transport for Udp {
             }
         }
         Ok(None)
+    }
+
+    fn address(&self) -> io::Result<SocketAddr> {
+        self.0.local_addr()
     }
 }

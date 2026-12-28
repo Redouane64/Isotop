@@ -3,9 +3,18 @@
 
 //! The dedicated server. It has no graphics, no sound and no window.
 
+use modules::Module;
+use net_api::OnlineNetwork;
 use std::error::Error;
 use std::net::SocketAddr;
 use std::time::Instant;
+
+/// What this program is made of.
+const MODULES: &[&dyn Module] = &[
+    &net_udp::UdpModule,
+    &physics_classic::ClassicModule,
+    &map_text::TextModule,
+];
 
 const HELP: &str = "\
 isotope-server [options]
@@ -50,12 +59,17 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
 }
 
 fn run(options: Options) -> Result<(), Box<dyn Error>> {
+    let mut registry = modules::assemble(MODULES)?;
+    let physics: physics_api::Backend = registry.take()?;
+    let map_format: map_api::Format = registry.take()?;
+    let OnlineNetwork(network) = registry.take()?;
     let file = content::map(&options.map).ok_or_else(|| {
         let known: Vec<_> = content::map_names().collect();
         format!("no map {:?}; there is {}", options.map, known.join(", "))
     })?;
-    let map = (map_text::FORMAT.parse)(file)?;
-    let transport = net_udp::Udp::bind(options.listen)
+    let map = (map_format.parse)(file)?;
+    let transport = network
+        .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
     tracing::info!(port = transport.address()?.port(), "listening");
     let config = game_server::Config {
@@ -64,8 +78,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         map_checksum: game_shared::checksum(file),
         max_players: options.players,
     };
-    let mut server =
-        game_server::Server::new(Box::new(transport), physics_classic::BACKEND, config)?;
+    let mut server = game_server::Server::new(transport, physics, config)?;
     let start = Instant::now();
     loop {
         let wait = server.update(start.elapsed());

@@ -15,7 +15,7 @@ const RULES: &[(&str, &[&str])] = &[
     ("rules",     &["rules", "core"]),
     ("view",      &["view", "rules", "interface", "core"]),
     ("backend",   &["interface", "core"]),
-    ("program",   &["program", "backend", "view", "rules", "interface", "core"]),
+    ("program",   &["backend", "view", "rules", "interface", "core"]),
 ];
 
 /// Tests may use any crate, so dev-dependencies are not checked.
@@ -93,6 +93,14 @@ fn a_forbidden_dependency_is_reported() {
     assert_eq!(check(json!("build"), Value::Null), expected);
     assert!(check(json!("dev"), Value::Null).is_empty());
     assert!(check(Value::Null, json!("registry+https://example.com")).is_empty());
+}
+
+#[test]
+fn a_program_must_not_depend_on_another() {
+    let host = package("host", "program", json!([]));
+    let game = package("game", "program", json!([{ "name": "host" }]));
+    let expected = [r#""game" (program) must not depend on "host" (program)"#];
+    assert_eq!(problems(&json!({ "packages": [game, host] })), expected);
 }
 
 #[test]
