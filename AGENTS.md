@@ -4,7 +4,13 @@ Read [docs/architecture.md](docs/architecture.md) for the design and the reasons
 
 ## Pick up an issue
 
-1. Choose an open issue from the lowest-numbered milestone that has one ready: `is:issue is:open -is:blocked -label:"status: in progress"`. Prefer `priority: high`.
+1. List the issues that are ready, with nothing open that they depend on, and choose from the lowest-numbered milestone. Prefer `priority: high`.
+
+       gh api --paginate 'repos/Redouane64/Isotop/issues?state=open&per_page=100' --jq '.[]
+         | select(.pull_request == null and .issue_dependencies_summary.blocked_by == 0)
+         | select(any(.labels[]; .name == "status: in progress") | not)
+         | [.number, .milestone.title, .title, ([.labels[].name] | join(", "))] | @tsv'
+
 2. Skip issues labelled `needs: owner`, unless the owner asked you to prepare them.
 3. Add the label `status: in progress`, so that nobody else starts it.
 4. Work on a branch, and keep to the scope in the issue. Open a new issue for anything else you find.
