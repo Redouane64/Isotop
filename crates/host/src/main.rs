@@ -9,15 +9,25 @@ use game_client::scene::{Scene, camera};
 use glam::Vec3;
 use map_api::{Format, Map};
 use render_api::{Camera, Frame, Renderers, Target};
-use std::{env, error::Error, fs, fs::File, io::BufWriter};
+use std::io::{self, BufWriter, Read};
+use std::{env, error::Error, fs::File};
 
 fn load_map(format: Format, name: &str) -> Result<Map, Box<dyn Error>> {
     let file = match content::map(name) {
         Some(file) => file.to_vec(),
-        None => fs::read(name).map_err(|e| format!("cannot read the map {name}: {e}"))?,
+        None => read_file(name).map_err(|e| format!("cannot read the map {name}: {e}"))?,
     };
     let map = (format.parse)(&file).map_err(|e| format!("{name}: {e}"))?;
     Ok(map)
+}
+
+/// Stops soon after the largest size a map may have, so that its reader refuses
+/// a larger file before it fills the memory.
+fn read_file(name: &str) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let limit = map_api::MAX_FILE_BYTES as u64 + 1;
+    File::open(name)?.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn view(map: &Map, wanted: Option<&str>) -> Result<Camera, Box<dyn Error>> {

@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Maps, from the text to what the renderer and the physics make of it.
+
+use crate::{Shape, Target};
+use glam::Vec3;
+use map_api::{MAX_BRUSHES, MAX_COORDINATE, MAX_LIGHTS, MAX_SPAWNS, MAX_TEXTURES, Map};
+use physics_api::{Command, PlayerState};
+use std::time::Duration;
+
+const WORDS: Shape = Shape::Text(&[
+    "box",
+    "wedge",
+    "light",
+    "spawn",
+    "ambient",
+    "at",
+    "min",
+    "max",
+    "texture",
+    "tile",
+    "fit",
+    "turn",
+    "rises",
+    "+x",
+    "-x",
+    "+y",
+    "-y",
+    "color",
+    "brightness",
+    "radius",
+    "facing",
+    "crate",
+    "bricks",
+    "#",
+    "é",
+    "isotope-map",
+]);
+
+/// Every statement and option, on few enough shapes to light them quickly.
+const SMALL: &str = "isotope-map 1
+ambient 10 20 30
+light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
+light at -3 2 0.5 radius 4
+spawn at 0 0 0 facing 90
+spawn at 2 2 1
+box min -4 -4 -1 max 4 4 0 texture floor
+box min 1 -1 0 max 2 0 1 texture crate fit turn 30
+wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5
+wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor";
+
+pub const TEXT: Target = Target {
+    name: "map_text",
+    readers: &["map_text::parse"],
+    shape: WORDS,
+    seeds,
+    // Some are too long.
+    max_len: map_api::MAX_FILE_BYTES + 100,
+    max_memory: 64 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        let Ok(map) = map_text::parse(input) else {
+            return false;
+        };
+        check_map(&map);
+        true
+    },
+};
+
+pub const BUILD: Target = Target {
+    name: "map_build",
+    readers: &["map_build::build"],
+    shape: WORDS,
+    seeds: || vec![SMALL.into()],
+    // Larger maps are allowed to take half a minute each.
+    max_len: 4096,
+    max_memory: 128 << 20,
+    max_time: Duration::from_secs(60),
+    run: |input| {
+        let Ok(map) = map_text::parse(input) else {
+            return false;
+        };
+        let Ok(level) = map_build::build(&map) else {
+            return false;
+        };
+        let size = (map_build::PAGE_SIZE * map_build::PAGE_SIZE * 4) as usize;
+        assert!(level.pages.iter().all(|p| p.len() == size));
+        for part in &level.parts {
+            assert!(part.texture < map.textures.len() && part.page < level.pages.len());
+            let count = part.vertices.len() as u32;
+            assert!(part.indices.iter().all(|i| *i < count));
+            for vertex in &part.vertices {
+                assert!(
+                    vertex
+                        .position
+                        .iter()
+                        .chain(&vertex.uv)
+                        .all(|n| n.is_finite())
+                );
+                assert!(vertex.light_uv.iter().all(|n| (0.0..=1.0).contains(n)));
+            }
+        }
+        true
+    },
+};
+
+pub const PHYSICS: Target = Target {
+    name: "map_physics",
+    readers: &["physics_classic::Classic::new"],
+    shape: WORDS,
+    seeds,
+    max_len: 256 << 10,
+    max_memory: 64 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        let Ok(map) = map_text::parse(input) else {
+            return false;
+        };
+        let physics = (physics_classic::BACKEND.create)(&map);
+        for spawn in map.spawns.iter().take(4) {
+            let mut player = PlayerState::at(spawn.position);
+            for i in 0..60 {
+                let command = Command {
+                    forward: 127,
+                    side: if i < 30 { 0 } else { -127 },
+                    yaw: spawn.yaw,
+                    pitch: 0.0,
+                    jump: i % 20 == 0,
+                    duck: i % 16 > 12,
+                };
+                physics.move_player(&mut player, &command, &[], 1.0 / 60.0);
+                assert!(player.position.is_finite() && player.velocity.is_finite());
+            }
+        }
+        true
+    },
+};
+
+fn seeds() -> Vec<Vec<u8>> {
+    let own = content::map_names().filter_map(content::map);
+    own.map(Vec::from).chain([SMALL.into()]).collect()
+}
+
+fn check_map(map: &Map) {
+    assert!(map.brushes.len() <= MAX_BRUSHES && map.lights.len() <= MAX_LIGHTS);
+    assert!((1..=MAX_SPAWNS).contains(&map.spawns.len()));
+    assert!(map.textures.len() <= MAX_TEXTURES);
+    let inside = |p: Vec3| p.is_finite() && p.abs().max_element() <= MAX_COORDINATE;
+    assert!(map.ambient.is_finite());
+    for light in &map.lights {
+        assert!(inside(light.position) && light.color.is_finite() && light.radius > 0.0);
+    }
+    for spawn in &map.spawns {
+        assert!(inside(spawn.position) && spawn.yaw.is_finite());
+    }
+    for face in map.brushes.iter().flat_map(|b| b.faces()) {
+        assert!(face.corners().len() >= 3 && face.corners().iter().all(|c| inside(*c)));
+        assert!((face.plane.normal.length() - 1.0).abs() < 1e-3);
+        assert!(face.plane.distance.is_finite());
+        assert!(face.paint.texture < map.textures.len());
+        assert!(face.paint.u.is_finite() && face.paint.v.is_finite());
+    }
+}

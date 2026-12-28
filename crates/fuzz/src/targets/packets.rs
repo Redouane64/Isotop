@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Single packets.
+
+use crate::{Shape, Target};
+use game_shared::protocol::*;
+use glam::Vec3;
+use net_api::{MAX_PACKET, Transport};
+use net_udp::Udp;
+use physics_api::{Command, PlayerState};
+use std::cell::RefCell;
+use std::net::Ipv4Addr;
+use std::time::Duration;
+
+const MAX_LEN: usize = MAX_PACKET + 50;
+const MAX_MEMORY: usize = 64 << 10;
+const MAX_TIME: Duration = Duration::from_secs(5);
+
+pub const TO_SERVER: Target = Target {
+    name: "packet_to_server",
+    readers: &["game_shared::protocol::ToServer::decode"],
+    shape: Shape::Packet,
+    seeds: || to_server().iter().map(ToServer::encode).collect(),
+    max_len: MAX_LEN,
+    max_memory: MAX_MEMORY,
+    max_time: MAX_TIME,
+    run: |input| {
+        let Ok(message) = ToServer::decode(input) else {
+            return false;
+        };
+        assert_eq!(ToServer::decode(&message.encode()), Ok(message));
+        true
+    },
+};
+
+pub const TO_CLIENT: Target = Target {
+    name: "packet_to_client",
+    readers: &["game_shared::protocol::ToClient::decode"],
+    shape: Shape::Packet,
+    seeds: || to_client().iter().map(ToClient::encode).collect(),
+    max_len: MAX_LEN,
+    max_memory: MAX_MEMORY,
+    max_time: MAX_TIME,
+    run: |input| {
+        let Ok(message) = ToClient::decode(input) else {
+            return false;
+        };
+        assert_eq!(ToClient::decode(&message.encode()), Ok(message));
+        true
+    },
+};
+
+pub const UDP: Target = Target {
+    name: "udp",
+    readers: &["net_udp::Udp::receive"],
+    shape: Shape::Packet,
+    seeds: || {
+        vec![
+            vec![],
+            vec![1],
+            vec![7; MAX_PACKET],
+            vec![7; MAX_PACKET + 1],
+        ]
+    },
+    max_len: 2 * MAX_PACKET,
+    max_memory: MAX_MEMORY,
+    max_time: MAX_TIME,
+    run: |input| {
+        let bind = || Udp::bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+        thread_local! {
+            static SOCKETS: RefCell<Option<[Udp; 2]>> = const { RefCell::new(None) };
+        }
+        SOCKETS.with_borrow_mut(|sockets| {
+            let [from, to] = sockets.get_or_insert_with(|| [bind(), bind()]);
+            let address = to.address().unwrap();
+            from.send(address, input).unwrap();
+            let mut buffer = [0; MAX_PACKET + 1];
+            // It may arrive late or, being UDP, never.
+            for _ in 0..1000 {
+                if let Some((size, sender)) = to.receive(&mut buffer).unwrap() {
+                    assert_eq!(sender, from.address().unwrap());
+                    assert_eq!(buffer[..size], input[..input.len().min(buffer.len())]);
+                    return true;
+                }
+                if cfg!(windows) && input.len() > buffer.len() {
+                    return true; // Windows drops these.
+                }
+                std::thread::yield_now();
+            }
+            // If it still arrives, it must not be taken for the next one.
+            *sockets = None;
+            true
+        })
+    },
+};
+
+pub fn command() -> Command {
+    Command {
+        forward: 127,
+        side: -50,
+        yaw: 1.5,
+        pitch: -0.25,
+        jump: true,
+        duck: false,
+    }
+}
+
+pub fn to_server() -> Vec<ToServer> {
+    vec![
+        ToServer::Hello { nonce: 7 },
+        ToServer::Join { nonce: 7, token: 9 },
+        ToServer::Input {
+            session: 5,
+            last: 3,
+            commands: vec![command(); 3],
+        },
+        ToServer::Input {
+            session: 5,
+            last: 19,
+            commands: vec![command(); MAX_COMMANDS],
+        },
+        ToServer::Bye { session: 5 },
+    ]
+}
+
+pub fn to_client() -> Vec<ToClient> {
+    let snapshot = |tick, others| ToClient::Snapshot {
+        session: 5,
+        snapshot: Snapshot {
+            tick,
+            command: 0,
+            you: PlayerState::at(Vec3::new(1.0, 2.0, 0.5)),
+            others: (0..others)
+                .map(|id| Other {
+                    id,
+                    position: Vec3::new(f32::from(id), 0.0, 1.0),
+                    yaw: 3.0,
+                    pitch: 0.5,
+                    ducked: id % 2 == 0,
+                })
+                .collect(),
+        },
+    };
+    vec![
+        ToClient::Challenge { nonce: 7, token: 9 },
+        ToClient::Welcome {
+            nonce: 7,
+            session: 5,
+            map: "room".into(),
+            checksum: 0,
+            yaw: 0.5,
+        },
+        snapshot(2, 0),
+        snapshot(4, 2),
+        snapshot(6, MAX_PLAYERS as u8),
+        ToClient::Refused {
+            nonce: 7,
+            reason: Refusal::Full,
+        },
+        ToClient::Bye { session: 5 },
+    ]
+}
