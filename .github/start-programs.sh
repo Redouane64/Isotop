@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Usage: start-programs.sh FOLDER
+# Fails unless the game and server in FOLDER start here, and need nothing that
+# a clean Windows, Linux or macOS lacks.
+set -euo pipefail
+programs=$(cd "$1" && pwd)
+work=$(mktemp -d)
+cd "$work"
+
+# Runners have many extra libraries, so starting there proves too little.
+check_libraries() {
+  local program=$1 found extra
+  case $RUNNER_OS in
+    Linux)
+      found=$(objdump -p "$program" | awk '$1 == "NEEDED" { print $2 }')
+      extra=$(grep -vE '^(lib(c|m|dl|pthread|rt|gcc_s)|ld-linux-x86-64)\.so\.[0-9]+$' <<<"$found" || true)
+      # Ubuntu 22.04 has 2.35.
+      local glibc
+      glibc=$(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -1)
+      if [ "$(printf '%s\n' "$glibc" 2.35 | sort -V | tail -1)" != 2.35 ]; then extra+=" glibc $glibc"; fi
+      ;;
+    macOS)
+      found=$(otool -L "$program" | tail -n +2 | awk '{ print $1 }')
+      extra=$(grep -vE '^(/usr/lib/|/System/Library/)' <<<"$found" || true)
+      ;;
+    Windows)
+      found=$(objdump -p "$program" | awk '/DLL Name:/ { print $3 }')
+      extra=$(grep -iE '^(vcruntime|msvcp|libgcc|libstdc|libwinpthread)' <<<"$found" || true)
+      ;;
+  esac
+  echo "$(basename "$program") links:" $found
+  if [ -z "$found" ] || [ -n "$extra" ]; then
+    echo "::error::$(basename "$program") needs more than a clean system has: $extra"
+    exit 1
+  fi
+}
+
+# start NAME TEXT COMMAND...: passes once COMMAND logs TEXT, then stops it.
+start() {
+  local name=$1 text=$2 pid
+  shift 2
+  "$@" 2>"$name.log" &
+  pid=$!
+  for _ in $(seq 60); do
+    if grep -q "$text" "$name.log" || ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep 0.5
+  done
+  sleep 1
+  local running=yes
+  kill "$pid" 2>/dev/null || running=no
+  wait "$pid" || true
+  cat "$name.log"
+  if [ $running = no ] || ! grep -q "$text" "$name.log" || ls logs/*crash* 2>/dev/null; then
+    echo "::error::$name did not start: expected \"$text\", then to keep running"
+    exit 1
+  fi
+}
+
+check_libraries "$(ls "$programs"/isotope-server{,.exe} 2>/dev/null)"
+check_libraries "$(ls "$programs"/isotope-game{,.exe} 2>/dev/null)"
+start isotope-server "listening port=" "$programs/isotope-server" --listen 127.0.0.1:0
+start isotope-game "map ready to draw" "$programs/isotope-game"

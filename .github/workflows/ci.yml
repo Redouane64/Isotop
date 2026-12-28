@@ -5,24 +5,90 @@ on:
   pull_request:
 permissions:
   contents: read
+# A new push to a pull request makes its earlier run pointless. Runs on main all finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+env:
+  CARGO_BUILD_WARNINGS: deny
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, runner: ubuntu-24.04 }
+          - { system: windows, runner: windows-2025 }
+          # A minute here costs about ten Linux minutes.
+          - { system: macos, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri
-      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri xvfb
+      - run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          echo "RUST=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: &cached |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ matrix.system }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.system }}-${{ env.RUST }}-
+
+      # Linux checks the code with overflow checks on. The other two test the
+      # release build, so that they compile everything only once.
       - name: Every Rust file has the license header
+        if: runner.os == 'Linux'
         run: |
           missing=$(git ls-files '*.rs' | xargs grep -L '^// SPDX-License-Identifier: MIT$' || true)
           if [ -n "$missing" ]; then echo "No license header in:"; echo "$missing"; exit 1; fi
-      - run: cargo fmt --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-  windows:
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup update stable && rustup default stable && rustup component add clippy
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - if: runner.os == 'Linux'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: runner.os == 'Linux'
+        run: cargo test --workspace --locked
+      - if: runner.os != 'Linux'
+        run: cargo test --workspace --locked --release
+
+      - run: cargo build --locked --release -p isotope_game -p isotope_server
+      - name: The programs start and need nothing installed
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} .github/start-programs.sh target/release
+
+      - name: Pack the programs
+        if: github.event_name == 'push'
+        run: |
+          mkdir dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp LICENSE target/release/isotope-{game,server}.exe dist
+          else
+            # The zip file that GitHub makes would lose the permission to run them.
+            tar -czf dist/isotope.tar.gz LICENSE -C target/release isotope-game isotope-server
+          fi
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: isotope-${{ matrix.system }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+      # Only main saves, because other branches cannot read a pull request's cache.
+      - name: Leave only dependencies in the cache
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace && cargo clean --workspace --release
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: *cached
+          key: ${{ steps.cache.outputs.cache-primary-key }}
