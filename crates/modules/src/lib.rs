@@ -67,7 +67,8 @@ pub struct Info {
     pub name: &'static str,
     pub version: &'static str,
     pub provides: &'static [Provides],
-    /// Capabilities that some module in the list must provide.
+    /// Capabilities that another module in the list must provide. Every provider
+    /// registers first, so a module can't need what it provides itself.
     pub needs: &'static [&'static str],
 }
 
