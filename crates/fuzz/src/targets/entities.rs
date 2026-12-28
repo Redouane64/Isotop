@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The entities of a map. The map format has none yet, so an input here is a
-//! line for each: its type, then `property=value`, with commas for spaces.
+//! The entities of a map, from any format: names here can be text that ours does
+//! not allow. An input is a line for each: its type, then `property=value`, with
+//! commas for spaces.
 
 use crate::{Shape, Target};
 use std::time::Duration;
-use world::{EntityType, EntityTypes, MAX_ENTITIES, MapEntity, Value, Vec3, World};
+use world::{EntityType, EntityTypes, MAX_ENTITIES, MAX_WARNINGS, MapEntity, Value, Vec3, World};
 
 const SEED: &str = "door name=hall origin=1,2,3 speed=1.5 open=true text=hello target=lift
 door name=hall target=hall open=0
@@ -86,7 +87,8 @@ fn run(input: &[u8]) -> bool {
 
     let mut world = new_world();
     let warnings = world.create_from_map(&entities);
-    for warning in &warnings {
+    assert!(warnings.first.len() == warnings.total.min(MAX_WARNINGS));
+    for warning in &warnings.first {
         assert!(warning.entity < entities.len());
         assert!(warning.to_string().len() < 2000);
     }
@@ -105,5 +107,5 @@ fn run(input: &[u8]) -> bool {
             }
         }
     }
-    warnings.is_empty()
+    warnings.total == 0
 }
