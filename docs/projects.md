@@ -82,7 +82,7 @@ A mistake stops the project from opening. The error names the file, the line and
 
     isotope.toml, line 14: invalid value: integer `90000`, expected a whole number from 1 to 50000
 
-A project can come from a stranger, so nothing in it may lead outside its folder, neither with `..` nor through a link.
+A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link.
 
 ## For programs
 

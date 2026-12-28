@@ -4,7 +4,8 @@
 //! The folder that holds a game, and the settings in it. `docs/projects.md`
 //! describes both.
 //!
-//! A project can come from a stranger: reading one never leaves its folder.
+//! A project can come from a stranger: opening one never reads outside its
+//! folder.
 
 mod commands;
 mod create;
