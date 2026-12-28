@@ -1,10 +1,43 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! `host [auto|gl|soft] [out.png]` draws the room and saves a screenshot.
+//! `host [auto|gl|soft] [out.png] [map] [x,y,z,yaw,pitch]` draws a map and saves
+//! a screenshot. `map` is a file, or the name of a built-in map. The camera is
+//! in metres and degrees, and starts at the eyes of the first spawn.
 
-use render_api::Target;
-use std::{env, error::Error, fs::File, io::BufWriter};
+use game_client::scene::{Scene, camera};
+use glam::Vec3;
+use map_api::Map;
+use render_api::{Camera, Frame, Target};
+use std::{env, error::Error, fs, fs::File, io::BufWriter};
+
+fn load_map(name: &str) -> Result<Map, Box<dyn Error>> {
+    let file = match content::map(name) {
+        Some(file) => file.to_vec(),
+        None => fs::read(name).map_err(|e| format!("cannot read the map {name}: {e}"))?,
+    };
+    let map = (map_text::FORMAT.parse)(&file).map_err(|e| format!("{name}: {e}"))?;
+    Ok(map)
+}
+
+fn view(map: &Map, wanted: Option<&str>) -> Result<Camera, Box<dyn Error>> {
+    let Some(wanted) = wanted else {
+        let spawn = map.spawns.first().ok_or("the map has no spawn")?;
+        return Ok(camera(spawn.position + Vec3::Z * 1.6, spawn.yaw, 0.0));
+    };
+    let numbers: Vec<f32> = wanted
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
+    let [x, y, z, yaw, pitch] = numbers[..] else {
+        return Err("the camera needs five numbers: x,y,z,yaw,pitch".into());
+    };
+    Ok(camera(
+        Vec3::new(x, y, z),
+        yaw.to_radians(),
+        pitch.to_radians(),
+    ))
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let diagnostics = diagnostics::init(diagnostics::Config {
@@ -15,6 +48,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let name = args.next().unwrap_or_else(|| "auto".into());
     let path = args.next().unwrap_or_else(|| "room.png".into());
+    let map = load_map(&args.next().unwrap_or_else(|| "room".into()))?;
+    let camera = view(&map, args.next().as_deref())?;
 
     let target = Target::Offscreen {
         width: 1280,
@@ -28,8 +63,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         device = info.device,
         "renderer ready"
     );
-    let room = game_room::Room::load(renderer.as_mut())?;
-    renderer.render(&room.frame())?;
+    let scene = Scene::load(renderer.as_mut(), &map)?;
+    renderer.render(&Frame {
+        camera,
+        clear: [0.0; 3],
+        draws: &scene.draws(&[]),
+    })?;
     let image = renderer.capture()?;
 
     let mut encoder = png::Encoder::new(

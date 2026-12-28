@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Turns a map into what a renderer draws: triangles, and lightmaps that hold
+//! how much light reaches every spot, shadows included.
+
+use glam::{Vec2, Vec3, Vec4};
+use map_api::{Brush, Face, Light, Map};
+use render_api::Vertex;
+
+/// Every lightmap is this wide and high, which any graphics card accepts.
+pub const PAGE_SIZE: u32 = 512;
+/// Lighting is calculated this far apart, in metres.
+const SPACING: f32 = 0.25;
+/// Larger faces get wider spacing instead of more points.
+const MAX_POINTS: u32 = 128;
+const MAX_PAGES: usize = 64;
+
+pub struct Level {
+    pub parts: Vec<Part>,
+    /// RGBA pictures of `PAGE_SIZE` by `PAGE_SIZE`.
+    pub pages: Vec<Vec<u8>>,
+}
+
+/// Triangles that share a texture and a lightmap.
+pub struct Part {
+    /// Index into `Map::textures`.
+    pub texture: usize,
+    /// Index into `Level::pages`.
+    pub page: usize,
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+}
+
+/// Fails only if the map needs more lightmaps than the limit.
+pub fn build(map: &Map) -> Result<Level, &'static str> {
+    let mut level = Level {
+        parts: Vec::new(),
+        pages: Vec::new(),
+    };
+    let mut shelf = Shelf::default();
+    for face in map.brushes.iter().flat_map(Brush::faces) {
+        let grid = Grid::new(face);
+        let Some(light) = grid.light(map, face) else {
+            continue; // Buried in other brushes, so nobody can see it.
+        };
+        let (page, x, y) = shelf.place(grid.width, grid.height);
+        if page == level.pages.len() {
+            if page == MAX_PAGES {
+                return Err("the map has too much surface to light");
+            }
+            level
+                .pages
+                .push(vec![255; (PAGE_SIZE * PAGE_SIZE * 4) as usize]);
+        }
+        for (row, colors) in light.chunks_exact(grid.width as usize).enumerate() {
+            let start = ((y + row as u32) * PAGE_SIZE + x) as usize * 4;
+            for (i, color) in colors.iter().enumerate() {
+                let c = (color.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round();
+                let at = start + i * 4;
+                level.pages[page][at..at + 3].copy_from_slice(&[c.x as u8, c.y as u8, c.z as u8]);
+            }
+        }
+        add_face(
+            &mut level.parts,
+            face,
+            &grid,
+            page,
+            Vec2::new(x as f32, y as f32),
+        );
+    }
+    Ok(level)
+}
+
+fn add_face(parts: &mut Vec<Part>, face: &Face, grid: &Grid, page: usize, corner: Vec2) {
+    let texture = face.paint.texture;
+    let found = parts
+        .iter()
+        .position(|p| p.texture == texture && p.page == page);
+    let index = found.unwrap_or_else(|| {
+        parts.push(Part {
+            texture,
+            page,
+            vertices: Vec::new(),
+            indices: Vec::new(),
+        });
+        parts.len() - 1
+    });
+    let part = &mut parts[index];
+    let first = part.vertices.len() as u32;
+    for &position in face.corners() {
+        let p: Vec4 = position.extend(1.0);
+        // Points sit at pixel centres, so filtering never reaches a neighbour.
+        let light = (corner + grid.locate(position) + 0.5) / PAGE_SIZE as f32;
+        part.vertices.push(Vertex {
+            position: position.into(),
+            uv: [face.paint.u.dot(p), face.paint.v.dot(p)],
+            light_uv: light.into(),
+        });
+    }
+    for i in 2..face.corners().len() as u32 {
+        part.indices.extend([first, first + i - 1, first + i]);
+    }
+}
+
+/// Fills pages row by row.
+#[derive(Default)]
+struct Shelf {
+    page: usize,
+    x: u32,
+    y: u32,
+    height: u32,
+}
+
+impl Shelf {
+    fn place(&mut self, width: u32, height: u32) -> (usize, u32, u32) {
+        if self.x + width > PAGE_SIZE {
+            (self.x, self.y, self.height) = (0, self.y + self.height, 0);
+        }
+        if self.y + height > PAGE_SIZE {
+            *self = Self {
+                page: self.page + 1,
+                ..Self::default()
+            };
+        }
+        let place = (self.page, self.x, self.y);
+        self.x += width;
+        self.height = self.height.max(height);
+        place
+    }
+}
+
+/// The points on a face where light is calculated.
+struct Grid {
+    right: Vec3,
+    up: Vec3,
+    /// The lowest corner, and the distance between points, along both.
+    start: Vec2,
+    step: Vec2,
+    width: u32,
+    height: u32,
+    /// On the face's plane.
+    origin: Vec3,
+}
+
+impl Grid {
+    fn new(face: &Face) -> Self {
+        let normal = face.plane.normal;
+        let along = if normal.z.abs() > 0.9 {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        };
+        let right = along.cross(normal).normalize();
+        let up = normal.cross(right);
+        let flat = |p: &Vec3| Vec2::new(right.dot(*p), up.dot(*p));
+        let start = face.corners().iter().map(flat).fold(Vec2::MAX, Vec2::min);
+        let end = face.corners().iter().map(flat).fold(Vec2::MIN, Vec2::max);
+        let count = |size: f32| ((size / SPACING).ceil() as u32 + 1).clamp(2, MAX_POINTS);
+        let (width, height) = (count(end.x - start.x), count(end.y - start.y));
+        Self {
+            right,
+            up,
+            start,
+            step: (end - start) / Vec2::new((width - 1) as f32, (height - 1) as f32),
+            width,
+            height,
+            origin: normal * face.plane.distance,
+        }
+    }
+
+    /// Where a position falls, counted in points.
+    fn locate(&self, p: Vec3) -> Vec2 {
+        (Vec2::new(self.right.dot(p), self.up.dot(p)) - self.start) / self.step
+    }
+
+    fn position(&self, point: Vec2) -> Vec3 {
+        let p = self.start + point * self.step;
+        self.origin + self.right * p.x + self.up * p.y
+    }
+
+    /// The light at every point, row by row. `None` if none of them is in the open.
+    fn light(&self, map: &Map, face: &Face) -> Option<Vec<Vec3>> {
+        let normal = face.plane.normal;
+        let lights: Vec<&Light> = map
+            .lights
+            .iter()
+            .filter(|l| {
+                let height = normal.dot(l.position) - face.plane.distance;
+                height > 0.0 && height < l.radius
+            })
+            .collect();
+        let mut points: Vec<Option<Vec3>> = Vec::new();
+        for y in 0..self.height {
+            for x in 0..self.width {
+                // Four samples a point soften the edges of shadows.
+                let (mut sum, mut count) = (Vec3::ZERO, 0.0);
+                for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+                    let point = Vec2::new(x as f32 + dx, y as f32 + dy);
+                    let p = pull_inside(self.position(point), face) + normal * 0.01;
+                    if !map.brushes.iter().any(|b| contains(b, p)) {
+                        sum += light_at(map, &lights, p, normal);
+                        count += 1.0;
+                    }
+                }
+                points.push((count > 0.0).then(|| sum / count));
+            }
+        }
+        self.fill(points)
+    }
+
+    /// Points buried in another brush take the light of their neighbours,
+    /// because it is blended into the visible part next to them.
+    fn fill(&self, mut points: Vec<Option<Vec3>>) -> Option<Vec<Vec3>> {
+        if points.iter().all(Option::is_none) {
+            return None;
+        }
+        let (width, height) = (self.width as i32, self.height as i32);
+        while points.iter().any(Option::is_none) {
+            let before = points.clone();
+            let near = |x: i32, y: i32| {
+                let inside = (0..width).contains(&x) && (0..height).contains(&y);
+                inside.then(|| before[(y * width + x) as usize]).flatten()
+            };
+            for (i, point) in points.iter_mut().enumerate().filter(|(_, p)| p.is_none()) {
+                let (x, y) = (i as i32 % width, i as i32 / width);
+                let around = [
+                    near(x - 1, y),
+                    near(x + 1, y),
+                    near(x, y - 1),
+                    near(x, y + 1),
+                ];
+                let count = around.iter().flatten().count();
+                if count > 0 {
+                    *point = Some(around.iter().flatten().sum::<Vec3>() / count as f32);
+                }
+            }
+        }
+        points.into_iter().collect()
+    }
+}
+
+/// Moves a point on the face's plane to just inside the face's edges.
+fn pull_inside(mut p: Vec3, face: &Face) -> Vec3 {
+    let corners = face.corners();
+    for (i, &a) in corners.iter().enumerate() {
+        let b = corners[(i + 1) % corners.len()];
+        let inward = face.plane.normal.cross(b - a).normalize_or_zero();
+        p += inward * (0.01 - inward.dot(p - a)).max(0.0);
+    }
+    p
+}
+
+fn contains(brush: &Brush, p: Vec3) -> bool {
+    let (min, max) = brush.bounds();
+    p.cmpge(min).all()
+        && p.cmple(max).all()
+        && brush
+            .faces()
+            .iter()
+            .all(|f| f.plane.normal.dot(p) < f.plane.distance)
+}
+
+fn light_at(map: &Map, lights: &[&Light], p: Vec3, normal: Vec3) -> Vec3 {
+    let mut total = map.ambient;
+    for light in lights {
+        let to_light = light.position - p;
+        let distance = to_light.length().max(0.001);
+        let facing = normal.dot(to_light) / distance;
+        let near = 1.0 - distance / light.radius;
+        if facing > 0.0 && near > 0.0 && !map.brushes.iter().any(|b| blocks(b, p, light.position)) {
+            total += light.color * facing * near * near;
+        }
+    }
+    total
+}
+
+/// Whether the straight line between two points passes through a brush.
+fn blocks(brush: &Brush, from: Vec3, to: Vec3) -> bool {
+    let (min, max) = brush.bounds();
+    if from.max(to).cmplt(min).any() || from.min(to).cmpgt(max).any() {
+        return false;
+    }
+    let (mut enter, mut leave) = (0.0f32, 1.0f32);
+    for face in brush.faces() {
+        let a = face.plane.normal.dot(from) - face.plane.distance;
+        let b = face.plane.normal.dot(to) - face.plane.distance;
+        if a >= 0.0 && b >= 0.0 {
+            return false;
+        }
+        if a > 0.0 {
+            enter = enter.max(a / (a - b));
+        } else if b > 0.0 {
+            leave = leave.min(a / (a - b));
+        }
+    }
+    enter < leave
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROOM: &str = "isotope-map 1
+        ambient 10 10 10
+        spawn at 0 0 0
+        light at 0 0 3 brightness 1 radius 10
+        box min -4 -4 -1 max 4 4 0 texture floor
+        box min -0.5 -0.5 1 max 0.5 0.5 1.2 texture shelf";
+
+    /// The brightness of the floor under a position.
+    fn floor(level: &Level, x: f32, y: f32) -> u8 {
+        let part = &level.parts[0];
+        let mut faces = part.vertices.as_chunks::<4>().0.iter();
+        let corners = faces
+            .find(|f| f.iter().all(|v| v.position[2] == 0.0))
+            .unwrap();
+        let min = corners
+            .iter()
+            .find(|v| v.position[..2] == [-4., -4.])
+            .unwrap();
+        let max = corners
+            .iter()
+            .find(|v| v.position[..2] == [4., 4.])
+            .unwrap();
+        let at = |i: usize, p: f32| {
+            let t = (p + 4.0) / 8.0;
+            let uv = min.light_uv[i] + (max.light_uv[i] - min.light_uv[i]) * t;
+            (uv * PAGE_SIZE as f32) as usize
+        };
+        level.pages[part.page][(at(1, y) * PAGE_SIZE as usize + at(0, x)) * 4]
+    }
+
+    #[test]
+    fn light_fades_with_distance_and_casts_shadows() {
+        let level = build(&map_text::parse(ROOM.as_bytes()).unwrap()).unwrap();
+        assert_eq!(floor(&level, 0.0, 0.0), 10, "the shelf shades the middle");
+        assert!(floor(&level, 1.5, 0.0) > 80);
+        assert!(floor(&level, 1.5, 0.0) > floor(&level, 3.5, 0.0));
+        assert!(floor(&level, 3.5, 0.0) > 10);
+        assert_eq!(floor(&level, 1.5, 0.0), floor(&level, 0.0, -1.5));
+    }
+
+    #[test]
+    fn buried_faces_are_left_out() {
+        let map = format!("{ROOM}\nbox min -3 -3 -0.8 max -2 -2 -0.2 texture hidden");
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let hidden = map.textures.iter().position(|t| t == "hidden").unwrap();
+        let level = build(&map).unwrap();
+        assert!(level.parts.iter().all(|p| p.texture != hidden));
+    }
+
+    #[test]
+    fn lightmaps_never_overlap() {
+        let mut shelf = Shelf::default();
+        let mut used = std::collections::HashSet::new();
+        for i in 0..400u32 {
+            let (width, height) = (2 + i * 37 % 127, 2 + i * 53 % 127);
+            let (page, x0, y0) = shelf.place(width, height);
+            for (x, y) in (x0..x0 + width).flat_map(|x| (y0..y0 + height).map(move |y| (x, y))) {
+                assert!(x < PAGE_SIZE && y < PAGE_SIZE);
+                assert!(used.insert((page, x, y)));
+            }
+        }
+    }
+}

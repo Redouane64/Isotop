@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Isotope's own map format: text that people and coding agents can write, and
+//! that Git can compare. `docs/maps.md` describes it.
+
+use glam::{Quat, Vec3, Vec4};
+use map_api::*;
+
+pub const FORMAT: Format = Format {
+    name: "isotope-map",
+    parse,
+};
+
+/// Metres that one copy of a texture covers unless the map says otherwise.
+const DEFAULT_TILE: f32 = 2.0;
+
+pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
+    let whole = |message: &str| MapError {
+        line: None,
+        message: message.into(),
+    };
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(whole("the file is too large"));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| whole("the file is not UTF-8 text"))?;
+    let mut map = Map::default();
+    let mut has_header = false;
+    for (i, line) in text.lines().enumerate() {
+        let mut words = Words(line.split('#').next().unwrap_or("").split_whitespace());
+        let Some(first) = words.0.next() else {
+            continue;
+        };
+        let result = if has_header {
+            statement(&mut map, first, &mut words)
+        } else {
+            has_header = true;
+            header(first, &mut words)
+        };
+        result.map_err(|message| MapError {
+            line: Some(i + 1),
+            message,
+        })?;
+    }
+    if !has_header {
+        return Err(whole("the file is empty"));
+    }
+    if map.spawns.is_empty() {
+        return Err(whole("there is no spawn, so nobody could join"));
+    }
+    Ok(map)
+}
+
+struct Words<'a>(std::str::SplitWhitespace<'a>);
+
+impl<'a> Words<'a> {
+    fn word(&mut self, what: &str) -> Result<&'a str, String> {
+        self.0.next().ok_or_else(|| format!("{what} is missing"))
+    }
+
+    fn number(&mut self, what: &str, min: f32, max: f32) -> Result<f32, String> {
+        let word = self.word(what)?;
+        match word.parse::<f32>() {
+            Ok(n) if (min..=max).contains(&n) => Ok(n),
+            Ok(_) => Err(format!("{what} must be from {min} to {max}, not {word}")),
+            Err(_) => Err(format!("{what} must be a number, not {word:?}")),
+        }
+    }
+
+    fn vector(&mut self, what: &str, min: f32, max: f32) -> Result<Vec3, String> {
+        Ok(Vec3::new(
+            self.number(what, min, max)?,
+            self.number(what, min, max)?,
+            self.number(what, min, max)?,
+        ))
+    }
+
+    fn point(&mut self, what: &str) -> Result<Vec3, String> {
+        self.vector(what, -MAX_COORDINATE, MAX_COORDINATE)
+    }
+
+    fn color(&mut self) -> Result<Vec3, String> {
+        Ok(self.vector("color", 0.0, 255.0)? / 255.0)
+    }
+}
+
+fn header(first: &str, words: &mut Words) -> Result<(), String> {
+    if first != FORMAT.name {
+        return Err(format!("the first line must be \"{} 1\"", FORMAT.name));
+    }
+    match words.word("the format version")? {
+        "1" => Ok(()),
+        other => Err(format!("format version {other} is not supported")),
+    }
+}
+
+fn need<T>(value: Option<T>, what: &str) -> Result<T, String> {
+    value.ok_or_else(|| format!("{what} is missing"))
+}
+
+fn statement(map: &mut Map, kind: &str, words: &mut Words) -> Result<(), String> {
+    match kind {
+        "ambient" => {
+            map.ambient = words.color()?;
+            match words.0.next() {
+                Some(extra) => Err(format!("unexpected {extra:?}")),
+                None => Ok(()),
+            }
+        }
+        "light" => light(map, words),
+        "spawn" => spawn(map, words),
+        "box" | "wedge" => solid(map, kind == "wedge", words),
+        _ => Err(format!("unknown statement {kind:?}")),
+    }
+}
+
+fn light(map: &mut Map, words: &mut Words) -> Result<(), String> {
+    let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
+    while let Some(name) = words.0.next() {
+        match name {
+            "at" => position = Some(words.point("at")?),
+            "color" => color = words.color()?,
+            "brightness" => brightness = words.number("brightness", 0.0, 100.0)?,
+            "radius" => radius = Some(words.number("radius", 0.01, MAX_COORDINATE)?),
+            _ => return Err(format!("a light has no {name:?}")),
+        }
+    }
+    if map.lights.len() == MAX_LIGHTS {
+        return Err("too many lights".into());
+    }
+    map.lights.push(Light {
+        position: need(position, "at")?,
+        color: color * brightness,
+        radius: need(radius, "radius")?,
+    });
+    Ok(())
+}
+
+fn spawn(map: &mut Map, words: &mut Words) -> Result<(), String> {
+    let (mut position, mut facing) = (None, 0.0);
+    while let Some(name) = words.0.next() {
+        match name {
+            "at" => position = Some(words.point("at")?),
+            "facing" => facing = words.number("facing", -360.0, 360.0)?,
+            _ => return Err(format!("a spawn has no {name:?}")),
+        }
+    }
+    if map.spawns.len() == MAX_SPAWNS {
+        return Err("too many spawns".into());
+    }
+    map.spawns.push(Spawn {
+        position: need(position, "at")?,
+        yaw: facing.to_radians(),
+    });
+    Ok(())
+}
+
+fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), String> {
+    let (mut min, mut max, mut texture, mut rises) = (None, None, None, None);
+    let (mut tile, mut turn) = (Some(DEFAULT_TILE), 0.0f32);
+    while let Some(name) = words.0.next() {
+        match name {
+            "min" => min = Some(words.point("min")?),
+            "max" => max = Some(words.point("max")?),
+            "texture" => texture = Some(words.word("texture")?),
+            "tile" => tile = Some(words.number("tile", 0.01, MAX_COORDINATE)?),
+            "fit" => tile = None,
+            "turn" => turn = words.number("turn", -360.0, 360.0)?,
+            "rises" if is_wedge => {
+                rises = Some(match words.word("rises")? {
+                    "+x" => Vec3::X,
+                    "-x" => Vec3::NEG_X,
+                    "+y" => Vec3::Y,
+                    "-y" => Vec3::NEG_Y,
+                    other => return Err(format!("rises must be +x, -x, +y or -y, not {other:?}")),
+                });
+            }
+            _ => return Err(format!("this shape has no {name:?}")),
+        }
+    }
+    let (min, max) = (need(min, "min")?, need(max, "max")?);
+    if !min.cmplt(max).all() {
+        return Err("every number of min must be below the one of max".into());
+    }
+    let texture = texture_index(map, need(texture, "texture")?)?;
+    let size = max - min;
+    let mut normals = vec![Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::NEG_Z];
+    if is_wedge {
+        let up = need(rises, "rises")?;
+        // The slope climbs the full height over the full length.
+        normals.push((Vec3::Z * size.dot(up.abs()) - up * size.z).normalize());
+        normals.retain(|n| *n != -up);
+    } else {
+        normals.push(Vec3::Z);
+    }
+
+    let middle = (min + max) / 2.0;
+    let rotation = Quat::from_rotation_z(turn.to_radians());
+    let sides: Vec<_> = normals
+        .into_iter()
+        .map(|normal| {
+            // The furthest point of the box along the normal, except that a
+            // slope goes through the middle.
+            let distance = if normal.abs().max_element() < 0.999_999 {
+                normal.dot(middle)
+            } else {
+                normal.dot(middle) + normal.abs().dot(size) / 2.0
+            };
+            let (right, down) = paint_axes(normal);
+            let axis = |along: Vec3| {
+                let (scale, offset) = match tile {
+                    Some(tile) => (1.0 / tile, 0.0),
+                    None => {
+                        let extent = along.abs().dot(size);
+                        (1.0 / extent, 0.5 - along.dot(middle) / extent)
+                    }
+                };
+                turned(along * scale, offset, middle, rotation)
+            };
+            let plane = turned(normal, -distance, middle, rotation);
+            (
+                Plane {
+                    normal: plane.truncate(),
+                    distance: -plane.w,
+                },
+                Paint {
+                    texture,
+                    u: axis(right),
+                    v: axis(down),
+                },
+            )
+        })
+        .collect();
+    if map.brushes.len() == MAX_BRUSHES {
+        return Err("too many shapes".into());
+    }
+    map.brushes.push(Brush::new(&sides)?);
+    Ok(())
+}
+
+/// `along.dot(p) + offset`, for a point that is then turned around `middle`.
+fn turned(along: Vec3, offset: f32, middle: Vec3, rotation: Quat) -> Vec4 {
+    let after = rotation * along;
+    after.extend(offset + along.dot(middle) - after.dot(middle))
+}
+
+/// Which way the picture's right and down point, seen from outside. Pictures
+/// stand upright on walls, and their top points to +Y on floors and ceilings.
+fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
+    let n = normal.abs();
+    let (facing, up) = if n.z >= n.x && n.z >= n.y {
+        (Vec3::Z * normal.z.signum(), Vec3::Y)
+    } else if n.x >= n.y {
+        (Vec3::X * normal.x.signum(), Vec3::Z)
+    } else {
+        (Vec3::Y * normal.y.signum(), Vec3::Z)
+    };
+    ((-facing).cross(up), -up)
+}
+
+fn texture_index(map: &mut Map, name: &str) -> Result<usize, String> {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if name.len() > 64 || !name.chars().all(allowed) {
+        return Err("a texture name has up to 64 letters, digits, - and _".into());
+    }
+    if let Some(index) = map.textures.iter().position(|t| t == name) {
+        return Ok(index);
+    }
+    if map.textures.len() == MAX_TEXTURES {
+        return Err("too many textures".into());
+    }
+    map.textures.push(name.into());
+    Ok(map.textures.len() - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const START: &str = "isotope-map 1\nspawn at 0 0 0\n";
+
+    fn with(line: &str) -> Result<Map, MapError> {
+        parse(format!("{START}{line}").as_bytes())
+    }
+
+    #[test]
+    fn a_box_has_six_outward_faces() {
+        let map = with("box min 1 2 3 max 2 4 6 texture brick").unwrap();
+        let brush = &map.brushes[0];
+        assert_eq!(
+            brush.bounds(),
+            (Vec3::new(1., 2., 3.), Vec3::new(2., 4., 6.))
+        );
+        assert_eq!(brush.faces().len(), 6);
+        for face in brush.faces() {
+            let c = face.corners();
+            assert_eq!(c.len(), 4);
+            let winding = (c[1] - c[0]).cross(c[2] - c[1]).normalize();
+            assert!(winding.dot(face.plane.normal) > 0.999);
+            assert!(face.plane.normal.dot(c[0] - Vec3::new(1.5, 3.0, 4.5)) > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_wedge_rises_the_way_it_says() {
+        for (way, high) in [
+            ("+x", Vec3::X),
+            ("-x", -Vec3::X),
+            ("+y", Vec3::Y),
+            ("-y", -Vec3::Y),
+        ] {
+            let map = with(&format!(
+                "wedge min -1 -1 0 max 1 1 1 texture a rises {way}"
+            ))
+            .unwrap();
+            let brush = &map.brushes[0];
+            assert_eq!(brush.faces().len(), 5);
+            for corner in brush.faces().iter().flat_map(|f| f.corners()) {
+                assert!(
+                    corner.z < 0.01 || corner.dot(high) > 0.99,
+                    "{way}: {corner}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fitted_paint_covers_each_face_once_even_when_turned() {
+        let map = with("box min 1 1 0 max 3 2 1 texture crate fit turn 30").unwrap();
+        for face in map.brushes[0].faces() {
+            for corner in face.corners() {
+                let p = corner.extend(1.0);
+                for t in [face.paint.u.dot(p), face.paint.v.dot(p)] {
+                    assert!(t.abs() < 1e-4 || (t - 1.0).abs() < 1e-4, "{t}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn errors_name_the_line() {
+        for (line, message) in [
+            ("bax min 0 0 0", "unknown statement \"bax\""),
+            ("box min 0 0 0 max 1 1 1", "texture is missing"),
+            (
+                "box min 0 0 0 max 1 1 0 texture a",
+                "every number of min must be below the one of max",
+            ),
+            ("box min 0 0 zero", "min must be a number, not \"zero\""),
+            ("box min 0 0 NaN", "min must be from -1000 to 1000, not NaN"),
+            ("box min 0 0 1e9", "min must be from -1000 to 1000, not 1e9"),
+            (
+                "box min 0 0 0 max 1 1 1 texture ../a",
+                "a texture name has up to 64 letters, digits, - and _",
+            ),
+            (
+                "box min 0 0 0 max 1 1 1 texture a rises +x",
+                "this shape has no \"rises\"",
+            ),
+            ("wedge min 0 0 0 max 1 1 1 texture a", "rises is missing"),
+            (
+                "box min 0 0 0 max 0.0001 1 1 texture a",
+                "the faces do not enclose a solid shape",
+            ),
+            ("light at 0 0 0", "radius is missing"),
+            ("ambient 1 2", "color is missing"),
+        ] {
+            let error = with(line).unwrap_err();
+            assert_eq!((error.line, error.message.as_str()), (Some(3), message));
+        }
+        assert_eq!(parse(b"").unwrap_err().line, None);
+        assert_eq!(parse(b"hello").unwrap_err().line, Some(1));
+        assert!(
+            parse(b"isotope-map 1")
+                .unwrap_err()
+                .message
+                .contains("spawn")
+        );
+        assert!(parse(b"\xff").is_err());
+    }
+
+    /// Shuffled pieces of real statements must give a map or an error.
+    #[test]
+    fn nonsense_never_panics() {
+        let pieces = [
+            "box", "wedge", "light", "spawn", "at", "min", "max", "texture", "a", "rises", "+x",
+            "turn", "fit", "tile", "radius", "0", "1", "-1000", "1000", "1e-30", "0.001", "\n",
+        ];
+        let mut random = 1u64;
+        for _ in 0..20_000 {
+            let mut text = String::from(START);
+            for _ in 0..24 {
+                random = random
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                text += pieces[(random >> 33) as usize % pieces.len()];
+                text.push(' ');
+            }
+            let _ = parse(text.as_bytes());
+        }
+    }
+}

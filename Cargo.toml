@@ -11,13 +11,37 @@ publish = false
 
 [workspace.dependencies]
 diagnostics = { path = "crates/diagnostics" }
+content = { path = "crates/content" }
+game_client = { path = "crates/game_client" }
+game_server = { path = "crates/game_server" }
+game_shared = { path = "crates/game_shared" }
+host = { path = "crates/host" }
+map_api = { path = "crates/map_api" }
+map_build = { path = "crates/map_build" }
+map_text = { path = "crates/map_text" }
+net_api = { path = "crates/net_api" }
+net_memory = { path = "crates/net_memory" }
+net_udp = { path = "crates/net_udp" }
+physics_api = { path = "crates/physics_api" }
+physics_classic = { path = "crates/physics_classic" }
+platform_api = { path = "crates/platform_api" }
+platform_test = { path = "crates/platform_test" }
+platform_winit = { path = "crates/platform_winit" }
 render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
-game_room = { path = "crates/game_room" }
+getrandom = { version = "0.3", features = ["std"] }
 glam = "0.30"
 glow = "0.18"
 khronos-egl = { version = "6", features = ["dynamic"] }
+glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }
 png = "0.18"
+raw-window-handle = "0.6"
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+siphasher = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
+
+# Unoptimised, the CPU renderer and the lighting are too slow to test with.
+[profile.dev]
+opt-level = 1

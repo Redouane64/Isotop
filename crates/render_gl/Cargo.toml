@@ -12,4 +12,5 @@ glam.workspace = true
 glow.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+glutin.workspace = true
 khronos-egl.workspace = true
