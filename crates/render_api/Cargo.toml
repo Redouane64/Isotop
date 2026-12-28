@@ -11,3 +11,4 @@ layer = "interface"
 
 [dependencies]
 glam.workspace = true
+raw-window-handle.workspace = true

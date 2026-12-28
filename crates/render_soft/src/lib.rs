@@ -63,12 +63,18 @@ struct Soft {
     next_id: u32,
 }
 
-fn create(target: Target) -> Result<Box<dyn Renderer>, RenderError> {
-    let Target::Offscreen { width, height } = target;
+fn check_size(width: u32, height: u32) -> Result<usize, RenderError> {
     if width == 0 || height == 0 || width > MAX_TEXTURE || height > MAX_TEXTURE {
         return Err(RenderError::InvalidData("target size out of range"));
     }
-    let pixels = width as usize * height as usize;
+    Ok(width as usize * height as usize)
+}
+
+fn create(target: Target) -> Result<Box<dyn Renderer>, RenderError> {
+    let Target::Offscreen { width, height } = target else {
+        return Err(RenderError::Unavailable("cannot draw to a window".into()));
+    };
+    let pixels = check_size(width, height)?;
     Ok(Box::new(Soft {
         width,
         height,
@@ -255,6 +261,18 @@ impl Renderer for Soft {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn present(&mut self) -> Result<(), RenderError> {
+        Ok(())
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        let pixels = check_size(width, height)?;
+        (self.width, self.height) = (width, height);
+        self.color = vec![0; pixels * 4];
+        self.depth = vec![1.0; pixels];
         Ok(())
     }
 

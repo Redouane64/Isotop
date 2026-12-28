@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Starts the real server program and joins it over UDP.
+
+use game_client::session::Session;
+use physics_api::Command as Input;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn two_players_meet_on_the_dedicated_server() {
+    let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
+        .args(["--listen", "127.0.0.1:0"])
+        .current_dir(&folder)
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut server = Running(child.unwrap());
+    let mut log = BufReader::new(server.0.stderr.take().unwrap()).lines();
+    let port: u16 = log
+        .find_map(|line| {
+            let line = line.unwrap();
+            Some(
+                line.split_once("listening port=")?
+                    .1
+                    .trim()
+                    .parse()
+                    .unwrap(),
+            )
+        })
+        .unwrap();
+    // Keep reading, or the server would stop at a full pipe.
+    std::thread::spawn(move || log.for_each(drop));
+
+    let session = || {
+        let load_map = |name: &str| {
+            let file = content::map(name).unwrap();
+            Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
+        };
+        let transport = net_udp::Udp::bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let server = ([127, 0, 0, 1], port).into();
+        Session::new(
+            Box::new(transport),
+            server,
+            physics_classic::BACKEND,
+            Box::new(load_map),
+        )
+        .unwrap()
+    };
+    let (mut a, mut b) = (session(), session());
+    let start = Instant::now();
+    let walk = Input {
+        forward: 127,
+        yaw: 0.3,
+        ..Input::default()
+    };
+    let mut met = false;
+    while !met && start.elapsed() < Duration::from_secs(20) {
+        let now = start.elapsed();
+        a.update(now, walk).unwrap();
+        b.update(now, Input::default()).unwrap();
+        let first = a.player().map(|p| p.position);
+        met = first.is_some_and(|first| {
+            let seen = b.figures(now);
+            first.x > -4.0 && seen.iter().any(|f| f.position.x > -4.0)
+        });
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(server);
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(met, "the second player never saw the first one walk");
+}

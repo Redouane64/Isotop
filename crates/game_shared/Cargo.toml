@@ -1,0 +1,16 @@
+[package]
+name = "game_shared"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "rules"
+
+[dependencies]
+glam.workspace = true
+net_api.workspace = true
+physics_api.workspace = true
+siphasher.workspace = true

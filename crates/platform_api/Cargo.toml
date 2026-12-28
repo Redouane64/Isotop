@@ -1,0 +1,13 @@
+[package]
+name = "platform_api"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "interface"
+
+[dependencies]
+render_api.workspace = true
