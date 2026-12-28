@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The world: every door, enemy, item and player, and the rules for running them.
+//!
+//! Modules describe their entity types in an [`EntityTypes`] list. A program
+//! builds a [`World`] from that list, fills it from a map and calls
+//! [`World::step`] at a fixed rate.
+//!
+//! All state is plain data ([`Value`]), never hidden inside the logic, so it can
+//! be saved, sent over the network and shown to scripts and editors.
+//!
+//! ```
+//! use std::time::Duration;
+//! use world::{EntityType, EntityTypes, Vec3, World};
+//!
+//! let mut types = EntityTypes::default();
+//! types.register(
+//!     EntityType::new("lift", "A platform that rises")
+//!         .property("origin", Vec3::ZERO, "Position in metres")
+//!         .property("speed", 2.0, "Metres per second")
+//!         .logic(|world, id| {
+//!             let origin: Vec3 = world.get(id, "origin")?;
+//!             let speed: f64 = world.get(id, "speed")?;
+//!             let rise = speed * world.step_length().as_secs_f64();
+//!             world.set(id, "origin", origin + Vec3::Z * rise as f32)
+//!         }),
+//! )?;
+//!
+//! let mut world = World::new(types, Duration::from_millis(10));
+//! let lift = world.create("lift")?;
+//! world.step();
+//! assert_eq!(world.get::<Vec3>(lift, "origin")?, Vec3::new(0.0, 0.0, 0.02));
+//! # Ok::<(), world::Error>(())
+//! ```
+
+mod error;
+mod map;
+mod types;
+mod value;
+mod world;
+
+pub use error::Error;
+pub use glam::Vec3;
+pub use map::{MapEntity, MapWarning};
+pub use types::{EntityType, EntityTypes, Property};
+pub use value::{EntityId, Value};
+pub use world::{MAX_ENTITIES, World};
