@@ -20,10 +20,29 @@ Then play it with `isotope-game --project my-game`.
 | `check-project` | Checks its settings, its folders and that the start map exists |
 | `compile-map` | Builds a map with its light and lists what does not work in it. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each |
-| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
+| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
 `isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`. `--map machines` is another, with a door, a lift and buttons.
+
+## Pictures of a game that plays
+
+`screenshot` takes the same `--moves` as `run-game`. This walks into the button of the map `machines`, and saves the opened door and then the raised lift:
+
+    isotope-editor screenshot --map machines --output lift.png --position '[1.2, -3.8, 2.2]' --facing 40 --moves '[
+        { "seconds": 1, "forward": 1, "facing": 14 },
+        { "seconds": 0.5, "facing": -90 },
+        { "seconds": 0.21, "forward": 1 },
+        { "seconds": 0.9, "forward": 1, "facing": 0 },
+        { "seconds": 7 }
+    ]' --also '[
+        { "after": 3, "output": "door.png", "position": [-4, -2.5, 1.8], "facing": 28 }
+    ]'
+
+- `--output` is the picture after all moves. `--also` adds up to 8 others from the same game, and `after` says how many moves come before each one. 0 is the moment when the player has appeared.
+- Without a `position`, a picture shows what the player sees. From a chosen place, the player is in it too.
+- The same command gives the same picture each time.
+- If one picture can't be saved, none is.
 
 ## Input
 

@@ -1,0 +1,170 @@
+isotope-map 1
+
+# A pump station that shows what maps can do: materials, a door, a lift, a train
+# and glass that breaks. Copy from it what you need.
+# https://github.com/Redouane64/Isotop/blob/main/docs/maps.md explains the format.
+#
+# The hall is 22 metres long (x) and 14 wide (y). The canal is along its north
+# side, the reactor behind the east wall, and the store in the south-west.
+
+ambient 66 72 88
+
+spawn at 2 0 0    facing 0
+spawn at 4 1.5 0  facing -10
+spawn at 9.5 -2.5 0  facing 0
+spawn at 12 1 0   facing 180
+spawn at 17 -1 0  facing 180
+spawn at 17.5 -4.2 3  facing 160
+
+# ---- The hall ----
+
+box min  0 -7 -1.8  max 22 3 0        texture floor        # floor, down to the canal
+box min -6 -7.5 6   max 22.4 7.5 6.5  texture wall         # ceiling
+box min -0.4 -7.5 0  max 0 2.5 6      texture wall         # west wall
+box min -0.4 2.5 3.8  max 0 7.5 6     texture wall         # above the tunnel
+box min  0 -7.5 0   max 22 -7 6       texture wall         # south wall
+box min  0  7 -1.8  max 22 7.5 6      texture wall         # north wall
+
+# Steel along the foot of the walls, where they get dirty.
+box min 7 -7 0      max 22 -6.92 1.2   texture plate
+box min 21.92 -7 0  max 22 -1.6 1.2    texture plate
+box min 21.92 1.6 0  max 22 2.9 1.2    texture plate
+
+# Windows in the north wall, and beams between them.
+box min  2 6.94 3.4  max  6 7 5.4  texture window fit
+box min  9 6.94 3.4  max 13 7 5.4  texture window fit
+box min 16 6.94 3.4  max 20 7 5.4  texture window fit
+light at  4 6 4.4  color 255 190 150  brightness 1.1  radius 7
+light at 11 6 4.4  color 255 190 150  brightness 1.1  radius 7
+light at 18 6 4.4  color 255 190 150  brightness 1.1  radius 7
+
+box min  7.2 -7 5.4  max  7.8 7 6    texture plate
+box min 14.4 -7 5.4  max 15.0 7 6    texture plate
+box min  7.2 6.5 -1.8  max  7.8 7 5.4  texture plate
+box min 14.4 6.5 -1.8  max 15.0 7 5.4  texture plate
+
+# Lamps. A material that glows lights up nothing by itself, so each has a light.
+box min  2.6 -0.9 5.8  max  5.0 -0.6 6  texture lamp
+box min  9.9 -0.9 5.8  max 12.3 -0.6 6  texture lamp
+box min 17.3 -0.9 5.8  max 19.7 -0.6 6  texture lamp
+light at  3.8 -0.75 5.4  color 255 226 184  brightness 2.3  radius 13
+light at 11.1 -0.75 5.4  color 255 226 184  brightness 2.3  radius 13
+light at 18.5 -0.75 5.4  color 255 226 184  brightness 2.3  radius 13
+
+# Something waiting for the train.
+box min 8.6 -6.7 0  max 10 -5.3 1.4     texture crate fit turn 4
+box min 10.2 -6.7 0  max 11.4 -5.5 1.2  texture crate fit turn -8
+box min 9 -6.5 1.4  max 10 -5.5 2.4     texture crate fit turn 20
+
+# Pipes along the south wall.
+box min 7 -6.96 4.2  max 15.4 -6.7 4.46  texture plate tile 1
+box min 7 -6.96 4.6  max 15.4 -6.76 4.8  texture plate tile 1
+
+# ---- The canal, with a train above the water ----
+
+box min -6 3 -2.2  max 28 7.5 -1.8     texture wall
+box min -6 3 -0.4  max 28 7 -0.3     texture water
+box min -6 4.35 -0.3  max 28 4.65 -0.2 texture plate       # the rail
+box min 0 2.7 0  max 22 3 0.02         texture stripes tile 1  # mind the gap
+light at  4 5.6 -1.2  color 70 220 220  brightness 1.3  radius 6
+light at 11 5.6 -1.2  color 70 220 220  brightness 1.3  radius 6
+light at 18 5.6 -1.2  color 70 220 220  brightness 1.3  radius 6
+
+# The tunnels that it comes from and goes to.
+box min -6 2.5 -1.8  max 0 2.9 3.8  texture wall
+box min -6 7 -1.8  max 0 7.5 3.8       texture wall
+box min -6 2.9 3.4  max 0 7 3.8     texture wall
+box min -6.4 2.5 -2.2  max -6 7.5 3.8  texture wall
+light at -3 5 2.6  color 255 70 40  brightness 1  radius 5
+box min 22 2.5 -1.8  max 28 2.9 3.8    texture wall
+box min 22 7 -1.8  max 28 7.5 3.8      texture wall
+box min 22 2.9 3.4  max 28 7 3.8       texture wall
+box min 28 2.5 -2.2  max 28.4 7.5 3.8  texture wall
+light at 25 5 2.6  color 255 70 40  brightness 1  radius 5
+
+entity train  name tram  first far  speed 4  runs true
+entity stop   name far   move "12.5 0 0"  next near  wait 4
+entity stop   name near  move "0 0 0"     next far   wait 4
+box min 1.5 3.1 -0.2  max 6.5 5.9 0    texture deck  entity tram
+box min 1.5 5.75 0    max 6.5 5.9 1    texture fence tile 1  entity tram
+box min 1.5 3.1 0     max 1.6 5.9 1    texture stripes tile 1  entity tram
+box min 6.4 3.1 0     max 6.5 5.9 1    texture stripes tile 1  entity tram
+box min 1.5 5.7 1     max 6.5 5.95 1.08  texture plate  entity tram
+box min 2 4.4 0       max 3.1 5.5 1.1  texture crate fit  entity tram
+box min 3.2 4.6 0     max 4.1 5.5 0.9  texture crate fit  entity tram
+box min 2.3 4.5 1.1   max 3.1 5.3 1.9  texture crate fit  entity tram
+
+# ---- The balcony, and the lift to it ----
+
+box min 15.5 -7 2.8  max 22 -3.05 3       texture deck
+box min 15.5 -3.1 2.6  max 22 -3 3.02  texture stripes tile 1
+box min 15.5 -3.08 3.02  max 22 -3.04 4.1  texture fence tile 1
+box min 15.5 -3.12 4.1  max 22 -3 4.18   texture plate
+box min 15.5 -3.5 0  max 15.9 -3.1 2.8   texture plate
+box min 21.5 -3.5 0  max 21.9 -3.1 2.8   texture plate
+box min 18 -6.98 3.5  max 20.4 -6.92 3.7  texture lamp
+light at 19.2 -6.2 3.7  color 255 214 160  brightness 0.8  radius 6
+light at 18.5 -5 2.3  color 120 170 255  brightness 0.7  radius 6
+
+# Step onto it.
+entity lift  name platform  move "0 0 2.88"  speed 1.5  wait 4  touch true
+box min 13.3 -5.8 0  max 15.4 -3.7 0.12       texture deck fit  entity platform
+box min 13.3 -5.88 0  max 15.4 -5.8 0.16      texture stripes tile 1  entity platform
+box min 13.3 -3.7 0  max 15.4 -3.62 0.16      texture stripes tile 1  entity platform
+box min 13.22 -5.88 0  max 13.3 -3.62 0.16    texture stripes tile 1  entity platform
+# Its rail.
+box min 14.1 -6.3 0  max 14.5 -5.95 5.4  texture plate
+
+# ---- The door to the reactor ----
+
+box min 22 -7.5 0  max 22.4 -1.2 6       texture wall
+box min 22 1.2 0   max 22.4 2.5 6        texture wall
+box min 22 -1.2 2.8  max 22.4 1.2 6      texture wall
+box min 22 2.5 3.8  max 22.4 7.5 6       texture wall
+box min 21.9 -1.6 0  max 22 -1.2 3.2     texture stripes tile 1
+box min 21.9 1.2 0   max 22 1.6 3.2      texture stripes tile 1
+box min 21.9 -1.2 2.8  max 22 1.2 3.2    texture plate
+
+# Each half slides into the wall when someone comes close.
+entity trigger  min "19.5 -1.6 0"  max "24.5 1.6 2.8"  target "left right"
+entity door  name left   move "0 1.15 0"   speed 2.5  wait 4
+entity door  name right  move "0 -1.15 0"  speed 2.5  wait 4
+box min 22.1 0 0     max 22.3 1.2 2.8  texture door fit  entity left
+box min 22.1 -1.2 0  max 22.3 0 2.8    texture door fit  entity right
+
+box min 22 -4.5 -0.5  max 31 2.5 0    texture floor
+box min 22.4 -4.5 5   max 31 2.5 5.4  texture wall
+box min 22.4 -4.9 0   max 31 -4.5 5   texture plate
+box min 22.4 2.1 0    max 31 2.5 5    texture plate
+box min 31 -4.9 0     max 31.4 2.5 5  texture plate
+
+# The core: one box turned inside another.
+box min 26.6 -0.6 0.4  max 27.8 0.6 4.6  texture energy
+box min 26.6 -0.6 0.4  max 27.8 0.6 4.6  texture energy turn 45
+box min 26.1 -1.1 0    max 28.3 1.1 0.4  texture plate
+box min 26.1 -1.1 4.6  max 28.3 1.1 5    texture plate
+light at 25.4 0 2.5     color 90 190 255  brightness 1.8  radius 9
+light at 28.9 0 2.5     color 90 190 255  brightness 1.5  radius 8
+light at 27.2 -2.6 2.5  color 90 190 255  brightness 1.2  radius 8
+
+# ---- The store, behind a pane that breaks when someone walks into it ----
+
+box min 0 -3.6 0  max 1.5 -3.4 6      texture wall
+box min 5.9 -3.6 0  max 7 -3.4 6      texture wall
+box min 1.5 -3.6 2.6  max 5.9 -3.4 6  texture wall
+box min 6.8 -7 0  max 7 -3.6 6        texture wall
+box min 1.4 -3.66 0  max 1.52 -3.34 2.7    texture plate
+box min 5.88 -3.66 0  max 6 -3.34 2.7      texture plate
+box min 1.52 -3.66 2.58  max 5.88 -3.34 2.7    texture plate
+
+entity breakable  name pane  touch true
+box min 1.52 -3.52 0  max 5.88 -3.48 2.58  texture glass tile 2.6  entity pane
+
+box min 0.6 -6.9 0  max 1.8 -5.7 1.2    texture crate fit
+box min 1.9 -6.8 0  max 2.9 -5.8 1      texture crate fit turn 12
+box min 0.9 -6.8 1.2  max 1.8 -5.9 2.1  texture crate fit turn -9
+box min 4.2 -6.9 0  max 6.6 -6.2 0.9    texture planks
+box min 4.5 -6.8 0.9  max 5.2 -6.3 1.5  texture crate fit turn 6
+box min 2.6 -5.4 3.8  max 4.8 -5.1 4    texture lamp
+box min 1 -7 3.98  max 6 -3.6 4.1       texture wall
+light at 3.7 -5.2 3.4  color 255 176 96  brightness 2  radius 8

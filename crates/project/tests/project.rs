@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use commands::{Call, Commands, Context};
 use physics_api::{Command, PlayerState};
 use project::{
-    Error, HARD_LIMIT, MachineSettings, PlayerSettings, ProjectSettings, Workspace, load, open,
-    parse,
+    Error, HARD_LIMIT, MachineSettings, NewFile, PlayerSettings, ProjectSettings, Workspace, load,
+    open, parse,
 };
 use serde_json::{Value, json};
 
@@ -467,12 +467,20 @@ fn any_map_of_a_project_can_be_read_but_nothing_else() {
     }
 }
 
+fn new_file(path: &str) -> NewFile {
+    NewFile {
+        input: "output".into(),
+        path: path.into(),
+        bytes: b"new".into(),
+    }
+}
+
 #[test]
 fn a_command_writes_only_new_files_in_the_workspace() {
     let temp = Temp::new("output");
     let workspace = Workspace::new(temp.join("projects"), vec![]);
     fs::create_dir_all(temp.join("projects/game")).unwrap();
-    let write = |path: &str| workspace.write_new("output", path, b"new");
+    let write = |path: &str| workspace.write_new(&[new_file(path)]);
     write("a.png").unwrap();
     write("game/a.png").unwrap();
     assert_eq!(fs::read(temp.join("projects/game/a.png")).unwrap(), b"new");
@@ -480,6 +488,10 @@ fn a_command_writes_only_new_files_in_the_workspace() {
     fs::write(temp.join("projects/mine.png"), "mine").unwrap();
     let error = write("mine.png").unwrap_err().to_string();
     assert!(error.contains("already exists"), "{error}");
+    workspace
+        .write_new(&["first.png", "mine.png"].map(new_file))
+        .unwrap_err();
+    assert!(!temp.join("projects/first.png").exists());
     assert_eq!(fs::read(temp.join("projects/mine.png")).unwrap(), b"mine");
     let absolute = temp.join("b.png");
     for path in [
@@ -530,7 +542,7 @@ fn a_limited_workspace_reaches_only_one_project() {
     let error = workspace.open("other").unwrap_err().to_string();
     assert_eq!(error, "other: is outside the open project");
 
-    let write = |path: &str| workspace.write_new("output", path, b"new");
+    let write = |path: &str| workspace.write_new(&[new_file(path)]);
     write("game/a.png").unwrap();
     write("game/maps/a.png").unwrap();
     for path in ["a.png", "other/a.png", "game2/a.png", "game"] {

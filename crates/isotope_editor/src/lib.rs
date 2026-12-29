@@ -5,6 +5,8 @@
 
 pub mod command_line;
 mod maps;
+mod play;
+mod screenshot;
 
 use commands::{Commands, Context, RegisterError};
 use modules::{Module, Registry};

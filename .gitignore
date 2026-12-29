@@ -1,3 +1,5 @@
 target/
 logs/
 *.png
+!/docs/screenshots/*.png
+!/examples/*/textures/*.png

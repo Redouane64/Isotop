@@ -49,4 +49,5 @@ world.workspace = true
 [dev-dependencies]
 glam.workspace = true
 platform_test.workspace = true
+png.workspace = true
 render_soft.workspace = true
