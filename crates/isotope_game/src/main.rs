@@ -23,7 +23,8 @@ isotope-game [options]
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks, E uses what you look at. F3 shows frame times and
-the position. On macOS, Control+Command+F switches full screen.";
+the position. F11 or Alt+Enter switches full screen; on macOS, it is
+Control+Command+F.";
 
 #[derive(Default)]
 struct Arguments {

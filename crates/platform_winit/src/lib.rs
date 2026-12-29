@@ -260,11 +260,14 @@ impl ApplicationHandler for Runner<'_> {
     }
 }
 
-/// Control+Command+F, as in every program for macOS.
+/// The usual shortcuts: Control+Command+F on macOS, F11 and Alt+Enter elsewhere.
 fn toggles_fullscreen(modifiers: ModifiersState, code: KeyCode) -> bool {
-    cfg!(target_os = "macos")
-        && modifiers == ModifiersState::CONTROL | ModifiersState::SUPER
-        && code == KeyCode::KeyF
+    if cfg!(target_os = "macos") {
+        modifiers == ModifiersState::CONTROL | ModifiersState::SUPER && code == KeyCode::KeyF
+    } else {
+        modifiers.is_empty() && code == KeyCode::F11
+            || modifiers == ModifiersState::ALT && code == KeyCode::Enter
+    }
 }
 
 /// What a key adds to a text field. `text` is what the system says it types.
@@ -364,16 +367,24 @@ mod tests {
     }
 
     #[test]
-    fn only_macos_has_a_shortcut_for_full_screen() {
+    fn only_the_shortcuts_of_the_system_switch_full_screen() {
+        use KeyCode::{Enter, F11, KeyD, KeyF};
+        let none = ModifiersState::empty();
         let (control, command) = (ModifiersState::CONTROL, ModifiersState::SUPER);
+        let (alt, shift) = (ModifiersState::ALT, ModifiersState::SHIFT);
         let macos = cfg!(target_os = "macos");
-        assert_eq!(toggles_fullscreen(control | command, KeyCode::KeyF), macos);
+        assert_eq!(toggles_fullscreen(control | command, KeyF), macos);
+        assert_eq!(toggles_fullscreen(none, F11), !macos);
+        assert_eq!(toggles_fullscreen(alt, Enter), !macos);
         for (modifiers, code) in [
-            (ModifiersState::empty(), KeyCode::KeyF),
-            (command, KeyCode::KeyF),
-            (control, KeyCode::KeyF),
-            (control | command, KeyCode::KeyD),
-            (control | command | ModifiersState::SHIFT, KeyCode::KeyF),
+            (none, KeyF),
+            (command, KeyF),
+            (control, KeyF),
+            (control | command, KeyD),
+            (control | command | shift, KeyF),
+            (none, Enter),
+            (control | alt, Enter),
+            (alt, F11),
         ] {
             assert!(
                 !toggles_fullscreen(modifiers, code),
