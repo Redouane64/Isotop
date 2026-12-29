@@ -24,13 +24,13 @@ jobs:
           key: cargo-macos-${{ env.RUST }}-probe
           restore-keys: cargo-macos-${{ env.RUST }}-
       - run: cargo build --locked --release -p isotope_editor -p isotope_game -p isotope_server
-      - run: cargo test --locked --release -p isotope_editor -p platform_winit --test backends --lib -- --nocapture
+      - run: |
+          t() { cargo test --locked --release -p isotope_editor --test backends -- --nocapture same_picture || true; }
+          PROBE=1 t; cp /tmp/gl.rgba /tmp/gl-noresize.rgba; t
+          for f in soft gl gl-noresize; do
+            echo "FILE $f.rgba.gz"; gzip -9c /tmp/$f.rgba | base64 -b 200; echo "END FILE"
+          done
         continue-on-error: true
       - run: bash probe/probe.sh 2>&1
         timeout-minutes: 5
         continue-on-error: true
-      - uses: actions/upload-artifact@v7
-        with:
-          name: probe
-          path: out
-          retention-days: 3

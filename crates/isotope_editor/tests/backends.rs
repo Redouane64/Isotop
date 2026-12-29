@@ -51,8 +51,10 @@ fn draw_room(name: &str) -> Image {
         ducked: false,
     };
     // Drawing at another size first must leave no trace.
+    if std::env::var_os("PROBE").is_none() {
     renderer.resize(64, 64).unwrap();
     draw(renderer.as_mut(), &scene.draws(&[])).unwrap();
+    }
     renderer.resize(640, 360).unwrap();
     draw(renderer.as_mut(), &scene.draws(&[figure])).unwrap();
     renderer.present().unwrap();
@@ -69,6 +71,8 @@ fn backends_draw_the_same_picture() {
     );
     for backend in backends() {
         let image = draw_room(backend.name);
+        let path = format!("/tmp/{}.rgba", backend.name);
+        std::fs::write(path, &image.rgba).unwrap(); // PROBE
         let pixels = image
             .rgba
             .as_chunks::<4>()
