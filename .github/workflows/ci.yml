@@ -86,7 +86,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           for renderer in gl soft; do
-            cargo check --locked -p host -p isotope_game --all-targets --no-default-features --features "$renderer"
+            cargo check --locked -p isotope_editor -p isotope_game --all-targets --no-default-features --features "$renderer"
           done
       - if: runner.os == 'Linux'
         run: cargo test --workspace --locked
@@ -96,7 +96,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: cargo test --workspace --locked --release --exclude fuzz
 
-      - run: cargo build --locked --release -p isotope_game -p isotope_server
+      - run: cargo build --locked --release -p isotope_editor -p isotope_game -p isotope_server
       - name: The programs start and need nothing installed
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} .github/start-programs.sh target/release
 
@@ -108,10 +108,10 @@ jobs:
         run: |
           mkdir dist
           if [ "$RUNNER_OS" = Windows ]; then
-            cp LICENSE target/release/isotope-{game,server}.exe dist
+            cp LICENSE target/release/isotope-{editor,game,server}.exe dist
           else
             # The zip file that GitHub makes would lose the permission to run them.
-            tar -czf dist/isotope.tar.gz LICENSE -C target/release isotope-game isotope-server
+            tar -czf dist/isotope.tar.gz LICENSE -C target/release isotope-editor isotope-game isotope-server
           fi
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'

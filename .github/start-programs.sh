@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: start-programs.sh FOLDER
-# Fails unless the game and server in FOLDER start here, and need nothing that
-# a clean Windows, Linux or macOS lacks.
+# Fails unless the editor, game and server in FOLDER start here, and need nothing
+# that a clean Windows, Linux or macOS lacks.
 set -euo pipefail
 programs=$(cd "$1" && pwd)
 work=$(mktemp -d)
@@ -59,6 +59,10 @@ start() {
 
 check_libraries isotope-server
 check_libraries isotope-game
+check_libraries isotope-editor
+"$programs/isotope-editor" create-project --folder my-game --author "Ada Lovelace"
+"$programs/isotope-editor" screenshot --folder my-game --output start.png --renderer soft
+test -s start.png
 start isotope-server "listening port=" "$programs/isotope-server" --listen 127.0.0.1:0
 if [ "$RUNNER_OS" = Windows ]; then
   # Without a graphics driver, as here, Windows offers only OpenGL 1.1. The game
