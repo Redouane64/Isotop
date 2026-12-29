@@ -1,0 +1,274 @@
+isotope-map 1
+
+# The test level: one small place to try every system of the engine. Add a spot
+# for a new feature here instead of making another level. Pictures and walks that
+# reach every area depend on where things are, so keep the paths between them free.
+# https://github.com/Redouane64/Isotop/blob/main/docs/maps.md explains the format.
+#
+# Seen from above, north (+y) is up. Every area has a comment of its own below.
+#
+#              stairs === WALKWAY ======+--------------+
+#     +---------+                       | CONTROL ROOM |
+#     | BUNKER gate        YARD         | above, STORE |
+#     |         |                      door  and lift  |
+#     +--+   +--+ ~~~~~~ CHANNEL ~~~~~~ #-----+   +----+
+#        |   +----------+        +------------+   |
+#        | WEST TUNNEL     PUMPS    EAST TUNNEL   |
+#        +--------------+        +----------------+
+#
+# x goes from -26 in the bunker to 24 in the store, y from -15 in the pump room
+# to 8 at the walkway. The walkway and the control room are 3.2 metres high.
+
+ambient 24 26 32
+sky color 150 180 225  brightness 1.6
+sun direction -0.5 0.55 -0.75  color 255 226 180  brightness 2.6
+
+# ---- Player starts: eight, out of sight of each other ----
+
+spawn at -25 0 0         facing 0     # bunker
+spawn at 12.6 7 0        facing 180   # yard, under the walkway
+spawn at -3 -9.4 0       facing -45   # pump room
+spawn at 16 1 3.2        facing 90    # control room
+spawn at -23 -11.2 0     facing 0     # west tunnel
+spawn at 21.4 -3.4 0      facing 120   # store
+spawn at -12.5 -3.8 0    facing 20    # yard
+spawn at 18.4 -14 0      facing 90    # east tunnel
+
+# ---- Yard: x -14 to 14, y -5 to 8, under the sky ----
+
+box min -14 -5 -2  max 14 8 0           texture ground tile 4
+box min -14.8 -8.5 8  max 14.5 8.5 8.4  texture open-sky
+
+# West wall, with the gate to the bunker.
+box min -14.8 -8.5 -2  max -14 -2 8     texture wall
+box min -14.8 2 -2     max -14 8.5 8    texture wall
+box min -14.8 -2 3     max -14 2 8      texture wall
+box min -14.8 -2 -2    max -14 2 0      texture floor
+
+# North wall.
+box min -14 8 -2  max 14 8.5 8          texture wall
+
+# Steel along the walls, higher than anyone can climb.
+box min -14 7.9 5.7       max 14 8 6         texture plate
+box min -14 -8 5.7        max 14 -7.9 6      texture plate
+box min -14 -7.9 5.7      max -13.9 7.9 6    texture plate
+
+# South wall, behind the channel, with a doorway to the pump room.
+box min -14 -8.5 -2    max -1.2 -8 8    texture wall
+box min 1.2 -8.5 -2    max 14.5 -8 8    texture wall
+box min -1.2 -8.5 2.6  max 1.2 -8 8     texture wall
+box min -1.2 -8.5 -2   max 1.2 -8 0     texture floor
+
+# East wall, with the grate, the store door, the window and the walkway's doorway.
+box min 14 -8 0.8     max 14.5 -5 8     texture wall
+box min 14 -5 -2      max 14.5 -1.5 8   texture wall
+box min 14 -1.5 -2    max 14.5 1.5 0    texture floor
+box min 14 -1.5 2.6   max 14.5 1.5 8    texture wall
+box min 14 1.5 -2     max 14.5 8.5 3.2  texture wall
+box min 14 1.5 3.2    max 14.5 1.9 8    texture wall
+box min 14 1.9 3.2    max 14.5 4.9 4.2  texture wall
+box min 14 1.9 6.1    max 14.5 4.9 8    texture wall
+box min 14 4.9 3.2    max 14.5 5.8 8    texture wall
+box min 14 5.8 5.6    max 14.5 7.6 8    texture wall
+box min 14 7.6 3.2    max 14.5 8.5 8    texture wall
+
+# Cover: two containers, crates, and a ramp to a dock.
+box min -3 0.8 0       max 3 3.2 2.5    texture door tile 2.5 turn 8
+box min 5.6 -3.4 0     max 10.6 -1 2.5  texture plate tile 2.5 turn -14
+box min -9.6 -2.4 0    max -8.4 -1.2 1.2    texture crate fit turn 10
+box min -8.2 -2.3 0    max -7.2 -1.3 1      texture crate fit turn -6
+box min -9.3 -2.2 1.2  max -8.4 -1.3 2.1    texture crate fit turn 30
+box min -4.6 -3.9 0    max -3.4 -2.7 1.2    texture crate fit turn 40
+wedge min 5.2 2 0      max 8.2 4.6 1    texture deck rises +x
+box min 8.2 2 0        max 12.2 4.6 1   texture wall
+box min 8.2 1.96 0.8   max 12.2 2 1.01  texture stripes tile 1
+box min 10.9 2.3 1     max 11.9 3.3 2   texture crate fit turn 5
+
+# ---- Channel: y -8 to -5, with a barge ----
+
+# Water is solid until players can swim. It is one step below the yard.
+box min -14 -8 -2.4   max 16.6 -5 -2     texture wall
+box min -14 -8 -0.6   max 16.6 -5 -0.35  texture water
+box min -14 -5.2 0    max 14 -5 0.02     texture stripes tile 1
+box min -13.98 -7.4 0.3  max -13.8 -5.8 1.7  texture plate fit
+
+# The grate, and the dark end of the channel behind it.
+box min 14.2 -8 -2    max 14.26 -5 0.8   texture fence tile 1
+box min 14.5 -8.5 -2  max 17 -8 1.2      texture wall
+box min 16.6 -8 -2    max 17 -5 1.2      texture wall
+box min 14.5 -8 0.8   max 16.6 -5 1.2    texture wall
+
+# Goes back and forth all the time.
+entity train  name barge  first east  speed 2  runs true
+entity stop   name east   move "18 0 0"  next west  wait 4
+entity stop   name west   move "0 0 0"   next east  wait 4
+box min -11.5 -7.9 -0.34  max -6.7 -5.95 0   texture deck    entity barge
+box min -11.5 -7.9 0      max -11.4 -5.95 0.14  texture stripes tile 1  entity barge
+box min -6.8 -7.9 0       max -6.7 -5.95 0.14   texture stripes tile 1  entity barge
+box min -9.6 -7.8 0       max -8.6 -6.8 1    texture crate fit  entity barge
+
+# ---- Walkway: along the north wall, 3.2 metres high ----
+
+box min -8 5.6 3      max 14 8 3.2       texture deck
+box min -8 5.6 3.2    max 14 5.64 4.2    texture fence tile 1
+box min -8 5.56 4.2   max 14 5.68 4.28   texture plate
+box min -8 5.54 2.9   max 14 5.6 3.2     texture stripes tile 1
+box min -7.9 5.7 0    max -7.5 6.1 3     texture plate
+box min -0.6 5.7 0    max -0.2 6.1 3     texture plate
+box min 6.6 5.7 0     max 7 6.1 3        texture plate
+light at 3 7 2.7  color 255 214 160  brightness 1  radius 6
+
+# The stairs.
+box min -12.0 5.6 0  max -11.6 8 0.32  texture deck
+box min -11.6 5.6 0  max -11.2 8 0.64  texture deck
+box min -11.2 5.6 0  max -10.8 8 0.96  texture deck
+box min -10.8 5.6 0  max -10.4 8 1.28  texture deck
+box min -10.4 5.6 0  max -10.0 8 1.60  texture deck
+box min -10.0 5.6 0  max -9.6 8 1.92  texture deck
+box min -9.6 5.6 0  max -9.2 8 2.24  texture deck
+box min -9.2 5.6 0  max -8.8 8 2.56  texture deck
+box min -8.8 5.6 0  max -8.4 8 2.88  texture deck
+box min -8.4 5.6 0  max -8.0 8 3.20  texture deck
+
+# ---- Bunker: x -26 to -14.8, y -5 to 5 ----
+
+box min -26.4 -5.4 -0.5  max -14.8 5.4 0   texture floor
+box min -26.4 -5.4 3.6   max -14.8 5.4 4   texture wall
+box min -26.4 5 0        max -14.8 5.4 3.6 texture wall
+box min -26.4 -5 0       max -26 5 3.6     texture wall
+box min -26.4 -5.4 0     max -24 -5 3.6    texture wall    # south, with a doorway
+box min -22 -5.4 0       max -14.8 -5 3.6  texture wall
+box min -24 -5.4 2.4     max -22 -5 3.6    texture wall
+box min -20.4 -2.2 0     max -20 2.2 3.6   texture bricks tile 1.2  # hides the back
+box min -18.4 3.6 0      max -17.2 4.8 1.2   texture crate fit turn 8
+box min -25.8 3.4 0      max -24.6 4.6 1.2   texture crate fit turn -12
+box min -17.8 -0.3 3.5   max -16.4 0.3 3.6   texture lamp
+box min -23.8 -0.3 3.5   max -22.4 0.3 3.6   texture lamp
+light at -17.1 0 3.1  color 255 226 184  brightness 2.6  radius 10
+light at -23.1 0 3.1  color 255 226 184  brightness 2.6  radius 10
+
+# The gate hangs in the wall above, comes down when a button is pressed, and
+# opens again after a while. The west tunnel is the other way out.
+entity door    name gate  move "0 0 -3.05"  speed 1.5  wait 12
+entity button  target gate  name gate-inside  touch false  use true
+box min -14.5 -2 3.05  max -14.3 2 6.05   texture plate fit  entity gate
+box min -14.88 2.6 1.1   max -14.8 3 1.5  texture stripes fit
+box min -14.94 2.7 1.2  max -14.88 2.9 1.4  texture lamp fit  entity gate-inside
+box min -14 -2.4 0     max -13.94 -2 3.4    texture stripes tile 1
+box min -14 2 0        max -13.94 2.4 3.4   texture stripes tile 1
+box min -14 -2 3       max -13.94 2 3.4     texture stripes tile 1
+light at -12.8 0 5.2  color 255 90 60  brightness 3  radius 8  toward -13.4 0 0  cone 80
+
+# ---- West tunnel: from the bunker to the pump room, 2.4 metres high ----
+
+box min -24.4 -12.8 -0.5  max -21.6 -5.4 0   texture floor
+box min -21.6 -12.8 -0.5  max -4.4 -9.6 0    texture floor
+box min -24.4 -12.8 2.4   max -21.6 -5.4 2.8 texture wall
+box min -21.6 -12.8 2.4   max -4.4 -9.6 2.8  texture wall
+box min -24.4 -12.8 0     max -24 -5.4 2.4   texture bricks tile 1.2
+box min -22 -9.6 0        max -21.6 -5.4 2.4 texture bricks tile 1.2
+box min -22 -10 0         max -4.4 -9.6 2.4  texture bricks tile 1.2
+box min -24 -12.8 0       max -4.4 -12.4 2.4 texture bricks tile 1.2
+box min -23.4 -9.4 2.34   max -22.6 -9 2.4   texture lamp
+box min -16.4 -11.4 2.34  max -15.6 -11 2.4  texture lamp
+box min -8.4 -11.4 2.34   max -7.6 -11 2.4   texture lamp
+light at -23 -9.2 2  color 255 226 184  brightness 1.8  radius 8
+light at -16 -11.2 2  color 255 226 184  brightness 1.8  radius 8
+light at -8 -11.2 2  color 255 226 184  brightness 1.8  radius 8
+
+# ---- Pump room: x -4 to 4, y -15 to -8.5 ----
+
+box min -4.4 -15.4 -0.5  max 4.4 -8.5 0     texture floor
+box min -4.4 -15.4 3.6   max 4.4 -8.5 4     texture wall
+box min -4.4 -15.4 0     max 4.4 -15 3.6    texture wall
+box min -4.4 -15 0       max -4 -12.4 3.6   texture wall   # west, with a doorway
+box min -4.4 -10 0       max -4 -8.5 3.6    texture wall
+box min -4.4 -12.4 2.4   max -4 -10 3.6     texture wall
+box min 4 -12.6 0        max 4.4 -8.5 3.6   texture wall   # east, with a doorway
+box min 4 -15 2.4        max 4.4 -12.6 3.6  texture wall
+
+# A pump that somebody left half unpacked.
+box min -3.2 -15 0       max -1 -13.8 1.6   texture plate
+box min -2.4 -14.7 1.6   max -1.8 -14.1 3.6 texture metal
+
+# Crates that break when someone walks into them. The one on top breaks with the
+# one below it.
+entity breakable  name crate-below  touch true  target crate-above
+entity breakable  name crate-above  touch true
+entity breakable  name crate-beside  touch true
+box min 2.4 -10.9 0    max 3.6 -9.7 1.2    texture crate fit  entity crate-below
+box min 2.5 -10.7 1.2  max 3.4 -9.8 2.1    texture crate fit  entity crate-above
+box min 2.5 -12.2 0    max 3.5 -11.2 1     texture crate fit  entity crate-beside
+light at -1.6 -11.6 3.3  color 255 190 110  brightness 9  radius 10  toward 3 -10.6 0.8  cone 40
+light at 0 -12 3.2  color 130 170 230  brightness 2.6  radius 10
+
+# ---- East tunnel: from the pump room to the store, 2.4 metres high ----
+
+box min 4.4 -15.4 -0.5   max 19.8 -12.2 0    texture floor
+box min 17 -12.2 -0.5    max 19.8 -5 0       texture floor
+box min 4.4 -15.4 2.4    max 19.8 -12.2 2.8  texture wall
+box min 17 -12.2 2.4     max 19.8 -5 2.8     texture wall
+box min 4.4 -15.4 0      max 19.8 -15 2.4    texture bricks tile 1.2
+box min 4.4 -12.6 0      max 17.4 -12.2 2.4  texture bricks tile 1.2
+box min 17 -12.2 0       max 17.4 -5 2.4     texture bricks tile 1.2
+box min 19.4 -15 0       max 19.8 -5 2.4     texture bricks tile 1.2
+box min 9.6 -14 2.34     max 10.4 -13.6 2.4  texture lamp
+box min 18 -9.6 2.34     max 18.8 -9.2 2.4   texture lamp
+light at 10 -13.8 2  color 255 226 184  brightness 1.8  radius 9
+light at 18.4 -9.4 2  color 255 226 184  brightness 1.8  radius 9
+
+# ---- Store: x 14.5 to 24, y -4.6 to 8, 3 metres high ----
+
+box min 14.5 -5 -0.5   max 24.4 8.4 0       texture floor
+box min 14.5 -5 -2     max 17.4 -4.6 3.5    texture wall    # south, with a doorway
+box min 19.4 -5 0      max 24.4 -4.6 3.5    texture wall
+box min 17.4 -5 2.4    max 19.4 -4.6 3.5    texture wall
+box min 24 -4.6 0      max 24.4 8.4 6.6     texture wall
+box min 14.5 8 0       max 24 8.4 6.6       texture wall
+box min 14.5 -4.6 3    max 24 -0.4 3.5      texture wall    # ceiling
+box min 16.4 -2.6 2.92   max 17.6 -2 3      texture lamp
+box min 16.4 4.6 2.92    max 17.6 5.2 3     texture lamp
+light at 17 -2.3 2.5  color 255 226 184  brightness 2  radius 9
+light at 17 4.9 2.5  color 255 226 184  brightness 2  radius 9
+light at 22.2 3.6 2.5  color 255 226 184  brightness 2  radius 9
+box min 22.6 -4.4 0    max 23.8 -3.2 1.2    texture crate fit turn 6
+box min 20.6 0.6 0     max 23.8 1.4 2.2     texture planks
+box min 15 2.6 0       max 16.2 3.8 1.2     texture crate fit turn -8
+box min 15.1 4 0       max 16.1 5 1         texture crate fit turn 14
+
+# Slides up when someone comes close. The trigger does nothing for whoever stays in
+# its area, so touching the door opens it as well.
+entity door     name store-door  move "0 0 2.55"  speed 4  wait 2  touch true
+entity trigger  min "11.8 -1.5 0"  max "16.7 1.5 2.6"  target store-door
+box min 14.15 -1.5 0  max 14.35 1.5 2.6     texture door fit  entity store-door
+
+# The lift to the control room stays where it is until a button is pressed. Its
+# buttons work by touch, and with the use key also from the lift.
+entity lift    name cargo  move "0 0 3"  speed 2  wait -1
+entity button  name lift-below  target cargo  use true
+entity button  name lift-above  target cargo  use true
+box min 21.45 5.45 0   max 23.95 7.95 0.2   texture deck fit  entity cargo
+box min 20.8 7.9 1.1   max 21.1 8 1.4       texture stripes fit  entity lift-below
+box min 20.8 7.9 4.1   max 21.1 8 4.4       texture stripes fit  entity lift-above
+
+# ---- Control room: above the store, x 14.5 to 24, y 0 to 8 ----
+
+box min 14.5 -0.4 3    max 24 5.4 3.2       texture deck
+box min 14.5 5.4 3     max 21.4 8 3.2       texture deck
+box min 14.5 -0.4 3.2  max 24 0 6.6         texture wall
+box min 14.5 0 6.2     max 24 8 6.6         texture wall
+box min 18.4 3.4 6.12  max 19.6 4 6.2       texture lamp
+light at 19 3.7 5.7  color 255 226 184  brightness 2.6  radius 10
+box min 21.4 5.34 3.2  max 24 5.4 4.2       texture fence tile 1
+box min 21.4 5.31 4.2  max 24 5.43 4.28     texture plate
+box min 17 0 3.2       max 21 0.8 4.1       texture plate
+light at 19 1 5  color 90 220 190  brightness 1  radius 4
+
+# The window breaks when someone leans on it, and leaves a way down to the yard.
+entity breakable  name window  touch true
+box min 14.44 1.9 4.2  max 14.5 4.9 6.1    texture glass tile 2  entity window
+
+# Closes the gate of the bunker, which can be seen from the window.
+entity button  name gate-remote  target gate  touch false  use true
+box min 14.5 5.1 4.2   max 14.58 5.6 4.7    texture stripes fit
+box min 14.58 5.25 4.35  max 14.64 5.45 4.55  texture lamp fit  entity gate-remote
