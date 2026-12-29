@@ -3,7 +3,7 @@
 
 use game_shared::protocol::MAX_MOTIONS;
 use glam::Vec3;
-use physics_api::{Motion, Physics, PlayerState};
+use physics_api::{Bounds, Motion, Physics, PlayerState};
 use std::collections::VecDeque;
 use world::{EntityId, World};
 
@@ -78,6 +78,18 @@ impl Movers {
     pub fn entity(&self, index: usize) -> Option<EntityId> {
         let mover = self.list.iter().find(|mover| mover.index == index)?;
         Some(mover.entity)
+    }
+
+    /// The entities that still have shapes, and the box around them now.
+    pub fn places<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (EntityId, Bounds)> + 'a {
+        self.list.iter().filter_map(|mover| {
+            let Bounds { min, max } = world.body(mover.entity).ok()?.bounds;
+            let bounds = Bounds {
+                min: min + mover.place,
+                max: max + mover.place,
+            };
+            Some((mover.entity, bounds))
+        })
     }
 
     /// What to tell every player next.
