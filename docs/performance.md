@@ -7,7 +7,7 @@ Every pull request that changes more than documentation is compared with `main`,
     crates/benchmarks/compare.py                     # your last commit with origin/main
     crates/benchmarks/compare.py BEFORE AFTER        # any two commits
 
-This needs Linux, Python and Valgrind (`sudo apt-get install valgrind`). It compares commits, so commit your work first. It takes less than a minute, and leaves the result in `target/benchmarks/result.json`.
+This needs Linux, Python and Valgrind (`sudo apt-get install valgrind`). It compares commits, so commit your work first. It takes a few minutes, mostly for building, and leaves the result in `target/benchmarks/result.json`.
 
 To see quickly how long the work takes on your own computer, on any system:
 
@@ -19,7 +19,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | Benchmark | Work |
 | --- | --- |
 | `map-read` | Read a map and prepare it for collisions |
-| `map-light` | Turn a map into triangles and calculate its light, on a single thread |
+| `map-light` | Turn a small map into triangles and calculate its light in full quality, on a single thread |
 | `map-visibility` | Find what can be seen from where in a map with 50 rooms |
 | `movement` | 16 players run, jump and bump into each other |
 | `entities` | Run the logic of 2,000 entities |
@@ -30,6 +30,8 @@ To see quickly how long the work takes on your own computer, on any system:
 | `sounds` | Mix one second of 64 sounds around a listener who turns |
 
 They use their own maps, so that a change to a map of the game does not look like a change in speed.
+
+Calculating light is by far the most work, so `map-light` has only a small hall with one lamp, and the maps of the two that draw have no lamps. A slowdown that only appears with many shapes or lamps therefore shows up less, or not at all.
 
 ## Why it counts instructions
 
@@ -72,7 +74,7 @@ Each run keeps `result.json` as the artifact `performance` for 90 days. `before`
 Add a function to `crates/benchmarks/src/work.rs` and its name to the list in `main.rs`. It prepares everything and returns the work to measure, which should:
 
 - do the same every time, without the clock or chance,
-- take about 5 to 200 ms, because Valgrind makes it some 50 times slower,
+- take about 5 to 200 ms, because Valgrind makes it some 50 times slower. That includes the preparation, although it is not counted,
 - check its result, so that it can't get faster by doing nothing.
 
 A new benchmark is compared from the next pull request on. Changing an old one makes its numbers jump, and the report says so.

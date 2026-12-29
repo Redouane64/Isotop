@@ -55,9 +55,9 @@ pub fn map_read() -> Box<dyn FnMut()> {
     })
 }
 
-/// Turns a map into triangles and light, as a client does.
+/// Turns a small map into triangles and light, as a client does.
 pub fn map_light() -> Box<dyn FnMut()> {
-    let map = load_map();
+    let map = map_text::parse(map::small().as_bytes()).unwrap();
     Box::new(move || {
         // Only the work of this thread is counted.
         let settings = Settings {
@@ -212,6 +212,15 @@ pub fn multiplayer() -> Box<dyn FnMut()> {
     Box::new(move || play(5 * TICKS_PER_SECOND))
 }
 
+/// Gets a map ready to draw. Without lamps, because calculating their light is
+/// measured elsewhere and would take minutes under Valgrind.
+fn load_scene(renderer: &mut dyn Renderer, map: &Map) -> Scene {
+    let mut map = map.clone();
+    map.lights.clear();
+    let no_files = Assets::new(vec![], Importers::default(), None);
+    Scene::load(renderer, &map, &no_files).unwrap()
+}
+
 /// Draws the map and some players on the CPU, from four directions.
 pub fn drawing() -> Box<dyn FnMut()> {
     let map = load_map();
@@ -220,8 +229,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
         height: 180,
     })
     .unwrap();
-    let no_files = Assets::new(vec![], Importers::default(), None);
-    let scene = Scene::load(renderer.as_mut(), &map, &no_files).unwrap();
+    let scene = load_scene(renderer.as_mut(), &map);
     let figures: Vec<Figure> = map
         .spawns
         .iter()
@@ -257,8 +265,7 @@ pub fn rooms() -> (Box<dyn Renderer>, Scene, Vec3) {
         height: 180,
     };
     let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
-    let no_files = Assets::new(vec![], Importers::default(), None);
-    let scene = Scene::load(renderer.as_mut(), &map, &no_files).unwrap();
+    let scene = load_scene(renderer.as_mut(), &map);
     (renderer, scene, map.spawns[23].position + Vec3::Z * 1.6)
 }
 
