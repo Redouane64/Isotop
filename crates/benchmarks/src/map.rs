@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! A map made only for measuring. The maps of the game change, and that would
+//! look like a change in speed.
+
+use std::fmt::Write;
+
+/// Columns and rows of things to walk around, 4 metres apart.
+const GRID: i32 = 8;
+
+/// A walled hall full of crates, ramps and pillars.
+pub fn text() -> String {
+    let half = GRID * 2 + 2;
+    let wall = half + 1;
+    let mut map = String::from("isotope-map 1\nambient 40 40 50\n");
+    for (min, max, texture) in [
+        ([-wall, -wall, -1], [wall, wall, 0], "tiles"),
+        ([-wall, -wall, 6], [wall, wall, 7], "concrete"),
+        ([-wall, -wall, 0], [-half, wall, 6], "bricks"),
+        ([half, -wall, 0], [wall, wall, 6], "bricks"),
+        ([-half, -wall, 0], [half, -half, 6], "bricks"),
+        ([-half, half, 0], [half, wall, 6], "bricks"),
+    ] {
+        let ([a, b, c], [d, e, f]) = (min, max);
+        writeln!(map, "box min {a} {b} {c} max {d} {e} {f} texture {texture}").unwrap();
+    }
+    for i in 0..GRID * GRID {
+        let (x, y) = (i % GRID * 4 - half + 4, i / GRID * 4 - half + 4);
+        let (left, right, front, back) = (x - 1, x + 1, y - 1, y + 1);
+        match i % 3 {
+            0 => writeln!(
+                map,
+                "box min {left} {front} 0 max {right} {back} 1.2 texture crate fit turn {}",
+                i % 45 * 2
+            ),
+            1 => writeln!(
+                map,
+                "wedge min {left} {front} 0 max {right} {back} 1 texture metal rises +x"
+            ),
+            _ => writeln!(map, "box min {x} {y} 0 max {right} {back} 6 texture planks"),
+        }
+        .unwrap();
+        if i % 5 == 0 {
+            writeln!(map, "light at {x} {y} 5 radius 9").unwrap();
+        }
+        writeln!(map, "spawn at {} {} 0 facing {}", x + 2, y + 2, i % 8 * 45).unwrap();
+    }
+    map
+}
