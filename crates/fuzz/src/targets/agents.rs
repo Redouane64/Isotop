@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What arrives at the connection for coding agents.
+
+use crate::{Shape, Target};
+use commands::{Command, Commands, Context};
+use mcp::http::{self, Guard, Request};
+use mcp::protocol;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::time::Duration;
+
+const LIST: &str = r#"{ "jsonrpc" : "2.0" , "id" : 1 , "method" : "tools/list" }"#;
+const CALL: &str = r#"{ "jsonrpc" : "2.0" , "id" : "a" , "method" : "tools/call" ,
+"params" : { "name" : "echo" , "arguments" : { "text" : "hi" } ,
+"_meta" : { "io.modelcontextprotocol/protocolVersion" : "2026-07-28" ,
+"io.modelcontextprotocol/clientCapabilities" : { } } } }"#;
+const HELLO: &str = r#"{ "jsonrpc" : "2.0" , "id" : 1 , "method" : "initialize" ,
+"params" : { "protocolVersion" : "2025-11-25" , "capabilities" : { } } }"#;
+const NOTIFICATION: &str = r#"{ "jsonrpc" : "2.0" , "method" : "notifications/initialized" }"#;
+
+fn guard() -> Guard {
+    Guard::new(SocketAddr::from((Ipv4Addr::LOCALHOST, 5000)), "secret")
+}
+
+/// Before anybody has shown a secret, so this is what everybody can reach.
+pub const HTTP: Target = Target {
+    name: "mcp_http",
+    readers: &["mcp::http::read", "mcp::http::read_head"],
+    shape: Shape::Text(&[
+        "Host:",
+        "Origin:",
+        "Authorization:",
+        "Bearer",
+        "secret",
+        "Content-Length:",
+        "Transfer-Encoding:",
+        "chunked",
+        "18446744073709551616",
+        "1114113",
+        "-1",
+        "+1",
+        "HTTP/1.1\r",
+        "\r",
+        "\0",
+        "é",
+    ]),
+    seeds: || {
+        let request = |more: &str, body: &str| {
+            let length = body.len();
+            let head = format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:5000\r\nAuthorization: Bearer secret\r\n\
+                 Content-Type: application/json\r\n{more}Content-Length: {length}\r\n\r\n{body}"
+            );
+            head.into_bytes()
+        };
+        let headers = "MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\n\
+            Mcp-Name: echo\r\n";
+        vec![request("", LIST), request(headers, CALL)]
+    },
+    max_len: 1_200_000,
+    max_memory: 8 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| match http::read(input, &guard()) {
+        Ok(request) => {
+            assert!(request.body.len() <= http::MAX_BODY);
+            let has = |text: &[u8]| input.windows(text.len()).any(|part| part == text);
+            assert!(has(b"Bearer secret") && has(b"127.0.0.1:5000"));
+            true
+        }
+        Err(refused) => {
+            assert!((400..500).contains(&refused.status));
+            false
+        }
+    },
+};
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Text {
+    /// Any text.
+    text: String,
+}
+
+/// The version of the protocol and the other headers come first, a line each.
+pub const MESSAGE: Target = Target {
+    name: "mcp_message",
+    readers: &["mcp::protocol::read"],
+    shape: Shape::Text(&[
+        "{",
+        "}",
+        "[",
+        "]",
+        ",",
+        ":",
+        "null",
+        "1.5",
+        "-1",
+        "18446744073709551616",
+        "\"id\"",
+        "\"params\"",
+        "\"_meta\"",
+        "\"cursor\"",
+        "\"delete\"",
+        "\"ping\"",
+        "\"server/discover\"",
+        "2025-06-18",
+        "=?base64?ZWNobw==?=",
+        "=?base64?",
+        "\"\\ud800\"",
+    ]),
+    seeds: || {
+        let older = "2025-11-25\n\n\n";
+        vec![
+            format!("{older}{LIST}").into(),
+            format!("2026-07-28\ntools/call\necho\n{CALL}").into(),
+            format!("{older}{HELLO}").into(),
+            format!("{older}{NOTIFICATION}").into(),
+        ]
+    },
+    max_len: 1_200_000,
+    max_memory: 256 << 20,
+    max_time: Duration::from_secs(10),
+    run: answer,
+};
+
+fn answer(input: &[u8]) -> bool {
+    let mut parts = input.splitn(4, |byte| *byte == b'\n');
+    let mut header = || {
+        let text = String::from_utf8_lossy(parts.next().unwrap_or_default());
+        Some(text.into_owned()).filter(|text| !text.is_empty())
+    };
+    let (version, method, name) = (header(), header(), header());
+    let request = Request {
+        body: parts.next().unwrap_or_default().into(),
+        version,
+        method,
+        name,
+    };
+    let mut commands = Commands::default();
+    let echo = Command::read_only("echo", "Returns its input.", |_, input: Text| Ok(input));
+    let delete = |_: &mut Context, _: Text| -> Result<Text, _> { panic!("nobody confirmed it") };
+    let delete = Command::needs_confirmation("delete", "Deletes.", delete);
+    commands.register(echo).unwrap();
+    commands.register(delete).unwrap();
+
+    let reply = protocol::answer(&request, "", &commands, &mut Context::default());
+    if reply.status == 202 {
+        assert!(reply.body.is_empty());
+        return true;
+    }
+    let body: Value = serde_json::from_str(&reply.body).unwrap();
+    assert_eq!(body["jsonrpc"], "2.0");
+    let done = body["result"].is_object();
+    assert!(done != body["error"]["code"].is_i64(), "{body}");
+    assert!(!done || (reply.status == 200 && !body["id"].is_null()));
+    done
+}

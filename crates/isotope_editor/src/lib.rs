@@ -22,6 +22,7 @@ pub const MODULES: &[&dyn Module] = &[
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &texture_png::PngModule,
+    &mcp::McpModule,
 ];
 
 /// Every command of this program: those that modules put in the registry, those
@@ -37,9 +38,6 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
 /// What the commands work on. They reach only the projects in `workspace`.
 pub fn context(workspace: PathBuf) -> Context {
     let mut context = Context::default();
-    context.insert(Workspace {
-        folder: workspace,
-        modules: modules::names(MODULES),
-    });
+    context.insert(Workspace::new(workspace, modules::names(MODULES)));
     context
 }

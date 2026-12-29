@@ -13,7 +13,7 @@ Click to look around and press Esc to free the mouse. W A S D move, Space jumps,
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game
 
-[docs/projects.md](docs/projects.md) explains what is in it, and [docs/commands.md](docs/commands.md) what else `isotope_editor` can do. All programs explain their options with `--help`.
+[docs/projects.md](docs/projects.md) explains what is in it, and [docs/commands.md](docs/commands.md) what else `isotope_editor` can do. [docs/agents.md](docs/agents.md) says how to connect a coding agent to it. All programs explain their options with `--help`.
 
 Every change to the code on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond a desktop from 2022 or later), but Windows and macOS warn about them because they are not signed yet.
 
@@ -36,6 +36,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |
+| `mcp` | Lets [coding agents](docs/agents.md) use the commands, only in the editor |
 | `modules` | Builds a program from a list of modules |
 | `diagnostics` | Logging and crash reports for every program |
 
