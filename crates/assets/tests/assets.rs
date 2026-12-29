@@ -150,16 +150,15 @@ fn links_can_not_lead_out_of_the_folder() {
         assets.read("textures/deep/inside/own.gray", MAX).unwrap(),
         b"own"
     );
-    for name in [
-        "textures/deep/outside/secret.gray",
-        #[cfg(unix)]
-        "textures/deep/file.gray",
-    ] {
+    let refused = |name| {
         let error = assets.read(name, MAX).unwrap_err().to_string();
         assert!(error.contains("outside"), "{error}");
         let shown = assets.load::<Texture>(name).get();
         assert_eq!(*shown, Texture::placeholder());
-    }
+    };
+    refused("textures/deep/outside/secret.gray");
+    #[cfg(unix)]
+    refused("textures/deep/file.gray");
 }
 
 #[cfg(unix)]
