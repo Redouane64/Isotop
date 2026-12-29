@@ -20,6 +20,7 @@ glam.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_text.workspace = true
+material_toml.workspace = true
 mcp.workspace = true
 net_api.workspace = true
 net_memory.workspace = true

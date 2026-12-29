@@ -167,7 +167,12 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let compiled = agent.done(&[&["compile-map"], &in_map[..]].concat());
     assert_eq!(
         compiled["warnings"][0],
-        json!({ "line": null, "message": "the texture textures/lava.png does not exist" })
+        json!({
+            "file": "game/textures/lava.png",
+            "line": null,
+            "message": "does not exist",
+            "fix": "add the file, or use another name where it is used",
+        })
     );
     assert_eq!(compiled["warnings"][1]["line"], 4);
     assert_eq!(compiled["entities"], 0);
@@ -228,8 +233,74 @@ fn maps_show_the_textures_of_their_project() {
     }
 
     fs::write(&file, "not a picture").unwrap();
-    let message = compile()[0]["message"].as_str().unwrap().to_string();
-    assert!(message.starts_with("the texture textures/lava.png"));
+    assert_eq!(compile()[0]["file"], "game/textures/lava.png");
+}
+
+#[test]
+fn maps_use_the_materials_of_their_project() {
+    let agent = Agent::new("materials");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -1 -1 -1 max 1 1 0 texture lava\nbox min 2 -50 -50 max 3 50 50 texture lava";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let mut encoder = png::Encoder::new(
+        File::create(agent.0.join("game/textures/rock.png")).unwrap(),
+        600,
+        300,
+    );
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    // Red on the left, blue on the right.
+    let row = [[200, 0, 0].repeat(300), [0, 0, 200].repeat(300)].concat();
+    writer.write_image_data(&row.repeat(300)).unwrap();
+    writer.finish().unwrap();
+    let material = agent.0.join("game/materials/lava.toml");
+    fs::write(
+        &material,
+        "texture = \"rock\"\nglow = 1\nscale = 16\nscroll = [0.5, 0]\nsurface = \"stone\"",
+    )
+    .unwrap();
+
+    let shot = |output, time| {
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        agent.done(&[&args[..], &["--output", output, "--time", time]].concat());
+        let picture = agent.picture(output);
+        picture[(360 * 1280 + 600) * 4..][..4].to_vec()
+    };
+    let (first, later) = (shot("0.png", "0"), shot("1.png", "1"));
+    let mut both = [first, later];
+    both.sort();
+    assert_eq!(both, [[0, 0, 200, 255], [200, 0, 0, 255]]);
+
+    let played = agent.done(&["run-game", "--folder", "game"]);
+    assert_eq!(played["after"][0]["surface"], "stone");
+
+    let compile = || agent.done(&["compile-map", "--folder", "game"])["warnings"].clone();
+    assert_eq!(compile(), json!([]));
+    let settings = agent.0.join("game/isotope.toml");
+    let old = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, format!("texture_size = 256\n{old}")).unwrap();
+    assert_eq!(
+        compile(),
+        json!([{
+            "file": "game/textures/rock.png",
+            "line": null,
+            "message": "is 600 x 300 pixels, which is too large, so 150 x 75 are used",
+            "fix": "save it smaller, or raise texture_size in the project's settings, up to 2048",
+        }])
+    );
+    fs::write(&settings, old).unwrap();
+
+    fs::write(&material, "texture = \"rock\"\n\nglow = 7").unwrap();
+    assert_eq!(
+        compile(),
+        json!([{
+            "file": "game/materials/lava.toml",
+            "line": 3,
+            "message": "invalid value: floating point `7.0`, expected a number from 0 to 1",
+            "fix": "write a number from 0 to 1",
+        }])
+    );
 }
 
 #[test]

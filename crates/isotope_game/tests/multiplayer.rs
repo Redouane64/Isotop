@@ -4,7 +4,7 @@
 //! Whole games in one process: a real server and real clients on a network
 //! that can be made as bad as a test needs.
 
-use assets::{Assets, Embedded, Importer, Importers, Texture};
+use assets::{Assets, Embedded, Importer, Importers, Mistake, Texture};
 use game_client::session::{Session, SessionError};
 use game_client::{Client, Config, LoadMap};
 use game_server::Server;
@@ -584,7 +584,7 @@ fn a_map_that_loads_slowly_can_be_joined() {
     static FRAMES: OnceLock<ThreadId> = OnceLock::new();
     const SLOW: u64 = 15_000;
     /// Longer than the server waits for a silent client.
-    fn slow(_: &[u8]) -> Result<Texture, String> {
+    fn slow(_: &[u8]) -> Result<Texture, Mistake> {
         let done = CLOCK.load(Ordering::Relaxed) + SLOW;
         if FRAMES.get() == Some(&thread::current().id()) {
             // No frame can pass before this returns, only time.
@@ -593,11 +593,7 @@ fn a_map_that_loads_slowly_can_be_joined() {
         while CLOCK.load(Ordering::Relaxed) < done {
             thread::sleep(Duration::from_millis(1));
         }
-        Ok(Texture {
-            width: 1,
-            height: 1,
-            rgba: vec![255; 4],
-        })
+        Texture::new(1, 1, vec![255; 4])
     }
     FRAMES.set(thread::current().id()).unwrap();
     let mut importers = Importers::default();
@@ -606,7 +602,7 @@ fn a_map_that_loads_slowly_can_be_joined() {
         .unwrap();
     let source = Embedded(&[("textures/slow.png", b"")]);
     let map = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
-        box min -9 -9 -1 max 9 9 0 texture slow\nbox min 2 -9 0 max 3 9 9 texture slow";
+        box min -9 -9 -1 max 9 9 0 texture planks\nbox min 2 -9 0 max 3 9 9 texture slow";
     let mut client = client_on(map, Assets::new(vec![Box::new(source)], importers, None));
 
     let mut window = TestWindow::default();
@@ -618,12 +614,13 @@ fn a_map_that_loads_slowly_can_be_joined() {
             .unwrap();
     }
     assert!(client.session().player().unwrap().on_ground);
+    assert_eq!(client.stands_on(), Some("wood"));
     let picture = client.capture().unwrap().unwrap();
     assert_eq!(picture.rgba[..4], [255; 4], "the wall fills the view");
 }
 
 /// Opens a map whose two textures this importer reads, until it is loading.
-fn loading_client(import: fn(&[u8]) -> Result<Texture, String>) -> (Client, TestWindow) {
+fn loading_client(import: fn(&[u8]) -> Result<Texture, Mistake>) -> (Client, TestWindow) {
     let mut importers = Importers::default();
     importers
         .add(Importer::new("test", 1, &["png"], import))

@@ -221,7 +221,7 @@ fn two_importers_can_not_make_the_same_from_the_same() {
 #[test]
 fn a_file_is_converted_once() {
     static CONVERTED: AtomicU32 = AtomicU32::new(0);
-    fn counting(file: &[u8]) -> Result<Texture, String> {
+    fn counting(file: &[u8]) -> Result<Texture, Mistake> {
         CONVERTED.fetch_add(1, Relaxed);
         gray(file)
     }

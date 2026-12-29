@@ -28,6 +28,7 @@ pub const MODULES: &[&dyn Module] = &[
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    &material_toml::MaterialModule,
     &texture_png::PngModule,
 ];
 

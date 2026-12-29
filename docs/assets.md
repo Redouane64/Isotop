@@ -1,6 +1,6 @@
 # Assets
 
-An asset is anything a game loads: a texture now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps and textures of a project.
+An asset is anything a game loads: a texture or a material now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project.
 
     let wall = assets.load::<Texture>("textures/wall.png");
     let texture = wall.get();
@@ -25,7 +25,7 @@ A program gives `Assets` a list of sources, and the first one that has a name wi
 
 ## Missing and broken assets
 
-The game keeps running. A missing or broken texture shows magenta and black squares, and the log says once which one it is and why.
+The game keeps running. A missing or broken texture shows magenta and black squares, and so does a broken material. The log says once which one it is and why. `Handle::problem` tells a program the same.
 
 ## Live reload
 
@@ -50,7 +50,7 @@ A source can also hold engine files, under the names of their source files. `Ass
 
 ## The light of maps
 
-Calculating the light of a map can take half a minute, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, and how textures lie on the shapes. Moving a spawn or an entity calculates nothing again.
+Calculating the light of a map can take half a minute, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, how textures lie on the shapes, and which of them can be seen through. Moving a spawn or an entity calculates nothing again.
 
 Maps have no compiled file of their own yet, so an exported game will calculate its light at the first start on each computer.
 
@@ -58,15 +58,25 @@ The game reads textures and calculates light on a thread of its own, and shows a
 
 ## Textures
 
-`texture_png` reads every kind of PNG up to 2048 x 2048 pixels and 32 MiB. The size limit is the engine's [hard limit](architecture.md#keeping-models-light), and no setting raises it. Colors are used as they are: color profiles in the file are ignored.
+`texture_png` reads every kind of PNG up to 32 MiB. Colors are used as they are: color profiles in the file are ignored.
+
+| Width or height | What happens |
+|---|---|
+| Up to the project's [`texture_size`](projects.md#project-settings) | Used as it is |
+| Up to 4096 pixels | Halved until it fits, with a warning in the log and in `compile-map`. The file is not changed. |
+| More than 4096 pixels | Refused with a fix, before it takes any memory |
+
+`texture_size` is 2048 unless the project lowers it. That is also the engine's [hard limit](architecture.md#keeping-models-light), which no setting raises, and nothing larger ever reaches a renderer. Pictures up to twice that size are still read because artists often keep them that large. One needs up to about 130 MiB of memory for a moment, while it is reduced. Each further doubling would need four times as much, and a stranger's project could ask for it with a tiny file.
+
+Each texture holds ever smaller versions of itself, down to a single pixel. Renderers use them for surfaces far away, which would flicker otherwise. They are made once, when the file is converted, so every renderer and graphics card shows the same ones. They take a third more memory.
 
 ## Add a type of file
 
 In a module's `register`, add an importer to the list in the registry:
 
-    let importer = Importer::new("png", 1, &["png"], import);
+    let importer = Importer::new("png", 2, &["png"], import);
     registry.slot::<Importers>().add(importer)?;
 
-Raise its version whenever the same file would give another result. `import` gets bytes that can come from a stranger, so it needs a [fuzz target](fuzzing.md).
+Raise its version whenever the same file would give another result. On a mistake, `import` returns a `Mistake` with the line and a fix, if it knows them. It gets bytes that can come from a stranger, so it needs a [fuzz target](fuzzing.md).
 
-For a new kind of asset, implement `Asset`: how to write and read its engine file, the largest file, and what to show when it is missing.
+For a new kind of asset, implement `Asset`: how to write and read its engine file, the largest file, and what to show when it is missing. [Materials](materials.md) are an example.

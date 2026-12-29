@@ -20,6 +20,8 @@ pub static TARGETS: &[Target] = &[
     entities::ENTITIES,
     assets::PNG,
     assets::TEXTURE,
+    assets::MATERIAL_FILE,
+    assets::MATERIAL,
     assets::ENGINE_FILE,
     assets::NAME,
     commands::INPUT,
