@@ -141,7 +141,7 @@ The cost of this design is that a new visual effect must be written once for eac
 
 ## Drawing only what can be seen
 
-The crate `map_visibility` splits a map into areas and finds out which ones can see each other. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
+The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
 
 1. **Reach:** a grid of points finds where players can get from the spawns. It also finds holes to the outside.
 2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
@@ -160,7 +160,7 @@ Tests look along millions of lines in random maps, and compare pictures with and
 
 - Gaps narrower than 0.2 mm count as closed.
 - A camera inside a shape sees everything, because it looks out through the back of it. One within 10 cm of a surface may look through that surface, as before.
-- Compiling takes at most about 5 seconds for this, and the result needs at most about 150 kB for areas and 128 bytes for each part of the map.
+- Compiling takes at most about 10 seconds for this, and the result needs at most about 150 kB for areas and 128 bytes for each part of the map.
 
 ## Swapping the scripting language
 
