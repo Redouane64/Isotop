@@ -19,6 +19,9 @@ pub struct Material {
     pub scroll: [f32; 2],
     /// Light of its own, from 0 to 1, which shows the picture as it is.
     pub glow: f32,
+    /// How strongly it lights up what is around it. 1 is as bright as a picture
+    /// that is shown as it is.
+    pub light: f32,
     /// What it is made of, such as `metal`, for sounds and effects.
     pub surface: Option<String>,
 }
@@ -39,6 +42,7 @@ impl Material {
     pub const SCALE: RangeInclusive<f32> = 0.125..=16.0;
     pub const SCROLL: RangeInclusive<f32> = -16.0..=16.0;
     pub const GLOW: RangeInclusive<f32> = 0.0..=1.0;
+    pub const LIGHT: RangeInclusive<f32> = 0.0..=1000.0;
 
     /// Shows a picture without anything special.
     pub fn plain(texture: &str) -> Self {
@@ -48,6 +52,7 @@ impl Material {
             transparency: Transparency::None,
             scroll: [0.0; 2],
             glow: 0.0,
+            light: 0.0,
             surface: None,
         }
     }
@@ -67,14 +72,14 @@ impl Material {
 
 impl Asset for Material {
     const KIND: &'static str = "material";
-    const FORMAT: u32 = 1;
+    const FORMAT: u32 = 2;
     const MAX_FILE_BYTES: usize = 64 * 1024;
 
     /// The numbers, the transparency, the length of the texture's name, that
     /// name, and what it is made of.
     fn encode(&self) -> Vec<u8> {
         let [right, down] = self.scroll;
-        let numbers = [self.scale, right, down, self.glow];
+        let numbers = [self.scale, right, down, self.glow, self.light];
         let mut bytes: Vec<u8> = numbers.iter().flat_map(|n| n.to_le_bytes()).collect();
         bytes.extend([self.transparency as u8, self.texture.len() as u8]);
         bytes.extend(self.texture.bytes());
@@ -83,13 +88,14 @@ impl Asset for Material {
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, String> {
-        let (numbers, rest) = bytes.split_first_chunk::<16>().ok_or("ends too early")?;
+        let (numbers, rest) = bytes.split_first_chunk::<20>().ok_or("ends too early")?;
         let number = |i: usize| f32::from_le_bytes(numbers.as_chunks().0[i]);
-        let [scale, right, down, glow] = [0, 1, 2, 3].map(number);
+        let [scale, right, down, glow, light] = [0, 1, 2, 3, 4].map(number);
         let in_range = Self::SCALE.contains(&scale)
             && Self::SCROLL.contains(&right)
             && Self::SCROLL.contains(&down)
-            && Self::GLOW.contains(&glow);
+            && Self::GLOW.contains(&glow)
+            && Self::LIGHT.contains(&light);
         if !in_range {
             return Err("has a number that is not allowed".into());
         }
@@ -112,6 +118,7 @@ impl Asset for Material {
             transparency,
             scroll: [right, down],
             glow,
+            light,
             surface: (!surface.is_empty()).then(|| name(surface)).transpose()?,
         })
     }

@@ -3,12 +3,16 @@ isotope-map 1
 # The first room: 16 by 12 metres and 5 high, with something to climb, something
 # to jump on and something to crawl under. docs/maps.md explains the format.
 
-ambient 54 58 68
+ambient 26 28 34
 
-light at  0   0  4.6  color 255 236 205  brightness 1.8  radius 14
-light at -6  -4  3.6  color 255 190 120  brightness 1.2  radius 7
-light at  6   4  4.4  color 150 190 255  brightness 1.0  radius 8
-light at -5   4.6 0.5 color 120 255 160  brightness 0.6  radius 4
+# Two panels in the ceiling, and a cool lamp over the platform.
+box min -1   -1   4.9  max  1    1   5   texture lamp fit
+box min -6.6 -4.6 4.9  max -5.4 -3.4 5   texture lamp fit
+light at  6    4.4  4.4  color 140 180 255  brightness 2.5  radius 10  size 0.2
+
+# A spotlight on the crates, and a green glow in the tunnel.
+light at  3.4 -3.4  4.7  color 255 200 130  brightness 5  radius 12  toward 6.6 -5 0.6  cone 50
+light at -5   4.6   0.8  color 90 255 140   brightness 1.4  radius 5
 
 spawn at -6 -3 0  facing 25
 spawn at  2 -4 0  facing 130

@@ -19,6 +19,8 @@ shot() { "$editor" screenshot --renderer gl "$@" >/dev/null; }
 showcase() { shot --folder showcase "$@"; }
 
 shot --output room.png --position '[7.4, -1.6, 2.9]' --facing 168 --pitch -10
+shot --output light.png --map lights
+shot --output spotlights.png --map lights --position '[10, -3.2, 1.7]' --facing 35
 
 # The player waits for the train, steps onto it, and rides along.
 showcase --output showcase.png --position '[5, -2.6, 3.4]' --facing 25 --pitch -12 --moves '[

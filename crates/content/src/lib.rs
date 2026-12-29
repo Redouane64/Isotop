@@ -13,6 +13,7 @@ pub use materials::{Found, material, texture};
 const MAPS: &[(&str, &[u8])] = &[
     ("room", include_bytes!("../maps/room.map")),
     ("machines", include_bytes!("../maps/machines.map")),
+    ("lights", include_bytes!("../maps/lights.map")),
 ];
 
 /// The contents of one of the engine's own maps, ready for the `map_text` format.

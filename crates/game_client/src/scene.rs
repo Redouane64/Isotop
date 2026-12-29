@@ -8,7 +8,7 @@ use crate::view::View;
 use assets::{Assets, Texture};
 use glam::{Mat4, Vec3};
 use map_api::{Brush, Map};
-use map_build::Part;
+use map_build::{Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
@@ -19,6 +19,8 @@ pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
     figure: Vec<Draw>,
+    /// What is behind everything else: the color of the sky.
+    pub background: [f32; 3],
     /// `None` once a surface has become transparent that was not when the map was
     /// opened, because everything behind it may be visible then.
     visibility: Option<Visibility>,
@@ -77,7 +79,8 @@ impl Scene {
         map: &Map,
         assets: &Assets,
     ) -> Result<Self, Box<dyn Error>> {
-        let contents = Contents::load(map, assets, |_| true)?;
+        let settings = Settings::new(Quality::Full);
+        let contents = Contents::load(map, assets, settings, |_| true)?;
         Ok(Self::new(renderer, contents)?)
     }
 
@@ -86,6 +89,7 @@ impl Scene {
         let Contents {
             surfaces,
             level,
+            sky,
             solid,
         } = contents;
         let mut shown = Vec::new();
@@ -122,6 +126,7 @@ impl Scene {
             surfaces: shown,
             parts,
             figure: figure(renderer)?,
+            background: sky,
             visibility: Some(level.visibility),
             solid,
         })

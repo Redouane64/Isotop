@@ -50,6 +50,7 @@ harfrust = "0.16"
 httparse = "1"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
+libm = "0.2"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"
 raw-window-handle = "0.6"

@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Looks at the light on the surfaces of small maps, as a renderer shows it.
+
+use assets::{Asset, Transparency};
+use glam::{Vec2, Vec3};
+use map_api::Map;
+use map_build::{Level, PAGE_SIZE, Quality, Settings, Surface, build};
+use render_api::MAX_LIGHT;
+use std::fmt::Write;
+use std::time::Instant;
+
+const FULL: Settings = Settings {
+    quality: Quality::Full,
+    threads: 2,
+};
+const PREVIEW: Settings = Settings {
+    quality: Quality::Preview,
+    ..FULL
+};
+
+const ROOM: &str = "ambient 32 32 32
+    light at 0 0 3 radius 10
+    box min -4 -4 -1 max 4 4 0 texture floor
+    box min -0.5 -0.5 1 max 0.5 0.5 1.2 texture shelf";
+
+fn parse(text: &str) -> Map {
+    let text = format!("isotope-map 1\nspawn at 0 0 0\n{text}");
+    map_text::parse(text.as_bytes()).unwrap()
+}
+
+fn lit(text: &str) -> Level {
+    build(&parse(text), &[], FULL).unwrap()
+}
+
+/// A number from 0 to 1.
+fn next(random: &mut u64) -> f32 {
+    *random = random
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (*random >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// The light at a place on a surface that faces a direction, as linear light.
+/// `None` if there is no such surface.
+fn light_at(level: &Level, place: Vec3, normal: Vec3) -> Option<Vec3> {
+    for part in &level.parts {
+        for triangle in part.indices.as_chunks::<3>().0 {
+            let corners = triangle.map(|i| part.vertices[i as usize]);
+            let [a, b, c] = corners.map(|v| Vec3::from(v.position));
+            let area = (b - a).cross(c - a);
+            if area.normalize().dot(normal) < 0.999 || area.normalize().dot(place - a).abs() > 1e-3
+            {
+                continue;
+            }
+            let shares = [(b, c), (c, a), (a, b)].map(|(from, to)| {
+                (to - from).cross(place - from).dot(area) / area.length_squared()
+            });
+            if shares.iter().any(|share| *share < -1e-5) {
+                continue;
+            }
+            let uv = shares.iter().zip(corners);
+            let uv: Vec2 = uv.map(|(share, v)| Vec2::from(v.light_uv) * *share).sum();
+            let light = blended(&level.pages[part.page], uv * PAGE_SIZE as f32 - 0.5);
+            return Some(light * light);
+        }
+    }
+    None
+}
+
+/// Between the four nearest pixels.
+fn blended(page: &[u8], at: Vec2) -> Vec3 {
+    let (left, top) = (at.x as usize, at.y as usize);
+    let part = at.fract();
+    let pixel = |x: usize, y: usize| {
+        let last = PAGE_SIZE as usize - 1;
+        let start = (y.min(last) * PAGE_SIZE as usize + x.min(last)) * 4;
+        let rgb = Vec3::from([0, 1, 2].map(|i| f32::from(page[start + i])));
+        rgb / 255.0 * MAX_LIGHT
+    };
+    let row = |y| pixel(left, y).lerp(pixel(left + 1, y), part.x);
+    row(top).lerp(row(top + 1), part.y)
+}
+
+/// How bright the floor at height 0 is.
+fn floor(level: &Level, x: f32, y: f32) -> f32 {
+    let light = light_at(level, Vec3::new(x, y, 0.0), Vec3::Z);
+    light.expect("there is a floor").x
+}
+
+#[test]
+fn light_fades_with_distance_and_casts_shadows() {
+    let level = lit(ROOM);
+    let ambient = (32.0f32 / 255.0).powi(2);
+    let shaded = floor(&level, 0.0, 0.0);
+    assert!((ambient - 0.001..0.03).contains(&shaded), "{shaded}");
+    assert!(floor(&level, 1.5, 0.0) > 0.2);
+    assert!(floor(&level, 1.5, 0.0) > floor(&level, 3.5, 0.0) * 1.3);
+    assert!((floor(&level, 1.5, 0.0) - floor(&level, 0.0, -1.5)).abs() < 0.01);
+}
+
+#[test]
+fn larger_lamps_have_softer_shadows() {
+    // How far it is from dark to bright at the edge of a wall's shadow.
+    let edge = |size: f32| {
+        let level = lit(&format!(
+            "light at -2 0 3 radius 10 size {size}
+             box min -6 -4 -1 max 6 4 0 texture floor
+             box min 0 -4 0 max 0.2 4 1.5 texture wall"
+        ));
+        let bright = floor(&level, 4.0, 0.0);
+        let between = |x: &f32| (0.1..0.9).contains(&(floor(&level, *x, 0.0) / bright));
+        let places = (100..350).map(|i| i as f32 * 0.01);
+        places.filter(between).count() as f32 * 0.01
+    };
+    let widths = [0.0, 0.2, 0.6].map(edge);
+    assert!(widths[0] < 0.3, "{widths:?}");
+    assert!(widths[1] > widths[0] * 1.3, "{widths:?}");
+    assert!(widths[2] > widths[1] * 1.8, "{widths:?}");
+}
+
+#[test]
+fn light_bounces_and_takes_colors_along() {
+    // The screen keeps the light away from the floor behind it. What arrives there
+    // comes from the walls.
+    let map = "light at -3 0 2.5 radius 12 brightness 4
+        box min -4 -4 -0.2 max 4 4 0 texture floor
+        box min -4 -4 4 max 4 4 4.2 texture floor
+        box min -4.2 -4 0 max -4 4 4 texture floor
+        box min 4 -4 0 max 4.2 4 4 texture red
+        box min -4 -4.2 0 max 4 -4 4 texture floor
+        box min -4 4 0 max 4 4.2 4 texture floor
+        box min 1 -2 0 max 1.1 2 3 texture floor";
+    let red = Surface {
+        color: Vec3::new(0.6, 0.02, 0.02),
+        ..Surface::default()
+    };
+    let level = build(&parse(map), &[Surface::default(), red], FULL).unwrap();
+    let behind = light_at(&level, Vec3::new(1.4, 0.0, 0.0), Vec3::Z).unwrap();
+    assert!(behind.y > 0.005, "{behind}");
+    assert!(behind.x > behind.y * 1.3, "{behind}");
+    assert!((behind.y - behind.z).abs() < 0.002, "{behind}");
+}
+
+#[test]
+fn a_spotlight_only_shines_in_its_cone() {
+    let level = lit("light at 0 0 3 radius 10 toward 0 0 0 cone 60 size 0
+        box min -4 -4 -1 max 4 4 0 texture floor");
+    // The edge is at 3 m * tan(30°).
+    assert!(floor(&level, 0.0, 0.0) > 0.2 && floor(&level, 0.9, 0.0) > 0.2);
+    assert!((0.01..0.2).contains(&floor(&level, 0.0, 1.45)));
+    assert_eq!(floor(&level, 1.9, 0.0), 0.0);
+}
+
+/// A hall with a hole of 2 by 2 metres in its ceiling.
+const SKYLIGHT: &str = "
+    box min -4 -4 -0.2 max 4 4 0 texture floor
+    box min -4.2 -4 0 max -4 4 4 texture floor
+    box min 4 -4 0 max 4.2 4 4 texture floor
+    box min -4 -4.2 0 max 4 -4 4 texture floor
+    box min -4 4 0 max 4 4.2 4 texture floor
+    box min -4 -4 4 max -1 4 4.2 texture floor
+    box min 1 -4 4 max 4 4 4.2 texture floor
+    box min -1 -4 4 max 1 -1 4.2 texture floor
+    box min -1 1 4 max 1 4 4.2 texture floor";
+
+#[test]
+fn sun_and_sky_come_in_through_a_hole() {
+    let sun = lit(&format!("sun direction 1 0 -2 brightness 2{SKYLIGHT}"));
+    // The hole is 4 m up, so its light lands 2 m further along X.
+    let straight = 2.0 * 2.0 / 5.0f32.sqrt();
+    let middle = floor(&sun, 2.0, 0.0);
+    assert!(
+        (straight * 0.97..straight * 1.2).contains(&middle),
+        "{middle}"
+    );
+    assert!(floor(&sun, 0.0, 0.0) < 0.2);
+
+    let sky = lit(&format!("sky color 0 0 255{SKYLIGHT}"));
+    let blue = |x, y| light_at(&sky, Vec3::new(x, y, 0.0), Vec3::Z).unwrap();
+    let (below, aside) = (blue(0.0, 0.0), blue(3.5, 3.5));
+    // The hole covers a share of about A / (π d²) of what the floor sees.
+    assert!((0.06..0.12).contains(&below.z), "{below}");
+    assert!(below.z > aside.z * 2.0 && aside.z > 0.002, "{aside}");
+    assert_eq!(below.x, 0.0);
+
+    // From below, no light comes into an open map.
+    let level = lit("sky\nbox min -4 -4 -1 max 4 4 0 texture floor");
+    assert!((floor(&level, 0.0, 0.0) - 1.0).abs() < 0.02);
+    let below = light_at(&level, Vec3::new(0.0, 0.0, -1.0), Vec3::NEG_Z);
+    assert_eq!(below.unwrap(), Vec3::ZERO);
+}
+
+/// A small one is a lamp, and the rays for bounced light find a large one.
+#[test]
+fn shining_surfaces_light_up_others() {
+    let light = |size: f32, height: f32| {
+        let map = format!(
+            "box min -9 -9 -1 max 9 9 0 texture floor
+             box min -{size} -{size} {height} max {size} {size} 9 texture lamp"
+        );
+        let lamp = Surface {
+            color: Vec3::splat(0.2),
+            light: 10.0,
+            ..Surface::default()
+        };
+        let level = build(&parse(&map), &[Surface::default(), lamp], FULL).unwrap();
+        floor(&level, 0.0, 0.0)
+    };
+    // From below, one square metre at 3 metres is nearly a point.
+    let small = light(0.5, 3.0);
+    let expected = 2.0 / (std::f32::consts::PI * 9.0);
+    assert!((small / expected - 1.0).abs() < 0.1, "{small} {expected}");
+    // 6 by 6 metres, 2 metres up, cover 73.5% of what the floor sees.
+    let large = light(3.0, 2.0);
+    assert!((large / 1.47 - 1.0).abs() < 0.1, "{large}");
+}
+
+#[test]
+fn glass_colors_the_light_and_a_fence_weakens_it() {
+    let through = |shelf| {
+        let room = ROOM.replace("ambient 32 32 32", "");
+        let level = build(&parse(&room), &[Surface::default(), shelf], FULL).unwrap();
+        light_at(&level, Vec3::ZERO, Vec3::Z).unwrap()
+    };
+    let color = Vec3::new(0.5, 0.1, 0.1);
+    let look = |transparency, alpha| Surface {
+        color,
+        alpha,
+        transparency,
+        light: 0.0,
+    };
+    let clear = through(look(Transparency::Blended, 0.0));
+    assert!(clear.x > 0.2);
+    let is_near = |a: Vec3, b: Vec3| assert!(a.distance(b) < 0.02, "{a} {b}");
+    is_near(through(look(Transparency::Blended, 1.0)), clear * color);
+    let half = through(look(Transparency::Blended, 0.5));
+    is_near(half, clear * (color + 1.0) / 2.0);
+    is_near(through(look(Transparency::CutOut, 0.25)), clear * 0.75);
+    assert!(through(look(Transparency::None, 0.0)).x < 0.03);
+}
+
+/// Two rooms that share one floor and one ceiling. Only the left one has a light.
+fn two_rooms(between: &str) -> String {
+    format!(
+        "light at -2 1 2.5 radius 20 brightness 100
+         light at -0.6 -2 0.2 radius 20 brightness 100
+         box min -5 -4 -0.2 max 5 4 0 texture a
+         box min -5 -4 3 max 5 4 3.2 texture a
+         box min -5.1 -4 0 max -5 4 3 texture a
+         box min 5 -4 0 max 5.1 4 3 texture a
+         box min -5 -4.1 0 max 5 -4 3 texture a
+         box min -5 4 0 max 5 4.1 3 texture a
+         {between}"
+    )
+}
+
+#[test]
+fn no_light_leaks_through_walls() {
+    let mut blocks = String::new();
+    for i in 0..8 {
+        for z in 0..3 {
+            let (from, to) = (i - 4, i - 3);
+            let top = z + 1;
+            writeln!(blocks, "box min 0 {from} {z} max 0.5 {to} {top} texture a").unwrap();
+        }
+    }
+    let mut bricks = String::new();
+    for i in 0..32 {
+        for z in 0..12 {
+            let (y, z) = (i as f32 * 0.25 - 4.0, z as f32 * 0.25);
+            let (end, top) = (y + 0.25, z + 0.25);
+            writeln!(
+                bricks,
+                "box min 0.03 {y} {z} max 0.08 {end} {top} texture a"
+            )
+            .unwrap();
+        }
+    }
+    let mut crates = String::new();
+    for i in 0..400 {
+        let (x, y) = ((i % 10) as f32 * 0.4 + 0.5, (i / 10) as f32 * 0.19 - 3.9);
+        let (end, side, turn) = (x + 0.05, y + 0.04, i * 37 % 90);
+        let shape = format!("box min {x} {y} 0 max {end} {side} 0.1 texture a turn {turn}");
+        writeln!(crates, "{shape}").unwrap();
+    }
+    crates += "box min 0.03 -4 0 max 0.1 4 3 texture a";
+    // The points are 2 metres apart then.
+    let in_large_map = "box min 0.4 -4 0 max 2 4 3 texture a
+        box min -900 -900 -9 max 900 900 -8 texture a";
+    for (name, wall) in [
+        ("thin", "box min 0 -4 0 max 0.01 4 3 texture a"),
+        ("usual", "box min 0 -4 0 max 0.2 4 3 texture a"),
+        ("thick", "box min 0 -4 0 max 0.7 4 3 texture a"),
+        ("thicker", "box min 0.06 -4 0 max 1.6 4 3 texture a"),
+        ("turned", "box min 0 -6 -1 max 0.1 6 4 texture a turn 17"),
+        ("blocks", &blocks),
+        ("bricks", &bricks),
+        ("behind many small shapes", &crates),
+        ("in a large map", in_large_map),
+        (
+            // Thick pillars that touch only where their corners meet.
+            "corners",
+            "box min -0.43 -3.43 0 max 2.43 -0.57 3 texture a turn 45\n\
+             box min -0.43 0.57 0 max 2.43 3.43 3 texture a turn 45",
+        ),
+        (
+            "with a crate",
+            "box min 0 -4 0 max 0.2 4 3 texture a\n\
+             box min -1 -1 0 max 0 0 1 texture a\nbox min 0.2 1 0 max 1.2 2 1 texture a",
+        ),
+    ] {
+        let map = parse(&two_rooms(wall));
+        for settings in [FULL, PREVIEW] {
+            let level = build(&map, &[], settings).unwrap();
+            assert!(floor(&level, -2.0, -1.0) > 1.0);
+            let mut random = 1;
+            let mut count = 0;
+            for _ in 0..4000 {
+                let [x, y] = [(); 2].map(|()| next(&mut random));
+                let (x, y) = (x * 10.0 - 5.0, y * 8.0 - 4.0);
+                let z = next(&mut random) * 3.0;
+                for (place, normal) in [
+                    (Vec3::new(x, y, 0.0), Vec3::Z),
+                    (Vec3::new(x, y, 3.0), Vec3::NEG_Z),
+                    (Vec3::new(x, 4.0, z), Vec3::NEG_Y),
+                    (Vec3::new(x, -4.0, z), Vec3::Y),
+                    (Vec3::new(5.0, y, z), Vec3::NEG_X),
+                ] {
+                    let inside = place + normal * 0.005;
+                    let is_dark = match name {
+                        // The wall turns around its middle, 0.05 0.
+                        "turned" => {
+                            let angle = 17.0f32.to_radians();
+                            let across = Vec3::new(angle.cos(), angle.sin(), 0.0);
+                            across.dot(place - Vec3::X * 0.05) > 0.05
+                        }
+                        "in a large map" => x > 2.0,
+                        "corners" => x > 1.05,
+                        _ => x > 0.1,
+                    };
+                    let is_free = !map.brushes.iter().any(|b| b.contains(inside));
+                    if is_dark
+                        && is_free
+                        && let Some(light) = light_at(&level, place, normal)
+                    {
+                        count += 1;
+                        let seen = light.max_element();
+                        assert_eq!(seen, 0.0, "{name}: {place} {normal}");
+                    }
+                }
+            }
+            assert!(count > 1000, "{name}: {count}");
+        }
+    }
+}
+
+/// A wall that ends in the middle of a floor cuts it. No line may show there.
+#[test]
+fn light_has_no_seams_where_faces_are_cut() {
+    let level = lit("light at 1 1 2 radius 12 brightness 2 size 0.3
+        box min -6 -6 -0.2 max 0.3 6 0 texture a
+        box min 0.3 -6 -0.3 max 6 6 0 texture a
+        box min -6 -0.1 0 max -1 0.1 1 texture a
+        box min 2 -1.1 0 max 2.3 -0.8 1 texture a turn 30");
+    for (x, along_y) in [(0.3, true), (-1.0, true), (0.1, false), (-0.1, false)] {
+        for i in 0..100 {
+            // Away from the wall and the pillar.
+            let other = i as f32 * 0.02 + if along_y { 0.4 } else { -0.7 };
+            let at = |side: f32| match along_y {
+                true => floor(&level, x + side, other),
+                false => floor(&level, other, x + side),
+            };
+            let (left, right) = (at(-0.004), at(0.004));
+            let steps = (left.sqrt() - right.sqrt()).abs() * 255.0 / MAX_LIGHT;
+            assert!(steps < 2.0, "{x} {other}: {left} {right}");
+        }
+    }
+}
+
+#[test]
+fn threads_change_nothing_and_progress_does_not_either() {
+    let map = parse(&two_rooms("box min 0 -2 0 max 0.2 4 3 texture a turn 9"));
+    let file = |threads| {
+        let settings = Settings { threads, ..PREVIEW };
+        build(&map, &[], settings).unwrap().encode()
+    };
+    let one = file(1);
+    assert!([2, 3, 16].into_iter().all(|threads| file(threads) == one));
+}
+
+/// GitHub runs this on different systems and processors. If you have changed the
+/// light on purpose, raise the version in `RECIPE`, and write the new number here.
+#[test]
+fn light_is_the_same_on_every_computer() {
+    let map = "sky color 90 120 200\nsun direction 2 3 -4 color 255 230 200 brightness 2
+        light at -2 -2 2 radius 9 color 255 90 20 toward 0 0 0 cone 70
+        light at 2 -2.5 1 radius 7 color 20 200 90 size 0.4
+        box min -4 -4 -1 max 4 4 0 texture floor
+        box min -4 3.8 0 max 3 4 3 texture lamp
+        box min -1 -1 0 max 0 0 1.5 texture floor turn 28
+        wedge min 1 0 0 max 3 2 1 texture floor rises +x turn -13
+        box min 0 1 1 max 3 1.05 3 texture glass turn 71";
+    let glass = Surface {
+        alpha: 0.6,
+        color: Vec3::new(0.1, 0.3, 0.5),
+        transparency: Transparency::Blended,
+        ..Surface::default()
+    };
+    let lamp = Surface {
+        light: 3.0,
+        ..Surface::default()
+    };
+    let level = build(&parse(map), &[Surface::default(), lamp, glass], PREVIEW).unwrap();
+    // FNV-1a, a simple checksum.
+    let checksum = level
+        .encode()
+        .iter()
+        .fold(0xcbf29ce484222325, |sum: u64, byte| {
+            (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+    assert_eq!(checksum, 0x8e24391e717a66a4, "{checksum:#x}");
+}
+
+/// The slowest case for a refusal: every line passes through all shapes.
+#[test]
+fn maps_that_would_take_forever_are_refused_quickly() {
+    let mut map = parse(ROOM);
+    let copies = |brush: usize| vec![map.brushes[brush].clone(); map_api::MAX_BRUSHES];
+    let crowds = [copies(0), copies(1)];
+    map.lights = vec![map.lights[0]; map_api::MAX_LIGHTS];
+    for crowd in crowds {
+        map.brushes = crowd;
+        let start = Instant::now();
+        assert!(build(&map, &[], PREVIEW).is_err());
+        assert!(build(&map, &[], FULL).is_err());
+        let seconds = start.elapsed().as_secs_f32() / 2.0;
+        // Two in a release build, even on a slow computer.
+        assert!(seconds < 10.0, "{seconds}");
+    }
+}
+
+#[test]
+fn buried_faces_are_left_out() {
+    let map = format!("{ROOM}\nbox min -3 -3 -0.8 max -2 -2 -0.2 texture hidden");
+    let map = parse(&map);
+    let hidden = map.textures.iter().position(|t| t == "hidden").unwrap();
+    let level = build(&map, &[], FULL).unwrap();
+    assert!(level.parts.iter().all(|p| p.texture != hidden));
+}
+
+#[test]
+fn a_door_keeps_its_hidden_faces_and_casts_no_shadow() {
+    let shelf_is_a_door = format!("{ROOM} entity door\nentity door name door");
+    let level = lit(&shelf_is_a_door);
+    assert!(floor(&level, 0.0, 0.0) > 0.2, "the shelf's shadow is gone");
+
+    let sunk = "box min -3 -3 -0.8 max -2 -2 0 texture hidden entity door";
+    let level = lit(&format!("{ROOM}\nentity door name door\n{sunk}\n{sunk}"));
+    let hidden: Vec<_> = level.parts.iter().filter(|p| p.mover == Some(0)).collect();
+    let triangles: usize = hidden.iter().map(|p| p.indices.len() / 3).sum();
+    assert_eq!(triangles, 2 * 6 * 2);
+    assert!(level.parts.iter().any(|p| p.mover.is_none()));
+    // Its sides are in the floor, and get the light of its top.
+    let side = light_at(&level, Vec3::new(-2.0, -2.5, -0.4), Vec3::X).unwrap();
+    assert!(side.x > 0.05, "{side}");
+}
+
+#[test]
+fn panes_that_touch_have_no_seam() {
+    let map = parse(
+        "box min 0 0 0 max 1 1 1 texture wall
+         box min 1 0 0 max 2 1 1 texture glass
+         box min 2 0 0 max 3 1 1 texture glass
+         box min 3 0 0 max 4 1 1 texture wall",
+    );
+    let area = |surfaces: &[Surface], texture: usize| -> f32 {
+        let level = build(&map, surfaces, FULL).unwrap();
+        let parts = level.parts.iter().filter(|p| p.texture == texture);
+        let triangles = parts.flat_map(|p| {
+            let place = |i: u32| Vec3::from(p.vertices[i as usize].position);
+            let triangles = p.indices.as_chunks::<3>().0.iter();
+            triangles.map(move |t| {
+                let [a, b, c] = t.map(place);
+                (b - a).cross(c - a).length() / 2.0
+            })
+        });
+        triangles.sum::<f32>().round()
+    };
+    let glass = Surface {
+        transparency: Transparency::Blended,
+        ..Surface::default()
+    };
+    // Six sides of each, without those that touch something.
+    assert_eq!([0, 1].map(|t| area(&[], t)), [10.0, 8.0]);
+    let clear = [Surface::default(), glass];
+    assert_eq!([0, 1].map(|t| area(&clear, t)), [12.0, 8.0]);
+}

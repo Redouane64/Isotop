@@ -7,7 +7,7 @@
 use assets::{Assets, Error, Material, Texture};
 use content::Found;
 use map_api::{Brush, Map};
-use map_build::Level;
+use map_build::{Level, Quality, Settings};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::thread::JoinHandle;
@@ -24,6 +24,8 @@ pub struct Contents {
     /// In the order of `Map::textures`.
     pub(crate) surfaces: Vec<Surface>,
     pub level: Level,
+    /// The color of the sky, as a screen shows it.
+    pub(crate) sky: [f32; 3],
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
 }
@@ -39,6 +41,7 @@ impl Contents {
     pub fn load(
         map: &Map,
         assets: &Assets,
+        settings: Settings,
         mut on_progress: impl FnMut(f32) -> bool,
     ) -> Result<Self, String> {
         let mut surfaces = Vec::new();
@@ -56,9 +59,11 @@ impl Contents {
                 return Err("the map is no longer needed".into());
             }
         }
-        let see_through = surfaces.iter().map(|s| s.material.get().is_see_through());
-        let see_through: Vec<bool> = see_through.collect();
-        let level = map_build::light(map, &see_through, assets, |share| {
+        let looks = surfaces.iter();
+        let looks = looks.map(|s| map_build::Surface::new(s.material.get(), s.texture.get()));
+        let looks: Vec<_> = looks.collect();
+        let see_through: Vec<bool> = looks.iter().map(|look| look.is_see_through()).collect();
+        let level = map_build::light(map, &looks, settings, assets, |share| {
             on_progress(TEXTURE_SHARE + share * (1.0 - TEXTURE_SHARE))
         });
         let solid = map.brushes.iter();
@@ -66,6 +71,7 @@ impl Contents {
         Ok(Self {
             solid: solid.cloned().collect(),
             surfaces,
+            sky: map.sky.to_array().map(|light| light.sqrt().min(1.0)),
             level: level.map_err(|error| error.to_string())?,
         })
     }
@@ -103,7 +109,8 @@ impl Loading {
             let shown = shown.upgrade();
             shown.map(|p| p.store(share.to_bits(), Relaxed)).is_some()
         };
-        let work = move || Contents::load(&map, &assets, on_progress);
+        let settings = Settings::in_background(Quality::Full);
+        let work = move || Contents::load(&map, &assets, settings, on_progress);
         let thread = std::thread::Builder::new().name("loading".into());
         Ok(Self {
             thread: thread.spawn(work)?,

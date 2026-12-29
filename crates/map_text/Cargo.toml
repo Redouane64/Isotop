@@ -11,5 +11,6 @@ layer = "backend"
 
 [dependencies]
 glam.workspace = true
+libm.workspace = true
 map_api.workspace = true
 modules.workspace = true

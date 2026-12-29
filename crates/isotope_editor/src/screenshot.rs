@@ -4,9 +4,10 @@
 //! Saves pictures of a map, at rest or while a game plays.
 
 use crate::command_line::wrong;
-use crate::maps::{Loaded, load, rounded};
+use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move};
 use commands::{Context, Error, Pictures};
+use game_client::loading::Contents;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
 use glam::Vec3;
@@ -49,6 +50,10 @@ pub struct Screenshot {
     /// The one in machine.toml unless given, or else the first that works.
     #[serde(default)]
     renderer: Option<String>,
+    /// How to calculate the light: full, as the game shows it, or preview, which
+    /// is coarse and much faster.
+    #[serde(default)]
+    quality: Quality,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -144,8 +149,10 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let mut loaded = load(context, input.folder, input.map)?;
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer)?;
-    let scene =
-        Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
+    let settings = input.quality.into();
+    let contents = Contents::load(&loaded.map, &loaded.assets, settings, |_| true);
+    let contents = contents.map_err(Error::failed)?;
+    let scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     let mut game = match input.moves.is_empty() {
@@ -279,7 +286,7 @@ fn take(
     let draws = scene.draws(Some(&view), figure.as_slice(), &now.movers, now.time);
     let frame = Frame {
         camera,
-        clear: [0.0; 3],
+        clear: scene.background,
         draws: &draws,
         overlay: &Overlay::default(),
     };

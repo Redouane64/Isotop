@@ -284,9 +284,9 @@ fn a_changed_material_appears_while_the_map_is_open() {
     let of = |gray, surface: Option<&str>| ([gray; 3], surface.map(String::from));
     assert_eq!(frame(), of(100, Some("metal")));
     for (text, expected) in [
-        ("texture = 'light'\nglow = 1", of(200, None)),
+        ("texture = 'light'\nglow = 0.5\nlight = 0", of(200, None)),
         (
-            "texture = 'light'\nglow = 1\ntransparency = 'blended'",
+            "texture = 'light'\nglow = 0.5\nlight = 0\ntransparency = 'blended'",
             of(100, None),
         ),
         ("texture = 'dark'\nsurface = 'wood'", of(50, Some("wood"))),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use map_build::{Quality, Settings};
 use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -110,7 +111,7 @@ fn a_new_project_can_be_played() {
 
     let project = open(&folder, &[]).unwrap();
     let map = map_text::parse(&project.read_start_map().unwrap()).unwrap();
-    map_build::build(&map, &[]).unwrap();
+    map_build::build(&map, &[], Settings::new(Quality::Preview)).unwrap();
     let no_files = assets::Assets::new(vec![], Default::default(), None);
     for name in &map.textures {
         let texture = content::texture(&no_files, content::material(&no_files, name).get());

@@ -11,10 +11,12 @@ use content::Maps;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
 use map_api::Map;
+use map_build::Settings;
 use modules::Registry;
 use project::Workspace;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 use world::{EntityTypes, World};
 
 pub fn commands() -> [Command; 3] {
@@ -98,6 +100,27 @@ struct CompileMap {
     /// The map, such as maps/start.map. The one that opens first unless given.
     #[serde(default)]
     map: Option<String>,
+    /// How to calculate the light: full, as the game shows it, or preview, which
+    /// is coarse and much faster.
+    #[serde(default)]
+    quality: Quality,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Quality {
+    Preview,
+    #[default]
+    Full,
+}
+
+impl From<Quality> for Settings {
+    fn from(quality: Quality) -> Self {
+        Self::new(match quality {
+            Quality::Preview => map_build::Quality::Preview,
+            Quality::Full => map_build::Quality::Full,
+        })
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -116,6 +139,9 @@ struct Compiled {
     triangles: usize,
     /// Pictures that hold the light.
     lightmaps: usize,
+    /// How long it took, mostly for the light. Much less if this computer has
+    /// kept the light from before.
+    seconds: f64,
     /// Areas that the map was split into, along its walls. From each of them,
     /// the game only draws those that may be visible.
     areas: usize,
@@ -146,10 +172,13 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         line: None,
         fix: fix.map(String::from),
     };
-    let contents = Contents::load(map, &loaded.assets, |_| true).map_err(|error| {
+    let start = Instant::now();
+    let settings = input.quality.into();
+    let contents = Contents::load(map, &loaded.assets, settings, |_| true).map_err(|error| {
         let fix = "use fewer textures, or make them smaller";
         refused(&error, (error == TOO_MANY_TEXTURES).then_some(fix))
     })?;
+    let seconds = (start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
     // A game may have no entity types.
     let types: EntityTypes = loaded.registry.take().unwrap_or_default();
     let mut world = World::new(types, TICK);
@@ -201,6 +230,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         entities: world.ids().count(),
         triangles: level.parts.iter().map(|p| p.indices.len() / 3).sum(),
         lightmaps: level.pages.len(),
+        seconds,
         areas: level.visibility.areas(),
         warnings,
         map: loaded.file,

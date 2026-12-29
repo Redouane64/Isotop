@@ -44,13 +44,15 @@ in vec2 v_light_uv;
 uniform sampler2D u_albedo;
 uniform sampler2D u_lightmap;
 uniform float u_glow;
+uniform float u_max_light;
 uniform float u_min_alpha;
 out vec4 o_color;
 void main() {
     vec4 color = texture(u_albedo, v_uv);
     if (color.a < u_min_alpha) discard;
-    vec3 light = min(texture(u_lightmap, v_light_uv).rgb + u_glow, 1.0);
-    o_color = vec4(color.rgb * light, color.a);
+    vec3 light = texture(u_lightmap, v_light_uv).rgb * u_max_light + u_glow;
+    // Blending needs a color that a screen can show.
+    o_color = vec4(min(color.rgb * light, 1.0), color.a);
 }";
 
 struct Mesh {
@@ -65,6 +67,7 @@ struct Uniforms {
     mvp: Option<glow::UniformLocation>,
     uv: Option<glow::UniformLocation>,
     glow: Option<glow::UniformLocation>,
+    max_light: Option<glow::UniformLocation>,
     min_alpha: Option<glow::UniformLocation>,
 }
 
@@ -218,6 +221,7 @@ impl GlRenderer {
                     mvp: uniform("u_mvp"),
                     uv: uniform("u_uv"),
                     glow: uniform("u_glow"),
+                    max_light: uniform("u_max_light"),
                     min_alpha: uniform("u_min_alpha"),
                 },
                 program,
@@ -375,9 +379,9 @@ impl Renderer for GlRenderer {
                     .get(&draw.mesh)
                     .ok_or(RenderError::UnknownMesh(draw.mesh))?;
                 let transparency = draw.material.transparency();
-                let (albedo, lightmap, glow, [x, y], scale) = match draw.material {
+                let (albedo, lightmap, max_light, glow, [x, y], scale) = match draw.material {
                     Material::Unlit { albedo } => {
-                        (texture(albedo)?, self.white, 0.0, [0.0; 2], 1.0)
+                        (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
                     }
                     Material::Lightmapped {
                         albedo,
@@ -389,6 +393,7 @@ impl Renderer for GlRenderer {
                     } => (
                         texture(albedo)?,
                         texture(lightmap)?,
+                        MAX_LIGHT,
                         glow,
                         uv_offset,
                         uv_scale,
@@ -407,6 +412,7 @@ impl Renderer for GlRenderer {
                 let uniforms = &self.uniforms;
                 gl.uniform_1_f32(uniforms.min_alpha.as_ref(), min_alpha);
                 gl.uniform_1_f32(uniforms.glow.as_ref(), glow);
+                gl.uniform_1_f32(uniforms.max_light.as_ref(), max_light);
                 gl.uniform_3_f32(uniforms.uv.as_ref(), x, y, scale);
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));

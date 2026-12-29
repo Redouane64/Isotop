@@ -52,6 +52,16 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](train.png)
 
+## Light
+
+**`light.png`**: the engine's map `lights`. Sun and sky come in through windows, and the light bounces through the hall.
+
+![](light.png)
+
+**`spotlights.png`**: another room of that map, with a warm and a cold spotlight on a pillar, and soft shadows.
+
+![](spotlights.png)
+
 ## Materials
 
 **`water.png`**: half transparent water that flows.
@@ -62,7 +72,7 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](fence.png)
 
-**`glow.png`**: a reactor that glows by itself, and whose picture rises. The blue light around it comes from lights of the map.
+**`glow.png`**: a reactor that glows by itself, and whose picture rises. The blue light around it comes mostly from lights of the map.
 
 ![](glow.png)
 

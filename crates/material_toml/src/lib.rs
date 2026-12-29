@@ -23,7 +23,7 @@ impl Module for MaterialModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::new("material", 1, &["toml"], import);
+        let importer = Importer::new("material", 2, &["toml"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -37,6 +37,7 @@ struct MaterialFile {
     transparency: Transparency,
     scroll: Option<[Speed; 2]>,
     glow: Option<Glow>,
+    light: Option<Light>,
     surface: Option<Checked<NameRule>>,
 }
 
@@ -67,6 +68,7 @@ enum Transparency {
 struct Scale(f32);
 struct Speed(f32);
 struct Glow(f32);
+struct Light(f32);
 
 impl<'de> Deserialize<'de> for Scale {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -86,6 +88,12 @@ impl<'de> Deserialize<'de> for Glow {
     }
 }
 
+impl<'de> Deserialize<'de> for Light {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        within(deserializer, Material::LIGHT).map(Self)
+    }
+}
+
 fn within<'de, D: Deserializer<'de>>(
     deserializer: D,
     range: RangeInclusive<f32>,
@@ -101,6 +109,7 @@ pub fn import(file: &[u8]) -> Result<Material, Mistake> {
         fix: error.fix,
     })?;
     let plain = Material::plain(&read.texture);
+    let glow = read.glow.map_or(plain.glow, |glow| glow.0);
     Ok(Material {
         scale: read.scale.map_or(plain.scale, |scale| scale.0),
         transparency: match read.transparency {
@@ -109,7 +118,8 @@ pub fn import(file: &[u8]) -> Result<Material, Mistake> {
             Transparency::Blended => assets::Transparency::Blended,
         },
         scroll: read.scroll.map_or(plain.scroll, |both| both.map(|n| n.0)),
-        glow: read.glow.map_or(plain.glow, |glow| glow.0),
+        glow,
+        light: read.light.map_or(glow, |light| light.0),
         surface: read.surface.map(|surface| surface.to_string()),
         ..plain
     })

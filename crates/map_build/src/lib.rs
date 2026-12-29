@@ -2,32 +2,44 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Turns a map into what a renderer draws: triangles, and lightmaps that hold
-//! how much light reaches every spot, shadows included. It also keeps which
-//! parts can be seen from where.
+//! how much light reaches every spot, shadows and bounced light included. It also
+//! keeps which parts can be seen from where.
 //!
 //! Doors and other shapes that move keep the light of the place where the map
 //! puts them. They cast no shadows, because those could not move along.
+//!
+//! The same map gives the same result on every computer, with any number of
+//! threads. So nothing here may use functions such as `f32::sin`, which differ
+//! between systems.
 
 mod file;
+mod lamps;
+mod pieces;
+mod rays;
+mod sheets;
+mod solve;
+mod spread;
+mod surface;
+mod workers;
 
 pub use file::light;
+pub use surface::Surface;
 
 use glam::{Vec2, Vec3, Vec4};
-use map_api::{Brush, Face, Light, Map};
+use map_api::{Face, Map};
 use map_visibility::{Areas, Visibility};
-use render_api::Vertex;
+use render_api::{MAX_LIGHT, Vertex};
+use sheets::Sheet;
+use solve::{Lights, Solver};
 use std::collections::HashMap;
+use std::time::Instant;
+use workers::Workers;
 
 /// Every lightmap is this wide and high, which any graphics card accepts.
 pub const PAGE_SIZE: u32 = 512;
-/// Lighting is calculated this far apart, in metres.
-const SPACING: f32 = 0.25;
-/// Larger faces get wider spacing instead of more points.
-const MAX_POINTS: u32 = 128;
 const MAX_PAGES: usize = 64;
-/// How often a point or a line may be compared with a brush in one map. That is
-/// about half a minute of work, where a hostile map could ask for years.
-const MAX_WORK: u64 = 10_000_000_000;
+/// The part of the progress that finding the visible areas takes.
+const VIEW_SHARE: f32 = 0.1;
 
 pub struct Level {
     pub parts: Vec<Part>,
@@ -53,52 +65,123 @@ pub struct Part {
     pub indices: Vec<u32>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Quality {
+    /// Coarse shadows and a single bounce, in a fraction of a second.
+    Preview,
+    #[default]
+    Full,
+}
+
+/// How to calculate the light.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    pub quality: Quality,
+    /// Changes nothing about the result.
+    pub threads: usize,
+}
+
+impl Settings {
+    /// Uses the whole computer.
+    pub fn new(quality: Quality) -> Self {
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        Self { quality, threads }
+    }
+
+    /// Leaves one core for a game that goes on meanwhile.
+    pub fn in_background(quality: Quality) -> Self {
+        let Self { threads, .. } = Self::new(quality);
+        Self {
+            quality,
+            threads: (threads - 1).max(1),
+        }
+    }
+}
+
 /// Fails only if the map needs more lightmaps or more work than the limits.
-/// `see_through` says for each of the map's textures whether anything behind it
-/// can be seen.
-pub fn build(map: &Map, see_through: &[bool]) -> Result<Level, &'static str> {
-    calculate(map, see_through, |_| true)
+/// `surfaces` are what the map's textures look like.
+pub fn build(map: &Map, surfaces: &[Surface], settings: Settings) -> Result<Level, &'static str> {
+    calculate(map, surfaces, settings, |_| true)
 }
 
 fn calculate(
     map: &Map,
-    see_through: &[bool],
+    surfaces: &[Surface],
+    settings: Settings,
     mut on_progress: impl FnMut(f32) -> bool,
 ) -> Result<Level, &'static str> {
-    let shapes = Shapes::new(map, see_through);
+    let start = Instant::now();
+    let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
+    let visibility = Visibility::new(map, &see_through);
+    let solver = Solver::new(map, surfaces, settings.quality, &visibility)?;
+    let mut workers = Workers {
+        threads: settings.threads,
+        on_progress: &mut |share| on_progress(VIEW_SHARE + share * (1.0 - VIEW_SHARE)),
+        done: 0.0,
+        work: 0,
+    };
+    let lights = solver.solve(&mut workers)?;
+
+    let level = assemble(map, &solver, lights, &visibility)?;
+    tracing::info!(
+        shapes = map.brushes.len(),
+        lights = map.lights.len(),
+        lightmaps = level.pages.len(),
+        spacing = solver.spacing(),
+        work = workers.work,
+        threads = settings.threads,
+        seconds = start.elapsed().as_secs_f32(),
+        "calculated the light of the map"
+    );
+    Ok(level)
+}
+
+/// Puts the triangles into parts, and their light into lightmaps.
+fn assemble(
+    map: &Map,
+    solver: &Solver,
+    lights: Vec<Option<Lights>>,
+    visibility: &Visibility,
+) -> Result<Level, &'static str> {
+    // What a wall covers of a door can appear when the door moves. It gets the
+    // average light of the rest.
+    let mut of_movers = vec![(Vec3::ZERO, 0); map.movers.len()];
+    for (sheet, lights) in solver.sheets.iter().zip(&lights) {
+        if let (Some(mover), Some(lights)) = (sheet.piece.mover, lights) {
+            let (sum, count) = &mut of_movers[mover];
+            *sum += lights.iter().sum::<Vec3>();
+            *count += lights.len();
+        }
+    }
+    let covered = |mover: usize| match of_movers[mover] {
+        (_, 0) => map.ambient,
+        (sum, count) => sum / count as f32,
+    };
+    let pictures = solver
+        .sheets
+        .iter()
+        .zip(lights)
+        .filter_map(|(sheet, lights)| {
+            let lights = match (lights, sheet.piece.mover) {
+                (Some(lights), _) => lights,
+                (None, Some(mover)) => vec![covered(mover); sheet.grid.width * sheet.grid.height],
+                (None, None) => return None, // Nobody can see it.
+            };
+            Some((sheet, Picture::new(&lights, sheet.grid.width)))
+        });
+    let mut pictures: Vec<(&Sheet, Picture)> = pictures.collect();
+    // They fill the pages best from the highest to the lowest.
+    pictures.sort_by_key(|(_, picture)| std::cmp::Reverse(picture.height()));
+
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
-        visibility: Visibility::new(map, see_through),
+        visibility: visibility.clone(),
     };
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
-    let mut work = 0;
-    let movers = map.movers.iter().enumerate();
-    let movers = movers.flat_map(|(i, m)| m.brushes.iter().map(move |b| (Some(i), b)));
-    let faces: Vec<_> = (map.brushes.iter().map(|b| (None, b)))
-        .chain(movers)
-        .flat_map(|(mover, b)| b.faces().iter().map(move |face| (mover, face)))
-        .collect();
-    for (done, &(mover, face)) in (1..).zip(&faces) {
-        let grid = Grid::new(face);
-        let mut around = Around::new(map, &shapes, face);
-        if mover.is_some() {
-            // What covers a door now may not when it has opened.
-            around.covers.clear();
-        }
-        work += around.work(map, &grid);
-        if work > MAX_WORK {
-            return Err("the map has too many shapes and lights close together to light");
-        }
-        let light = grid.light(map, face, &around);
-        if !on_progress(done as f32 / faces.len() as f32) {
-            return Err("the light is no longer needed");
-        }
-        let Some(light) = light else {
-            continue; // Buried in other brushes, so nobody can see it.
-        };
-        let (page, x, y) = shelf.place(grid.width, grid.height);
+    for (sheet, picture) in pictures {
+        let (page, x, y) = shelf.place(picture.width, picture.height());
         if page == level.pages.len() {
             if page == MAX_PAGES {
                 return Err("the map has too much surface to light");
@@ -107,17 +190,16 @@ fn calculate(
                 .pages
                 .push(vec![255; (PAGE_SIZE * PAGE_SIZE * 4) as usize]);
         }
-        for (row, colors) in light.chunks_exact(grid.width as usize).enumerate() {
-            let start = ((y + row as u32) * PAGE_SIZE + x) as usize * 4;
-            for (i, color) in colors.iter().enumerate() {
-                let c = (color.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round();
-                let at = start + i * 4;
-                level.pages[page][at..at + 3].copy_from_slice(&[c.x as u8, c.y as u8, c.z as u8]);
-            }
+        let row = picture.width as usize * 4;
+        for (i, pixels) in picture.rgba.chunks_exact(row).enumerate() {
+            let start = ((y + i as u32) * PAGE_SIZE + x) as usize * 4;
+            level.pages[page][start..start + row].copy_from_slice(pixels);
         }
+        let mover = sheet.piece.mover;
+        let face = solver.face(sheet);
         let texture = face.paint.texture;
         let areas = match mover {
-            None => level.visibility.areas_of(face.corners()),
+            None => level.visibility.areas_of(&sheet.piece.corners),
             Some(_) => Areas::default(),
         };
         let key = (mover, texture, page, areas);
@@ -133,26 +215,71 @@ fn calculate(
             level.parts.len() - 1
         });
         let corner = Vec2::new(x as f32, y as f32);
-        add_face(&mut level.parts[part], face, &grid, corner);
+        add_piece(&mut level.parts[part], sheet, face, corner, picture.is_even);
     }
     Ok(level)
 }
 
-fn add_face(part: &mut Part, face: &Face, grid: &Grid, corner: Vec2) {
+fn add_piece(part: &mut Part, sheet: &Sheet, face: &Face, corner: Vec2, is_even: bool) {
     let first = part.vertices.len() as u32;
-    for &position in face.corners() {
-        let p: Vec4 = position.extend(1.0);
+    let mut corners = sheet.piece.corners.clone();
+    let triangles = pieces::triangles(&mut corners);
+    let last = Vec2::new(sheet.grid.width as f32, sheet.grid.height as f32) - 1.0;
+    for position in corners {
+        // `Vec4::dot` adds in another order on some processors.
+        let paint = |axis: Vec4| axis.truncate().dot(position) + axis.w;
+        let place = match is_even {
+            true => Vec2::splat(0.5),
+            false => sheet.locate(position).clamp(Vec2::ZERO, last),
+        };
         // Points sit at pixel centres, so filtering never reaches a neighbour.
-        let light = (corner + grid.locate(position) + 0.5) / PAGE_SIZE as f32;
+        let light = (corner + place + 0.5) / PAGE_SIZE as f32;
         part.vertices.push(Vertex {
             position: position.into(),
-            uv: [face.paint.u.dot(p), face.paint.v.dot(p)],
+            uv: [paint(face.paint.u), paint(face.paint.v)],
             light_uv: light.into(),
         });
     }
-    for i in 2..face.corners().len() as u32 {
-        part.indices.extend([first, first + i - 1, first + i]);
+    let indices = triangles.into_iter().flatten();
+    part.indices.extend(indices.map(|i| first + i));
+}
+
+/// The light of a piece as pixels.
+struct Picture {
+    width: u32,
+    rgba: Vec<u8>,
+    /// Whether it is the same everywhere. Then a few pixels are enough.
+    is_even: bool,
+}
+
+impl Picture {
+    fn new(lights: &[Vec3], width: usize) -> Self {
+        let pixels: Vec<[u8; 4]> = lights.iter().map(|&light| pixel(light)).collect();
+        let is_even = pixels.iter().all(|p| *p == pixels[0]);
+        let (width, pixels) = match is_even {
+            true => (2, vec![pixels[0]; 4]),
+            false => (width, pixels),
+        };
+        Self {
+            width: width as u32,
+            rgba: pixels.into_flattened(),
+            is_even,
+        }
     }
+
+    fn height(&self) -> u32 {
+        self.rgba.len() as u32 / 4 / self.width
+    }
+}
+
+/// Lightmaps hold the square root of linear light. That is close to what screens
+/// expect, so multiplying it with a picture gives nearly what light does.
+fn pixel(light: Vec3) -> [u8; 4] {
+    let light = light.max(Vec3::ZERO);
+    let root = Vec3::new(light.x.sqrt(), light.y.sqrt(), light.z.sqrt()) / MAX_LIGHT;
+    // Light that is too strong keeps its color.
+    let c = (root / root.max_element().max(1.0) * 255.0).round();
+    [c.x as u8, c.y as u8, c.z as u8, 255]
 }
 
 /// Fills pages row by row.
@@ -182,333 +309,9 @@ impl Shelf {
     }
 }
 
-struct Shapes<'a> {
-    solid: Vec<&'a Brush>,
-    /// Those with at least one see-through face. Light passes through them as if
-    /// they were not there.
-    see_through: Vec<&'a Brush>,
-}
-
-impl<'a> Shapes<'a> {
-    fn new(map: &'a Map, see_through: &[bool]) -> Self {
-        let is_solid = |brush: &&Brush| map_visibility::hides(brush, see_through);
-        let (solid, see_through) = map.brushes.iter().partition(is_solid);
-        Self { solid, see_through }
-    }
-}
-
-/// What can matter to the light on one face.
-struct Around<'a> {
-    /// Brushes that may cover parts of the face.
-    covers: Vec<&'a Brush>,
-    /// Lights that may reach it, each with the brushes that may be in between.
-    lights: Vec<(&'a Light, Vec<&'a Brush>)>,
-}
-
-impl<'a> Around<'a> {
-    fn new(map: &'a Map, shapes: &Shapes<'a>, face: &Face) -> Self {
-        // Light is calculated slightly above the face.
-        let min = face.corners().iter().copied().fold(Vec3::MAX, Vec3::min) - 0.02;
-        let max = face.corners().iter().copied().fold(Vec3::MIN, Vec3::max) + 0.02;
-        let within = |shapes: &[&'a Brush], min: Vec3, max: Vec3| -> Vec<&'a Brush> {
-            let touches = |b: &&Brush| {
-                let (low, high) = b.bounds();
-                low.cmple(max).all() && high.cmpge(min).all()
-            };
-            shapes.iter().copied().filter(touches).collect()
-        };
-        // What is behind glass can be seen, but not the seam between two panes.
-        let same = |b: &&Brush| {
-            let mut faces = b.faces().iter();
-            faces.all(|f| f.paint.texture == face.paint.texture)
-        };
-        let mut covers = within(&shapes.solid, min, max);
-        covers.extend(
-            within(&shapes.see_through, min, max)
-                .into_iter()
-                .filter(same),
-        );
-        let reaches = |l: &&Light| {
-            let height = face.plane.normal.dot(l.position) - face.plane.distance;
-            height > 0.0 && l.position.distance(l.position.clamp(min, max)) < l.radius
-        };
-        let lights = map.lights.iter().filter(reaches);
-        Self {
-            covers,
-            lights: lights
-                .map(|l| {
-                    let (min, max) = (min.min(l.position), max.max(l.position));
-                    (l, within(&shapes.solid, min, max))
-                })
-                .collect(),
-        }
-    }
-
-    /// Finding the brushes, comparing every sample with them, and `Grid::fill`.
-    fn work(&self, map: &Map, grid: &Grid) -> u64 {
-        let find = map.brushes.len() * (1 + self.lights.len()) + map.lights.len();
-        let between: usize = self.lights.iter().map(|(_, b)| 1 + b.len()).sum();
-        let sample = 4 * (1 + self.covers.len() + between) as u64;
-        let (width, height) = (u64::from(grid.width), u64::from(grid.height));
-        find as u64 + width * height * (sample + width + height)
-    }
-}
-
-/// The points on a face where light is calculated.
-struct Grid {
-    right: Vec3,
-    up: Vec3,
-    /// The lowest corner, and the distance between points, along both.
-    start: Vec2,
-    step: Vec2,
-    width: u32,
-    height: u32,
-    /// On the face's plane.
-    origin: Vec3,
-}
-
-impl Grid {
-    fn new(face: &Face) -> Self {
-        let normal = face.plane.normal;
-        let along = if normal.z.abs() > 0.9 {
-            Vec3::Y
-        } else {
-            Vec3::Z
-        };
-        let right = along.cross(normal).normalize();
-        let up = normal.cross(right);
-        let flat = |p: &Vec3| Vec2::new(right.dot(*p), up.dot(*p));
-        let start = face.corners().iter().map(flat).fold(Vec2::MAX, Vec2::min);
-        let end = face.corners().iter().map(flat).fold(Vec2::MIN, Vec2::max);
-        let count = |size: f32| ((size / SPACING).ceil() as u32 + 1).clamp(2, MAX_POINTS);
-        let (width, height) = (count(end.x - start.x), count(end.y - start.y));
-        Self {
-            right,
-            up,
-            start,
-            step: (end - start) / Vec2::new((width - 1) as f32, (height - 1) as f32),
-            width,
-            height,
-            origin: normal * face.plane.distance,
-        }
-    }
-
-    /// Where a position falls, counted in points.
-    fn locate(&self, p: Vec3) -> Vec2 {
-        (Vec2::new(self.right.dot(p), self.up.dot(p)) - self.start) / self.step
-    }
-
-    fn position(&self, point: Vec2) -> Vec3 {
-        let p = self.start + point * self.step;
-        self.origin + self.right * p.x + self.up * p.y
-    }
-
-    /// The light at every point, row by row. `None` if none of them is in the open.
-    fn light(&self, map: &Map, face: &Face, around: &Around) -> Option<Vec<Vec3>> {
-        let normal = face.plane.normal;
-        let mut points: Vec<Option<Vec3>> = Vec::new();
-        for y in 0..self.height {
-            for x in 0..self.width {
-                // Four samples a point soften the edges of shadows.
-                let (mut sum, mut count) = (Vec3::ZERO, 0.0);
-                for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
-                    let point = Vec2::new(x as f32 + dx, y as f32 + dy);
-                    let p = pull_inside(self.position(point), face) + normal * 0.01;
-                    if !around.covers.iter().any(|b| b.contains(p)) {
-                        sum += map.ambient + light_at(&around.lights, p, normal);
-                        count += 1.0;
-                    }
-                }
-                points.push((count > 0.0).then(|| sum / count));
-            }
-        }
-        self.fill(points)
-    }
-
-    /// Points buried in another brush take the light of their neighbours,
-    /// because it is blended into the visible part next to them.
-    fn fill(&self, mut points: Vec<Option<Vec3>>) -> Option<Vec<Vec3>> {
-        if points.iter().all(Option::is_none) {
-            return None;
-        }
-        let (width, height) = (self.width as i32, self.height as i32);
-        while points.iter().any(Option::is_none) {
-            let before = points.clone();
-            let near = |x: i32, y: i32| {
-                let inside = (0..width).contains(&x) && (0..height).contains(&y);
-                inside.then(|| before[(y * width + x) as usize]).flatten()
-            };
-            for (i, point) in points.iter_mut().enumerate().filter(|(_, p)| p.is_none()) {
-                let (x, y) = (i as i32 % width, i as i32 / width);
-                let around = [
-                    near(x - 1, y),
-                    near(x + 1, y),
-                    near(x, y - 1),
-                    near(x, y + 1),
-                ];
-                let count = around.iter().flatten().count();
-                if count > 0 {
-                    *point = Some(around.iter().flatten().sum::<Vec3>() / count as f32);
-                }
-            }
-        }
-        points.into_iter().collect()
-    }
-}
-
-/// Moves a point on the face's plane to just inside the face's edges.
-fn pull_inside(mut p: Vec3, face: &Face) -> Vec3 {
-    let corners = face.corners();
-    for (i, &a) in corners.iter().enumerate() {
-        let b = corners[(i + 1) % corners.len()];
-        let inward = face.plane.normal.cross(b - a).normalize_or_zero();
-        p += inward * (0.01 - inward.dot(p - a)).max(0.0);
-    }
-    p
-}
-
-fn light_at(lights: &[(&Light, Vec<&Brush>)], p: Vec3, normal: Vec3) -> Vec3 {
-    let mut total = Vec3::ZERO;
-    for (light, between) in lights {
-        let to_light = light.position - p;
-        let distance = to_light.length().max(0.001);
-        let facing = normal.dot(to_light) / distance;
-        let near = 1.0 - distance / light.radius;
-        if facing > 0.0 && near > 0.0 && !between.iter().any(|b| blocks(b, p, light.position)) {
-            total += light.color * facing * near * near;
-        }
-    }
-    total
-}
-
-/// Whether the straight line between two points passes through a brush.
-fn blocks(brush: &Brush, from: Vec3, to: Vec3) -> bool {
-    let (min, max) = brush.bounds();
-    if from.max(to).cmplt(min).any() || from.min(to).cmpgt(max).any() {
-        return false;
-    }
-    let (mut enter, mut leave) = (0.0f32, 1.0f32);
-    for face in brush.faces() {
-        let a = face.plane.normal.dot(from) - face.plane.distance;
-        let b = face.plane.normal.dot(to) - face.plane.distance;
-        if a >= 0.0 && b >= 0.0 {
-            return false;
-        }
-        if a > 0.0 {
-            enter = enter.max(a / (a - b));
-        } else if b > 0.0 {
-            leave = leave.min(a / (a - b));
-        }
-    }
-    enter < leave
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ROOM: &str = "isotope-map 1
-        ambient 10 10 10
-        spawn at 0 0 0
-        light at 0 0 3 brightness 1 radius 10
-        box min -4 -4 -1 max 4 4 0 texture floor
-        box min -0.5 -0.5 1 max 0.5 0.5 1.2 texture shelf";
-
-    /// The brightness of the floor under a position.
-    fn floor(level: &Level, x: f32, y: f32) -> u8 {
-        let part = &level.parts[0];
-        let mut faces = part.vertices.as_chunks::<4>().0.iter();
-        let corners = faces
-            .find(|f| f.iter().all(|v| v.position[2] == 0.0))
-            .unwrap();
-        let min = corners
-            .iter()
-            .find(|v| v.position[..2] == [-4., -4.])
-            .unwrap();
-        let max = corners
-            .iter()
-            .find(|v| v.position[..2] == [4., 4.])
-            .unwrap();
-        let at = |i: usize, p: f32| {
-            let t = (p + 4.0) / 8.0;
-            let uv = min.light_uv[i] + (max.light_uv[i] - min.light_uv[i]) * t;
-            (uv * PAGE_SIZE as f32) as usize
-        };
-        level.pages[part.page][(at(1, y) * PAGE_SIZE as usize + at(0, x)) * 4]
-    }
-
-    #[test]
-    fn light_fades_with_distance_and_casts_shadows() {
-        let level = build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]).unwrap();
-        assert_eq!(floor(&level, 0.0, 0.0), 10, "the shelf shades the middle");
-        assert!(floor(&level, 1.5, 0.0) > 80);
-        assert!(floor(&level, 1.5, 0.0) > floor(&level, 3.5, 0.0));
-        assert!(floor(&level, 3.5, 0.0) > 10);
-        assert_eq!(floor(&level, 1.5, 0.0), floor(&level, 0.0, -1.5));
-    }
-
-    #[test]
-    fn maps_that_would_take_forever_are_refused() {
-        let mut map = map_text::parse(ROOM.as_bytes()).unwrap();
-        map.brushes = vec![map.brushes[0].clone(); map_api::MAX_BRUSHES];
-        map.lights = vec![map.lights[0]; map_api::MAX_LIGHTS];
-        assert!(build(&map, &[]).is_err());
-    }
-
-    #[test]
-    fn buried_faces_are_left_out() {
-        let map = format!("{ROOM}\nbox min -3 -3 -0.8 max -2 -2 -0.2 texture hidden");
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let hidden = map.textures.iter().position(|t| t == "hidden").unwrap();
-        let level = build(&map, &[]).unwrap();
-        assert!(level.parts.iter().all(|p| p.texture != hidden));
-    }
-
-    #[test]
-    fn a_door_keeps_its_hidden_faces_and_casts_no_shadow() {
-        let map = map_text::parse(
-            format!("{ROOM} entity door\nentity door name door").as_bytes(), // The shelf.
-        )
-        .unwrap();
-        let level = build(&map, &[]).unwrap();
-        assert!(floor(&level, 0.0, 0.0) > 80, "the shelf's shadow is gone");
-
-        let sunk = "box min -3 -3 -0.8 max -2 -2 0 texture hidden entity door";
-        let map = format!("{ROOM}\nentity door name door\n{sunk}\n{sunk}");
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let level = build(&map, &[]).unwrap();
-        let hidden: Vec<_> = level.parts.iter().filter(|p| p.mover == Some(0)).collect();
-        let triangles: usize = hidden.iter().map(|p| p.indices.len() / 3).sum();
-        assert_eq!(triangles, 2 * 6 * 2);
-        assert!(level.parts.iter().any(|p| p.mover.is_none()));
-    }
-
-    #[test]
-    fn light_and_views_pass_through_glass() {
-        let map = map_text::parse(ROOM.as_bytes()).unwrap();
-        let level = build(&map, &[false, true]).unwrap();
-        assert!(floor(&level, 0.0, 0.0) > 80, "a glass shelf has no shadow");
-
-        // Two panes that touch each other, between two walls.
-        let map = "isotope-map 1
-            ambient 10 10 10
-            spawn at 0 0 0
-            box min 0 0 0 max 1 1 1 texture wall
-            box min 1 0 0 max 2 1 1 texture glass
-            box min 2 0 0 max 3 1 1 texture glass
-            box min 3 0 0 max 4 1 1 texture wall";
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let faces = |see_through| {
-            let level = build(&map, see_through).unwrap();
-            let count = |texture| {
-                let parts = level.parts.iter().filter(|p| p.texture == texture);
-                parts.map(|p| p.indices.len() / 6).sum::<usize>()
-            };
-            [count(0), count(1)]
-        };
-        assert_eq!(faces(&[]), [5 + 5, 4 + 4]);
-        assert_eq!(faces(&[false, true]), [6 + 6, 4 + 4]);
-    }
 
     #[test]
     fn lightmaps_never_overlap() {

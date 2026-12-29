@@ -1,0 +1,72 @@
+isotope-map 1
+
+# Three rooms that show what light can do: sun through windows, lamps in a
+# corridor, and spotlights in the dark. docs/maps.md explains the format.
+
+ambient 20 21 27
+
+sky color 140 175 225  brightness 3
+sun direction -0.45 1 -0.95  color 255 228 185  brightness 4
+
+spawn at -9.5 0.5 0  facing -10
+spawn at -2 3.5 0  facing 200
+spawn at  12 -3  0  facing 60
+
+# The hall, 12 by 10 metres and 5.5 high.
+box min -12.5 -5.5 -0.5  max  0    5.5 0    texture planks
+box min -12.5 -5.5  5.5  max  0    5.5 6    texture concrete
+box min -12.5 -5.5  0    max -12   5.5 5.5  texture bricks
+box min -12    5    0    max -0.4  5.5 5.5  texture bricks
+
+# Its wall to the south, with three tall windows that have a cross in them.
+box min -12   -5.5 0    max -0.4 -5  1    texture bricks
+box min -12   -5.5 4.6  max -0.4 -5  5.5  texture bricks
+box min -12   -5.5 1    max -10  -5  4.6  texture bricks
+box min -8.4  -5.5 1    max -7   -5  4.6  texture bricks
+box min -5.4  -5.5 1    max -4   -5  4.6  texture bricks
+box min -2.4  -5.5 1    max -0.4 -5  4.6  texture bricks
+box min -9.25 -5.3 1    max -9.15 -5.2 4.6  texture metal
+box min -10   -5.3 2.9  max -8.4  -5.2 3    texture metal
+box min -6.25 -5.3 1    max -6.15 -5.2 4.6  texture metal
+box min -7    -5.3 2.9  max -5.4  -5.2 3    texture metal
+box min -3.25 -5.3 1    max -3.15 -5.2 4.6  texture metal
+box min -4    -5.3 2.9  max -2.4  -5.2 3    texture metal
+
+box min -8.1  1.7 0    max -7.5  2.3 5.5  texture concrete
+box min -4.3  1.7 0    max -3.7  2.3 5.5  texture concrete
+box min -6.6 -1.4 0    max -5.4 -0.2 1.2  texture crate fit turn 24
+box min -11.6 3.6 0    max -10.4 4.8 1.2  texture crate fit turn 8
+box min -11.8 2.2 0    max -10.6 3.4 1.2  texture crate fit turn -5
+box min -11.5 3   1.2  max -10.5 4   2.2  texture crate fit turn 40
+
+# The wall between the hall and the corridor, with a doorway.
+box min -0.4 -5.5  0    max 0 -0.9 5.5  texture bricks
+box min -0.4  0.9  0    max 0  5.5 5.5  texture bricks
+box min -0.4 -0.9  2.4  max 0  0.9 5.5  texture bricks
+
+# The corridor, with two lamps.
+box min 0 -1.6 -0.5  max 9  1.6 0    texture tiles
+box min 0 -1.6  2.8  max 9  1.6 3.3  texture concrete
+box min 0 -2    0    max 9 -1.6 2.8  texture concrete
+box min 0  1.6  0    max 9  2   2.8  texture concrete
+box min 1.9 -0.4 2.74  max 2.7 0.4 2.8  texture lamp fit
+box min 6.3 -0.4 2.74  max 7.1 0.4 2.8  texture lamp fit
+box min 4   -1.6 0     max 4.4 -1.2 2.8  texture metal
+box min 4    1.2 0     max 4.4  1.6 2.8  texture metal
+box min 4   -1.2 2.5   max 4.4  1.2 2.8  texture metal
+
+# The dark room, 8 by 8 metres.
+box min  9   -4.5 -0.5  max 17.5  4.5 0    texture tiles
+box min  9   -4.5  4.5  max 17.5  4.5 5    texture concrete
+box min 17   -4.5  0    max 17.5  4.5 4.5  texture bricks
+box min  9.4 -4.5  0    max 17   -4   4.5  texture bricks
+box min  9.4  4    0    max 17    4.5 4.5  texture bricks
+box min  9   -4.5  0    max  9.4 -0.9 4.5  texture bricks
+box min  9    0.9  0    max  9.4  4.5 4.5  texture bricks
+box min  9   -0.9  2.4  max  9.4  0.9 4.5  texture bricks
+
+# A stage with a pillar between a warm and a cold spotlight.
+box   min 13    -1.5 0    max 16   1.5 0.4  texture concrete
+box   min 14.2  -0.3 0.4  max 14.8 0.3 2.6  texture metal
+light at 11.5 -3.4 4.2  color 255 150 70   brightness 14  radius 12  toward 14.5 0 1.2  cone 42  size 0.08
+light at 11.5  3.4 4.2  color 80 140 255   brightness 14  radius 12  toward 14.5 0 1.2  cone 42  size 0.08

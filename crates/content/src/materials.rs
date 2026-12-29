@@ -59,11 +59,18 @@ impl<T: Asset> Found<T> {
     }
 }
 
+/// How strongly the engine's own lamp shines: one of a square metre lights a floor
+/// 3 metres below it as it is.
+const LAMP_LIGHT: f32 = 30.0;
+
 /// What `texture NAME` in a map means: the material `NAME`, or if there is none,
 /// the texture `NAME` as it is.
 pub fn material(assets: &Assets, name: &str) -> Found<Material> {
+    let is_lamp = name == "lamp";
     let plain = Material {
         surface: own_surface(name).map(String::from),
+        glow: f32::from(u8::from(is_lamp)),
+        light: if is_lamp { LAMP_LIGHT } else { 0.0 },
         ..Material::plain(name)
     };
     Found::new(assets, format!("materials/{name}.toml"), Some(plain))
@@ -84,7 +91,7 @@ fn own_surface(texture: &str) -> Option<&'static str> {
     Some(match texture {
         "bricks" | "concrete" | "tiles" => "stone",
         "planks" | "crate" => "wood",
-        "metal" => "metal",
+        "metal" | "lamp" => "metal",
         _ => return None,
     })
 }
@@ -133,6 +140,14 @@ fn own_texture(name: &str) -> Option<Texture> {
                         grain(x / 6, y, 14)
                     },
                 )
+            }
+        },
+        "lamp" => |x, y| {
+            let edge = x.min(y).min(63 - x).min(63 - y);
+            match edge {
+                0..3 => shade([96, 100, 106], grain(x, y, 8)),
+                3..6 => [232, 226, 206],
+                _ => [255, 250, 232],
             }
         },
         "metal" => |x, y| {
