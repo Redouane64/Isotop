@@ -492,6 +492,27 @@ fn pictures_show_a_game_that_plays() {
 }
 
 #[test]
+fn scripted_moves_use_a_button() {
+    let agent = Agent::new("using");
+    // Stops out of touch of the button, looks at it, and goes through the door.
+    let end = |used: bool| {
+        let moves = json!([
+            { "seconds": 0.42, "forward": 1, "facing": 14 },
+            { "seconds": 0.5, "facing": 17, "pitch": -15 },
+            { "seconds": 0.1, "use": used },
+            { "seconds": 0.07, "forward": 1, "facing": -90 },
+            { "seconds": 0.7 },
+            { "seconds": 0.5, "forward": 1, "facing": 0 },
+        ]);
+        let moves = moves.to_string();
+        let played = agent.done(&["run-game", "--map", "machines", "--moves", &moves]);
+        played["after"][5]["position"][0].as_f64().unwrap()
+    };
+    assert!(end(false) < 0.0);
+    assert!(end(true) > 1.0);
+}
+
+#[test]
 fn a_player_is_seen_from_elsewhere_and_breaks_things() {
     let agent = Agent::new("breaks");
     agent.create_game();

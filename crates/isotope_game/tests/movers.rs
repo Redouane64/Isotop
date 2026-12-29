@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Lifts and doors as a player far away sees them.
+//! Lifts and doors as a player far away sees and uses them.
 
 use game_client::session::Session;
 use game_server::Server;
@@ -21,6 +21,7 @@ const STILL: Command = Command {
     pitch: 0.0,
     jump: false,
     duck: false,
+    use_key: false,
 };
 
 /// Goes back and forth between its place in the map and another one.
@@ -435,4 +436,149 @@ fn others_fall_from_a_floor_that_breaks_without_a_jump() {
         before = now;
     }
     assert!(before.unwrap().z.abs() < 0.01, "{before:?}");
+}
+
+/// Looks in a direction in degrees, and holds the use key or not.
+fn looking(yaw: f32, pitch: f32, use_key: bool) -> Command {
+    Command {
+        yaw: yaw.to_radians(),
+        pitch: pitch.to_radians(),
+        use_key,
+        ..STILL
+    }
+}
+
+/// A button ahead, whose door is behind the player, and a door to the left with
+/// another button behind it. All are too far away to touch.
+const USABLE: &str = "spawn at 0 0 0
+    entity button name button use true target remote
+    box min 1.7 -0.2 0.9 max 1.9 0.2 1.2 texture a entity button
+    entity door name remote move \"0 0 3\" speed 6 wait -1
+    box min -4 -1 0 max -3.8 1 2 texture a entity remote
+    entity door name door use true move \"0 0 3\" speed 6 wait -1
+    box min -1 1.5 0 max 1 1.6 2 texture a entity door
+    entity button name hidden use true target secret
+    box min -1 1.7 0 max 1 1.9 2 texture a entity hidden
+    entity door name secret move \"0 0 3\" speed 6 wait -1
+    box min -6 -1 0 max -5.8 1 2 texture a entity secret";
+
+#[test]
+fn a_button_and_a_door_are_used_from_a_distance() {
+    for network in [Network::default(), far_away()] {
+        let mut game = Game::new(network, mechanisms(), USABLE);
+        let mut a = game.session();
+        let mut hold = |game: &mut Game, command: Command, ticks: u32| {
+            for _ in 0..ticks {
+                game.step(&mut [(&mut a, command)]);
+            }
+        };
+        let open = |game: &Game| ["remote", "door", "secret"].map(|name| game.place(name).z > 0.0);
+        hold(&mut game, STILL, 60);
+        // Only looking does nothing, and neither does turning with the key held.
+        hold(&mut game, looking(0.0, -20.0, false), 30);
+        hold(&mut game, looking(-90.0, 0.0, true), 30);
+        hold(&mut game, looking(0.0, -20.0, true), 60);
+        assert_eq!(open(&game), [false; 3]);
+        hold(&mut game, looking(0.0, -20.0, false), 30);
+        // The shortest press there is.
+        hold(&mut game, looking(0.0, -20.0, true), 1);
+        hold(&mut game, looking(0.0, -20.0, false), 60);
+        assert_eq!(open(&game), [true, false, false]);
+        // Holding the key uses the door once, and never what is behind it.
+        hold(&mut game, looking(90.0, 0.0, true), 120);
+        assert_eq!(open(&game), [true, true, false]);
+        hold(&mut game, looking(90.0, 0.0, false), 30);
+        hold(&mut game, looking(90.0, 0.0, true), 60);
+        assert_eq!(open(&game), [true, true, true]);
+    }
+}
+
+#[test]
+fn nothing_is_used_out_of_reach_or_through_a_wall() {
+    // Two things to use: 2.1 metres from the eyes, or closer
+    // but behind a wall of two shapes that meet.
+    let map = |wall: &str| {
+        format!(
+            "spawn at 0 0 0
+            entity door name far use true
+            box min 2.1 -2 0 max 2.3 2 3 texture a entity far
+            entity door name behind use true
+            box min -1.5 -2 0 max -1.3 2 3 texture a entity behind
+            {wall}"
+        )
+    };
+    let wall = "box min -1.2 -9 0 max -1.1 0 9 texture a
+        box min -1.2 0 0 max -1.1 9 9 texture a";
+    for (wall, reached) in [(wall, false), ("", true)] {
+        let mut game = Game::new(Network::default(), mechanisms(), &map(wall));
+        let mut a = game.session();
+        for _ in 0..30 {
+            game.step(&mut [(&mut a, STILL)]);
+        }
+        let mut moved = false;
+        // Presses in every direction, as fast as the server takes them.
+        for pitch in [-60.0, -20.0, 0.0, 20.0, 60.0] {
+            for yaw in 0..360 {
+                for use_key in [true, false] {
+                    game.step(&mut [(&mut a, looking(yaw as f32, pitch, use_key))]);
+                    assert_eq!(game.place("far"), Vec3::ZERO, "{yaw} {pitch}");
+                    moved |= game.place("behind") != Vec3::ZERO;
+                }
+            }
+        }
+        assert_eq!(moved, reached);
+    }
+}
+
+#[test]
+fn entities_know_when_the_last_player_lets_go() {
+    let mut types = EntityTypes::default();
+    let valve = EntityType::new("valve", "")
+        .property("presses", 0.0, "")
+        .property("releases", 0.0, "")
+        .logic(|world, id| {
+            let taken = [
+                ("presses", world.take_press(id)?),
+                ("releases", world.take_release(id)?),
+            ];
+            for (property, _) in taken.into_iter().filter(|(_, taken)| *taken) {
+                let count: f64 = world.get(id, property)?;
+                world.set(id, property, count + 1.0)?;
+            }
+            Ok(())
+        });
+    types.register(valve).unwrap();
+    let map = "spawn at 0 0 0
+        spawn at 0 1 0
+        entity valve name valve
+        box min 1 -2 0 max 1.2 3 2 texture a entity valve";
+    let mut game = Game::new(Network::default(), types, map);
+    let (mut a, mut b) = (game.session(), game.session());
+    let count = |game: &Game| {
+        let world = game.server.world();
+        let valve = world.find("valve").next().unwrap();
+        ["presses", "releases"].map(|name| world.get::<f64>(valve, name).unwrap())
+    };
+    let (idle, held) = (looking(0.0, 0.0, false), looking(0.0, 0.0, true));
+    let away = looking(180.0, 0.0, true);
+    for (command_a, command_b, expected) in [
+        (idle, idle, [0.0, 0.0]),
+        (held, idle, [1.0, 0.0]),
+        (held, held, [2.0, 0.0]),
+        (idle, held, [2.0, 0.0]),
+        (idle, away, [2.0, 1.0]),
+        // Looking back is no new press.
+        (idle, held, [2.0, 1.0]),
+        (held, held, [3.0, 1.0]),
+    ] {
+        for _ in 0..30 {
+            game.step(&mut [(&mut a, command_a), (&mut b, command_b)]);
+        }
+        assert_eq!(count(&game), expected);
+    }
+    a.leave();
+    for _ in 0..30 {
+        game.step(&mut [(&mut b, idle)]);
+    }
+    assert_eq!(count(&game), [3.0, 2.0]);
 }

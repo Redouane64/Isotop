@@ -140,6 +140,7 @@ impl Client {
             pitch: self.pitch,
             jump: held(Key::Space),
             duck: held(Key::Control),
+            use_key: held(Key::Letter('E')),
         }
     }
 

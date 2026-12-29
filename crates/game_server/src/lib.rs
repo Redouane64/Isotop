@@ -6,7 +6,7 @@
 mod movers;
 
 use game_shared::protocol::*;
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::{MAX_PACKET, Transport};
@@ -17,7 +17,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::{Body, EntityTypes, MapEntity, MapWarnings, World};
+use world::{Body, EntityId, EntityTypes, MapEntity, MapWarnings, World};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -78,6 +78,10 @@ struct Player {
     state: PlayerState,
     yaw: f32,
     pitch: f32,
+    /// Using something needs a new press.
+    use_held: bool,
+    /// What the player pressed and still holds.
+    using: Option<EntityId>,
     /// Commands that have arrived but not run, oldest first.
     queue: VecDeque<(u32, Command)>,
     last_received: u32,
@@ -309,6 +313,8 @@ impl Server {
             state: PlayerState::at(spawn.position),
             yaw: spawn.yaw,
             pitch: 0.0,
+            use_held: false,
+            using: None,
             queue: VecDeque::new(),
             last_received: 0,
             last_run: 0,
@@ -350,6 +356,7 @@ impl Server {
 
     fn remove(&mut self, index: usize, reason: &'static str) {
         if let Some(player) = self.players[index].take() {
+            self.release(player.using);
             let session = player.session;
             self.send(player.address, &ToClient::Bye { session });
             tracing::info!(
@@ -405,6 +412,7 @@ impl Server {
                     .move_player(&mut player.state, &command, &others, TICK_SECONDS);
                 player.last_run = number;
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
+                self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
@@ -414,6 +422,34 @@ impl Server {
         }
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
+        }
+    }
+
+    /// Uses what the player looks at from where the server has them, until they
+    /// release the key, look away or get out of reach.
+    fn use_things(&mut self, player: &mut Player, command: &Command) {
+        let pressed = command.use_key && !player.use_held;
+        player.use_held = command.use_key;
+        if !pressed && player.using.is_none() {
+            return;
+        }
+        let look = command.direction() * USE_REACH;
+        let mover = match command.use_key {
+            true => self.physics.looked_at(player.state.eye(), look),
+            false => None,
+        };
+        let target = mover.and_then(|mover| self.movers.entity(mover));
+        if pressed {
+            player.using = target.filter(|id| self.world.press(*id).is_ok());
+        } else if player.using != target {
+            self.release(player.using.take());
+        }
+    }
+
+    fn release(&mut self, using: Option<EntityId>) {
+        if let Some(id) = using {
+            // What was removed meanwhile has nothing to react with.
+            let _ = self.world.release(id);
         }
     }
 

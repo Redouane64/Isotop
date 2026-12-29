@@ -53,6 +53,10 @@ impl PlayerState {
         }
     }
 
+    pub fn eye(&self) -> Vec3 {
+        self.position + Vec3::Z * self.eye_height()
+    }
+
     pub fn eye_height(&self) -> f32 {
         if self.ducked { 0.762 } else { 1.6256 }
     }
@@ -70,6 +74,17 @@ pub struct Command {
     pub pitch: f32,
     pub jump: bool,
     pub duck: bool,
+    /// Uses what the player looks at. It doesn't change how the player moves.
+    pub use_key: bool,
+}
+
+impl Command {
+    /// Where the player looks, with a length of 1.
+    pub fn direction(&self) -> Vec3 {
+        let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
+        let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+        Vec3::new(cos_yaw * cos_pitch, sin_yaw * cos_pitch, sin_pitch)
+    }
 }
 
 /// An upright box.
@@ -118,6 +133,11 @@ pub trait Physics {
 
     /// The mover that a player stands on.
     fn ridden(&self, player: &PlayerState) -> Option<usize>;
+
+    /// The mover that is first in the way of a look from `from` to `from + by`.
+    /// `None` if there is nothing, or another part of the map comes first.
+    /// Players are not in the way.
+    fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize>;
 
     /// Whether a player can appear with their feet here.
     fn check_start(&self, position: Vec3) -> Result<(), BadStart>;

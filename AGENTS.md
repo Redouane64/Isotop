@@ -91,6 +91,8 @@ An entity that has shapes in the map also has a `world::Body`. Set its `motion` 
 
 Declare names of other entities with `links` and start them with `World::activate_linked`; types that react call `activatable`. `compile-map` then reports broken links by itself.
 
+To react to the use key, ask `World::take_press` and `World::take_release` in the logic. The server only reports what a player can reach. Let maps choose with a property called `use`, as doors do.
+
 ## Add a renderer
 
 1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.

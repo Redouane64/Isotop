@@ -224,7 +224,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Interaction | What it covers | State |
 | --- | --- | --- |
 | Moving parts | Doors, lifts, trains, buttons, triggers, delays | Built |
-| Using things | A use key for buttons, doors, levers and objects | [Planned](https://github.com/Redouane64/Isotop/issues/115) |
+| Using things | A use key for buttons, doors, levers and objects | Built for buttons, doors and lifts; [the rest planned](https://github.com/Redouane64/Isotop/issues/115) |
 | Breaking | Crates and glass break into pieces that fall, bounce and fade | Triggers can break objects; [pieces and hits planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
 | Getting around | [Ladders](https://github.com/Redouane64/Isotop/issues/118), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Planned |

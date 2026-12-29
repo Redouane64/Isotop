@@ -36,6 +36,10 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 |---|---|
 | ![](door.png) | ![](door-open.png) |
 
+**`use.png`**: a door that a player has just opened with the use key, by looking at the button beside it from a distance.
+
+![](use.png)
+
 **`lift.png`, `lift-up.png`**: a lift that starts when someone steps onto it, and takes them along.
 
 | | |

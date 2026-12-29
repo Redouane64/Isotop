@@ -123,12 +123,12 @@ Which types exist, and which properties they have, depends on the modules of the
 
     entity door    name hall   move "0 0 2.3"  wait 5
     entity lift    name cargo  move "0 0 4"
-    entity button  name start  target "hall cargo"  delay 0.5
+    entity button  name start  target "hall cargo"  delay 0.5  use true
     box min 0 0 0    max 1.6 0.2 2.4  texture metal  entity hall
     box min 5 0 0    max 7 2 0.2      texture metal  entity cargo
     box min 2 -0.1 1  max 2.3 0 1.3   texture crate  entity start
 
-A player who walks into this button opens the door and calls the lift. The engine's own map `machines` has all three and a trigger.
+A player who walks into this button, or [looks at it and presses the use key](#the-use-key), opens the door and calls the lift. The engine's own map `machines` has all three and a trigger.
 
 | Type | What it does | Needs shapes | Can be activated |
 |---|---|---|---|
@@ -137,7 +137,7 @@ A player who walks into this button opens the door and calls the lift. The engin
 | `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
 | `breakable` | Disappears for good when it is activated. Weapons can't break it yet. | yes | yes |
-| `button` | Activates its targets when a player touches it | yes | no |
+| `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
 
@@ -149,6 +149,7 @@ Properties of `door` and `lift`:
 | `speed` | 2 | Metres per second, up to 36 |
 | `wait` | 3 | Seconds until it returns. If negative, it stays until it is activated again. |
 | `touch` | `false` | Whether players also start it by touching it or stepping on it |
+| `use` | `false` | Whether players also start it with [the use key](#the-use-key) |
 
 Properties of `button`, `trigger` and `relay`:
 
@@ -157,6 +158,8 @@ Properties of `button`, `trigger` and `relay`:
 | `target` | none | Names of what it activates, with spaces between them, so such a name can't contain any. Every entity with one of the names is meant, up to 64. |
 | `delay` | 0 | Seconds until it does |
 | `wait` | 1, or 0 for a relay | Seconds until it works again. If negative, it works only once. |
+| `touch` | `true` | Whether players start it by touching it, only for a `button` |
+| `use` | `false` | Whether players start it with [the use key](#the-use-key), only for a `button` |
 | `min`, `max` | none | Two corners of the area, only for a `trigger` |
 
 Properties of `train`, `stop` and `breakable`:
@@ -178,6 +181,15 @@ Properties of `train`, `stop` and `breakable`:
 - Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
+
+### The use key
+
+Players press E to use the `button`, `door` or `lift` that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
+
+- It must be within 2 metres of their eyes, which are 1.63 metres above their feet.
+- Shapes in the way hide it, also fences, glass and closed doors. Other players don't.
+- The server decides what a player reaches, so a changed game can't reach further.
+- Each press counts once, however long the key is held. A door with a negative `wait` opens with one press and closes with the next.
 
 ## Sizes that matter to players
 

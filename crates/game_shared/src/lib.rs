@@ -11,6 +11,8 @@ use std::hash::Hasher;
 /// command for each of them.
 pub const TICKS_PER_SECOND: u32 = 60;
 pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
+/// How far from their eyes players can use things, in metres.
+pub const USE_REACH: f32 = 2.0;
 pub const DEFAULT_PORT: u16 = 27500;
 
 /// Tells two versions of a map apart. It protects from mistakes, not attacks.

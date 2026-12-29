@@ -38,8 +38,10 @@ fn stand_still() -> Vec<Move> {
         forward: 0.0,
         side: 0.0,
         facing: None,
+        pitch: None,
         jump: false,
         duck: false,
+        use_key: false,
     }]
 }
 
@@ -61,12 +63,19 @@ pub struct Move {
     #[serde(default)]
     #[schemars(range(min = -360.0, max = 360.0))]
     facing: Option<f32>,
+    /// How far up the player looks, in degrees. As before unless given.
+    #[serde(default)]
+    #[schemars(range(min = -89.0, max = 89.0))]
+    pitch: Option<f32>,
     /// Holds the key to jump.
     #[serde(default)]
     jump: bool,
     /// Holds the key to duck.
     #[serde(default)]
     duck: bool,
+    /// Holds the key to use what the player looks at.
+    #[serde(default, rename = "use")]
+    use_key: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -175,9 +184,10 @@ impl Game {
             forward: (held.forward * 127.0) as i8,
             side: (held.side * 127.0) as i8,
             yaw: held.facing.map_or(self.command.yaw, f32::to_radians),
+            pitch: held.pitch.map_or(self.command.pitch, f32::to_radians),
             jump: held.jump,
             duck: held.duck,
-            ..self.command
+            use_key: held.use_key,
         };
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;

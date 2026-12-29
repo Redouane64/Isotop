@@ -11,7 +11,8 @@
 //! be saved, sent over the network and shown to scripts and editors. Entities
 //! with shapes in the map also have a [`Body`].
 //!
-//! Entities start each other by name: see [`World::activate_linked`].
+//! Entities start each other by name: see [`World::activate_linked`]. Players use
+//! them with a key: see [`World::take_press`] and [`World::take_release`].
 //!
 //! ```
 //! use std::time::Duration;
@@ -42,6 +43,7 @@ mod error;
 mod links;
 mod map;
 mod types;
+mod using;
 mod value;
 mod world;
 

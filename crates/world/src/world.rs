@@ -20,6 +20,11 @@ pub(crate) struct Entity {
     failing: bool,
     /// Something started it, and its logic has not run since.
     pub(crate) activated: bool,
+    /// What players did with it since its logic asked.
+    pub(crate) pressed: bool,
+    pub(crate) released: bool,
+    /// How many players hold it.
+    pub(crate) holders: u32,
 }
 
 #[derive(Default)]
@@ -97,6 +102,9 @@ impl World {
             order: self.next_order,
             failing: false,
             activated: false,
+            pressed: false,
+            released: false,
+            holders: 0,
         });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
@@ -303,6 +311,10 @@ impl World {
     pub(crate) fn set_activated(&mut self, id: EntityId, to: bool) -> Result<(), Error> {
         entity_mut(&mut self.slots, id)?.activated = to;
         Ok(())
+    }
+
+    pub(crate) fn entity_mut(&mut self, id: EntityId) -> Result<&mut Entity, Error> {
+        entity_mut(&mut self.slots, id)
     }
 
     pub(crate) fn next_order(&self) -> u64 {

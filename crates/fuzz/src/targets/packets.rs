@@ -103,6 +103,7 @@ pub fn command() -> Command {
         pitch: -0.25,
         jump: true,
         duck: false,
+        use_key: true,
     }
 }
 
