@@ -250,6 +250,7 @@ impl Maker {
     /// Shapes at every angle, with nothing around them.
     fn clutter(&mut self) {
         self.block([-15.0, -15.0, -0.5], [15.0, 15.0, 0.0]);
+        self.spawn(14.5, 14.5, 0.0);
         for _ in 0..20 + self.chance.next() % 60 {
             let reach = Vec3::new(14.0, 14.0, 4.0);
             let low = self.chance.point(-reach * Vec3::new(1., 1., 0.), reach);
@@ -265,6 +266,5 @@ impl Maker {
                 false => self.add("box", low, low + size, ""),
             }
         }
-        self.spawn(14.5, 14.5, 0.0);
     }
 }
