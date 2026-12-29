@@ -825,6 +825,7 @@ dependencies = [
  "platform_api",
  "platform_test",
  "platform_winit",
+ "png",
  "project",
  "render_api",
  "render_gl",

@@ -1,0 +1,4 @@
+# The evening sky behind a barred window.
+texture = "window"
+glow = 0.9
+surface = "glass"

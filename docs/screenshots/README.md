@@ -1,9 +1,97 @@
 # Screenshots
 
-Pictures of finished features. `AGENTS.md` says how to add one.
+Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) says how to add one, and `sh docs/screenshots/take.sh` takes most of them again. Many show the example project in [examples/showcase](../../examples/showcase), which was made for them.
 
-- [hidden-rooms.png](hidden-rooms.png): a map with 50 rooms, and below it what the game draws of it for the player at the left, who looks to the right: 612 of 2,490 triangles. The ceiling is left out.
-- [text.png](text.png): text, pictures, lines and boxes drawn by `ui`, at a scale of 200%.
-- [menu.png](menu.png): buttons and a text field. The text field has the focus, and its caret follows the direction of the text.
-- [light-before-after.png](light-before-after.png): the map `room` without and with bounced light, a shining lamp in the ceiling and a spotlight on the crates.
-- [light.png](light.png): the map `lights`, with sun and sky through windows, and a pillar between a warm and a cold spotlight.
+## The game
+
+**`showcase.png`**: the hall of the example project, with lamps, evening light through the windows, and a player on the train.
+
+![](showcase.png)
+
+**`multiplayer.png`**: six players on one server, as the first of them sees the others. One has just opened the door.
+
+![](multiplayer.png)
+
+**`room.png`**: the engine's own map, `room`, with light and shadows that are calculated when the map is compiled.
+
+![](room.png)
+
+**`new-project.png`**: what `create-project` makes, ready to play and change.
+
+![](new-project.png)
+
+**`loading.png`**: how far a map is prepared, while the connection to the server goes on.
+
+![](loading.png)
+
+**`hidden-rooms.png`**: a map with 50 rooms, and below it what the game draws of it for the player at the left, who looks to the right: 612 of 2,490 triangles. The ceiling is left out. This one was put together from two pictures.
+
+![](hidden-rooms.png)
+
+## Things that move and break
+
+**`door.png`, `door-open.png`**: a door that opens when someone comes close.
+
+| | |
+|---|---|
+| ![](door.png) | ![](door-open.png) |
+
+**`lift.png`, `lift-up.png`**: a lift that starts when someone steps onto it, and takes them along.
+
+| | |
+|---|---|
+| ![](lift.png) | ![](lift-up.png) |
+
+**`glass.png`, `glass-broken.png`**: a pane that breaks when a player walks into it. It disappears as a whole; pieces that fly are planned.
+
+| | |
+|---|---|
+| ![](glass.png) | ![](glass-broken.png) |
+
+**`train.png`**: a train with crates and a player, between two of its stops.
+
+![](train.png)
+
+## Light
+
+**`light.png`**: the engine's map `lights`. Sun and sky come in through windows, and the light bounces through the hall.
+
+![](light.png)
+
+**`spotlights.png`**: another room of that map, with a warm and a cold spotlight on a pillar, and soft shadows.
+
+![](spotlights.png)
+
+## Materials
+
+**`water.png`**: half transparent water that flows.
+
+![](water.png)
+
+**`fence.png`**: a fence whose holes are holes in its picture.
+
+![](fence.png)
+
+**`glow.png`**: a reactor that glows by itself, and whose picture rises. The blue light around it comes mostly from lights of the map.
+
+![](glow.png)
+
+## Renderers
+
+**`renderer-gl.png`, `renderer-soft.png`**: the same view, drawn with OpenGL and on the CPU.
+
+| | |
+|---|---|
+| ![](renderer-gl.png) | ![](renderer-soft.png) |
+
+## Interface
+
+`cargo test -p isotope_editor --test interface` writes these to `target/tmp`.
+
+**`text.png`**: text, pictures, lines and boxes drawn by `ui`, at a scale of 200%.
+
+![](text.png)
+
+**`menu.png`**: buttons and a text field. The text field has the focus, and its caret follows the direction of the text.
+
+![](menu.png)

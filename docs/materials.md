@@ -33,6 +33,10 @@ Names have up to 64 letters, digits, `-` and `_`.
 | `"cut-out"` | A point is there if its alpha is at least one half. | Fences, grates, leaves |
 | `"blended"` | Alpha is the share of the picture, and what is behind keeps the rest. | Glass, water |
 
+![Water that flows under a train](screenshots/water.png)
+
+This water, and a fence, glass, lamps and a glowing reactor, are in [examples/showcase](../examples/showcase).
+
 ## See the result
 
     isotope-editor compile-map --folder my-game

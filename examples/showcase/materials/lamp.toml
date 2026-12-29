@@ -1,0 +1,4 @@
+# As bright as its picture, even in the dark.
+texture = "lamp"
+glow = 1
+surface = "glass"

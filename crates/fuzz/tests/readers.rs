@@ -92,10 +92,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("project::Project::read_map", "leaves the map to map_text"),
     (
-        "project::workspace::Workspace::write_new",
-        "writes our own files",
-    ),
-    (
         "map_build::file::light",
         "leaves the map to map_build::build, and what is kept to Level::decode",
     ),

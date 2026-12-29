@@ -1,0 +1,4 @@
+# What is behind it shows through.
+texture = "glass"
+transparency = "blended"
+surface = "glass"

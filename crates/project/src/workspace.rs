@@ -18,6 +18,16 @@ pub struct Workspace {
     modules: Vec<&'static str>,
 }
 
+/// A file that a command made.
+pub struct NewFile {
+    /// Name of the command's input that holds `path`.
+    pub input: String,
+    /// Starts at the workspace. It can't lead out of it, or out of the only
+    /// project that commands may reach.
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
 impl Workspace {
     /// Commands reach the projects directly inside `folder`, and no others.
     /// `modules` are the names of those built into the program.
@@ -61,11 +71,27 @@ impl Workspace {
         Ok(open(&path, &self.modules).map_err(|error| error.inside(&name))?)
     }
 
-    /// Writes what a command made. `path` starts at the workspace and can't lead
-    /// out of it, or out of the only project that commands may reach. `input` is
-    /// the name of the command's input that holds it.
-    /// Never changes a file that exists.
-    pub fn write_new(&self, input: &str, path: &str, bytes: &[u8]) -> Result<(), commands::Error> {
+    /// Writes what a command made, all of it or nothing. Never changes a file
+    /// that exists.
+    pub fn write_new(&self, files: &[NewFile]) -> Result<(), commands::Error> {
+        let mut made = Vec::new();
+        for file in files {
+            match self.write_one(file) {
+                Ok(place) => made.push(place),
+                Err(error) => {
+                    for place in made {
+                        let _ = fs::remove_file(place);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns where the file is.
+    fn write_one(&self, file: &NewFile) -> Result<PathBuf, commands::Error> {
+        let NewFile { input, path, bytes } = file;
         let path: NewFilePath = field(input, path)?;
         let fail = |message: String| Error::new(&path, None, message);
         let (folder, inside) = match &self.project {
@@ -95,7 +121,7 @@ impl Workspace {
             let _ = fs::remove_file(&place);
             fail(format!("could not be written ({})", reason(&error)))
         })?;
-        Ok(())
+        Ok(place)
     }
 }
 

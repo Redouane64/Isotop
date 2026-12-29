@@ -28,7 +28,7 @@ pub use settings::{
     SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{Checked, FolderName, Line, MAX_MAP_PATH, MapPath, Rule, Version, number_within};
-pub use workspace::Workspace;
+pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.

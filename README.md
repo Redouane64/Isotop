@@ -2,7 +2,20 @@
 
 A modular game engine, and a first-person game built with it, inspired by Half-Life. Written in Rust.
 
-This is an early start: a lit room where players on a dedicated server see each other walk around. There is no sound, shooting or visual editor yet.
+![Six players in a pump station, with a train above the water and an open door to a reactor](docs/screenshots/multiplayer.png)
+
+This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. There is no sound, shooting or visual editor yet.
+
+| | |
+|---|---|
+| ![A player rides a train](docs/screenshots/train.png) | ![A door has opened for a player](docs/screenshots/door-open.png) |
+| ![A lift has taken a player up](docs/screenshots/lift-up.png) | ![Glass in front of a store](docs/screenshots/glass.png) |
+
+[More pictures](docs/screenshots/README.md) show what works so far. Most are of the example project in `examples/showcase`, which you can play too:
+
+    cargo run --release -p isotope_game -- --project examples/showcase
+
+The game itself starts in the first room:
 
     cargo run --release -p isotope_game                          # play alone
     cargo run --release -p isotope_server                        # start a server

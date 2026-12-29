@@ -18,6 +18,10 @@ Save it in the `maps` folder of a [project](projects.md), then [check and see it
 
 Add `--position '[0, 0, 8]' --pitch -89` to look down from above.
 
+For a larger example, read the [map](../examples/showcase/maps/start.map) of `examples/showcase`. It has materials, a door, a lift, a train and glass that breaks:
+
+![A hall with a canal, where a train carries crates and a player](screenshots/showcase.png)
+
 ## Rules
 
 - The first line is `isotope-map 1`. After that, each line is one statement, and their order does not matter.

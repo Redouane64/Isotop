@@ -1,0 +1,72 @@
+#!/bin/sh
+# Takes the pictures of this folder again. From the root of the repository:
+#
+#     sh docs/screenshots/take.sh
+#
+# Pictures that exist stay as they are, so first delete those that have to
+# change. hidden-rooms.png, text.png and menu.png are made in other ways.
+set -e
+
+cargo build -p isotope_editor -p isotope_game --example screenshots --bin isotope-editor
+editor=$PWD/target/debug/isotope-editor
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+cp -r examples/showcase "$work"
+target/debug/examples/screenshots examples/showcase "$work"
+
+cd "$work"
+shot() { "$editor" screenshot --renderer gl "$@" >/dev/null; }
+showcase() { shot --folder showcase "$@"; }
+
+shot --output room.png --position '[7.4, -1.6, 2.9]' --facing 168 --pitch -10
+shot --output light.png --map lights
+shot --output spotlights.png --map lights --position '[10, -3.2, 1.7]' --facing 35
+
+# The player waits for the train, steps onto it, and rides along.
+showcase --output showcase.png --position '[5, -2.6, 3.4]' --facing 25 --pitch -12 --moves '[
+    { "seconds": 0.28, "forward": 1 },
+    { "seconds": 10.6, "facing": 90 },
+    { "seconds": 0.62, "forward": 1 },
+    { "seconds": 4.5, "facing": 0 }
+]' --also '[
+    { "after": 4, "output": "train.png", "position": [14, -0.8, 2.5], "facing": 137, "pitch": -10 }
+]'
+
+showcase --output fence.png --position '[18.5, -4, 4.7]' --facing 140 --pitch -16
+showcase --output water.png --position '[9.8, 3.2, 1.5]' --facing 152 --pitch -14 --time 2
+showcase --output glow.png --position '[23.3, -3.6, 1.9]' --facing 42 --pitch 3
+
+# Close to the door, which opens by itself.
+showcase --output door-open.png --position '[17.2, -1.9, 1.75]' --facing 22 \
+    --moves '[{ "seconds": 2.45, "forward": 1 }, { "seconds": 0.5 }]' \
+    --also '[{ "after": 0, "output": "door.png", "position": [17.2, -1.9, 1.75], "facing": 22 }]'
+
+showcase --output lift-up.png --position '[10.6, -1.2, 1.9]' --facing -38 --pitch 2 --moves '[
+    { "seconds": 1.55, "forward": 1, "facing": -21 },
+    { "seconds": 0.3, "facing": 0 },
+    { "seconds": 2.2 }
+]' --also '[
+    { "after": 2, "output": "lift.png", "position": [10.6, -1.2, 1.9], "facing": -38, "pitch": 2 }
+]'
+
+# Through the pane.
+showcase --output glass-broken.png --position '[3.5, 0.4, 1.75]' --facing -88 --pitch -3 --moves '[
+    { "seconds": 0.2, "forward": 1 },
+    { "seconds": 0.72, "forward": 1, "facing": -90 }
+]' --also '[
+    { "after": 0, "output": "glass.png", "position": [3.5, 0.4, 1.75], "facing": -88, "pitch": -3 }
+]'
+
+"$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null
+shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --facing 35 --pitch -8
+
+for renderer in gl soft; do
+    "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \
+        --position '[21, -1.4, 2.4]' --facing 158 --pitch -8 --time 1 >/dev/null
+done
+
+cd - >/dev/null
+for picture in "$work"/*.png; do
+    name=docs/screenshots/$(basename "$picture")
+    [ -e "$name" ] || mv "$picture" "$name"
+done
