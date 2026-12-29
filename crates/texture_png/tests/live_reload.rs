@@ -71,6 +71,7 @@ impl Game {
                 albedo: self.texture.unwrap(),
             },
             transform: Mat4::IDENTITY,
+            bones: &[],
         };
         let frame = Frame {
             camera: Camera {

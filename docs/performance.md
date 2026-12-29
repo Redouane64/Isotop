@@ -56,6 +56,10 @@ What this cannot see:
 
 `cargo bench -p world` does look at the time: it fails if 10,000 entities need more than 2 ms.
 
+To see how long 32 characters of 5,000 triangles and 64 bones take with each renderer, in 1280 x 720:
+
+    cargo test --release -p isotope_editor --test backends -- --ignored --nocapture time_of_32_characters
+
 ## Read the trend
 
 Each run keeps `result.json` as the artifact `performance` for 90 days. `before` is `main` at that moment and `after` is the pull request merged into it, so the `before` values in order of time are the history of `main`. They are empty where `main` did not build:

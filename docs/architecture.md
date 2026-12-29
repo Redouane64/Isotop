@@ -284,7 +284,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** follow the bones, and the server uses the same poses to judge hits.
 
-Animation is a module like the others. It calculates the pose, and the renderer interface gains support for bone positions, shape keys and recorded frames.
+Animation is a module like the others. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
 ### Keeping models light
 
