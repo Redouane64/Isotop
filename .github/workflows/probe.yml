@@ -1,0 +1,36 @@
+# Temporary: looks at the game on a macOS machine. Removed before review.
+name: Probe
+on:
+  push:
+    branches: [issue-13-macos]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "RUST=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-macos-${{ env.RUST }}-probe
+          restore-keys: cargo-macos-${{ env.RUST }}-
+      - run: cargo build --locked --release -p isotope_editor -p isotope_game -p isotope_server
+      - run: cargo test --locked --release -p isotope_editor -p platform_winit --test backends --lib -- --nocapture
+        continue-on-error: true
+      - run: bash probe/probe.sh 2>&1
+        timeout-minutes: 5
+        continue-on-error: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe
+          path: out
+          retention-days: 3
