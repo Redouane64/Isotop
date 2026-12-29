@@ -185,6 +185,8 @@ Tests look along millions of lines in random maps, and compare pictures with and
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
 
+The interface exists, as `crates/script_api`, with a tiny test language. Luau and scripts in the game come next.
+
 **What the interface covers**
 
 - Load a script, call it when something happens in the game, and stop it

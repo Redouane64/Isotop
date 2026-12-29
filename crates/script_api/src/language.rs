@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::{Engine, Value};
+use std::fmt;
+use std::time::Duration;
+
+/// Longer scripts are refused before a language sees them.
+pub const MAX_SOURCE_BYTES: usize = 1 << 20;
+/// Characters of a message from a script that are kept.
+const MAX_MESSAGE: usize = 500;
+
+/// A scripting language.
+///
+/// Scripts are hostile. They reach nothing but the engine's functions, and
+/// nothing they do may panic, keep running or take more than the limits. Each
+/// script is on its own: it can't see or change what another one remembers.
+///
+/// A script may catch its own mistakes, but not the end of its time: the call
+/// still reports [`Problem::TimeLimit`].
+pub trait Language: Send + Sync {
+    fn name(&self) -> &'static str;
+
+    /// Its files end with a dot and this.
+    fn file_ending(&self) -> &'static str;
+
+    /// Reads a script and runs the part outside its functions. `source` is always
+    /// text to translate, never something already translated.
+    ///
+    /// Every later call gets an engine with the same functions.
+    fn load(
+        &self,
+        source: &str,
+        limits: Limits,
+        engine: &mut dyn Engine,
+    ) -> Result<Box<dyn Program>, Fault>;
+}
+
+/// A loaded script, as its language keeps it. Dropping it has to end everything
+/// that belongs to it, such as memory and threads.
+///
+/// A program can move to another thread between calls. During a call, only the
+/// thread that made it can reach the engine.
+pub trait Program: Send {
+    /// Runs a function of the script. A program that reached a limit is dropped
+    /// without another call.
+    fn call(
+        &mut self,
+        function: &str,
+        inputs: &[Value],
+        engine: &mut dyn Engine,
+    ) -> Result<Vec<Value>, Fault>;
+}
+
+/// What a script may use.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// For loading, and for each call. It includes what the engine's functions
+    /// take, though nothing interrupts those.
+    pub time: Duration,
+    /// Bytes for everything the script has and remembers. The values it gives to
+    /// the engine in one call count too, because each of them is a copy.
+    pub memory: usize,
+}
+
+/// What a language reports.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fault {
+    /// In the script, from 1.
+    pub line: Option<usize>,
+    pub problem: Problem,
+}
+
+/// A [`Fault`] in a certain file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Error {
+    pub file: String,
+    pub line: Option<usize>,
+    pub problem: Problem,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Problem {
+    /// No module reads files with this ending.
+    UnknownLanguage,
+    /// More than [`MAX_SOURCE_BYTES`].
+    TooLong,
+    /// The script has a mistake, or gave up by itself. The message is for people.
+    Failed(String),
+    /// The engine called a function that the script does not define.
+    UnknownFunction(String),
+    TimeLimit,
+    MemoryLimit,
+    /// It was called after it was stopped.
+    Stopped,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.file)?;
+        if let Some(line) = self.line {
+            write!(f, ":{line}")?;
+        }
+        match &self.problem {
+            Problem::UnknownLanguage => write!(f, ": no language in this build reads this file"),
+            Problem::TooLong => write!(f, ": a script can have {MAX_SOURCE_BYTES} bytes"),
+            Problem::Failed(message) => write!(f, ": {message}"),
+            Problem::UnknownFunction(name) => write!(f, ": the script has no function `{name}`"),
+            Problem::TimeLimit => write!(f, ": stopped, because it took too long"),
+            Problem::MemoryLimit => write!(f, ": stopped, because it used too much memory"),
+            Problem::Stopped => write!(f, ": the script was stopped"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl Error {
+    fn new(file: &str, fault: Fault) -> Self {
+        let problem = match fault.problem {
+            Problem::Failed(message) => {
+                let visible = |c: char| if c.is_control() { ' ' } else { c };
+                Problem::Failed(message.chars().take(MAX_MESSAGE).map(visible).collect())
+            }
+            other => other,
+        };
+        Self {
+            file: file.into(),
+            line: fault.line,
+            problem,
+        }
+    }
+}
+
+/// The languages in a program. Each language's module adds its own.
+#[derive(Default)]
+pub struct Languages(Vec<Box<dyn Language>>);
+
+impl Languages {
+    pub fn register(&mut self, language: Box<dyn Language>) -> Result<(), String> {
+        let ending = language.file_ending();
+        if let Some(other) = self.get(ending) {
+            let (a, b) = (other.name(), language.name());
+            return Err(format!(
+                "{a} and {b} both read files that end with .{ending}"
+            ));
+        }
+        self.0.push(language);
+        Ok(())
+    }
+
+    /// Loads a script in the language that the ending of `file` stands for.
+    pub fn load(
+        &self,
+        file: &str,
+        source: &str,
+        limits: Limits,
+        engine: &mut dyn Engine,
+    ) -> Result<Script, Error> {
+        let refuse = |problem| {
+            let line = None;
+            Err(Error::new(file, Fault { line, problem }))
+        };
+        let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
+        let Some(language) = self.get(ending) else {
+            return refuse(Problem::UnknownLanguage);
+        };
+        if source.len() > MAX_SOURCE_BYTES {
+            return refuse(Problem::TooLong);
+        }
+        let program = language
+            .load(source, limits, engine)
+            .map_err(|fault| Error::new(file, fault))?;
+        Ok(Script {
+            file: file.into(),
+            program: Some(program),
+        })
+    }
+
+    fn get(&self, ending: &str) -> Option<&dyn Language> {
+        let mut languages = self.0.iter().map(|language| &**language);
+        languages.find(|language| language.file_ending() == ending)
+    }
+}
+
+/// A loaded script. It remembers its own variables from call to call.
+pub struct Script {
+    file: String,
+    /// `None` once it was stopped.
+    program: Option<Box<dyn Program>>,
+}
+
+impl Script {
+    /// Calls a function that the script defines. After [`Problem::TimeLimit`] and
+    /// [`Problem::MemoryLimit`] the script is stopped for good. After a mistake it
+    /// can be called again.
+    pub fn call(
+        &mut self,
+        function: &str,
+        inputs: &[Value],
+        engine: &mut dyn Engine,
+    ) -> Result<Vec<Value>, Error> {
+        let stopped = Fault {
+            line: None,
+            problem: Problem::Stopped,
+        };
+        let result = match &mut self.program {
+            Some(program) => program.call(function, inputs, engine),
+            None => Err(stopped),
+        };
+        match result {
+            Ok(results) if results.iter().all(Value::is_finite) => Ok(results),
+            Ok(_) => {
+                let why = format!("`{function}` returned a number that is not finite");
+                let fault = Fault {
+                    line: None,
+                    problem: Problem::Failed(why),
+                };
+                Err(Error::new(&self.file, fault))
+            }
+            Err(fault) => {
+                if matches!(fault.problem, Problem::TimeLimit | Problem::MemoryLimit) {
+                    self.stop();
+                }
+                Err(Error::new(&self.file, fault))
+            }
+        }
+    }
+
+    /// Ends the script and frees what it used.
+    pub fn stop(&mut self) {
+        self.program = None;
+    }
+}
