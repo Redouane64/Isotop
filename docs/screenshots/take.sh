@@ -68,6 +68,9 @@ showcase --output glass-broken.png --position '[3.5, 0.4, 1.75]' --facing -88 --
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null
 shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --facing 35 --pitch -8
 
+"$editor" screenshot-model --folder showcase --model models/drum.glb --renderer gl \
+    --output model.png >/dev/null
+
 for renderer in gl soft; do
     "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \
         --position '[21, -1.4, 2.4]' --facing 158 --pitch -8 --time 1 >/dev/null

@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
 
-const WIDTH: u32 = 1280;
-const HEIGHT: u32 = 720;
+pub const WIDTH: u32 = 1280;
+pub const HEIGHT: u32 = 720;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Screenshot {
@@ -239,7 +239,7 @@ impl Now {
     }
 }
 
-fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Renderer>, Error> {
+pub fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Renderer>, Error> {
     let wanted = match (wanted, project::user_folder()) {
         (None, Some(folder)) => {
             let machine: MachineSettings = project::load(&folder)?;
@@ -310,7 +310,7 @@ fn take(
 }
 
 /// Without the alpha channel, which says nothing here and takes a tenth of the file.
-fn encode(image: &Image) -> Result<Vec<u8>, png::EncodingError> {
+pub fn encode(image: &Image) -> Result<Vec<u8>, png::EncodingError> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
     encoder.set_color(png::ColorType::Rgb);

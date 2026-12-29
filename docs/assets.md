@@ -1,6 +1,6 @@
 # Assets
 
-An asset is anything a game loads: a texture, a material or a [font](interface.md#fonts) now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project.
+An asset is anything a game loads: a texture, a material, a [model](models.md) or a [font](interface.md#fonts) now, and later sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project.
 
     let wall = assets.load::<Texture>("textures/wall.png");
     let texture = wall.get();
@@ -25,7 +25,7 @@ A program gives `Assets` a list of sources, and the first one that has a name wi
 
 ## Missing and broken assets
 
-The game keeps running. A missing or broken texture shows magenta and black squares, and so does a broken material. The log says once which one it is and why. `Handle::problem` tells a program the same.
+The game keeps running. A missing or broken texture shows magenta and black squares, and so does a broken material. A missing model is a cube with these squares. The log says once which one it is and why. `Handle::problem` tells a program the same.
 
 ## Live reload
 
@@ -78,5 +78,7 @@ In a module's `register`, add an importer to the list in the registry:
     registry.slot::<Importers>().add(importer)?;
 
 Raise its version whenever the same file would give another result. On a mistake, `import` returns a `Mistake` with the line and a fix, if it knows them. It gets bytes that can come from a stranger, so it needs a [fuzz target](fuzzing.md).
+
+A file that holds others, such as a model with its pictures, uses `Importer::with_others`: its function also gets the other importers, so it needs no reader for PNG of its own.
 
 For a new kind of asset, implement `Asset`: how to write and read its engine file, the largest file, and what to show when it is missing. [Materials](materials.md) are an example.

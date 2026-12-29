@@ -90,6 +90,7 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
         "compile-map",
         "run-game",
         "screenshot",
+        "screenshot-model",
     ] {
         assert!(names.contains(&name), "{name} is not in {names:?}");
     }
@@ -629,6 +630,50 @@ fn a_machine_can_choose_its_renderer() {
     agent.done(&["screenshot", "--output", "a.png", "--renderer", "soft"]);
 }
 
+#[test]
+fn a_model_can_be_looked_at() {
+    let agent = Agent::new("model");
+    agent.create_game();
+    let models = agent.0.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    fs::write(models.join("drum.glb"), drum).unwrap();
+    fs::write(models.join("half.glb"), &drum[..drum.len() / 2]).unwrap();
+
+    let args = |model: &'static str, output: &'static str| {
+        let start = ["screenshot-model", "--folder", "game", "--renderer", "soft"];
+        [&start[..], &["--model", model, "--output", output]].concat()
+    };
+    let saved = agent.done(&args("models/drum.glb", "game/front.png"));
+    assert_eq!(saved["materials"], json!(["drum", "lid", "cap"]));
+    assert_eq!(saved["max"], json!([0.302, 0.302, 0.89]));
+    assert_eq!(saved["warning"], Value::Null);
+    let below = args("models/drum.glb", "game/below.png");
+    agent.done(&[&below[..], &["--pitch", "60", "--facing=-90"]].concat());
+    assert!(agent.picture("game/front.png") != agent.picture("game/below.png"));
+
+    for (model, expected) in [
+        ("models/half.glb", "cut short"),
+        ("models/none.glb", "does not exist"),
+        ("../drum.glb", "name"),
+    ] {
+        let (code, error) = agent.json(&args(model, "game/broken.png"));
+        assert_eq!(code, 1, "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains(expected), "{message}");
+        assert!(!agent.0.join("game/broken.png").exists());
+    }
+
+    // The project decides how detailed pictures are.
+    let settings = agent.0.join("game/isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let small = format!("texture_size = 128\n{text}");
+    fs::write(&settings, small).unwrap();
+    let saved = agent.done(&args("models/drum.glb", "game/small.png"));
+    let warning = saved["warning"].as_str().unwrap();
+    assert!(warning.contains("512 x 256"), "{warning}");
+}
+
 /// The file is as large as its name says, but takes no space on the disk.
 /// Windows would fill it with zeros.
 #[cfg(unix)]
@@ -727,8 +772,19 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-commands",
         "run-game",
         "screenshot",
+        "screenshot-model",
     ];
     assert_eq!(names, checked);
+
+    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    for folder in ["game", "other"] {
+        fs::create_dir_all(agent.0.join(folder).join("models")).unwrap();
+        fs::write(agent.0.join(folder).join("models/drum.glb"), drum).unwrap();
+    }
+    let look = |folder: &str, model: &str, output: &str| json!({ "folder": folder, "model": model, "output": output, "renderer": "soft" });
+    let model = "models/drum.glb";
+    let (result, _) = mcp.call("screenshot-model", look("game", model, "game/drum.png"));
+    assert_eq!(result["content"][1]["mimeType"], "image/png");
 
     let (result, shot) = mcp.call(
         "screenshot",
@@ -764,6 +820,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in ["check-project", "compile-map", "run-game"] {
             mcp.refused(command, json!({ "folder": folder }));
         }
+        mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
     }
     for map in [
         "../other/maps/start.map",
@@ -771,6 +828,12 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         &absolute,
     ] {
         mcp.refused("compile-map", json!({ "folder": "game", "map": map }));
+    }
+    for other in [
+        "../other/models/drum.glb",
+        "models/../../other/models/drum.glb",
+    ] {
+        mcp.refused("screenshot-model", look("game", other, "game/b.png"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
     for output in [
@@ -784,6 +847,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "screenshot",
             json!({ "output": output, "renderer": "soft" }),
         );
+        mcp.refused("screenshot-model", look("game", model, output));
     }
     let also = json!([{ "after": 0, "output": "other/b.png" }]);
     let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });

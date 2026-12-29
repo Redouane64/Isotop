@@ -25,6 +25,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "assets::live::Assets::derive",
         "leaves what it finds to assets::engine_file::read",
     ),
+    (
+        "assets::importer::Importer::with_others",
+        "takes the function that reads",
+    ),
+    (
+        "assets::importer::Importers::import",
+        "leaves the file to an importer",
+    ),
     ("assets::live::Assets::read", "copies files as they are"),
     (
         "assets::live::Entry::reload",

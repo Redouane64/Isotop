@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Commands for maps, and the one that compiles them.
+//! Commands for maps and models, and the one that compiles them.
 
+use crate::models::screenshot_model;
 use crate::play::{TICK, run_game};
 use crate::screenshot::screenshot;
 use assets::Assets;
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Instant;
 use world::{EntityTypes, World};
 
-pub fn commands() -> [Command; 3] {
+pub fn commands() -> [Command; 4] {
     [
         Command::read_only(
             "compile-map",
@@ -38,6 +39,12 @@ pub fn commands() -> [Command; 3] {
             "Compiles a map and saves pictures of it as new PNG files, if wanted while a game \
              plays. Needs no graphics card.",
             screenshot,
+        ),
+        Command::changes_project(
+            "screenshot-model",
+            "Checks a model and saves a picture of it as a new PNG file, in a simple light. Needs \
+             no graphics card.",
+            screenshot_model,
         ),
     ]
 }

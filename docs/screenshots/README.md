@@ -80,6 +80,12 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](glow.png)
 
+## Models
+
+**`model.png`**: a model from a glTF file, `models/drum.glb` of the example project, as `screenshot-model` shows it.
+
+![](model.png)
+
 ## Renderers
 
 **`renderer-gl.png`, `renderer-soft.png`**: the same view, drawn with OpenGL and on the CPU.

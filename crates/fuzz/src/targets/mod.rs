@@ -8,6 +8,7 @@ mod conversations;
 mod entities;
 mod interface;
 mod maps;
+mod models;
 mod packets;
 mod settings;
 
@@ -26,6 +27,9 @@ pub static TARGETS: &[Target] = &[
     assets::MATERIAL,
     assets::ENGINE_FILE,
     assets::NAME,
+    models::GLTF,
+    models::GLTF_DESCRIPTION,
+    models::MODEL,
     interface::FONT,
     interface::PLAYER_TEXT,
     commands::INPUT,

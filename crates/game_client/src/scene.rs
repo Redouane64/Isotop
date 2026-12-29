@@ -111,7 +111,11 @@ impl Scene {
         for part in level.parts {
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
-                meshes: create_meshes(renderer, &part, transparency(surface))?,
+                meshes: create_meshes(
+                    renderer,
+                    &part,
+                    transparency(surface.material.get().transparency),
+                )?,
                 lightmap: pages[part.page],
                 bounds: bounds(&part),
                 part,
@@ -154,7 +158,11 @@ impl Scene {
                 }
                 if new.transparency != old.transparency {
                     for shown in self.parts.iter_mut().filter(|s| s.part.texture == index) {
-                        let new = create_meshes(renderer, &shown.part, transparency(surface))?;
+                        let new = create_meshes(
+                            renderer,
+                            &shown.part,
+                            transparency(surface.material.get().transparency),
+                        )?;
                         for old in std::mem::replace(&mut shown.meshes, new) {
                             renderer.destroy_mesh(old);
                         }
@@ -247,7 +255,7 @@ impl Scene {
             let material = Material::Lightmapped {
                 albedo: *albedo,
                 lightmap: shown.lightmap,
-                transparency: transparency(surface),
+                transparency: transparency(surface.material.get().transparency),
                 glow: look.glow,
                 uv_scale: 1.0 / look.scale,
                 uv_offset: look.scroll.map(offset),
@@ -292,8 +300,8 @@ fn bounds(part: &Part) -> (Vec3, Vec3) {
     })
 }
 
-fn transparency(surface: &Surface) -> Transparency {
-    match surface.material.get().transparency {
+pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
+    match transparency {
         assets::Transparency::None => Transparency::None,
         assets::Transparency::CutOut => Transparency::CutOut,
         assets::Transparency::Blended => Transparency::Blended,
@@ -329,7 +337,7 @@ fn create_meshes(
         .collect()
 }
 
-fn create_texture(
+pub(crate) fn create_texture(
     renderer: &mut dyn Renderer,
     texture: &Texture,
 ) -> Result<TextureId, RenderError> {
