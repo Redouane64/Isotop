@@ -29,10 +29,10 @@ spawn at -25 0 0         facing 0     # bunker
 spawn at 12.6 7 0        facing 180   # yard, under the walkway
 spawn at -3 -9.4 0       facing -45   # pump room
 spawn at 16 1 3.2        facing 90    # control room
-spawn at -23 -11.2 0     facing 0     # west tunnel
+spawn at -19 -11.2 0     facing 0     # west tunnel
 spawn at 21.4 -3.4 0      facing 120   # store
 spawn at -12.5 -3.8 0    facing 20    # yard
-spawn at 18.4 -14 0      facing 90    # east tunnel
+spawn at 18.4 -10 0      facing -90   # east tunnel
 
 # ---- Yard: x -14 to 14, y -5 to 8, under the sky ----
 
@@ -151,7 +151,7 @@ light at -23.1 0 3.1  color 255 226 184  brightness 2.6  radius 10
 # opens again after a while. The west tunnel is the other way out.
 entity door    name gate  move "0 0 -3.05"  speed 1.5  wait 12
 entity button  target gate  name gate-inside  touch false  use true
-box min -14.5 -2 3.05  max -14.3 2 6.05   texture plate fit  entity gate
+box min -14.5 -2 3.05  max -14.3 2 6.05   texture gate tile 2  entity gate
 box min -14.88 2.6 1.1   max -14.8 3 1.5  texture stripes fit
 box min -14.94 2.7 1.2  max -14.88 2.9 1.4  texture lamp fit  entity gate-inside
 box min -14 -2.4 0     max -13.94 -2 3.4    texture stripes tile 1

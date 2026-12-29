@@ -1,0 +1,5 @@
+# The gate waits inside a wall, where the light that it keeps is black. So it
+# glows as much as light would show it.
+texture = "door"
+glow = 0.55
+surface = "metal"

@@ -11,7 +11,7 @@ cargo build -p isotope_editor -p isotope_game --example screenshots --bin isotop
 editor=$PWD/target/debug/isotope-editor
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
-cp -r examples/showcase "$work"
+cp -r examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase "$work"
 
 cd "$work"
@@ -63,6 +63,17 @@ showcase --output glass-broken.png --position '[3.5, 0.4, 1.75]' --facing -88 --
     { "seconds": 0.72, "forward": 1, "facing": -90 }
 ]' --also '[
     { "after": 0, "output": "glass.png", "position": [3.5, 0.4, 1.75], "facing": -88, "pitch": -3 }
+]'
+
+shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
+shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
+# The player presses the button beside the gate.
+shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9, 1.9]' --facing 39 --pitch 0 --moves '[
+    { "seconds": 0.4, "forward": 1, "facing": 90 },
+    { "seconds": 1.1, "forward": 1, "facing": 0 },
+    { "seconds": 0.5 },
+    { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
+    { "seconds": 1 }
 ]'
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null

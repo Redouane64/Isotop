@@ -15,6 +15,8 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
+`examples/test-level` is a small level with one of everything that works, to try new features in.
+
 The game itself starts in the first room:
 
     cargo run --release -p isotope_game                          # play alone
