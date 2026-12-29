@@ -3,7 +3,8 @@
 
 //! What scripts can reach: the names below and the functions of the engine.
 
-use mlua::{Lua, LuaOptions, Result, StdLib, Table, Value};
+use mlua::{Function, Lua, LuaOptions, Result, StdLib, Table, Value, ffi};
+use std::hash::{BuildHasher, RandomState};
 
 /// Left out are files, the system, the clock, output, other people's compiled
 /// code, access to the environment of other functions, and raw memory.
@@ -53,6 +54,7 @@ pub fn create() -> Result<Lua> {
         | StdLib::UTF8
         | StdLib::VECTOR;
     let lua = Lua::new_with(libraries, LuaOptions::new())?;
+    hide_addresses(&lua)?;
     let globals = lua.globals();
     let names = LIBRARIES.iter().map(|(name, _)| *name);
     keep(
@@ -63,6 +65,22 @@ pub fn create() -> Result<Lua> {
         keep(&globals.get(*library)?, names)?;
     }
     Ok(lua)
+}
+
+/// `tostring({})` shows the address of a table, and random numbers start from
+/// another one. Addresses help to attack a program through any other mistake.
+fn hide_addresses(lua: &Lua) -> Result<()> {
+    let random = RandomState::new();
+    let [a, b, c, d, seed] = [0, 1, 2, 3, 4].map(|i| random.hash_one(i));
+    // SAFETY: `state` is valid during the call, which only stores the key. It
+    // neither unwinds nor touches the stack.
+    unsafe {
+        lua.exec_raw::<()>((), |state| {
+            ffi::lua_setpointerencodekey(state, a, b, c, d);
+        })?;
+    }
+    let math: Table = lua.globals().get("math")?;
+    math.get::<Function>("randomseed")?.call(seed as i32)
 }
 
 fn keep(table: &Table, names: &[&str]) -> Result<()> {

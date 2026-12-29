@@ -6,7 +6,7 @@ use std::fmt;
 use std::time::Duration;
 
 /// Longer scripts are refused before a language sees them.
-pub const MAX_SOURCE_BYTES: usize = 1 << 20;
+pub const MAX_SOURCE_BYTES: usize = 256 << 10;
 /// Characters of a message from a script that are kept.
 const MAX_MESSAGE: usize = 500;
 

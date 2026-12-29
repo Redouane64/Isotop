@@ -2,7 +2,7 @@
 local names, globals = ...
 local call
 
-local error, select, type = error, select, type
+local error, rawget, select, type = error, rawget, select, type
 
 -- Luau can stop a script at every call and every turn of a loop, but not while
 -- one of its own functions works. These could work for minutes, so they get
@@ -23,6 +23,22 @@ end
 
 for _, name in { "find", "gmatch", "gsub", "match", "split" } do
 	string[name] = limit_search(string[name])
+end
+
+-- As a metamethod, a function of the library runs without a call that Luau can
+-- stop. These are slow for a long table or text, so they need one of their own.
+local function stoppable(slow)
+	return function(...)
+		return slow(...)
+	end
+end
+
+globals.next = stoppable(next)
+for _, name in { "lower", "reverse", "upper" } do
+	string[name] = stoppable(string[name])
+end
+for _, name in { "clear", "clone", "concat", "insert", "remove", "unpack" } do
+	table[name] = stoppable(table[name])
 end
 
 -- Every value can have a slow `__tostring`.
@@ -55,12 +71,16 @@ function table.find(list, value, start)
 	if type(list) ~= "table" or type(value) ~= "table" then
 		return find(list, value, start)
 	end
-	local i = start or 1
-	while list[i] ~= nil do
-		if list[i] == value then
+	-- Refuses a wrong start.
+	find({}, value, start)
+	local i = if start == nil then 1 else start // 1
+	local item = rawget(list, i)
+	while item ~= nil do
+		if value == item then
 			return i
 		end
 		i += 1
+		item = rawget(list, i)
 	end
 	return nil
 end

@@ -31,8 +31,10 @@ The engine gives every script a time for each call and an amount of memory. A sc
 
 Two things can still take longer than the time limit:
 
-- **Reading a script** is not interrupted, and its memory is not counted. The worst scripts of 1 MB that we tried took half a second and 140 MB.
-- **Many comparisons of long texts in a row**, without a call or a loop between them. With a limit of 8 MB, a script written for this ran 11 seconds after a limit of 1 second.
+- **Reading a script** is not interrupted, and its memory is not counted. That is why a script can have at most 256 KB.
+- **Many comparisons or joins of long texts in a row**, without a call or a loop between them. With 8 MB of memory, a script written for this ran 8 seconds after a limit of 1 second.
+
+[Issue 160](https://github.com/Redouane64/Isotop/issues/160) is about closing them.
 
 ## Building it
 

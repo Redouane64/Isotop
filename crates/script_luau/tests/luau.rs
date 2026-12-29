@@ -327,6 +327,12 @@ fn the_library_still_works() {
                 .. ` {table.find({ a, other }, same)}`
         end";
     assert_eq!(text(found), "2 nil 2 2");
+    let start = "function run()
+            local a = {}
+            local all = setmetatable({ a, 2, a }, { __index = function() return a end })
+            return `{table.find(all, a, 2)} {table.find(all, {})} {pcall(table.find, all, a, 0)}`
+        end";
+    assert_eq!(text(start), "3 nil false");
 }
 
 /// Everything here would run for minutes or for ever.
@@ -423,6 +429,62 @@ fn nothing_escapes_the_time_limit() {
         assert_eq!(error.problem, Problem::TimeLimit, "{name}: {error}");
         assert!(took < Duration::from_secs(4), "{name} took {took:?}");
     }
+}
+
+/// Luau stops a script only at calls and loops, and these rows have neither.
+#[test]
+fn a_row_of_metamethods_is_stopped() {
+    let limits = Limits {
+        time: Duration::from_millis(100),
+        ..LIMITS
+    };
+    for (metamethod, list, step) in [
+        (
+            "__add = table.concat",
+            "table.create(2e5, '')",
+            "_ = s + '' ",
+        ),
+        ("__add = table.clone", "table.create(5e4, 1)", "_ = s + s "),
+        ("__add = table.clear", "table.create(2e5, 1)", "_ = s + s "),
+        ("__add = table.remove", "table.create(2e5, 1)", "_ = s + 1 "),
+        ("__add = table.unpack", "table.create(7e3, 1)", "_ = s + 1 "),
+        (
+            "__newindex = table.insert",
+            "table.create(1e5, 1)",
+            "s[1.5] = 1 ",
+        ),
+        ("__index = next", "table.create(2e5)", "_ = s[nil] "),
+        ("__add = string.reverse", "{}", "_ = a + s "),
+        ("__add = string.upper", "{}", "_ = a + s "),
+        ("__add = string.lower", "{}", "_ = a + s "),
+    ] {
+        let source = format!(
+            "local _, a, s = 1, ('a'):rep(1e5), setmetatable({list}, {{ {metamethod} }})
+            {}",
+            step.repeat(20_000)
+        );
+        let start = Instant::now();
+        let error = run(&source, limits).unwrap_err();
+        let took = start.elapsed();
+        println!("{metamethod}: {took:?} {error}");
+        assert_eq!(error.problem, Problem::TimeLimit, "{metamethod}: {error}");
+        assert!(
+            took < Duration::from_millis(600),
+            "{metamethod} took {took:?}"
+        );
+    }
+}
+
+#[test]
+fn addresses_are_hidden() {
+    // No system uses the upper bits of an address, and four hidden ones are never
+    // all without them by chance.
+    let values = ["{}", "run", "echo", "coroutine.create(run)"];
+    let shown = values.map(|value| text(&format!("function run() return tostring({value}) end")));
+    assert!(
+        shown.iter().any(|text| !text.contains(": 0x0000")),
+        "{shown:?}"
+    );
 }
 
 /// These can't be stopped while they work, so they must be refused or short.
