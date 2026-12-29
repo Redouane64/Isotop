@@ -67,6 +67,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build",
     ),
     (
+        "game_client::sounds::Sounds::follow",
+        "takes a map that was checked, and only looks where its shapes are",
+    ),
+    (
         "game_server::create_entities",
         "leaves the entities to world::World::create_from_map",
     ),
