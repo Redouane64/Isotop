@@ -1,0 +1,28 @@
+name: Performance
+on:
+  pull_request:
+    paths-ignore: ["*.md", "docs/**/*.md"]
+permissions:
+  contents: read
+concurrency:
+  group: performance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # GitHub checks out the pull request merged into main. Its first parent is main.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Without a cache, because building takes less than a minute.
+      - run: crates/benchmarks/compare.py HEAD^1 HEAD
+      - uses: actions/upload-artifact@v7
+        with:
+          name: performance
+          path: target/benchmarks/result.json
+          if-no-files-found: error
+          retention-days: 90

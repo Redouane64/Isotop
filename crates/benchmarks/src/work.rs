@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::map;
+use assets::{Assets, Importers};
+use game_client::scene::{Figure, Scene, camera};
+use game_client::session::Session;
+use game_server::{Config, Server};
+use game_shared::protocol::{MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
+use glam::Vec3;
+use map_api::Map;
+use net_memory::Network;
+use physics_api::{Bounds, Command, PlayerState};
+use render_api::{Frame, Target};
+use std::hint::black_box;
+use std::time::Duration;
+use world::{EntityType, EntityTypes, World};
+
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
+
+fn load_map() -> Map {
+    map_text::parse(map::text().as_bytes()).unwrap()
+}
+
+/// Runs forward, turns, and jumps now and then, each player differently.
+fn command(player: usize, tick: u32) -> Command {
+    Command {
+        forward: 127,
+        side: if (tick / 40).is_multiple_of(2) {
+            60
+        } else {
+            -60
+        },
+        yaw: player as f32 + tick as f32 * 0.02,
+        pitch: 0.1,
+        jump: tick.is_multiple_of(50),
+        duck: tick / 100 % 3 == 2,
+    }
+}
+
+/// Reads the text of a map and prepares it for collisions, as a server does.
+pub fn map_read() -> Box<dyn FnMut()> {
+    let text = map::text();
+    Box::new(move || {
+        for _ in 0..20 {
+            let map = map_text::parse(black_box(text.as_bytes())).unwrap();
+            black_box((physics_classic::BACKEND.create)(&map));
+        }
+    })
+}
+
+/// Turns a map into triangles and light, as a client does.
+pub fn map_light() -> Box<dyn FnMut()> {
+    let map = load_map();
+    Box::new(move || {
+        let level = map_build::build(black_box(&map)).unwrap();
+        assert!(!black_box(level).parts.is_empty());
+    })
+}
+
+/// Sixteen players run around for ten seconds and bump into each other.
+pub fn movement() -> Box<dyn FnMut()> {
+    let map = load_map();
+    let physics = (physics_classic::BACKEND.create)(&map);
+    let spawns = map.spawns.iter().take(16);
+    let mut players: Vec<_> = spawns.map(|s| PlayerState::at(s.position)).collect();
+    Box::new(move || {
+        let start = players[0].position;
+        for tick in 0..10 * TICKS_PER_SECOND {
+            for i in 0..players.len() {
+                let others: Vec<Bounds> = (0..players.len())
+                    .filter(|other| *other != i)
+                    .map(|other| players[other].bounds())
+                    .collect();
+                physics.move_player(&mut players[i], &command(i, tick), &others, TICK_SECONDS);
+            }
+        }
+        assert_ne!(players[0].position, start);
+    })
+}
+
+/// Two thousand entities that move between two walls.
+pub fn entities() -> Box<dyn FnMut()> {
+    let mut types = EntityTypes::default();
+    types
+        .register(
+            EntityType::new("ball", "Bounces between two walls")
+                .property("origin", Vec3::ZERO, "Position in metres")
+                .property("velocity", Vec3::X, "Metres per second")
+                .logic(|world, id| {
+                    let origin: Vec3 = world.get(id, "origin")?;
+                    let velocity: Vec3 = world.get(id, "velocity")?;
+                    let next = origin + velocity * world.step_length().as_secs_f32();
+                    if next.x.abs() > 1.0 {
+                        world.set(id, "velocity", -velocity)
+                    } else {
+                        world.set(id, "origin", next)
+                    }
+                }),
+        )
+        .unwrap();
+    let mut world = World::new(types, TICK);
+    let mut first = None;
+    for i in 0..2_000 {
+        let id = world.create("ball").unwrap();
+        world
+            .set(id, "velocity", Vec3::X * (1.0 + i as f32 / 200.0))
+            .unwrap();
+        first.get_or_insert(id);
+    }
+    Box::new(move || {
+        for _ in 0..100 {
+            world.step();
+        }
+        let origin: Vec3 = world.get(first.unwrap(), "origin").unwrap();
+        assert_ne!(origin, Vec3::ZERO);
+    })
+}
+
+/// Writes and reads what a full server and its players send each other.
+pub fn messages() -> Box<dyn FnMut()> {
+    let input = ToServer::Input {
+        session: 7,
+        last: 100,
+        commands: (0..8).map(|tick| command(1, tick)).collect(),
+    };
+    let snapshot = ToClient::Snapshot {
+        session: 7,
+        snapshot: Snapshot {
+            tick: 1000,
+            command: 100,
+            you: PlayerState::at(Vec3::ONE),
+            others: (1..MAX_PLAYERS as u8)
+                .map(|id| Other {
+                    id,
+                    position: Vec3::splat(f32::from(id)),
+                    yaw: 1.0,
+                    pitch: 0.5,
+                    ducked: id % 2 == 0,
+                })
+                .collect(),
+        },
+    };
+    Box::new(move || {
+        for _ in 0..5_000 {
+            let read = ToServer::decode(&black_box(&input).encode()).unwrap();
+            assert!(read == input);
+            let read = ToClient::decode(&black_box(&snapshot).encode()).unwrap();
+            assert!(read == snapshot);
+        }
+    })
+}
+
+/// A server and eight clients that play for five seconds, all in one.
+pub fn multiplayer() -> Box<dyn FnMut()> {
+    const PLAYERS: usize = 8;
+    let network = Network::with_faults(TICK * 3, 5);
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let config = Config {
+        map: &load_map(),
+        map_name: "hall".into(),
+        map_checksum: 1,
+        max_players: PLAYERS,
+        entity_types: EntityTypes::default(),
+    };
+    let physics = physics_classic::BACKEND;
+    let mut server = Server::new(Box::new(endpoint), physics, config).unwrap();
+    let mut clients: Vec<Session> = (0..PLAYERS)
+        .map(|_| {
+            let load_map = Box::new(|_: &str| Ok((load_map(), 1)));
+            Session::new(Box::new(network.endpoint()), address, physics, load_map).unwrap()
+        })
+        .collect();
+    let mut tick = 0;
+    let mut play = move |ticks| {
+        for _ in 0..ticks {
+            tick += 1;
+            network.advance(TICK);
+            server.update(TICK * tick);
+            for (i, client) in clients.iter_mut().enumerate() {
+                client.update(TICK * tick, command(i, tick)).unwrap();
+            }
+        }
+        let now = TICK * tick;
+        assert!(clients.iter().all(|c| c.figures(now).len() == PLAYERS - 1));
+    };
+    // Joining loads the map, which is measured elsewhere.
+    play(2 * TICKS_PER_SECOND);
+    Box::new(move || play(5 * TICKS_PER_SECOND))
+}
+
+/// Draws the map and some players on the CPU, from four directions.
+pub fn drawing() -> Box<dyn FnMut()> {
+    let map = load_map();
+    let mut renderer = (render_soft::BACKEND.create)(Target::Offscreen {
+        width: 640,
+        height: 360,
+    })
+    .unwrap();
+    let no_files = Assets::new(vec![], Importers::default(), None);
+    let scene = Scene::load(renderer.as_mut(), &map, &no_files).unwrap();
+    let figures: Vec<Figure> = map
+        .spawns
+        .iter()
+        .take(16)
+        .map(|spawn| Figure {
+            position: spawn.position,
+            yaw: spawn.yaw,
+            ducked: false,
+        })
+        .collect();
+    Box::new(move || {
+        for turn in 0..4 {
+            let yaw = turn as f32 * std::f32::consts::FRAC_PI_2;
+            renderer
+                .render(&Frame {
+                    camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
+                    clear: [0.0; 3],
+                    draws: &scene.draws(&figures),
+                })
+                .unwrap();
+        }
+        let image = renderer.capture().unwrap();
+        assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
+    })
+}
