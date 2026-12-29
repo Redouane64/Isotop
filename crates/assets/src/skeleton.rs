@@ -1,0 +1,569 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The bones of a model and how they move.
+
+use std::collections::HashSet;
+
+use glam::{Mat4, Quat, Vec3, Vec4};
+
+use crate::Mistake;
+use crate::rest::Rest;
+
+/// What moves the points of a model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Skeleton {
+    /// Each comes after its parent.
+    pub bones: Vec<Bone>,
+    pub animations: Vec<Animation>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bone {
+    /// Unique in its skeleton.
+    pub name: String,
+    pub parent: Option<u8>,
+    /// Where it is, seen from its parent, while no animation moves it.
+    pub rest: Transform,
+    /// From the place of a point in `Mesh::points` to its place seen from here.
+    pub to_bone: Mat4,
+}
+
+/// First makes something larger, then turns it, then moves it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transform {
+    pub position: Vec3,
+    pub rotation: Quat,
+    pub scale: Vec3,
+}
+
+/// Which bones a point follows, with those it follows most first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Skin {
+    pub bones: [u8; 4],
+    /// How much it follows each: together exactly `Skin::WHOLE`.
+    pub weights: [u16; 4],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Animation {
+    /// Unique in its skeleton.
+    pub name: String,
+    /// At most one for each part of each bone. The rest stays as in `Bone::rest`.
+    pub tracks: Vec<Track>,
+}
+
+/// How one part of a bone's transform changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub bone: u8,
+    /// Each value stays until the next one, instead of slowly becoming it.
+    pub step: bool,
+    /// In seconds from the start of the animation, one for each value.
+    pub times: Vec<f32>,
+    pub values: Values,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Values {
+    Position(Vec<Vec3>),
+    Rotation(Vec<Quat>),
+    Scale(Vec<Vec3>),
+}
+
+impl Transform {
+    pub const NONE: Self = Self {
+        position: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        scale: Vec3::ONE,
+    };
+
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position)
+    }
+}
+
+impl Skin {
+    pub const WHOLE: u16 = u16::MAX;
+
+    /// Of a point that only follows one bone.
+    pub fn one(bone: u8) -> Self {
+        Self {
+            bones: [bone, 0, 0, 0],
+            weights: [Self::WHOLE, 0, 0, 0],
+        }
+    }
+}
+
+impl Animation {
+    /// How long it takes, in seconds.
+    pub fn seconds(&self) -> f32 {
+        let ends = self.tracks.iter().filter_map(|track| track.times.last());
+        ends.copied().fold(0.0, f32::max)
+    }
+}
+
+impl Skeleton {
+    /// A hard limit, which no setting can raise.
+    pub const MAX_BONES: usize = 128;
+    pub const MAX_ANIMATIONS: usize = 256;
+    /// Of all animations together. Six minutes of 60 bones that turn, with 24
+    /// values a second.
+    pub const MAX_KEYS: usize = 500_000;
+    pub const MAX_SECONDS: f32 = 3600.0;
+    const MAX_NAME_BYTES: usize = u8::MAX as usize;
+
+    /// For each bone, what moves the points that follow it. With an animation of
+    /// this skeleton, as it is after that many seconds: before its start and
+    /// after its end, it stands still.
+    pub fn matrices(&self, animation: Option<&Animation>, seconds: f32) -> Vec<Mat4> {
+        let mut pose: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
+        for track in animation.iter().flat_map(|animation| &animation.tracks) {
+            if let Some(bone) = pose.get_mut(usize::from(track.bone)) {
+                track.apply(seconds, bone);
+            }
+        }
+        let mut places: Vec<Mat4> = Vec::with_capacity(self.bones.len());
+        for (bone, transform) in self.bones.iter().zip(pose) {
+            let parent = bone.parent.map(|parent| places[usize::from(parent)]);
+            places.push(parent.unwrap_or(Mat4::IDENTITY) * transform.matrix());
+        }
+        let bones = self.bones.iter().zip(places);
+        bones.map(|(bone, place)| place * bone.to_bone).collect()
+    }
+
+    /// Importers call this before they make room for more bones.
+    pub fn check_bones(count: usize) -> Result<(), Mistake> {
+        match count {
+            0 => Err("has a skeleton without bones".into()),
+            1..=Self::MAX_BONES => Ok(()),
+            _ => Err(Mistake::with_fix(
+                format!("has more than {} bones", Self::MAX_BONES),
+                "use a simpler rig, and leave out bones that no point follows",
+            )),
+        }
+    }
+
+    /// Importers call this before they make room for the values.
+    pub fn check_keys(count: usize) -> Result<(), Mistake> {
+        match count <= Self::MAX_KEYS {
+            true => Ok(()),
+            false => Err(Mistake::with_fix(
+                format!("has animations with more than {} values", Self::MAX_KEYS),
+                "make its animations shorter, or split them into several models",
+            )),
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<(), Mistake> {
+        Self::check_bones(self.bones.len())?;
+        check_names("bones", self.bones.iter().map(|bone| &bone.name))?;
+        for (index, bone) in self.bones.iter().enumerate() {
+            if bone.parent.is_some_and(|parent| parent as usize >= index) {
+                return Err("has a bone that comes before its parent".into());
+            }
+            let Transform {
+                position,
+                rotation,
+                scale,
+            } = bone.rest;
+            let finite = position.is_finite() && scale.is_finite() && bone.to_bone.is_finite();
+            if !finite || !is_rotation(rotation) {
+                return Err("has a bone at a place that is not allowed".into());
+            }
+        }
+        if self.animations.len() > Self::MAX_ANIMATIONS {
+            return Err(Mistake::with_fix(
+                format!("has more than {} animations", Self::MAX_ANIMATIONS),
+                "split them into several models",
+            ));
+        }
+        check_names("animations", self.animations.iter().map(|a| &a.name))?;
+        let tracks = || self.animations.iter().flat_map(|a| &a.tracks);
+        Self::check_keys(tracks().map(|track| track.times.len()).sum())?;
+        for animation in &self.animations {
+            let mut seen = HashSet::new();
+            for track in &animation.tracks {
+                track.check(self.bones.len())?;
+                if !seen.insert((track.bone, track.values.kind())) {
+                    return Err("has an animation that moves a bone in two ways at once".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The bones, each with its name, parent, place and matrix, and the
+    /// animations, each with its name and tracks.
+    pub(crate) fn encode(&self, bytes: &mut Vec<u8>) {
+        let name = |bytes: &mut Vec<u8>, name: &str| {
+            bytes.push(name.len() as u8);
+            bytes.extend(name.bytes());
+        };
+        let floats = |bytes: &mut Vec<u8>, numbers: &[f32]| {
+            bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
+        };
+        for bone in &self.bones {
+            name(bytes, &bone.name);
+            bytes.push(bone.parent.unwrap_or(NO_PARENT));
+            floats(bytes, &bone.rest.position.to_array());
+            floats(bytes, &bone.rest.rotation.to_array());
+            floats(bytes, &bone.rest.scale.to_array());
+            floats(bytes, &bone.to_bone.to_cols_array());
+        }
+        bytes.extend((self.animations.len() as u32).to_le_bytes());
+        for animation in &self.animations {
+            name(bytes, &animation.name);
+            bytes.extend((animation.tracks.len() as u32).to_le_bytes());
+            for track in &animation.tracks {
+                bytes.extend([track.bone, track.step.into(), track.values.kind()]);
+                bytes.extend((track.times.len() as u32).to_le_bytes());
+                floats(bytes, &track.times);
+                match &track.values {
+                    Values::Position(values) | Values::Scale(values) => {
+                        values.iter().for_each(|v| floats(bytes, &v.to_array()));
+                    }
+                    Values::Rotation(values) => {
+                        values.iter().for_each(|v| floats(bytes, &v.to_array()));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn decode(bones: usize, rest: &mut Rest) -> Result<Self, String> {
+        let bones = (0..bones).map(|_| {
+            Ok(Bone {
+                name: rest.name()?,
+                parent: Some(rest.take(1, 1)?[0]).filter(|&parent| parent != NO_PARENT),
+                rest: Transform {
+                    position: Vec3::from_array(rest.floats(1)?[0]),
+                    rotation: Quat::from_array(rest.floats(1)?[0]),
+                    scale: Vec3::from_array(rest.floats(1)?[0]),
+                },
+                to_bone: Mat4::from_cols_array(&rest.floats(1)?[0]),
+            })
+        });
+        let bones = bones.collect::<Result<_, String>>()?;
+        // Short ones take far more memory than their place in the file.
+        let count = rest.number()?;
+        if count > Self::MAX_ANIMATIONS {
+            return Err("has too many animations".into());
+        }
+        let mut animations = Vec::new();
+        for _ in 0..count {
+            let name = rest.name()?;
+            let mut tracks = Vec::new();
+            let count = rest.number()?;
+            if count > Self::MAX_BONES * Values::KINDS {
+                return Err("has an animation with too many parts".into());
+            }
+            for _ in 0..count {
+                let head = rest.take(3, 1)?;
+                let count = rest.number()?;
+                if count == 0 {
+                    return Err("has an animation without values".into());
+                }
+                tracks.push(Track {
+                    bone: head[0],
+                    step: match head[1] {
+                        0 => false,
+                        1 => true,
+                        _ => return Err("has an animation of an unknown kind".into()),
+                    },
+                    times: rest.floats(count)?.into_iter().map(|[n]| n).collect(),
+                    values: match head[2] {
+                        0 => Values::Position(vectors(rest, count)?),
+                        1 => {
+                            let values = rest.floats(count)?.into_iter();
+                            Values::Rotation(values.map(Quat::from_array).collect())
+                        }
+                        2 => Values::Scale(vectors(rest, count)?),
+                        _ => return Err("has an animation of an unknown kind".into()),
+                    },
+                });
+            }
+            animations.push(Animation { name, tracks });
+        }
+        Ok(Self { bones, animations })
+    }
+}
+
+/// In an engine file. No bone can have a parent with this number.
+const NO_PARENT: u8 = u8::MAX;
+
+fn vectors(rest: &mut Rest, count: usize) -> Result<Vec<Vec3>, String> {
+    let values = rest.floats(count)?.into_iter();
+    Ok(values.map(Vec3::from_array).collect())
+}
+
+fn is_rotation(rotation: Quat) -> bool {
+    (0.99..=1.01).contains(&rotation.length_squared())
+}
+
+fn check_names<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Result<(), Mistake> {
+    let mut seen = HashSet::new();
+    for name in names {
+        let length = 1..=Skeleton::MAX_NAME_BYTES;
+        if !length.contains(&name.len()) || name.contains(char::is_control) {
+            return Err(format!("has {what} with a name that is not allowed").into());
+        }
+        if !seen.insert(name) {
+            return Err(Mistake::with_fix(
+                format!("has two {what} with the name {name}"),
+                "rename one of them",
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl Track {
+    fn check(&self, bones: usize) -> Result<(), Mistake> {
+        if usize::from(self.bone) >= bones {
+            return Err("has an animation of a bone that does not exist".into());
+        }
+        let (count, allowed) = match &self.values {
+            Values::Position(values) | Values::Scale(values) => {
+                (values.len(), values.iter().all(|value| value.is_finite()))
+            }
+            Values::Rotation(values) => (values.len(), values.iter().copied().all(is_rotation)),
+        };
+        if !allowed {
+            return Err("has an animation with a number that is not allowed".into());
+        }
+        let times = &self.times;
+        if times.is_empty() || times.len() != count {
+            return Err("has an animation without a time for each value".into());
+        }
+        if times
+            .iter()
+            .any(|time| !(0.0..=Skeleton::MAX_SECONDS).contains(time))
+        {
+            return Err(Mistake::with_fix(
+                format!(
+                    "has an animation longer than {} seconds",
+                    Skeleton::MAX_SECONDS
+                ),
+                "make it shorter",
+            ));
+        }
+        match times.is_sorted_by(|a, b| a < b) {
+            true => Ok(()),
+            false => Err("has an animation whose times are out of order".into()),
+        }
+    }
+
+    fn apply(&self, seconds: f32, bone: &mut Transform) {
+        // The first one that is still to come.
+        let next = self.times.partition_point(|&time| time <= seconds);
+        let from = next.saturating_sub(1);
+        let to = match self.step {
+            true => from,
+            false => next.min(self.times.len() - 1),
+        };
+        let share = match to > from {
+            true => (seconds - self.times[from]) / (self.times[to] - self.times[from]),
+            false => 0.0,
+        };
+        match &self.values {
+            Values::Position(values) => bone.position = values[from].lerp(values[to], share),
+            Values::Rotation(values) => bone.rotation = turn(values[from], values[to], share),
+            Values::Scale(values) => bone.scale = values[from].lerp(values[to], share),
+        }
+    }
+}
+
+impl Values {
+    const KINDS: usize = 3;
+
+    fn kind(&self) -> u8 {
+        match self {
+            Self::Position(_) => 0,
+            Self::Rotation(_) => 1,
+            Self::Scale(_) => 2,
+        }
+    }
+}
+
+/// Turns the short way round, at the same speed all the way. As `Quat::slerp`,
+/// but without the functions of the system, so that the poses of servers and
+/// players differ by no more than rounding.
+fn turn(from: Quat, to: Quat, share: f32) -> Quat {
+    let dot = from.dot(to);
+    let to = if dot < 0.0 { -to } else { to };
+    let angle = libm::acosf(dot.abs().min(1.0));
+    let sin = libm::sinf(angle);
+    // Along such a short way, a straight line is as good.
+    let (a, b) = match sin < 0.001 {
+        true => (1.0 - share, share),
+        false => (
+            libm::sinf((1.0 - share) * angle) / sin,
+            libm::sinf(share * angle) / sin,
+        ),
+    };
+    Quat::from_vec4((Vec4::from(from) * a + Vec4::from(to) * b).normalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    fn track(step: bool, times: &[f32], values: Values) -> Track {
+        Track {
+            bone: 0,
+            step,
+            times: times.into(),
+            values,
+        }
+    }
+
+    /// An arm along +X with an elbow after 1 m.
+    fn arm(tracks: Vec<Track>) -> Skeleton {
+        let bone = |name: &str, parent, x| Bone {
+            name: name.into(),
+            parent,
+            rest: Transform {
+                position: Vec3::X * x,
+                ..Transform::NONE
+            },
+            to_bone: Mat4::from_translation(-Vec3::X * x),
+        };
+        Skeleton {
+            bones: vec![bone("upper", None, 0.0), bone("lower", Some(0), 1.0)],
+            animations: vec![Animation {
+                name: "wave".into(),
+                tracks,
+            }],
+        }
+    }
+
+    /// Where the hand is, 2 m along the arm.
+    #[track_caller]
+    fn assert_hand(skeleton: &Skeleton, seconds: f32, expected: [f32; 3]) {
+        let matrices = skeleton.matrices(skeleton.animations.first(), seconds);
+        let hand = matrices[1].transform_point3(Vec3::X * 2.0);
+        assert!(hand.distance(expected.into()) < 1e-5, "{hand} at {seconds}");
+    }
+
+    #[test]
+    fn bones_follow_their_parents() {
+        let turns = vec![Quat::IDENTITY, Quat::from_rotation_z(FRAC_PI_2)];
+        let turn = track(false, &[1.0, 3.0], Values::Rotation(turns));
+        let grow = Track {
+            bone: 1,
+            ..track(false, &[0.0], Values::Scale(vec![Vec3::splat(3.0)]))
+        };
+        let skeleton = arm(vec![turn, grow]);
+        skeleton.check().unwrap();
+        assert_eq!(skeleton.animations[0].seconds(), 3.0);
+        // The hand is 3 m from the elbow, which turns with the upper arm.
+        let half = 4.0 / 2f32.sqrt();
+        assert_hand(&skeleton, 2.0, [half, half, 0.0]);
+        assert_hand(&skeleton, 3.0, [0.0, 4.0, 0.0]);
+        // It stands still before and after.
+        for (seconds, expected) in [
+            (f32::NEG_INFINITY, [4.0, 0.0, 0.0]),
+            (f32::NAN, [4.0, 0.0, 0.0]),
+            (0.5, [4.0, 0.0, 0.0]),
+            (1e9, [0.0, 4.0, 0.0]),
+        ] {
+            assert_hand(&skeleton, seconds, expected);
+        }
+        let still = skeleton.matrices(None, 2.0);
+        assert_eq!(still, [Mat4::IDENTITY; 2]);
+    }
+
+    #[test]
+    fn values_change_slowly_or_at_once() {
+        let values = Values::Position(vec![Vec3::ZERO, Vec3::Z, Vec3::Y]);
+        let mut skeleton = arm(vec![track(false, &[0.0, 1.0, 3.0], values)]);
+        assert_hand(&skeleton, 0.25, [2.0, 0.0, 0.25]);
+        assert_hand(&skeleton, 2.0, [2.0, 0.5, 0.5]);
+        skeleton.animations[0].tracks[0].step = true;
+        assert_hand(&skeleton, 0.25, [2.0, 0.0, 0.0]);
+        assert_hand(&skeleton, 1.0, [2.0, 0.0, 1.0]);
+        assert_hand(&skeleton, 2.9, [2.0, 0.0, 1.0]);
+        assert_hand(&skeleton, 3.0, [2.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn bones_turn_the_short_way() {
+        let end = Quat::from_rotation_z(FRAC_PI_2);
+        for to in [end, -end] {
+            let values = Values::Rotation(vec![Quat::IDENTITY, to]);
+            let skeleton = arm(vec![track(false, &[0.0, 3.0], values)]);
+            let (y, x) = (FRAC_PI_2 / 3.0).sin_cos();
+            assert_hand(&skeleton, 1.0, [2.0 * x, 2.0 * y, 0.0]);
+        }
+    }
+
+    /// Each needs its place in memory, even with a single value.
+    #[test]
+    fn too_many_tracks_are_refused_before_they_are_read() {
+        let mut skeleton = arm(vec![]);
+        for (count, expected) in [(384, "too early"), (385, "too many parts")] {
+            let track = track(false, &[0.0], Values::Scale(vec![Vec3::ONE]));
+            skeleton.animations[0].tracks = vec![track; count];
+            let mut bytes = Vec::new();
+            skeleton.encode(&mut bytes);
+            bytes.pop();
+            let error = Skeleton::decode(2, &mut Rest(&bytes)).unwrap_err();
+            assert!(error.contains(expected), "{count}: {error}");
+        }
+    }
+
+    #[test]
+    fn what_makes_no_sense_is_refused() {
+        type Damage = fn(&mut Skeleton);
+        let cases: [(Damage, &str); 17] = [
+            (|s| s.bones.clear(), "without bones"),
+            (
+                |s| s.bones = vec![s.bones[0].clone(); 129],
+                "than 128 bones",
+            ),
+            (|s| s.bones[0].parent = Some(0), "before its parent"),
+            (|s| s.bones[1].name = "upper".into(), "two bones"),
+            (|s| s.bones[1].name.clear(), "a name"),
+            (|s| s.bones[1].name = "\n".into(), "a name"),
+            (|s| s.bones[1].name = "a".repeat(256), "a name"),
+            (|s| s.bones[1].rest.scale.x = f32::NAN, "a bone at"),
+            (
+                |s| s.bones[1].rest.rotation = Quat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+                "a bone at",
+            ),
+            (|s| s.bones[1].to_bone.x_axis.x = f32::INFINITY, "a bone at"),
+            (
+                |s| s.animations.push(s.animations[0].clone()),
+                "two animations",
+            ),
+            (|s| s.animations[0].tracks[0].bone = 2, "does not exist"),
+            (|s| s.animations[0].tracks[0].times[1] = 0.0, "out of order"),
+            (|s| s.animations[0].tracks[0].times[1] = 3601.0, "longer"),
+            (|s| s.animations[0].tracks[0].times[0] = f32::NAN, "longer"),
+            (
+                |s| s.animations[0].tracks[0].times.truncate(1),
+                "a time for",
+            ),
+            (
+                |s| s.animations[0].tracks.extend_from_within(..),
+                "two ways",
+            ),
+        ];
+        let values = || Values::Position(vec![Vec3::ZERO, Vec3::Z]);
+        for (damage, expected) in cases {
+            let mut skeleton = arm(vec![track(false, &[0.0, 1.0], values())]);
+            skeleton.check().unwrap();
+            damage(&mut skeleton);
+            let error = skeleton.check().unwrap_err();
+            assert!(error.message.contains(expected), "{error}");
+        }
+        let nan = Values::Scale(vec![Vec3::NAN]);
+        assert!(arm(vec![track(false, &[0.0], nan)]).check().is_err());
+        let zero = Values::Rotation(vec![Quat::from_xyzw(0.0, 0.0, 0.0, 0.0)]);
+        assert!(arm(vec![track(false, &[0.0], zero)]).check().is_err());
+        assert!(Skeleton::check_keys(Skeleton::MAX_KEYS).is_ok());
+        assert!(Skeleton::check_keys(Skeleton::MAX_KEYS + 1).is_err());
+    }
+}

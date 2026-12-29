@@ -4,13 +4,18 @@
 //! Makes models from glTF Binary files. `docs/models.md` describes them.
 
 mod file;
+mod skeleton;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use assets::{Importer, Importers, Material, Mesh, Mistake, Model, Point, Texture, Transparency};
-use file::{AlphaMode, EXPORT_AGAIN, F32, File, Node, Primitive, U8, U16, U32, get, printable};
-use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
+use assets::{
+    Importer, Importers, Material, Mesh, Mistake, Model, Point, Skeleton, Skin, Texture,
+    Transparency,
+};
+use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
+use glam::{Mat3, Mat4, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
+use skeleton::{Follow, Rig, Weights};
 
 pub struct GltfModule;
 
@@ -25,7 +30,7 @@ impl Module for GltfModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::with_others("gltf", 1, &["glb"], import);
+        let importer = Importer::with_others("gltf", 2, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -38,7 +43,7 @@ const FROM_GLTF: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Z, Vec4::NEG_Y, Vec4::W);
 /// picture that is read.
 const MOVED_TEXTURE: &str = "KHR_texture_transform";
 
-/// Reads a model that does not move. `importers` read the pictures in it.
+/// Reads a model with its skeleton and animations. `importers` read the pictures in it.
 pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
     let file = File::read(file)?;
     let mut required = file.document.extensions_required.iter();
@@ -48,11 +53,16 @@ pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
             format!("{EXPORT_AGAIN}, without compression"),
         ));
     }
-    if !file.document.animations.is_empty() {
-        return Err(moves("animations"));
-    }
-    let places = places(&file)?;
+    let (places, mut rig) = places(&file)?;
     check_size(&file, &places)?;
+    for skin in places.iter().filter_map(|place| place.skin) {
+        rig.read_skin(&file, skin)?;
+    }
+    let loose = |place: &Place| place.skin.is_none() && place.bone.is_none();
+    let still = match !rig.bones.is_empty() && places.iter().any(loose) {
+        true => Some(rig.add_still()?),
+        false => None,
+    };
     let mut builder = Builder {
         file: &file,
         importers,
@@ -60,64 +70,94 @@ pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
         textures: Vec::new(),
         looks: HashMap::new(),
     };
-    for (mesh, place) in places {
-        for primitive in &file.document.meshes[mesh].primitives {
-            builder.add(primitive, place)?;
+    for place in places {
+        let (matrix, follow) = match (place.skin, place.bone) {
+            (Some(skin), _) => rig.skin(skin),
+            (None, Some(bone)) => rig.held(bone, place.matrix),
+            (None, None) => (place.matrix, still.map_or(Follow::Nothing, Follow::One)),
+        };
+        for primitive in &file.document.meshes[place.mesh].primitives {
+            builder.add(primitive, matrix, &follow)?;
         }
     }
-    Model::new(builder.meshes.into_values().collect(), builder.textures)
+    let skeleton = match rig.bones.is_empty() {
+        true if file.document.animations.is_empty() => None,
+        true => {
+            return Err(Mistake::with_fix(
+                "has animations, but no bones that they could move",
+                "let bones move it, or export the model again without animations",
+            ));
+        }
+        false => Some(Skeleton {
+            animations: rig.animations(&file)?,
+            bones: rig.bones,
+        }),
+    };
+    let meshes = builder.meshes.into_values().collect();
+    Model::new(meshes, builder.textures, skeleton)
 }
 
-fn moves(what: &str) -> Mistake {
+fn shape_keys() -> Mistake {
     Mistake::with_fix(
-        format!("has {what}, but models can't move yet"),
-        format!("{EXPORT_AGAIN}, without {what}"),
+        "has shape keys, but they can't be used yet",
+        format!("{EXPORT_AGAIN}, without shape keys"),
     )
 }
 
-/// Every mesh of the scene that opens first, and where it is.
-fn places(file: &File) -> Result<Vec<(usize, Mat4)>, Mistake> {
+/// A mesh of the scene.
+struct Place {
+    mesh: usize,
+    skin: Option<usize>,
+    /// The nearest bone that it hangs on.
+    bone: Option<u8>,
+    /// Where it is in the world.
+    matrix: Mat4,
+}
+
+/// Everything in the scene that opens first.
+fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
     let document = &file.document;
     let scene = get(&document.scenes, document.scene, "a scene")?;
+    let joints = document.skins.iter().flat_map(|skin| &skin.joints);
+    let joints: HashSet<usize> = joints.copied().collect();
     let mut seen = vec![false; document.nodes.len()];
-    let mut places = Vec::new();
-    let mut left: Vec<_> = scene.nodes.iter().map(|&node| (node, FROM_GLTF)).collect();
-    while let Some((index, parent)) = left.pop() {
+    let (mut places, mut rig) = (Vec::new(), Rig::default());
+    // With the place of the parent in the world, its nearest bone, and its place
+    // seen from there.
+    let start = |&node| (node, FROM_GLTF, None, FROM_GLTF);
+    let mut left: Vec<_> = scene.nodes.iter().map(start).collect();
+    while let Some((index, parent, mut bone, between)) = left.pop() {
         let node = get(&document.nodes, index, "an object")?;
         if std::mem::replace(&mut seen[index], true) {
             return Err("has an object that is in two places".into());
         }
-        let place = parent * transform(node)?;
-        if let Some(mesh) = node.mesh {
-            if node.skin.is_some() {
-                return Err(moves("a skeleton"));
-            }
-            get(&document.meshes, mesh, "a mesh")?;
-            places.push((mesh, place));
+        let own = skeleton::matrix(node)?;
+        let matrix = parent * own;
+        let mut within = between * own;
+        if joints.contains(&index) {
+            bone = Some(rig.add(index, node, bone, between, matrix)?);
+            within = Mat4::IDENTITY;
         }
-        left.extend(node.children.iter().map(|&child| (child, place)));
+        if let Some(mesh) = node.mesh {
+            get(&document.meshes, mesh, "a mesh")?;
+            places.push(Place {
+                mesh,
+                skin: node.skin,
+                bone,
+                matrix,
+            });
+        }
+        let children = node.children.iter();
+        left.extend(children.map(|&child| (child, matrix, bone, within)));
     }
-    Ok(places)
-}
-
-fn transform(node: &Node) -> Result<Mat4, Mistake> {
-    if let Some(matrix) = &node.matrix {
-        return Ok(Mat4::from_cols_array(matrix));
-    }
-    let rotation = Quat::from_array(node.rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]));
-    let rotation = Vec4::from(rotation).try_normalize();
-    Ok(Mat4::from_scale_rotation_translation(
-        node.scale.map_or(Vec3::ONE, Vec3::from),
-        Quat::from_vec4(rotation.ok_or("has an object with a rotation that is not allowed")?),
-        node.translation.map_or(Vec3::ZERO, Vec3::from),
-    ))
+    Ok((places, rig))
 }
 
 /// Before anything of that size is made. The same mesh can be in many places.
-fn check_size(file: &File, places: &[(usize, Mat4)]) -> Result<(), Mistake> {
+fn check_size(file: &File, places: &[Place]) -> Result<(), Mistake> {
     let mut sizes: HashMap<usize, usize> = HashMap::new();
     let mut triangles = 0usize;
-    for &(mesh, _) in places {
+    for &Place { mesh, .. } in places {
         let size = match sizes.get(&mesh) {
             Some(size) => *size,
             None => {
@@ -142,7 +182,7 @@ fn triangles_of(file: &File, primitive: &Primitive) -> Result<usize, Mistake> {
         ));
     }
     if !primitive.targets.is_empty() {
-        return Err(moves("shape keys"));
+        return Err(shape_keys());
     }
     let corners = match primitive.indices {
         Some(indices) => file.elements(indices, "SCALAR", &[U8, U16, U32])?,
@@ -172,7 +212,7 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn add(&mut self, primitive: &Primitive, place: Mat4) -> Result<(), Mistake> {
+    fn add(&mut self, primitive: &Primitive, place: Mat4, follow: &Follow) -> Result<(), Mistake> {
         let file = self.file;
         let material = primitive.material;
         let material = material.map(|index| get(&file.document.materials, index, "a material"));
@@ -202,16 +242,13 @@ impl Builder<'_> {
         let corners = corners.map(|index| file.elements(index, "SCALAR", &[U8, U16, U32]));
         let corners = corners.transpose()?;
 
-        let turn = Mat3::from_mat4(place);
+        let weights = match follow {
+            Follow::Bones(_) => Some(Weights::read(file, primitive)?),
+            Follow::Nothing | Follow::One(_) => None,
+        };
+
         // What a mirror shows has its triangles the wrong way round.
-        let mirrored = turn.determinant() < 0.0;
-        let side = if mirrored { -1.0 } else { 1.0 };
-        // Normals stay at right angles to the surface when it is stretched.
-        let turn_normals = Mat3::from_cols(
-            turn.y_axis.cross(turn.z_axis) * side,
-            turn.z_axis.cross(turn.x_axis) * side,
-            turn.x_axis.cross(turn.y_axis) * side,
-        );
+        let mirrored = Mat3::from_mat4(place).determinant() < 0.0;
         // Only the points that are used, at their new places.
         let mut known: HashMap<u32, u32> = HashMap::new();
         for triangle in 0..corners.as_ref().map_or(positions.count, |c| c.count) / 3 {
@@ -219,7 +256,7 @@ impl Builder<'_> {
             for (i, new) in new.iter_mut().enumerate() {
                 let at = triangle * 3 + i;
                 let old = match &corners {
-                    Some(corners) => corners.index(at)?,
+                    Some(corners) => corners.whole::<1>(at)?[0],
                     None => at as u32,
                 };
                 if let Some(&point) = known.get(&old) {
@@ -227,24 +264,28 @@ impl Builder<'_> {
                     continue;
                 }
                 let index = old as usize;
-                let position = place.transform_point3(positions.floats(index)?.into());
                 let normal = match &normals {
-                    Some(normals) => {
-                        let normal = Vec3::from(normals.floats::<3>(index)?);
-                        if !normal.is_finite() {
-                            return Err("has a normal that is not a number".into());
-                        }
-                        (turn_normals * normal).try_normalize().unwrap_or(Vec3::Z)
-                    }
-                    None => Vec3::Z,
+                    Some(normals) => normals.floats(index)?,
+                    None => [0.0, 0.0, 1.0],
                 };
+                if !Vec3::from(normal).is_finite() {
+                    return Err("has a normal that is not a number".into());
+                }
                 let uv = uvs.as_ref().map(|uvs| uvs.floats(index)).transpose()?;
-                *new = mesh.points.len() as u32;
-                mesh.points.push(Point {
-                    position: position.into(),
-                    normal: normal.into(),
+                let point = Point {
+                    position: positions.floats(index)?,
+                    normal,
                     uv: uv.unwrap_or_default(),
-                });
+                };
+                *new = mesh.points.len() as u32;
+                mesh.points.push(point.moved(&place));
+                match (follow, &weights) {
+                    (Follow::Bones(bones), Some(weights)) => {
+                        mesh.skins.push(weights.skin(index, bones)?);
+                    }
+                    (Follow::One(bone), _) => mesh.skins.push(Skin::one(*bone)),
+                    _ => {}
+                }
                 // Without normals, each triangle is flat and shares no points.
                 if normals.is_some() {
                     known.insert(old, *new);
@@ -296,6 +337,7 @@ impl Builder<'_> {
                 AlphaMode::Blend => Transparency::Blended,
             },
             points: Vec::new(),
+            skins: Vec::new(),
             triangles: Vec::new(),
         })
     }

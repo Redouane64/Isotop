@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Asset, Material, Mistake, Texture, Transparency};
+use glam::{Mat3, Mat4, Vec3};
+
+use crate::rest::Rest;
+use crate::{Asset, Material, Mistake, Skeleton, Skin, Texture, Transparency};
 
 /// Something with a shape, such as a chair. In metres, with +Z up.
 #[derive(Clone, Debug, PartialEq)]
@@ -9,6 +12,8 @@ pub struct Model {
     /// One for each material.
     pub meshes: Vec<Mesh>,
     pub textures: Vec<Texture>,
+    /// None if it never moves.
+    pub skeleton: Option<Skeleton>,
 }
 
 /// The triangles of a model that look alike.
@@ -19,7 +24,10 @@ pub struct Mesh {
     /// Which of `Model::textures` it shows.
     pub texture: u32,
     pub transparency: Transparency,
+    /// Where they are while no bone moves them.
     pub points: Vec<Point>,
+    /// One for each of `points` if the model has a skeleton, or else empty.
+    pub skins: Vec<Skin>,
     /// Each names three of `points`, counter-clockwise seen from the front.
     pub triangles: Vec<[u32; 3]>,
 }
@@ -35,6 +43,7 @@ pub struct Point {
 }
 
 const POINT_BYTES: usize = 32;
+const SKIN_BYTES: usize = 12;
 
 impl Model {
     /// Hard limits, which no setting can raise.
@@ -48,7 +57,11 @@ impl Model {
     pub const MAX_UV: f32 = 10_000.0;
 
     /// Checks everything.
-    pub fn new(meshes: Vec<Mesh>, textures: Vec<Texture>) -> Result<Self, Mistake> {
+    pub fn new(
+        meshes: Vec<Mesh>,
+        textures: Vec<Texture>,
+        skeleton: Option<Skeleton>,
+    ) -> Result<Self, Mistake> {
         let triangles = meshes.iter().map(|mesh| mesh.triangles.len()).sum();
         Self::check_triangles(triangles)?;
         if meshes.len() > Self::MAX_MATERIALS || textures.len() > Self::MAX_MATERIALS {
@@ -58,10 +71,18 @@ impl Model {
             ));
         }
         Self::check_textures(&textures)?;
-        for mesh in &meshes {
-            mesh.check(textures.len())?;
+        if let Some(skeleton) = &skeleton {
+            skeleton.check()?;
         }
-        Ok(Self { meshes, textures })
+        let bones = skeleton.as_ref().map(|skeleton| skeleton.bones.len());
+        for mesh in &meshes {
+            mesh.check(textures.len(), bones)?;
+        }
+        Ok(Self {
+            meshes,
+            textures,
+            skeleton,
+        })
     }
 
     /// Importers call this before they make room for the triangles.
@@ -107,7 +128,19 @@ impl Model {
 }
 
 impl Mesh {
-    fn check(&self, textures: usize) -> Result<(), Mistake> {
+    /// Its points where bones move them. `bones` are from `Skeleton::matrices`.
+    pub fn bent(&self, bones: &[Mat4]) -> Vec<Point> {
+        let points = self.points.iter().zip(&self.skins);
+        let bent = points.map(|(point, skin)| {
+            let bones = skin.bones.map(|bone| bones[usize::from(bone)]);
+            let shares = skin.weights.map(|w| f32::from(w) / f32::from(Skin::WHOLE));
+            let parts = bones.into_iter().zip(shares);
+            point.moved(&parts.map(|(bone, share)| bone * share).sum())
+        });
+        bent.collect()
+    }
+
+    fn check(&self, textures: usize, bones: Option<usize>) -> Result<(), Mistake> {
         if !Material::is_name(&self.material) {
             return Err("has a material with a name that is not allowed".into());
         }
@@ -121,11 +154,42 @@ impl Mesh {
         if self.points.len() > corners.len() {
             return Err("has points that no triangle uses".into());
         }
+        if self.skins.len() != bones.map_or(0, |_| self.points.len()) {
+            return Err("has a skeleton that does not fit its points".into());
+        }
+        let bones = bones.unwrap_or(0);
+        for skin in &self.skins {
+            if skin.bones.iter().any(|&bone| usize::from(bone) >= bones) {
+                return Err("has a point that follows a bone that does not exist".into());
+            }
+            let whole: u32 = skin.weights.iter().map(|&weight| u32::from(weight)).sum();
+            if whole != u32::from(Skin::WHOLE) || !skin.weights.is_sorted_by(|a, b| a >= b) {
+                return Err("has a point with weights that are not allowed".into());
+            }
+        }
         self.points.iter().try_for_each(Point::check)
     }
 }
 
 impl Point {
+    /// With a normal that stays at right angles to the surface.
+    pub fn moved(&self, by: &Mat4) -> Self {
+        let turn = Mat3::from_mat4(*by);
+        let normals = Mat3::from_cols(
+            turn.y_axis.cross(turn.z_axis),
+            turn.z_axis.cross(turn.x_axis),
+            turn.x_axis.cross(turn.y_axis),
+        );
+        // In a mirror, they would point into the surface.
+        let side = if turn.determinant() < 0.0 { -1.0 } else { 1.0 };
+        let normal = normals * Vec3::from(self.normal) * side;
+        Self {
+            position: by.transform_point3(self.position.into()).into(),
+            normal: normal.try_normalize().unwrap_or(Vec3::Z).into(),
+            uv: self.uv,
+        }
+    }
+
     fn check(&self) -> Result<(), Mistake> {
         // Also refuses what is not a number.
         let within = |numbers: &[f32], max| numbers.iter().all(|n| n.abs() <= max);
@@ -156,12 +220,13 @@ impl Point {
 
 impl Asset for Model {
     const KIND: &'static str = "model";
-    const FORMAT: u32 = 1;
-    /// Enough for the largest one with its textures.
+    const FORMAT: u32 = 2;
+    /// Enough for the largest one with its textures and animations.
     const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
-    /// The textures, each after its length, and the meshes, each after the length
-    /// of its name, its transparency, its texture and how much of it there is.
+    /// The textures, each after its length, the number of bones, with the skeleton
+    /// if there are any, and the meshes, each after its name, its transparency,
+    /// its texture and how much of it there is.
     fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         let number = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
@@ -171,15 +236,25 @@ impl Asset for Model {
             number(&mut bytes, texture.len());
             bytes.extend(texture);
         }
+        let bones = self.skeleton.as_ref().map_or(0, |s| s.bones.len());
+        number(&mut bytes, bones);
+        if let Some(skeleton) = &self.skeleton {
+            skeleton.encode(&mut bytes);
+        }
         number(&mut bytes, self.meshes.len());
         for mesh in &self.meshes {
-            bytes.extend([mesh.material.len() as u8, mesh.transparency as u8]);
+            bytes.push(mesh.material.len() as u8);
             bytes.extend(mesh.material.bytes());
+            bytes.push(mesh.transparency as u8);
             number(&mut bytes, mesh.texture as usize);
             number(&mut bytes, mesh.points.len());
             number(&mut bytes, mesh.triangles.len());
             let points = mesh.points.iter().flat_map(Point::numbers);
             bytes.extend(points.flat_map(f32::to_le_bytes));
+            for skin in &mesh.skins {
+                bytes.extend(skin.bones);
+                bytes.extend(skin.weights.iter().flat_map(|w| w.to_le_bytes()));
+            }
             let corners = mesh.triangles.as_flattened().iter();
             bytes.extend(corners.flat_map(|corner| corner.to_le_bytes()));
         }
@@ -189,30 +264,38 @@ impl Asset for Model {
     fn decode(bytes: &[u8]) -> Result<Self, String> {
         let mut rest = Rest(bytes);
         let mut textures = Vec::new();
-        for _ in 0..rest.few()? {
+        for _ in 0..few(&mut rest)? {
             let length = rest.number()?;
             textures.push(Texture::decode(rest.take(length, 1)?)?);
         }
+        let skeleton = match rest.number()? {
+            0 => None,
+            bones if bones > Skeleton::MAX_BONES => return Err("has too many bones".into()),
+            bones => Some(Skeleton::decode(bones, &mut rest)?),
+        };
         let mut meshes = Vec::new();
-        for _ in 0..rest.few()? {
-            let head = rest.take(2, 1)?;
-            let name = rest.take(head[0].into(), 1)?;
+        for _ in 0..few(&mut rest)? {
+            let material = rest.name()?;
+            let transparency = rest.take(1, 1)?[0];
             let texture = rest.number()? as u32;
             let (points, triangles) = (rest.number()?, rest.number()?);
-            let points = rest.take(points, POINT_BYTES)?.as_chunks::<4>().0;
-            let points = points.as_chunks().0.iter().map(|point| {
-                let [x, y, z, nx, ny, nz, u, v] = point.map(f32::from_le_bytes);
-                Point {
-                    position: [x, y, z],
-                    normal: [nx, ny, nz],
-                    uv: [u, v],
-                }
+            let skins = skeleton.as_ref().map_or(0, |_| points);
+            let points = rest.floats::<{ POINT_BYTES / 4 }>(points)?.into_iter();
+            let points = points.map(|[x, y, z, nx, ny, nz, u, v]| Point {
+                position: [x, y, z],
+                normal: [nx, ny, nz],
+                uv: [u, v],
+            });
+            let skins = rest.take(skins, SKIN_BYTES)?.as_chunks::<SKIN_BYTES>().0;
+            let skins = skins.iter().map(|&[a, b, c, d, ref weights @ ..]| Skin {
+                bones: [a, b, c, d],
+                weights: std::array::from_fn(|i| u16::from_le_bytes(weights.as_chunks().0[i])),
             });
             let corners = rest.take(triangles, 12)?.as_chunks::<4>().0;
             let triangles = corners.as_chunks().0.iter();
             meshes.push(Mesh {
-                material: String::from_utf8(name.into()).map_err(|_| "has a damaged name")?,
-                transparency: match head[1] {
+                material,
+                transparency: match transparency {
                     0 => Transparency::None,
                     1 => Transparency::CutOut,
                     2 => Transparency::Blended,
@@ -220,13 +303,14 @@ impl Asset for Model {
                 },
                 texture,
                 points: points.collect(),
+                skins: skins.collect(),
                 triangles: triangles.map(|t| t.map(u32::from_le_bytes)).collect(),
             });
         }
         if !rest.0.is_empty() {
             return Err("goes on after its end".into());
         }
-        Self::new(meshes, textures).map_err(|mistake| mistake.message)
+        Self::new(meshes, textures, skeleton).map_err(|mistake| mistake.message)
     }
 
     /// A cube of one metre that stands on the ground.
@@ -260,9 +344,10 @@ impl Asset for Model {
             texture: 0,
             transparency: Transparency::None,
             points,
+            skins: Vec::new(),
             triangles,
         };
-        Self::new(vec![mesh], vec![Texture::placeholder()]).expect("it is a cube")
+        Self::new(vec![mesh], vec![Texture::placeholder()], None).expect("it is a cube")
     }
 
     fn limit(&mut self, texture_size: u32) -> bool {
@@ -279,36 +364,110 @@ impl Asset for Model {
     }
 }
 
-/// What is still to be read.
-struct Rest<'a>(&'a [u8]);
-
-impl<'a> Rest<'a> {
-    fn take(&mut self, count: usize, size: usize) -> Result<&'a [u8], String> {
-        let length = count.checked_mul(size);
-        let split = length.and_then(|length| self.0.split_at_checked(length));
-        let (taken, rest) = split.ok_or("ends too early")?;
-        self.0 = rest;
-        Ok(taken)
-    }
-
-    fn number(&mut self) -> Result<usize, String> {
-        let bytes = self.take(1, 4)?.as_chunks().0[0];
-        Ok(u32::from_le_bytes(bytes) as usize)
-    }
-
-    /// How many textures or meshes follow. Checked before they are read, because
-    /// millions of empty ones take far more memory than the file.
-    fn few(&mut self) -> Result<usize, String> {
-        match self.number()? {
-            count if count > Model::MAX_MATERIALS => Err("has too many materials".into()),
-            count => Ok(count),
-        }
+/// How many textures or meshes follow. Checked before they are read, because
+/// millions of empty ones take far more memory than the file.
+fn few(rest: &mut Rest) -> Result<usize, String> {
+    match rest.number()? {
+        count if count > Model::MAX_MATERIALS => Err("has too many materials".into()),
+        count => Ok(count),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Animation, Bone, Track, Transform, Values};
+    use glam::Quat;
+
+    /// The placeholder, whose upper half follows a second bone, one metre up.
+    fn with_bones() -> Model {
+        let mut model = Model::placeholder();
+        model.limit(4);
+        let bone = |name: &str, parent, z| Bone {
+            name: name.into(),
+            parent,
+            rest: Transform {
+                position: Vec3::Z * z,
+                ..Transform::NONE
+            },
+            to_bone: Mat4::from_translation(-Vec3::Z * z),
+        };
+        let quarter = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        let track = |values, times: &[f32], step| Track {
+            bone: 1,
+            step,
+            times: times.into(),
+            values,
+        };
+        model.skeleton = Some(Skeleton {
+            bones: vec![bone("low", None, 0.0), bone("high", Some(0), 1.0)],
+            animations: vec![Animation {
+                name: "nod".into(),
+                tracks: vec![
+                    track(
+                        Values::Rotation(vec![Quat::IDENTITY, quarter]),
+                        &[0.0, 1.0],
+                        false,
+                    ),
+                    track(Values::Position(vec![Vec3::Z]), &[0.5], true),
+                    track(Values::Scale(vec![Vec3::ONE]), &[0.5], true),
+                ],
+            }],
+        });
+        let points = model.meshes[0].points.iter();
+        let skins = points.map(|point| Skin::one((point.position[2] > 0.5).into()));
+        model.meshes[0].skins = skins.collect();
+        model
+    }
+
+    #[test]
+    fn bones_bend_a_model() {
+        let model = with_bones();
+        let skeleton = model.skeleton.as_ref().unwrap();
+        let mesh = &model.meshes[0];
+        assert_eq!(mesh.bent(&skeleton.matrices(None, 0.0)), mesh.points);
+        let bent = mesh.bent(&skeleton.matrices(Some(&skeleton.animations[0]), 1.0));
+        for (old, new) in mesh.points.iter().zip(bent) {
+            let (old_at, old_normal) = (Vec3::from(old.position), Vec3::from(old.normal));
+            let (at, normal) = (Vec3::from(new.position), Vec3::from(new.normal));
+            // A quarter turn around the edge along X at a height of 1 m.
+            let (expected, expected_normal) = match old_at.z > 0.5 {
+                true => (
+                    Vec3::new(old_at.x, 0.0, 1.0 + old_at.y),
+                    Vec3::new(old_normal.x, -old_normal.z, old_normal.y),
+                ),
+                false => (old_at, old_normal),
+            };
+            assert!(at.distance(expected) < 1e-6, "{old:?} {new:?}");
+            assert!(normal.distance(expected_normal) < 1e-6, "{old:?} {new:?}");
+        }
+    }
+
+    #[test]
+    fn bones_that_do_not_fit_are_refused() {
+        type Damage = fn(&mut Model);
+        let cases: [(Damage, &str); 7] = [
+            (|m| m.skeleton = None, "does not fit"),
+            (|m| m.meshes[0].skins.truncate(3), "does not fit"),
+            (|m| m.meshes[0].skins[3].bones[3] = 2, "does not exist"),
+            (|m| m.meshes[0].skins[3].weights[0] -= 1, "weights"),
+            (|m| m.meshes[0].skins[3].weights = [0; 4], "weights"),
+            (
+                |m| m.meshes[0].skins[3].weights = [1, 65534, 0, 0],
+                "weights",
+            ),
+            (
+                |m| m.skeleton.as_mut().unwrap().bones[0].parent = Some(1),
+                "parent",
+            ),
+        ];
+        for (damage, expected) in cases {
+            let mut model = with_bones();
+            damage(&mut model);
+            let error = Model::new(model.meshes, model.textures, model.skeleton).unwrap_err();
+            assert!(error.message.contains(expected), "{error}");
+        }
+    }
 
     #[test]
     fn an_engine_file_holds_all_of_it() {
@@ -317,6 +476,12 @@ mod tests {
         assert_eq!(model.warning(), None);
         assert!(model.limit(16));
         assert!(model.warning().unwrap().message.contains("64 x 64"));
+        let bytes = model.encode();
+        assert_eq!(Model::decode(&bytes).as_ref(), Ok(&model));
+        for end in 0..bytes.len() {
+            assert!(Model::decode(&bytes[..end]).is_err(), "{end}");
+        }
+        let model = with_bones();
         let bytes = model.encode();
         assert_eq!(Model::decode(&bytes).as_ref(), Ok(&model));
         for end in 0..bytes.len() {
@@ -350,8 +515,10 @@ mod tests {
         let mut bytes = Model::placeholder().encode();
         bytes[0] = 65;
         assert!(Model::decode(&bytes).unwrap_err().contains("too many"));
-        let meshes = [[0; 4], [65, 0, 0, 0]].concat();
-        assert!(Model::decode(&meshes).unwrap_err().contains("too many"));
+        for start in [&[][..], &[0; 4], &[0; 8]] {
+            let bytes = [start, &[129, 0, 0, 0]].concat();
+            assert!(Model::decode(&bytes).unwrap_err().contains("too many"));
+        }
     }
 
     #[test]
@@ -359,11 +526,12 @@ mod tests {
         let Model {
             mut meshes,
             textures,
+            ..
         } = Model::placeholder();
         meshes[0].triangles = vec![[0, 1, 2]; Model::MAX_TRIANGLES];
-        assert!(Model::new(meshes.clone(), textures.clone()).is_ok());
+        assert!(Model::new(meshes.clone(), textures.clone(), None).is_ok());
         meshes[0].triangles.push([0, 1, 2]);
-        let error = Model::new(meshes, textures).unwrap_err();
+        let error = Model::new(meshes, textures, None).unwrap_err();
         assert!(error.message.contains("50001"), "{error}");
         assert!(error.fix.is_some());
     }

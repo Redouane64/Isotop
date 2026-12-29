@@ -70,6 +70,8 @@ shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --
 
 "$editor" screenshot-model --folder showcase --model models/drum.glb --renderer gl \
     --output model.png >/dev/null
+"$editor" screenshot-model --folder showcase --model models/plant.glb --renderer gl \
+    --animation sway --at 0.25 --output skeleton.png >/dev/null
 
 for renderer in gl soft; do
     "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \

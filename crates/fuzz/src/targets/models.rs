@@ -4,7 +4,10 @@
 //! Models: files from Blender, and what they are converted to.
 
 use crate::{Shape, Target};
-use assets::{Asset, Importers, Model, Texture};
+use assets::{
+    Animation, Asset, Bone, Importers, Model, Skeleton, Skin, Texture, Track, Transform, Values,
+};
+use glam::{Mat4, Quat, Vec3};
 use modules::Registry;
 use std::time::Duration;
 
@@ -15,17 +18,30 @@ const MIB: usize = 1 << 20;
 const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MAX_FILE_BYTES;
 
 /// Two triangles with every attribute, in a stretched, mirrored and turned object
-/// inside another, and one without indices, normals or a material.
+/// inside another, and one without indices, normals or a material. Then a rig: a
+/// triangle that follows two bones in a turned object, with an animation of both.
 const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
-"scenes" : [ { "nodes" : [ 0 , 2 ] } ] ,
+"scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
 "nodes" : [
 { "children" : [ 1 ] , "translation" : [ 1 , 2 , 3 ] , "rotation" : [ 0 , 1 , 0 , 1 ] } ,
 { "mesh" : 0 , "scale" : [ -2 , 1 , 0.5 ] } ,
-{ "mesh" : 1 , "matrix" : [ 1 , 0 , 0 , 0 , 0 , 1 , 0 , 0 , 0 , 0 , 1 , 0 , 5 , 0 , 0 , 1 ] } ] ,
+{ "mesh" : 1 , "matrix" : [ 1 , 0 , 0 , 0 , 0 , 1 , 0 , 0 , 0 , 0 , 1 , 0 , 5 , 0 , 0 , 1 ] } ,
+{ "children" : [ 4 ] , "rotation" : [ 1 , 0 , 0 , 1 ] , "scale" : [ 2 , 2 , 2 ] } ,
+{ "name" : "low" , "children" : [ 5 ] } ,
+{ "name" : "high" , "translation" : [ 0 , 1 , 0 ] } ,
+{ "mesh" : 2 , "skin" : 0 } ] ,
+"skins" : [ { "joints" : [ 4 , 5 ] , "inverseBindMatrices" : 6 } ] ,
+"animations" : [ { "name" : "walk" , "channels" : [
+{ "sampler" : 0 , "target" : { "node" : 5 , "path" : "rotation" } } ,
+{ "sampler" : 1 , "target" : { "node" : 4 , "path" : "translation" } } ,
+{ "sampler" : 1 , "target" : { "node" : 4 , "path" : "scale" } } ] , "samplers" : [
+{ "input" : 7 , "output" : 8 , "interpolation" : "LINEAR" } ,
+{ "input" : 7 , "output" : 9 , "interpolation" : "STEP" } ] } ] ,
 "meshes" : [
 { "primitives" : [ { "attributes" : { "POSITION" : 0 , "NORMAL" : 1 , "TEXCOORD_0" : 2 } , "indices" : 3 , "material" : 0 , "mode" : 4 } ,
 { "attributes" : { "POSITION" : 0 , "TEXCOORD_1" : 4 } , "indices" : 3 , "material" : 1 } ] } ,
-{ "primitives" : [ { "attributes" : { "POSITION" : 5 } } ] } ] ,
+{ "primitives" : [ { "attributes" : { "POSITION" : 5 } } ] } ,
+{ "primitives" : [ { "attributes" : { "POSITION" : 5 , "JOINTS_0" : 10 , "WEIGHTS_0" : 11 } } ] } ] ,
 "materials" : [
 { "name" : "Paint.001" , "alphaMode" : "BLEND" , "pbrMetallicRoughness" : { "baseColorFactor" : [ 1 , 0.5 , 0 , 0.5 ] , "baseColorTexture" : { "index" : 0 } } } ,
 { "alphaMode" : "MASK" , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
@@ -37,11 +53,18 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
 { "bufferView" : 0 , "byteOffset" : 24 , "componentType" : 5126 , "count" : 4 , "type" : "VEC2" } ,
 { "bufferView" : 1 , "componentType" : 5123 , "count" : 6 , "type" : "SCALAR" } ,
 { "bufferView" : 0 , "byteOffset" : 24 , "componentType" : 5123 , "normalized" : true , "count" : 4 , "type" : "VEC2" } ,
-{ "bufferView" : 0 , "componentType" : 5126 , "count" : 3 , "type" : "VEC3" } ] ,
+{ "bufferView" : 0 , "componentType" : 5126 , "count" : 3 , "type" : "VEC3" } ,
+{ "bufferView" : 3 , "componentType" : 5126 , "count" : 2 , "type" : "MAT4" } ,
+{ "bufferView" : 3 , "byteOffset" : 128 , "componentType" : 5126 , "count" : 2 , "type" : "SCALAR" } ,
+{ "bufferView" : 3 , "byteOffset" : 136 , "componentType" : 5126 , "count" : 2 , "type" : "VEC4" } ,
+{ "bufferView" : 3 , "byteOffset" : 168 , "componentType" : 5126 , "count" : 2 , "type" : "VEC3" } ,
+{ "bufferView" : 3 , "byteOffset" : 192 , "componentType" : 5121 , "count" : 3 , "type" : "VEC4" } ,
+{ "bufferView" : 3 , "byteOffset" : 204 , "componentType" : 5121 , "normalized" : true , "count" : 3 , "type" : "VEC4" } ] ,
 "bufferViews" : [
 { "buffer" : 0 , "byteOffset" : 0 , "byteLength" : 128 , "byteStride" : 32 } ,
 { "buffer" : 0 , "byteOffset" : 128 , "byteLength" : 12 } ,
-{ "buffer" : 0 , "byteOffset" : 140 , "byteLength" : LENGTH } ] ,
+{ "buffer" : 0 , "byteOffset" : 356 , "byteLength" : LENGTH } ,
+{ "buffer" : 0 , "byteOffset" : 140 , "byteLength" : 216 } ] ,
 "buffers" : [ { "byteLength" : 1000 } ] }"#;
 
 /// What the description refers to.
@@ -53,6 +76,15 @@ fn data() -> Vec<u8> {
     }
     let corners = [0u16, 1, 2, 0, 2, 3];
     data.extend(corners.map(u16::to_le_bytes).as_flattened());
+    let unmoved = Mat4::IDENTITY.to_cols_array();
+    let lower = Mat4::from_translation(-Vec3::Y).to_cols_array();
+    let times = [0.5, 1.5];
+    let turns = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0];
+    let moves = [1.0, 1.0, 1.0, 2.0, 2.0, 2.0];
+    let numbers = [&unmoved[..], &lower, &times, &turns, &moves].concat();
+    data.extend(numbers.iter().flat_map(|n: &f32| n.to_le_bytes()));
+    data.extend([0, 1, 0, 0].repeat(3));
+    data.extend([255, 0, 0, 0, 100, 155, 0, 0, 0, 255, 0, 0]);
     data.extend(picture());
     data
 }
@@ -130,11 +162,64 @@ fn check(model: &Model) {
             assert!((length - 1.0).abs() < 0.02);
         }
     }
+    let Some(skeleton) = &model.skeleton else {
+        return;
+    };
+    assert!((1..=128).contains(&skeleton.bones.len()));
+    let end = |animation: &Animation| (Some(animation.clone()), animation.seconds());
+    let mut poses = vec![(None, 0.0)];
+    poses.extend(skeleton.animations.iter().take(4).map(end));
+    for (animation, end) in poses {
+        for seconds in [-1.0, end / 3.0, end, f32::NAN] {
+            let bones = skeleton.matrices(animation.as_ref(), seconds);
+            for mesh in &model.meshes {
+                assert_eq!(mesh.bent(&bones).len(), mesh.points.len());
+            }
+        }
+    }
+}
+
+/// The placeholder on two bones, with an animation.
+fn moving() -> Model {
+    let mut model = Model::placeholder();
+    model.limit(4);
+    let bone = |name: &str, parent| Bone {
+        name: name.into(),
+        parent,
+        rest: Transform::NONE,
+        to_bone: Mat4::IDENTITY,
+    };
+    let track = |step, values| Track {
+        bone: 1,
+        step,
+        times: vec![0.0, 1.0],
+        values,
+    };
+    let tracks = vec![
+        track(true, Values::Position(vec![Vec3::ZERO, Vec3::X])),
+        track(false, Values::Rotation(vec![Quat::IDENTITY; 2])),
+        track(false, Values::Scale(vec![Vec3::ONE; 2])),
+    ];
+    model.skeleton = Some(Skeleton {
+        bones: vec![bone("low", None), bone("high", Some(0))],
+        animations: vec![Animation {
+            name: "walk".into(),
+            tracks,
+        }],
+    });
+    for mesh in &mut model.meshes {
+        mesh.skins = vec![Skin::one(1); mesh.points.len()];
+    }
+    model
 }
 
 pub const GLTF: Target = Target {
     name: "gltf",
-    readers: &["model_gltf::import", "model_gltf::file::File::read"],
+    readers: &[
+        "model_gltf::import",
+        "model_gltf::file::File::read",
+        "model_gltf::skeleton::Weights::skin",
+    ],
     shape: Shape::Packet,
     seeds: || vec![glb(description().as_bytes(), &data())],
     max_len: 16 * 1024,
@@ -186,6 +271,13 @@ pub const GLTF_DESCRIPTION: Target = Target {
         "5125",
         "5126",
         "\"skin\"",
+        "\"joints\"",
+        "\"scale\"",
+        "\"weights\"",
+        "\"STEP\"",
+        "\"CUBICSPLINE\"",
+        "\"VEC4\"",
+        "\"MAT4\"",
         "\"targets\"",
         "\"sparse\"",
         "\"uri\"",
@@ -214,7 +306,7 @@ pub const MODEL: Target = Target {
     seeds: || {
         let mut model = Model::placeholder();
         model.limit(4);
-        vec![model.encode()]
+        vec![model.encode(), moving().encode()]
     },
     max_len: 4096,
     max_memory: MIB,
