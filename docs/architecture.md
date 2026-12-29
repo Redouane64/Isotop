@@ -198,7 +198,7 @@ The interface exists, as `crates/script_api`, with a tiny test language. Luau an
 - **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
 - **Plain data only:** scripts and the engine exchange numbers, text, positions and entity ids, never Luau objects.
 - **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script.
-- **Shared tests:** every language module must pass the same tests, and add its own for attempts to escape its sandbox. A tiny test language checks the interface before we settle it.
+- **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
 
 The file ending decides which module runs a script, so one game can mix languages while it moves from one to another.
 
