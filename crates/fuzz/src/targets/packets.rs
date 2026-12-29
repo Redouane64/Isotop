@@ -8,7 +8,7 @@ use game_shared::protocol::*;
 use glam::Vec3;
 use net_api::{MAX_PACKET, Transport};
 use net_udp::Udp;
-use physics_api::{Command, PlayerState};
+use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -138,6 +138,18 @@ pub fn to_client() -> Vec<ToClient> {
                     yaw: 3.0,
                     pitch: 0.5,
                     ducked: id % 2 == 0,
+                    riding: (id % 3 == 0).then_some(0),
+                })
+                .collect(),
+            motions: (0..others.into())
+                .take(MAX_MOTIONS)
+                .map(|mover| {
+                    let still = Motion::still(Vec3::X);
+                    let motion = match mover % 2 {
+                        0 => still.towards(tick, Vec3::Z, 0.03),
+                        _ => still,
+                    };
+                    (mover, motion)
                 })
                 .collect(),
         },

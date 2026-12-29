@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use game_shared::protocol::MAX_MOTIONS;
+use glam::Vec3;
+use physics_api::{Motion, Physics, PlayerState};
+use std::collections::VecDeque;
+use world::{EntityId, World};
+
+/// Doors, lifts and other entities with shapes: moves them as their logic says,
+/// and chooses what players have to be told about them.
+pub struct Movers {
+    list: Vec<Mover>,
+    /// The ones in `list` that have moved, in the order to send them. New
+    /// motions go first, and the others take turns, because packets get lost and
+    /// players join.
+    queue: VecDeque<usize>,
+}
+
+struct Mover {
+    entity: EntityId,
+    /// Position in `Map::movers`.
+    index: usize,
+    motion: Motion,
+    place: Vec3,
+}
+
+impl Movers {
+    pub fn new(world: &World) -> Self {
+        let mover = |entity| {
+            Some(Mover {
+                entity,
+                index: world.body(entity).ok()?.mover,
+                motion: Motion::default(),
+                place: Vec3::ZERO,
+            })
+        };
+        Self {
+            list: world.ids().filter_map(mover).collect(),
+            queue: VecDeque::new(),
+        }
+    }
+
+    /// Moves everything to its place at this tick, after the logic of the world
+    /// ran.
+    pub fn step(
+        &mut self,
+        tick: u32,
+        world: &mut World,
+        physics: &mut dyn Physics,
+        players: &mut [&mut PlayerState],
+    ) {
+        for (i, mover) in self.list.iter_mut().enumerate() {
+            let Ok(body) = world.body_mut(mover.entity) else {
+                continue; // The entity was removed, but its shapes stay.
+            };
+            let to = body.motion.at(tick);
+            body.blocked = to != mover.place && !physics.move_mover(mover.index, to, players);
+            if body.blocked {
+                body.motion = Motion::still(mover.place);
+            } else {
+                mover.place = to;
+            }
+            if body.motion != mover.motion {
+                mover.motion = body.motion;
+                self.queue.retain(|other| *other != i);
+                self.queue.push_front(i);
+            }
+        }
+    }
+
+    /// What to tell every player next.
+    pub fn news(&mut self, tick: u32) -> Vec<(u16, Motion)> {
+        let count = self.queue.len().min(MAX_MOTIONS);
+        self.queue.rotate_left(count);
+        let sent = self.queue.iter().skip(self.queue.len() - count);
+        sent.map(|i| &self.list[*i])
+            .map(|mover| (mover.index as u16, mover.motion.since(tick)))
+            .collect()
+    }
+}

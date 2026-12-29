@@ -75,7 +75,9 @@ In `register`, call `Registry::provide` for something that a program has only on
 
 In a module's `register`, call `registry.slot::<world::EntityTypes>().register(...)` with a `world::EntityType`: its name, its properties with their defaults, and its logic. Maps can use it at once. `crates/game_server/tests/entities.rs` has a complete example, from the text of a map to a running server.
 
-Logic runs on the server at every tick, oldest entity first. Keep its state in properties, not in the closure. Clients don't see entities yet.
+Logic runs on the server at every tick, oldest entity first. Keep its state in properties, not in the closure.
+
+An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Clients see nothing else of entities yet.
 
 ## Add a renderer
 

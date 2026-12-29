@@ -138,8 +138,10 @@ impl Scene {
         surface.material.get().surface.as_deref()
     }
 
-    /// `time` is how long textures have been scrolling, from any start.
-    pub fn draws(&self, figures: &[Figure], time: Duration) -> Vec<Draw> {
+    /// `movers` are distances from where the map puts them. They are there if the
+    /// list ends early. `time` is how long textures have been scrolling, from any
+    /// start.
+    pub fn draws(&self, figures: &[Figure], movers: &[Vec3], time: Duration) -> Vec<Draw> {
         let mut draws = Vec::new();
         for shown in &self.parts {
             let (surface, albedo) = &self.surfaces[shown.part.texture];
@@ -154,10 +156,12 @@ impl Scene {
                 uv_scale: 1.0 / look.scale,
                 uv_offset: look.scroll.map(offset),
             };
+            let place = shown.part.mover.and_then(|mover| movers.get(mover));
+            let transform = Mat4::from_translation(place.copied().unwrap_or_default());
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
                 mesh,
                 material,
-                transform: Mat4::IDENTITY,
+                transform,
             }));
         }
         for f in figures {

@@ -27,10 +27,10 @@
 
 use glam::Vec3;
 use net_api::MAX_PACKET;
-use physics_api::{Command, PlayerState};
+use physics_api::{Command, Motion, PlayerState};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -38,6 +38,8 @@ pub const MAX_PLAYERS: usize = 32;
 /// Recent commands are repeated in every packet in case some were lost.
 pub const MAX_COMMANDS: usize = 16;
 pub const MAX_NAME: usize = 64;
+/// Movers in one snapshot. More would not fit beside a full server's players.
+pub const MAX_MOTIONS: usize = 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -100,6 +102,9 @@ pub struct Snapshot {
     pub command: u32,
     pub you: PlayerState,
     pub others: Vec<Other>,
+    /// How some of the map's movers move, each until a newer one arrives. Movers
+    /// that never left their place are not sent.
+    pub motions: Vec<(u16, Motion)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +114,8 @@ pub struct Other {
     pub yaw: f32,
     pub pitch: f32,
     pub ducked: bool,
+    /// The mover this player stands on.
+    pub riding: Option<u16>,
 }
 
 /// Why a packet was not understood.
@@ -135,6 +142,10 @@ impl Writer {
         self.0.push(v);
         self
     }
+    fn u16(mut self, v: u16) -> Self {
+        self.0.extend(v.to_le_bytes());
+        self
+    }
     fn u32(mut self, v: u32) -> Self {
         self.0.extend(v.to_le_bytes());
         self
@@ -149,6 +160,13 @@ impl Writer {
     }
     fn vec3(self, v: Vec3) -> Self {
         self.f32(v.x).f32(v.y).f32(v.z)
+    }
+    fn motion(self, motion: Motion) -> Self {
+        let w = self.vec3(motion.end());
+        match motion.path() {
+            Some((from, start, ticks)) => w.u8(1).vec3(from).u32(start).u32(ticks),
+            None => w.u8(0),
+        }
     }
 }
 
@@ -184,6 +202,15 @@ impl Reader<'_> {
     }
     fn vec3(&mut self) -> Result<Vec3, Invalid> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
+    }
+    fn motion(&mut self) -> Result<Motion, Invalid> {
+        let to = self.vec3()?;
+        let motion = if self.flags(1)? != 0 {
+            Motion::new(self.vec3()?, to, self.u32()?, self.u32()?)
+        } else {
+            Some(Motion::still(to)).filter(|m| m.end() == to)
+        };
+        motion.ok_or(Invalid::Malformed)
     }
     fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
         let v = self.u8()?;
@@ -343,16 +370,20 @@ impl ToClient {
                 let w = w.u32(snapshot.tick).u32(snapshot.command);
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
                 let w = w.u8(snapshot.others.len() as u8);
+                let w = snapshot.others.iter().fold(w, |w, o| {
+                    let flags = u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1;
+                    let w = w.u8(o.id).vec3(o.position).f32(o.yaw).f32(o.pitch);
+                    let w = w.u8(flags);
+                    match o.riding {
+                        Some(mover) => w.u16(mover),
+                        None => w,
+                    }
+                });
+                let w = w.u8(snapshot.motions.len() as u8);
                 snapshot
-                    .others
+                    .motions
                     .iter()
-                    .fold(w, |w, o| {
-                        w.u8(o.id)
-                            .vec3(o.position)
-                            .f32(o.yaw)
-                            .f32(o.pitch)
-                            .u8(o.ducked.into())
-                    })
+                    .fold(w, |w, (mover, motion)| w.u16(*mover).motion(*motion))
                     .0
             }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
@@ -399,13 +430,22 @@ impl ToClient {
                 let count = r.count(MAX_PLAYERS)?;
                 let mut others = Vec::with_capacity(count);
                 for _ in 0..count {
+                    let (id, position) = (r.u8()?, r.vec3()?);
+                    let (yaw, pitch) = (r.f32()?, r.f32()?);
+                    let flags = r.flags(3)?;
                     others.push(Other {
-                        id: r.u8()?,
-                        position: r.vec3()?,
-                        yaw: r.f32()?,
-                        pitch: r.f32()?,
-                        ducked: r.flags(1)? != 0,
+                        id,
+                        position,
+                        yaw,
+                        pitch,
+                        ducked: flags & 1 != 0,
+                        riding: (flags & 2 != 0).then(|| r.u16()).transpose()?,
                     });
+                }
+                let count = r.count(MAX_MOTIONS)?;
+                let mut motions = Vec::with_capacity(count);
+                for _ in 0..count {
+                    motions.push((r.u16()?, r.motion()?));
                 }
                 let you = PlayerState {
                     position,
@@ -421,6 +461,7 @@ impl ToClient {
                         command,
                         you,
                         others,
+                        motions,
                     },
                 }
             }
@@ -466,6 +507,14 @@ mod tests {
             yaw: 0.5,
             pitch: 0.1,
             ducked: id % 2 == 0,
+            riding: Some(u16::from(id)),
+        };
+        let motion = |id: u16| {
+            let still = Motion::still(Vec3::new(0.0, -1.5, f32::from(id)));
+            match id {
+                0 => still,
+                _ => still.towards(100, Vec3::Z * 3.0, 0.1),
+            }
         };
         let you = PlayerState {
             on_ground: true,
@@ -492,6 +541,7 @@ mod tests {
                     command: 6,
                     you,
                     others: (0..MAX_PLAYERS as u8).map(other).collect(),
+                    motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                 },
             },
             ToClient::Bye { session: 3 },

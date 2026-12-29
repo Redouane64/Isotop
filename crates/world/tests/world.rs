@@ -31,6 +31,7 @@ fn door() -> EntityType {
 
 fn map_entity<'a>(type_name: &'a str, properties: &[(&'a str, &'a str)]) -> MapEntity<'a> {
     MapEntity {
+        body: None,
         type_name,
         properties: properties.to_vec(),
     }

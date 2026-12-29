@@ -79,11 +79,40 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     };
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
-    draw(renderer, camera, &scene.draws(&[], Duration::ZERO)).unwrap();
+    draw(renderer, camera, &scene.draws(&[], &[], Duration::ZERO)).unwrap();
     renderer.resize(640, 360).unwrap();
-    draw(renderer, camera, &scene.draws(&[figure], Duration::ZERO)).unwrap();
+    draw(
+        renderer,
+        camera,
+        &scene.draws(&[figure], &[], Duration::ZERO),
+    )
+    .unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
+}
+
+#[test]
+fn shapes_of_entities_are_drawn_where_they_moved() {
+    let map = b"isotope-map 1
+ambient 255 255 255
+spawn at 0 0 0
+entity door name door
+box min 3 -9 -9 max 4 9 9 texture crate entity door
+box min 8 -9 -9 max 9 9 9 texture metal";
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        let mut picture = |movers: &[Vec3]| {
+            let draws = scene.draws(&[], movers, Duration::ZERO);
+            draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
+            renderer.capture().unwrap().rgba
+        };
+        let closed = picture(&[]);
+        assert!(closed == picture(&[Vec3::ZERO]));
+        let open = picture(&[Vec3::Z * 20.0]);
+        assert!(open != closed, "{} left the door closed", backend.name);
+        assert!(open == picture(&[Vec3::Y * 20.0]), "both show the wall");
+    }
 }
 
 #[test]
@@ -169,7 +198,7 @@ fn draw_with(
     map: &str,
     files: &[(&'static str, Vec<u8>)],
     camera: Camera,
-    time: Duration,
+    (movers, time): (&[Vec3], Duration),
 ) -> Image {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
     let files = Files(files.iter().cloned().collect());
@@ -178,9 +207,9 @@ fn draw_with(
     let map = (map_text::FORMAT.parse)(map.as_bytes()).unwrap();
     let mut renderer = open(Some(backend)).unwrap();
     let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
-    draw(renderer.as_mut(), camera, &scene.draws(&[], time)).unwrap();
+    draw(renderer.as_mut(), camera, &scene.draws(&[], movers, time)).unwrap();
     // A second frame must not see what the first one left.
-    draw(renderer.as_mut(), camera, &scene.draws(&[], time)).unwrap();
+    draw(renderer.as_mut(), camera, &scene.draws(&[], movers, time)).unwrap();
     renderer.capture().unwrap()
 }
 
@@ -212,7 +241,13 @@ fn backends_draw_every_material_setting_the_same() {
         // Not a power of two, which every size of the picture has to cope with.
         let texture = ("textures/rings.png", rings(150, 85));
         let files = [("materials/panel.toml", material), texture];
-        draw_with(backend, PANELS, &files, camera, Duration::from_millis(1300))
+        draw_with(
+            backend,
+            PANELS,
+            &files,
+            camera,
+            (&[], Duration::from_millis(1300)),
+        )
     };
     let mut seen: Vec<(&str, Image)> = Vec::new();
     for settings in [
@@ -257,7 +292,7 @@ fn distant_surfaces_do_not_flicker() {
     for backend in backends() {
         let files = [("textures/stripes.png", stripes.clone())];
         let camera = camera(Vec3::ZERO, 0.0, 0.0);
-        let image = draw_with(backend.name, map, &files, camera, Duration::ZERO);
+        let image = draw_with(backend.name, map, &files, camera, (&[], Duration::ZERO));
         let is_gray = |p: &[u8; 4]| p[..3].iter().all(|c| c.abs_diff(128) <= 2);
         assert!(image.rgba.as_chunks().0.iter().all(is_gray));
     }
@@ -284,16 +319,30 @@ fn blended_surfaces_mix_from_far_to_near() {
     let map = |order: [usize; 3]| {
         let boxes = order.map(|i| {
             let (name, x, _) = panes[i];
-            format!("box min {x} -2 -2 max {x}.2 2 2 texture {name}\n")
+            let entity = if name == "red" { "entity red" } else { "" };
+            format!("box min {x} -2 -2 max {x}.2 2 2 texture {name} {entity}\n")
         });
-        format!("isotope-map 1\nspawn at 0 0 0\n{}", boxes.concat())
+        let boxes = boxes.concat();
+        format!("isotope-map 1\nspawn at 0 0 0\nentity door name red\n{boxes}")
     };
     for backend in backends() {
-        // Red is the nearest, or from the other side the furthest.
-        for (x, yaw, expected) in [(0.0, 0.0, [128, 64, 32]), (5.0, PI, [32, 64, 128])] {
+        // Red is the nearest, or from the other side the furthest. It also is when
+        // it moves there.
+        let moved = Vec3::X * 3.0;
+        for (x, yaw, red, expected) in [
+            (0.0, 0.0, Vec3::ZERO, [128, 64, 32]),
+            (5.0, PI, Vec3::ZERO, [32, 64, 128]),
+            (0.0, 0.0, moved, [32, 128, 64]),
+        ] {
             for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
                 let camera = camera(Vec3::new(x, 0.0, 0.0), yaw, 0.0);
-                let image = draw_with(backend.name, &map(order), &files, camera, Duration::ZERO);
+                let image = draw_with(
+                    backend.name,
+                    &map(order),
+                    &files,
+                    camera,
+                    (&[red], Duration::ZERO),
+                );
                 let middle = &image.rgba[(180 * 640 + 320) * 4..][..4];
                 let close = expected
                     .iter()
@@ -351,7 +400,7 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(&[], Duration::ZERO);
+        let draws = load(r.as_mut(), YARD).draws(&[], &[], Duration::ZERO);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);

@@ -80,6 +80,7 @@ fn run(input: &[u8]) -> bool {
     let entities: Vec<MapEntity> = lines
         .iter()
         .map(|(type_name, properties)| MapEntity {
+            body: None,
             type_name,
             properties: properties.iter().map(|(k, v)| (*k, v.as_str())).collect(),
         })
