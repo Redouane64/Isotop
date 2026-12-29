@@ -8,8 +8,11 @@
 //! commands that the server has not confirmed yet. When the server's answer
 //! arrives, the client starts from that and applies those commands again.
 //! Other players are shown a moment in the past, between two known positions.
+//! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
+use crate::glide::Glide;
+use crate::movers::Movers;
 use crate::scene::Figure;
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
@@ -32,12 +35,8 @@ const MAX_UNCONFIRMED: usize = 2 * TICKS_PER_SECOND as usize;
 /// How far in the past other players are shown, in seconds. It covers one lost
 /// snapshot in a row and some unevenness.
 const VIEW_DELAY: f64 = 0.1;
-/// The server's correction is spread out unless it is larger than this.
-const MAX_SMOOTHED: f32 = 2.0;
 /// A change in height within one tick that must be a step and not a ramp.
 const STEP: f32 = 0.14;
-/// How fast corrections and steps fade from the view: the part left after a second.
-const FADE: f32 = 1e-5;
 const MAX_PACKETS: usize = 256;
 
 #[derive(Debug)]
@@ -98,18 +97,24 @@ struct World {
     /// The server's clock minus ours, in seconds.
     clock: f64,
     others: BTreeMap<u8, Track>,
+    movers: Movers,
 }
 
 struct Predicted {
     state: PlayerState,
-    eye_before: Vec3,
-    eye: Vec3,
-    /// What the view still has to catch up with.
-    offset: Vec3,
+    eye: Glide,
 }
 
-/// Where another player was, by the server's clock in seconds.
-type Track = VecDeque<(f64, Other)>;
+/// Where another player was.
+type Track = VecDeque<Seen>;
+
+struct Seen {
+    /// By the server's clock, in seconds.
+    time: f64,
+    player: Other,
+    /// The mover under the player, and where that was.
+    riding: Option<(usize, Vec3)>,
+}
 
 impl Session {
     pub fn new(
@@ -236,6 +241,7 @@ impl Session {
                     return Err(SessionError::OtherMap(name));
                 }
                 tracing::info!(map = name, "joined");
+                let movers = Movers::new(map.movers.len());
                 self.world = Some(World {
                     session,
                     yaw,
@@ -249,6 +255,7 @@ impl Session {
                     snapshot_tick: 0,
                     clock: 0.0,
                     others: BTreeMap::new(),
+                    movers,
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -267,8 +274,14 @@ impl Session {
     pub fn eye(&self, now: Duration) -> Option<Vec3> {
         let world = self.world.as_ref()?;
         let player = world.player.as_ref()?;
-        let left = world.next_tick.saturating_sub(now).as_secs_f32() / TICK_SECONDS;
-        Some(player.eye.lerp(player.eye_before, left.clamp(0.0, 1.0)))
+        Some(player.eye.at(world.left(now)))
+    }
+
+    /// Where the movers of the map should be drawn now, as distances from where
+    /// the map puts them.
+    pub fn movers(&self, now: Duration) -> Vec<Vec3> {
+        let world = self.world.as_ref();
+        world.map_or_else(Vec::new, |world| world.movers.view(world.left(now)))
     }
 
     /// The other players as they should be drawn now.
@@ -277,34 +290,48 @@ impl Session {
             return Vec::new();
         };
         let time = now.as_secs_f64() + world.clock - VIEW_DELAY;
+        let movers = world.movers.view(world.left(now));
         let tracks = world.others.values();
-        tracks.filter_map(|track| between(track, time)).collect()
+        tracks
+            .filter_map(|track| between(track, time, &movers))
+            .collect()
     }
 }
 
-/// A player's position at a time, between the two known ones around it.
-fn between(track: &Track, time: f64) -> Option<Figure> {
+/// A player's position at a time, between the two known ones around it. `movers`
+/// are where the movers are shown.
+fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
     let after = track
         .iter()
-        .position(|(t, _)| *t > time)
+        .position(|seen| seen.time > time)
         .unwrap_or(track.len());
-    let first = track.get(after.saturating_sub(1))?;
-    let ((t0, a), (t1, b)) = (first, track.get(after).unwrap_or(first));
-    let share = if t1 > t0 {
-        ((time - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32
+    let a = track.get(after.saturating_sub(1))?;
+    let b = track.get(after).unwrap_or(a);
+    let share = if b.time > a.time {
+        ((time - a.time) / (b.time - a.time)).clamp(0.0, 1.0) as f32
     } else {
         0.0
     };
     // The short way around.
-    let turn = (b.yaw - a.yaw + PI).rem_euclid(TAU) - PI;
+    let turn = (b.player.yaw - a.player.yaw + PI).rem_euclid(TAU) - PI;
+    let shown = |seen: &Seen| {
+        let ridden = seen.riding.map(|(mover, place)| movers[mover] - place);
+        seen.player.position + ridden.unwrap_or(Vec3::ZERO)
+    };
     Some(Figure {
-        position: a.position.lerp(b.position, share),
-        yaw: a.yaw + turn * share,
-        ducked: a.ducked,
+        position: shown(a).lerp(shown(b), share),
+        yaw: a.player.yaw + turn * share,
+        ducked: a.player.ducked,
     })
 }
 
 impl World {
+    /// The share of the current tick that is still to come.
+    fn left(&self, now: Duration) -> f32 {
+        let left = self.next_tick.saturating_sub(now).as_secs_f32() / TICK_SECONDS;
+        left.clamp(0.0, 1.0)
+    }
+
     /// Moves the player for every tick that is due, and says what to send.
     fn run_ticks(&mut self, now: Duration, command: Command) -> Vec<ToServer> {
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
@@ -325,6 +352,10 @@ impl World {
             };
             self.last_command += 1;
             self.commands.push_back((self.last_command, command));
+            let physics = self.physics.as_mut();
+            self.movers
+                .advance(physics, self.last_command, &mut player.state);
+            self.movers.advance_view();
             let before = player.state;
             self.physics
                 .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
@@ -347,11 +378,13 @@ impl World {
     fn obstacles(&self) -> Vec<Bounds> {
         let latest = self.others.values().filter_map(|t| t.back());
         latest
-            .map(|(_, o)| {
-                let ducked = o.ducked;
+            .map(|seen| {
+                let place = |mover| self.movers.place(mover).unwrap_or_default();
+                let ridden = seen.riding.map(|(mover, before)| place(mover) - before);
+                let ducked = seen.player.ducked;
                 PlayerState {
                     ducked,
-                    ..PlayerState::at(o.position)
+                    ..PlayerState::at(seen.player.position + ridden.unwrap_or_default())
                 }
                 .bounds()
             })
@@ -363,6 +396,10 @@ impl World {
             return; // Overtaken by a newer one, or nonsense.
         }
         self.snapshot_tick = snapshot.tick;
+        let physics = self.physics.as_mut();
+        let places = self.movers.places();
+        self.movers
+            .apply(physics, snapshot.tick, snapshot.command, &snapshot.motions);
         self.track(now, &snapshot);
 
         while self
@@ -374,20 +411,21 @@ impl World {
         }
         let mut state = snapshot.you;
         let obstacles = self.obstacles();
-        for (_, command) in &self.commands {
+        for (number, command) in &self.commands {
+            let physics = self.physics.as_mut();
+            self.movers.advance(physics, *number, &mut state);
             self.physics
                 .move_player(&mut state, command, &obstacles, TICK_SECONDS);
         }
         match &mut self.player {
-            Some(player) => player.correct(state),
+            Some(player) => {
+                player.correct(state);
+                self.movers.correct_view(&places);
+            }
             None => {
-                let eye = state.position + Vec3::Z * state.eye_height();
-                self.player = Some(Predicted {
-                    state,
-                    eye_before: eye,
-                    eye,
-                    offset: Vec3::ZERO,
-                });
+                let eye = Glide::new(Predicted::eye_of(&state));
+                self.player = Some(Predicted { state, eye });
+                self.movers.show();
             }
         }
     }
@@ -408,7 +446,12 @@ impl World {
             if track.len() == 32 {
                 track.pop_front();
             }
-            track.push_back((time, *other));
+            let riding = other.riding.map(usize::from);
+            track.push_back(Seen {
+                time,
+                player: *other,
+                riding: riding.and_then(|mover| Some((mover, self.movers.place(mover)?))),
+            });
         }
     }
 }
@@ -423,26 +466,21 @@ impl Predicted {
         let after = &self.state;
         let climbed = (after.position.z - before.position.z).abs();
         let stepped = before.on_ground && after.on_ground && climbed > STEP;
+        let eye = Self::eye_of(after);
         if stepped || before.ducked != after.ducked {
-            self.offset.z += Self::eye_of(before).z - Self::eye_of(after).z;
+            let height = Self::eye_of(before).z;
+            self.eye.correct(eye.with_z(height), eye);
         }
-        self.offset *= FADE.powf(TICK_SECONDS);
-        self.eye_before = self.eye;
-        self.eye = Self::eye_of(after) + self.offset;
+        self.eye.advance(eye);
     }
 
     /// The server disagreed: be there at once, but let the view follow gently.
     fn correct(&mut self, state: PlayerState) {
-        let by = Self::eye_of(&self.state) - Self::eye_of(&state);
+        let (before, after) = (Self::eye_of(&self.state), Self::eye_of(&state));
         self.state = state;
-        if by.length() > 0.001 {
-            tracing::debug!(metres = by.length(), "position corrected");
+        if before.distance(after) > 0.001 {
+            tracing::debug!(metres = before.distance(after), "position corrected");
         }
-        self.offset += by;
-        if self.offset.length() > MAX_SMOOTHED {
-            self.offset = Vec3::ZERO;
-            self.eye = Self::eye_of(&state);
-            self.eye_before = self.eye;
-        }
+        self.eye.correct(before, after);
     }
 }

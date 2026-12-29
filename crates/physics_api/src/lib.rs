@@ -7,7 +7,10 @@
 //! show its own movement at once and rarely has to correct it.
 
 use glam::Vec3;
-use map_api::Map;
+use map_api::{MAX_COORDINATE, Map};
+
+mod motion;
+pub use motion::Motion;
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
 /// at one inch a unit.
@@ -84,7 +87,8 @@ impl Bounds {
 
 pub trait Physics {
     /// Moves a player by `seconds`. The same input always gives the same
-    /// result. `others` are solid, such as the other players.
+    /// result, as long as the movers are in the same places. `others` are solid,
+    /// such as the other players.
     fn move_player(
         &self,
         player: &mut PlayerState,
@@ -92,6 +96,20 @@ pub trait Physics {
         others: &[Bounds],
         seconds: f32,
     );
+
+    /// Moves the shapes of one entity, from where they are to `to`. Players who
+    /// stand on them come along, and players in the way are pushed. If one of
+    /// them has no room, nothing moves and this returns false.
+    ///
+    /// `mover` is a position in `Map::movers`, and places are distances from
+    /// where the map puts them. Unknown movers are ignored.
+    fn move_mover(&mut self, mover: usize, to: Vec3, players: &mut [&mut PlayerState]) -> bool;
+
+    /// Puts a mover somewhere without touching any player.
+    fn place_mover(&mut self, mover: usize, to: Vec3);
+
+    /// The mover that a player stands on.
+    fn ridden(&self, player: &PlayerState) -> Option<usize>;
 }
 
 /// What a physics crate exports.

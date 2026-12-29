@@ -220,7 +220,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(&[]),
+            draws: &scene.draws(&[], &[]),
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba[0]

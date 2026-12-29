@@ -12,7 +12,8 @@ use render_api::*;
 use std::error::Error;
 
 pub struct Scene {
-    level: Vec<Draw>,
+    /// With the position in `Map::movers` of those that move.
+    level: Vec<(Option<usize>, Draw)>,
     figure: Vec<Draw>,
     files: Vec<TextureFile>,
 }
@@ -79,7 +80,7 @@ impl Scene {
         }
         let mut level = Vec::new();
         for part in &built.parts {
-            level.push(Draw {
+            let draw = Draw {
                 mesh: renderer.create_mesh(&MeshData {
                     vertices: &part.vertices,
                     indices: &part.indices,
@@ -89,7 +90,8 @@ impl Scene {
                     lightmap: pages[part.page],
                 },
                 transform: Mat4::IDENTITY,
-            });
+            };
+            level.push((part.mover, draw));
         }
         tracing::info!(
             draws = level.len(),
@@ -111,7 +113,7 @@ impl Scene {
             };
             let new = create_texture(renderer, &new)?;
             let old = std::mem::replace(&mut file.id, new);
-            for draw in &mut self.level {
+            for (_, draw) in &mut self.level {
                 if let Material::Lightmapped { albedo, .. } = &mut draw.material
                     && *albedo == old
                 {
@@ -123,8 +125,15 @@ impl Scene {
         Ok(())
     }
 
-    pub fn draws(&self, figures: &[Figure]) -> Vec<Draw> {
-        let mut draws = self.level.clone();
+    /// `movers` are distances from where the map puts them. They are there if the
+    /// list ends early.
+    pub fn draws(&self, figures: &[Figure], movers: &[Vec3]) -> Vec<Draw> {
+        let place = |mover: Option<usize>| mover.and_then(|mover| movers.get(mover));
+        let moved = |(mover, draw): &(Option<usize>, Draw)| Draw {
+            transform: Mat4::from_translation(place(*mover).copied().unwrap_or_default()),
+            ..*draw
+        };
+        let mut draws: Vec<Draw> = self.level.iter().map(moved).collect();
         for f in figures {
             let squash = if f.ducked {
                 DUCKED_HEIGHT / STANDING_HEIGHT

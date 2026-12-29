@@ -5,7 +5,7 @@
 //! calculated only once.
 
 use assets::{Asset, Assets};
-use map_api::{Face, Light, MAX_COORDINATE, MAX_TEXTURES, Map};
+use map_api::{Brush, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover};
 use render_api::Vertex;
 
 use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, calculate};
@@ -23,7 +23,11 @@ pub fn light(
     assets: &Assets,
     on_progress: impl FnMut(f32) -> bool,
 ) -> Result<Level, assets::Error> {
-    let usable = |level: &Level| level.parts.iter().all(|p| p.texture < map.textures.len());
+    let usable = |level: &Level| {
+        let exists = |mover: usize| mover < map.movers.len();
+        let mut parts = level.parts.iter();
+        parts.all(|p| p.texture < map.textures.len() && p.mover.is_none_or(exists))
+    };
     assets.derive(RECIPE, &source(map), usable, || {
         tracing::info!(
             shapes = map.brushes.len(),
@@ -41,6 +45,7 @@ fn source(map: &Map) -> Vec<u8> {
     let Map {
         ambient,
         brushes,
+        movers,
         lights,
         textures: _, // Faces only hold their position in the list.
         spawns: _,
@@ -63,7 +68,13 @@ fn source(map: &Map) -> Vec<u8> {
         numbers(&mut bytes, &color.to_array());
         numbers(&mut bytes, &[*radius]);
     }
-    for brush in brushes {
+    count(&mut bytes, brushes.len());
+    let mut all: Vec<&Brush> = brushes.iter().collect();
+    for Mover { entity: _, brushes } in movers {
+        count(&mut bytes, brushes.len());
+        all.extend(brushes);
+    }
+    for brush in all {
         count(&mut bytes, brush.faces().len());
         for face in brush.faces() {
             let Face { plane, paint, .. } = face;
@@ -81,11 +92,12 @@ fn source(map: &Map) -> Vec<u8> {
     bytes
 }
 
-/// The number of pages and of parts; for each part its texture, page, number of
-/// vertices and number of indices, then those; and at last the pages.
+/// The number of pages and of parts; for each part its mover, counted from 1 or 0
+/// for none, its texture, page, number of vertices and number of indices, then
+/// those; and at last the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
-    const FORMAT: u32 = 1;
+    const FORMAT: u32 = 2;
     /// All pages, and more triangles than the largest map can have.
     const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
 
@@ -95,6 +107,7 @@ impl Asset for Level {
         count(&mut bytes, self.pages.len());
         count(&mut bytes, self.parts.len());
         for part in &self.parts {
+            count(&mut bytes, part.mover.map_or(0, |mover| mover + 1));
             count(&mut bytes, part.texture);
             count(&mut bytes, part.page);
             count(&mut bytes, part.vertices.len());
@@ -106,6 +119,7 @@ impl Asset for Level {
             }
             bytes.extend(part.indices.iter().flat_map(|i| i.to_le_bytes()));
         }
+        bytes.reserve_exact(self.pages.len() * PAGE_BYTES);
         bytes.extend(self.pages.iter().flatten());
         bytes
     }
@@ -113,7 +127,7 @@ impl Asset for Level {
     fn decode(bytes: &[u8]) -> Result<Self, String> {
         let mut rest = Rest(bytes);
         let (page_count, part_count) = (rest.count()?, rest.count()?);
-        if page_count > MAX_PAGES || part_count > MAX_PAGES * MAX_TEXTURES {
+        if page_count > MAX_PAGES || part_count > MAX_BRUSHES * MAX_FACES {
             return Err("has too many pages or parts".into());
         }
         let mut parts = Vec::new();
@@ -163,6 +177,7 @@ impl<'a> Rest<'a> {
     }
 
     fn part(&mut self) -> Result<Part, String> {
+        let mover = self.count()?.checked_sub(1);
         let (texture, page) = (self.count()?, self.count()?);
         let (vertex_count, index_count) = (self.count()?, self.count()?);
         let mut vertices = Vec::new();
@@ -187,7 +202,12 @@ impl<'a> Rest<'a> {
         if !indices.len().is_multiple_of(3) || !indices.iter().all(exists) {
             return Err("has a triangle without corners".into());
         }
+        // Many of them would need more memory than the file.
+        if indices.is_empty() {
+            return Err("has a part without triangles".into());
+        }
         Ok(Part {
+            mover,
             texture,
             page,
             vertices,
@@ -260,6 +280,13 @@ mod tests {
             assert!(calculated && other != level, "{new}");
         }
 
+        // Shapes that move are another part, and light passes them.
+        let door = ROOM.to_owned() + " entity door\nentity door name door";
+        let (other, calculated) = open(&door, &folder);
+        assert!(calculated && other != level);
+        let parts = Level::decode(&other).unwrap().parts;
+        assert!(parts.iter().any(|part| part.mover == Some(0)));
+
         // A damaged file is replaced.
         let good = fs::read(file).unwrap();
         for bad in [&good[..good.len() - 1], b"", &[&good[..], b"0"].concat()] {
@@ -267,19 +294,23 @@ mod tests {
             assert!(open(ROOM, &folder) == (level.clone(), true));
             assert!(fs::read(file).unwrap() == good);
         }
-        // So is a whole one that belongs to a map with more textures.
-        let mut forged = Level::decode(&level).unwrap();
-        forged.parts[0].texture = 2;
-        fs::remove_file(file).unwrap();
-        let map = map_text::parse(ROOM.as_bytes()).unwrap();
-        let assets = Assets::new(
-            vec![],
-            Default::default(),
-            Some(Cache::open(&folder).unwrap()),
-        );
-        let written = assets.derive(RECIPE, &source(&map), |_| true, || Ok(forged));
-        assert!(written.is_ok() && file.exists());
-        assert!(open(ROOM, &folder) == (level, true));
+        // So is a whole one that belongs to a map with more textures or movers.
+        type Damage = fn(&mut Part);
+        let damages: [Damage; 2] = [|part| part.texture = 2, |part| part.mover = Some(0)];
+        for damage in damages {
+            let mut forged = Level::decode(&level).unwrap();
+            damage(&mut forged.parts[0]);
+            fs::remove_file(file).unwrap();
+            let map = map_text::parse(ROOM.as_bytes()).unwrap();
+            let assets = Assets::new(
+                vec![],
+                Default::default(),
+                Some(Cache::open(&folder).unwrap()),
+            );
+            let written = assets.derive(RECIPE, &source(&map), |_| true, || Ok(forged));
+            assert!(written.is_ok() && file.exists());
+            assert!(open(ROOM, &folder) == (level.clone(), true));
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -309,7 +340,8 @@ mod tests {
         type Damage = fn(&mut Level);
         let level = || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap()).unwrap();
         assert!(Level::decode(&level().encode()).is_ok());
-        let damages: [Damage; 9] = [
+        let damages: [Damage; 10] = [
+            |level| level.parts[0].indices.clear(),
             |level| level.parts[0].page = 1,
             |level| level.parts[0].indices[4] = 1000,
             |level| level.parts[0].indices.truncate(4),
@@ -330,7 +362,7 @@ mod tests {
         }
         // A count that would need 100 GB.
         let mut huge = level().encode();
-        huge[16..20].copy_from_slice(&[255; 4]);
+        huge[20..24].copy_from_slice(&[255; 4]);
         assert_eq!(Level::decode(&huge).err().unwrap(), "ends too early");
     }
 }

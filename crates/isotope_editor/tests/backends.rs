@@ -76,11 +76,35 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     };
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
-    draw(renderer, camera, &scene.draws(&[])).unwrap();
+    draw(renderer, camera, &scene.draws(&[], &[])).unwrap();
     renderer.resize(640, 360).unwrap();
-    draw(renderer, camera, &scene.draws(&[figure])).unwrap();
+    draw(renderer, camera, &scene.draws(&[figure], &[])).unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
+}
+
+#[test]
+fn shapes_of_entities_are_drawn_where_they_moved() {
+    let map = b"isotope-map 1
+ambient 255 255 255
+spawn at 0 0 0
+entity door name door
+box min 3 -9 -9 max 4 9 9 texture crate entity door
+box min 8 -9 -9 max 9 9 9 texture metal";
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        let mut picture = |movers: &[Vec3]| {
+            let draws = scene.draws(&[], movers);
+            draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
+            renderer.capture().unwrap().rgba
+        };
+        let closed = picture(&[]);
+        assert!(closed == picture(&[Vec3::ZERO]));
+        let open = picture(&[Vec3::Z * 20.0]);
+        assert!(open != closed, "{} left the door closed", backend.name);
+        assert!(open == picture(&[Vec3::Y * 20.0]), "both show the wall");
+    }
 }
 
 #[test]
@@ -154,7 +178,7 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(&[]);
+        let draws = load(r.as_mut(), YARD).draws(&[], &[]);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);

@@ -168,8 +168,9 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         line: map.entities[warning.entity].line,
         message: warning.error.to_string(),
     }));
+    let movers = map.movers.iter();
     Ok(Compiled {
-        shapes: map.brushes.len(),
+        shapes: map.brushes.len() + movers.map(|m| m.brushes.len()).sum::<usize>(),
         lights: map.lights.len(),
         spawns: map.spawns.len(),
         entities: world.ids().count(),
@@ -446,7 +447,7 @@ fn draw(
     );
     let scene =
         Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
-    let draws = &scene.draws(&[]);
+    let draws = &scene.draws(&[], &[]);
     renderer
         .render(&Frame { draws, ..frame })
         .and_then(|()| renderer.capture())

@@ -59,6 +59,8 @@ box min -4 -4 -1 max 4 4 0 texture floor
 box min 1 -1 0 max 2 0 1 texture crate fit turn 30
 wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
+box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
+wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall
 entity door name hall origin \"1 2 3\" open true
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
@@ -98,6 +100,8 @@ pub const BUILD: Target = Target {
         };
         check_level(&level);
         assert!(level.parts.iter().all(|p| p.texture < map.textures.len()));
+        let mut movers = level.parts.iter().filter_map(|p| p.mover);
+        assert!(movers.all(|mover| mover < map.movers.len()));
         assert!(Level::decode(&level.encode()).is_ok());
         true
     },
@@ -116,6 +120,7 @@ pub const LEVEL: Target = Target {
             light_uv: [x / 4.0, y / 4.0],
         };
         let part = |texture| Part {
+            mover: [None, Some(3)][texture % 2],
             texture,
             page: 0,
             vertices: vec![vertex(0., 0.), vertex(4., 0.), vertex(4., 4.)],
@@ -184,7 +189,7 @@ pub const PHYSICS: Target = Target {
         let Ok(map) = map_text::parse(input) else {
             return false;
         };
-        let physics = (physics_classic::BACKEND.create)(&map);
+        let mut physics = (physics_classic::BACKEND.create)(&map);
         for spawn in map.spawns.iter().take(4) {
             let mut player = PlayerState::at(spawn.position);
             for i in 0..60 {
@@ -197,6 +202,11 @@ pub const PHYSICS: Target = Target {
                     duck: i % 16 > 12,
                 };
                 physics.move_player(&mut player, &command, &[], 1.0 / 60.0);
+                for mover in 0..map.movers.len().min(4) {
+                    let to = Vec3::new(0.02, 0.01, 0.03) * (mover as f32 - 1.5) * i as f32;
+                    physics.move_mover(mover, to, &mut [&mut player]);
+                }
+                physics.ridden(&player);
                 assert!(player.position.is_finite() && player.velocity.is_finite());
             }
         }
@@ -210,7 +220,16 @@ fn seeds() -> Vec<Vec<u8>> {
 }
 
 fn check_map(map: &Map) {
-    assert!(map.brushes.len() <= MAX_BRUSHES && map.lights.len() <= MAX_LIGHTS);
+    let brushes = || {
+        let movers = map.movers.iter().flat_map(|m| &m.brushes);
+        map.brushes.iter().chain(movers)
+    };
+    assert!(brushes().count() <= MAX_BRUSHES && map.lights.len() <= MAX_LIGHTS);
+    assert!(map.movers.len() <= MAX_MOVERS);
+    for (i, mover) in map.movers.iter().enumerate() {
+        assert!(mover.entity < map.entities.len() && !mover.brushes.is_empty());
+        assert!(map.movers[..i].iter().all(|m| m.entity != mover.entity));
+    }
     assert!((1..=MAX_SPAWNS).contains(&map.spawns.len()));
     assert!(map.textures.len() <= MAX_TEXTURES);
     assert!(map.entities.len() <= MAX_ENTITIES);
@@ -226,7 +245,7 @@ fn check_map(map: &Map) {
     for spawn in &map.spawns {
         assert!(inside(spawn.position) && spawn.yaw.is_finite());
     }
-    for face in map.brushes.iter().flat_map(|b| b.faces()) {
+    for face in brushes().flat_map(|b| b.faces()) {
         assert!(face.corners().len() >= 3 && face.corners().iter().all(|c| inside(*c)));
         assert!((face.plane.normal.length() - 1.0).abs() < 1e-3);
         assert!(face.plane.distance.is_finite());
