@@ -4,7 +4,7 @@ A modular game engine, and a first-person game built with it, inspired by Half-L
 
 ![Six players in a pump station, with a train above the water and an open door to a reactor](docs/screenshots/multiplayer.png)
 
-This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. There is no sound, shooting or visual editor yet.
+This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. The only sound so far is a click for the use key. There is no shooting or visual editor yet.
 
 | | |
 |---|---|
@@ -14,6 +14,8 @@ This is an early start: players on a dedicated server see each other walk around
 [More pictures](docs/screenshots/README.md) show what works so far. Most are of the example project in `examples/showcase`, which you can play too:
 
     cargo run --release -p isotope_game -- --project examples/showcase
+
+On Linux, building it needs the headers of ALSA, for example from `sudo apt-get install libasound2-dev`.
 
 The game itself starts in the first room:
 
@@ -41,7 +43,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
-| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard, `audio_silent` is for tests. Nothing plays it yet. |
+| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |

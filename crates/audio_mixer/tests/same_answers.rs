@@ -28,8 +28,17 @@ fn the_mixer_and_the_silent_one_refuse_the_same() {
             repeat: false,
         };
         assert_ne!(audio.play(&play).unwrap(), audio.play(&play).unwrap());
+        let repeating = Play {
+            repeat: true,
+            ..play
+        };
+        let [stopped, left] = [(); 2].map(|()| audio.play(&repeating).unwrap());
+        audio.stop(stopped);
+        assert!(!audio.is_playing(stopped) && audio.is_playing(left));
+        assert!(!audio.is_playing(PlayingId(u64::MAX)));
         audio.destroy_sound(sound);
         audio.destroy_sound(sound);
+        assert!(!audio.is_playing(left));
         assert_eq!(audio.play(&play), Err(AudioError::UnknownSound(sound)));
         let new = audio.create_sound(&data(48_000, &[0])).unwrap();
         assert_ne!(new, sound);

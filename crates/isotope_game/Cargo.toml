@@ -20,6 +20,8 @@ soft = ["dep:render_soft"]
 
 [dependencies]
 assets.workspace = true
+audio_api.workspace = true
+audio_mixer.workspace = true
 content.workspace = true
 diagnostics.workspace = true
 game_client.workspace = true
@@ -47,6 +49,7 @@ ui.workspace = true
 world.workspace = true
 
 [dev-dependencies]
+audio_silent.workspace = true
 glam.workspace = true
 platform_test.workspace = true
 png.workspace = true
