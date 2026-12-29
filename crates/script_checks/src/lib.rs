@@ -81,7 +81,7 @@ pub fn check(module: &dyn Module, scripts: &Scripts) {
         functions: functions(),
         scripts,
     };
-    let checks: &[(&str, fn(&Bench))] = &[
+    let checks: &[(&str, Check)] = &[
         ("values arrive unchanged", values),
         ("functions can have several inputs and results", several),
         ("the engine can be called while loading", while_loading),
@@ -100,6 +100,8 @@ pub fn check(module: &dyn Module, scripts: &Scripts) {
         check(&bench);
     }
 }
+
+type Check = fn(&Bench);
 
 struct Bench<'a> {
     languages: Languages,
