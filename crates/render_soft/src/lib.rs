@@ -251,7 +251,7 @@ impl Raster<'_> {
                 let mut rgb = color.truncate();
                 if let Some(light) = paint.lightmap {
                     let light = light.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
-                    rgb *= (light.truncate() + paint.glow).min(Vec3::ONE);
+                    rgb = (rgb * (light.truncate() * MAX_LIGHT + paint.glow)).min(Vec3::ONE);
                 }
                 let place = &mut self.color[i * 4..i * 4 + 4];
                 if paint.transparency == Transparency::Blended {

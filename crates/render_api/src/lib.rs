@@ -117,14 +117,18 @@ impl TextureData<'_> {
     }
 }
 
+/// What the brightest pixel of a lightmap stands for. 1 shows an albedo as it is,
+/// and more makes it brighter, as in the middle of a spotlight.
+pub const MAX_LIGHT: f32 = 2.0;
+
 /// A closed list: each entry is something every backend must implement.
 #[derive(Clone, Copy, Debug)]
 pub enum Material {
     Unlit {
         albedo: TextureId,
     },
-    /// The color of the albedo times the light, where the light is the lightmap
-    /// plus `glow`, and at most 1.
+    /// The color of the albedo times the light. The light is the lightmap times
+    /// `MAX_LIGHT`, plus `glow`.
     Lightmapped {
         albedo: TextureId,
         lightmap: TextureId,

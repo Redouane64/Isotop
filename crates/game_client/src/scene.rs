@@ -8,7 +8,7 @@ use crate::view::View;
 use assets::{Assets, Texture};
 use glam::{Mat4, Vec3};
 use map_api::{Brush, Map};
-use map_build::Part;
+use map_build::{Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
@@ -77,7 +77,8 @@ impl Scene {
         map: &Map,
         assets: &Assets,
     ) -> Result<Self, Box<dyn Error>> {
-        let contents = Contents::load(map, assets, |_| true)?;
+        let settings = Settings::new(Quality::Full);
+        let contents = Contents::load(map, assets, settings, |_| true)?;
         Ok(Self::new(renderer, contents)?)
     }
 

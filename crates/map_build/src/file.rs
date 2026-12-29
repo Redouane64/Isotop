@@ -5,24 +5,25 @@
 //! calculated only once.
 
 use assets::{Asset, Assets};
-use map_api::{Brush, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover};
+use map_api::{Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover, Sun};
 use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
-use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, calculate};
+use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, Settings, Surface, calculate};
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 4);
+const RECIPE: (&str, u32) = ("light", 5);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
-/// same surfaces to see through.
+/// same surfaces and quality.
 ///
 /// While it calculates, it reports the finished share, up to 1, and gives up if
 /// `on_progress` returns false.
 pub fn light(
     map: &Map,
-    see_through: &[bool],
+    surfaces: &[Surface],
+    settings: Settings,
     assets: &Assets,
     on_progress: impl FnMut(f32) -> bool,
 ) -> Result<Level, assets::Error> {
@@ -31,22 +32,20 @@ pub fn light(
         let mut parts = level.parts.iter();
         parts.all(|p| p.texture < map.textures.len() && p.mover.is_none_or(exists))
     };
-    assets.derive(RECIPE, &source(map, see_through), usable, || {
-        tracing::info!(
-            shapes = map.brushes.len(),
-            lights = map.lights.len(),
-            "calculating the light of the map"
-        );
-        Ok(calculate(map, see_through, on_progress)?)
+    assets.derive(RECIPE, &source(map, surfaces, settings), usable, || {
+        tracing::info!("calculating the light of the map");
+        Ok(calculate(map, surfaces, settings, on_progress)?)
     })
 }
 
 /// Everything in a map that `calculate` uses. It is not the map's file, so that
 /// a moved spawn changes nothing and a corrected map format does.
-fn source(map: &Map, see_through: &[bool]) -> Vec<u8> {
+fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
     // Without `..`, so that whoever adds something has to decide about it.
     let Map {
         ambient,
+        sky,
+        sun,
         brushes,
         movers,
         lights,
@@ -59,19 +58,40 @@ fn source(map: &Map, see_through: &[bool]) -> Vec<u8> {
     let numbers = |bytes: &mut Vec<u8>, numbers: &[f32]| {
         bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
     };
-    count(&mut bytes, see_through.len());
-    bytes.extend(see_through.iter().map(|&yes| u8::from(yes)));
+    bytes.push(settings.quality as u8); // The number of threads changes nothing.
+    count(&mut bytes, surfaces.len());
+    for surface in surfaces {
+        numbers(&mut bytes, &surface.numbers());
+    }
     numbers(&mut bytes, &ambient.to_array());
+    numbers(&mut bytes, &sky.to_array());
+    count(&mut bytes, usize::from(sun.is_some()));
+    if let Some(Sun { direction, color }) = sun {
+        numbers(&mut bytes, &direction.to_array());
+        numbers(&mut bytes, &color.to_array());
+    }
     count(&mut bytes, lights.len());
     for light in lights {
         let Light {
             position,
             color,
             radius,
+            size,
+            cone,
         } = light;
         numbers(&mut bytes, &position.to_array());
         numbers(&mut bytes, &color.to_array());
-        numbers(&mut bytes, &[*radius]);
+        numbers(&mut bytes, &[*radius, *size]);
+        count(&mut bytes, usize::from(cone.is_some()));
+        if let Some(cone) = cone {
+            let Cone {
+                direction,
+                edge,
+                full,
+            } = cone;
+            numbers(&mut bytes, &direction.to_array());
+            numbers(&mut bytes, &[*edge, *full]);
+        }
     }
     count(&mut bytes, brushes.len());
     let mut all: Vec<&Brush> = brushes.iter().collect();
