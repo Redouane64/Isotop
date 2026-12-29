@@ -13,23 +13,39 @@ concurrency:
 env:
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -D warnings
   CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -D warnings
+defaults:
+  run:
+    shell: bash
 jobs:
-  check:
-    name: ${{ matrix.system }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: linux, runner: ubuntu-24.04 }
-          - { system: windows, runner: windows-2025 }
-          # A minute here costs about ten Linux minutes.
-          - { system: macos, runner: macos-26 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.compare.outputs.docs-only }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Markdown inside crates counts as code, because tests look at some of it.
+      # If the comparison fails, everything is built.
+      - name: Look for changes outside the documentation
+        id: compare
+        env:
+          # GitHub tests a pull request merged into its base, which is the first parent.
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          if git diff --quiet "$BASE" HEAD -- . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md'; then
+            echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # A skipped job counts as passed if the check is required. These are three jobs
+  # and not a matrix, because a skipped matrix never reports its jobs by name.
+  linux:
+    needs: changes
+    if: &changed ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps: &steps
       - uses: actions/checkout@v7
       - name: Install what every Linux desktop has
         if: runner.os == 'Linux'
@@ -45,8 +61,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ matrix.system }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', '.github/workflows/ci.yml') }}
-          restore-keys: cargo-${{ matrix.system }}-${{ env.RUST }}-
+          key: cargo-${{ github.job }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', '.github/workflows/ci.yml') }}
+          restore-keys: cargo-${{ github.job }}-${{ env.RUST }}-
 
       # Linux checks the code with overflow checks on. The other two test the
       # release build, so that they compile everything only once.
@@ -65,6 +81,13 @@ jobs:
         run: |
           rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin
           cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc --target aarch64-apple-darwin -- -D warnings
+      # Every other step builds with both renderers, which hides code that needs the missing one.
+      - name: Programs compile with a single renderer
+        if: runner.os == 'Linux'
+        run: |
+          for renderer in gl soft; do
+            cargo check --locked -p host -p isotope_game --all-targets --no-default-features --features "$renderer"
+          done
       - if: runner.os == 'Linux'
         run: cargo test --workspace --locked
       - if: runner.os == 'Windows'
@@ -93,7 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
-          name: isotope-${{ matrix.system }}
+          name: isotope-${{ github.job }}
           path: dist
           if-no-files-found: error
           retention-days: 7
@@ -110,3 +133,18 @@ jobs:
         with:
           path: *cached
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  windows:
+    needs: changes
+    if: *changed
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps: *steps
+
+  # A minute here costs about ten Linux minutes.
+  macos:
+    needs: changes
+    if: *changed
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps: *steps
