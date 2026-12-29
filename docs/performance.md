@@ -60,8 +60,8 @@ Each run keeps `result.json` as the artifact `performance` for 90 days. `before`
     jq -rs 'sort_by(.time)[] | [.time, .before.commit[:7], (.before.instructions | to_entries[] | "\(.key)=\(.value)")] | @tsv' results/*/result.json
 
 - A merge appears in the history when the next pull request runs. Nothing runs on `main` itself, which saves Actions minutes.
-- GitHub deletes the artifacts after 90 days. Older numbers can be calculated again, because the counts repeat: compare the two commits you are interested in. This works back to the commit that added the benchmarks.
-- A new version of Rust can change all counts at once, so each result names the version. Both sides of one comparison always use the same.
+- GitHub deletes the artifacts after 90 days. Older numbers can be calculated again, because the same Rust version gives the same counts, also on another computer: compare the two commits you are interested in. This works back to the commit that added the benchmarks.
+- A new version of Rust can change all counts at once: 1.101 made `movement` 13% lighter. Each result names its version, and both sides of one comparison always use the same.
 
 ## Add a benchmark
 
