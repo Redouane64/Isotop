@@ -31,6 +31,8 @@ A project with the file `models/player.glb` shows its players with it. Without o
 
 The game chooses the animation from what a player does: `idle`, `walk`, `run`, `crouch_idle`, `crouch_walk`, `jump` or `climb`. It plays them as fast as the player moves, for the speeds in the table below, and backwards for someone who walks backwards. A model without one of them stands as in Blender without an animation.
 
+Each animation fades into the next one within 0.2 seconds. `walk`, `run` and `crouch_walk` keep their steps together meanwhile, so that the feet slide less. For that, all three have to start as the same foot touches the ground, contain one step of each foot, and take as long as in the table.
+
 The light on a player is that of the floor below.
 
 ## The default player

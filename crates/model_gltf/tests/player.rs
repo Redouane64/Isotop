@@ -3,8 +3,8 @@
 
 //! The default player, `examples/test-level/models/player.glb`.
 
-use assets::{Animation, Importers, Model};
-use glam::Vec3;
+use assets::{Animation, Clip, Importers, Model, Playback, Playing};
+use glam::{Mat4, Quat, Vec3};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 
 const FILE: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
@@ -100,5 +100,174 @@ fn feet_do_not_slide() {
             }
         }
         assert!(touching > 10, "{name}");
+    }
+}
+
+/// How each bone is turned and where it is, seen from its parent.
+fn bones(model: &Model, playing: &[Playing]) -> Vec<(Quat, Vec3)> {
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let places = skeleton.mixed_pose(playing).places(skeleton);
+    let bones = skeleton.bones.iter().zip(&places).map(|(bone, place)| {
+        let parent = bone.parent.map(|parent| places[usize::from(parent)]);
+        let from_parent = parent.unwrap_or(Mat4::IDENTITY).inverse() * place;
+        let (_, rotation, position) = from_parent.to_scale_rotation_translation();
+        (rotation, position)
+    });
+    bones.collect()
+}
+
+/// Every animation fades into every other one, which is interrupted halfway by a
+/// third. From one frame to the next, no bone may turn or move further than the
+/// fastest of the animations does alone, and its part of the way between them.
+#[test]
+fn no_bone_jumps_while_animations_fade() {
+    const FADE: f64 = 0.2;
+    const NAMES: [&str; 7] = [
+        "idle",
+        "walk",
+        "run",
+        "crouch_idle",
+        "crouch_walk",
+        "jump",
+        "climb",
+    ];
+    let model = player();
+    let clip = |i: usize| Clip {
+        name: NAMES[i % 7],
+        repeats: NAMES[i % 7] != "jump",
+    };
+    let distances = |a: &[(Quat, Vec3)], b: &[(Quat, Vec3)]| -> Vec<[f32; 2]> {
+        let pairs = a.iter().zip(b);
+        let distances = pairs.map(|(a, b)| [a.0.angle_between(b.0), a.1.distance(b.1)]);
+        distances.collect()
+    };
+    for (frames, i) in [20.0, 144.0]
+        .iter()
+        .flat_map(|f| (0..343).map(move |i| (f, i)))
+    {
+        let clips = [clip(i), clip(i / 7), clip(i / 49)];
+        let [first, second, third] = clips;
+        let mut playback = Playback::new(first, 0.3, 0.0);
+        let mut single = clips.map(|clip| Playback::new(clip, 0.3, 0.0));
+        let mut starts = [(1, second, 0.1), (2, third, 0.2)].into_iter().peekable();
+        let mut last: Option<(Vec<_>, [Vec<_>; 3])> = None;
+        for frame in 0..=(0.5 * frames) as u32 {
+            let time = f64::from(frame) / frames;
+            while let Some((n, clip, start)) = starts.next_if(|start| start.2 <= time) {
+                playback.play(clip, 0.0, FADE, start);
+                single[n] = Playback::new(clip, 0.0, start);
+                // It is not seen before.
+                let begin = bones(&model, &single[n].at(start));
+                last.as_mut().unwrap().1[n] = begin;
+            }
+            let shown = bones(&model, &playback.at(time));
+            let alone = single.each_ref().map(|p| bones(&model, &p.at(time)));
+            if let Some((shown_before, alone_before)) = &last {
+                let moved = distances(&shown, shown_before);
+                let own = [0, 1, 2].map(|n| distances(&alone[n], &alone_before[n]));
+                let apart = [(0, 1), (1, 2), (2, 0)].map(|(a, b)| distances(&alone[a], &alone[b]));
+                // How much shares change in a frame at most: one by up to 1.5 / FADE a
+                // second, and a bit more while two change at once.
+                let change = (2.0 / (FADE * frames)) as f32;
+                for (bone, moved) in moved.iter().enumerate() {
+                    for kind in 0..2 {
+                        let most = |all: &[Vec<[f32; 2]>; 3]| {
+                            all.iter().map(|d| d[bone][kind]).fold(0.0, f32::max)
+                        };
+                        let mut allowed = most(&own) + most(&apart) * change + 0.002;
+                        if bone == 0 {
+                            // The hips also move to keep the feet on the ground.
+                            allowed += 2.0 / *frames as f32;
+                        }
+                        assert!(
+                            moved[kind] <= allowed,
+                            "{clips:?} at {time}: bone {bone} by {} and not {allowed}",
+                            moved[kind]
+                        );
+                    }
+                }
+            }
+            last = Some((shown, alone));
+        }
+    }
+}
+
+/// How fast what touches the ground slides on average, as a share of the speed of
+/// the player, halfway from walking to running. `late` is how many rounds the
+/// steps of one are behind those of the other.
+fn slide(model: &Model, late: f64) -> f32 {
+    const FRAMES: u32 = 100;
+    let skeleton = model.skeleton.as_ref().unwrap();
+    // Seconds of a round, and the speed that each was made for.
+    let (walk, run) = ((0.9, 1.33), (0.6, 8.13));
+    let metres = (walk.0 * walk.1 + run.0 * run.1) / 2.0 / f64::from(FRAMES);
+    let points = |frame: u32| -> Vec<Vec3> {
+        let round = f64::from(frame) / f64::from(FRAMES);
+        let playing = |name, seconds, share| Playing {
+            clip: Clip {
+                name,
+                repeats: true,
+            },
+            seconds,
+            share,
+        };
+        let pose = skeleton.mixed_pose(&[
+            playing("walk", round * walk.0, 1.0),
+            playing("run", (round - late) * run.0, 0.5),
+        ]);
+        let bones = pose.matrices(skeleton);
+        let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones));
+        bent.map(|point| point.position.into()).collect()
+    };
+    let (mut sum, mut touching) = (0.0, 0);
+    for frame in 0..FRAMES {
+        let (before, after) = (points(frame), points(frame + 1));
+        let ground = before.iter().map(|p| p.z).fold(f32::MAX, f32::min) + 0.005;
+        // Otherwise both feet are in the air.
+        if ground < 0.03 {
+            for (a, b) in before.iter().zip(after) {
+                if a.z < ground && b.z < ground {
+                    sum += ((b.y - a.y) / metres as f32 - 1.0).abs();
+                    touching += 1;
+                }
+            }
+        }
+    }
+    assert!(touching > 100);
+    sum / touching as f32
+}
+
+/// They still slide a bit, because the hips and knees are mixed and not the feet.
+#[test]
+fn feet_slide_less_when_steps_stay_together() {
+    let model = player();
+    let together = slide(&model, 0.0);
+    assert!(together < 0.25, "{together}");
+    // A quarter of a round, and the wrong foot.
+    for late in [-0.25, 0.5] {
+        let apart = slide(&model, late);
+        assert!(apart > together * 2.0, "{apart} and {together}");
+    }
+}
+
+/// Bent and straight legs are not as long in between as the hips are high.
+#[test]
+fn nobody_sinks_into_the_ground_while_ducking() {
+    let model = player();
+    let skeleton = model.skeleton.as_ref().unwrap();
+    for percent in 0..=100u8 {
+        let playing = [("idle", 1.0), ("crouch_idle", f32::from(percent) / 100.0)];
+        let playing = playing.map(|(name, share)| Playing {
+            clip: Clip {
+                name,
+                repeats: true,
+            },
+            seconds: 0.0,
+            share,
+        });
+        let bones = skeleton.mixed_pose(&playing).matrices(skeleton);
+        let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones));
+        let low = bent.map(|p| p.position[2]).fold(f32::MAX, f32::min);
+        assert!(low.abs() < 0.03, "{low} m at {percent}%");
     }
 }

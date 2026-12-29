@@ -105,8 +105,7 @@ struct Predicted {
     state: PlayerState,
     touched: Touched,
     eye: Glide,
-    /// Before and after the last tick.
-    gaits: [Gait; 2],
+    gait: Gait,
 }
 
 /// Where another player was.
@@ -309,13 +308,12 @@ impl Session {
     /// the player looks.
     pub fn own_figure(&self, yaw: f32) -> Option<Figure> {
         let world = self.world.as_ref()?;
-        let Predicted { state, gaits, .. } = world.player.as_ref()?;
-        let [before, after] = gaits;
+        let Predicted { state, gait, .. } = world.player.as_ref()?;
         Some(Figure {
             position: state.position,
             yaw,
             ducked: state.ducked,
-            animation: after.animation(before, 1.0, tick_time(world.last_command)),
+            animations: gait.playing(tick_time(world.last_command)),
         })
     }
 
@@ -359,7 +357,7 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
         position: shown(a).lerp(shown(b), share),
         yaw: a.player.yaw + turn * share,
         ducked: a.player.ducked,
-        animation: b.gait.animation(&a.gait, share, time),
+        animations: b.gait.playing(time),
     })
 }
 
@@ -415,14 +413,12 @@ impl World {
                     Footing::find(physics, state.position, state.ducked, &obstacles)
                 }
             };
-            let last = player.gaits[1];
             let by = state.position - before.position;
             let times = (
                 tick_time(self.last_command - 1),
                 tick_time(self.last_command),
             );
-            let next = last.next(footing, state.ducked, by, command.yaw, times);
-            player.gaits = [last, next];
+            player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, times);
             packets.push(self.input());
         }
         packets
@@ -485,7 +481,7 @@ impl World {
                     state,
                     touched: Touched::default(),
                     eye,
-                    gaits: [Gait::new(Footing::Ground, state.ducked, 0.0); 2],
+                    gait: Gait::new(Footing::Ground, state.ducked, 0.0),
                 });
                 self.movers.show();
             }
