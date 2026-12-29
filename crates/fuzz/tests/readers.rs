@@ -22,6 +22,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes the function that reads",
     ),
     ("assets::live::Assets::read", "copies files as they are"),
+    (
+        "assets::live::Entry::reload",
+        "only looks whether the file can be read",
+    ),
     ("assets::loader::Loader::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
     ("diagnostics::FileWriter::write", "writes our own log"),

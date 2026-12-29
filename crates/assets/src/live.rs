@@ -169,9 +169,9 @@ impl<T: Asset> Reload for Entry<T> {
         let mut files = lock(&self.files);
         if now == files.loaded {
             files.changed = None;
-            let read = || loader.read(name, T::MAX_FILE_BYTES);
+            let file = || loader.read(name, T::MAX_FILE_BYTES);
             // While it stays unreadable, the log has already said so.
-            if !files.unreadable || matches!(read(), Err(Error::Unreadable(_))) {
+            if !files.unreadable || matches!(file(), Err(Error::Unreadable(_))) {
                 return;
             }
         } else if files.changed.as_ref() != Some(&now) {
