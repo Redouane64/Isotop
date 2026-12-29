@@ -16,6 +16,7 @@ use std::time::Duration;
 const WORDS: Shape = Shape::Text(&[
     "box",
     "wedge",
+    "ladder",
     "light",
     "spawn",
     "ambient",
@@ -70,6 +71,8 @@ wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall
+ladder min -3.5 -1 0 max -3 0 2 facing -30
+ladder min -1 -1 0 max 1 1 3 facing 90
 entity door name hall origin \"1 2 3\" open true
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
@@ -321,7 +324,7 @@ pub const PHYSICS: Target = Target {
                     forward: 127,
                     side: if i < 30 { 0 } else { -127 },
                     yaw: spawn.yaw,
-                    pitch: 0.0,
+                    pitch: (i / 8) as f32 * 0.4 - 1.4,
                     jump: i % 20 == 0,
                     duck: i % 16 > 12,
                     use_key: false,
@@ -375,6 +378,13 @@ fn check_map(map: &Map) {
         if let Some(cone) = light.cone {
             assert!(is_direction(cone.direction) && cone.edge < cone.full);
         }
+    }
+    assert!(map.volumes.len() <= MAX_VOLUMES);
+    for volume in &map.volumes {
+        assert!(inside(volume.min) && inside(volume.max));
+        assert!(volume.min.cmplt(volume.max).all());
+        let VolumeKind::Ladder { facing } = volume.kind;
+        assert!(is_direction(facing) && facing.z == 0.0);
     }
     for spawn in &map.spawns {
         assert!(inside(spawn.position) && spawn.yaw.is_finite() && spawn.line.is_some());

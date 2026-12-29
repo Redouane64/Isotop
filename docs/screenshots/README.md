@@ -40,7 +40,7 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](hidden-rooms.png)
 
-## Things that move and break
+## Things that move and break, and ways to get around
 
 **`door.png`, `door-open.png`**: a door that opens when someone comes close.
 
@@ -57,6 +57,10 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 | | |
 |---|---|
 | ![](lift.png) | ![](lift-up.png) |
+
+**`ladder.png`**: a player who climbs the ladder of the test level, the short way from the store door to the walkway.
+
+![](ladder.png)
 
 **`glass.png`, `glass-broken.png`**: a pane that breaks when a player walks into it. It disappears as a whole; pieces that fly are planned.
 
@@ -101,6 +105,12 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 **`skeleton.png`**: a model bent by its bones, `models/plant.glb` of the example project, in the middle of its animation `sway`.
 
 ![](skeleton.png)
+
+**`player.png`, `player-run.png`**: the default player, `models/player.glb` of the test level, standing and running.
+
+| | |
+|---|---|
+| ![](player.png) | ![](player-run.png) |
 
 ## Renderers
 

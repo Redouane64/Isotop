@@ -6,6 +6,7 @@
 use modules::{Module, Provides, RegisterError, Registry};
 use platform_api::*;
 use render_api::{NativeWindow, Target};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -52,6 +53,7 @@ impl Platform for Winit {
             app,
             window: None,
             modifiers: ModifiersState::empty(),
+            held_before_focus: HashSet::new(),
             started: Instant::now(),
             result: Ok(()),
         };
@@ -116,6 +118,8 @@ struct Runner<'a> {
     app: &'a mut dyn App,
     window: Option<Desktop>,
     modifiers: ModifiersState,
+    /// Keys that were already down when the window got the focus.
+    held_before_focus: HashSet<KeyCode>,
     started: Instant,
     result: Result<(), PlatformError>,
 }
@@ -184,7 +188,11 @@ impl ApplicationHandler for Runner<'_> {
                 width: size.width,
                 height: size.height,
             },
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
@@ -198,8 +206,17 @@ impl ApplicationHandler for Runner<'_> {
                 if event.repeat {
                     return;
                 }
+                // Such a key was meant for another window. On X11, its next
+                // repeat looks like a new press.
+                if pressed && is_synthetic {
+                    self.held_before_focus.insert(code);
+                } else if !pressed {
+                    self.held_before_focus.remove(&code);
+                }
                 if pressed && toggles_fullscreen(self.modifiers, code) {
-                    if let Some(window) = &self.window {
+                    if let Some(window) = &self.window
+                        && !self.held_before_focus.contains(&code)
+                    {
                         window.toggle_fullscreen();
                     }
                     return;
@@ -260,11 +277,14 @@ impl ApplicationHandler for Runner<'_> {
     }
 }
 
-/// Control+Command+F, as in every program for macOS.
+/// The usual shortcuts: Control+Command+F on macOS, F11 and Alt+Enter elsewhere.
 fn toggles_fullscreen(modifiers: ModifiersState, code: KeyCode) -> bool {
-    cfg!(target_os = "macos")
-        && modifiers == ModifiersState::CONTROL | ModifiersState::SUPER
-        && code == KeyCode::KeyF
+    if cfg!(target_os = "macos") {
+        modifiers == ModifiersState::CONTROL | ModifiersState::SUPER && code == KeyCode::KeyF
+    } else {
+        modifiers.is_empty() && code == KeyCode::F11
+            || modifiers == ModifiersState::ALT && code == KeyCode::Enter
+    }
 }
 
 /// What a key adds to a text field. `text` is what the system says it types.
@@ -364,16 +384,24 @@ mod tests {
     }
 
     #[test]
-    fn only_macos_has_a_shortcut_for_full_screen() {
+    fn only_the_shortcuts_of_the_system_switch_full_screen() {
+        use KeyCode::{Enter, F11, KeyD, KeyF};
+        let none = ModifiersState::empty();
         let (control, command) = (ModifiersState::CONTROL, ModifiersState::SUPER);
+        let (alt, shift) = (ModifiersState::ALT, ModifiersState::SHIFT);
         let macos = cfg!(target_os = "macos");
-        assert_eq!(toggles_fullscreen(control | command, KeyCode::KeyF), macos);
+        assert_eq!(toggles_fullscreen(control | command, KeyF), macos);
+        assert_eq!(toggles_fullscreen(none, F11), !macos);
+        assert_eq!(toggles_fullscreen(alt, Enter), !macos);
         for (modifiers, code) in [
-            (ModifiersState::empty(), KeyCode::KeyF),
-            (command, KeyCode::KeyF),
-            (control, KeyCode::KeyF),
-            (control | command, KeyCode::KeyD),
-            (control | command | ModifiersState::SHIFT, KeyCode::KeyF),
+            (none, KeyF),
+            (command, KeyF),
+            (control, KeyF),
+            (control | command, KeyD),
+            (control | command | shift, KeyF),
+            (none, Enter),
+            (control | alt, Enter),
+            (alt, F11),
         ] {
             assert!(
                 !toggles_fullscreen(modifiers, code),

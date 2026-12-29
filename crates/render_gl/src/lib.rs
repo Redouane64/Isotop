@@ -31,28 +31,67 @@ in vec2 a_light_uv;
 uniform mat4 u_mvp;
 uniform vec3 u_uv; // Offset and scale.
 out vec2 v_uv;
-out vec2 v_light_uv;
+out vec2 v_light;
 void main() {
     v_uv = a_uv * u_uv.z + u_uv.xy;
-    v_light_uv = a_light_uv;
+    v_light = a_light_uv;
     gl_Position = u_mvp * vec4(a_position, 1.0);
+}";
+
+/// `u_bones` has room for `MAX_BONES`. It is a uniform block, because OpenGL may
+/// have too little room for that many plain uniforms.
+const MODEL_VERTEX: &str = "
+in vec3 a_position;
+in vec3 a_normal;
+in vec2 a_uv;
+in uvec4 a_bones;
+in vec4 a_weights;
+layout(std140) uniform Bones { mat4 u_bones[128]; };
+uniform mat4 u_mvp;
+uniform vec3 u_towards;
+out vec2 v_uv;
+out vec2 v_light;
+void main() {
+    mat4 by = u_bones[a_bones.x] * a_weights.x + u_bones[a_bones.y] * a_weights.y
+        + u_bones[a_bones.z] * a_weights.z + u_bones[a_bones.w] * a_weights.w;
+    vec3 x = by[0].xyz, y = by[1].xyz, z = by[2].xyz;
+    // Stays at right angles to the surface, and outside of it in a mirror.
+    vec3 normal = mat3(cross(y, z), cross(z, x), cross(x, y)) * a_normal;
+    normal *= dot(x, cross(y, z)) < 0.0 ? -1.0 : 1.0;
+    float size = length(normal);
+    normal = size > 0.0 ? normal / size : vec3(0.0, 0.0, 1.0);
+    v_uv = a_uv;
+    v_light = vec2((dot(normal, u_towards) + 1.0) / 2.0, 0.0);
+    gl_Position = u_mvp * (by * vec4(a_position, 1.0));
 }";
 
 const FRAGMENT: &str = "
 in vec2 v_uv;
-in vec2 v_light_uv;
+in vec2 v_light;
 uniform sampler2D u_albedo;
-uniform sampler2D u_lightmap;
-uniform float u_glow;
-uniform float u_max_light;
 uniform float u_min_alpha;
 out vec4 o_color;
+vec3 light();
 void main() {
     vec4 color = texture(u_albedo, v_uv);
     if (color.a < u_min_alpha) discard;
-    vec3 light = texture(u_lightmap, v_light_uv).rgb * u_max_light + u_glow;
     // Blending needs a color that a screen can show.
-    o_color = vec4(min(color.rgb * light, 1.0), color.a);
+    o_color = vec4(min(color.rgb * light(), 1.0), color.a);
+}";
+
+/// These follow `FRAGMENT`.
+const MAP_LIGHT: &str = "
+uniform sampler2D u_lightmap;
+uniform float u_glow;
+uniform float u_max_light;
+vec3 light() {
+    return texture(u_lightmap, v_light).rgb * u_max_light + u_glow;
+}";
+const MODEL_LIGHT: &str = "
+uniform vec3 u_shadow;
+uniform vec3 u_direct;
+vec3 light() {
+    return u_shadow + u_direct * v_light.x * v_light.x;
 }";
 
 struct Mesh {
@@ -61,14 +100,69 @@ struct Mesh {
     indices: glow::Buffer,
     count: i32,
     middle: Vec3,
+    /// How many a draw needs.
+    bones: usize,
 }
 
-struct Uniforms {
+/// How vertices lie in a buffer.
+struct Layout {
+    stride: i32,
+    /// How many numbers each attribute has, their kind and where they start.
+    attributes: &'static [(i32, u32, i32)],
+}
+
+/// Matches `vertex_bytes`.
+const MAP_LAYOUT: Layout = Layout {
+    stride: 28,
+    attributes: &[
+        (3, glow::FLOAT, 0),
+        (2, glow::FLOAT, 12),
+        (2, glow::FLOAT, 20),
+    ],
+};
+
+/// Matches `model_vertex_bytes`.
+const MODEL_LAYOUT: Layout = Layout {
+    stride: 44,
+    attributes: &[
+        (3, glow::FLOAT, 0),
+        (3, glow::FLOAT, 12),
+        (2, glow::FLOAT, 24),
+        (4, glow::UNSIGNED_BYTE, 32),
+        (4, glow::UNSIGNED_SHORT, 36),
+    ],
+};
+
+/// A shader, and where it takes what differs between draws. OpenGL ignores
+/// setting what a shader does not have.
+struct Shader {
+    program: glow::Program,
     mvp: Option<glow::UniformLocation>,
     uv: Option<glow::UniformLocation>,
     glow: Option<glow::UniformLocation>,
     max_light: Option<glow::UniformLocation>,
     min_alpha: Option<glow::UniformLocation>,
+    towards: Option<glow::UniformLocation>,
+    shadow: Option<glow::UniformLocation>,
+    direct: Option<glow::UniformLocation>,
+}
+
+impl Shader {
+    fn new(gl: &glow::Context, program: glow::Program) -> Self {
+        // SAFETY: the program was just linked in this context.
+        let uniform = |name| unsafe { gl.get_uniform_location(program, name) };
+        Self {
+            mvp: uniform("u_mvp"),
+            uv: uniform("u_uv"),
+            glow: uniform("u_glow"),
+            max_light: uniform("u_max_light"),
+            min_alpha: uniform("u_min_alpha"),
+            towards: uniform("u_towards"),
+            shadow: uniform("u_shadow"),
+            direct: uniform("u_direct"),
+            program,
+        }
+    }
 }
 
 pub struct GlRenderer {
@@ -78,8 +172,10 @@ pub struct GlRenderer {
     framebuffer: glow::Framebuffer,
     color: glow::Renderbuffer,
     depth: glow::Renderbuffer,
-    program: glow::Program,
-    uniforms: Uniforms,
+    map_shader: Shader,
+    model_shader: Shader,
+    /// The bones of the model that is being drawn.
+    bones: glow::Buffer,
     overlay: OverlayPainter,
     /// Bound as the lightmap of unlit materials, so one shader serves both.
     white: glow::Texture,
@@ -193,7 +289,13 @@ impl GlRenderer {
         };
         let attributes = ["a_position", "a_uv", "a_light_uv"];
         let textures = ["u_albedo", "u_lightmap"];
-        let program = build_program(&gl, header, [VERTEX, FRAGMENT], &attributes, &textures)?;
+        let fragment = format!("{FRAGMENT}{MAP_LIGHT}");
+        let program = build_program(&gl, header, [VERTEX, &fragment], &attributes, &textures)?;
+        let map_shader = Shader::new(&gl, program);
+        let attributes = ["a_position", "a_normal", "a_uv", "a_bones", "a_weights"];
+        let sources = [MODEL_VERTEX, &format!("{FRAGMENT}{MODEL_LIGHT}")];
+        let program = build_program(&gl, header, sources, &attributes, &["u_albedo"])?;
+        let model_shader = Shader::new(&gl, program);
         let overlay = OverlayPainter::new(&gl, header)?;
         let white = TextureData {
             width: 1,
@@ -210,21 +312,19 @@ impl GlRenderer {
             let framebuffer = gl.create_framebuffer().map_err(device)?;
             let color = gl.create_renderbuffer().map_err(device)?;
             let depth = gl.create_renderbuffer().map_err(device)?;
-            let uniform = |name| gl.get_uniform_location(program, name);
+            let bones = gl.create_buffer().map_err(device)?;
+            // The block with the bones is the only one, so it has number 0.
+            gl.uniform_block_binding(model_shader.program, 0, 0);
+            gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(bones));
             let mut renderer = Self {
                 width: 0,
                 height: 0,
                 framebuffer,
                 color,
                 depth,
-                uniforms: Uniforms {
-                    mvp: uniform("u_mvp"),
-                    uv: uniform("u_uv"),
-                    glow: uniform("u_glow"),
-                    max_light: uniform("u_max_light"),
-                    min_alpha: uniform("u_min_alpha"),
-                },
-                program,
+                map_shader,
+                model_shader,
+                bones,
                 overlay,
                 white,
                 meshes: HashMap::new(),
@@ -257,6 +357,56 @@ impl GlRenderer {
         }
     }
 
+    /// The indices must be valid for the vertices, and the layout must match them.
+    fn add_mesh(
+        &mut self,
+        vertices: &[u8],
+        layout: &Layout,
+        indices: &[u32],
+        (middle, bones): (Vec3, usize),
+    ) -> Result<MeshId, RenderError> {
+        let gl = &self.gl;
+        let bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_ne_bytes()).collect();
+        // SAFETY: callers checked the indices and chose the layout of the vertices.
+        let mesh = unsafe {
+            let vao = gl.create_vertex_array().map_err(device)?;
+            gl.bind_vertex_array(Some(vao));
+            let vertex_buffer = gl.create_buffer().map_err(device)?;
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vertex_buffer));
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, vertices, glow::STATIC_DRAW);
+            let index_buffer = gl.create_buffer().map_err(device)?;
+            gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(index_buffer));
+            gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &bytes, glow::STATIC_DRAW);
+            for (slot, &(size, kind, start)) in (0..).zip(layout.attributes) {
+                let stride = layout.stride;
+                gl.enable_vertex_attrib_array(slot);
+                // Bytes stay whole numbers, and shorts become shares from 0 to 1.
+                match kind {
+                    glow::UNSIGNED_BYTE => {
+                        gl.vertex_attrib_pointer_i32(slot, size, kind, stride, start);
+                    }
+                    _ => {
+                        let is_share = kind == glow::UNSIGNED_SHORT;
+                        gl.vertex_attrib_pointer_f32(slot, size, kind, is_share, stride, start);
+                    }
+                }
+            }
+            gl.bind_vertex_array(None);
+            Mesh {
+                vao,
+                vertices: vertex_buffer,
+                indices: index_buffer,
+                count: indices.len() as i32,
+                middle,
+                bones,
+            }
+        };
+        self.check()?;
+        let id = MeshId(self.id());
+        self.meshes.insert(id, mesh);
+        Ok(id)
+    }
+
     fn delete_mesh(&self, mesh: &Mesh) {
         // SAFETY: the mesh's objects belong to this context.
         unsafe {
@@ -276,6 +426,26 @@ fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
         .collect()
 }
 
+/// `ModelVertex` in the same way.
+fn model_vertex_bytes(vertices: &[ModelVertex]) -> Vec<u8> {
+    let bytes = vertices.iter().flat_map(|v| {
+        let floats = v.position.into_iter().chain(v.normal).chain(v.uv);
+        let floats = floats.flat_map(f32::to_ne_bytes);
+        let weights = v.weights.into_iter().flat_map(u16::to_ne_bytes);
+        floats.chain(v.bones).chain(weights)
+    });
+    bytes.collect()
+}
+
+/// Room for `MAX_BONES`, because OpenGL wants the whole block to be there.
+fn bone_bytes(bones: &[Mat4], transform: Mat4) -> Vec<u8> {
+    let moved = bones.iter().map(|bone| transform * bone);
+    let floats = moved.flat_map(|bone| bone.to_cols_array());
+    let mut bytes: Vec<u8> = floats.flat_map(f32::to_ne_bytes).collect();
+    bytes.resize(MAX_BONES * size_of::<Mat4>(), 0);
+    bytes
+}
+
 impl Renderer for GlRenderer {
     fn info(&self) -> Info {
         Info {
@@ -287,40 +457,15 @@ impl Renderer for GlRenderer {
 
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         data.validate()?;
-        let gl = &self.gl;
-        let indices: Vec<u8> = data.indices.iter().flat_map(|i| i.to_ne_bytes()).collect();
-        // SAFETY: indices were validated, and the attribute layout below matches
-        // `vertex_bytes`: 3 + 2 + 2 floats, 28 bytes a vertex.
-        let mesh = unsafe {
-            let vao = gl.create_vertex_array().map_err(device)?;
-            gl.bind_vertex_array(Some(vao));
-            let vertex_buffer = gl.create_buffer().map_err(device)?;
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vertex_buffer));
-            gl.buffer_data_u8_slice(
-                glow::ARRAY_BUFFER,
-                &vertex_bytes(data.vertices),
-                glow::STATIC_DRAW,
-            );
-            let index_buffer = gl.create_buffer().map_err(device)?;
-            gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(index_buffer));
-            gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &indices, glow::STATIC_DRAW);
-            for (slot, size, offset) in [(0, 3, 0), (1, 2, 12), (2, 2, 20)] {
-                gl.enable_vertex_attrib_array(slot);
-                gl.vertex_attrib_pointer_f32(slot, size, glow::FLOAT, false, 28, offset);
-            }
-            gl.bind_vertex_array(None);
-            Mesh {
-                vao,
-                vertices: vertex_buffer,
-                indices: index_buffer,
-                count: data.indices.len() as i32,
-                middle: data.middle(),
-            }
-        };
-        self.check()?;
-        let id = MeshId(self.id());
-        self.meshes.insert(id, mesh);
-        Ok(id)
+        let vertices = vertex_bytes(data.vertices);
+        self.add_mesh(&vertices, &MAP_LAYOUT, data.indices, (data.middle(), 0))
+    }
+
+    fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
+        let bones = data.validate()?;
+        let vertices = model_vertex_bytes(data.vertices);
+        let details = (data.middle(), bones);
+        self.add_mesh(&vertices, &MODEL_LAYOUT, data.indices, details)
     }
 
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
@@ -372,15 +517,36 @@ impl Renderer for GlRenderer {
             // The picture itself is never see-through, so its alpha stays 1.
             gl.color_mask(true, true, true, false);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-            gl.use_program(Some(self.program));
             for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
                 let mesh = self
                     .meshes
                     .get(&draw.mesh)
                     .ok_or(RenderError::UnknownMesh(draw.mesh))?;
+                draw.validate(mesh.bones)?;
+                let shader = match mesh.bones {
+                    0 => &self.map_shader,
+                    _ => &self.model_shader,
+                };
+                gl.use_program(Some(shader.program));
                 let transparency = draw.material.transparency();
+                let mut mvp = view_proj * draw.transform;
                 let (albedo, lightmap, max_light, glow, [x, y], scale) = match draw.material {
                     Material::Unlit { albedo } => {
+                        (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
+                    }
+                    Material::Model { albedo, light, .. } => {
+                        // The bones include the transform, which the light needs.
+                        mvp = view_proj;
+                        let bones = bone_bytes(draw.bones, draw.transform);
+                        gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.bones));
+                        gl.buffer_data_u8_slice(glow::UNIFORM_BUFFER, &bones, glow::STREAM_DRAW);
+                        for (uniform, value) in [
+                            (&shader.towards, light.towards),
+                            (&shader.shadow, light.shadow),
+                            (&shader.direct, light.direct),
+                        ] {
+                            gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
+                        }
                         (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
                     }
                     Material::Lightmapped {
@@ -409,17 +575,16 @@ impl Renderer for GlRenderer {
                     Transparency::CutOut => 0.5,
                     _ => 0.0,
                 };
-                let uniforms = &self.uniforms;
-                gl.uniform_1_f32(uniforms.min_alpha.as_ref(), min_alpha);
-                gl.uniform_1_f32(uniforms.glow.as_ref(), glow);
-                gl.uniform_1_f32(uniforms.max_light.as_ref(), max_light);
-                gl.uniform_3_f32(uniforms.uv.as_ref(), x, y, scale);
+                gl.uniform_1_f32(shader.min_alpha.as_ref(), min_alpha);
+                gl.uniform_1_f32(shader.glow.as_ref(), glow);
+                gl.uniform_1_f32(shader.max_light.as_ref(), max_light);
+                gl.uniform_3_f32(shader.uv.as_ref(), x, y, scale);
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));
                 gl.active_texture(glow::TEXTURE0);
                 gl.bind_texture(glow::TEXTURE_2D, Some(albedo));
-                let mvp = (view_proj * draw.transform).to_cols_array();
-                gl.uniform_matrix_4_f32_slice(uniforms.mvp.as_ref(), false, &mvp);
+                let mvp = mvp.to_cols_array();
+                gl.uniform_matrix_4_f32_slice(shader.mvp.as_ref(), false, &mvp);
                 gl.bind_vertex_array(Some(mesh.vao));
                 gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }
@@ -527,7 +692,9 @@ impl Drop for GlRenderer {
                 .for_each(|t| self.gl.delete_texture(*t));
             self.gl.delete_texture(self.white);
             self.overlay.delete(&self.gl);
-            self.gl.delete_program(self.program);
+            self.gl.delete_program(self.map_shader.program);
+            self.gl.delete_program(self.model_shader.program);
+            self.gl.delete_buffer(self.bones);
             self.gl.delete_framebuffer(self.framebuffer);
             self.gl.delete_renderbuffer(self.color);
             self.gl.delete_renderbuffer(self.depth);

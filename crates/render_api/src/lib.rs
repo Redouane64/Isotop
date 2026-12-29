@@ -41,27 +41,71 @@ impl MeshData<'_> {
     /// Backends call this before touching the GPU, so bad map data is an error
     /// rather than an out-of-bounds read in a driver.
     pub fn validate(&self) -> Result<(), RenderError> {
-        if !self.indices.len().is_multiple_of(3) {
-            return Err(RenderError::InvalidData(
-                "index count is not a multiple of 3",
-            ));
-        }
-        if self
-            .indices
-            .iter()
-            .any(|&i| i as usize >= self.vertices.len())
-        {
-            return Err(RenderError::InvalidData("index past the last vertex"));
-        }
-        Ok(())
+        check_indices(self.indices, self.vertices.len())
     }
 
     /// The middle of the box around it, which `Frame::in_order` needs.
     pub fn middle(&self) -> Vec3 {
-        let corners = || self.vertices.iter().map(|v| Vec3::from(v.position));
-        let (min, max) = (corners().reduce(Vec3::min), corners().reduce(Vec3::max));
-        (min.unwrap_or_default() + max.unwrap_or_default()) / 2.0
+        middle(self.vertices.iter().map(|v| v.position))
     }
+}
+
+/// How many bones can move one mesh.
+pub const MAX_BONES: usize = 128;
+
+/// A corner of a model, which bones move.
+#[derive(Clone, Copy, Debug)]
+pub struct ModelVertex {
+    pub position: [f32; 3],
+    /// Away from the surface, with a length of 1.
+    pub normal: [f32; 3],
+    pub uv: [f32; 2],
+    /// Which of `Draw::bones` it follows.
+    pub bones: [u8; 4],
+    /// How much it follows each: together `u16::MAX`.
+    pub weights: [u16; 4],
+}
+
+pub struct ModelMeshData<'a> {
+    pub vertices: &'a [ModelVertex],
+    pub indices: &'a [u32],
+}
+
+impl ModelMeshData<'_> {
+    /// Backends call this first. Returns how many bones a draw of it needs,
+    /// which is at least one.
+    pub fn validate(&self) -> Result<usize, RenderError> {
+        check_indices(self.indices, self.vertices.len())?;
+        let last = self.vertices.iter().flat_map(|v| v.bones).max();
+        match usize::from(last.unwrap_or(0)) + 1 {
+            bones if bones > MAX_BONES => Err(RenderError::InvalidData("bone past the last one")),
+            bones => Ok(bones),
+        }
+    }
+
+    /// The middle of the box around it while no bone moves it.
+    pub fn middle(&self) -> Vec3 {
+        middle(self.vertices.iter().map(|v| v.position))
+    }
+}
+
+fn check_indices(indices: &[u32], vertices: usize) -> Result<(), RenderError> {
+    if !indices.len().is_multiple_of(3) {
+        return Err(RenderError::InvalidData(
+            "index count is not a multiple of 3",
+        ));
+    }
+    if indices.iter().any(|&i| i as usize >= vertices) {
+        return Err(RenderError::InvalidData("index past the last vertex"));
+    }
+    Ok(())
+}
+
+fn middle(positions: impl Iterator<Item = [f32; 3]> + Clone) -> Vec3 {
+    let corners = positions.map(Vec3::from);
+    let min = corners.clone().reduce(Vec3::min).unwrap_or_default();
+    let max = corners.reduce(Vec3::max).unwrap_or_default();
+    (min + max) / 2.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +182,27 @@ pub enum Material {
         uv_scale: f32,
         uv_offset: [f32; 2],
     },
+    /// The color of the albedo times `light`. For meshes from `create_model_mesh`,
+    /// which take no other material.
+    Model {
+        albedo: TextureId,
+        transparency: Transparency,
+        light: ModelLight,
+    },
+}
+
+/// The light on a whole model. A surface that faces away from it gets `shadow`,
+/// and one that faces it `shadow` plus `direct`. In between, the share of
+/// `direct` is the square of `(1 + the cosine of the angle) / 2`, which backends
+/// square at each pixel.
+#[derive(Clone, Copy, Debug)]
+pub struct ModelLight {
+    /// From the model to where the light comes from, with a length of 1. It stays
+    /// the same however the model turns.
+    pub towards: Vec3,
+    /// Red, green and blue. 1 shows an albedo as it is.
+    pub shadow: Vec3,
+    pub direct: Vec3,
 }
 
 /// What the alpha of the albedo does.
@@ -156,16 +221,35 @@ impl Material {
     pub fn transparency(&self) -> Transparency {
         match self {
             Self::Unlit { .. } => Transparency::None,
-            Self::Lightmapped { transparency, .. } => *transparency,
+            Self::Lightmapped { transparency, .. } | Self::Model { transparency, .. } => {
+                *transparency
+            }
         }
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Draw {
+pub struct Draw<'a> {
     pub mesh: MeshId,
     pub material: Material,
     pub transform: Mat4,
+    /// What moves the vertices that follow each bone, before `transform` does.
+    /// Empty for meshes from `create_mesh`.
+    pub bones: &'a [Mat4],
+}
+
+impl Draw<'_> {
+    /// Backends call this before they draw it. `bones` is what
+    /// `ModelMeshData::validate` returned, or 0 for a mesh from `create_mesh`.
+    pub fn validate(&self, bones: usize) -> Result<(), RenderError> {
+        if matches!(self.material, Material::Model { .. }) != (bones > 0) {
+            return Err(RenderError::InvalidData("material for another mesh"));
+        }
+        if self.bones.len() < bones || self.bones.len() > MAX_BONES {
+            return Err(RenderError::InvalidData("bone count out of range"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -191,7 +275,7 @@ impl Camera {
 pub struct Frame<'a> {
     pub camera: Camera,
     pub clear: [f32; 3],
-    pub draws: &'a [Draw],
+    pub draws: &'a [Draw<'a>],
     pub overlay: &'a Overlay,
 }
 
@@ -257,10 +341,11 @@ impl Overlay {
 impl<'a> Frame<'a> {
     /// The order in which every backend draws: first what is not blended, as
     /// listed. Then what is, from the furthest to the nearest. What counts is
-    /// the distance from the camera to the `middle` of the mesh, and equally far
+    /// the distance from the camera to the `middle` of the mesh, wherever its
+    /// bones move it, and equally far
     /// ones stay as listed. So a blended mesh should be one flat piece, and not
     /// reach through another.
-    pub fn in_order(&self, middle: impl Fn(MeshId) -> Option<Vec3>) -> Vec<&'a Draw> {
+    pub fn in_order(&self, middle: impl Fn(MeshId) -> Option<Vec3>) -> Vec<&'a Draw<'a>> {
         let is_blended = |d: &&Draw| d.material.transparency() == Transparency::Blended;
         let (blended, mut order): (Vec<_>, Vec<_>) = self.draws.iter().partition(is_blended);
         let distance = |draw: &Draw| {
@@ -318,6 +403,8 @@ impl std::error::Error for RenderError {}
 pub trait Renderer {
     fn info(&self) -> Info;
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError>;
+    /// A mesh that bends with its bones.
+    fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError>;
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError>;
     fn destroy_mesh(&mut self, id: MeshId);
     fn destroy_texture(&mut self, id: TextureId);
@@ -410,6 +497,7 @@ mod tests {
                 uv_offset: [0.0; 2],
             },
             transform: Mat4::from_translation(Vec3::X * x),
+            bones: &[],
         };
         let draws = [
             draw(1, Transparency::Blended, 2.0),

@@ -19,6 +19,7 @@ pub const MAX_TEXTURES: usize = 256;
 pub const MAX_ENTITIES: usize = 8192;
 /// Entities with shapes of their own.
 pub const MAX_MOVERS: usize = 1024;
+pub const MAX_VOLUMES: usize = 256;
 /// For each entity.
 pub const MAX_PROPERTIES: usize = 64;
 /// Bytes in the value of one property.
@@ -47,6 +48,7 @@ pub struct Map {
     pub lights: Vec<Light>,
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
+    pub volumes: Vec<Volume>,
 }
 
 /// A lamp. All light in a map is linear, so that light from two lamps can be
@@ -123,6 +125,22 @@ impl Mover {
             (min.min(low), max.max(high))
         })
     }
+}
+
+/// An upright box that is no shape itself, but changes how players move in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Volume {
+    pub min: Vec3,
+    pub max: Vec3,
+    pub kind: VolumeKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VolumeKind {
+    Ladder {
+        /// Where someone looks who climbs it. Level, and 1 long.
+        facing: Vec3,
+    },
 }
 
 /// The points `p` where `normal.dot(p) == distance`.

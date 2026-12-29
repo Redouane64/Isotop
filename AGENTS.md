@@ -98,3 +98,14 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.
 2. Add the module, behind a Cargo feature, to `MODULES` in `crates/isotope_editor/src/lib.rs` and `crates/isotope_game/src/lib.rs`.
 3. Pass `crates/isotope_editor/tests/backends.rs`, which compares it with `soft`.
+
+## Add a function for scripts
+
+Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. The list can be exported as JSON, with `serde`, and as Markdown. No game uses scripts yet.
+
+## Add a scripting language
+
+1. Create a crate `script_<language>` in the layer `backend` that implements `script_api::Language`, and has a module that adds it to `script_api::Languages`. `crates/script_toy` is a small example, only for tests.
+2. Write the `Scripts` of `crates/script_checks` in that language, and pass `check` with them. Test what is special about the language in its own crate, above all its ways out of the sandbox.
+3. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
+4. Add a [fuzz target](docs/fuzzing.md) for `load`.

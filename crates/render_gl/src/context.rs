@@ -70,6 +70,9 @@ impl Renderer for Attached {
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         self.renderer.create_mesh(data)
     }
+    fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
+        self.renderer.create_model_mesh(data)
+    }
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
         self.renderer.create_texture(data)
     }

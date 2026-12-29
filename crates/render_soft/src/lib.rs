@@ -4,7 +4,7 @@
 //! Renders on the CPU. Slow, but it needs no GPU or driver, which suits
 //! automated tests and screenshots, and it keeps the renderer contract honest.
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 use std::collections::HashMap;
@@ -102,13 +102,37 @@ impl Picture {
 struct Corner {
     clip: Vec4,
     uv: Vec2,
+    /// Where it is on the lightmap. For models, x is how much it faces the light:
+    /// from 0 to 1.
     light_uv: Vec2,
 }
 
 struct Mesh {
-    vertices: Vec<Vertex>,
+    vertices: Vertices,
     indices: Vec<u32>,
     middle: Vec3,
+    /// How many a draw needs.
+    bones: usize,
+}
+
+enum Vertices {
+    Fixed(Vec<Vertex>),
+    Model(Vec<ModelVertex>),
+}
+
+/// Where bones move a vertex, and its normal there, which stays at right angles
+/// to the surface.
+fn bent(vertex: &ModelVertex, bones: &[Mat4]) -> (Vec3, Vec3) {
+    let shares = vertex.weights.map(|w| f32::from(w) / f32::from(u16::MAX));
+    let parts = vertex.bones.into_iter().zip(shares);
+    let by: Mat4 = parts.map(|(b, share)| bones[usize::from(b)] * share).sum();
+    let [x, y, z] = [by.x_axis, by.y_axis, by.z_axis].map(Vec4::truncate);
+    let normals = Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y));
+    // In a mirror, they would point into the surface.
+    let side = if x.dot(y.cross(z)) < 0.0 { -1.0 } else { 1.0 };
+    let normal = normals * Vec3::from(vertex.normal) * side;
+    let position = by.transform_point3(vertex.position.into());
+    (position, normal.try_normalize().unwrap_or(Vec3::Z))
 }
 
 struct Soft {
@@ -174,9 +198,14 @@ impl Soft {
 /// What a draw looks like.
 struct Paint<'a> {
     albedo: &'a Texture,
-    lightmap: Option<&'a Texture>,
+    light: Light<'a>,
     transparency: Transparency,
-    glow: f32,
+}
+
+enum Light<'a> {
+    Full,
+    Map { lightmap: &'a Texture, glow: f32 },
+    Model(ModelLight),
 }
 
 struct Raster<'a> {
@@ -257,10 +286,18 @@ impl Raster<'_> {
                     continue;
                 }
                 let mut rgb = color.truncate();
-                if let Some(light) = paint.lightmap {
-                    let light = light.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
-                    rgb = (rgb * (light.truncate() * MAX_LIGHT + paint.glow)).min(Vec3::ONE);
-                }
+                let light = match paint.light {
+                    Light::Full => Vec3::ONE,
+                    Light::Map { lightmap, glow } => {
+                        let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
+                        light.truncate() * MAX_LIGHT + glow
+                    }
+                    Light::Model(light) => {
+                        let faces = mix(|c| c.light_uv).x;
+                        light.shadow + light.direct * faces * faces
+                    }
+                };
+                rgb = (rgb * light).min(Vec3::ONE);
                 let place = &mut self.color[i * 4..i * 4 + 4];
                 if paint.transparency == Transparency::Blended {
                     let behind = Vec3::new(place[0].into(), place[1].into(), place[2].into());
@@ -294,9 +331,25 @@ impl Renderer for Soft {
         self.meshes.insert(
             id,
             Mesh {
-                vertices: data.vertices.to_vec(),
+                vertices: Vertices::Fixed(data.vertices.to_vec()),
                 indices: data.indices.to_vec(),
                 middle: data.middle(),
+                bones: 0,
+            },
+        );
+        Ok(id)
+    }
+
+    fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
+        let bones = data.validate()?;
+        let id = MeshId(self.id());
+        self.meshes.insert(
+            id,
+            Mesh {
+                vertices: Vertices::Model(data.vertices.to_vec()),
+                indices: data.indices.to_vec(),
+                middle: data.middle(),
+                bones,
             },
         );
         Ok(id)
@@ -346,19 +399,17 @@ impl Renderer for Soft {
             depth: &mut self.depth,
         };
         for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
-            let Mesh {
-                vertices, indices, ..
-            } = self
+            let mesh = self
                 .meshes
                 .get(&draw.mesh)
                 .ok_or(RenderError::UnknownMesh(draw.mesh))?;
+            draw.validate(mesh.bones)?;
             let (paint, uv_scale, uv_offset) = match draw.material {
                 Material::Unlit { albedo } => {
                     let paint = Paint {
                         albedo: texture(albedo)?,
-                        lightmap: None,
+                        light: Light::Full,
                         transparency: Transparency::None,
-                        glow: 0.0,
                     };
                     (paint, 1.0, [0.0; 2])
                 }
@@ -372,24 +423,57 @@ impl Renderer for Soft {
                 } => {
                     let paint = Paint {
                         albedo: texture(albedo)?,
-                        lightmap: Some(texture(lightmap)?),
+                        light: Light::Map {
+                            lightmap: texture(lightmap)?,
+                            glow,
+                        },
                         transparency,
-                        glow,
                     };
                     (paint, uv_scale, uv_offset)
                 }
+                Material::Model {
+                    albedo,
+                    transparency,
+                    light,
+                } => {
+                    let paint = Paint {
+                        albedo: texture(albedo)?,
+                        light: Light::Model(light),
+                        transparency,
+                    };
+                    (paint, 1.0, [0.0; 2])
+                }
             };
-            let mvp = view_proj * draw.transform;
-            for tri in indices.as_chunks::<3>().0 {
-                let corner = |i: u32| {
-                    let v = &vertices[i as usize];
-                    Corner {
+            let corners: Vec<_> = match &mesh.vertices {
+                Vertices::Fixed(vertices) => {
+                    let mvp = view_proj * draw.transform;
+                    let corner = |v: &Vertex| Corner {
                         clip: mvp * Vec3::from(v.position).extend(1.0),
                         uv: Vec2::from(v.uv) * uv_scale + Vec2::from(uv_offset),
                         light_uv: v.light_uv.into(),
-                    }
-                };
-                let poly = clip_near([corner(tri[0]), corner(tri[1]), corner(tri[2])]);
+                    };
+                    vertices.iter().map(corner).collect()
+                }
+                Vertices::Model(vertices) => {
+                    let bones = draw.bones.iter().map(|bone| draw.transform * bone);
+                    let bones: Vec<_> = bones.collect();
+                    let towards = match paint.light {
+                        Light::Model(light) => light.towards,
+                        _ => Vec3::ZERO,
+                    };
+                    let corner = |v: &ModelVertex| {
+                        let (position, normal) = bent(v, &bones);
+                        Corner {
+                            clip: view_proj * position.extend(1.0),
+                            uv: v.uv.into(),
+                            light_uv: Vec2::new((normal.dot(towards) + 1.0) / 2.0, 0.0),
+                        }
+                    };
+                    vertices.iter().map(corner).collect()
+                }
+            };
+            for tri in mesh.indices.as_chunks::<3>().0 {
+                let poly = clip_near(tri.map(|i| corners[i as usize]));
                 for i in 2..poly.len() {
                     raster.triangle([poly[0], poly[i - 1], poly[i]], &paint);
                 }
