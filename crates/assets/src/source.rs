@@ -114,6 +114,6 @@ fn too_large(max: usize) -> Error {
 fn reason(error: &std::io::Error) -> Error {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => Error::Missing,
-        kind => Error::Other(kind.to_string()),
+        kind => Error::Unreadable(kind.to_string()),
     }
 }

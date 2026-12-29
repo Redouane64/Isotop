@@ -69,6 +69,9 @@ pub trait Asset: Sized + Send + Sync + 'static {
 pub enum Error {
     /// The next source may still have it.
     Missing,
+    /// The system did not let us read it, perhaps only because another program
+    /// has it open.
+    Unreadable(String),
     /// Never holds a full path, which could name a person.
     Other(String),
 }
@@ -77,6 +80,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Missing => f.write_str("does not exist"),
+            Self::Unreadable(reason) => write!(f, "can't be read: {reason}"),
             Self::Other(message) => f.write_str(message),
         }
     }

@@ -46,8 +46,16 @@ pub struct Importers(Vec<Importer>);
 
 impl Importers {
     /// Fails if another importer makes the same kind of asset from the same
-    /// type of file, because the result would depend on their order.
+    /// type of file, because the result would depend on their order, or if one
+    /// has the same name, because the cache could not tell them apart.
     pub fn add(&mut self, new: Importer) -> Result<(), String> {
+        let same = |old: &Importer| (old.kind, old.name) == (new.kind, new.name);
+        if self.0.iter().any(same) {
+            let Importer { name, kind, .. } = new;
+            return Err(format!(
+                "two importers that make a {kind} are named `{name}`"
+            ));
+        }
         for ending in new.endings {
             if let Some(old) = self.find(new.kind, ending) {
                 return Err(format!(

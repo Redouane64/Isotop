@@ -212,6 +212,10 @@ fn two_importers_can_not_make_the_same_from_the_same() {
         error,
         "importers `gray` and `other` both make a texture from .GRAY files"
     );
+    let error = importers
+        .add(Importer::new("gray", 1, &["grey"], gray))
+        .unwrap_err();
+    assert_eq!(error, "two importers that make a texture are named `gray`");
 }
 
 #[test]
@@ -303,6 +307,28 @@ fn several_programs_can_share_a_cache() {
     let programs: Vec<_> = (0..3).map(start).collect();
     for mut program in programs {
         assert!(program.wait().unwrap().success());
+    }
+}
+
+/// Some programs on Windows lock a file while they have it open.
+#[cfg(windows)]
+#[test]
+fn a_locked_file_is_loaded_once_it_is_free() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let project = folder("locked");
+    let file = project.join(NAME);
+    fs::write(&file, "abc").unwrap();
+    let mut options = fs::OpenOptions::new();
+    let locked = options.read(true).share_mode(0).open(&file).unwrap();
+    let mut assets = from_folder(&project);
+    assets.watch().unwrap();
+    let ramp = assets.load::<Texture>(NAME);
+    assert_eq!(*ramp.get(), Texture::placeholder());
+    drop(locked);
+    let start = Instant::now();
+    while *ramp.get() != gray(b"abc").unwrap() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

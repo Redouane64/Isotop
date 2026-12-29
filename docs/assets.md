@@ -31,6 +31,9 @@ The game keeps running. A missing or broken texture shows magenta and black squa
 
 After `Assets::watch`, a thread checks the date and size of every loaded file 5 times a second. That works the same on every system and on network folders. A file counts as changed when two checks in a row agree, so that it is not read half written. It is then loaded beside the game, and `Handle::changed` tells the game to use the new one.
 
+- A file that is broken now shows the placeholder, as it would after a restart. Keeping the old picture would hide the mistake. The next good version replaces the placeholder.
+- A file that another program has locked is tried again until it can be read.
+
 An exported game has no reason to call `watch`.
 
 ## Engine files and the cache

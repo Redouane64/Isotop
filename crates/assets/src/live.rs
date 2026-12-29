@@ -129,32 +129,36 @@ struct Files {
     loaded: Vec<Option<Stamp>>,
     /// Changed files, as the last check found them.
     changed: Option<Vec<Option<Stamp>>>,
+    /// Whether the system refused to read them. That can end without a change.
+    unreadable: bool,
 }
 
 impl<T: Asset> Entry<T> {
-    fn load(loader: &Loader, name: &str) -> Self {
-        let (name, stamps, asset) = match Name::new(name) {
+    fn load(loader: &Loader, text: &str) -> Self {
+        let (name, stamps, loaded) = match Name::new(text) {
             Ok(name) => {
                 // Before reading, so that a change in between is noticed.
                 let stamps = loader.stamps(&name);
-                let asset = or_placeholder(name.as_str(), loader.load(&name));
-                (Some(name), stamps, asset)
+                let loaded = loader.load(&name);
+                (Some(name), stamps, loaded)
             }
-            Err(error) => (None, Vec::new(), or_placeholder(name, Err(error))),
+            Err(error) => (None, Vec::new(), Err(error)),
+        };
+        let files = Files {
+            loaded: stamps,
+            changed: None,
+            unreadable: matches!(loaded, Err(Error::Unreadable(_))),
         };
         Self {
             name,
-            current: Mutex::new((1, Arc::new(asset))),
-            files: Mutex::new(Files {
-                loaded: stamps,
-                changed: None,
-            }),
+            current: Mutex::new((1, Arc::new(or_placeholder(text, loaded)))),
+            files: Mutex::new(files),
         }
     }
 }
 
 trait Reload: Any + Send + Sync {
-    /// Loads the asset again if its files have changed.
+    /// Loads the asset again if its files have changed or can be read at last.
     fn reload(&self, loader: &Loader);
 }
 
@@ -165,18 +169,24 @@ impl<T: Asset> Reload for Entry<T> {
         let mut files = lock(&self.files);
         if now == files.loaded {
             files.changed = None;
+            let read = || loader.read(name, T::MAX_FILE_BYTES);
+            // While it stays unreadable, the log has already said so.
+            if !files.unreadable || matches!(read(), Err(Error::Unreadable(_))) {
+                return;
+            }
         } else if files.changed.as_ref() != Some(&now) {
             files.changed = Some(now);
-        } else {
-            let loaded = loader.load(name);
-            if loaded.is_ok() {
-                tracing::info!(%name, "asset reloaded");
-            }
-            let asset = Arc::new(or_placeholder(name.as_str(), loaded));
-            files.loaded = now;
-            let mut current = lock(&self.current);
-            *current = (current.0 + 1, asset);
+            return;
         }
+        let loaded = loader.load(name);
+        if loaded.is_ok() {
+            tracing::info!(%name, "asset reloaded");
+        }
+        files.loaded = now;
+        files.unreadable = matches!(loaded, Err(Error::Unreadable(_)));
+        let asset = Arc::new(or_placeholder(name.as_str(), loaded));
+        let mut current = lock(&self.current);
+        *current = (current.0 + 1, asset);
     }
 }
 
@@ -203,13 +213,14 @@ mod tests {
     use crate::{Importer, Texture};
     use std::time::SystemTime;
 
-    /// One file, and when it was changed.
+    /// One file, or nothing while it can't be read, and when it was changed.
     #[derive(Clone, Default)]
-    struct Fake(Arc<Mutex<(Vec<u8>, u64)>>);
+    struct Fake(Arc<Mutex<(Option<Vec<u8>>, u64)>>);
 
     impl Source for Fake {
         fn read(&self, _: &Name, _: usize) -> Result<Vec<u8>, Error> {
-            Ok(lock(&self.0).0.clone())
+            let file = lock(&self.0).0.clone();
+            file.ok_or(Error::Unreadable("in use".into()))
         }
 
         fn stamp(&self, _: &Name) -> Option<Stamp> {
@@ -240,7 +251,7 @@ mod tests {
     #[test]
     fn a_file_is_read_again_only_when_it_has_stopped_changing() {
         let file = Fake::default();
-        let write = |bytes: &[u8], time| *lock(&file.0) = (bytes.into(), time);
+        let write = |bytes: &[u8], time| *lock(&file.0) = (Some(bytes.into()), time);
         write(&[1; 4], 1);
         let loader = loader(Box::new(file.clone()));
         let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw"));
@@ -259,6 +270,25 @@ mod tests {
         assert_eq!(handle.changed(&mut seen).unwrap().rgba, [2; 4]);
 
         entry.reload(&loader);
+        entry.reload(&loader);
+        assert!(handle.changed(&mut seen).is_none());
+    }
+
+    #[test]
+    fn a_file_that_was_in_use_is_read_as_soon_as_it_can_be() {
+        let file = Fake::default();
+        let loader = loader(Box::new(file.clone()));
+        let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw"));
+        let handle = Handle(entry.clone());
+        let mut seen = 0;
+        assert_eq!(*handle.changed(&mut seen).unwrap(), Texture::placeholder());
+        entry.reload(&loader);
+        assert!(handle.changed(&mut seen).is_none());
+
+        // Its date stays the same.
+        lock(&file.0).0 = Some(vec![1; 4]);
+        entry.reload(&loader);
+        assert_eq!(handle.changed(&mut seen).unwrap().rgba, [1; 4]);
         entry.reload(&loader);
         assert!(handle.changed(&mut seen).is_none());
     }
