@@ -6,12 +6,21 @@
 
 use std::fmt::Write;
 
-/// Columns and rows of things to walk around, 4 metres apart.
-const GRID: i32 = 8;
-
 /// A walled hall full of crates, ramps and pillars.
 pub fn text() -> String {
-    let half = GRID * 2 + 2;
+    hall(8)
+}
+
+/// A corner of the same hall. Calculating the light of all of it takes minutes
+/// under Valgrind.
+pub fn small() -> String {
+    hall(2)
+}
+
+/// `grid` is the number of columns and rows of things to walk around, 4 metres
+/// apart.
+fn hall(grid: i32) -> String {
+    let half = grid * 2 + 2;
     let wall = half + 1;
     let mut map = String::from("isotope-map 1\nambient 40 40 50\n");
     for (min, max, texture) in [
@@ -25,8 +34,8 @@ pub fn text() -> String {
         let ([a, b, c], [d, e, f]) = (min, max);
         writeln!(map, "box min {a} {b} {c} max {d} {e} {f} texture {texture}").unwrap();
     }
-    for i in 0..GRID * GRID {
-        let (x, y) = (i % GRID * 4 - half + 4, i / GRID * 4 - half + 4);
+    for i in 0..grid * grid {
+        let (x, y) = (i % grid * 4 - half + 4, i / grid * 4 - half + 4);
         let (left, right, front, back) = (x - 1, x + 1, y - 1, y + 1);
         match i % 3 {
             0 => writeln!(

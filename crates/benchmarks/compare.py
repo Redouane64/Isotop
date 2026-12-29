@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,17 +52,22 @@ def count(built):
     # How memory is laid out changes the count a little, and even the length of
     # the program's path moves it. So both run from the same one.
     program = shutil.copy(built, OUTPUT / "program")
-    counts = {}
-    for name in run(program, "--list").split():
-        file = OUTPUT / "callgrind.out"
+
+    def count_one(name):
+        file = OUTPUT / f"{name}.callgrind"
         run(
             "valgrind", "--quiet", "--tool=callgrind", f"--callgrind-out-file={file}",
             "--toggle-collect=isotope_measured_work", program, name,
         )  # fmt: skip
-        counts[name] = int(re.search(r"^summary: (\d+)", file.read_text(), re.M)[1])
-        if counts[name] == 0:
+        found = int(re.search(r"^summary: (\d+)", file.read_text(), re.M)[1])
+        if found == 0:
             raise SystemExit(f"nothing was counted for {name}")
-    return counts
+        return found
+
+    names = run(program, "--list").split()
+    # Unlike the time, the counts don't depend on what else is running.
+    with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as pool:
+        return dict(zip(names, pool.map(count_one, names)))
 
 
 def percent(before, after):
