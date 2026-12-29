@@ -1,6 +1,6 @@
 # Text and interface
 
-The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen and the debug view use it, and the HUD, menus and console will. It looks the same with every renderer.
+The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, and the rest of the HUD, menus and console will. It looks the same with every renderer.
 
 Nothing is kept between frames: the game says in every frame what is on the screen.
 
@@ -33,7 +33,7 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 
 For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen.
 
-The loading screen and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. The first menu will.
+The loading screen, the crosshair and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. The first menu will.
 
 Not there yet:
 
@@ -68,6 +68,10 @@ A project replaces the engine's font with a file of its own, `fonts/interface.tt
 The file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
 
 The engine's fonts are part of the program, 197 KB in all, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
+
+## Crosshair
+
+Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale.
 
 ## Debug view
 

@@ -66,6 +66,18 @@ impl Default for TextStyle {
     }
 }
 
+/// Four arms around an open middle, such as a crosshair.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cross {
+    /// From the middle to where each arm starts, in units.
+    pub gap: f32,
+    pub length: f32,
+    pub thickness: f32,
+    pub color: Color,
+    /// Of a line around each arm, one unit wide.
+    pub edge: Color,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
     /// Letters, or white for everything that has only a color.
@@ -180,6 +192,34 @@ impl Ui {
                 Source::Page(0),
                 corners.map(|(at, color)| (at, WHITE, color)),
             );
+        }
+    }
+
+    /// Draws a cross in the middle of `area`. Unlike with boxes of these sizes,
+    /// its arms are equally long and equally far away at any scale, down to the
+    /// pixel.
+    pub fn cross(&mut self, area: Rect, cross: &Cross) {
+        let Rect { min, max } = self.to_pixels(area);
+        let pixels = |units: f32| (units * self.scale).round().max(1.0);
+        // Only something as even or odd as the area can be exactly in its middle.
+        let centered = |width: f32| (max - min).map(|side| width + (side - width).rem_euclid(2.0));
+        let half = centered(pixels(cross.thickness)) / 2.0;
+        let near = centered(2.0 * pixels(cross.gap)) / 2.0;
+        let far = near + pixels(cross.length);
+        let middle = (min + max) / 2.0;
+        for (edge, color) in [(pixels(1.0), cross.edge), (0.0, cross.color)] {
+            for (a, b) in [
+                (vec2(-far.x, -half.y), vec2(-near.x, half.y)),
+                (vec2(near.x, -half.y), vec2(far.x, half.y)),
+                (vec2(-half.x, -far.y), vec2(half.x, -near.y)),
+                (vec2(-half.x, near.y), vec2(half.x, far.y)),
+            ] {
+                let arm = Rect {
+                    min: middle + a - edge,
+                    max: middle + b + edge,
+                };
+                self.push_box(Source::Page(0), arm, [WHITE; 2], color);
+            }
         }
     }
 

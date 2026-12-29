@@ -13,6 +13,10 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 cp -r examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase "$work"
+# The other players are out of sight, and the crosshair is in front of a wall.
+mkdir "$work/crosshair"
+target/debug/examples/screenshots examples/test-level "$work/crosshair"
+mv "$work/crosshair/multiplayer.png" "$work/crosshair.png"
 
 cd "$work"
 shot() { "$editor" screenshot --renderer gl "$@" >/dev/null; }
