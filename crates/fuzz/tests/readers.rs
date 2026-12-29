@@ -21,15 +21,31 @@ const NOT_READERS: &[(&str, &str)] = &[
         "assets::importer::Importer::new",
         "takes the function that reads",
     ),
+    (
+        "assets::live::Assets::derive",
+        "leaves what it finds to assets::engine_file::read",
+    ),
     ("assets::live::Assets::read", "copies files as they are"),
     (
         "assets::live::Entry::reload",
         "only looks whether the file can be read",
     ),
+    (
+        "assets::loader::Loader::cached",
+        "leaves what it finds to assets::engine_file::read",
+    ),
     ("assets::loader::Loader::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
+    (
+        "game_client::loading::Contents::load",
+        "leaves the map to map_build",
+    ),
+    (
+        "game_client::loading::Loading::start",
+        "leaves the map to map_build",
+    ),
     (
         "game_client::scene::Scene::load",
         "leaves the map to map_build",
@@ -68,6 +84,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "project::workspace::Workspace::write_new",
         "writes our own files",
+    ),
+    (
+        "map_build::file::light",
+        "leaves the map to map_build::build, and what is kept to Level::decode",
     ),
     ("net_udp::Udp::send", "sends our own packets"),
 ];

@@ -27,6 +27,7 @@ physics_api.workspace = true
 physics_classic.workspace = true
 png.workspace = true
 project.workspace = true
+render_api.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

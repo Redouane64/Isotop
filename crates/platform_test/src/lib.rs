@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! A platform without a screen: it plays a script of input at a fixed frame
-//! rate, as fast as the computer can go. For tests and coding agents.
+//! rate, as fast as the computer can go. Its clock stands still while the app
+//! loads something. For tests and coding agents.
 
 use modules::{Module, Provides, RegisterError, Registry};
 use platform_api::*;
@@ -70,8 +71,14 @@ impl Platform for Scripted {
                 }
             }
             let now = self.frame_time * frame;
-            if app.frame(&mut window, now).map_err(PlatformError::App)? == Flow::Exit {
-                return Ok(());
+            loop {
+                if app.frame(&mut window, now).map_err(PlatformError::App)? == Flow::Exit {
+                    return Ok(());
+                }
+                if !app.is_loading() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
         Ok(())

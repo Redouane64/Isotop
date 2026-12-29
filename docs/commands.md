@@ -18,7 +18,7 @@ Then play it with `isotope-game --project my-game`.
 |---|---|
 | `create-project` | Creates a project with a map to walk around in |
 | `check-project` | Checks its settings, its folders and that the start map exists |
-| `compile-map` | Builds a map with its light and lists what does not work in it. It writes no file, because the game compiles a map when it opens it. |
+| `compile-map` | Builds a map with its light and lists what does not work in it. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch` |
 | `list-commands` | Lists every command of this program, with all inputs and results |

@@ -4,9 +4,12 @@
 //! Maps, from the text to what the renderer and the physics make of it.
 
 use crate::{Shape, Target};
+use assets::Asset;
 use glam::Vec3;
 use map_api::*;
+use map_build::{Level, Part};
 use physics_api::{Command, PlayerState};
+use render_api::Vertex;
 use std::time::Duration;
 
 const WORDS: Shape = Shape::Text(&[
@@ -93,26 +96,81 @@ pub const BUILD: Target = Target {
         let Ok(level) = map_build::build(&map) else {
             return false;
         };
-        let size = (map_build::PAGE_SIZE * map_build::PAGE_SIZE * 4) as usize;
-        assert!(level.pages.iter().all(|p| p.len() == size));
-        for part in &level.parts {
-            assert!(part.texture < map.textures.len() && part.page < level.pages.len());
-            let count = part.vertices.len() as u32;
-            assert!(part.indices.iter().all(|i| *i < count));
-            for vertex in &part.vertices {
-                assert!(
-                    vertex
-                        .position
-                        .iter()
-                        .chain(&vertex.uv)
-                        .all(|n| n.is_finite())
-                );
-                assert!(vertex.light_uv.iter().all(|n| (0.0..=1.0).contains(n)));
-            }
-        }
+        check_level(&level);
+        assert!(level.parts.iter().all(|p| p.texture < map.textures.len()));
+        assert!(Level::decode(&level.encode()).is_ok());
         true
     },
 };
+
+/// The light that a cache keeps, up to the pages. They come last, are 1 MiB each
+/// and can hold anything, so damage to them would find nothing.
+pub const LEVEL: Target = Target {
+    name: "level",
+    readers: &["map_build::file::Level::decode"],
+    shape: Shape::Packet,
+    seeds: || {
+        let vertex = |x: f32, y: f32| Vertex {
+            position: [x, y, 0.0],
+            uv: [2.0 * x, -y],
+            light_uv: [x / 4.0, y / 4.0],
+        };
+        let part = |texture| Part {
+            texture,
+            page: 0,
+            vertices: vec![vertex(0., 0.), vertex(4., 0.), vertex(4., 4.)],
+            indices: vec![0, 1, 2],
+        };
+        let level = |parts| Level {
+            parts,
+            pages: vec![vec![0; PAGE_BYTES]],
+        };
+        [level(vec![part(0), part(9)]), level(vec![])]
+            .map(|level| without_pages(&level.encode()).into())
+            .into()
+    },
+    max_len: 4096,
+    max_memory: 8 << 20,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let pages = input.first_chunk().map_or(0, |b| u32::from_le_bytes(*b));
+        let mut file = input.to_vec();
+        file.resize(input.len() + pages.min(2) as usize * PAGE_BYTES, 0);
+        let Ok(level) = Level::decode(&file) else {
+            return false;
+        };
+        check_level(&level);
+        assert!(level.encode() == file);
+        true
+    },
+};
+
+const PAGE_BYTES: usize = (map_build::PAGE_SIZE * map_build::PAGE_SIZE * 4) as usize;
+
+/// Of a file with one page.
+fn without_pages(file: &[u8]) -> &[u8] {
+    &file[..file.len() - PAGE_BYTES]
+}
+
+fn check_level(level: &Level) {
+    assert!(level.pages.iter().all(|p| p.len() == PAGE_BYTES));
+    for part in &level.parts {
+        assert!(part.page < level.pages.len());
+        assert!(part.indices.len().is_multiple_of(3));
+        let count = part.vertices.len() as u32;
+        assert!(part.indices.iter().all(|i| *i < count));
+        for vertex in &part.vertices {
+            assert!(
+                vertex
+                    .position
+                    .iter()
+                    .chain(&vertex.uv)
+                    .all(|n| n.is_finite())
+            );
+            assert!(vertex.light_uv.iter().all(|n| (0.0..=1.0).contains(n)));
+        }
+    }
+}
 
 pub const PHYSICS: Target = Target {
     name: "map_physics",

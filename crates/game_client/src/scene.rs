@@ -3,17 +3,13 @@
 
 //! What the player sees: the map, and a stand-in figure for every other player.
 
-use assets::{Asset, Assets, Handle, Texture};
+use crate::loading::{Contents, Picture};
+use assets::{Assets, Handle, Texture};
 use glam::{Mat4, Vec3};
 use map_api::Map;
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::error::Error;
-
-/// For all textures of a map together. A stranger's project could otherwise use
-/// up the memory with small files that hold large pictures.
-pub const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
-pub const TOO_MANY_TEXTURES: &str = "the textures of the map need more than 512 MiB of memory";
 
 pub struct Scene {
     level: Vec<Draw>,
@@ -49,36 +45,29 @@ pub fn camera(eye: Vec3, yaw: f32, pitch: f32) -> Camera {
 }
 
 impl Scene {
+    /// Takes as long as the map needs, and stops everything else meanwhile.
     pub fn load(
         renderer: &mut dyn Renderer,
         map: &Map,
         assets: &Assets,
     ) -> Result<Self, Box<dyn Error>> {
+        let contents = Contents::load(map, assets, |_| true)?;
+        Ok(Self::new(renderer, contents)?)
+    }
+
+    /// Hands everything to the renderer.
+    pub fn new(renderer: &mut dyn Renderer, contents: Contents) -> Result<Self, RenderError> {
+        let Contents {
+            textures: pictures,
+            level: built,
+        } = contents;
         let mut textures = Vec::new();
         let mut files = Vec::new();
-        let mut bytes = 0;
-        for name in &map.textures {
-            let file = content::texture_file(name);
-            let no_file =
-                assets.read(&file, Texture::MAX_FILE_BYTES) == Err(assets::Error::Missing);
-            let own = content::texture(name).filter(|_| no_file);
-            textures.push(match own {
-                Some(texture) => create_texture(renderer, &texture)?,
-                None => {
-                    let asset = assets.load::<Texture>(&file);
-                    let mut seen = 0;
-                    let texture = asset.changed(&mut seen).unwrap_or_else(|| asset.get());
-                    bytes += texture.rgba.len();
-                    if bytes > MAX_TEXTURE_BYTES {
-                        return Err(TOO_MANY_TEXTURES.into());
-                    }
-                    let id = create_texture(renderer, &texture)?;
-                    files.push(TextureFile { asset, seen, id });
-                    id
-                }
-            });
+        for Picture { texture, file } in pictures {
+            let id = create_texture(renderer, &texture)?;
+            textures.push(id);
+            files.extend(file.map(|(asset, seen)| TextureFile { asset, seen, id }));
         }
-        let built = map_build::build(map)?;
         let mut pages = Vec::new();
         for rgba in &built.pages {
             pages.push(renderer.create_texture(&TextureData {
@@ -103,8 +92,6 @@ impl Scene {
             });
         }
         tracing::info!(
-            shapes = map.brushes.len(),
-            lights = map.lights.len(),
             draws = level.len(),
             lightmaps = pages.len(),
             "map ready to draw"
@@ -168,13 +155,53 @@ fn create_texture(
     })
 }
 
+/// Shows how much of a map is prepared.
+pub struct ProgressBar {
+    back: Draw,
+    front: Draw,
+}
+
+impl ProgressBar {
+    pub fn new(renderer: &mut dyn Renderer) -> Result<Self, RenderError> {
+        let mesh = create_cube(renderer)?;
+        let mut part = |color| -> Result<Draw, RenderError> {
+            let albedo = shaded(renderer, color)?;
+            Ok(Draw {
+                mesh,
+                material: Material::Unlit { albedo },
+                transform: Mat4::IDENTITY,
+            })
+        };
+        Ok(Self {
+            back: part([70, 70, 70])?,
+            front: part([255, 180, 60])?,
+        })
+    }
+
+    /// For a camera at the origin that looks along +X. `share` is from 0 to 1.
+    pub fn draws(&self, share: f32) -> [Draw; 2] {
+        const WIDTH: f32 = 0.6;
+        // The left end stays where it is.
+        let middle = Vec3::new(0.95, WIDTH * (1.0 - share) / 2.0, 0.0);
+        // Without any size it could not be drawn.
+        let size = Vec3::new(0.01, WIDTH * share.max(0.001), 0.03);
+        [
+            Draw {
+                transform: Mat4::from_translation(Vec3::X)
+                    * Mat4::from_scale(Vec3::new(0.01, WIDTH, 0.03)),
+                ..self.back
+            },
+            Draw {
+                transform: Mat4::from_translation(middle) * Mat4::from_scale(size),
+                ..self.front
+            },
+        ]
+    }
+}
+
 /// Legs, a body, a head and a visor that shows which way it looks.
 fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw>, RenderError> {
-    let (vertices, indices) = cube();
-    let mesh = renderer.create_mesh(&MeshData {
-        vertices: &vertices,
-        indices: &indices,
-    })?;
+    let mesh = create_cube(renderer)?;
     let mut parts = Vec::new();
     for (color, middle, size) in [
         ([58, 62, 74], [0.0, 0.0, 0.42], [0.3, 0.46, 0.84]),
@@ -211,7 +238,7 @@ fn shaded(renderer: &mut dyn Renderer, color: [u32; 3]) -> Result<TextureId, Ren
 }
 
 /// One metre wide around the origin, each side in the shade for its axis.
-fn cube() -> (Vec<Vertex>, Vec<u32>) {
+fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
     for axis in 0..3 {
         for sign in [-0.5f32, 0.5] {
@@ -235,5 +262,8 @@ fn cube() -> (Vec<Vertex>, Vec<u32>) {
             indices.extend(order.map(|i| first + i));
         }
     }
-    (vertices, indices)
+    renderer.create_mesh(&MeshData {
+        vertices: &vertices,
+        indices: &indices,
+    })
 }

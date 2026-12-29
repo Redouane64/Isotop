@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Prepares a map on a thread of its own. Meanwhile frames go on, and with them
+//! the connection, because a server drops a client that stays silent.
+
+use assets::{Asset, Assets, Handle, Texture};
+use map_api::Map;
+use map_build::Level;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::thread::JoinHandle;
+
+/// For all textures of a map together. A stranger's project could otherwise use
+/// up the memory with small files that hold large pictures.
+pub const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
+pub const TOO_MANY_TEXTURES: &str = "the textures of the map need more than 512 MiB of memory";
+/// The part of the progress that the textures take. The light takes the rest.
+const TEXTURE_SHARE: f32 = 0.2;
+
+/// Everything about a map that takes long to make, ready for a renderer.
+pub struct Contents {
+    pub(crate) textures: Vec<Picture>,
+    pub(crate) level: Level,
+}
+
+pub(crate) struct Picture {
+    pub texture: Arc<Texture>,
+    /// If it comes from a file: that, and which version of it this is.
+    pub file: Option<(Handle<Texture>, u64)>,
+}
+
+impl Contents {
+    /// Reports the finished share, up to 1, and gives up if `on_progress`
+    /// returns false.
+    pub fn load(
+        map: &Map,
+        assets: &Assets,
+        mut on_progress: impl FnMut(f32) -> bool,
+    ) -> Result<Self, String> {
+        let mut textures = Vec::new();
+        let mut bytes = 0;
+        for name in &map.textures {
+            let file = content::texture_file(name);
+            let no_file =
+                assets.read(&file, Texture::MAX_FILE_BYTES) == Err(assets::Error::Missing);
+            let own = content::texture(name).filter(|_| no_file);
+            textures.push(match own {
+                Some(texture) => Picture {
+                    texture: Arc::new(texture),
+                    file: None,
+                },
+                None => {
+                    let asset = assets.load::<Texture>(&file);
+                    let mut seen = 0;
+                    let texture = asset.changed(&mut seen).unwrap_or_else(|| asset.get());
+                    bytes += texture.rgba.len();
+                    if bytes > MAX_TEXTURE_BYTES {
+                        return Err(TOO_MANY_TEXTURES.into());
+                    }
+                    Picture {
+                        texture,
+                        file: Some((asset, seen)),
+                    }
+                }
+            });
+            let share = textures.len() as f32 / map.textures.len() as f32;
+            if !on_progress(share * TEXTURE_SHARE) {
+                return Err("the map is no longer needed".into());
+            }
+        }
+        let level = map_build::light(map, assets, |share| {
+            on_progress(TEXTURE_SHARE + share * (1.0 - TEXTURE_SHARE))
+        });
+        Ok(Self {
+            textures,
+            level: level.map_err(|error| error.to_string())?,
+        })
+    }
+}
+
+/// A map that is being prepared. The work stops soon after this is dropped.
+pub(crate) struct Loading {
+    thread: JoinHandle<Result<Contents, String>>,
+    /// The finished share, as the bits of an `f32`.
+    progress: Arc<AtomicU32>,
+    /// What `new_percent` returned last.
+    percent: Option<u32>,
+}
+
+impl Loading {
+    pub fn start(map: Arc<Map>, assets: Arc<Assets>) -> std::io::Result<Self> {
+        let progress = Arc::new(AtomicU32::new(0));
+        let shown = Arc::downgrade(&progress);
+        let on_progress = move |share: f32| {
+            let shown = shown.upgrade();
+            shown.map(|p| p.store(share.to_bits(), Relaxed)).is_some()
+        };
+        let work = move || Contents::load(&map, &assets, on_progress);
+        let thread = std::thread::Builder::new().name("loading".into());
+        Ok(Self {
+            thread: thread.spawn(work)?,
+            progress,
+            percent: None,
+        })
+    }
+
+    pub fn progress(&self) -> f32 {
+        f32::from_bits(self.progress.load(Relaxed))
+    }
+
+    /// The progress in percent, when it has changed since the last call.
+    pub fn new_percent(&mut self) -> Option<u32> {
+        let percent = Some((self.progress() * 100.0) as u32);
+        (self.percent != percent).then(|| self.percent = percent)?;
+        percent
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.thread.is_finished()
+    }
+
+    /// Waits until it is finished.
+    pub fn finish(self) -> Result<Contents, String> {
+        let result = self.thread.join();
+        result.unwrap_or_else(|_| Err("preparing the map failed".into()))
+    }
+}

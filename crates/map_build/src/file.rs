@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Keeps finished levels in the cache for assets, so that the light of a map is
+//! calculated only once.
+
+use assets::{Asset, Assets};
+use map_api::{Face, Light, MAX_COORDINATE, MAX_TEXTURES, Map};
+use render_api::Vertex;
+
+use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, calculate};
+
+/// Raise the version whenever the same map would give another level.
+const RECIPE: (&str, u32) = ("light", 1);
+const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
+
+/// Returns what `build` does, from the cache if it holds this map's.
+///
+/// While it calculates, it reports the finished share, up to 1, and gives up if
+/// `on_progress` returns false.
+pub fn light(
+    map: &Map,
+    assets: &Assets,
+    on_progress: impl FnMut(f32) -> bool,
+) -> Result<Level, assets::Error> {
+    let usable = |level: &Level| level.parts.iter().all(|p| p.texture < map.textures.len());
+    assets.derive(RECIPE, &source(map), usable, || {
+        tracing::info!(
+            shapes = map.brushes.len(),
+            lights = map.lights.len(),
+            "calculating the light of the map"
+        );
+        Ok(calculate(map, on_progress)?)
+    })
+}
+
+/// Everything in a map that `calculate` uses. It is not the map's file, so that
+/// a moved spawn changes nothing and a corrected map format does.
+fn source(map: &Map) -> Vec<u8> {
+    // Without `..`, so that whoever adds something has to decide about it.
+    let Map {
+        ambient,
+        brushes,
+        lights,
+        textures: _, // Faces only hold their position in the list.
+        spawns: _,
+        entities: _,
+    } = map;
+    let mut bytes = Vec::new();
+    let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
+    let numbers = |bytes: &mut Vec<u8>, numbers: &[f32]| {
+        bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
+    };
+    numbers(&mut bytes, &ambient.to_array());
+    count(&mut bytes, lights.len());
+    for light in lights {
+        let Light {
+            position,
+            color,
+            radius,
+        } = light;
+        numbers(&mut bytes, &position.to_array());
+        numbers(&mut bytes, &color.to_array());
+        numbers(&mut bytes, &[*radius]);
+    }
+    for brush in brushes {
+        count(&mut bytes, brush.faces().len());
+        for face in brush.faces() {
+            let Face { plane, paint, .. } = face;
+            numbers(&mut bytes, &plane.normal.to_array());
+            numbers(&mut bytes, &[plane.distance]);
+            count(&mut bytes, paint.texture);
+            numbers(&mut bytes, &paint.u.to_array());
+            numbers(&mut bytes, &paint.v.to_array());
+            count(&mut bytes, face.corners().len());
+            for corner in face.corners() {
+                numbers(&mut bytes, &corner.to_array());
+            }
+        }
+    }
+    bytes
+}
+
+/// The number of pages and of parts; for each part its texture, page, number of
+/// vertices and number of indices, then those; and at last the pages.
+impl Asset for Level {
+    const KIND: &'static str = "level";
+    const FORMAT: u32 = 1;
+    /// All pages, and more triangles than the largest map can have.
+    const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
+
+    fn encode(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
+        count(&mut bytes, self.pages.len());
+        count(&mut bytes, self.parts.len());
+        for part in &self.parts {
+            count(&mut bytes, part.texture);
+            count(&mut bytes, part.page);
+            count(&mut bytes, part.vertices.len());
+            count(&mut bytes, part.indices.len());
+            for v in &part.vertices {
+                let ([x, y, z], [u, v], [light_u, light_v]) = (v.position, v.uv, v.light_uv);
+                let numbers = [x, y, z, u, v, light_u, light_v];
+                bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
+            }
+            bytes.extend(part.indices.iter().flat_map(|i| i.to_le_bytes()));
+        }
+        bytes.extend(self.pages.iter().flatten());
+        bytes
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self, String> {
+        let mut rest = Rest(bytes);
+        let (page_count, part_count) = (rest.count()?, rest.count()?);
+        if page_count > MAX_PAGES || part_count > MAX_PAGES * MAX_TEXTURES {
+            return Err("has too many pages or parts".into());
+        }
+        let mut parts = Vec::new();
+        for _ in 0..part_count {
+            let part = rest.part()?;
+            if part.page >= page_count {
+                return Err("has a part without a page".into());
+            }
+            parts.push(part);
+        }
+        let (pages, wrong) = rest.0.as_chunks::<PAGE_BYTES>();
+        if pages.len() != page_count || !wrong.is_empty() {
+            return Err("has more or fewer pages than it says".into());
+        }
+        Ok(Self {
+            parts,
+            pages: pages.iter().map(|page| page.to_vec()).collect(),
+        })
+    }
+
+    /// Nothing at all. Never shown, because a map without light does not open.
+    fn placeholder() -> Self {
+        Self {
+            parts: Vec::new(),
+            pages: Vec::new(),
+        }
+    }
+}
+
+/// What is still to be read of a file.
+struct Rest<'a>(&'a [u8]);
+
+impl<'a> Rest<'a> {
+    /// The next `count` groups of `N` bytes. Makes room for nothing before it
+    /// knows that they are there.
+    fn take<const N: usize>(&mut self, count: usize) -> Result<&'a [[u8; N]], String> {
+        let split = count
+            .checked_mul(N)
+            .and_then(|size| self.0.split_at_checked(size));
+        let (taken, rest) = split.ok_or("ends too early")?;
+        self.0 = rest;
+        Ok(taken.as_chunks().0)
+    }
+
+    fn count(&mut self) -> Result<usize, String> {
+        Ok(u32::from_le_bytes(self.take(1)?[0]) as usize)
+    }
+
+    fn part(&mut self) -> Result<Part, String> {
+        let (texture, page) = (self.count()?, self.count()?);
+        let (vertex_count, index_count) = (self.count()?, self.count()?);
+        let mut vertices = Vec::new();
+        for bytes in self.take::<{ 7 * 4 }>(vertex_count)? {
+            let mut n = bytes.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b));
+            let [x, y, z, u, v, light_u, light_v] = std::array::from_fn(|_| n.next().unwrap());
+            let vertex = Vertex {
+                position: [x, y, z],
+                uv: [u, v],
+                light_uv: [light_u, light_v],
+            };
+            let inside = vertex.position.iter().all(|n| n.abs() <= MAX_COORDINATE);
+            let lit = vertex.light_uv.iter().all(|n| (0.0..=1.0).contains(n));
+            if !inside || !lit || !u.is_finite() || !v.is_finite() {
+                return Err("has a corner in an impossible place".into());
+            }
+            vertices.push(vertex);
+        }
+        let indices = self.take(index_count)?.iter().copied();
+        let indices: Vec<u32> = indices.map(u32::from_le_bytes).collect();
+        let exists = |i: &u32| (*i as usize) < vertices.len();
+        if !indices.len().is_multiple_of(3) || !indices.iter().all(exists) {
+            return Err("has a triangle without corners".into());
+        }
+        Ok(Part {
+            texture,
+            page,
+            vertices,
+            indices,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use assets::Cache;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    const ROOM: &str = "isotope-map 1
+        ambient 10 10 10
+        light at 0 0 3 radius 10
+        spawn at 0 0 0
+        box min -2 -2 -1 max 2 2 0 texture floor
+        box min -1 -1 0 max 1 1 1 texture crate";
+
+    /// Returns the level, and whether it was calculated.
+    fn open(map: &str, folder: &Path) -> (Vec<u8>, bool) {
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        // As a program does that starts again.
+        let cache = Cache::open(folder).unwrap();
+        let assets = Assets::new(vec![], Default::default(), Some(cache));
+        let mut calculated = false;
+        let level = light(&map, &assets, |_| {
+            calculated = true;
+            true
+        });
+        (level.unwrap().encode(), calculated)
+    }
+
+    fn files(folder: &Path) -> Vec<PathBuf> {
+        let entries = fs::read_dir(folder).unwrap();
+        entries.map(|entry| entry.unwrap().path()).collect()
+    }
+
+    #[test]
+    fn the_light_of_a_map_is_calculated_only_once() {
+        let folder = std::env::temp_dir().join(format!("isotope-light-{}", std::process::id()));
+        let (level, calculated) = open(ROOM, &folder);
+        assert!(calculated);
+        let built = crate::build(&map_text::parse(ROOM.as_bytes()).unwrap());
+        assert!(level == built.unwrap().encode());
+        assert!(open(ROOM, &folder) == (level.clone(), false));
+
+        // What the light does not depend on.
+        let same = ROOM.replace("spawn at 0", "spawn at 1") + "\nentity door # new";
+        assert!(open(&same, &folder) == (level.clone(), false));
+        let same = ROOM.replace("texture crate", "texture metal");
+        assert!(open(&same, &folder) == (level.clone(), false));
+
+        // What it does.
+        let [file] = &files(&folder)[..] else {
+            panic!("one map has one file");
+        };
+        for (old, new) in [
+            ("ambient 10", "ambient 11"),
+            ("light at 0", "light at 1"),
+            ("radius 10", "radius 11"),
+            ("max 1 1 1", "max 1 1 1.5"),
+            ("texture crate", "texture crate fit"),
+            ("texture crate", "texture floor"),
+        ] {
+            let (other, calculated) = open(&ROOM.replace(old, new), &folder);
+            assert!(calculated && other != level, "{new}");
+        }
+
+        // A damaged file is replaced.
+        let good = fs::read(file).unwrap();
+        for bad in [&good[..good.len() - 1], b"", &[&good[..], b"0"].concat()] {
+            fs::write(file, bad).unwrap();
+            assert!(open(ROOM, &folder) == (level.clone(), true));
+            assert!(fs::read(file).unwrap() == good);
+        }
+        // So is a whole one that belongs to a map with more textures.
+        let mut forged = Level::decode(&level).unwrap();
+        forged.parts[0].texture = 2;
+        fs::remove_file(file).unwrap();
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        let assets = Assets::new(
+            vec![],
+            Default::default(),
+            Some(Cache::open(&folder).unwrap()),
+        );
+        let written = assets.derive(RECIPE, &source(&map), |_| true, || Ok(forged));
+        assert!(written.is_ok() && file.exists());
+        assert!(open(ROOM, &folder) == (level, true));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn progress_grows_and_can_be_ended() {
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        let mut shares = Vec::new();
+        calculate(&map, |share| {
+            shares.push(share);
+            true
+        })
+        .unwrap();
+        assert!(shares.is_sorted());
+        assert_eq!((shares.len(), shares.last()), (12, Some(&1.0)));
+
+        let mut calls = 0;
+        let ended = calculate(&map, |_| {
+            calls += 1;
+            calls < 3
+        });
+        assert!(ended.is_err());
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn impossible_levels_are_refused() {
+        type Damage = fn(&mut Level);
+        let level = || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap()).unwrap();
+        assert!(Level::decode(&level().encode()).is_ok());
+        let damages: [Damage; 9] = [
+            |level| level.parts[0].page = 1,
+            |level| level.parts[0].indices[4] = 1000,
+            |level| level.parts[0].indices.truncate(4),
+            |level| level.parts[0].vertices[0].position[2] = f32::NAN,
+            |level| level.parts[0].vertices[0].position[0] = 1e30,
+            |level| level.parts[0].vertices[0].uv[1] = f32::INFINITY,
+            |level| level.parts[0].vertices[0].light_uv[1] = 1.5,
+            |level| level.pages[0].truncate(5),
+            |level| level.pages = vec![level.pages[0].clone(); MAX_PAGES + 1],
+        ];
+        for (i, damage) in damages.iter().enumerate() {
+            let mut level = level();
+            damage(&mut level);
+            assert!(Level::decode(&level.encode()).is_err(), "damage {i}");
+        }
+        for len in [0, 7, 8, 30] {
+            assert!(Level::decode(&level().encode()[..len]).is_err());
+        }
+        // A count that would need 100 GB.
+        let mut huge = level().encode();
+        huge[16..20].copy_from_slice(&[255; 4]);
+        assert_eq!(Level::decode(&huge).err().unwrap(), "ends too early");
+    }
+}
