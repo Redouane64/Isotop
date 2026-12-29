@@ -5,6 +5,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
     my-game/
       isotope.toml      settings, described below
       maps/             maps, described in maps.md
+      materials/        how surfaces look, described in materials.md
       models/           Blender and glTF files
       textures/         pictures, described in assets.md
       sounds/           recordings
@@ -56,6 +57,7 @@ Without `--project`, both play the map that is built into them. To join a server
 | `version` | Three numbers |
 | `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
+| `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |
 
 ### Model budgets

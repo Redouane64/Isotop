@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Makes materials from text files. `docs/materials.md` describes them.
+
+use std::ops::RangeInclusive;
+
+use assets::{Importer, Importers, Material, Mistake};
+use modules::{Module, Provides, RegisterError, Registry};
+use project::{Checked, Rule, SettingsFile, number_within};
+use serde::{Deserialize, Deserializer};
+
+pub struct MaterialModule;
+
+impl Module for MaterialModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "material_toml",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Choice("importer")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        let importer = Importer::new("material", 1, &["toml"], import);
+        Ok(registry.slot::<Importers>().add(importer)?)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaterialFile {
+    texture: Checked<NameRule>,
+    scale: Option<Scale>,
+    #[serde(default)]
+    transparency: Transparency,
+    scroll: Option<[Speed; 2]>,
+    glow: Option<Glow>,
+    surface: Option<Checked<NameRule>>,
+}
+
+impl SettingsFile for MaterialFile {
+    const FILE: &str = "material";
+    const REQUIRED: &[(&str, &str)] = &[("texture", NameRule::EXPECTED)];
+}
+
+struct NameRule;
+
+impl Rule for NameRule {
+    const EXPECTED: &str = "a name of up to 64 letters, digits, - and _, such as \"glass\"";
+
+    fn allows(text: &str) -> bool {
+        Material::is_name(text)
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Transparency {
+    #[default]
+    None,
+    CutOut,
+    Blended,
+}
+
+struct Scale(f32);
+struct Speed(f32);
+struct Glow(f32);
+
+impl<'de> Deserialize<'de> for Scale {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        within(deserializer, Material::SCALE).map(Self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Speed {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        within(deserializer, Material::SCROLL).map(Self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Glow {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        within(deserializer, Material::GLOW).map(Self)
+    }
+}
+
+fn within<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    range: RangeInclusive<f32>,
+) -> Result<f32, D::Error> {
+    let range = f64::from(*range.start())..=f64::from(*range.end());
+    number_within(deserializer, range).map(|n| n as f32)
+}
+
+pub fn import(file: &[u8]) -> Result<Material, Mistake> {
+    let read: MaterialFile = project::parse(file).map_err(|error| Mistake {
+        line: error.line,
+        message: error.message,
+        fix: error.fix,
+    })?;
+    let plain = Material::plain(&read.texture);
+    Ok(Material {
+        scale: read.scale.map_or(plain.scale, |scale| scale.0),
+        transparency: match read.transparency {
+            Transparency::None => assets::Transparency::None,
+            Transparency::CutOut => assets::Transparency::CutOut,
+            Transparency::Blended => assets::Transparency::Blended,
+        },
+        scroll: read.scroll.map_or(plain.scroll, |both| both.map(|n| n.0)),
+        glow: read.glow.map_or(plain.glow, |glow| glow.0),
+        surface: read.surface.map(|surface| surface.to_string()),
+        ..plain
+    })
+}

@@ -110,9 +110,11 @@ fn a_new_project_can_be_played() {
 
     let project = open(&folder, &[]).unwrap();
     let map = map_text::parse(&project.read_start_map().unwrap()).unwrap();
-    map_build::build(&map).unwrap();
-    for texture in &map.textures {
-        assert!(content::texture(texture).is_some(), "{texture}");
+    map_build::build(&map, &[]).unwrap();
+    let no_files = assets::Assets::new(vec![], Default::default(), None);
+    for name in &map.textures {
+        let texture = content::texture(&no_files, content::material(&no_files, name).get());
+        assert!(texture.problem().is_none(), "{name}");
     }
     let physics = (physics_classic::BACKEND.create)(&map);
     for spawn in &map.spawns {

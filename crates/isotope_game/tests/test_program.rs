@@ -4,7 +4,7 @@
 //! A program of its own: the real game, on another list of modules, so that it
 //! needs no screen, no graphics card and no network.
 
-use assets::{Assets, Folder, Importer, Importers, Texture};
+use assets::{Assets, Embedded, Folder, Importer, Importers, Texture};
 use game_client::scene::{Scene, camera};
 use isotope_game::{Options, start};
 use map_api::{Entity, Format};
@@ -196,12 +196,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
     let mut importers = Importers::default();
     let import = |file: &[u8]| {
         let gray = *file.first().ok_or("is empty")?;
-        let rgba = vec![gray, gray, gray, 255];
-        Ok(Texture {
-            width: 1,
-            height: 1,
-            rgba,
-        })
+        Texture::new(1, 1, vec![gray, gray, gray, 255])
     };
     importers
         .add(Importer::new("one", 1, &["png"], import))
@@ -222,11 +217,11 @@ fn a_changed_texture_appears_while_the_map_is_open() {
     let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
     let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
     let mut frame = || {
-        scene.refresh(renderer.as_mut()).unwrap();
+        scene.refresh(renderer.as_mut(), &assets).unwrap();
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(&[]),
+            draws: &scene.draws(&[], Duration::ZERO),
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba[0]
@@ -238,6 +233,88 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         assert!(start.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(5));
     }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_changed_material_appears_while_the_map_is_open() {
+    let folder = std::env::temp_dir().join(format!("isotope-material-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("materials")).unwrap();
+    let mut registry = modules::assemble(&[&material_toml::MaterialModule]).unwrap();
+    let mut importers = registry.take::<Importers>().unwrap();
+    // The importer makes one pixel of the color and the alpha in the file.
+    let import = |file: &[u8]| Texture::new(1, 1, vec![file[0], file[0], file[0], file[1]]);
+    importers
+        .add(Importer::new("one", 1, &["png"], import))
+        .unwrap();
+    let pictures = Embedded(&[
+        ("textures/light.png", &[200, 128]),
+        ("textures/dark.png", &[100, 0]),
+    ]);
+    let file = folder.join("materials/wall.toml");
+    std::fs::write(&file, "texture = 'light'\nsurface = 'metal'").unwrap();
+    let source = Folder::open(&folder).unwrap();
+    let mut assets = Assets::new(vec![Box::new(source), Box::new(pictures)], importers, None);
+    assets.watch().unwrap();
+
+    let map = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min 2 -50 -50 max 3 50 50 texture wall";
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let target = render_api::Target::Offscreen {
+        width: 8,
+        height: 8,
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+    let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+    let mut frame = || {
+        scene.refresh(renderer.as_mut(), &assets).unwrap();
+        let frame = render_api::Frame {
+            camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
+            clear: [0.0; 3],
+            draws: &scene.draws(&[], Duration::ZERO),
+        };
+        renderer.render(&frame).unwrap();
+        let color = renderer.capture().unwrap().rgba[..3].try_into().unwrap();
+        (color, scene.made_of(0).map(String::from))
+    };
+    let of = |gray, surface: Option<&str>| ([gray; 3], surface.map(String::from));
+    assert_eq!(frame(), of(100, Some("metal")));
+    for (text, expected) in [
+        ("texture = 'light'\nglow = 1", of(200, None)),
+        (
+            "texture = 'light'\nglow = 1\ntransparency = 'blended'",
+            of(100, None),
+        ),
+        ("texture = 'dark'\nsurface = 'wood'", of(50, Some("wood"))),
+        ("texture = 'dark'\ntransparency = 'cut-out'", of(0, None)),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let start = Instant::now();
+        while frame() != expected {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{text}: {:?}",
+                frame()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    // A mistake or a missing file shows magenta and black squares.
+    let mut wait_for = |is_expected: fn([u8; 3]) -> bool| {
+        let start = Instant::now();
+        while !is_expected(frame().0) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let is_placeholder = |color: [u8; 3]| matches!(color, [50..=255, 0, 50..=255]);
+    std::fs::write(&file, "texture = 'dark'\nglow = 'no'").unwrap();
+    wait_for(is_placeholder);
+    // Seen through completely, it shows the background.
+    std::fs::write(&file, "texture = 'dark'\ntransparency = 'blended'").unwrap();
+    wait_for(|color| color == [0; 3]);
+    std::fs::remove_file(&file).unwrap();
+    wait_for(is_placeholder);
     std::fs::remove_dir_all(folder).unwrap();
 }
 

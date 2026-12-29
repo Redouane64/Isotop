@@ -54,7 +54,7 @@ pub fn map_read() -> Box<dyn FnMut()> {
 pub fn map_light() -> Box<dyn FnMut()> {
     let map = load_map();
     Box::new(move || {
-        let level = map_build::build(black_box(&map)).unwrap();
+        let level = map_build::build(black_box(&map), &[]).unwrap();
         assert!(!black_box(level).parts.is_empty());
     })
 }
@@ -218,7 +218,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
-                    draws: &scene.draws(&figures),
+                    draws: &scene.draws(&figures, Duration::ZERO),
                 })
                 .unwrap();
         }

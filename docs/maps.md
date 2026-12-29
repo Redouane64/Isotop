@@ -73,8 +73,8 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Textures
 
-`bricks`, `concrete`, `crate`, `metal`, `planks` and `tiles`. The engine draws these by code. In a project, `texture wall` shows the file `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
+`bricks`, `concrete`, `crate`, `metal`, `planks` and `tiles`. The engine draws these by code. In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (32 of the largest size), 8,192 entities with 64 properties each, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.

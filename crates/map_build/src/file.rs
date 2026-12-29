@@ -11,32 +11,34 @@ use render_api::Vertex;
 use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, calculate};
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 1);
+const RECIPE: (&str, u32) = ("light", 2);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
-/// Returns what `build` does, from the cache if it holds this map's.
+/// Returns what `build` does, from the cache if it holds this map's with the
+/// same surfaces to see through.
 ///
 /// While it calculates, it reports the finished share, up to 1, and gives up if
 /// `on_progress` returns false.
 pub fn light(
     map: &Map,
+    see_through: &[bool],
     assets: &Assets,
     on_progress: impl FnMut(f32) -> bool,
 ) -> Result<Level, assets::Error> {
     let usable = |level: &Level| level.parts.iter().all(|p| p.texture < map.textures.len());
-    assets.derive(RECIPE, &source(map), usable, || {
+    assets.derive(RECIPE, &source(map, see_through), usable, || {
         tracing::info!(
             shapes = map.brushes.len(),
             lights = map.lights.len(),
             "calculating the light of the map"
         );
-        Ok(calculate(map, on_progress)?)
+        Ok(calculate(map, see_through, on_progress)?)
     })
 }
 
 /// Everything in a map that `calculate` uses. It is not the map's file, so that
 /// a moved spawn changes nothing and a corrected map format does.
-fn source(map: &Map) -> Vec<u8> {
+fn source(map: &Map, see_through: &[bool]) -> Vec<u8> {
     // Without `..`, so that whoever adds something has to decide about it.
     let Map {
         ambient,
@@ -51,6 +53,8 @@ fn source(map: &Map) -> Vec<u8> {
     let numbers = |bytes: &mut Vec<u8>, numbers: &[f32]| {
         bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
     };
+    count(&mut bytes, see_through.len());
+    bytes.extend(see_through.iter().map(|&yes| u8::from(yes)));
     numbers(&mut bytes, &ambient.to_array());
     count(&mut bytes, lights.len());
     for light in lights {
@@ -212,12 +216,16 @@ mod tests {
 
     /// Returns the level, and whether it was calculated.
     fn open(map: &str, folder: &Path) -> (Vec<u8>, bool) {
+        open_with(map, &[false, false], folder)
+    }
+
+    fn open_with(map: &str, see_through: &[bool], folder: &Path) -> (Vec<u8>, bool) {
         let map = map_text::parse(map.as_bytes()).unwrap();
         // As a program does that starts again.
         let cache = Cache::open(folder).unwrap();
         let assets = Assets::new(vec![], Default::default(), Some(cache));
         let mut calculated = false;
-        let level = light(&map, &assets, |_| {
+        let level = light(&map, see_through, &assets, |_| {
             calculated = true;
             true
         });
@@ -234,7 +242,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("isotope-light-{}", std::process::id()));
         let (level, calculated) = open(ROOM, &folder);
         assert!(calculated);
-        let built = crate::build(&map_text::parse(ROOM.as_bytes()).unwrap());
+        let built = crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]);
         assert!(level == built.unwrap().encode());
         assert!(open(ROOM, &folder) == (level.clone(), false));
 
@@ -259,6 +267,8 @@ mod tests {
             let (other, calculated) = open(&ROOM.replace(old, new), &folder);
             assert!(calculated && other != level, "{new}");
         }
+        let (other, calculated) = open_with(ROOM, &[false, true], &folder);
+        assert!(calculated && other != level);
 
         // A damaged file is replaced.
         let good = fs::read(file).unwrap();
@@ -277,7 +287,12 @@ mod tests {
             Default::default(),
             Some(Cache::open(&folder).unwrap()),
         );
-        let written = assets.derive(RECIPE, &source(&map), |_| true, || Ok(forged));
+        let written = assets.derive(
+            RECIPE,
+            &source(&map, &[false, false]),
+            |_| true,
+            || Ok(forged),
+        );
         assert!(written.is_ok() && file.exists());
         assert!(open(ROOM, &folder) == (level, true));
         fs::remove_dir_all(folder).unwrap();
@@ -287,7 +302,7 @@ mod tests {
     fn progress_grows_and_can_be_ended() {
         let map = map_text::parse(ROOM.as_bytes()).unwrap();
         let mut shares = Vec::new();
-        calculate(&map, |share| {
+        calculate(&map, &[], |share| {
             shares.push(share);
             true
         })
@@ -296,7 +311,7 @@ mod tests {
         assert_eq!((shares.len(), shares.last()), (12, Some(&1.0)));
 
         let mut calls = 0;
-        let ended = calculate(&map, |_| {
+        let ended = calculate(&map, &[], |_| {
             calls += 1;
             calls < 3
         });
@@ -307,7 +322,7 @@ mod tests {
     #[test]
     fn impossible_levels_are_refused() {
         type Damage = fn(&mut Level);
-        let level = || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap()).unwrap();
+        let level = || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]).unwrap();
         assert!(Level::decode(&level().encode()).is_ok());
         let damages: [Damage; 9] = [
             |level| level.parts[0].page = 1,

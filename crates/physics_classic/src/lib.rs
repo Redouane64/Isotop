@@ -69,12 +69,16 @@ pub struct Classic {
 struct Solid {
     bounds: Bounds,
     planes: Vec<Plane>,
+    /// The normal and the texture of each face. Empty for what is not part of
+    /// the map.
+    faces: Vec<(Vec3, usize)>,
 }
 
-struct Hit {
+struct Hit<'a> {
     /// How much of the way was free, from 0 to 1.
     fraction: f32,
     normal: Vec3,
+    solid: Option<&'a Solid>,
     /// The start was already inside something.
     stuck: bool,
 }
@@ -111,33 +115,45 @@ impl Solid {
                 }
             }
         }
+        let faces = brush.faces().iter();
+        let faces = faces.map(|f| (f.plane.normal, f.paint.texture));
         Self {
             bounds: Bounds { min, max },
             planes,
+            faces: faces.collect(),
         }
     }
 
     fn from_box(bounds: &Bounds) -> Self {
-        let sides = Vec3::AXES.into_iter().flat_map(|axis| {
-            [
-                Plane {
-                    normal: axis,
-                    distance: bounds.max.dot(axis),
-                },
-                Plane {
-                    normal: -axis,
-                    distance: -bounds.min.dot(axis),
-                },
-            ]
-        });
+        let above = |axis: Vec3| Plane {
+            normal: axis,
+            distance: bounds.max.dot(axis),
+        };
+        let below = |axis: Vec3| Plane {
+            normal: -axis,
+            distance: -bounds.min.dot(axis),
+        };
+        let [x, y, z] = Vec3::AXES;
+        // One list at once is much faster than adding them one by one.
+        let planes = vec![above(x), below(x), above(y), below(y), above(z), below(z)];
         Self {
             bounds: *bounds,
-            planes: sides.collect(),
+            planes,
+            faces: Vec::new(),
         }
     }
 
+    /// Of the face that points most in this direction. An added plane counts as
+    /// the face next to it.
+    fn texture(&self, normal: Vec3) -> Option<usize> {
+        let along = |(face, _): &&(Vec3, usize)| face.dot(normal);
+        let faces = self.faces.iter();
+        let nearest = faces.max_by(|a, b| along(a).total_cmp(&along(b)));
+        nearest.map(|(_, texture)| *texture)
+    }
+
     /// Moves a box of the given half size and keeps the nearest hit.
-    fn sweep(&self, from: Vec3, to: Vec3, half: Vec3, hit: &mut Hit) {
+    fn sweep<'a>(&'a self, from: Vec3, to: Vec3, half: Vec3, hit: &mut Hit<'a>) {
         let reach = half + GAP;
         if (from.max(to) + reach).cmplt(self.bounds.min).any()
             || (from.min(to) - reach).cmpgt(self.bounds.max).any()
@@ -170,6 +186,7 @@ impl Solid {
         } else if enter < leave && enter < hit.fraction {
             hit.fraction = enter.max(0.0);
             hit.normal = normal;
+            hit.solid = Some(self);
         }
     }
 }
@@ -197,13 +214,14 @@ struct Step<'a> {
 
 impl Step<'_> {
     /// Sweeps the player's box by `by`.
-    fn sweep(&self, player: &PlayerState, by: Vec3) -> Hit {
+    fn sweep(&self, player: &PlayerState, by: Vec3) -> Hit<'_> {
         let bounds = player.bounds();
         let half = (bounds.max - bounds.min) / 2.0;
         let from = bounds.min + half;
         let mut hit = Hit {
             fraction: 1.0,
             normal: Vec3::ZERO,
+            solid: None,
             stuck: false,
         };
         for solid in self.world.iter().chain(&self.others) {
@@ -219,10 +237,11 @@ impl Step<'_> {
         !self.sweep(player, Vec3::ZERO).stuck
     }
 
-    fn find_ground(&self, player: &mut PlayerState) {
+    /// Returns where the player touches the ground.
+    fn find_ground(&self, player: &mut PlayerState) -> Option<Hit<'_>> {
         player.on_ground = false;
         if player.velocity.z > LEAVE_GROUND_SPEED {
-            return;
+            return None;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
         let mut hit = self.sweep(player, down);
@@ -231,7 +250,7 @@ impl Step<'_> {
             hit = self.sweep(player, down);
         }
         if hit.stuck || hit.fraction == 1.0 {
-            return;
+            return None;
         }
         if hit.normal.z >= WALKABLE {
             player.on_ground = true;
@@ -239,6 +258,7 @@ impl Step<'_> {
         } else if player.velocity.z <= 0.0 {
             player.on_ground = self.is_wedged(player);
         }
+        player.on_ground.then_some(hit)
     }
 
     /// Whether steep slopes hold the player from several sides: nothing is
@@ -373,7 +393,7 @@ impl Physics for Classic {
         command: &Command,
         others: &[Bounds],
         seconds: f32,
-    ) {
+    ) -> Touched {
         let here = player.bounds();
         let step = Step {
             world: &self.solids,
@@ -418,9 +438,12 @@ impl Physics for Classic {
             player.velocity.z -= GRAVITY * seconds / 2.0;
         }
         player.velocity = player.velocity.clamp_length_max(MAX_VELOCITY);
-        step.find_ground(player);
+        let ground = step.find_ground(player);
         if player.on_ground {
             player.velocity.z = 0.0;
+        }
+        Touched {
+            ground: ground.and_then(|hit| hit.solid?.texture(hit.normal)),
         }
     }
 
@@ -490,6 +513,27 @@ mod tests {
             world.move_player(&mut player, &Command::default(), &[], TICK);
         }
         assert_eq!(player.velocity, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_move_tells_what_the_player_stands_on() {
+        let world = world(
+            "box min 2 -9 0 max 5 9 0.3 texture wood
+            wedge min 5 -9 0 max 8 9 1.5 texture metal rises -x",
+        );
+        let ground = |x, y, z, others: &[Bounds]| {
+            let mut player = PlayerState::at(Vec3::new(x, y, z));
+            let touched = world.move_player(&mut player, &Command::default(), others, TICK);
+            assert_eq!(player.on_ground, z < 4.0);
+            touched.ground
+        };
+        assert_eq!(ground(0.0, 0.0, 0.0, &[]), Some(0));
+        assert_eq!(ground(3.0, 0.0, 0.3, &[]), Some(1));
+        // The upper edge of the slope is an added plane.
+        assert_eq!(ground(6.5, 0.0, 0.96, &[]), Some(2));
+        assert_eq!(ground(0.0, 0.0, 4.0, &[]), None);
+        let other = PlayerState::at(Vec3::ZERO).bounds();
+        assert_eq!(ground(0.0, 0.0, STANDING_HEIGHT, &[other]), None);
     }
 
     #[test]
@@ -737,6 +781,12 @@ mod tests {
             let world = world(shapes);
             let mut wedged = PlayerState::at(position);
             wedged.ducked = true;
+            let still = Command {
+                duck: true,
+                ..Command::default()
+            };
+            let touched = world.move_player(&mut wedged.clone(), &still, &[], TICK);
+            assert_eq!(touched.ground, Some(0), "stands on a slope");
             let gets_out = (0..16).any(|direction| {
                 let mut player = wedged;
                 for tick in 0..180 {

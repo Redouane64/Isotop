@@ -3,25 +3,27 @@
 
 //! What the player sees: the map, and a stand-in figure for every other player.
 
-use crate::loading::{Contents, Picture};
-use assets::{Assets, Handle, Texture};
+use crate::loading::{Contents, Surface};
+use assets::{Assets, Texture};
 use glam::{Mat4, Vec3};
 use map_api::Map;
+use map_build::Part;
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::error::Error;
+use std::time::Duration;
 
 pub struct Scene {
-    level: Vec<Draw>,
+    surfaces: Vec<(Surface, TextureId)>,
+    parts: Vec<ShownPart>,
     figure: Vec<Draw>,
-    files: Vec<TextureFile>,
 }
 
-/// A texture that can change while the game runs.
-struct TextureFile {
-    asset: Handle<Texture>,
-    seen: u64,
-    id: TextureId,
+struct ShownPart {
+    /// Kept because a material that changes can need other meshes.
+    part: Part,
+    lightmap: TextureId,
+    meshes: Vec<MeshId>,
 }
 
 /// Another player, as shown on screen.
@@ -57,74 +59,107 @@ impl Scene {
 
     /// Hands everything to the renderer.
     pub fn new(renderer: &mut dyn Renderer, contents: Contents) -> Result<Self, RenderError> {
-        let Contents {
-            textures: pictures,
-            level: built,
-        } = contents;
-        let mut textures = Vec::new();
-        let mut files = Vec::new();
-        for Picture { texture, file } in pictures {
-            let id = create_texture(renderer, &texture)?;
-            textures.push(id);
-            files.extend(file.map(|(asset, seen)| TextureFile { asset, seen, id }));
+        let Contents { surfaces, level } = contents;
+        let mut shown = Vec::new();
+        for surface in surfaces {
+            let id = create_texture(renderer, surface.texture.get())?;
+            shown.push((surface, id));
         }
         let mut pages = Vec::new();
-        for rgba in &built.pages {
+        for rgba in &level.pages {
             pages.push(renderer.create_texture(&TextureData {
                 width: map_build::PAGE_SIZE,
                 height: map_build::PAGE_SIZE,
                 rgba,
                 wrap: Wrap::Clamp,
+                has_smaller: false,
             })?);
         }
-        let mut level = Vec::new();
-        for part in &built.parts {
-            level.push(Draw {
-                mesh: renderer.create_mesh(&MeshData {
-                    vertices: &part.vertices,
-                    indices: &part.indices,
-                })?,
-                material: Material::Lightmapped {
-                    albedo: textures[part.texture],
-                    lightmap: pages[part.page],
-                },
-                transform: Mat4::IDENTITY,
+        let mut parts = Vec::new();
+        for part in level.parts {
+            let (surface, _) = &shown[part.texture];
+            parts.push(ShownPart {
+                meshes: create_meshes(renderer, &part, transparency(surface))?,
+                lightmap: pages[part.page],
+                part,
             });
         }
         tracing::info!(
-            draws = level.len(),
+            meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
             lightmaps = pages.len(),
             "map ready to draw"
         );
         Ok(Self {
-            level,
+            surfaces: shown,
+            parts,
             figure: figure(renderer)?,
-            files,
         })
     }
 
-    /// Shows the newest version of every texture.
-    pub fn refresh(&mut self, renderer: &mut dyn Renderer) -> Result<(), RenderError> {
-        for file in &mut self.files {
-            let Some(new) = file.asset.changed(&mut file.seen) else {
-                continue;
-            };
-            let new = create_texture(renderer, &new)?;
-            let old = std::mem::replace(&mut file.id, new);
-            for draw in &mut self.level {
-                if let Material::Lightmapped { albedo, .. } = &mut draw.material
-                    && *albedo == old
-                {
-                    *albedo = new;
+    /// Shows the newest version of every material and texture. The light stays
+    /// as it was when the map was opened.
+    pub fn refresh(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+    ) -> Result<(), RenderError> {
+        for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
+            let old = surface.material.get().clone();
+            let mut is_new_texture = false;
+            if surface.material.refresh() {
+                let new = surface.material.get();
+                if new.texture != old.texture {
+                    // This frame waits for a picture that nothing else uses.
+                    surface.texture = content::texture(assets, new);
+                    is_new_texture = true;
+                }
+                if new.transparency != old.transparency {
+                    for shown in self.parts.iter_mut().filter(|s| s.part.texture == index) {
+                        let new = create_meshes(renderer, &shown.part, transparency(surface))?;
+                        for old in std::mem::replace(&mut shown.meshes, new) {
+                            renderer.destroy_mesh(old);
+                        }
+                    }
                 }
             }
-            renderer.destroy_texture(old);
+            if surface.texture.refresh() || is_new_texture {
+                let new = create_texture(renderer, surface.texture.get())?;
+                renderer.destroy_texture(std::mem::replace(id, new));
+            }
         }
         Ok(())
     }
 
-    pub fn draws(&self, figures: &[Figure]) -> Vec<Draw> {
-        let mut draws = self.level.clone();
+    /// What a surface of the map is made of, such as `metal`, for sounds and
+    /// effects. `texture` is its position in `Map::textures`, as in
+    /// `physics_api::Touched`.
+    pub fn made_of(&self, texture: usize) -> Option<&str> {
+        let (surface, _) = self.surfaces.get(texture)?;
+        surface.material.get().surface.as_deref()
+    }
+
+    /// `time` is how long textures have been scrolling, from any start.
+    pub fn draws(&self, figures: &[Figure], time: Duration) -> Vec<Draw> {
+        let mut draws = Vec::new();
+        for shown in &self.parts {
+            let (surface, albedo) = &self.surfaces[shown.part.texture];
+            let look = surface.material.get();
+            // The rest of whole pictures is enough, and stays exact for days.
+            let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
+            let material = Material::Lightmapped {
+                albedo: *albedo,
+                lightmap: shown.lightmap,
+                transparency: transparency(surface),
+                glow: look.glow,
+                uv_scale: 1.0 / look.scale,
+                uv_offset: look.scroll.map(offset),
+            };
+            draws.extend(shown.meshes.iter().map(|&mesh| Draw {
+                mesh,
+                material,
+                transform: Mat4::IDENTITY,
+            }));
+        }
         for f in figures {
             let squash = if f.ducked {
                 DUCKED_HEIGHT / STANDING_HEIGHT
@@ -143,6 +178,43 @@ impl Scene {
     }
 }
 
+fn transparency(surface: &Surface) -> Transparency {
+    match surface.material.get().transparency {
+        assets::Transparency::None => Transparency::None,
+        assets::Transparency::CutOut => Transparency::CutOut,
+        assets::Transparency::Blended => Transparency::Blended,
+    }
+}
+
+/// One mesh, or one for each face if it is blended, because renderers sort
+/// blended meshes by distance.
+fn create_meshes(
+    renderer: &mut dyn Renderer,
+    part: &Part,
+    transparency: Transparency,
+) -> Result<Vec<MeshId>, RenderError> {
+    let mut create = |vertices: &[Vertex], indices: &[u32]| {
+        renderer.create_mesh(&MeshData { vertices, indices })
+    };
+    if transparency != Transparency::Blended {
+        return Ok(vec![create(&part.vertices, &part.indices)?]);
+    }
+    // All triangles of a face start at the same corner.
+    let faces = part
+        .indices
+        .as_chunks::<3>()
+        .0
+        .chunk_by(|a, b| a[0] == b[0]);
+    faces
+        .map(|triangles| {
+            let corners = triangles.as_flattened().iter();
+            let vertices: Vec<_> = corners.map(|&i| part.vertices[i as usize]).collect();
+            let indices: Vec<_> = (0..vertices.len() as u32).collect();
+            create(&vertices, &indices)
+        })
+        .collect()
+}
+
 fn create_texture(
     renderer: &mut dyn Renderer,
     texture: &Texture,
@@ -152,6 +224,7 @@ fn create_texture(
         height: texture.height,
         rgba: &texture.rgba,
         wrap: Wrap::Repeat,
+        has_smaller: true,
     })
 }
 
@@ -234,6 +307,7 @@ fn shaded(renderer: &mut dyn Renderer, color: [u32; 3]) -> Result<TextureId, Ren
         height: 1,
         rgba: &rgba,
         wrap: Wrap::Clamp,
+        has_smaller: false,
     })
 }
 
