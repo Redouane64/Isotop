@@ -19,7 +19,7 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, Physics, PlayerState, Touched};
+use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
@@ -115,6 +115,16 @@ struct Seen {
     player: Other,
     /// The mover under the player, and where that was.
     riding: Option<(usize, Vec3)>,
+}
+
+impl Seen {
+    /// How far the mover has taken the player since, if it still exists.
+    fn carried(&self, place: impl Fn(usize) -> Vec3) -> Vec3 {
+        match self.riding {
+            Some((mover, before)) if place(mover) != Motion::gone().end() => place(mover) - before,
+            _ => Vec3::ZERO,
+        }
+    }
 }
 
 impl Session {
@@ -320,10 +330,7 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
     };
     // The short way around.
     let turn = (b.player.yaw - a.player.yaw + PI).rem_euclid(TAU) - PI;
-    let shown = |seen: &Seen| {
-        let ridden = seen.riding.map(|(mover, place)| movers[mover] - place);
-        seen.player.position + ridden.unwrap_or(Vec3::ZERO)
-    };
+    let shown = |seen: &Seen| seen.player.position + seen.carried(|mover| movers[mover]);
     Some(Figure {
         position: shown(a).lerp(shown(b), share),
         yaw: a.player.yaw + turn * share,
@@ -386,12 +393,11 @@ impl World {
         let latest = self.others.values().filter_map(|t| t.back());
         latest
             .map(|seen| {
-                let place = |mover| self.movers.place(mover).unwrap_or_default();
-                let ridden = seen.riding.map(|(mover, before)| place(mover) - before);
+                let carried = seen.carried(|mover| self.movers.place(mover).unwrap_or_default());
                 let ducked = seen.player.ducked;
                 PlayerState {
                     ducked,
-                    ..PlayerState::at(seen.player.position + ridden.unwrap_or_default())
+                    ..PlayerState::at(seen.player.position + carried)
                 }
                 .bounds()
             })

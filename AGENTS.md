@@ -34,6 +34,14 @@ The macOS check runs only after a merge, because it costs the most. Look at the 
 
 The `Performance` check on a pull request warns about slowdowns without failing. Look at its summary, and explain a clear slowdown in the pull request. [docs/performance.md](docs/performance.md) shows how to run it yourself.
 
+## Show what you built
+
+When a finished feature can be seen, add pictures of it:
+
+- Save them as PNG in `docs/screenshots`, named after the feature, such as `glass.png`, and list them with one line each in `docs/screenshots/README.md`. Use `isotope-editor screenshot`, 1280 x 720.
+- Show them in the pull request with `![What it shows](https://github.com/Redouane64/Isotop/blob/<commit>/docs/screenshots/<name>.png?raw=true)`, using the commit that added the picture.
+- Look at every picture first. Keep each one under 1 MB, and replace a picture when the feature changes instead of adding another.
+
 ## Rules
 
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.
@@ -42,7 +50,8 @@ The `Performance` check on a pull request warns about slowdowns without failing.
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p isotope_editor`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
-- Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles or light. Otherwise players keep the old ones from their cache.
+- Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles, light or areas. Otherwise players keep the old ones from their cache.
+- What a player can see must never disappear. After a change to `map_visibility`, run `RAYS=100 cargo test --release -p map_visibility`, which looks a hundred times as often as usual.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
@@ -73,11 +82,13 @@ In `register`, call `Registry::provide` for something that a program has only on
 
 ## Add an entity type
 
-In a module's `register`, call `registry.slot::<world::EntityTypes>().register(...)` with a `world::EntityType`: its name, its properties with their defaults, and its logic. Maps can use it at once. `crates/game_server/tests/entities.rs` has a complete example, from the text of a map to a running server.
+In a module's `register`, call `registry.slot::<world::EntityTypes>().register(...)` with a `world::EntityType`: its name, its properties with their defaults, and its logic. `crates/mechanisms` has doors, lifts, trains, buttons and triggers. Maps can use it at once. `crates/game_server/tests/entities.rs` has a complete example, from the text of a map to a running server.
 
 Logic runs on the server at every tick, oldest entity first. Keep its state in properties, not in the closure.
 
-An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Clients see nothing else of entities yet.
+An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Removing the entity removes its shapes. Clients see nothing else of entities yet.
+
+Declare names of other entities with `links` and start them with `World::activate_linked`; types that react call `activatable`. `compile-map` then reports broken links by itself.
 
 ## Add a renderer
 

@@ -50,7 +50,7 @@ A source can also hold engine files, under the names of their source files. `Ass
 
 ## The light of maps
 
-Calculating the light of a map can take half a minute, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, how textures lie on the shapes, and which of them can be seen through. Moving a spawn or an entity calculates nothing again.
+Calculating the light of a map can take half a minute, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, how textures lie on the shapes, and which of them can be seen through. Moving a spawn or an entity calculates nothing again, unless players then start in a part of the map that they could not get to before. The same file says [what can be seen from where](architecture.md#drawing-only-what-can-be-seen).
 
 Maps have no compiled file of their own yet, so an exported game will calculate its light at the first start on each computer.
 

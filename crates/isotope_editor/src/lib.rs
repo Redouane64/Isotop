@@ -24,6 +24,7 @@ pub const MODULES: &[&dyn Module] = &[
     &material_toml::MaterialModule,
     &texture_png::PngModule,
     &ui::FontModule,
+    &mechanisms::MechanismsModule,
     &mcp::McpModule,
 ];
 

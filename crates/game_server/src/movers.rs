@@ -51,18 +51,23 @@ impl Movers {
         players: &mut [&mut PlayerState],
     ) {
         for (i, mover) in self.list.iter_mut().enumerate() {
-            let Ok(body) = world.body_mut(mover.entity) else {
-                continue; // The entity was removed, but its shapes stay.
-            };
-            let to = body.motion.at(tick);
-            body.blocked = to != mover.place && !physics.move_mover(mover.index, to, players);
-            if body.blocked {
-                body.motion = Motion::still(mover.place);
+            let motion = if let Ok(body) = world.body_mut(mover.entity) {
+                let to = body.motion.at(tick);
+                body.blocked = to != mover.place && !physics.move_mover(mover.index, to, players);
+                if body.blocked {
+                    body.motion = Motion::still(mover.place);
+                } else {
+                    mover.place = to;
+                }
+                body.motion
             } else {
-                mover.place = to;
-            }
-            if body.motion != mover.motion {
-                mover.motion = body.motion;
+                // The entity was removed, and its shapes with it.
+                mover.place = Motion::gone().at(tick);
+                physics.place_mover(mover.index, mover.place);
+                Motion::gone()
+            };
+            if motion != mover.motion {
+                mover.motion = motion;
                 self.queue.retain(|other| *other != i);
                 self.queue.push_front(i);
             }

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Buttons, trigger areas and relays: they activate others.
+
+use crate::{newly_touched, reach_of, steps};
+use physics_api::Bounds;
+use world::{EntityId, EntityType, Error, Vec3, World};
+
+/// The step of something that never happens.
+const NEVER: f64 = -1.0;
+
+pub fn button() -> EntityType {
+    starter(EntityType::new(
+        "button",
+        "Activates others when a player touches it",
+    ))
+    .property("wait", 1.0, WAIT)
+    .state("touched", false, "A player touches it")
+    .needs_shapes()
+    .logic(|world, id| {
+        let area = reach_of(world, id)?;
+        let touched = newly_touched(world, id, area)?;
+        run(world, id, touched)
+    })
+}
+
+pub fn trigger() -> EntityType {
+    starter(EntityType::new(
+        "trigger",
+        "Activates others when a player enters an area that nobody is in",
+    ))
+    .property("min", Vec3::ZERO, "The lowest corner of the area")
+    .property("max", Vec3::ZERO, "The highest corner of the area")
+    .property("wait", 1.0, WAIT)
+    .state("touched", false, "A player is in the area")
+    .logic(|world, id| {
+        let (min, max) = (world.get(id, "min")?, world.get(id, "max")?);
+        let touched = newly_touched(world, id, Bounds { min, max })?;
+        run(world, id, touched)
+    })
+}
+
+pub fn relay() -> EntityType {
+    starter(EntityType::new(
+        "relay",
+        "Activates others some time after something activates it",
+    ))
+    .property("wait", 0.0, WAIT)
+    .activatable()
+    .logic(|world, id| {
+        let activated = world.take_activation(id)?;
+        run(world, id, activated)
+    })
+}
+
+const WAIT: &str = "Seconds until it works again. If negative, it works only once";
+
+fn starter(entity_type: EntityType) -> EntityType {
+    entity_type
+        .links("target", "What it activates")
+        .property("delay", 0.0, "Seconds until it does")
+        .state("ready", 0.0, "The step from which it works again")
+        .state("due", NEVER, "The step at which it activates others")
+}
+
+fn run(world: &mut World, id: EntityId, started: bool) -> Result<(), Error> {
+    let now = f64::from(world.tick());
+    if started && world.get::<f64>(id, "due")? == NEVER {
+        let ready: f64 = world.get(id, "ready")?;
+        if ready != NEVER && now >= ready {
+            let ready = steps(world, id, "wait")?.map_or(NEVER, |wait| now + f64::from(wait));
+            let delay = steps(world, id, "delay")?.unwrap_or(0);
+            world.set(id, "ready", ready)?;
+            world.set(id, "due", now + f64::from(delay))?;
+        }
+    }
+    let due: f64 = world.get(id, "due")?;
+    if due != NEVER && now >= due {
+        world.set(id, "due", NEVER)?;
+        world.activate_linked(id, "target")?;
+    }
+    Ok(())
+}

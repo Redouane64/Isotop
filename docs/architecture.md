@@ -1,6 +1,6 @@
 # Isotope engine architecture
 
-Last updated on December 28, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
+Last updated on December 29, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
 
 Every part of Isotope is a module behind an interface, so new technologies, platforms and capabilities can be added without rewriting the rest. OpenGL is the first case: another renderer can replace it or ship beside it without changes to the game.
 
@@ -140,6 +140,29 @@ Direct3D 11 is the likely second renderer if Windows OpenGL drivers cause troubl
 
 The cost of this design is that a new visual effect must be written once for each renderer we ship. Keeping the material list short keeps that affordable.
 
+## Drawing only what can be seen
+
+The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
+
+1. **Reach:** a grid of points finds where players can get from the spawns. It also finds holes to the outside.
+2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
+3. **Follow:** a straight line can only go from area to area through openings. Every chain of openings that a line could pass is followed, as Quake's `vis` does.
+
+Whatever goes wrong must only cost speed. If a plane is badly chosen, a limit is reached or a number is rounded, areas get larger or see more. Surfaces are never cut, only left out, so the picture is the same to the last bit. Doors and other moving shapes hide nothing.
+
+| Other way | Why not |
+| --- | --- |
+| Areas and openings marked by the author | A burden, and a mistake makes things disappear |
+| Test lines between many points | A line can always miss a narrow gap |
+| Cut along every surface, as Quake does | Thousands of tiny areas, and small mistakes in rounding open or close them |
+| Find what is hidden while playing | Costs time in every frame, and the server would have to do it for each player |
+
+Tests look along millions of lines in random maps, and compare pictures with and without the hidden parts. What remains possible:
+
+- Gaps narrower than 0.2 mm count as closed.
+- A camera inside a shape sees everything, because it looks out through the back of it. One within 10 cm of a surface may look through that surface, as before.
+- Compiling takes at most about 10 seconds for this, and the result needs at most about 150 kB for areas and 128 bytes for each part of the map.
+
 ## Swapping the scripting language
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
@@ -175,6 +198,26 @@ There are four ways to extend Isotope, from the safest to the most powerful.
 Rust modules are linked when the program is built, not loaded as separate library files. Rust [gives no guarantee](https://users.rust-lang.org/t/abi-stability-guarantee-of-dylib-vs-cdylib/50879) that separately built libraries can share its types safely. This also gives the single executable per program that we want, and WebAssembly covers plugins added after the build.
 
 Coding agents use the same routes. Source formats are text where possible, and commands in the Isotope Editor build a map, check it and save a screenshot without opening a window. The CPU renderer lets that work on a machine with no graphics card.
+
+## Interacting with the world
+
+The basic interactions of a Half-Life-style game are part of the engine, so that every game can use them without writing them again. They are modules, so a game can also leave them out.
+
+| Interaction | What it covers | State |
+| --- | --- | --- |
+| Moving parts | Doors, lifts, trains, buttons, triggers, delays | Built |
+| Using things | A use key for buttons, doors, levers and objects | [Planned](https://github.com/Redouane64/Isotop/issues/115) |
+| Breaking | Crates and glass break into pieces that fall, bounce and fade | Triggers can break objects; [pieces and hits planned](https://github.com/Redouane64/Isotop/issues/116) |
+| Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
+| Getting around | [Ladders](https://github.com/Redouane64/Isotop/issues/118), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Planned |
+| Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
+| Damage | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | Planned |
+| Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
+| Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | Planned |
+
+The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
+
+Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
 
 ## Models and animation from Blender
 

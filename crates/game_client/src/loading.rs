@@ -6,7 +6,7 @@
 
 use assets::{Assets, Error, Material, Texture};
 use content::Found;
-use map_api::Map;
+use map_api::{Brush, Map};
 use map_build::Level;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -24,6 +24,8 @@ pub struct Contents {
     /// In the order of `Map::textures`.
     pub(crate) surfaces: Vec<Surface>,
     pub level: Level,
+    /// The shapes that hide what is behind them.
+    pub(crate) solid: Vec<Brush>,
 }
 
 pub(crate) struct Surface {
@@ -59,7 +61,10 @@ impl Contents {
         let level = map_build::light(map, &see_through, assets, |share| {
             on_progress(TEXTURE_SHARE + share * (1.0 - TEXTURE_SHARE))
         });
+        let solid = map.brushes.iter();
+        let solid = solid.filter(|brush| map_visibility::hides(brush, &see_through));
         Ok(Self {
+            solid: solid.cloned().collect(),
             surfaces,
             level: level.map_err(|error| error.to_string())?,
         })

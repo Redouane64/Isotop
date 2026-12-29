@@ -9,6 +9,7 @@ pub mod loading;
 mod movers;
 pub mod scene;
 pub mod session;
+pub mod view;
 mod views;
 
 use assets::Assets;
@@ -29,6 +30,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use ui::{Font, Ui};
+use view::View;
 use views::DebugView;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
@@ -252,10 +254,13 @@ impl App for Client {
         }
         let screen = self.ui.begin(self.size, window.scale());
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
-            (Some(scene), Some(eye)) => (
-                scene::camera(eye, self.yaw, self.pitch),
-                scene.draws(&self.session.figures(now), &self.session.movers(now), now),
-            ),
+            (Some(scene), Some(eye)) => {
+                let camera = scene::camera(eye, self.yaw, self.pitch);
+                let [width, height] = self.size.map(|n| n as f32);
+                let view = View::new(&camera, width / height);
+                let (figures, movers) = (self.session.figures(now), self.session.movers(now));
+                (camera, scene.draws(Some(&view), &figures, &movers, now))
+            }
             _ => {
                 if let Some(loading) = &self.loading {
                     views::loading(&mut self.ui, screen, loading.progress());

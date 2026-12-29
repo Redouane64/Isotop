@@ -18,6 +18,7 @@ glam.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_text.workspace = true
+map_visibility.workspace = true
 net_memory.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
