@@ -18,3 +18,11 @@ net_api.workspace = true
 physics_api.workspace = true
 siphasher.workspace = true
 tracing.workspace = true
+world.workspace = true
+
+[dev-dependencies]
+map_text.workspace = true
+modules.workspace = true
+net_memory.workspace = true
+physics_classic.workspace = true
+tracing-subscriber.workspace = true

@@ -20,7 +20,7 @@ See it with `cargo run -p host -- soft room.png my.map`. Add a camera as `x,y,z,
 - Distances are in metres. +Z is up, and the floor of a room is usually at height 0.
 - Angles are in degrees, counter-clockwise seen from above. 0 points along +X and 90 along +Y.
 - Colors are red, green and blue from 0 to 255.
-- A mistake stops the map from loading, and the error names the line.
+- A mistake stops the map from loading, and the error names the line. [Entities](#entities) are more forgiving.
 
 ## Statements
 
@@ -31,6 +31,7 @@ See it with `cargo run -p host -- soft room.png my.map`. Add a camera as `x,y,z,
 | `spawn` | `at X Y Z` is where the feet go. Leave as much space as a player needs, or whoever appears there is stuck. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
+| `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
 Boxes and wedges also take:
 
@@ -39,6 +40,20 @@ Boxes and wedges also take:
 - `fit`: stretches the texture over each side exactly once.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
+
+## Entities
+
+    entity lift  name cargo  origin "1 2 0"  speed 1.5
+    entity button  opens cargo  text "Up, \"slowly\""
+
+Which types exist, and which properties they have, depends on the modules of the game. The engine has none of its own yet, so these two are only examples.
+
+- A value with spaces goes in quotes. In quotes, write `\"` for a quote and `\\` for a backslash; `#` does not start a comment.
+- Numbers are written `1.5`, positions `"1 2 3"`, and yes or no `true` or `false`.
+- Every entity can have a `name`. Others refer to it by that name, from any line. If several share it, a reference finds the first.
+- A property that is left out keeps the default of its type.
+- An unknown type, an unknown property or a value of the wrong kind does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line.
+- Anything else that is wrong, such as a missing value or the same property twice, is a mistake like any other.
 
 ## Sizes that matter to players
 
@@ -55,4 +70,4 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures, 8,192 entities with 64 properties each, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.

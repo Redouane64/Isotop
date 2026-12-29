@@ -5,7 +5,7 @@
 
 use crate::{Shape, Target};
 use glam::Vec3;
-use map_api::{MAX_BRUSHES, MAX_COORDINATE, MAX_LIGHTS, MAX_SPAWNS, MAX_TEXTURES, Map};
+use map_api::*;
 use physics_api::{Command, PlayerState};
 use std::time::Duration;
 
@@ -36,6 +36,13 @@ const WORDS: Shape = Shape::Text(&[
     "#",
     "é",
     "isotope-map",
+    "entity",
+    "name",
+    "door",
+    "\"1 2 3\"",
+    "\"",
+    "\\\"",
+    "\"\"",
 ]);
 
 /// Every statement and option, on few enough shapes to light them quickly.
@@ -48,7 +55,9 @@ spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
 box min 1 -1 0 max 2 0 1 texture crate fit turn 30
 wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5
-wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor";
+wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
+entity door name hall origin \"1 2 3\" open true
+entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
 pub const TEXT: Target = Target {
     name: "map_text",
@@ -146,6 +155,11 @@ fn check_map(map: &Map) {
     assert!(map.brushes.len() <= MAX_BRUSHES && map.lights.len() <= MAX_LIGHTS);
     assert!((1..=MAX_SPAWNS).contains(&map.spawns.len()));
     assert!(map.textures.len() <= MAX_TEXTURES);
+    assert!(map.entities.len() <= MAX_ENTITIES);
+    for entity in &map.entities {
+        assert!(entity.line.is_some() && entity.properties.len() <= MAX_PROPERTIES);
+        assert!(entity.properties.iter().all(|(_, v)| v.len() <= MAX_VALUE));
+    }
     let inside = |p: Vec3| p.is_finite() && p.abs().max_element() <= MAX_COORDINATE;
     assert!(map.ambient.is_finite());
     for light in &map.lights {

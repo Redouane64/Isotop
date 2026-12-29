@@ -16,6 +16,11 @@ pub const MAX_BRUSHES: usize = 8192;
 pub const MAX_LIGHTS: usize = 1024;
 pub const MAX_SPAWNS: usize = 256;
 pub const MAX_TEXTURES: usize = 256;
+pub const MAX_ENTITIES: usize = 8192;
+/// For each entity.
+pub const MAX_PROPERTIES: usize = 64;
+/// Bytes in the value of one property.
+pub const MAX_VALUE: usize = 1024;
 /// Furthest any corner may be from the origin, on each axis.
 pub const MAX_COORDINATE: f32 = 1000.0;
 const MAX_FACES: usize = 32;
@@ -31,6 +36,7 @@ pub struct Map {
     pub brushes: Vec<Brush>,
     pub lights: Vec<Light>,
     pub spawns: Vec<Spawn>,
+    pub entities: Vec<Entity>,
 }
 
 /// A point light that fades out completely at `radius`.
@@ -48,6 +54,17 @@ pub struct Spawn {
     pub position: Vec3,
     /// Radians around +Z; 0 looks along +X.
     pub yaw: f32,
+}
+
+/// Something that a module brings to life, such as a door. Whether its type and
+/// properties exist is only known once the modules are, so nobody checked them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entity {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
+    pub type_name: String,
+    /// Names and values. No name comes twice.
+    pub properties: Vec<(String, String)>,
 }
 
 /// The points `p` where `normal.dot(p) == distance`.

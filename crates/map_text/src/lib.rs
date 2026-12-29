@@ -46,12 +46,12 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     let mut map = Map::default();
     let mut has_header = false;
     for (i, line) in text.lines().enumerate() {
-        let mut words = Words(line.split('#').next().unwrap_or("").split_whitespace());
-        let Some(first) = words.0.next() else {
+        let mut words = Words(without_comment(line));
+        let Some(first) = words.next() else {
             continue;
         };
         let result = if has_header {
-            statement(&mut map, first, &mut words)
+            statement(&mut map, i + 1, first, &mut words)
         } else {
             has_header = true;
             header(first, &mut words)
@@ -71,11 +71,69 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     Ok(map)
 }
 
-struct Words<'a>(std::str::SplitWhitespace<'a>);
+/// A `#` in quotes is not a comment.
+fn without_comment(line: &str) -> &str {
+    let (mut quoted, mut escaped) = (false, false);
+    for (i, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '#' if !quoted => return &line[..i],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// What is left of a line.
+struct Words<'a>(&'a str);
+
+impl<'a> Iterator for Words<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        let rest = self.0.trim_start();
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let (word, rest) = rest.split_at(end);
+        self.0 = rest;
+        (!word.is_empty()).then_some(word)
+    }
+}
 
 impl<'a> Words<'a> {
     fn word(&mut self, what: &str) -> Result<&'a str, String> {
-        self.0.next().ok_or_else(|| format!("{what} is missing"))
+        self.next().ok_or_else(|| format!("{what} is missing"))
+    }
+
+    /// One word, or anything between quotes.
+    fn text(&mut self, what: &str) -> Result<String, String> {
+        const QUOTES: &str = "quotes go around a whole value";
+        let Some(quoted) = self.0.trim_start().strip_prefix('"') else {
+            let word = self.word(what)?;
+            return match word.contains('"') {
+                true => Err(QUOTES.into()),
+                false => Ok(word.into()),
+            };
+        };
+        let mut text = String::new();
+        let mut chars = quoted.chars();
+        loop {
+            match chars.next() {
+                Some('"') => break,
+                Some('\\') => match chars.next() {
+                    Some(c @ ('"' | '\\')) => text.push(c),
+                    _ => return Err("in quotes, write \\\\ for \\ and \\\" for \"".into()),
+                },
+                Some(c) => text.push(c),
+                None => return Err(format!("{what} has no closing quote")),
+            }
+        }
+        self.0 = chars.as_str();
+        match self.0.chars().next() {
+            Some(c) if !c.is_whitespace() => Err(QUOTES.into()),
+            _ => Ok(text),
+        }
     }
 
     fn number(&mut self, what: &str, min: f32, max: f32) -> Result<f32, String> {
@@ -118,17 +176,18 @@ fn need<T>(value: Option<T>, what: &str) -> Result<T, String> {
     value.ok_or_else(|| format!("{what} is missing"))
 }
 
-fn statement(map: &mut Map, kind: &str, words: &mut Words) -> Result<(), String> {
+fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Result<(), String> {
     match kind {
         "ambient" => {
             map.ambient = words.color()?;
-            match words.0.next() {
+            match words.next() {
                 Some(extra) => Err(format!("unexpected {extra:?}")),
                 None => Ok(()),
             }
         }
         "light" => light(map, words),
         "spawn" => spawn(map, words),
+        "entity" => entity(map, line, words),
         "box" | "wedge" => solid(map, kind == "wedge", words),
         _ => Err(format!("unknown statement {kind:?}")),
     }
@@ -136,7 +195,7 @@ fn statement(map: &mut Map, kind: &str, words: &mut Words) -> Result<(), String>
 
 fn light(map: &mut Map, words: &mut Words) -> Result<(), String> {
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
-    while let Some(name) = words.0.next() {
+    while let Some(name) = words.next() {
         match name {
             "at" => position = Some(words.point("at")?),
             "color" => color = words.color()?,
@@ -158,7 +217,7 @@ fn light(map: &mut Map, words: &mut Words) -> Result<(), String> {
 
 fn spawn(map: &mut Map, words: &mut Words) -> Result<(), String> {
     let (mut position, mut facing) = (None, 0.0);
-    while let Some(name) = words.0.next() {
+    while let Some(name) = words.next() {
         match name {
             "at" => position = Some(words.point("at")?),
             "facing" => facing = words.number("facing", -360.0, 360.0)?,
@@ -175,10 +234,39 @@ fn spawn(map: &mut Map, words: &mut Words) -> Result<(), String> {
     Ok(())
 }
 
+fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), String> {
+    let type_name = words.word("the type of the entity")?;
+    check_name("an entity type", type_name)?;
+    let mut properties: Vec<(String, String)> = Vec::new();
+    while let Some(name) = words.next() {
+        check_name("a property", name)?;
+        if properties.iter().any(|(other, _)| other == name) {
+            return Err(format!("{name} is there twice"));
+        }
+        if properties.len() == MAX_PROPERTIES {
+            return Err("too many properties".into());
+        }
+        let value = words.text(&format!("the value of {name}"))?;
+        if value.len() > MAX_VALUE {
+            return Err(format!("the value of {name} is too long"));
+        }
+        properties.push((name.into(), value));
+    }
+    if map.entities.len() == MAX_ENTITIES {
+        return Err("too many entities".into());
+    }
+    map.entities.push(Entity {
+        line: Some(line),
+        type_name: type_name.into(),
+        properties,
+    });
+    Ok(())
+}
+
 fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), String> {
     let (mut min, mut max, mut texture, mut rises) = (None, None, None, None);
     let (mut tile, mut turn) = (Some(DEFAULT_TILE), 0.0f32);
-    while let Some(name) = words.0.next() {
+    while let Some(name) = words.next() {
         match name {
             "min" => min = Some(words.point("min")?),
             "max" => max = Some(words.point("max")?),
@@ -278,11 +366,18 @@ fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
     ((-facing).cross(up), -up)
 }
 
-fn texture_index(map: &mut Map, name: &str) -> Result<usize, String> {
+fn check_name(of: &str, name: &str) -> Result<(), String> {
     let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     if name.len() > 64 || !name.chars().all(allowed) {
-        return Err("a texture name has up to 64 letters, digits, - and _".into());
+        return Err(format!(
+            "the name of {of} has up to 64 letters, digits, - and _"
+        ));
     }
+    Ok(())
+}
+
+fn texture_index(map: &mut Map, name: &str) -> Result<usize, String> {
+    check_name("a texture", name)?;
     if let Some(index) = map.textures.iter().position(|t| t == name) {
         return Ok(index);
     }
@@ -371,7 +466,7 @@ mod tests {
             ("box min 0 0 1e9", "min must be from -1000 to 1000, not 1e9"),
             (
                 "box min 0 0 0 max 1 1 1 texture ../a",
-                "a texture name has up to 64 letters, digits, - and _",
+                "the name of a texture has up to 64 letters, digits, - and _",
             ),
             (
                 "box min 0 0 0 max 1 1 1 texture a rises +x",
@@ -384,6 +479,28 @@ mod tests {
             ),
             ("light at 0 0 0", "radius is missing"),
             ("ambient 1 2", "color is missing"),
+            ("entity", "the type of the entity is missing"),
+            (
+                "entity a/b",
+                "the name of an entity type has up to 64 letters, digits, - and _",
+            ),
+            (
+                "entity door \"speed\" 1",
+                "the name of a property has up to 64 letters, digits, - and _",
+            ),
+            ("entity door speed", "the value of speed is missing"),
+            ("entity door a 1 a 2", "a is there twice"),
+            ("entity door a \"1 2", "the value of a has no closing quote"),
+            (
+                "entity door a \"1\\\"",
+                "the value of a has no closing quote",
+            ),
+            ("entity door a \"1\"b 2", "quotes go around a whole value"),
+            ("entity door a 1\"b\"", "quotes go around a whole value"),
+            (
+                r#"entity door a "\n""#,
+                r#"in quotes, write \\ for \ and \" for ""#,
+            ),
         ] {
             let error = with(line).unwrap_err();
             assert_eq!((error.line, error.message.as_str()), (Some(3), message));
@@ -401,12 +518,62 @@ mod tests {
         assert!(long.message.len() <= MAX_MESSAGE);
     }
 
+    #[test]
+    fn an_entity_has_a_type_and_named_values() {
+        let map = with(concat!(
+            "entity door name hall origin \"1 2 3\"  # not \"this\"\n",
+            "\n",
+            r#"entity sign text "Exit #2 \"now\" \\" empty """#,
+            "\nentity door",
+        ))
+        .unwrap();
+        let entity = |line, type_name: &str, properties: &[(&str, &str)]| Entity {
+            line: Some(line),
+            type_name: type_name.into(),
+            properties: properties
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+        };
+        assert_eq!(
+            map.entities,
+            [
+                entity(3, "door", &[("name", "hall"), ("origin", "1 2 3")]),
+                entity(5, "sign", &[("text", r#"Exit #2 "now" \"#), ("empty", "")]),
+                entity(6, "door", &[]),
+            ]
+        );
+    }
+
+    #[test]
+    fn entities_are_limited() {
+        let message = |text: &str| with(text).unwrap_err().message;
+        let entities = "entity a\n".repeat(MAX_ENTITIES);
+        assert_eq!(with(&entities).unwrap().entities.len(), MAX_ENTITIES);
+        assert_eq!(message(&(entities + "entity a")), "too many entities");
+
+        let properties: String = (0..MAX_PROPERTIES).map(|i| format!(" p{i} 1")).collect();
+        assert!(with(&format!("entity a{properties}")).is_ok());
+        assert_eq!(
+            message(&format!("entity a{properties} more 1")),
+            "too many properties"
+        );
+
+        let value = "x".repeat(MAX_VALUE);
+        assert!(with(&format!("entity a b {value}")).is_ok());
+        assert_eq!(
+            message(&format!("entity a b {value}x")),
+            "the value of b is too long"
+        );
+    }
+
     /// Shuffled pieces of real statements must give a map or an error.
     #[test]
     fn nonsense_never_panics() {
         let pieces = [
             "box", "wedge", "light", "spawn", "at", "min", "max", "texture", "a", "rises", "+x",
             "turn", "fit", "tile", "radius", "0", "1", "-1000", "1000", "1e-30", "0.001", "\n",
+            "entity", "\"", "\\", "\"0 1\"",
         ];
         let mut random = 1u64;
         for _ in 0..20_000 {
