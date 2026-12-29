@@ -7,6 +7,7 @@ use game_client::scene::{Figure, Scene, camera};
 use glam::Vec3;
 use modules::assemble;
 use render_api::*;
+use std::collections::HashSet;
 use std::process::Command;
 
 const TARGET: Target = Target::Offscreen {
@@ -28,75 +29,95 @@ fn backends() -> impl Iterator<Item = Backend> {
         .filter(|b| b.name != "gl" || !cfg!(windows))
 }
 
-fn load_room(renderer: &mut dyn Renderer) -> Scene {
-    let map = (map_text::FORMAT.parse)(content::map("room").unwrap()).unwrap();
+/// Seen from above, so that the whole map is in the picture.
+const YARD: &[u8] = b"isotope-map 1
+ambient 54 58 68
+light at -2 -1 4 color 255 236 205 brightness 1.8 radius 14
+light at 3 2 3 color 150 190 255 brightness 1.5 radius 8
+spawn at 0 0 0
+box min -5 -5 -0.5 max 5 5 0 texture tiles
+box min -5 4.5 0 max 5 5 2 texture bricks
+box min 4.5 -5 0 max 5 4.5 2 texture metal
+box min 0 0 0 max 1.2 1.2 1.2 texture crate fit turn 28
+wedge min -4 1 0 max -1 3 1.5 texture concrete rises +x";
+
+fn load(renderer: &mut dyn Renderer, map: &[u8]) -> Scene {
+    let map = (map_text::FORMAT.parse)(map).unwrap();
     let assets = assets::Assets::new(vec![], Default::default(), None);
     Scene::load(renderer, &map, &assets).unwrap()
 }
 
-fn draw(renderer: &mut dyn Renderer, draws: &[Draw]) -> Result<(), RenderError> {
+/// Where a player would stand. Walls and floor reach behind the camera.
+fn inside() -> Camera {
+    camera(Vec3::new(-7.0, -4.0, 1.7), 0.5, -0.08)
+}
+
+/// Apple's software renderer loses parts of large triangles that it has to
+/// clip. Only virtual Macs without a graphics card use it, such as GitHub's.
+fn clips_correctly(info: &Info) -> bool {
+    !info.device.starts_with("Apple Software Renderer")
+}
+
+fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(), RenderError> {
     renderer.render(&Frame {
-        camera: camera(Vec3::new(-7.0, -4.0, 1.7), 0.5, -0.08),
-        clear: [1.0, 0.0, 1.0],
+        camera,
+        clear: [0.0; 3],
         draws,
     })
 }
 
-fn draw_room(name: &str) -> Image {
-    let mut renderer = open(Some(name)).unwrap();
-    let scene = load_room(renderer.as_mut());
+fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
+    let scene = load(renderer, map);
     let figure = Figure {
         position: Vec3::new(-3.0, -3.0, 0.0),
         yaw: 2.5,
         ducked: false,
     };
     // Drawing at another size first must leave no trace.
-    if std::env::var_os("PROBE").is_none() {
     renderer.resize(64, 64).unwrap();
-    draw(renderer.as_mut(), &scene.draws(&[])).unwrap();
-    }
+    draw(renderer, camera, &scene.draws(&[])).unwrap();
     renderer.resize(640, 360).unwrap();
-    draw(renderer.as_mut(), &scene.draws(&[figure])).unwrap();
+    draw(renderer, camera, &scene.draws(&[figure])).unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
 }
 
 #[test]
 fn backends_draw_the_same_picture() {
-    let reference = draw_room("soft");
-    let distinct: std::collections::HashSet<_> = reference.rgba.as_chunks::<4>().0.iter().collect();
-    assert!(
-        distinct.len() > 1000,
-        "the reference picture is nearly blank"
-    );
-    for backend in backends() {
-        let image = draw_room(backend.name);
-        let path = format!("/tmp/{}.rgba", backend.name);
-        std::fs::write(path, &image.rgba).unwrap(); // PROBE
-        let pixels = image
-            .rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(reference.rgba.as_chunks::<4>().0.iter());
-        let off = pixels
-            .filter(|(a, b)| a.iter().zip(b.iter()).any(|(a, b)| a.abs_diff(*b) > 8))
-            .count();
-        let share = off as f64 / (640.0 * 360.0);
-        println!(
-            "{}: {:.3}% of pixels differ visibly from soft",
-            backend.name,
-            share * 100.0
-        );
-        let clear = image.rgba.as_chunks::<4>().0.iter().filter(|p| **p == [255, 0, 255, 255]).count();
-        println!("VARIANT {} {:?} not drawn {clear}", backend.name, std::env::var("GLV"));
-        if std::env::var_os("GLV").is_some() { continue; }
+    let room = content::map("room").unwrap();
+    let above = camera(Vec3::new(-7.0, -7.0, 7.0), 0.785, -0.65);
+    for (name, map, camera) in [("room", room, inside()), ("yard", YARD, above)] {
+        let mut soft = open(Some("soft")).unwrap();
+        let reference = draw_map(soft.as_mut(), map, camera);
+        let reference = reference.rgba.as_chunks::<4>().0;
+        let distinct: HashSet<_> = reference.iter().collect();
         assert!(
-            share < 0.005,
-            "{} differs in {:.2}% of pixels",
-            backend.name,
-            share * 100.0
+            distinct.len() > 1000,
+            "the reference picture of the {name} is nearly blank"
         );
+        for backend in backends() {
+            let mut renderer = open(Some(backend.name)).unwrap();
+            let info = renderer.info();
+            if name == "room" && !clips_correctly(&info) {
+                println!("{}: {name} not compared", info.device);
+                continue;
+            }
+            let image = draw_map(renderer.as_mut(), map, camera);
+            let pixels = image.rgba.as_chunks::<4>().0.iter().zip(reference);
+            let off = pixels
+                .filter(|(a, b)| a.iter().zip(b.iter()).any(|(a, b)| a.abs_diff(*b) > 8))
+                .count();
+            let percent = off as f64 / (640.0 * 360.0) * 100.0;
+            println!(
+                "{} ({}): {percent:.3}% of pixels differ visibly in the {name}",
+                backend.name, info.device
+            );
+            assert!(
+                percent < 0.5,
+                "{} differs in {percent:.2}% of pixels in the {name}",
+                backend.name
+            );
+        }
     }
 }
 
@@ -130,10 +151,10 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load_room(r.as_mut()).draws(&[]);
+        let draws = load(r.as_mut(), YARD).draws(&[]);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
-        let result = draw(r.as_mut(), &draws);
+        let result = draw(r.as_mut(), inside(), &draws);
         assert!(matches!(result, Err(RenderError::UnknownMesh(m)) if m == mesh));
     }
 }

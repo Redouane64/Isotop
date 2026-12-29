@@ -71,7 +71,6 @@ pub struct GlRenderer {
     device: String,
 }
 
-fn probe(c: char) -> bool { std::env::var("GLV").is_ok_and(|v| v.contains(c)) }
 fn device(e: String) -> RenderError {
     RenderError::Device(e)
 }
@@ -85,9 +84,6 @@ fn build_program(gl: &glow::Context, header: &str) -> Result<glow::Program, Rend
             (glow::FRAGMENT_SHADER, FRAGMENT),
         ] {
             let shader = gl.create_shader(kind).map_err(device)?;
-            let mut source = source.to_string();
-            if probe('u') { source = source.replace("    o_color = vec4(texture(u_albedo, v_uv).rgb * texture(u_lightmap, v_light_uv).rgb, 1.0);", "    o_color = vec4(0.5);"); }
-            if probe('a') { source = source.replace("vec4(texture(u_albedo, v_uv).rgb * texture(u_lightmap, v_light_uv).rgb, 1.0)", "texture(u_albedo, v_uv)"); }
             gl.shader_source(shader, &format!("{header}{source}"));
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
@@ -306,7 +302,7 @@ impl Renderer for GlRenderer {
         let cam = &frame.camera;
         let aspect = self.width as f32 / self.height as f32;
         // OpenGL's clip-space depth runs from -1 to 1.
-        let view_proj = Mat4::perspective_rh_gl(cam.fov_y, aspect, if probe('g') { 0.5 } else { cam.near }, if probe('h') { 100.0 } else { cam.far }) * cam.view();
+        let view_proj = Mat4::perspective_rh_gl(cam.fov_y, aspect, cam.near, cam.far) * cam.view();
         let texture = |id| {
             self.textures
                 .get(&id)
@@ -319,9 +315,7 @@ impl Renderer for GlRenderer {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
             gl.viewport(0, 0, self.width, self.height);
             gl.enable(glow::DEPTH_TEST);
-            if probe('c') { gl.disable(glow::CULL_FACE); } else { gl.enable(glow::CULL_FACE); }
-            if probe('d') { gl.disable(glow::DEPTH_TEST); }
-            if probe('p') { gl.enable(glow::DEPTH_CLAMP); }
+            gl.enable(glow::CULL_FACE);
             gl.clear_color(r, g, b, 1.0);
             gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
             gl.use_program(Some(self.program));
@@ -343,8 +337,7 @@ impl Renderer for GlRenderer {
                 let mvp = (view_proj * draw.transform).to_cols_array();
                 gl.uniform_matrix_4_f32_slice(self.mvp.as_ref(), false, &mvp);
                 gl.bind_vertex_array(Some(mesh.vao));
-                if probe('t') { for i in 0..mesh.count / 3 { gl.draw_elements(glow::TRIANGLES, 3, glow::UNSIGNED_INT, i * 12); } } else {
-                gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0); }
+                gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }
             gl.bind_vertex_array(None);
         }
