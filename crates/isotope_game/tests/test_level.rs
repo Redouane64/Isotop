@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Players in `examples/test-level`: whether they can get everywhere, and never
+//! get stuck or out.
+
+use game_client::session::Session;
+use game_server::Server;
+use game_shared::TICKS_PER_SECOND;
+use glam::{Vec3, vec3};
+use isotope_game::local_server;
+use net_memory::Network;
+use physics_api::Command;
+use std::time::Duration;
+
+const MAP: &[u8] = include_bytes!("../../../examples/test-level/maps/start.map");
+const PLAYERS: usize = 8;
+
+struct Game {
+    network: Network,
+    server: Server,
+    players: Vec<Session>,
+    now: Duration,
+}
+
+impl Game {
+    /// Each player starts at another spawn, in the order of the map.
+    fn new(players: usize) -> Self {
+        let parsed = || map_text::parse(MAP).unwrap();
+        let network = Network::default();
+        let physics = physics_classic::BACKEND;
+        let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
+        let types = registry.take().unwrap();
+        let (server, address) =
+            local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
+        let mut game = Self {
+            network,
+            server,
+            players: Vec::new(),
+            now: Duration::ZERO,
+        };
+        for _ in 0..players {
+            let load_map = move |_: &str| Ok((parsed(), 1));
+            let transport = Box::new(game.network.endpoint());
+            let session = Session::new(transport, address, physics, Box::new(load_map));
+            game.players.push(session.unwrap());
+            for _ in 0..10 {
+                game.step(|_, _| Command::default());
+            }
+        }
+        game
+    }
+
+    /// `command` gets the number of each player and where they are.
+    fn step(&mut self, mut command: impl FnMut(usize, Vec3) -> Command) {
+        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+        self.now += tick;
+        self.network.advance(tick);
+        self.server.update(self.now);
+        for (index, player) in self.players.iter_mut().enumerate() {
+            let at = player.player().map_or(Vec3::ZERO, |state| state.position);
+            player.update(self.now, command(index, at)).unwrap();
+        }
+    }
+
+    fn at(&self, player: usize) -> Vec3 {
+        self.players[player].player().unwrap().position
+    }
+
+    /// The only player walks straight to a place.
+    fn walk(&mut self, to: Vec3) {
+        for _ in 0..8 * TICKS_PER_SECOND {
+            let way = to - self.at(0);
+            if way.truncate().length() < 0.25 && way.z.abs() < 0.4 {
+                return;
+            }
+            // Slowly at the end, to stop there.
+            let speed = (way.truncate().length() * 40.0).clamp(15.0, 127.0);
+            self.step(|_, at| Command {
+                forward: speed as i8,
+                yaw: (to.y - at.y).atan2(to.x - at.x),
+                ..Default::default()
+            });
+        }
+        panic!("got to {} on the way to {to}", self.at(0));
+    }
+
+    /// Looks at a place from where the player is, and presses the use key.
+    fn press(&mut self, target: Vec3) {
+        self.stand(0.5);
+        let way = target - (self.at(0) + Vec3::Z * 1.63);
+        for use_key in [true, false] {
+            for _ in 0..6 {
+                self.step(|_, _| Command {
+                    yaw: way.y.atan2(way.x),
+                    pitch: way.z.atan2(way.truncate().length()),
+                    use_key,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    fn stand(&mut self, seconds: f32) {
+        for _ in 0..(seconds * TICKS_PER_SECOND as f32) as u32 {
+            self.step(|_, _| Command::default());
+        }
+    }
+
+    /// How far a door, lift or train is from where the map puts it.
+    fn moved(&self, name: &str) -> f32 {
+        let world = self.server.world();
+        let entity = world.find(name).next().unwrap();
+        world.body(entity).unwrap().motion.at(world.tick()).length()
+    }
+
+    fn is_broken(&self, name: &str) -> bool {
+        self.server.world().find(name).next().is_none()
+    }
+}
+
+#[test]
+fn a_player_reaches_every_area_in_a_circle() {
+    let mut game = Game::new(1);
+    // From the bunker through the gate, and up to the walkway.
+    game.walk(vec3(-25.0, 3.0, 0.0));
+    game.walk(vec3(-17.0, 2.8, 0.0));
+    game.walk(vec3(-15.0, 0.0, 0.0));
+    game.walk(vec3(-12.9, 6.8, 0.0));
+    game.walk(vec3(-7.0, 6.8, 3.2));
+    game.walk(vec3(13.0, 6.7, 3.2));
+    // The control room, whose button closes the gate for a while.
+    game.walk(vec3(15.6, 6.2, 3.2));
+    assert_eq!(game.moved("gate"), 0.0);
+    game.press(vec3(14.6, 5.35, 4.45));
+    game.stand(3.0);
+    assert!(game.moved("gate") > 3.0);
+    // Down and up and down again with the lift, by its button.
+    game.walk(vec3(20.6, 7.6, 3.2));
+    game.stand(3.0);
+    game.walk(vec3(20.3, 6.5, 3.2));
+    game.walk(vec3(22.4, 6.8, 3.2));
+    for height in [0.2, 3.2, 0.2] {
+        let button = vec3(20.95, 7.9, game.at(0).z + 1.05);
+        game.press(button);
+        game.stand(3.0);
+        assert!((game.at(0).z - height).abs() < 0.02, "{}", game.at(0));
+    }
+    // The store, and its door to the yard and back.
+    game.walk(vec3(19.0, 6.0, 0.0));
+    game.walk(vec3(16.2, 0.0, 0.0));
+    game.stand(1.0);
+    game.walk(vec3(12.0, 0.0, 0.0));
+    game.walk(vec3(17.0, 0.0, 0.0));
+    // The tunnels and the pump room, with crates to break.
+    game.walk(vec3(18.4, -3.5, 0.0));
+    game.walk(vec3(18.4, -13.8, 0.0));
+    game.walk(vec3(2.0, -13.8, 0.0));
+    let crates = ["crate-beside", "crate-below", "crate-above"];
+    assert!(!crates.iter().any(|name| game.is_broken(name)));
+    game.walk(vec3(3.0, -11.7, 0.0));
+    game.walk(vec3(3.0, -10.3, 0.0));
+    assert!(crates.iter().all(|name| game.is_broken(name)));
+    // Out over the water, and back in through the west tunnel to the bunker.
+    game.walk(vec3(0.0, -10.5, 0.0));
+    game.walk(vec3(0.0, -4.0, 0.0));
+    game.walk(vec3(0.0, -10.5, 0.0));
+    game.walk(vec3(-6.0, -11.2, 0.0));
+    game.walk(vec3(-23.0, -11.2, 0.0));
+    game.walk(vec3(-23.0, -4.0, 0.0));
+    game.walk(vec3(-16.0, 2.8, 0.0));
+    // The gate is open again, and closes from here as well.
+    assert_eq!(game.moved("gate"), 0.0);
+    game.press(vec3(-14.9, 2.8, 1.3));
+    game.stand(3.0);
+    assert!(game.moved("gate") > 3.0);
+}
+
+#[test]
+fn the_window_breaks_and_the_barge_carries() {
+    let mut game = Game::new(1);
+    game.walk(vec3(-25.0, 3.0, 0.0));
+    game.walk(vec3(-17.0, 2.8, 0.0));
+    game.walk(vec3(-13.0, 0.0, 0.0));
+    game.walk(vec3(-10.6, -4.4, 0.0));
+    // Waits until it has left and come back, and rides it to the other end.
+    for is_away in [true, false] {
+        while (game.moved("barge") > 0.0) != is_away {
+            assert!(game.now < Duration::from_secs(60));
+            game.stand(0.1);
+        }
+    }
+    game.walk(vec3(-10.6, -6.6, 0.0));
+    game.stand(13.5);
+    let at = game.at(0);
+    assert!((at.x - 7.4).abs() < 0.4 && at.z.abs() < 0.02, "{at}");
+    game.walk(vec3(12.6, -4.0, 0.0));
+    game.walk(vec3(13.0, 0.0, 0.0));
+    game.stand(1.0);
+    game.walk(vec3(16.0, 0.0, 0.0));
+    game.walk(vec3(20.6, 7.6, 0.0));
+    game.stand(3.0);
+    game.walk(vec3(20.3, 6.5, 0.0));
+    if game.moved("cargo") > 0.0 {
+        game.press(vec3(20.95, 7.9, 1.25));
+        game.stand(3.0);
+    }
+    game.walk(vec3(22.4, 6.8, 0.2));
+    game.press(vec3(20.95, 7.9, 1.25));
+    game.stand(3.0);
+    game.walk(vec3(16.0, 3.4, 3.2));
+    assert!(!game.is_broken("window"));
+    game.walk(vec3(14.7, 3.4, 3.2));
+    game.stand(0.1);
+    assert!(game.is_broken("window"));
+}
+
+/// The same numbers every time.
+struct Dice(u32);
+
+impl Dice {
+    fn roll(&mut self, sides: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 % sides
+    }
+}
+
+#[test]
+fn eight_players_who_wander_never_get_stuck_or_out() {
+    let mut game = Game::new(PLAYERS);
+    let starts: Vec<Vec3> = (0..PLAYERS).map(|player| game.at(player)).collect();
+    let map = map_text::parse(MAP).unwrap();
+    let spawns: Vec<Vec3> = map.spawns.iter().map(|spawn| spawn.position).collect();
+    assert_eq!(starts, spawns);
+
+    let mut dice = Dice(134);
+    let mut commands = [Command::default(); PLAYERS];
+    for round in 0..40 {
+        let from: Vec<Vec3> = (0..PLAYERS).map(|player| game.at(player)).collect();
+        let mut furthest = [0.0f32; PLAYERS];
+        // Ten seconds, with another direction twice a second.
+        for tick in 0..10 * TICKS_PER_SECOND {
+            if tick % (TICKS_PER_SECOND / 2) == 0 {
+                for command in &mut commands {
+                    // Mostly on, so that they get around.
+                    let turn = [0, 0, 20, 340, 90, 270, 180][dice.roll(7) as usize];
+                    *command = Command {
+                        forward: 127,
+                        yaw: (command.yaw + (turn as f32).to_radians()) % 6.3,
+                        jump: dice.roll(6) == 0,
+                        duck: dice.roll(8) == 0,
+                        use_key: dice.roll(4) == 0,
+                        ..Default::default()
+                    };
+                }
+            }
+            game.step(|player, _| commands[player]);
+            for (player, furthest) in furthest.iter_mut().enumerate() {
+                let at = game.at(player);
+                *furthest = furthest.max(at.distance(from[player]));
+                let inside = at.cmpgt(vec3(-26.0, -15.0, -0.36)) & at.cmplt(vec3(24.0, 8.0, 6.5));
+                assert!(inside.all(), "player {player} is at {at}");
+            }
+        }
+        for (player, furthest) in furthest.iter().enumerate() {
+            let at = game.at(player);
+            assert!(
+                *furthest > 1.0,
+                "player {player} is stuck at {at} in {round}"
+            );
+        }
+    }
+    assert_eq!(game.server.player_count(), PLAYERS);
+}

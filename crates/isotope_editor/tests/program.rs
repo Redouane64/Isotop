@@ -549,12 +549,14 @@ fn a_player_is_seen_from_elsewhere_and_breaks_things() {
 
 /// Without mistakes, and nothing in it is skipped.
 #[test]
-fn the_example_project_works() {
+fn the_example_projects_work() {
     let agent = Agent::new("example");
     let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    let project = ["--workspace", examples, "--folder", "showcase"];
-    let compiled = agent.done(&[&["compile-map"], &project[..]].concat());
-    assert_eq!(compiled["warnings"], json!([]));
+    for folder in ["showcase", "test-level"] {
+        let project = ["--workspace", examples, "--folder", folder];
+        let compiled = agent.done(&[&["compile-map"], &project[..]].concat());
+        assert_eq!(compiled["warnings"], json!([]));
+    }
 }
 
 #[test]

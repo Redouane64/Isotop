@@ -22,6 +22,13 @@ For a larger example, read the [map](../examples/showcase/maps/start.map) of `ex
 
 ![A hall with a canal, where a train carries crates and a player](screenshots/showcase.png)
 
+To try something out, use the test level in `examples/test-level`. It has an open yard, a bunker, tunnels, and one of everything that works so far, so [new features go there](../AGENTS.md#show-what-you-built) instead of into a level of their own:
+
+    isotope-game --project examples/test-level
+    isotope-editor run-game --folder examples/test-level --moves '[{ "seconds": 1, "forward": 1 }]'
+
+![A walled yard with containers, a channel and a raised walkway](screenshots/test-level-walkway.png)
+
 ## Rules
 
 - The first line is `isotope-map 1`. After that, each line is one statement, and their order does not matter.

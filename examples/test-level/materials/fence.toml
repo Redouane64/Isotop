@@ -1,0 +1,4 @@
+# Woven wire. The holes in the picture are holes in the fence.
+texture = "fence"
+transparency = "cut-out"
+surface = "metal"

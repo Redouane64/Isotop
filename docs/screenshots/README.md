@@ -12,6 +12,14 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](multiplayer.png)
 
+**`test-level-yard.png`, `test-level-bunker.png`, `test-level-walkway.png`**: the level in [examples/test-level](../../examples/test-level), where new features are tried. The yard, the gate seen from inside the bunker while it closes, and the view from the walkway.
+
+![](test-level-yard.png)
+
+| | |
+|---|---|
+| ![](test-level-bunker.png) | ![](test-level-walkway.png) |
+
 **`room.png`**: the engine's own map, `room`, with light and shadows that are calculated when the map is compiled.
 
 ![](room.png)

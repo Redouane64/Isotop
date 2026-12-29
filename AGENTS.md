@@ -40,7 +40,7 @@ When a finished feature can be seen, add pictures of it:
 
 - Save them as PNG in `docs/screenshots`, named after the feature, such as `glass.png`, and list them with one line each in `docs/screenshots/README.md`. Use `isotope-editor screenshot`, 1280 x 720.
 - Show them in the pull request with `![What it shows](https://github.com/Redouane64/Isotop/blob/<commit>/docs/screenshots/<name>.png?raw=true)`, using the commit that added the picture.
-- Add the command to `docs/screenshots/take.sh`, so that the picture can be taken again. It can play first: see [Pictures of a game that plays](docs/commands.md#pictures-of-a-game-that-plays). `examples/showcase` is a good place for new features.
+- Add the command to `docs/screenshots/take.sh`, so that the picture can be taken again. It can play first: see [Pictures of a game that plays](docs/commands.md#pictures-of-a-game-that-plays). `examples/test-level` is the place for new features; its map says what is where, and `crates/isotope_game/tests/test_level.rs` checks that players still get everywhere.
 - Look at every picture first. Keep each one under 1 MB, and replace a picture when the feature changes instead of adding another.
 
 ## Rules

@@ -15,6 +15,8 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
+`examples/test-level` is a small level with one of everything that works, to try new features in.
+
 On Linux, building it needs the headers of ALSA, for example from `sudo apt-get install libasound2-dev`.
 
 The game itself starts in the first room:
