@@ -104,6 +104,7 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "map_visibility",
  "net_memory",
  "physics_api",
  "physics_classic",
@@ -529,8 +530,11 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "map_visibility",
  "material_toml",
  "mcp",
+ "mechanisms",
+ "modules",
  "net_api",
  "net_memory",
  "net_udp",
@@ -560,6 +564,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_build",
+ "map_visibility",
  "net_api",
  "physics_api",
  "platform_api",
@@ -773,8 +778,10 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "map_visibility",
  "material_toml",
  "mcp",
+ "mechanisms",
  "modules",
  "net_api",
  "net_memory",
@@ -808,6 +815,7 @@ dependencies = [
  "map_api",
  "map_text",
  "material_toml",
+ "mechanisms",
  "modules",
  "net_api",
  "net_memory",
@@ -838,6 +846,7 @@ dependencies = [
  "game_shared",
  "map_api",
  "map_text",
+ "mechanisms",
  "modules",
  "net_api",
  "net_udp",
@@ -1016,6 +1025,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "map_visibility",
  "render_api",
  "tracing",
 ]
@@ -1027,6 +1037,20 @@ dependencies = [
  "glam",
  "map_api",
  "modules",
+]
+
+[[package]]
+name = "map_visibility"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "game_client",
+ "glam",
+ "map_api",
+ "map_text",
+ "render_api",
+ "render_soft",
+ "tracing",
 ]
 
 [[package]]
@@ -1061,6 +1085,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "mechanisms"
+version = "0.1.0"
+dependencies = [
+ "game_server",
+ "map_text",
+ "modules",
+ "physics_api",
+ "world",
 ]
 
 [[package]]

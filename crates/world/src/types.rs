@@ -12,6 +12,27 @@ pub struct Property {
     pub description: String,
     /// Also decides which kind of value the property holds.
     pub default: Value,
+    #[serde(skip_serializing_if = "Role::is_setting")]
+    pub role: Role,
+}
+
+/// What a property is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Whoever makes a map chooses it.
+    Setting,
+    /// Text with the names of entities that this one activates, separated by
+    /// spaces. Every entity with one of the names is meant.
+    Links,
+    /// What the logic has to remember. Maps can't set it.
+    State,
+}
+
+impl Role {
+    fn is_setting(&self) -> bool {
+        *self == Self::Setting
+    }
 }
 
 /// A kind of entity. Besides its properties, every entity has a name.
@@ -20,6 +41,10 @@ pub struct EntityType {
     name: String,
     description: String,
     properties: Vec<Property>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    needs_shapes: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    activatable: bool,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
 }
@@ -30,21 +55,61 @@ impl EntityType {
             name: name.into(),
             description: description.into(),
             properties: Vec::new(),
+            needs_shapes: false,
+            activatable: false,
             logic: None,
         }
     }
 
     pub fn property(
-        mut self,
+        self,
         name: impl Into<String>,
         default: impl Into<Value>,
         description: impl Into<String>,
     ) -> Self {
+        self.with(
+            name.into(),
+            default.into(),
+            description.into(),
+            Role::Setting,
+        )
+    }
+
+    /// Names of the entities that this one starts, for
+    /// [`World::activate_linked`]. Loading a map reports names that lead nowhere.
+    pub fn links(self, name: impl Into<String>, description: impl Into<String>) -> Self {
+        self.with(name.into(), "".into(), description.into(), Role::Links)
+    }
+
+    /// Something that the logic remembers and a map can't set.
+    pub fn state(
+        self,
+        name: impl Into<String>,
+        default: impl Into<Value>,
+        description: impl Into<String>,
+    ) -> Self {
+        self.with(name.into(), default.into(), description.into(), Role::State)
+    }
+
+    fn with(mut self, name: String, default: Value, description: String, role: Role) -> Self {
         self.properties.push(Property {
-            name: name.into(),
-            description: description.into(),
-            default: default.into(),
+            name,
+            description,
+            default,
+            role,
         });
+        self
+    }
+
+    /// Without shapes in the map it does nothing, so loading a map reports that.
+    pub fn needs_shapes(mut self) -> Self {
+        self.needs_shapes = true;
+        self
+    }
+
+    /// Others can link to it. Its logic asks [`World::take_activation`].
+    pub fn activatable(mut self) -> Self {
+        self.activatable = true;
         self
     }
 
@@ -68,6 +133,14 @@ impl EntityType {
 
     pub fn properties(&self) -> &[Property] {
         &self.properties
+    }
+
+    pub fn does_need_shapes(&self) -> bool {
+        self.needs_shapes
+    }
+
+    pub fn is_activatable(&self) -> bool {
+        self.activatable
     }
 
     pub(crate) fn index_of(&self, property: &str) -> Result<usize, Error> {

@@ -15,6 +15,7 @@ const MIB: usize = 1 << 20;
 /// Few letters, so that most of the damage hits something that is used.
 const LATIN: &[u8] = include_bytes!("../../fonts/latin.ttf");
 const ARABIC: &[u8] = include_bytes!("../../fonts/arabic.ttf");
+const EXPLOSION: &[u8] = include_bytes!("../../../ui/tests/explosion.ttf");
 
 /// Draws text on a real renderer, which refuses what makes no sense.
 fn draw(font: Option<Font>, texts: &[&str]) {
@@ -58,7 +59,7 @@ pub const FONT: Target = Target {
     name: "font",
     readers: &["ui::font::import", "ui::font::Font::decode"],
     shape: Shape::Packet,
-    seeds: || vec![LATIN.to_vec(), ARABIC.to_vec()],
+    seeds: || [LATIN, ARABIC, EXPLOSION].map(Into::into).into(),
     max_len: 16 * 1024,
     max_memory: 64 * MIB,
     max_time: Duration::from_secs(5),

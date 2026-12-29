@@ -13,6 +13,7 @@ layer = "view"
 assets.workspace = true
 glam.workspace = true
 map_api.workspace = true
+map_visibility.workspace = true
 render_api.workspace = true
 tracing.workspace = true
 

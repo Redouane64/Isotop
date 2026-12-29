@@ -47,23 +47,36 @@ Boxes and wedges also take:
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
 
+## Hidden rooms and leaks
+
+The game draws only the parts of a map that can be seen from where the player is. It finds them by itself: it splits the map into areas along its walls, and there is nothing to mark. `compile-map` says how many `areas` there are, and `screenshot` how many of them are visible from its camera.
+
+- Walls that reach from the floor to the ceiling, with doorways and windows in them, split a map well. Several shapes in one line work like a single wall.
+- Doorways that are not in line hide more.
+- Walls at an angle work too. Curved ones made of many shapes are not split along.
+- Shapes with a transparent material hide nothing.
+
+A map can have holes to the outside. `compile-map` warns about one and says where it is, such as `the map is open to the outside at 13.3 3.3 1.3`.
+
+Close the hole with a shape. The game works without that, but a player can fall out, and rooms may see each other through the outside, which costs speed. Ignore the warning if the map is open on purpose, such as a yard without a ceiling. Holes narrower than 0.25 metres may be missed, and wider ones in maps of more than 60,000 cubic metres.
+
 ## Entities
 
-    entity lift  name cargo  origin "1 2 0"  speed 1.5
-    entity button  opens cargo  text "Up, \"slowly\""
+    entity relay  name both  target "hall cargo"  delay 1.5
+    entity sign  text "Up, \"slowly\""
 
-Which types exist, and which properties they have, depends on the modules of the game. The engine has none of its own yet, so these two are only examples.
+Which types exist, and which properties they have, depends on the modules of the game. The engine brings those [below](#doors-lifts-trains-buttons-and-triggers). There is no `sign`, so that line is only an example.
 
 - A value with spaces goes in quotes. In quotes, write `\"` for a quote and `\\` for a backslash; `#` does not start a comment.
 - Numbers are written `1.5`, positions `"1 2 3"`, and yes or no `true` or `false`.
-- Every entity can have a `name`. Others refer to it by that name, from any line. If several share it, a reference finds the first.
+- Every entity can have a `name`. Others refer to it by that name, from any line. Several can share one.
 - A property that is left out keeps the default of its type.
-- An unknown type, an unknown property or a value of the wrong kind does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line, and `compile-map` lists it.
+- An unknown type, an unknown property, a value of the wrong kind or a name that nothing has does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line, and `compile-map` lists it.
 - Anything else that is wrong, such as a missing value or the same property twice, is a mistake like any other.
 
 ### Shapes of entities
 
-    entity lift  name cargo
+    entity lift  name cargo  move "0 0 4"
     box min 0 0 0  max 2 2 0.2  texture metal  entity cargo
     box min 0 0 0.2  max 0.1 2 1.2  texture metal  entity cargo
 
@@ -71,6 +84,66 @@ Which types exist, and which properties they have, depends on the modules of the
 - An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
 - They keep the light of the place where the map puts them, and cast no shadow.
+
+### Doors, lifts, trains, buttons and triggers
+
+    entity door    name hall   move "0 0 2.3"  wait 5
+    entity lift    name cargo  move "0 0 4"
+    entity button  name start  target "hall cargo"  delay 0.5
+    box min 0 0 0    max 1.6 0.2 2.4  texture metal  entity hall
+    box min 5 0 0    max 7 2 0.2      texture metal  entity cargo
+    box min 2 -0.1 1  max 2.3 0 1.3   texture crate  entity start
+
+A player who walks into this button opens the door and calls the lift. The engine's own map `machines` has all three and a trigger.
+
+| Type | What it does | Needs shapes | Can be activated |
+|---|---|---|---|
+| `door` | Moves away when it is activated, waits, and returns | yes | yes |
+| `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
+| `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
+| `stop` | A place for trains | no | no |
+| `breakable` | Disappears for good when it is activated. Weapons can't break it yet. | yes | yes |
+| `button` | Activates its targets when a player touches it | yes | no |
+| `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
+| `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
+
+Properties of `door` and `lift`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `move` | `"0 0 2.5"` for a door, `"0 0 3"` for a lift | How far it goes, and which way |
+| `speed` | 2 | Metres per second, up to 36 |
+| `wait` | 3 | Seconds until it returns. If negative, it stays until it is activated again. |
+| `touch` | `false` | Whether players also start it by touching it or stepping on it |
+
+Properties of `button`, `trigger` and `relay`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `target` | none | Names of what it activates, with spaces between them, so such a name can't contain any. Every entity with one of the names is meant, up to 64. |
+| `delay` | 0 | Seconds until it does |
+| `wait` | 1, or 0 for a relay | Seconds until it works again. If negative, it works only once. |
+| `min`, `max` | none | Two corners of the area, only for a `trigger` |
+
+Properties of `train`, `stop` and `breakable`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `first` of a train | none | Name of the stop it goes to first |
+| `speed` of a train | 3 | Metres per second, up to 36 |
+| `runs` of a train | `false` | Whether it starts by itself |
+| `move` of a stop | `"0 0 0"` | How far the stop is from where the map puts the train |
+| `next` of a stop | none | Name of the stop after this one. Without one, the train stays until it is activated, and then goes to its first stop. |
+| `wait` of a stop | 0 | Seconds that the train stays, at least a quarter of a second. If negative, it stays until it is activated. |
+| `target` of a stop | none | Names of what the train activates when it arrives |
+| `target` of a breakable | none | Names of what it activates when it breaks |
+| `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
+
+- Activating a door again while it is open makes it wait longer. While it closes, it opens again.
+- Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
+- Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
+- `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
+- Things may activate each other in a circle. Each reacts once a tick at most.
 
 ## Sizes that matter to players
 

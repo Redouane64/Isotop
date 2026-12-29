@@ -6,12 +6,13 @@
 
 use assets::{Asset, Assets};
 use map_api::{Brush, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover};
+use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
 use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, calculate};
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 2);
+const RECIPE: (&str, u32) = ("light", 4);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
@@ -50,10 +51,10 @@ fn source(map: &Map, see_through: &[bool]) -> Vec<u8> {
         movers,
         lights,
         textures: _, // Faces only hold their position in the list.
-        spawns: _,
+        spawns: _,   // Only where they lead to matters.
         entities: _,
     } = map;
-    let mut bytes = Vec::new();
+    let mut bytes = map_visibility::reached(map);
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
     let numbers = |bytes: &mut Vec<u8>, numbers: &[f32]| {
         bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
@@ -96,12 +97,12 @@ fn source(map: &Map, see_through: &[bool]) -> Vec<u8> {
     bytes
 }
 
-/// The number of pages and of parts; for each part its mover, counted from 1 or 0
-/// for none, its texture, page, number of vertices and number of indices, then
-/// those; and at last the pages.
+/// The number of pages and of parts; the visibility; for each part its mover,
+/// counted from 1 or 0 for none, its texture, page, number of vertices and number
+/// of indices, then its areas and those; and at last the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
-    const FORMAT: u32 = 2;
+    const FORMAT: u32 = 3;
     /// All pages, and more triangles than the largest map can have.
     const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
 
@@ -110,12 +111,14 @@ impl Asset for Level {
         let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
         count(&mut bytes, self.pages.len());
         count(&mut bytes, self.parts.len());
+        bytes.extend(self.visibility.encode());
         for part in &self.parts {
             count(&mut bytes, part.mover.map_or(0, |mover| mover + 1));
             count(&mut bytes, part.texture);
             count(&mut bytes, part.page);
             count(&mut bytes, part.vertices.len());
             count(&mut bytes, part.indices.len());
+            bytes.extend(part.areas.encode(self.visibility.areas()));
             for v in &part.vertices {
                 let ([x, y, z], [u, v], [light_u, light_v]) = (v.position, v.uv, v.light_uv);
                 let numbers = [x, y, z, u, v, light_u, light_v];
@@ -134,9 +137,11 @@ impl Asset for Level {
         if page_count > MAX_PAGES || part_count > MAX_BRUSHES * MAX_FACES {
             return Err("has too many pages or parts".into());
         }
+        let (visibility, after) = Visibility::decode(rest.0)?;
+        rest.0 = after;
         let mut parts = Vec::new();
         for _ in 0..part_count {
-            let part = rest.part()?;
+            let part = rest.part(visibility.areas())?;
             if part.page >= page_count {
                 return Err("has a part without a page".into());
             }
@@ -149,6 +154,7 @@ impl Asset for Level {
         Ok(Self {
             parts,
             pages: pages.iter().map(|page| page.to_vec()).collect(),
+            visibility,
         })
     }
 
@@ -157,6 +163,7 @@ impl Asset for Level {
         Self {
             parts: Vec::new(),
             pages: Vec::new(),
+            visibility: Visibility::default(),
         }
     }
 }
@@ -180,10 +187,13 @@ impl<'a> Rest<'a> {
         Ok(u32::from_le_bytes(self.take(1)?[0]) as usize)
     }
 
-    fn part(&mut self) -> Result<Part, String> {
+    /// Of a map with this many areas.
+    fn part(&mut self, areas: usize) -> Result<Part, String> {
         let mover = self.count()?.checked_sub(1);
         let (texture, page) = (self.count()?, self.count()?);
         let (vertex_count, index_count) = (self.count()?, self.count()?);
+        let bits = self.take::<1>(areas.div_ceil(8))?.as_flattened();
+        let areas = Areas::decode(bits, areas).ok_or("has a part in areas that do not exist")?;
         let mut vertices = Vec::new();
         for bytes in self.take::<{ 7 * 4 }>(vertex_count)? {
             let mut n = bytes.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b));
@@ -214,6 +224,7 @@ impl<'a> Rest<'a> {
             mover,
             texture,
             page,
+            areas,
             vertices,
             indices,
         })
@@ -373,7 +384,8 @@ mod tests {
         }
         // A count that would need 100 GB.
         let mut huge = level().encode();
-        huge[20..24].copy_from_slice(&[255; 4]);
+        let vertex_count = 8 + level().visibility.encode().len() + 12;
+        huge[vertex_count..][..4].copy_from_slice(&[255; 4]);
         assert_eq!(Level::decode(&huge).err().unwrap(), "ends too early");
     }
 }

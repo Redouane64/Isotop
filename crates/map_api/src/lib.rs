@@ -189,6 +189,14 @@ impl Brush {
     pub fn bounds(&self) -> (Vec3, Vec3) {
         (self.min, self.max)
     }
+
+    /// Whether a point is inside. Points on its surface are not.
+    pub fn contains(&self, p: Vec3) -> bool {
+        let mut faces = self.faces.iter();
+        p.cmpge(self.min).all()
+            && p.cmple(self.max).all()
+            && faces.all(|f| f.plane.normal.dot(p) < f.plane.distance)
+    }
 }
 
 /// Every point where three planes meet that is not outside another plane.

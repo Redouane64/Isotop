@@ -5,6 +5,7 @@ use crate::map;
 use assets::{Assets, Importers};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
+use game_client::view::View;
 use game_server::{Config, Server};
 use game_shared::protocol::{MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
@@ -12,7 +13,7 @@ use glam::Vec3;
 use map_api::Map;
 use net_memory::Network;
 use physics_api::{Bounds, Command, PlayerState};
-use render_api::{Frame, Overlay, Target};
+use render_api::{Frame, Overlay, Renderer, Target};
 use std::hint::black_box;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, World};
@@ -56,6 +57,15 @@ pub fn map_light() -> Box<dyn FnMut()> {
     Box::new(move || {
         let level = map_build::build(black_box(&map), &[]).unwrap();
         assert!(!black_box(level).parts.is_empty());
+    })
+}
+
+/// Finds what is visible from where in a map of fifty rooms.
+pub fn map_visibility() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::rooms().as_bytes()).unwrap();
+    Box::new(move || {
+        let visibility = map_visibility::Visibility::new(black_box(&map), &[]);
+        assert!(black_box(visibility).areas() >= 50);
     })
 }
 
@@ -220,10 +230,45 @@ pub fn drawing() -> Box<dyn FnMut()> {
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
-                    draws: &scene.draws(&figures, &[], Duration::ZERO),
+                    draws: &scene.draws(None, &figures, &[], Duration::ZERO),
                     overlay: &Overlay::default(),
                 })
                 .unwrap();
+        }
+        let image = renderer.capture().unwrap();
+        assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
+    })
+}
+
+/// Fifty rooms, ready to draw, and the eyes of someone in the middle of them.
+pub fn rooms() -> (Box<dyn Renderer>, Scene, Vec3) {
+    let map = map_text::parse(map::rooms().as_bytes()).unwrap();
+    let target = Target::Offscreen {
+        width: 320,
+        height: 180,
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+    let no_files = Assets::new(vec![], Importers::default(), None);
+    let scene = Scene::load(renderer.as_mut(), &map, &no_files).unwrap();
+    (renderer, scene, map.spawns[23].position + Vec3::Z * 1.6)
+}
+
+/// Draws fifty rooms from one of them, as the game does.
+pub fn drawing_rooms() -> Box<dyn FnMut()> {
+    let (mut renderer, scene, eye) = rooms();
+    Box::new(move || {
+        for turn in 0..4 {
+            let camera = camera(eye, turn as f32 * std::f32::consts::FRAC_PI_2, -0.1);
+            let view = View::new(&camera, 320.0 / 180.0);
+            let draws = &scene.draws(Some(&view), &[], &[], Duration::ZERO);
+            let clear = [0.0; 3];
+            let frame = Frame {
+                camera,
+                clear,
+                draws,
+                overlay: &Overlay::default(),
+            };
+            renderer.render(&frame).unwrap();
         }
         let image = renderer.capture().unwrap();
         assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));

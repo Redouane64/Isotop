@@ -10,7 +10,10 @@ mod materials;
 pub use maps::Maps;
 pub use materials::{Found, material, texture};
 
-const MAPS: &[(&str, &[u8])] = &[("room", include_bytes!("../maps/room.map"))];
+const MAPS: &[(&str, &[u8])] = &[
+    ("room", include_bytes!("../maps/room.map")),
+    ("machines", include_bytes!("../maps/machines.map")),
+];
 
 /// The contents of one of the engine's own maps, ready for the `map_text` format.
 pub fn map(name: &str) -> Option<&'static [u8]> {

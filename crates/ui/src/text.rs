@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use unicode_bidi::{BidiClass, ParagraphBidiInfo, bidi_class};
+use unicode_bidi::{BidiClass, Level, ParagraphBidiInfo, bidi_class};
 
 /// The rest of a longer text is not drawn. This bounds the work for one text,
 /// wherever it is from. It fills a large screen.
@@ -19,6 +19,9 @@ pub const MAX_CHARS: usize = 8192;
 /// Marks above and below one letter. Arabic and Vietnamese need two or three;
 /// more of them reach into other lines.
 const MAX_MARKS: usize = 3;
+/// More than any language needs. A damaged font could turn a few letters into
+/// millions.
+const MAX_GLYPHS_PER_CHAR: usize = 32;
 
 /// Where lines lie between the left and the right side.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -193,7 +196,17 @@ impl Shaper {
     fn lay_out(&self, text: &str, size: f32, max_width: f32, align: Align) -> Block {
         let mut lines: Vec<(Line, bool)> = Vec::new();
         for paragraph in text.split('\n') {
-            let bidi = ParagraphBidiInfo::new(paragraph, None);
+            let is_deepest = |level: &Level| level.number() == Level::max_implicit_depth();
+            let simple: String;
+            let mut paragraph = paragraph;
+            let mut bidi = ParagraphBidiInfo::new(paragraph, None);
+            // Only hostile text nests directions this deep, and `unicode_bidi`
+            // panics if a whole line is at the last level.
+            if bidi.levels.iter().any(is_deepest) {
+                simple = paragraph.replace(is_direction_change, "");
+                paragraph = &simple;
+                bidi = ParagraphBidiInfo::new(paragraph, None);
+            }
             let is_rtl = bidi.paragraph_level.is_rtl();
             let whole = self.line(&bidi, 0..paragraph.len(), size);
             if whole.width > max_width {
@@ -342,7 +355,9 @@ impl Shaper {
             false => Direction::LeftToRight,
         });
         buffer.set_script(segment.script);
-        if shape(&ShaperFont::new(font), buffer, ShapeOptions::new()).is_err() {
+        let most = buffer.len() * MAX_GLYPHS_PER_CHAR;
+        let result = shape(&ShaperFont::new(font), buffer, ShapeOptions::new());
+        if result.is_err() || buffer.len() > most {
             return; // A damaged font. Its letters are left out.
         }
         let scale = size / f32::from(font.units_per_em());
@@ -528,6 +543,14 @@ mod tests {
             let time = start.elapsed().as_secs();
             assert!(time < 5, "{text:?} takes {time} seconds");
         }
+    }
+
+    #[test]
+    fn directions_nested_too_deep_are_left_out() {
+        let plain = "a".repeat(100);
+        let nested = "\u{2067}".repeat(70) + &plain;
+        let glyphs = |text| lay_out(text, 90.0, Align::Start).glyphs.clone();
+        assert_eq!(glyphs(&nested), glyphs(&plain));
     }
 
     #[test]

@@ -134,6 +134,59 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
+/// Four rooms in a row, whose doorways are at opposite sides. The last room has a
+/// hole in its ceiling.
+const ROOMS: &str = "isotope-map 1
+ambient 90 90 90
+spawn at 2 2 0
+box min -0.5 -0.5 -0.5 max 18 4.5 0 texture tiles
+box min -0.5 -0.5 3 max 16 4.5 3.5 texture concrete
+box min 16 -0.5 3 max 18 3 3.5 texture concrete
+box min -0.5 -0.5 0 max 0 4.5 3 texture bricks
+box min 17.5 -0.5 0 max 18 4.5 3 texture bricks
+box min 0 -0.5 0 max 17.5 0 3 texture bricks
+box min 0 4 0 max 17.5 4.5 3 texture bricks
+box min 4 0 0 max 4.5 3 3 texture metal
+box min 8.5 1 0 max 9 4 3 texture metal
+box min 13 0 0 max 13.5 3 3 texture metal
+box min 15 1 0 max 16 2 1 texture crate";
+
+#[test]
+fn hidden_rooms_are_not_drawn_and_leaks_are_reported() {
+    let agent = Agent::new("hidden");
+    agent.create_game();
+    fs::write(agent.0.join("game/maps/start.map"), ROOMS).unwrap();
+    let compiled = agent.done(&["compile-map", "--folder", "game"]);
+    assert_eq!(compiled["areas"], 4);
+    let warning = &compiled["warnings"][0];
+    assert_eq!(warning["file"], "game/maps/start.map");
+    let message = warning["message"].as_str().unwrap();
+    let place = message.strip_prefix("the map is open to the outside at ");
+    let place: Vec<f32> = (place.unwrap().split(' ').map(|n| n.parse().unwrap())).collect();
+    assert!(
+        place[0] > 16.0 && place[1] > 3.0 && place[2] > 2.5,
+        "{message}"
+    );
+
+    let shot = |output, more: &[&str]| {
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        agent.done(&[&args[..], &["--output", output], more].concat())
+    };
+    // Towards the other rooms, of which the last one is hidden.
+    let first = shot("first.png", &[]);
+    assert_eq!([&first["areas"], &first["visible_areas"]], [4, 3]);
+    let drawn = |shot: &Value| shot["drawn_triangles"].as_u64().unwrap();
+    assert!(drawn(&first) < compiled["triangles"].as_u64().unwrap());
+    // Away from them.
+    let back = shot("back.png", &["--facing", "180"]);
+    assert_eq!(back["visible_areas"], 3);
+    assert!(drawn(&back) < drawn(&first));
+    // From outside, any of them could be visible.
+    let above = shot("above.png", &["--position", "[9, 2, 30]", "--pitch", "-89"]);
+    assert_eq!(above["visible_areas"], 4);
+    assert_eq!(above["drawn_triangles"], compiled["triangles"]);
+}
+
 #[test]
 fn errors_name_the_file_the_line_and_a_fix() {
     let agent = Agent::new("errors");
@@ -200,6 +253,33 @@ fn errors_name_the_file_the_line_and_a_fix() {
     );
     assert_eq!(compiled["warnings"][1]["line"], 4);
     assert_eq!(compiled["entities"], 0);
+}
+
+#[test]
+fn broken_links_between_entities_are_reported() {
+    let agent = Agent::new("links");
+    agent.create_game();
+    let text = "isotope-map 1
+spawn at 0 0 0
+box min -1 -1 -1 max 1 1 0 texture tiles
+entity door name hall
+entity trigger name area min \"0 0 0\" max \"1 1 1\" target \"hall hal area\"";
+    fs::write(agent.0.join("game/maps/links.map"), text).unwrap();
+    let compiled = agent.done(&["compile-map", "--folder", "game", "--map", "maps/links.map"]);
+    let warning = |line: usize, message: &str| json!({ "file": "game/maps/links.map", "line": line, "message": message, "fix": null });
+    let warnings = [
+        warning(
+            4,
+            "this \"door\" has no shapes: give it a name, and add \"entity\" and that name to a \
+             box or wedge",
+        ),
+        warning(5, "\"target\" refers to \"hal\", which does not exist"),
+        warning(5, "\"target\" refers to \"area\", which can't be activated"),
+    ];
+    assert_eq!(compiled["warnings"], json!(warnings));
+    assert_eq!(compiled["entities"], 2);
+    let own = agent.done(&["compile-map", "--map", "machines"]);
+    assert_eq!(own["warnings"], json!([]));
 }
 
 #[test]

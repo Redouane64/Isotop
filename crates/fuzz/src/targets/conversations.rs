@@ -31,8 +31,8 @@ const KIND: usize = 4;
 const FIRST: usize = 5;
 const SECOND: usize = 13;
 
-static ROOM: LazyLock<Map> =
-    LazyLock::new(|| map_text::parse(content::map("room").unwrap()).unwrap());
+static MAP: LazyLock<Map> =
+    LazyLock::new(|| map_text::parse(content::map("machines").unwrap()).unwrap());
 
 pub const SERVER: Target = Target {
     name: "server",
@@ -117,12 +117,13 @@ fn run_server(input: &[u8]) -> bool {
     let network = Network::default();
     let endpoint = network.endpoint();
     let address = endpoint.address();
+    let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
     let config = Config {
-        map: &ROOM,
+        map: &MAP,
         map_name: "room".into(),
         map_checksum: 0,
         max_players: usize::from(HOSTILE_CLIENTS),
-        entity_types: Default::default(),
+        entity_types: registry.take().unwrap(),
     };
     let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
     let mut now = Duration::ZERO;
@@ -189,7 +190,7 @@ fn run_client(input: &[u8]) -> bool {
         server.address(),
         physics_classic::BACKEND,
         Box::new(|name| match name {
-            "room" => Ok((ROOM.clone(), 0)),
+            "room" => Ok((MAP.clone(), 0)),
             _ => Err("no such map".into()),
         }),
     )

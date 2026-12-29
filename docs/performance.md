@@ -20,13 +20,15 @@ To see quickly how long the work takes on your own computer, on any system:
 | --- | --- |
 | `map-read` | Read a map and prepare it for collisions |
 | `map-light` | Turn a map into triangles and calculate its light |
+| `map-visibility` | Find what can be seen from where in a map with 50 rooms |
 | `movement` | 16 players run, jump and bump into each other |
 | `entities` | Run the logic of 2,000 entities |
 | `messages` | Write and read what a full server and its players send each other |
 | `multiplayer` | A server and 8 clients play together on a bad connection |
 | `drawing` | Draw a map and 16 players with the CPU renderer |
+| `drawing-rooms` | Draw the visible part of a map with 50 rooms |
 
-They use their own map, so that a change to a map of the game does not look like a change in speed.
+They use their own maps, so that a change to a map of the game does not look like a change in speed.
 
 ## Why it counts instructions
 
@@ -47,7 +49,7 @@ What this cannot see:
 - **Slow memory.** An instruction that waits for memory counts the same as one that does not.
 - **Other threads.** Only the thread that starts the work is counted. Work that moves to another thread looks as if it became free.
 - **The graphics card**, sound, and the time a player really waits for a picture.
-- Anything that the seven benchmarks do not do.
+- Anything that these benchmarks do not do.
 
 `cargo bench -p world` does look at the time: it fails if 10,000 entities need more than 2 ms.
 
@@ -69,7 +71,7 @@ Each run keeps `result.json` as the artifact `performance` for 90 days. `before`
 Add a function to `crates/benchmarks/src/work.rs` and its name to the list in `main.rs`. It prepares everything and returns the work to measure, which should:
 
 - do the same every time, without the clock or chance,
-- take about 5 to 100 ms, because Valgrind makes it some 50 times slower,
+- take about 5 to 200 ms, because Valgrind makes it some 50 times slower,
 - check its result, so that it can't get faster by doing nothing.
 
 A new benchmark is compared from the next pull request on. Changing an old one makes its numbers jump, and the report says so.

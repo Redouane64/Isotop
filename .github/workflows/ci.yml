@@ -34,7 +34,7 @@ jobs:
           # GitHub tests a pull request merged into its base, which is the first parent.
           BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
-          if git diff --quiet "$BASE" HEAD -- . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md'; then
+          if git diff --quiet "$BASE" HEAD -- . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' ':(exclude)docs/screenshots'; then
             echo "docs-only=true" >> "$GITHUB_OUTPUT"
           fi
 

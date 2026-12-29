@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Body, EntityId, Error, Value, World};
+use crate::{Body, EntityId, Error, Role, Value, World};
 use glam::Vec3;
 use std::fmt;
 
@@ -56,7 +56,8 @@ impl World {
     ///
     /// Numbers are written `1.5`, vectors `1 2 3`, and booleans `true`, `false`,
     /// `1` or `0`. An entity reference is the name of any entity in the same
-    /// map, or empty for none.
+    /// map, or empty for none. Links are the names of any number of them, and
+    /// those that lead nowhere give a warning too.
     pub fn create_from_map(&mut self, entities: &[MapEntity]) -> MapWarnings {
         let mut warnings = MapWarnings::default();
         let first = self.next_order();
@@ -75,12 +76,24 @@ impl World {
         }
         // Every name must exist first, because references can point forwards.
         for (entity, id) in created {
+            let lacks_shapes = |world: &Self| {
+                let entity_type = world.type_of(id).ok()?;
+                let lacks = entity_type.does_need_shapes() && world.body(id).is_err();
+                lacks.then(|| entity_type.name().into())
+            };
+            if let Some(type_name) = lacks_shapes(self) {
+                warnings.add(entity, Error::NeedsShapes { type_name });
+            }
             for (property, text) in &entities[entity].properties {
                 if *property == "name" {
                     continue;
                 }
                 if let Err(error) = self.set_from_text(id, property, text, first) {
                     warnings.add(entity, error);
+                } else if self.role(id, property) == Ok(Role::Links) {
+                    for error in self.broken_links(property, text, first) {
+                        warnings.add(entity, error);
+                    }
                 }
             }
         }
@@ -97,6 +110,12 @@ impl World {
         Ok(id)
     }
 
+    fn role(&self, id: EntityId, property: &str) -> Result<Role, Error> {
+        let entity_type = self.type_of(id)?;
+        let index = entity_type.index_of(property)?;
+        Ok(entity_type.properties()[index].role)
+    }
+
     fn set_from_text(
         &mut self,
         id: EntityId,
@@ -104,6 +123,12 @@ impl World {
         text: &str,
         first: u64,
     ) -> Result<(), Error> {
+        if self.role(id, property)? == Role::State {
+            return Err(Error::UnknownProperty {
+                type_name: self.type_of(id)?.name().into(),
+                property: property.into(),
+            });
+        }
         let current = self.value(id, property)?;
         let bad_text = || Error::BadText {
             property: property.into(),
@@ -120,7 +145,7 @@ impl World {
             Value::Text(_) => text.into(),
             Value::Vector(_) => Value::Vector(parse_vector(text).ok_or_else(bad_text)?),
             Value::Entity(_) if text.is_empty() => Value::Entity(None),
-            Value::Entity(_) => match self.find_since(first, text) {
+            Value::Entity(_) => match self.find_since(first, text).next() {
                 Some(target) => target.into(),
                 None => {
                     return Err(Error::UnknownTarget {
