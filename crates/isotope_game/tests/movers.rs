@@ -415,3 +415,24 @@ fn a_door_that_closes_on_a_player_opens_again() {
     walk.wait(8.0);
     assert_eq!(walk.game.place("hall").z, 0.0);
 }
+
+#[test]
+fn others_fall_from_a_floor_that_breaks_without_a_jump() {
+    let map = "spawn at 0 0 3
+        spawn at 5 0 0
+        box min -1 -1 2.8 max 1 1 3 texture a entity glass
+        entity breakable name glass
+        entity trigger min \"-1 -1 3\" max \"1 1 4\" target glass delay 3";
+    let mut game = Game::new(far_away(), mechanisms(), map);
+    let (mut a, mut b) = (game.session(), game.session());
+    let mut before: Option<Vec3> = None;
+    for _ in 0..300 {
+        game.step(&mut [(&mut a, STILL), (&mut b, STILL)]);
+        let now = b.figures(game.now).first().map(|figure| figure.position);
+        if let (Some(before), Some(now)) = (before, now) {
+            assert!(now.distance(before) < 0.5, "from {before} to {now}");
+        }
+        before = now;
+    }
+    assert!(before.unwrap().z.abs() < 0.01, "{before:?}");
+}

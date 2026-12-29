@@ -65,9 +65,6 @@ impl Motion {
     /// who hear of it in time see it start smoothly.
     pub fn towards(self, start: u32, to: Vec3, per_tick: f32) -> Self {
         let (from, to) = (self.at(start), in_reach(to));
-        if from == to {
-            return Self::still(to);
-        }
         // Also when it is not a number.
         let per_tick = if per_tick > MIN_PER_TICK {
             per_tick.min(MAX_PER_TICK)

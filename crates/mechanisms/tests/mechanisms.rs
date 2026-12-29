@@ -338,3 +338,18 @@ fn numbers_of_a_hostile_map_do_no_harm() {
         assert!(door.motion.at(tick).abs().max_element() <= 2000.0);
     }
 }
+
+#[test]
+fn a_train_waits_at_a_stop_even_if_the_next_is_in_the_same_place() {
+    let mut world = world(
+        "box min 0 0 0 max 2 1 0.2 texture a entity train
+        entity train name train first a runs true speed 6
+        entity stop name a wait 2 next b
+        entity stop name b next c
+        entity stop name c move \"3 0 0\"",
+    );
+    run(&mut world, 1.9);
+    assert_eq!(train(&world), Vec3::ZERO);
+    run(&mut world, 2.0);
+    assert_eq!(train(&world), Vec3::new(3.0, 0.0, 0.0));
+}
