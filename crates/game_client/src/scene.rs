@@ -1,24 +1,33 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What the player sees: the map, and a stand-in figure for every other player.
+//! What the player sees: the map, and the other players.
 
+use crate::gait::Animation;
 use crate::loading::{Contents, Surface};
+use crate::model;
 use crate::view::View;
-use assets::{Assets, Texture};
-use glam::{Mat4, Vec3};
+use assets::{Assets, Model, Texture};
+use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
-use map_build::{Part, Quality, Settings};
+use map_build::{PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::error::Error;
+use std::f32::consts::FRAC_PI_2;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
+    /// The pictures of the lightmaps, for the light on `model`. Empty without it.
+    pages: Vec<Vec<u8>>,
+    /// What every other player looks like.
     figure: Vec<Draw<'static>>,
+    /// Moves `figure`, which is a simple one of boxes without it.
+    model: Option<Arc<Model>>,
     /// What is behind everything else: the color of the sky.
     pub background: [f32; 3],
     /// `None` once a surface has become transparent that was not when the map was
@@ -58,7 +67,20 @@ pub struct Figure {
     pub position: Vec3,
     pub yaw: f32,
     pub ducked: bool,
+    pub animation: Animation,
 }
+
+/// A figure with everything that a renderer needs to know, from `Scene::pose`.
+pub struct Posed {
+    figure: Figure,
+    bones: Vec<Mat4>,
+    light: ModelLight,
+}
+
+/// Where the light on players comes from, everywhere: mostly from above.
+const LIGHT: Vec3 = Vec3::new(0.35, -0.35, 0.87);
+/// The light on players without a floor below.
+const NO_FLOOR_LIGHT: Vec3 = Vec3::splat(0.6);
 
 /// The camera at someone's eyes.
 pub fn camera(eye: Vec3, yaw: f32, pitch: f32) -> Camera {
@@ -91,6 +113,7 @@ impl Scene {
             level,
             sky,
             solid,
+            player,
         } = contents;
         let mut shown = Vec::new();
         for surface in surfaces {
@@ -100,13 +123,17 @@ impl Scene {
         let mut pages = Vec::new();
         for rgba in &level.pages {
             pages.push(renderer.create_texture(&TextureData {
-                width: map_build::PAGE_SIZE,
-                height: map_build::PAGE_SIZE,
+                width: PAGE_SIZE,
+                height: PAGE_SIZE,
                 rgba,
                 wrap: Wrap::Clamp,
                 has_smaller: false,
             })?);
         }
+        let figure = match &player {
+            Some(model) => model::draws(renderer, model, &[])?,
+            None => figure(renderer)?,
+        };
         let mut parts = Vec::new();
         for part in level.parts {
             let (surface, _) = &shown[part.texture];
@@ -129,7 +156,12 @@ impl Scene {
         Ok(Self {
             surfaces: shown,
             parts,
-            figure: figure(renderer)?,
+            pages: match player {
+                Some(_) => level.pages,
+                None => Vec::new(),
+            },
+            figure,
+            model: player,
             background: sky,
             visibility: Some(level.visibility),
             solid,
@@ -235,17 +267,80 @@ impl Scene {
         }
     }
 
+    /// The light on the highest floor below a point, where 1 shows a texture as
+    /// it is.
+    fn light(&self, at: Vec3, movers: &[Vec3]) -> Option<Vec3> {
+        let mut found: Option<(f32, Vec3)> = None;
+        // The feet can be a bit inside a step or a ramp.
+        let below = at.z + 0.2;
+        for (shown, place) in self.parts(None, movers) {
+            let (surface, _) = &self.surfaces[shown.part.texture];
+            let look = surface.material.get();
+            let at = at - place;
+            let (min, max) = shown.bounds;
+            let is_beside = at.x < min.x || at.y < min.y || at.x > max.x || at.y > max.y;
+            if look.transparency == assets::Transparency::Blended || is_beside {
+                continue;
+            }
+            for triangle in shown.part.indices.as_chunks::<3>().0 {
+                let corners = triangle.map(|i| &shown.part.vertices[i as usize]);
+                let Some(shares) = shares(corners.map(|c| c.position.into()), at) else {
+                    continue;
+                };
+                let sum = |values: [f32; 3]| Vec3::from(values).dot(shares);
+                let height = sum(corners.map(|c| c.position[2])) + place.z;
+                if height > below || found.is_some_and(|(highest, _)| highest >= height) {
+                    continue;
+                }
+                let uv = [0, 1].map(|axis| sum(corners.map(|c| c.light_uv[axis])));
+                let light = lightmap_at(&self.pages[shown.part.page], uv.into());
+                found = Some((height, light + look.glow));
+            }
+        }
+        found.map(|(_, light)| light)
+    }
+
+    /// Moves every figure as its animation says, and finds the light on it.
+    /// `movers` are as in `draws`.
+    pub fn pose(&self, figures: &[Figure], movers: &[Vec3]) -> Vec<Posed> {
+        let pose = |figure: &Figure| {
+            let light = match self.model {
+                Some(_) => self.light(figure.position, movers),
+                None => None,
+            };
+            let light = light.unwrap_or(NO_FLOOR_LIGHT);
+            Posed {
+                figure: *figure,
+                bones: self.model.as_ref().map_or_else(Vec::new, |model| {
+                    let Some(skeleton) = &model.skeleton else {
+                        return model::still(model);
+                    };
+                    let mut animations = skeleton.animations.iter();
+                    let animation = animations.find(|a| a.name == figure.animation.name);
+                    let seconds = animation.map_or(0.0, |a| figure.animation.at(a.seconds()));
+                    skeleton.matrices(animation, seconds)
+                }),
+                light: ModelLight {
+                    towards: LIGHT.normalize(),
+                    shadow: light * 0.45,
+                    direct: light * 0.65,
+                },
+            }
+        };
+        figures.iter().map(pose).collect()
+    }
+
     /// Without a view, this returns everything, whether it is hidden or not.
     /// `movers` are distances from where the map puts them. They are there if the
     /// list ends early. `time` is how long textures have been scrolling, from any
     /// start.
-    pub fn draws(
+    pub fn draws<'a>(
         &self,
         view: Option<&View>,
-        figures: &[Figure],
+        figures: &'a [Posed],
         movers: &[Vec3],
         time: Duration,
-    ) -> Vec<Draw<'static>> {
+    ) -> Vec<Draw<'a>> {
         let mut draws = Vec::new();
         for (shown, place) in self.parts(view, movers) {
             let (surface, albedo) = &self.surfaces[shown.part.texture];
@@ -269,12 +364,32 @@ impl Scene {
             }));
         }
         let visible = view.and_then(|view| self.visible(view.eye));
-        for f in figures {
+        for posed in figures {
+            let f = &posed.figure;
+            // With room for arms and legs, also in the middle of a jump.
             let box_around = (
-                f.position - Vec3::new(0.5, 0.5, 0.0),
-                f.position + Vec3::new(0.5, 0.5, STANDING_HEIGHT),
+                f.position - Vec3::new(1.0, 1.0, 0.5),
+                f.position + Vec3::new(1.0, 1.0, STANDING_HEIGHT + 0.5),
             );
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
+                continue;
+            }
+            if self.model.is_some() {
+                // The front of a model is -Y, and yaw 0 looks along +X.
+                let place =
+                    Mat4::from_translation(f.position) * Mat4::from_rotation_z(f.yaw + FRAC_PI_2);
+                draws.extend(self.figure.iter().map(|part| {
+                    let mut material = part.material;
+                    if let Material::Model { light, .. } = &mut material {
+                        *light = posed.light;
+                    }
+                    Draw {
+                        material,
+                        transform: place,
+                        bones: &posed.bones,
+                        ..*part
+                    }
+                }));
                 continue;
             }
             let squash = if f.ducked {
@@ -292,6 +407,29 @@ impl Scene {
         }
         draws
     }
+}
+
+/// How much a point above or below a triangle that faces up belongs to each
+/// corner. `None` for one beside it.
+fn shares(corners: [Vec3; 3], at: Vec3) -> Option<Vec3> {
+    let [a, b, c] = corners.map(|corner| (corner - at).truncate());
+    let areas = Vec3::new(b.perp_dot(c), c.perp_dot(a), a.perp_dot(b));
+    let whole = areas.element_sum();
+    (whole > 0.0 && areas.min_element() >= 0.0).then(|| areas / whole)
+}
+
+/// The light at a place of a lightmap, as renderers blend it from four pixels.
+fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
+    let size = PAGE_SIZE as usize;
+    let at = (uv * PAGE_SIZE as f32 - 0.5).clamp(Vec2::ZERO, Vec2::splat(size as f32 - 1.0));
+    let (x, y) = (at.x as usize, at.y as usize);
+    let pixel = |x: usize, y: usize| {
+        let start = (y.min(size - 1) * size + x.min(size - 1)) * 4;
+        let [r, g, b] = [0, 1, 2].map(|i| f32::from(page[start + i]));
+        Vec3::new(r, g, b)
+    };
+    let row = |y| pixel(x, y).lerp(pixel(x + 1, y), at.x.fract());
+    row(y).lerp(row(y + 1), at.y.fract()) / 255.0 * MAX_LIGHT
 }
 
 fn bounds(part: &Part) -> (Vec3, Vec3) {

@@ -961,6 +961,7 @@ dependencies = [
  "map_text",
  "material_toml",
  "mechanisms",
+ "model_gltf",
  "modules",
  "net_api",
  "net_memory",

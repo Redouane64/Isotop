@@ -2,21 +2,24 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Saves the pictures in `docs/screenshots` that `isotope-editor screenshot`
-//! can't take, because they need the real game: `loading.png`, and
-//! `multiplayer.png`, where six players are on one server.
+//! can't take, because they need the real game: `loading.png`,
+//! `multiplayer.png`, where six players are on one server, and `players.png`.
 //!
-//!     cargo run -p isotope_game --example screenshots -- examples/showcase FOLDER
+//!     cargo run -p isotope_game --example screenshots -- \
+//!         examples/showcase examples/test-level FOLDER
 
 use assets::Assets;
 use content::Maps;
+use game_client::scene::{Scene, camera};
 use game_client::session::Session;
 use game_client::{Client, Config, LoadMap};
 use game_shared::TICKS_PER_SECOND;
+use glam::{Vec2, vec2, vec3};
 use isotope_game::{MODULES, load_map, local_server};
 use net_memory::Network;
 use physics_api::Command;
 use platform_api::{App, Window};
-use render_api::{Image, Renderers, Target};
+use render_api::{Frame, Image, Overlay, Renderers, Target};
 use std::error::Error;
 use std::fs::File;
 use std::path::Path;
@@ -56,9 +59,11 @@ impl Window for NoWindow {
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
     let mut folder = || arguments.next().ok_or("name a project and a folder");
-    let project = project::open(folder()?.as_ref(), &modules::names(MODULES))?;
-    let folder = folder()?;
+    let (showcase, test_level, folder) = (folder()?, folder()?, folder()?);
     let folder = Path::new(&folder);
+    players(&test_level, folder)?;
+
+    let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
 
     let mut registry = modules::assemble(MODULES)?;
     let (format, physics) = (registry.take()?, registry.take()?);
@@ -137,6 +142,154 @@ fn main() -> Result<(), Box<dyn Error>> {
     save(&folder.join("multiplayer.png"), &capture(&mut client)?)?;
     let missed = "the map was ready before a picture of loading it could be taken";
     is_loading_saved.then_some(()).ok_or(missed.into())
+}
+
+/// What the players of `players.png` do. Each walks from place to place.
+struct Actor {
+    /// Which spawn it starts at.
+    spawn: usize,
+    way: &'static [Vec2],
+    /// In the end, for this many seconds.
+    last: (f32, Command),
+}
+
+const NOTHING: Command = Command {
+    forward: 0,
+    side: 0,
+    yaw: 0.0,
+    pitch: 0.0,
+    jump: false,
+    duck: false,
+    use_key: false,
+};
+
+const ACTORS: [Actor; 3] = [
+    // Climbs the ladder to the walkway.
+    Actor {
+        spawn: 1,
+        way: &[vec2(11.5, 6.6), vec2(11.5, 5.1), vec2(13.0, 5.0)],
+        last: (
+            0.45,
+            Command {
+                forward: 127,
+                yaw: 1.57,
+                pitch: 0.4,
+                ..NOTHING
+            },
+        ),
+    },
+    // Jumps.
+    Actor {
+        spawn: 2,
+        way: &[
+            vec2(0.0, -10.4),
+            vec2(0.0, -4.2),
+            vec2(3.9, -0.6),
+            vec2(8.0, 0.8),
+            vec2(11.0, 1.1),
+        ],
+        last: (
+            0.3,
+            Command {
+                yaw: 3.6,
+                jump: true,
+                ..NOTHING
+            },
+        ),
+    },
+    // Runs out of the store.
+    Actor {
+        spawn: 5,
+        way: &[vec2(17.5, 0.0), vec2(14.4, -0.6)],
+        last: (
+            0.4,
+            Command {
+                forward: 127,
+                yaw: 3.2,
+                ..NOTHING
+            },
+        ),
+    },
+];
+
+/// Players in the test level, as another one sees them.
+fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let project = project::open(project.as_ref(), &modules::names(MODULES))?;
+    let mut registry = modules::assemble(MODULES)?;
+    let (format, physics) = (registry.take()?, registry.take()?);
+    let network = Network::default();
+    let maps = Rc::new(Maps {
+        project: Some(project),
+    });
+    let assets = maps.assets(registry.take()?)?;
+    let name = maps.start();
+    let load = || load_map(format, physics, maps.clone());
+    let map = load()(name)?;
+    let mut renderer = registry
+        .take::<Renderers>()?
+        .open(None, NoWindow::default().target())?;
+    let scene = Scene::load(renderer.as_mut(), &map.0, &assets)?;
+    let spawns = 1 + ACTORS.iter().map(|actor| actor.spawn).max().unwrap_or(0);
+    let types = registry.take()?;
+    let (mut server, address) = local_server(&network, physics, types, name, map, spawns)?;
+
+    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+    let mut now = Duration::ZERO;
+    let mut sessions = Vec::new();
+    for _ in 0..spawns {
+        let transport = Box::new(network.endpoint());
+        let mut session = Session::new(transport, address, physics, load())?;
+        while session.player().is_none() {
+            now += tick;
+            server.update(now);
+            session.update(now, NOTHING)?;
+        }
+        sessions.push(session);
+    }
+    const END: f32 = 12.0;
+    let mut reached = [0; ACTORS.len()];
+    for step in 0..(END * TICKS_PER_SECOND as f32) as u32 {
+        let left = END - step as f32 * tick.as_secs_f32();
+        now += tick;
+        server.update(now);
+        for (spawn, session) in sessions.iter_mut().enumerate() {
+            let actor = ACTORS.iter().position(|actor| actor.spawn == spawn);
+            let at = session.player().map(|player| player.position.truncate());
+            let command = match actor.zip(at) {
+                Some((i, at)) => {
+                    let Actor { way, last, .. } = &ACTORS[i];
+                    if way.get(reached[i]).is_some_and(|to| to.distance(at) < 0.25) {
+                        reached[i] += 1;
+                    }
+                    match way.get(reached[i]) {
+                        _ if left <= last.0 => last.1,
+                        Some(to) => Command {
+                            forward: (to.distance(at) * 40.0).clamp(15.0, 127.0) as i8,
+                            yaw: (*to - at).to_angle(),
+                            ..NOTHING
+                        },
+                        None => NOTHING,
+                    }
+                }
+                None => NOTHING,
+            };
+            session.update(now, command)?;
+        }
+    }
+    for (actor, reached) in ACTORS.iter().zip(reached) {
+        if reached < actor.way.len() {
+            return Err(format!("the player from spawn {} is stuck", actor.spawn).into());
+        }
+    }
+    let movers = sessions[0].movers(now);
+    let posed = scene.pose(&sessions[0].figures(now), &movers);
+    renderer.render(&Frame {
+        camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),
+        clear: scene.background,
+        draws: &scene.draws(None, &posed, &movers, now),
+        overlay: &Overlay::default(),
+    })?;
+    save(&folder.join("players.png"), &renderer.capture()?)
 }
 
 fn capture(client: &mut Client) -> Result<Image, Box<dyn Error>> {
