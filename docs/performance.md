@@ -1,0 +1,75 @@
+# Performance
+
+Every pull request that changes more than documentation is compared with `main`, so that a slowdown is noticed when it happens. The `Performance` check on GitHub shows the result in its summary, and a warning for everything that became clearly slower. It never fails because of a slowdown, since a new feature may be worth its cost. Whoever reviews the change decides.
+
+## Compare two versions
+
+    crates/benchmarks/compare.py                     # your last commit with origin/main
+    crates/benchmarks/compare.py BEFORE AFTER        # any two commits
+
+This needs Linux, Python and Valgrind (`sudo apt-get install valgrind`). It compares commits, so commit your work first. It takes less than a minute, and leaves the result in `target/benchmarks/result.json`.
+
+To see quickly how long the work takes on your own computer, on any system:
+
+    cargo run --release -p benchmarks                # everything
+    cargo run --release -p benchmarks -- movement    # one benchmark
+
+## What is measured
+
+| Benchmark | Work |
+| --- | --- |
+| `map-read` | Read a map and prepare it for collisions |
+| `map-light` | Turn a map into triangles and calculate its light |
+| `movement` | 16 players run, jump and bump into each other |
+| `entities` | Run the logic of 2,000 entities |
+| `messages` | Write and read what a full server and its players send each other |
+| `multiplayer` | A server and 8 clients play together on a bad connection |
+| `drawing` | Draw a map and 16 players with the CPU renderer |
+
+They use their own map, so that a change to a map of the game does not look like a change in speed.
+
+## Why it counts instructions
+
+Time depends on what else the computer is doing. Valgrind instead counts the instructions that the processor carries out, which hardly changes. These are the differences we measured, on a shared 4-core machine in December 2026, where there was no real one:
+
+| Method | Largest false difference |
+| --- | --- |
+| Time, median of 5 alternating runs of each version, 30 comparisons | 29% |
+| Time, fastest of 5 alternating runs of each version, 30 comparisons | 13% |
+| Instructions, the same program again | below 0.01% |
+| Instructions, after a change elsewhere in the code or in memory | 2.9% |
+
+The last one comes from the compiler and from where things land in memory. A benchmark therefore counts as clearly slower from 5%. Smaller differences are in the table but give no warning. Several small ones in a row can add up, which is what the kept results are for.
+
+What this cannot see:
+
+- **Waiting**, such as for a file, a lock or a timer.
+- **Slow memory.** An instruction that waits for memory counts the same as one that does not.
+- **Other threads.** Only the thread that starts the work is counted. Work that moves to another thread looks as if it became free.
+- **The graphics card**, sound, and the time a player really waits for a picture.
+- Anything that the seven benchmarks do not do.
+
+`cargo bench -p world` does look at the time: it fails if 10,000 entities need more than 2 ms.
+
+## Read the trend
+
+Each run keeps `result.json` as the artifact `performance` for 90 days. `before` is `main` at that moment and `after` is the pull request merged into it, so the `before` values in order of time are the history of `main`. They are empty where `main` did not build:
+
+    for run in $(gh run list --workflow performance.yml --limit 50 --json databaseId --jq '.[].databaseId'); do
+      gh run download "$run" --name performance --dir "results/$run"
+    done
+    jq -rs 'sort_by(.time)[] | [.time, .before.commit[:7], (.before.instructions | to_entries[] | "\(.key)=\(.value)")] | @tsv' results/*/result.json
+
+- A merge appears in the history when the next pull request runs. Nothing runs on `main` itself, which saves Actions minutes.
+- GitHub deletes the artifacts after 90 days. Older numbers can be calculated again, because the same Rust version gives the same counts, also on another computer: compare the two commits you are interested in. This works back to the commit that added the benchmarks.
+- A new version of Rust can change all counts at once: 1.101 made `movement` 13% lighter. Each result names its version, and both sides of one comparison always use the same.
+
+## Add a benchmark
+
+Add a function to `crates/benchmarks/src/work.rs` and its name to the list in `main.rs`. It prepares everything and returns the work to measure, which should:
+
+- do the same every time, without the clock or chance,
+- take about 5 to 100 ms, because Valgrind makes it some 50 times slower,
+- check its result, so that it can't get faster by doing nothing.
+
+A new benchmark is compared from the next pull request on. Changing an old one makes its numbers jump, and the report says so.
