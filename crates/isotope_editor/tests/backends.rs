@@ -37,7 +37,7 @@ fn load_room(renderer: &mut dyn Renderer) -> Scene {
 fn draw(renderer: &mut dyn Renderer, draws: &[Draw]) -> Result<(), RenderError> {
     renderer.render(&Frame {
         camera: camera(Vec3::new(-7.0, -4.0, 1.7), 0.5, -0.08),
-        clear: [0.0; 3],
+        clear: [1.0, 0.0, 1.0],
         draws,
     })
 }
@@ -88,6 +88,9 @@ fn backends_draw_the_same_picture() {
             backend.name,
             share * 100.0
         );
+        let clear = image.rgba.as_chunks::<4>().0.iter().filter(|p| **p == [255, 0, 255, 255]).count();
+        println!("VARIANT {} {:?} not drawn {clear}", backend.name, std::env::var("GLV"));
+        if std::env::var_os("GLV").is_some() { continue; }
         assert!(
             share < 0.005,
             "{} differs in {:.2}% of pixels",

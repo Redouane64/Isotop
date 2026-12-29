@@ -26,9 +26,9 @@ jobs:
       - run: cargo build --locked --release -p isotope_editor -p isotope_game -p isotope_server
       - run: |
           t() { cargo test --locked --release -p isotope_editor --test backends -- --nocapture same_picture || true; }
-          PROBE=1 t; cp /tmp/gl.rgba /tmp/gl-noresize.rgba; t
-          for f in soft gl gl-noresize; do
-            echo "FILE $f.rgba.gz"; gzip -9c /tmp/$f.rgba | base64 -b 200; echo "END FILE"
+          for v in x c d p g h t u a cd; do GLV=$v t 2>&1 | grep "VARIANT\|differ"; [ $v = x ] && cp /tmp/gl.rgba /tmp/x.rgba; [ $v = c ] && cp /tmp/gl.rgba /tmp/c.rgba; done
+          for f in x c; do
+            echo "FILE $f.rgba.gz"; gzip -9c /tmp/$f.rgba | base64 -b 200; echo; echo "END FILE"
           done
         continue-on-error: true
       - run: bash probe/probe.sh 2>&1
