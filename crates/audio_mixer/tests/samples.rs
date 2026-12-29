@@ -195,6 +195,23 @@ fn sounds_play_at_their_own_rate_and_end() {
 }
 
 #[test]
+fn a_sound_that_starts_between_steps_is_heard_from_its_beginning() {
+    let mut mixer = mixer();
+    let mut play = steady(&mut mixer, 0.0);
+    // Shorter than a step, so skipping its start could leave nothing.
+    play.sound = create(&mut mixer, RATE, &[1000, 2000, 3000]);
+    play.repeat = false;
+    mix(&mut mixer, 100);
+    mixer.play(&play).unwrap();
+    let out = mix(&mut mixer, STEP);
+    let start = STEP - 100;
+    assert!(out[..start].iter().all(|ears| *ears == [0.0; 2]));
+    for (i, expected) in [1000.0, 2000.0, 3000.0, 0.0].into_iter().enumerate() {
+        assert_near(out[start + i][0] * SQRT_2 * 32.768, expected / 1000.0);
+    }
+}
+
+#[test]
 fn nothing_clicks_when_sounds_stop_move_or_are_dropped() {
     let mut mixer = mixer();
     let mut play = steady(&mut mixer, 0.5 * SQRT_2);

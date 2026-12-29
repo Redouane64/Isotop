@@ -99,9 +99,9 @@ impl Mixer {
             }
             let count = out.len().min(self.left_in_step);
             let (now, later) = out.split_at_mut(count);
-            for voice in &mut self.voices {
-                voice.add_to(now);
-            }
+            // New ones wait for the next step, or their beginning would be lost.
+            let begun = self.voices.iter_mut().filter(|v| v.state != State::New);
+            begun.for_each(|voice| voice.add_to(now));
             for sample in now.as_flattened_mut() {
                 *sample = limit(*sample);
             }

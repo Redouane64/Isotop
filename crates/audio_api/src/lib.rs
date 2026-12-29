@@ -8,8 +8,8 @@
 //!
 //! * World space is right-handed with +Z up, in metres, as for renderers.
 //! * Volumes go from 0 to 1. Others count as the nearest of these, and NaN as 0.
-//! * A sound is silent while its place or the listener is not finite. That is not
-//!   an error, because a wrong number must not stop a game.
+//! * A sound with a place is silent while that or the listener is not finite. That
+//!   is not an error, because a wrong number must not stop a game.
 
 use glam::Vec3;
 use std::fmt;
