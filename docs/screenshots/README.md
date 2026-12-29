@@ -12,6 +12,10 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](multiplayer.png)
 
+**`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
+
+![](crosshair.png)
+
 **`test-level-yard.png`, `test-level-bunker.png`, `test-level-walkway.png`**: the level in [examples/test-level](../../examples/test-level), where new features are tried. The yard, the gate seen from inside the bunker while it closes, and the view from the walkway.
 
 ![](test-level-yard.png)

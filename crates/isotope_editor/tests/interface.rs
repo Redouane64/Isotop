@@ -10,7 +10,7 @@ use modules::assemble;
 use render_api::*;
 use std::collections::HashSet;
 use std::io::Write;
-use ui::{Align, TextStyle, Ui};
+use ui::{Align, Cross, TextStyle, Ui};
 
 const LATIN: &str = "Quick brown fox, fjörd, Ångström, naïve, Tiếng Việt. AVATAR 0123456789";
 const CYRILLIC: &str = "Съешь же ещё этих мягких французских булок, да выпей чаю";
@@ -269,6 +269,43 @@ fn a_box_covers_whole_pixels_once() {
                 "{} {i} {pixel:?}",
                 backend.name
             );
+        }
+    }
+}
+
+#[test]
+fn a_cross_is_exactly_in_the_middle() {
+    let cross = Cross {
+        gap: 4.0,
+        length: 6.0,
+        thickness: 1.0,
+        color: [255; 4],
+        edge: [0, 0, 0, 255],
+    };
+    for backend in backends() {
+        for (size, scale) in [
+            ([960, 540], 1.0),
+            ([961, 541], 1.0),
+            ([960, 541], 1.5),
+            ([961, 540], 1.75),
+            ([320, 181], 1.0),
+        ] {
+            let mut renderer = open(&backend, size);
+            let content = |ui: &mut Ui, screen| ui.cross(screen, &cross);
+            let image = draw(renderer.as_mut(), &mut Ui::new(), size, scale, content);
+            let [width, height] = size.map(|n| n as usize);
+            let pixel = |x: usize, y: usize| image.rgba[(y * width + x) * 4];
+            let mut colors = HashSet::new();
+            for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+                let color = pixel(x, y);
+                colors.insert(color);
+                let mirrored = [pixel(width - 1 - x, y), pixel(x, height - 1 - y)];
+                let place = format!("{} {size:?} {scale} at {x}, {y}", backend.name);
+                assert_eq!(mirrored, [color; 2], "{place}");
+            }
+            // The gray behind it can be seen in the middle.
+            assert_eq!(colors.len(), 3, "{} {size:?} {scale}", backend.name);
+            assert_eq!(pixel(width / 2, height / 2), 51);
         }
     }
 }

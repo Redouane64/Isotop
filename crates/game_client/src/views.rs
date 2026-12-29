@@ -5,7 +5,7 @@
 
 use glam::{Vec3, vec2};
 use std::time::Duration;
-use ui::{Align, Rect, TextStyle, Ui};
+use ui::{Align, Cross, Rect, TextStyle, Ui};
 
 /// How often the numbers change. Faster, nobody could read them.
 const REFRESH: Duration = Duration::from_millis(250);
@@ -22,6 +22,19 @@ pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
     ui.fill(area, [48, 48, 48, 255]);
     area.max.x = area.min.x + area.size().x * share;
     ui.fill(area, [217, 153, 51, 255]);
+}
+
+/// Shows the middle of the screen, which is what the player looks at.
+pub fn crosshair(ui: &mut Ui, screen: Rect) {
+    let cross = Cross {
+        gap: 4.0,
+        length: 6.0,
+        thickness: 1.0,
+        color: [255; 4],
+        // Keeps it visible in front of something bright.
+        edge: [0, 0, 0, 160],
+    };
+    ui.cross(screen, &cross);
 }
 
 /// Frame times and the player's position. Off until someone asks for it.
