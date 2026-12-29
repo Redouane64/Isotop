@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Turns arguments into a call of a command, and its result into text or JSON.
+
+use commands::{Call, CommandInfo, Commands, Context, Error, MAX_BYTES, Problem};
+use serde_json::{Map, Value, json};
+use std::fmt::Write;
+use std::io::Read;
+use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
+
+const HELP: &str = "\
+isotope-editor [options] COMMAND [--INPUT VALUE]...
+
+  --workspace FOLDER  the folder that holds your projects (default: this one)
+  --input JSON        all of the command's input as one JSON object, or - to
+                      read that from standard input
+  --json              print the result, or the error, as one line of JSON
+  --confirm           the user agreed to this very call
+  --help              explain the command, or list them all
+
+Exit codes: 0 done, 1 the command failed, 2 the command or its input is wrong,
+3 the user must confirm first, 101 the program crashed.
+";
+
+const FAILED: u8 = 1;
+const WRONG_USE: u8 = 2;
+const NOT_CONFIRMED: u8 = 3;
+/// What Rust programs return after a panic.
+const CRASHED: u8 = 101;
+
+pub enum Asked {
+    Help(String),
+    Run(Request),
+}
+
+#[derive(Debug)]
+pub struct Request {
+    pub command: String,
+    pub input: Value,
+    pub workspace: PathBuf,
+    pub json: bool,
+    pub confirmed: bool,
+}
+
+/// What the program prints before it ends.
+pub struct Answer {
+    pub text: String,
+    /// It belongs on standard output. Otherwise it is an error for people.
+    pub is_result: bool,
+    pub code: u8,
+}
+
+pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result<Asked, Error> {
+    if args.iter().map(String::len).sum::<usize>() > MAX_BYTES {
+        let expected = format!("at most {MAX_BYTES} bytes");
+        return Err(wrong("input", &expected, "more"));
+    }
+    let mut command: Option<&CommandInfo> = None;
+    let mut workspace = None;
+    let mut whole_input = None;
+    let mut fields = Map::new();
+    let (mut json, mut confirmed, mut help) = (false, false, false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let Some(option) = arg.strip_prefix("--") else {
+            if command.is_some() {
+                return Err(wrong(&arg, "an input such as --folder my-game", "no name"));
+            }
+            let known = commands.list().find(|info| info.name == arg);
+            // Only to get the error that every caller gets.
+            command = Some(known.ok_or(Error::UnknownCommand { command: arg })?);
+            continue;
+        };
+        let (name, mut value) = match option.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_string())),
+            None => (option, None),
+        };
+        let flag = match name {
+            "json" => Some(&mut json),
+            "confirm" => Some(&mut confirmed),
+            "help" => Some(&mut help),
+            _ => None,
+        };
+        if let Some(flag) = flag {
+            if value.is_some() {
+                return Err(wrong(&format!("--{name}"), "no value", "one"));
+            }
+            *flag = true;
+            continue;
+        }
+        let field = name.replace('-', "_");
+        let schema = command.map(|info| &info.input_schema["properties"][&field]);
+        if value.is_none() && schema.is_some_and(|schema| takes(schema, "boolean")) {
+            value = Some("true".into());
+        }
+        let value = value
+            .or_else(|| args.next())
+            .ok_or_else(|| wrong(&format!("--{name}"), "a value", "nothing"))?;
+        let repeated = match (name, schema) {
+            ("workspace", _) => workspace.replace(PathBuf::from(value)).is_some(),
+            ("input", _) => whole_input.replace(value).is_some(),
+            (_, Some(schema)) => fields.insert(field, read_value(schema, value)).is_some(),
+            (_, None) => {
+                let expected = "--workspace, --input, --json, --confirm or --help before the name \
+                    of the command, and its input after that";
+                return Err(wrong(&format!("--{name}"), expected, "another option"));
+            }
+        };
+        if repeated {
+            return Err(wrong(&format!("--{name}"), "one value", "two"));
+        }
+    }
+    if help {
+        return Ok(Asked::Help(match command {
+            Some(info) => info.to_markdown(),
+            None => overview(commands),
+        }));
+    }
+    let command = command.ok_or_else(|| wrong("COMMAND", "a command; see --help", "nothing"))?;
+    let input = match whole_input {
+        Some(_) if !fields.is_empty() => {
+            return Err(wrong("--input", "no other input beside it", "some"));
+        }
+        Some(text) if text == "-" => read_input(stdin)?,
+        Some(text) => commands::parse(text.as_bytes())?,
+        None => Value::Object(fields),
+    };
+    Ok(Asked::Run(Request {
+        command: command.name.clone(),
+        input,
+        workspace: workspace.unwrap_or_else(|| ".".into()),
+        json,
+        confirmed,
+    }))
+}
+
+/// Stops soon after the largest input there may be.
+fn read_input(stdin: impl Read) -> Result<Value, Error> {
+    let mut text = Vec::new();
+    stdin
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut text)
+        .map_err(|error| Error::failed(format!("cannot read standard input: {error}")))?;
+    commands::parse(&text)
+}
+
+fn overview(commands: &Commands) -> String {
+    let mut text = format!("{HELP}\nCommands:\n");
+    for info in commands.list() {
+        let _ = write!(text, "\n  {}\n      {}\n", info.name, info.description);
+    }
+    text
+}
+
+fn takes(schema: &Value, kind: &str) -> bool {
+    let is_kind = |own: &Value| own == kind;
+    let options = ["anyOf", "oneOf"]
+        .iter()
+        .filter_map(|k| schema[k].as_array());
+    match &schema["type"] {
+        Value::Array(kinds) => kinds.iter().any(is_kind),
+        own => is_kind(own) || options.flatten().any(|option| takes(option, kind)),
+    }
+}
+
+/// Text stays as it is where the command takes text. Anything else is JSON; if
+/// it isn't, the command says what it expected.
+fn read_value(schema: &Value, text: String) -> Value {
+    if takes(schema, "string") {
+        return text.into();
+    }
+    commands::parse(text.as_bytes()).unwrap_or_else(|_| text.into())
+}
+
+pub fn wrong(field: &str, expected: &str, found: &str) -> Error {
+    Error::InvalidInput {
+        problems: vec![Problem {
+            field: field.chars().take(60).collect(),
+            expected: expected.into(),
+            found: found.into(),
+        }],
+    }
+}
+
+/// Whoever reads the JSON gets an answer even if the program crashes on the way.
+pub fn or_crashed(json: bool, answer: impl FnOnce() -> Answer) -> Answer {
+    // Nothing that the crash left half done is used afterwards.
+    std::panic::catch_unwind(AssertUnwindSafe(answer)).unwrap_or_else(|_| {
+        let error = json!({
+            "error": "crashed",
+            "message": "the program crashed, which is a mistake in Isotope",
+            "fix": "read the newest crash report in the folder logs",
+        });
+        Answer {
+            // The crash report has already told people.
+            text: if json {
+                format!("{error}\n")
+            } else {
+                String::new()
+            },
+            is_result: json,
+            code: CRASHED,
+        }
+    })
+}
+
+pub fn run(commands: &Commands, context: &mut Context, request: Request) -> Answer {
+    let call = Call {
+        command: &request.command,
+        input: request.input,
+        confirmed: request.confirmed,
+    };
+    match commands.run(context, call) {
+        Err(error) => Answer::error(&error, request.json),
+        Ok(result) if request.json => Answer::text(format!("{result}\n")),
+        // Schemas are JSON, so people get the same facts as tables.
+        Ok(_) if request.command == "list-commands" => Answer::text(commands.to_markdown()),
+        Ok(result) => {
+            let mut text = String::new();
+            write_value(&result, 0, &mut text);
+            Answer::text(for_terminal(&text))
+        }
+    }
+}
+
+impl Answer {
+    pub fn text(text: String) -> Self {
+        Self {
+            text,
+            is_result: true,
+            code: 0,
+        }
+    }
+
+    pub fn error(error: &Error, json: bool) -> Self {
+        let code = match error {
+            Error::Failed { .. } => FAILED,
+            Error::UnknownCommand { .. } | Error::InvalidInput { .. } => WRONG_USE,
+            Error::NeedsConfirmation { .. } => NOT_CONFIRMED,
+        };
+        let fix = match error {
+            Error::Failed { fix, .. } => fix.as_deref(),
+            Error::UnknownCommand { .. } => Some("use a command from list-commands"),
+            Error::InvalidInput { .. } => None, // Every problem says what is expected.
+            Error::NeedsConfirmation { .. } => {
+                Some("ask the user, and add --confirm only if they agree")
+            }
+        };
+        let text = if json {
+            let mut value = serde_json::to_value(error).expect("an error is plain data");
+            if value["message"].is_null() {
+                value["message"] = error.to_string().into();
+            }
+            if let Some(fix) = fix {
+                value["fix"] = fix.into();
+            }
+            format!("{value}\n")
+        } else {
+            let fix = fix.map_or_else(String::new, |fix| format!("fix: {fix}\n"));
+            for_terminal(&format!("error: {error}\n{fix}"))
+        };
+        Self {
+            text,
+            is_result: json,
+            code,
+        }
+    }
+}
+
+/// Names and messages can come from a stranger's project, and control codes in
+/// them could change what the terminal shows.
+fn for_terminal(text: &str) -> String {
+    let shown = |c: char| match c.is_control() && c != '\n' {
+        true => char::REPLACEMENT_CHARACTER,
+        false => c,
+    };
+    text.chars().map(shown).collect()
+}
+
+/// One line for each value, and deeper values further to the right.
+fn write_value(value: &Value, depth: usize, out: &mut String) {
+    let indent = "  ".repeat(depth);
+    let mut write = |name: &str, value: &Value| {
+        let _ = match one_line(value) {
+            Some(text) => writeln!(out, "{indent}{name} {text}"),
+            None => writeln!(out, "{indent}{name}").map(|()| write_value(value, depth + 1, out)),
+        };
+    };
+    match value {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                write(&format!("{name}:"), value);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| write("-", item)),
+        _ => {}
+    }
+}
+
+fn one_line(value: &Value) -> Option<String> {
+    let numbers = |items: &Vec<Value>| items.iter().all(Value::is_number);
+    Some(match value {
+        Value::Null => "none".into(),
+        Value::Bool(yes) => if *yes { "yes" } else { "no" }.into(),
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.replace('\n', " "),
+        Value::Array(items) if items.is_empty() => "none".into(),
+        Value::Array(items) if numbers(items) => {
+            let items: Vec<_> = items.iter().map(Value::to_string).collect();
+            items.join(" ")
+        }
+        Value::Array(_) | Value::Object(_) => return None,
+    })
+}

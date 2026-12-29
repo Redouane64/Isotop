@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use assets::{Assets, Cache, Importers, Source};
+use map_api::{Format, Map};
+use project::{Error, Project};
+
+const START: &str = "room";
+
+/// The maps that a program plays: those of a project, or else the engine's own.
+#[derive(Debug, Default)]
+pub struct Maps {
+    pub project: Option<Project>,
+}
+
+impl Maps {
+    /// What maps name, such as textures. Converted files are kept in this
+    /// person's cache.
+    pub fn assets(&self, importers: Importers) -> Result<Assets, assets::Error> {
+        let mut sources: Vec<Box<dyn Source>> = Vec::new();
+        if let Some(project) = &self.project {
+            sources.push(Box::new(project.files()?));
+        }
+        let cache = project::cache_folder().map(|folder| Cache::open(&folder));
+        let cache = cache.and_then(|cache| {
+            let warn = |error: &std::io::Error| {
+                let error = error.kind().to_string();
+                tracing::warn!(error, "converted assets can't be kept for the next time");
+            };
+            cache.inspect_err(warn).ok()
+        });
+        Ok(Assets::new(sources, importers, cache))
+    }
+
+    /// The name of the map that opens first.
+    pub fn start(&self) -> &str {
+        match &self.project {
+            Some(project) => project.settings.start_map.get_ref(),
+            None => START,
+        }
+    }
+
+    /// Reads a map, and returns it with its `game_shared::checksum`. The name
+    /// can come from a server.
+    pub fn load(&self, format: Format, name: &str) -> Result<(Map, u64), Error> {
+        let file = match &self.project {
+            Some(project) => project.read_map(name)?,
+            None => built_in(name)?.to_vec(),
+        };
+        let map = (format.parse)(&file).map_err(|error| Error {
+            file: name.into(),
+            line: error.line,
+            message: error.message,
+            fix: error.fix,
+        })?;
+        Ok((map, game_shared::checksum(&file)))
+    }
+}
+
+fn built_in(name: &str) -> Result<&'static [u8], Error> {
+    crate::map(name).ok_or_else(|| Error {
+        file: name.chars().take(60).collect(),
+        line: None,
+        message: "is not a map of this game".into(),
+        fix: Some(format!(
+            "use {}",
+            crate::map_names().collect::<Vec<_>>().join(" or ")
+        )),
+    })
+}

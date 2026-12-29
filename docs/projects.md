@@ -16,7 +16,7 @@ A missing folder counts as an empty one, because Git does not keep empty folders
 
 ## Commands
 
-The programs do not offer these yet; the crate `project` has them ready.
+The [command line](commands.md) offers these:
 
 | Command | Input | What it does |
 |---|---|---|
@@ -26,6 +26,13 @@ The programs do not offer these yet; the crate `project` has them ready.
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
 `check-project` does not read the contents of the map. Opening the map does that.
+
+## Play it
+
+    isotope-game --project my-game
+    isotope-server --project my-game
+
+Without `--project`, both play the map that is built into them. To join a server, a player needs the same project, with the same files.
 
 ## Project settings
 
@@ -47,7 +54,7 @@ Creating needs a folder name that nothing has yet, so it never changes existing 
 | `format` | Always 1. A later version of Isotope that changes this file will raise it. Keep it first, so that an older version can say what is wrong. |
 | `name`, `author`, `license` | One line of up to 100 characters |
 | `version` | Three numbers |
-| `start_map` | The map that opens first: a file in `maps`, written with `/` on every system |
+| `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
 | `models` | Detail budgets, described below. May be left out. |
 
@@ -72,9 +79,9 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 | File | Holds | Settings |
 |---|---|---|
 | `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. |
-| `machine.toml` | What suits one computer | `renderer`, the only one to use. Without it, the first that works is used. |
+| `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. |
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The programs do not read them yet.
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures.
 
 ## Mistakes
 
@@ -86,4 +93,4 @@ A project can come from a stranger, so its settings, its start map and the stand
 
 ## For programs
 
-`project::open` takes the folder and the names of the program's modules, and returns the settings and the start map's contents. `project::commands` returns the commands, which work in the folder of the `Workspace` that the program puts in the command context.
+`project::open` takes the folder and the names of the program's modules, and returns the settings and the contents of any map by name. `content::Maps` reads the maps of a project, or the built-in ones without a project. `project::commands` returns the commands, which work in the folder of the `Workspace` that the program puts in the command context. Its `write_new` saves the output of a command safely.

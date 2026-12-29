@@ -122,6 +122,7 @@ fn read<S: SettingsFile>(input: &[u8]) -> Option<S> {
         file,
         line,
         message,
+        fix,
     } = match parse(input) {
         Ok(settings) => return Some(settings),
         Err(error) => error,
@@ -130,7 +131,9 @@ fn read<S: SettingsFile>(input: &[u8]) -> Option<S> {
     let lines = input.split(|b| *b == b'\n').count();
     assert!(line.is_none_or(|line| (1..=lines).contains(&line)));
     assert!(!message.is_empty() && message.chars().count() <= 700);
-    assert!(!message.contains(char::is_control));
+    let fix = fix.unwrap_or_default();
+    assert!(fix.chars().count() <= 700);
+    assert!(!message.contains(char::is_control) && !fix.contains(char::is_control));
     None
 }
 

@@ -3,14 +3,17 @@
 
 //! The game, whatever modules it is made of. Tests run it with other ones.
 
+use content::Maps;
 use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
-use map_api::Format;
+use map_api::{Format, Map};
 use modules::{Module, Registry};
 use net_api::{LocalNetwork, Network, OnlineNetwork};
+use project::PlayerSettings;
 use render_api::{Info, Renderers};
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::rc::Rc;
 use world::EntityTypes;
 
 /// What the game is made of. Renderers are in order of preference, and Cargo
@@ -25,6 +28,7 @@ pub const MODULES: &[&dyn Module] = &[
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    &texture_png::PngModule,
 ];
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
@@ -33,10 +37,13 @@ const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0
 pub struct Options {
     /// The server to join. Without one, the player plays alone.
     pub connect: Option<String>,
-    /// The map to play alone.
+    /// The maps of a project, or the built-in ones.
+    pub maps: Maps,
+    /// The map to play alone, instead of the one that opens first.
     pub map: Option<String>,
     /// Use only this renderer.
     pub renderer: Option<String>,
+    pub player: PlayerSettings,
 }
 
 /// Prepares the client, and a server to play alone on if it needs one.
@@ -49,6 +56,11 @@ pub fn start(
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
+    let mut assets = options.maps.assets(registry.take().unwrap_or_default())?;
+    if options.maps.project.is_some() {
+        assets.watch()?;
+    }
+    let maps = Rc::new(options.maps);
     let mut companion: Option<Companion> = None;
     let (transport, server) = if let Some(host) = &options.connect {
         let OnlineNetwork(network) = registry.take()?;
@@ -62,9 +74,10 @@ pub fn start(
         let LocalNetwork(network) = registry.take()?;
         // A game may have no entity types.
         let entity_types: EntityTypes = registry.take().unwrap_or_default();
-        let map = options.map.as_deref().unwrap_or("room");
+        let map = options.map.as_deref().unwrap_or(maps.start());
+        let loaded = maps.load(map_format, map)?;
         let (mut local, address) =
-            local_server(network.as_ref(), physics, map_format, entity_types, map, 1)?;
+            local_server(network.as_ref(), physics, entity_types, map, loaded, 1)?;
         companion = Some(Box::new(move |now| {
             local.update(now);
         }));
@@ -74,13 +87,15 @@ pub fn start(
         transport,
         server,
         physics,
-        load_map: load_map(map_format),
+        load_map: load_map(map_format, maps),
+        assets,
         open_renderer: Box::new(move |target| {
             let renderer = renderers.open(options.renderer.as_deref(), target)?;
             on_renderer(renderer.info());
             Ok(renderer)
         }),
         companion,
+        mouse_sensitivity: options.player.mouse_sensitivity as f32,
     })?;
     Ok(client)
 }
@@ -95,23 +110,20 @@ fn resolve(host: &str) -> Result<SocketAddr, Box<dyn Error>> {
     first.ok_or_else(|| format!("cannot find the server {host:?}").into())
 }
 
-pub fn load_map(format: Format) -> LoadMap {
-    Box::new(move |name| {
-        let file = content::map(name).ok_or_else(|| format!("this game has no map {name:?}"))?;
-        Ok(((format.parse)(file)?, game_shared::checksum(file)))
-    })
+pub fn load_map(format: Format, maps: Rc<Maps>) -> LoadMap {
+    Box::new(move |name| Ok(maps.load(format, name)?))
 }
 
-/// A server inside this program, and where on the network to reach it.
+/// A server inside this program, and where on the network to reach it. The map
+/// comes with its name and checksum.
 pub fn local_server(
     network: &dyn Network,
     physics: physics_api::Backend,
-    map_format: Format,
     entity_types: EntityTypes,
     map_name: &str,
+    (map, map_checksum): (Map, u64),
     max_players: usize,
 ) -> Result<(Server, SocketAddr), Box<dyn Error>> {
-    let (map, map_checksum) = load_map(map_format)(map_name)?;
     let transport = network.open(ANY_LOCAL)?;
     let address = transport.address()?;
     let config = Config {

@@ -1,6 +1,6 @@
 # Assets
 
-An asset is anything a game loads: a texture now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The programs do not use it yet.
+An asset is anything a game loads: a texture now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps and textures of a project.
 
     let wall = assets.load::<Texture>("textures/wall.png");
     let texture = wall.get();
@@ -29,7 +29,7 @@ The game keeps running. A missing or broken texture shows magenta and black squa
 
 ## Live reload
 
-After `Assets::watch`, a thread checks the date and size of every loaded file 5 times a second. That works the same on every system and on network folders. A file counts as changed when two checks in a row agree, so that it is not read half written. It is then loaded beside the game, and `Handle::changed` tells the game to use the new one.
+The game does this while it plays a project. After `Assets::watch`, a thread checks the date and size of every loaded file 5 times a second. That works the same on every system and on network folders. A file counts as changed when two checks in a row agree, so that it is not read half written. It is then loaded beside the game, and `Handle::changed` tells the game to use the new one.
 
 - A file that is broken now shows the placeholder, as it would after a restart. Keeping the old picture would hide the mistake. The next good version replaces the placeholder.
 - A file that another program has locked is tried again until it can be read.
@@ -43,6 +43,7 @@ An importer turns a source file into an engine file, which is quick to read. A `
 - Several programs and projects can use the same folder at once.
 - A damaged file in it is noticed and made again. The whole folder can be deleted at any time.
 - Opening the cache deletes the oldest files above 1 GiB.
+- The programs keep it in `%LOCALAPPDATA%\Isotope\cache` on Windows, `~/Library/Caches/Isotope` on macOS, and `isotope` in `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 - The folder must belong to the user and lie outside any project, because a project can come from a stranger.
 
 A source can also hold engine files, under the names of their source files. `Assets::engine_file` returns the one to put in an exported game, which then needs no importer.

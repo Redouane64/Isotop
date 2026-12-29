@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! How arguments become input, and errors become exit codes, for a command that
+//! no program has.
+
+use commands::{Command, Commands, Context, Error, MAX_BYTES};
+use isotope_editor::command_line::{Answer, Asked, Request, or_crashed, parse, run};
+use modules::{Info, Module, RegisterError, Registry};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Input {
+    /// Text.
+    text: Option<String>,
+    /// A number.
+    small_number: Option<i32>,
+    /// Yes or no.
+    #[serde(default)]
+    flag: bool,
+    /// Numbers.
+    #[serde(default)]
+    list: Vec<f32>,
+}
+
+fn commands() -> Commands {
+    let mut commands = Commands::default();
+    let echo = |_: &Context, input: Input| Ok(input);
+    let delete = |_: &mut Context, input: Input| Ok(input);
+    for command in [
+        Command::read_only("echo", "Returns its input.", echo),
+        Command::needs_confirmation("delete", "Deletes everything.", delete),
+    ] {
+        commands.register(command).unwrap();
+    }
+    commands
+}
+
+fn request(args: &[&str]) -> Result<Request, Error> {
+    let args = args.iter().map(|arg| arg.to_string()).collect();
+    match parse(args, &commands(), std::io::empty())? {
+        Asked::Run(request) => Ok(request),
+        Asked::Help(text) => panic!("{text}"),
+    }
+}
+
+fn answer(args: &[&str]) -> Answer {
+    match request(args) {
+        Ok(request) => run(&commands(), &mut Context::default(), request),
+        Err(error) => Answer::error(&error, args.contains(&"--json")),
+    }
+}
+
+#[test]
+fn arguments_become_the_types_that_the_command_takes() {
+    let input = |args: &[&str]| request(&[&["echo"], args].concat()).unwrap().input;
+    for (args, expected) in [
+        (&[][..], json!({})),
+        (&["--text", "5"], json!({ "text": "5" })),
+        (&["--text", "--flag"], json!({ "text": "--flag" })),
+        (&["--text="], json!({ "text": "" })),
+        (&["--small-number", "-5"], json!({ "small_number": -5 })),
+        (&["--small_number=5"], json!({ "small_number": 5 })),
+        (&["--small-number", "x"], json!({ "small_number": "x" })),
+        (
+            &["--flag", "--list", "[1, 2]"],
+            json!({ "flag": true, "list": [1, 2] }),
+        ),
+        (&["--flag=false"], json!({ "flag": false })),
+        (&["--other", "1"], json!({ "other": 1 })),
+        (&["--input", r#"{"flag":true}"#], json!({ "flag": true })),
+    ] {
+        assert_eq!(input(args), expected, "{args:?}");
+    }
+}
+
+#[test]
+fn options_work_before_and_after_the_command() {
+    for args in [
+        &["--json", "--workspace", "a", "--confirm", "echo"][..],
+        &["echo", "--json", "--confirm", "--workspace=a"],
+    ] {
+        let request = request(args).unwrap();
+        assert!(request.json && request.confirmed);
+        assert_eq!(request.workspace.to_str(), Some("a"));
+    }
+    let plain = request(&["echo"]).unwrap();
+    assert!(!plain.json && !plain.confirmed);
+    assert_eq!(plain.workspace.to_str(), Some("."));
+}
+
+#[test]
+fn wrong_use_is_told_apart_from_failure() {
+    let long = "x".repeat(MAX_BYTES + 1);
+    for args in [
+        &[][..],
+        &["ecko"],
+        &["echo", "echo"],
+        &["--text", "a", "echo"],
+        &["echo", "--text"],
+        &["echo", "--text", "a", "--text", "b"],
+        &["echo", "--small-number", "x"],
+        &["echo", "--other", "1"],
+        &["echo", "--json=yes"],
+        &["echo", "--input", "{"],
+        &["echo", "--input", "[]"],
+        &["echo", "--input", "{}", "--flag"],
+        &["echo", "--text", &long],
+    ] {
+        for json in [true, false] {
+            let more: &[&str] = if json { &["--json"] } else { &[] };
+            let answer = answer(&[more, args].concat());
+            assert_eq!(answer.code, 2, "{}", answer.text);
+            assert_eq!(answer.is_result, json);
+            assert!(answer.text.len() < 1000);
+            if json {
+                let error: Value = serde_json::from_str(&answer.text).unwrap();
+                assert!(error["message"].is_string(), "{error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_user_can_confirm() {
+    let refused = answer(&["delete", "--json"]);
+    assert_eq!(refused.code, 3);
+    let error: Value = serde_json::from_str(&refused.text).unwrap();
+    assert_eq!(error["error"], "needs_confirmation");
+    assert!(error["fix"].as_str().unwrap().contains("ask the user"));
+    // Not hidden in the input either.
+    let hidden = answer(&["delete", "--input", r#"{"confirmed":true}"#]);
+    assert_eq!(hidden.code, 2);
+    assert_eq!(answer(&["delete", "--confirm"]).code, 0);
+}
+
+#[test]
+fn people_get_text_that_cannot_control_their_terminal() {
+    let shown = answer(&["echo", "--text", "a\u{1b}[2J\nb", "--list", "[1,2.5]"]);
+    assert_eq!(
+        shown.text,
+        "text: a\u{fffd}[2J b\nsmall_number: none\nflag: no\nlist: 1.0 2.5\n"
+    );
+}
+
+#[test]
+fn a_crash_is_still_an_answer() {
+    let mut commands = Commands::default();
+    let crash = |_: &Context, _: Input| -> Result<Input, Error> { panic!("on purpose") };
+    commands
+        .register(Command::read_only("crash", "Crashes.", crash))
+        .unwrap();
+    let crash = |json| {
+        let request = Request {
+            command: "crash".into(),
+            input: json!({}),
+            workspace: ".".into(),
+            json,
+            confirmed: false,
+        };
+        or_crashed(json, || run(&commands, &mut Context::default(), request))
+    };
+    let answer = crash(true);
+    assert!(answer.is_result);
+    assert_eq!((answer.code, answer.text.lines().count()), (101, 1));
+    let error: Value = serde_json::from_str(&answer.text).unwrap();
+    assert_eq!(error["error"], "crashed");
+    let answer = crash(false);
+    assert_eq!((answer.code, answer.text.as_str()), (101, ""));
+}
+
+struct Greeter;
+
+impl Module for Greeter {
+    fn info(&self) -> Info {
+        Info {
+            name: "greeter",
+            version: "1.0.0",
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        let greet = Command::read_only("greet", "Says hello.", |_, _: Input| Ok("hello"));
+        Ok(registry.slot::<Commands>().register(greet)?)
+    }
+}
+
+#[test]
+fn commands_of_a_module_appear_by_themselves() {
+    let mut registry = modules::assemble(&[&Greeter]).unwrap();
+    let commands = isotope_editor::commands(&mut registry).unwrap();
+    for name in ["greet", "create-project", "screenshot"] {
+        assert!(commands.list().any(|info| info.name == name), "{name}");
+    }
+}
+
+/// `--input` would be needed for such an input, which nobody would expect.
+#[test]
+fn no_command_has_an_input_with_the_name_of_an_option() {
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let commands = isotope_editor::commands(&mut registry).unwrap();
+    for info in commands.list() {
+        for option in ["workspace", "input", "json", "confirm", "help"] {
+            let taken = &info.input_schema["properties"][option];
+            assert!(taken.is_null(), "{} has an input {option}", info.name);
+        }
+    }
+}

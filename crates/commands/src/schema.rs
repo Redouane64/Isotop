@@ -11,7 +11,8 @@ use serde_json::{Map, Number, Value, json};
 
 use crate::error::{Error, Problem, shorten};
 
-const MAX_BYTES: usize = 1024 * 1024;
+/// In one input, and in the JSON text of one.
+pub const MAX_BYTES: usize = 1024 * 1024;
 const MAX_DEPTH: usize = 32;
 const MAX_PROBLEMS: usize = 20;
 const UNKNOWN_FIELD: &str = "an unknown field";
@@ -109,14 +110,32 @@ fn prepare(schema: &mut Value, path: &str, variant: bool) -> Result<(), String> 
     Ok(())
 }
 
+/// Reads input that was sent as JSON text. The text may be as long as the input.
+pub fn parse(text: &[u8]) -> Result<Value, Error> {
+    if text.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    serde_json::from_slice(text).map_err(|error| {
+        invalid(vec![Problem {
+            field: "input".into(),
+            expected: "JSON".into(),
+            found: format!("something else: {error}"),
+        }])
+    })
+}
+
+fn too_large() -> Error {
+    invalid(vec![Problem {
+        field: "input".into(),
+        expected: format!("at most {MAX_BYTES} bytes and {MAX_DEPTH} levels"),
+        found: "a larger input".into(),
+    }])
+}
+
 /// Reports up to `MAX_PROBLEMS` problems.
 pub fn check(schema: &Value, input: &Value) -> Result<(), Error> {
     if !fits(input, MAX_DEPTH, &mut { MAX_BYTES }) {
-        return Err(invalid(vec![Problem {
-            field: "input".into(),
-            expected: format!("at most {MAX_BYTES} bytes and {MAX_DEPTH} levels"),
-            found: "a larger input".into(),
-        }]));
+        return Err(too_large());
     }
     let mut problems = Vec::new();
     check_value(schema, input, "", &mut problems);
