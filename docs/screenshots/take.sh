@@ -75,6 +75,17 @@ shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9
     { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
     { "seconds": 1 }
 ]'
+# From the bunker through the yard, and halfway up.
+shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
+    { "seconds": 0.45, "forward": 1, "facing": 90 },
+    { "seconds": 1.1, "forward": 1, "facing": 0 },
+    { "seconds": 0.33, "forward": 1, "facing": -40 },
+    { "seconds": 0.5 },
+    { "seconds": 3.49, "forward": 1, "facing": 0 },
+    { "seconds": 0.5 },
+    { "seconds": 0.82, "forward": 1, "facing": 90, "pitch": 20 },
+    { "seconds": 0.3 }
+]'
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null
 shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --facing 35 --pitch -8

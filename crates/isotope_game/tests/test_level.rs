@@ -11,6 +11,7 @@ use glam::{Vec3, vec3};
 use isotope_game::local_server;
 use net_memory::Network;
 use physics_api::Command;
+use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 const MAP: &[u8] = include_bytes!("../../../examples/test-level/maps/start.map");
@@ -174,6 +175,39 @@ fn a_player_reaches_every_area_in_a_circle() {
     game.press(vec3(-14.9, 2.8, 1.3));
     game.stand(3.0);
     assert!(game.moved("gate") > 3.0);
+}
+
+#[test]
+fn a_ladder_leads_from_the_store_door_to_the_walkway_and_back() {
+    let mut game = Game::new(1);
+    game.walk(vec3(-25.0, 3.0, 0.0));
+    game.walk(vec3(-17.0, 2.8, 0.0));
+    game.walk(vec3(-13.0, 0.0, 0.0));
+    game.walk(vec3(13.0, 0.0, 0.0));
+    game.walk(vec3(13.0, 4.8, 0.0));
+    let climb = |forward, pitch| Command {
+        forward,
+        yaw: FRAC_PI_2,
+        pitch,
+        ..Default::default()
+    };
+    let mut highest = 0.0f32;
+    for _ in 0..TICKS_PER_SECOND {
+        game.step(|_, _| climb(127, 0.6));
+        highest = highest.max(game.at(0).z);
+    }
+    let top = game.at(0);
+    assert!(top.y > 6.0 && (top.z - 3.2).abs() < 0.01, "{top}");
+    assert!(highest < 3.21, "{highest}");
+    // To the control room, and down backwards.
+    game.walk(vec3(15.6, 6.6, 3.2));
+    game.walk(vec3(13.0, 6.4, 3.2));
+    for _ in 0..TICKS_PER_SECOND {
+        game.step(|_, _| climb(-127, 0.6));
+    }
+    let bottom = game.at(0);
+    assert!(bottom.y < 5.0 && bottom.z.abs() < 0.01, "{bottom}");
+    game.walk(vec3(13.0, 0.0, 0.0));
 }
 
 #[test]

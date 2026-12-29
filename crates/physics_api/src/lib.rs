@@ -27,6 +27,8 @@ pub struct PlayerState {
     pub ducked: bool,
     /// Jumping again needs a new press.
     pub jump_held: bool,
+    /// Jumped off a ladder and is still at it, so must not grab it again.
+    pub off_ladder: bool,
 }
 
 impl PlayerState {
@@ -37,6 +39,7 @@ impl PlayerState {
             on_ground: false,
             ducked: false,
             jump_held: false,
+            off_ladder: false,
         }
     }
 

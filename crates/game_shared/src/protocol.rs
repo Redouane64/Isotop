@@ -30,7 +30,7 @@ use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -366,7 +366,8 @@ impl ToClient {
                 let you = &snapshot.you;
                 let flags = u8::from(you.on_ground)
                     | u8::from(you.ducked) << 1
-                    | u8::from(you.jump_held) << 2;
+                    | u8::from(you.jump_held) << 2
+                    | u8::from(you.off_ladder) << 3;
                 let w = Writer::new(SNAPSHOT).u64(*session);
                 let w = w.u32(snapshot.tick).u32(snapshot.command);
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
@@ -427,7 +428,7 @@ impl ToClient {
             SNAPSHOT => {
                 let (session, tick, command) = (r.u64()?, r.u32()?, r.u32()?);
                 let (position, velocity) = (r.vec3()?, r.vec3()?);
-                let flags = r.flags(7)?;
+                let flags = r.flags(15)?;
                 let count = r.count(MAX_PLAYERS)?;
                 let mut others = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -454,6 +455,7 @@ impl ToClient {
                     on_ground: flags & 1 != 0,
                     ducked: flags & 2 != 0,
                     jump_held: flags & 4 != 0,
+                    off_ladder: flags & 8 != 0,
                 };
                 Self::Snapshot {
                     session,
@@ -521,6 +523,7 @@ mod tests {
         let you = PlayerState {
             on_ground: true,
             jump_held: true,
+            off_ladder: true,
             ..PlayerState::at(Vec3::new(4.0, 5.0, 6.0))
         };
         vec![
