@@ -30,6 +30,7 @@ pub const MODULES: &[&dyn Module] = &[
     &map_text::TextModule,
     &material_toml::MaterialModule,
     &texture_png::PngModule,
+    &mechanisms::MechanismsModule,
 ];
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);

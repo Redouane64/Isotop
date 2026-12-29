@@ -23,7 +23,7 @@ Then play it with `isotope-game --project my-game`.
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`. [Scrolling materials](materials.md) move with `--time`. |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
-`isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`.
+`isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`. `--map machines` is another, with a door, a lift and buttons.
 
 ## Input
 

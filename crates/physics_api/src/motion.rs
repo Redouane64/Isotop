@@ -71,7 +71,8 @@ impl Motion {
             from,
             to,
             start,
-            ticks: (from.distance(to) / per_tick).ceil().max(1.0) as u32,
+            // Rounding must not add a tick.
+            ticks: (from.distance(to) / per_tick - 0.01).ceil().max(1.0) as u32,
         }
     }
 
@@ -82,6 +83,11 @@ impl Motion {
         } else {
             self.from.lerp(self.to, passed as f32 / self.ticks as f32)
         }
+    }
+
+    /// Whether it has left the place where it starts.
+    pub fn has_started(self, tick: u32) -> bool {
+        tick > self.start
     }
 
     pub fn has_arrived(self, tick: u32) -> bool {
@@ -131,6 +137,7 @@ mod tests {
         let motion = Motion::still(Vec3::ZERO).towards(100, up, 0.05);
         assert_eq!(motion.at(100), Vec3::ZERO);
         assert_eq!(motion.at(99), Vec3::ZERO);
+        assert!(!motion.has_started(100) && motion.has_started(101));
         assert!((motion.at(130).z - 1.5).abs() < 1e-5);
         assert!(!motion.has_arrived(159) && motion.has_arrived(160));
         assert_eq!(motion.at(160), up);
