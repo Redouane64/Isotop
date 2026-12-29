@@ -107,7 +107,8 @@ impl Skeleton {
     /// A hard limit, which no setting can raise.
     pub const MAX_BONES: usize = 128;
     pub const MAX_ANIMATIONS: usize = 256;
-    /// Of all animations together. An hour of a dozen moving bones.
+    /// Of all animations together. Six minutes of 60 bones that turn, with 24
+    /// values a second.
     pub const MAX_KEYS: usize = 500_000;
     pub const MAX_SECONDS: f32 = 3600.0;
     const MAX_NAME_BYTES: usize = u8::MAX as usize;
@@ -244,7 +245,7 @@ impl Skeleton {
             })
         });
         let bones = bones.collect::<Result<_, String>>()?;
-        // An empty one takes far more memory than its place in the file.
+        // Short ones take far more memory than their place in the file.
         let count = rest.number()?;
         if count > Self::MAX_ANIMATIONS {
             return Err("has too many animations".into());
@@ -253,7 +254,11 @@ impl Skeleton {
         for _ in 0..count {
             let name = rest.name()?;
             let mut tracks = Vec::new();
-            for _ in 0..rest.number()? {
+            let count = rest.number()?;
+            if count > Self::MAX_BONES * Values::KINDS {
+                return Err("has an animation with too many parts".into());
+            }
+            for _ in 0..count {
                 let head = rest.take(3, 1)?;
                 let count = rest.number()?;
                 if count == 0 {
@@ -370,6 +375,8 @@ impl Track {
 }
 
 impl Values {
+    const KINDS: usize = 3;
+
     fn kind(&self) -> u8 {
         match self {
             Self::Position(_) => 0,
@@ -380,8 +387,8 @@ impl Values {
 }
 
 /// Turns the short way round, at the same speed all the way. As `Quat::slerp`,
-/// but with the same result on every system, because servers and players need
-/// the same poses.
+/// but without the functions of the system, so that the poses of servers and
+/// players differ by no more than rounding.
 fn turn(from: Quat, to: Quat, share: f32) -> Quat {
     let dot = from.dot(to);
     let to = if dot < 0.0 { -to } else { to };
@@ -489,6 +496,21 @@ mod tests {
             let skeleton = arm(vec![track(false, &[0.0, 3.0], values)]);
             let (y, x) = (FRAC_PI_2 / 3.0).sin_cos();
             assert_hand(&skeleton, 1.0, [2.0 * x, 2.0 * y, 0.0]);
+        }
+    }
+
+    /// Each needs its place in memory, even with a single value.
+    #[test]
+    fn too_many_tracks_are_refused_before_they_are_read() {
+        let mut skeleton = arm(vec![]);
+        for (count, expected) in [(384, "too early"), (385, "too many parts")] {
+            let track = track(false, &[0.0], Values::Scale(vec![Vec3::ONE]));
+            skeleton.animations[0].tracks = vec![track; count];
+            let mut bytes = Vec::new();
+            skeleton.encode(&mut bytes);
+            bytes.pop();
+            let error = Skeleton::decode(2, &mut Rest(&bytes)).unwrap_err();
+            assert!(error.contains(expected), "{count}: {error}");
         }
     }
 
