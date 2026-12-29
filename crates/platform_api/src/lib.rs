@@ -69,6 +69,7 @@ pub enum Event {
     },
     /// Keys may be released without an event from now on.
     FocusLost,
+    /// The last event if the system insists, as macOS does for Command+Q.
     CloseRequested,
 }
 
@@ -123,7 +124,8 @@ impl fmt::Display for PlatformError {
 impl Error for PlatformError {}
 
 pub trait Platform {
-    /// Returns when the app asks to exit or fails.
+    /// Returns when the app asks to exit or fails. macOS may end the program
+    /// instead, after [`Event::CloseRequested`]. Call this on the main thread.
     fn run(self: Box<Self>, options: WindowOptions, app: &mut dyn App)
     -> Result<(), PlatformError>;
 }

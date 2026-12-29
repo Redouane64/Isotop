@@ -17,4 +17,10 @@ glow.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 glutin.workspace = true
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "macos")))'.dependencies]
 khronos-egl.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cgl.workspace = true
+libc.workspace = true

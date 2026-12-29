@@ -19,13 +19,13 @@ fn open(name: Option<&str>) -> Result<Box<dyn Renderer>, RenderError> {
     registry.take::<Renderers>().unwrap().open(name, TARGET)
 }
 
-/// Outside Linux, OpenGL only draws to windows, and tests have none.
+/// On Windows, OpenGL only draws to windows, and tests have none.
 fn backends() -> impl Iterator<Item = Backend> {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
     let renderers = registry.take::<Renderers>().unwrap().0;
     renderers
         .into_iter()
-        .filter(|b| b.name != "gl" || cfg!(target_os = "linux"))
+        .filter(|b| b.name != "gl" || !cfg!(windows))
 }
 
 fn load_room(renderer: &mut dyn Renderer) -> Scene {
