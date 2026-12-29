@@ -6,7 +6,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       isotope.toml      settings, described below
       maps/             maps, described in maps.md
       models/           Blender and glTF files
-      textures/         pictures
+      textures/         pictures, described in assets.md
       sounds/           recordings
       scripts/          game rules
       .gitignore        leaves out logs and Blender's backups
@@ -89,7 +89,7 @@ A mistake stops the project from opening. The error names the file, the line and
 
     isotope.toml, line 14: invalid value: integer `90000`, expected a whole number from 1 to 50000
 
-A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link. Links deeper inside the folders are not looked for, so whatever loads a file from them must check it too.
+A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link. `check-project` does not look for links deeper inside the folders. [Loading a file](assets.md) through one that leads outside fails.
 
 ## For programs
 

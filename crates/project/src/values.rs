@@ -8,6 +8,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
 
+use assets::{Name, is_portable_name};
 use serde::de::{Deserialize, Deserializer, Error, Unexpected, Visitor};
 
 /// What a text must look like.
@@ -112,9 +113,7 @@ impl Rule for MapPathRule {
         "a file in the maps folder, such as \"maps/start.map\", of at most 64 bytes";
 
     fn allows(text: &str) -> bool {
-        text.len() <= MAX_MAP_PATH
-            && text.starts_with("maps/")
-            && text.split('/').all(is_portable_name)
+        text.len() <= MAX_MAP_PATH && text.starts_with("maps/") && Name::new(text).is_ok()
     }
 }
 
@@ -127,31 +126,8 @@ impl Rule for NewFilePathRule {
         without .. or special characters";
 
     fn allows(text: &str) -> bool {
-        text.len() <= 200 && text.split('/').all(is_portable_name)
+        Name::new(text).is_ok()
     }
-}
-
-/// Whether Windows, Linux and macOS all take this as the name of one file or
-/// folder. The parent folder `..` is not one.
-fn is_portable_name(name: &str) -> bool {
-    let special = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    (1..=64).contains(&name.chars().count())
-        && !name.starts_with(['.', '-', ' '])
-        && !name.ends_with(['.', ' '])
-        && !name.contains(special)
-        && !is_windows_device(name)
-}
-
-/// Windows takes these for devices, whatever ending they have.
-fn is_windows_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or_default().trim_end();
-    let stem = stem.to_ascii_uppercase();
-    let port = stem
-        .strip_prefix("COM")
-        .or_else(|| stem.strip_prefix("LPT"));
-    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-        || port
-            .is_some_and(|n| n.chars().count() == 1 && n.contains(|c| "0123456789¹²³".contains(c)))
 }
 
 /// A whole number within limits.
