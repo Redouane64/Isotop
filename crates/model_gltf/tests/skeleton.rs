@@ -277,7 +277,11 @@ fn broken_skeletons_are_refused_with_a_reason() {
     let channel = "/animations/0/channels/0";
     let cases = [
         ("/skins/0/joints".into(), json!([]), "without bones"),
-        ("/skins/0/joints".into(), json!([0; 129].as_slice()), "128 bones"),
+        (
+            "/skins/0/joints".into(),
+            json!([0; 129].as_slice()),
+            "128 bones",
+        ),
         ("/skins/0/joints".into(), json!([0]), "a bone that does not"),
         ("/skins/0/joints".into(), json!([0, 9]), "not in its scene"),
         ("/skins/0/joints".into(), json!([0, 0]), "different poses"),
