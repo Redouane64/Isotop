@@ -22,6 +22,7 @@ pub const MODULES: &[&dyn Module] = &[
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &texture_png::PngModule,
+    &mcp::McpModule,
 ];
 
 /// Every command of this program: those that modules put in the registry, those
@@ -39,6 +40,7 @@ pub fn context(workspace: PathBuf) -> Context {
     let mut context = Context::default();
     context.insert(Workspace {
         folder: workspace,
+        project: None,
         modules: modules::names(MODULES),
     });
     context

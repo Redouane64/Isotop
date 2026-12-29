@@ -12,12 +12,15 @@ use std::path::PathBuf;
 
 const HELP: &str = "\
 isotope-editor [options] COMMAND [--INPUT VALUE]...
+isotope-editor [options] --mcp PROJECT
 
   --workspace FOLDER  the folder that holds your projects (default: this one)
   --input JSON        all of the command's input as one JSON object, or - to
                       read that from standard input
   --json              print the result, or the error, as one line of JSON
   --confirm           the user agreed to this very call
+  --mcp PROJECT       let coding agents on this computer work in the project in
+                      this folder, until you stop the program
   --help              explain the command, or list them all
 
 Exit codes: 0 done, 1 the command failed, 2 the command or its input is wrong,
@@ -33,6 +36,12 @@ const CRASHED: u8 = 101;
 pub enum Asked {
     Help(String),
     Run(Request),
+    /// To let agents work in a project.
+    Serve {
+        project: String,
+        workspace: PathBuf,
+        json: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -60,6 +69,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     let mut command: Option<&CommandInfo> = None;
     let mut workspace = None;
     let mut whole_input = None;
+    let mut project = None;
     let mut fields = Map::new();
     let (mut json, mut confirmed, mut help) = (false, false, false);
     let mut args = args.into_iter();
@@ -100,10 +110,11 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             .ok_or_else(|| wrong(&format!("--{name}"), "a value", "nothing"))?;
         let repeated = match (name, schema) {
             ("workspace", _) => workspace.replace(PathBuf::from(value)).is_some(),
+            ("mcp", None) => project.replace(value).is_some(),
             ("input", _) => whole_input.replace(value).is_some(),
             (_, Some(schema)) => fields.insert(field, read_value(schema, value)).is_some(),
             (_, None) => {
-                let expected = "--workspace, --input, --json, --confirm or --help before the name \
+                let expected = "--workspace, --input, --mcp, --json, --confirm or --help before the name \
                     of the command, and its input after that";
                 return Err(wrong(&format!("--{name}"), expected, "another option"));
             }
@@ -118,6 +129,18 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             None => overview(commands),
         }));
     }
+    let workspace = workspace.unwrap_or_else(|| ".".into());
+    if let Some(project) = project {
+        // Nobody can agree beforehand to calls that an agent has yet to make.
+        if command.is_some() || whole_input.is_some() || confirmed {
+            return Err(wrong("--mcp", "no command, --input or --confirm", "one"));
+        }
+        return Ok(Asked::Serve {
+            project,
+            workspace,
+            json,
+        });
+    }
     let command = command.ok_or_else(|| wrong("COMMAND", "a command; see --help", "nothing"))?;
     let input = match whole_input {
         Some(_) if !fields.is_empty() => {
@@ -130,7 +153,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     Ok(Asked::Run(Request {
         command: command.name.clone(),
         input,
-        workspace: workspace.unwrap_or_else(|| ".".into()),
+        workspace,
         json,
         confirmed,
     }))
@@ -225,6 +248,33 @@ pub fn run(commands: &Commands, context: &mut Context, request: Request) -> Answ
     }
 }
 
+/// Tells the model of an agent what it can't see in the commands themselves.
+pub fn instructions(project: &str) -> String {
+    format!(
+        "These are the commands of the Isotope Editor, for the open project. They reach only its \
+         folder, {project}: always give {project} as `folder`, because maps of the engine \
+         itself are used without it, and start the names of new files with {project}/. Errors \
+         name the file and line, and how to fix it. No command replaces a file."
+    )
+}
+
+/// Tells people how to connect an agent, or as JSON, a program.
+pub fn invitation(project: &str, url: &str, secret: &str, json: bool) -> String {
+    if json {
+        return format!("{}\n", json!({ "url": url, "secret": secret }));
+    }
+    format!(
+        "Coding agents on this computer can now work in the project {project}.\n\n\
+         \x20 address  {url}\n\
+         \x20 header   Authorization: Bearer {secret}\n\n\
+         For Claude Code, run this in another terminal:\n\n\
+         \x20 claude mcp add --transport http isotope {url} --header \"Authorization: Bearer \
+         {secret}\"\n\n\
+         Give the secret only to agents you trust. It works until you stop this program with \
+         Ctrl+C.\n"
+    )
+}
+
 impl Answer {
     pub fn text(text: String) -> Self {
         Self {
@@ -249,10 +299,7 @@ impl Answer {
             }
         };
         let text = if json {
-            let mut value = serde_json::to_value(error).expect("an error is plain data");
-            if value["message"].is_null() {
-                value["message"] = error.to_string().into();
-            }
+            let mut value = error.to_json();
             if let Some(fix) = fix {
                 value["fix"] = fix.into();
             }
