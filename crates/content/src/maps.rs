@@ -14,7 +14,7 @@ pub struct Maps {
 }
 
 impl Maps {
-    /// What maps name, such as textures. Converted files are kept in this
+    /// What maps name: materials and textures. Converted files are kept in this
     /// person's cache.
     pub fn assets(&self, importers: Importers) -> Result<Assets, assets::Error> {
         let mut sources: Vec<Box<dyn Source>> = Vec::new();
@@ -29,7 +29,11 @@ impl Maps {
             };
             cache.inspect_err(warn).ok()
         });
-        Ok(Assets::new(sources, importers, cache))
+        let assets = Assets::new(sources, importers, cache);
+        Ok(match &self.project {
+            Some(project) => assets.with_texture_size(project.settings.texture_size()),
+            None => assets,
+        })
     }
 
     /// The name of the map that opens first.

@@ -107,7 +107,7 @@ pub fn read_file(path: &Path, max: usize) -> Result<Vec<u8>, Error> {
 }
 
 fn too_large(max: usize) -> Error {
-    Error::Other(format!("is larger than {max} bytes"))
+    Error::Other(format!("is larger than {max} bytes").into())
 }
 
 /// The system's own message can hold more than the kind says, such as a path.

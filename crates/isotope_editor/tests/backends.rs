@@ -3,13 +3,16 @@
 
 //! Every backend must pass these. A new renderer is done when it does.
 
+use assets::{Assets, Name, Source, Stamp};
 use game_client::scene::{Figure, Scene, camera};
 use glam::Vec3;
 use modules::assemble;
 use render_api::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::f32::consts::PI;
 use std::io::Write;
 use std::process::Command;
+use std::time::Duration;
 
 const TARGET: Target = Target::Offscreen {
     width: 640,
@@ -76,9 +79,14 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     };
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
-    draw(renderer, camera, &scene.draws(&[], &[])).unwrap();
+    draw(renderer, camera, &scene.draws(&[], &[], Duration::ZERO)).unwrap();
     renderer.resize(640, 360).unwrap();
-    draw(renderer, camera, &scene.draws(&[figure], &[])).unwrap();
+    draw(
+        renderer,
+        camera,
+        &scene.draws(&[figure], &[], Duration::ZERO),
+    )
+    .unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
 }
@@ -95,7 +103,7 @@ box min 8 -9 -9 max 9 9 9 texture metal";
         let mut renderer = open(Some(backend.name)).unwrap();
         let scene = load(renderer.as_mut(), map);
         let mut picture = |movers: &[Vec3]| {
-            let draws = scene.draws(&[], movers);
+            let draws = scene.draws(&[], movers, Duration::ZERO);
             draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
             renderer.capture().unwrap().rgba
         };
@@ -148,6 +156,208 @@ fn backends_draw_the_same_picture() {
     }
 }
 
+/// Files by name.
+struct Files(HashMap<&'static str, Vec<u8>>);
+
+impl Source for Files {
+    fn read(&self, name: &Name, _: usize) -> Result<Vec<u8>, assets::Error> {
+        let file = self.0.get(name.as_str()).cloned();
+        file.ok_or(assets::Error::Missing)
+    }
+
+    fn stamp(&self, _: &Name) -> Option<Stamp> {
+        None
+    }
+}
+
+/// Of any size and with every alpha: colored rings that fade out.
+fn rings(width: u32, height: u32) -> Vec<u8> {
+    let pixels = (0..width * height).flat_map(|i| {
+        let (x, y) = ((i % width) as f32, (i / width) as f32);
+        let (x, y) = (x / width as f32 - 0.5, y / height as f32 - 0.5);
+        let ring = (x.hypot(y) * 40.0).sin() * 0.5 + 0.5;
+        let color = [ring, 1.0 - ring, x + 0.5, (1.4 - 2.0 * x.hypot(y)).min(1.0)];
+        color.map(|c| (c * 255.0) as u8)
+    });
+    png(width, height, &pixels.collect::<Vec<_>>())
+}
+
+fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(rgba).unwrap();
+    writer.finish().unwrap();
+    file
+}
+
+/// Draws a map whose materials and textures are in `files`.
+fn draw_with(
+    backend: &str,
+    map: &str,
+    files: &[(&'static str, Vec<u8>)],
+    camera: Camera,
+    (movers, time): (&[Vec3], Duration),
+) -> Image {
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let files = Files(files.iter().cloned().collect());
+    let importers = registry.take().unwrap();
+    let assets = Assets::new(vec![Box::new(files)], importers, None);
+    let map = (map_text::FORMAT.parse)(map.as_bytes()).unwrap();
+    let mut renderer = open(Some(backend)).unwrap();
+    let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+    draw(renderer.as_mut(), camera, &scene.draws(&[], movers, time)).unwrap();
+    // A second frame must not see what the first one left.
+    draw(renderer.as_mut(), camera, &scene.draws(&[], movers, time)).unwrap();
+    renderer.capture().unwrap()
+}
+
+/// How many percent of the pixels differ visibly.
+fn difference(a: &Image, b: &Image) -> f64 {
+    let (a, b) = (a.rgba.as_chunks::<4>().0, b.rgba.as_chunks::<4>().0);
+    assert_eq!(a.len(), b.len());
+    let differs = |(a, b): &(&[u8; 4], &[u8; 4])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 8);
+    a.iter().zip(b).filter(differs).count() as f64 / a.len() as f64 * 100.0
+}
+
+/// A panel with the material `panel`, in front of others that show through.
+/// Nothing reaches behind the camera, for the sake of `clips_wrongly`.
+const PANELS: &str = "isotope-map 1
+ambient 60 60 70
+light at 0 -4 3 brightness 1.5 radius 12
+spawn at 0 -5 0
+box min -6 -2 -0.5 max 6 6 0 texture tiles
+box min -6 4 0 max 6 4.5 5 texture bricks
+box min -2 0 0.5 max 1 0.2 3.5 texture panel
+box min -1 1 0.2 max 2 1.2 3 texture panel tile 0.7
+box min 0 2 0 max 3 2.2 2.5 texture crate turn 10";
+
+#[test]
+fn backends_draw_every_material_setting_the_same() {
+    let camera = camera(Vec3::new(-1.0, -4.0, 2.2), 1.35, -0.05);
+    let picture = |backend: &str, settings: &str| {
+        let material = format!("texture = \"rings\"\n{settings}").into_bytes();
+        // Not a power of two, which every size of the picture has to cope with.
+        let texture = ("textures/rings.png", rings(150, 85));
+        let files = [("materials/panel.toml", material), texture];
+        draw_with(
+            backend,
+            PANELS,
+            &files,
+            camera,
+            (&[], Duration::from_millis(1300)),
+        )
+    };
+    let mut seen: Vec<(&str, Image)> = Vec::new();
+    for settings in [
+        "",
+        "scale = 2.5",
+        "scale = 0.125",
+        "scroll = [0.3, -0.2]",
+        "glow = 0.6",
+        "transparency = \"cut-out\"",
+        "transparency = \"blended\"",
+        "transparency = \"cut-out\"\nscale = 0.25\nglow = 1\nscroll = [9, 7]",
+        "transparency = \"blended\"\nscale = 0.25\nglow = 1\nscroll = [9, 7]",
+    ] {
+        let reference = picture("soft", settings);
+        for (other, image) in &seen {
+            let percent = difference(&reference, image);
+            assert!(percent > 2.0, "{settings:?} looks like {other:?}");
+        }
+        for backend in backends() {
+            let percent = difference(&picture(backend.name, settings), &reference);
+            let report = format!(
+                "{}: {percent:.3}% differs with {settings:?}\n",
+                backend.name
+            );
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
+            assert!(percent < 0.5, "{report}");
+        }
+        seen.push((settings, reference));
+    }
+}
+
+/// Far away, a fine pattern becomes its average instead of flickering.
+#[test]
+fn distant_surfaces_do_not_flicker() {
+    let map = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
+        box min 100 -130 -75 max 101 130 75 texture stripes tile 0.5";
+    let stripes = |i: u32| match i % 2 {
+        0 => [255, 255, 255, 255],
+        _ => [0, 0, 0, 255],
+    };
+    let stripes = png(64, 64, &(0..64 * 64).flat_map(stripes).collect::<Vec<_>>());
+    for backend in backends() {
+        let files = [("textures/stripes.png", stripes.clone())];
+        let camera = camera(Vec3::ZERO, 0.0, 0.0);
+        let image = draw_with(backend.name, map, &files, camera, (&[], Duration::ZERO));
+        let is_gray = |p: &[u8; 4]| p[..3].iter().all(|c| c.abs_diff(128) <= 2);
+        assert!(image.rgba.as_chunks().0.iter().all(is_gray));
+    }
+}
+
+#[test]
+fn blended_surfaces_mix_from_far_to_near() {
+    let panes = [
+        ("red", 1, [255, 0, 0]),
+        ("green", 2, [0, 255, 0]),
+        ("blue", 3, [0, 0, 255]),
+    ];
+    let mut files = Vec::new();
+    for (material, texture, color) in [
+        ("materials/red.toml", "textures/red.png", panes[0].2),
+        ("materials/green.toml", "textures/green.png", panes[1].2),
+        ("materials/blue.toml", "textures/blue.png", panes[2].2),
+    ] {
+        let name = &texture[9..texture.len() - 4];
+        let text = format!("texture = \"{name}\"\ntransparency = \"blended\"\nglow = 1");
+        files.push((material, text.into_bytes()));
+        files.push((texture, png(1, 1, &[color[0], color[1], color[2], 128])));
+    }
+    let map = |order: [usize; 3]| {
+        let boxes = order.map(|i| {
+            let (name, x, _) = panes[i];
+            let entity = if name == "red" { "entity red" } else { "" };
+            format!("box min {x} -2 -2 max {x}.2 2 2 texture {name} {entity}\n")
+        });
+        let boxes = boxes.concat();
+        format!("isotope-map 1\nspawn at 0 0 0\nentity door name red\n{boxes}")
+    };
+    for backend in backends() {
+        // Red is the nearest, or from the other side the furthest. It also is when
+        // it moves there.
+        let moved = Vec3::X * 3.0;
+        for (x, yaw, red, expected) in [
+            (0.0, 0.0, Vec3::ZERO, [128, 64, 32]),
+            (5.0, PI, Vec3::ZERO, [32, 64, 128]),
+            (0.0, 0.0, moved, [32, 128, 64]),
+        ] {
+            for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+                let camera = camera(Vec3::new(x, 0.0, 0.0), yaw, 0.0);
+                let image = draw_with(
+                    backend.name,
+                    &map(order),
+                    &files,
+                    camera,
+                    (&[red], Duration::ZERO),
+                );
+                let middle = &image.rgba[(180 * 640 + 320) * 4..][..4];
+                let close = expected
+                    .iter()
+                    .zip(middle)
+                    .all(|(a, b)| b.abs_diff(*a) <= 2);
+                assert!(
+                    close && middle[3] == 255,
+                    "{} {order:?} {middle:?}",
+                    backend.name
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn backends_reject_bad_data_and_stale_ids() {
     for backend in backends() {
@@ -170,6 +380,18 @@ fn backends_reject_bad_data_and_stale_ids() {
             height: 2,
             rgba: &[0; 4],
             wrap: Wrap::Clamp,
+            has_smaller: false,
+        };
+        assert!(matches!(
+            r.create_texture(&bad),
+            Err(RenderError::InvalidData(_))
+        ));
+
+        // The picture, but no smaller versions of it.
+        let bad = TextureData {
+            rgba: &[0; 16],
+            has_smaller: true,
+            ..bad
         };
         assert!(matches!(
             r.create_texture(&bad),
@@ -178,7 +400,7 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(&[], &[]);
+        let draws = load(r.as_mut(), YARD).draws(&[], &[], Duration::ZERO);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);
@@ -233,6 +455,7 @@ fn game_code_depends_only_on_interfaces() {
         "net_udp",
         "net_memory",
         "map_text",
+        "material_toml",
         "texture_png",
     ];
     for package in ["game_shared", "game_client", "game_server"] {

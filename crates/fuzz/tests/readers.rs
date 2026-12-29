@@ -36,6 +36,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::loader::Loader::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
+    (
+        "content::materials::Found::new",
+        "only looks whether there is a file",
+    ),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (

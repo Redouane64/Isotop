@@ -2,13 +2,12 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use std::ffi::OsString;
-use std::fmt;
 use std::path::{Path, PathBuf};
 
-use serde::de::{DeserializeOwned, Deserializer, Unexpected, Visitor};
+use serde::de::{DeserializeOwned, Deserializer};
 use serde_spanned::Spanned;
 
-use crate::values::{Line, MapPath, Number, Version};
+use crate::values::{Line, MapPath, Number, Version, number_within};
 use crate::{Error, read};
 
 /// Far more than any settings need.
@@ -37,8 +36,17 @@ pub struct ProjectSettings {
     pub start_map: Spanned<MapPath>,
     #[serde(default)]
     pub modules: Vec<Spanned<Line>>,
+    texture_size: Option<Number<1, { HARD_LIMIT.texture_size }>>,
     #[serde(default)]
     pub models: ModelBudgets,
+}
+
+impl ProjectSettings {
+    /// Largest width and height of a texture in a map. Larger ones are reduced.
+    pub fn texture_size(&self) -> u32 {
+        self.texture_size
+            .map_or(HARD_LIMIT.texture_size, |size| size.0)
+    }
 }
 
 impl SettingsFile for ProjectSettings {
@@ -152,26 +160,7 @@ impl SettingsFile for PlayerSettings {
 }
 
 fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
-    struct Sensitivity;
-    impl Visitor<'_> for Sensitivity {
-        type Value = f64;
-
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("a number from 0.1 to 20")
-        }
-
-        fn visit_i64<E: serde::de::Error>(self, n: i64) -> Result<f64, E> {
-            self.visit_f64(n as f64)
-        }
-
-        fn visit_f64<E: serde::de::Error>(self, n: f64) -> Result<f64, E> {
-            match (0.1..=20.0).contains(&n) {
-                true => Ok(n),
-                false => Err(E::invalid_value(Unexpected::Float(n), &self)),
-            }
-        }
-    }
-    deserializer.deserialize_f64(Sensitivity)
+    number_within(deserializer, 0.1..=20.0)
 }
 
 /// What suits one computer. These may come to name programs to run, so they are

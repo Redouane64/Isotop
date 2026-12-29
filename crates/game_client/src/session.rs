@@ -19,7 +19,7 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, Physics, PlayerState};
+use physics_api::{Bounds, Command, Physics, PlayerState, Touched};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
@@ -102,6 +102,7 @@ struct World {
 
 struct Predicted {
     state: PlayerState,
+    touched: Touched,
     eye: Glide,
 }
 
@@ -147,6 +148,11 @@ impl Session {
     /// This player, as predicted. `None` until the server has answered.
     pub fn player(&self) -> Option<&PlayerState> {
         Some(&self.world.as_ref()?.player.as_ref()?.state)
+    }
+
+    /// What this player stands on, as its position in the map's textures.
+    pub fn ground(&self) -> Option<usize> {
+        self.world.as_ref()?.player.as_ref()?.touched.ground
     }
 
     /// Call every frame, with a clock that starts anywhere.
@@ -357,8 +363,9 @@ impl World {
                 .advance(physics, self.last_command, &mut player.state);
             self.movers.advance_view();
             let before = player.state;
-            self.physics
-                .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
+            player.touched =
+                self.physics
+                    .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
             player.advance_view(&before);
             packets.push(self.input());
         }
@@ -424,7 +431,11 @@ impl World {
             }
             None => {
                 let eye = Glide::new(Predicted::eye_of(&state));
-                self.player = Some(Predicted { state, eye });
+                self.player = Some(Predicted {
+                    state,
+                    touched: Touched::default(),
+                    eye,
+                });
                 self.movers.show();
             }
         }

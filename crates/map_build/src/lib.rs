@@ -45,11 +45,18 @@ pub struct Part {
 }
 
 /// Fails only if the map needs more lightmaps or more work than the limits.
-pub fn build(map: &Map) -> Result<Level, &'static str> {
-    calculate(map, |_| true)
+/// `see_through` says for each of the map's textures whether anything behind it
+/// can be seen.
+pub fn build(map: &Map, see_through: &[bool]) -> Result<Level, &'static str> {
+    calculate(map, see_through, |_| true)
 }
 
-fn calculate(map: &Map, mut on_progress: impl FnMut(f32) -> bool) -> Result<Level, &'static str> {
+fn calculate(
+    map: &Map,
+    see_through: &[bool],
+    mut on_progress: impl FnMut(f32) -> bool,
+) -> Result<Level, &'static str> {
+    let shapes = Shapes::new(map, see_through);
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
@@ -64,7 +71,7 @@ fn calculate(map: &Map, mut on_progress: impl FnMut(f32) -> bool) -> Result<Leve
         .collect();
     for (done, &(mover, face)) in (1..).zip(&faces) {
         let grid = Grid::new(face);
-        let mut around = Around::new(map, face);
+        let mut around = Around::new(map, &shapes, face);
         if mover.is_some() {
             // What covers a door now may not when it has opened.
             around.covers.clear();
@@ -175,6 +182,25 @@ impl Shelf {
     }
 }
 
+struct Shapes<'a> {
+    solid: Vec<&'a Brush>,
+    /// Those with at least one see-through face. Light passes through them as if
+    /// they were not there.
+    see_through: Vec<&'a Brush>,
+}
+
+impl<'a> Shapes<'a> {
+    fn new(map: &'a Map, see_through: &[bool]) -> Self {
+        let is_see_through =
+            |face: &Face| see_through.get(face.paint.texture).copied() == Some(true);
+        let (see_through, solid) = map
+            .brushes
+            .iter()
+            .partition(|brush| brush.faces().iter().any(is_see_through));
+        Self { solid, see_through }
+    }
+}
+
 /// What can matter to the light on one face.
 struct Around<'a> {
     /// Brushes that may cover parts of the face.
@@ -184,26 +210,40 @@ struct Around<'a> {
 }
 
 impl<'a> Around<'a> {
-    fn new(map: &'a Map, face: &Face) -> Self {
+    fn new(map: &'a Map, shapes: &Shapes<'a>, face: &Face) -> Self {
         // Light is calculated slightly above the face.
         let min = face.corners().iter().copied().fold(Vec3::MAX, Vec3::min) - 0.02;
         let max = face.corners().iter().copied().fold(Vec3::MIN, Vec3::max) + 0.02;
-        let within = |min: Vec3, max: Vec3| -> Vec<&Brush> {
+        let within = |shapes: &[&'a Brush], min: Vec3, max: Vec3| -> Vec<&'a Brush> {
             let touches = |b: &&Brush| {
                 let (low, high) = b.bounds();
                 low.cmple(max).all() && high.cmpge(min).all()
             };
-            map.brushes.iter().filter(touches).collect()
+            shapes.iter().copied().filter(touches).collect()
         };
+        // What is behind glass can be seen, but not the seam between two panes.
+        let same = |b: &&Brush| {
+            let mut faces = b.faces().iter();
+            faces.all(|f| f.paint.texture == face.paint.texture)
+        };
+        let mut covers = within(&shapes.solid, min, max);
+        covers.extend(
+            within(&shapes.see_through, min, max)
+                .into_iter()
+                .filter(same),
+        );
         let reaches = |l: &&Light| {
             let height = face.plane.normal.dot(l.position) - face.plane.distance;
             height > 0.0 && l.position.distance(l.position.clamp(min, max)) < l.radius
         };
         let lights = map.lights.iter().filter(reaches);
         Self {
-            covers: within(min, max),
+            covers,
             lights: lights
-                .map(|l| (l, within(min.min(l.position), max.max(l.position))))
+                .map(|l| {
+                    let (min, max) = (min.min(l.position), max.max(l.position));
+                    (l, within(&shapes.solid, min, max))
+                })
                 .collect(),
         }
     }
@@ -413,7 +453,7 @@ mod tests {
 
     #[test]
     fn light_fades_with_distance_and_casts_shadows() {
-        let level = build(&map_text::parse(ROOM.as_bytes()).unwrap()).unwrap();
+        let level = build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]).unwrap();
         assert_eq!(floor(&level, 0.0, 0.0), 10, "the shelf shades the middle");
         assert!(floor(&level, 1.5, 0.0) > 80);
         assert!(floor(&level, 1.5, 0.0) > floor(&level, 3.5, 0.0));
@@ -426,7 +466,7 @@ mod tests {
         let mut map = map_text::parse(ROOM.as_bytes()).unwrap();
         map.brushes = vec![map.brushes[0].clone(); map_api::MAX_BRUSHES];
         map.lights = vec![map.lights[0]; map_api::MAX_LIGHTS];
-        assert!(build(&map).is_err());
+        assert!(build(&map, &[]).is_err());
     }
 
     #[test]
@@ -434,7 +474,7 @@ mod tests {
         let map = format!("{ROOM}\nbox min -3 -3 -0.8 max -2 -2 -0.2 texture hidden");
         let map = map_text::parse(map.as_bytes()).unwrap();
         let hidden = map.textures.iter().position(|t| t == "hidden").unwrap();
-        let level = build(&map).unwrap();
+        let level = build(&map, &[]).unwrap();
         assert!(level.parts.iter().all(|p| p.texture != hidden));
     }
 
@@ -444,17 +484,44 @@ mod tests {
             format!("{ROOM} entity door\nentity door name door").as_bytes(), // The shelf.
         )
         .unwrap();
-        let level = build(&map).unwrap();
+        let level = build(&map, &[]).unwrap();
         assert!(floor(&level, 0.0, 0.0) > 80, "the shelf's shadow is gone");
 
         let sunk = "box min -3 -3 -0.8 max -2 -2 0 texture hidden entity door";
         let map = format!("{ROOM}\nentity door name door\n{sunk}\n{sunk}");
         let map = map_text::parse(map.as_bytes()).unwrap();
-        let level = build(&map).unwrap();
+        let level = build(&map, &[]).unwrap();
         let hidden: Vec<_> = level.parts.iter().filter(|p| p.mover == Some(0)).collect();
         let triangles: usize = hidden.iter().map(|p| p.indices.len() / 3).sum();
         assert_eq!(triangles, 2 * 6 * 2);
         assert!(level.parts.iter().any(|p| p.mover.is_none()));
+    }
+
+    #[test]
+    fn light_and_views_pass_through_glass() {
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        let level = build(&map, &[false, true]).unwrap();
+        assert!(floor(&level, 0.0, 0.0) > 80, "a glass shelf has no shadow");
+
+        // Two panes that touch each other, between two walls.
+        let map = "isotope-map 1
+            ambient 10 10 10
+            spawn at 0 0 0
+            box min 0 0 0 max 1 1 1 texture wall
+            box min 1 0 0 max 2 1 1 texture glass
+            box min 2 0 0 max 3 1 1 texture glass
+            box min 3 0 0 max 4 1 1 texture wall";
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let faces = |see_through| {
+            let level = build(&map, see_through).unwrap();
+            let count = |texture| {
+                let parts = level.parts.iter().filter(|p| p.texture == texture);
+                parts.map(|p| p.indices.len() / 6).sum::<usize>()
+            };
+            [count(0), count(1)]
+        };
+        assert_eq!(faces(&[]), [5 + 5, 4 + 4]);
+        assert_eq!(faces(&[false, true]), [6 + 6, 4 + 4]);
     }
 
     #[test]

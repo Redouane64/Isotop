@@ -34,36 +34,65 @@ impl Module for SoftModule {
 const MAX_TEXTURE: u32 = 8192;
 
 struct Texture {
-    width: i64,
-    height: i64,
-    rgba: Vec<u8>,
+    /// The largest first, and at least one.
+    versions: Vec<Picture>,
     wrap: Wrap,
 }
 
-impl Texture {
-    fn texel(&self, x: i64, y: i64) -> Vec3 {
-        let (x, y) = match self.wrap {
-            Wrap::Repeat => (x.rem_euclid(self.width), y.rem_euclid(self.height)),
-            Wrap::Clamp => (x.clamp(0, self.width - 1), y.clamp(0, self.height - 1)),
-        };
-        let i = ((y * self.width + x) * 4) as usize;
-        Vec3::new(
-            self.rgba[i].into(),
-            self.rgba[i + 1].into(),
-            self.rgba[i + 2].into(),
-        ) / 255.0
-    }
+struct Picture {
+    width: i64,
+    height: i64,
+    pixels: Vec<[u8; 4]>,
+}
 
+impl Texture {
+    /// Trilinear. `right` and `down` are how much `uv` changes from this pixel of
+    /// the screen to the next, which decides on the versions as OpenGL does.
+    fn sample(&self, uv: Vec2, right: Vec2, down: Vec2) -> Vec4 {
+        let first = &self.versions[0];
+        let size = Vec2::new(first.width as f32, first.height as f32);
+        let step = (right * size)
+            .length_squared()
+            .max((down * size).length_squared());
+        if self.versions.len() == 1 || step <= 1.0 {
+            return first.sample(uv, self.wrap);
+        }
+        let last = self.versions.len() - 1;
+        // The last one if the step is not a number.
+        let level = (step.log2() / 2.0).min(last as f32);
+        let (above, t) = (level as usize, level.fract());
+        let near = self.versions[above].sample(uv, self.wrap);
+        if above == last {
+            return near;
+        }
+        near.lerp(self.versions[above + 1].sample(uv, self.wrap), t)
+    }
+}
+
+impl Picture {
     /// Bilinear, sampling at texel centres as GPUs do.
-    fn sample(&self, uv: Vec2) -> Vec3 {
+    fn sample(&self, uv: Vec2, wrap: Wrap) -> Vec4 {
         let p = uv * Vec2::new(self.width as f32, self.height as f32) - 0.5;
-        let (base, t) = (p.floor(), p - p.floor());
-        let (x, y) = (base.x as i64, base.y as i64);
+        let floor = p.floor();
+        let t = p - floor;
+        let place = |at: i64, size: i64| match wrap {
+            Wrap::Repeat => at.rem_euclid(size) as usize,
+            Wrap::Clamp => at.clamp(0, size - 1) as usize,
+        };
+        let (x, y) = (floor.x as i64, floor.y as i64);
         // Far coordinates end at the largest number.
         let (right, below) = (x.saturating_add(1), y.saturating_add(1));
-        let top = self.texel(x, y).lerp(self.texel(right, y), t.x);
-        let bottom = self.texel(x, below).lerp(self.texel(right, below), t.x);
-        top.lerp(bottom, t.y)
+        let columns = [place(x, self.width), place(right, self.width)];
+        let row = |y| {
+            let start = place(y, self.height) * self.width as usize;
+            let [a, b] = columns.map(|x| {
+                let [r, g, b, a] = self.pixels[start + x];
+                Vec4::new(r.into(), g.into(), b.into(), a.into())
+            });
+            a + (b - a) * t.x
+        };
+        let (top, bottom) = (row(y), row(below));
+        (top + (bottom - top) * t.y) / 255.0
     }
 }
 
@@ -74,12 +103,18 @@ struct Corner {
     light_uv: Vec2,
 }
 
+struct Mesh {
+    vertices: Vec<Vertex>,
+    indices: Vec<u32>,
+    middle: Vec3,
+}
+
 struct Soft {
     width: u32,
     height: u32,
     color: Vec<u8>,
     depth: Vec<f32>,
-    meshes: HashMap<MeshId, (Vec<Vertex>, Vec<u32>)>,
+    meshes: HashMap<MeshId, Mesh>,
     textures: HashMap<TextureId, Texture>,
     next_id: u32,
 }
@@ -134,6 +169,14 @@ impl Soft {
     }
 }
 
+/// What a draw looks like.
+struct Paint<'a> {
+    albedo: &'a Texture,
+    lightmap: Option<&'a Texture>,
+    transparency: Transparency,
+    glow: f32,
+}
+
 struct Raster<'a> {
     width: u32,
     height: u32,
@@ -142,7 +185,7 @@ struct Raster<'a> {
 }
 
 impl Raster<'_> {
-    fn triangle(&mut self, tri: [Corner; 3], albedo: &Texture, lightmap: Option<&Texture>) {
+    fn triangle(&mut self, tri: [Corner; 3], paint: &Paint) {
         let size = Vec2::new(self.width as f32, self.height as f32);
         // x, y in pixels; z = depth; w = 1/w for perspective correction.
         let p = tri.map(|c| {
@@ -156,6 +199,17 @@ impl Raster<'_> {
         let area = edge(p[0], p[1], p[2].x, p[2].y);
         if area >= 0.0 {
             return;
+        }
+        // How the share of each corner, its w and its uv change along the screen.
+        let along = [(1, 2), (2, 0), (0, 1)].map(|(a, b)| p[a] - p[b]);
+        let (mut w_right, mut w_down) = (0.0, 0.0);
+        let (mut uv_right, mut uv_down) = (Vec2::ZERO, Vec2::ZERO);
+        for i in 0..3 {
+            let (right, down) = (along[i].y / area * p[i].w, -along[i].x / area * p[i].w);
+            w_right += right;
+            w_down += down;
+            uv_right += tri[i].uv * right;
+            uv_down += tri[i].uv * down;
         }
         let bound = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
         let x0 = bound(p[0].x.min(p[1].x).min(p[2].x), self.width);
@@ -178,17 +232,30 @@ impl Raster<'_> {
                 if z > 1.0 || z >= self.depth[i] {
                     continue;
                 }
-                self.depth[i] = z;
                 let w = [k[0] * p[0].w, k[1] * p[1].w, k[2] * p[2].w];
                 let sum = w[0] + w[1] + w[2];
                 let mix = |f: fn(&Corner) -> Vec2| {
                     (f(&tri[0]) * w[0] + f(&tri[1]) * w[1] + f(&tri[2]) * w[2]) / sum
                 };
-                let mut rgb = albedo.sample(mix(|c| c.uv));
-                if let Some(light) = lightmap {
-                    rgb *= light.sample(mix(|c| c.light_uv));
+                let uv = mix(|c| c.uv);
+                let (right, down) = (uv_right - uv * w_right, uv_down - uv * w_down);
+                let color = paint.albedo.sample(uv, right / sum, down / sum);
+                if paint.transparency == Transparency::CutOut && color.w < 0.5 {
+                    continue;
                 }
-                self.color[i * 4..i * 4 + 4].copy_from_slice(&pixel(rgb));
+                let mut rgb = color.truncate();
+                if let Some(light) = paint.lightmap {
+                    let light = light.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
+                    rgb *= (light.truncate() + paint.glow).min(Vec3::ONE);
+                }
+                let place = &mut self.color[i * 4..i * 4 + 4];
+                if paint.transparency == Transparency::Blended {
+                    let behind = Vec3::new(place[0].into(), place[1].into(), place[2].into());
+                    rgb = (behind / 255.0).lerp(rgb, color.w);
+                } else {
+                    self.depth[i] = z;
+                }
+                place.copy_from_slice(&pixel(rgb));
             }
         }
     }
@@ -211,20 +278,29 @@ impl Renderer for Soft {
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         data.validate()?;
         let id = MeshId(self.id());
-        self.meshes
-            .insert(id, (data.vertices.to_vec(), data.indices.to_vec()));
+        self.meshes.insert(
+            id,
+            Mesh {
+                vertices: data.vertices.to_vec(),
+                indices: data.indices.to_vec(),
+                middle: data.middle(),
+            },
+        );
         Ok(id)
     }
 
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
         data.validate(MAX_TEXTURE)?;
         let id = TextureId(self.id());
+        let versions = data.versions().map(|(width, height, rgba)| Picture {
+            width: width.into(),
+            height: height.into(),
+            pixels: rgba.as_chunks().0.to_vec(),
+        });
         self.textures.insert(
             id,
             Texture {
-                width: data.width.into(),
-                height: data.height.into(),
-                rgba: data.rgba.to_vec(),
+                versions: versions.collect(),
                 wrap: data.wrap,
             },
         );
@@ -255,15 +331,38 @@ impl Renderer for Soft {
             color: &mut self.color,
             depth: &mut self.depth,
         };
-        for draw in frame.draws {
-            let (vertices, indices) = self
+        for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
+            let Mesh {
+                vertices, indices, ..
+            } = self
                 .meshes
                 .get(&draw.mesh)
                 .ok_or(RenderError::UnknownMesh(draw.mesh))?;
-            let (albedo, lightmap) = match draw.material {
-                Material::Unlit { albedo } => (texture(albedo)?, None),
-                Material::Lightmapped { albedo, lightmap } => {
-                    (texture(albedo)?, Some(texture(lightmap)?))
+            let (paint, uv_scale, uv_offset) = match draw.material {
+                Material::Unlit { albedo } => {
+                    let paint = Paint {
+                        albedo: texture(albedo)?,
+                        lightmap: None,
+                        transparency: Transparency::None,
+                        glow: 0.0,
+                    };
+                    (paint, 1.0, [0.0; 2])
+                }
+                Material::Lightmapped {
+                    albedo,
+                    lightmap,
+                    transparency,
+                    glow,
+                    uv_scale,
+                    uv_offset,
+                } => {
+                    let paint = Paint {
+                        albedo: texture(albedo)?,
+                        lightmap: Some(texture(lightmap)?),
+                        transparency,
+                        glow,
+                    };
+                    (paint, uv_scale, uv_offset)
                 }
             };
             let mvp = view_proj * draw.transform;
@@ -272,13 +371,13 @@ impl Renderer for Soft {
                     let v = &vertices[i as usize];
                     Corner {
                         clip: mvp * Vec3::from(v.position).extend(1.0),
-                        uv: v.uv.into(),
+                        uv: Vec2::from(v.uv) * uv_scale + Vec2::from(uv_offset),
                         light_uv: v.light_uv.into(),
                     }
                 };
                 let poly = clip_near([corner(tri[0]), corner(tri[1]), corner(tri[2])]);
                 for i in 2..poly.len() {
-                    raster.triangle([poly[0], poly[i - 1], poly[i]], albedo, lightmap);
+                    raster.triangle([poly[0], poly[i - 1], poly[i]], &paint);
                 }
             }
         }
@@ -313,15 +412,20 @@ mod tests {
     #[test]
     fn a_texture_can_be_read_at_any_place() {
         for wrap in [Wrap::Repeat, Wrap::Clamp] {
+            let picture = |width, height| Picture {
+                width,
+                height,
+                pixels: vec![[255; 4]; (width * height) as usize],
+            };
             let texture = Texture {
-                width: 3,
-                height: 2,
-                rgba: vec![255; 24],
+                versions: vec![picture(3, 2), picture(1, 1)],
                 wrap,
             };
             for far in [1e30, -1e30, f32::MAX, f32::INFINITY, f32::NAN] {
-                texture.sample(Vec2::new(far, 0.0));
-                texture.sample(Vec2::new(0.0, far));
+                for uv in [Vec2::new(far, 0.0), Vec2::new(0.0, far)] {
+                    texture.sample(uv, Vec2::ZERO, Vec2::ZERO);
+                    texture.sample(Vec2::ZERO, uv, Vec2::ZERO);
+                }
             }
         }
     }

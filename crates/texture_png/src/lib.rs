@@ -5,7 +5,7 @@
 
 use std::io::Cursor;
 
-use assets::{Asset, Importer, Importers, Texture};
+use assets::{Asset, Importer, Importers, Mistake, Texture};
 use modules::{Module, Provides, RegisterError, Registry};
 use png::{BitDepth, ColorType, Decoder, Limits, Transformations};
 
@@ -22,13 +22,14 @@ impl Module for PngModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::new("png", 1, &["png"], import);
+        let importer = Importer::new("png", 2, &["png"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
 
-/// Reads every kind of PNG. Of an animated one, only the first picture.
-pub fn import(file: &[u8]) -> Result<Texture, String> {
+/// Reads every kind of PNG. Of an animated one, only the first picture. A large
+/// one becomes smaller.
+pub fn import(file: &[u8]) -> Result<Texture, Mistake> {
     let bad = |error: png::DecodingError| format!("is not a valid PNG: {error}");
     let limits = Limits {
         bytes: Texture::MAX_FILE_BYTES,
@@ -39,7 +40,7 @@ pub fn import(file: &[u8]) -> Result<Texture, String> {
     decoder.set_transformations(Transformations::EXPAND | Transformations::STRIP_16);
     let info = decoder.read_header_info().map_err(bad)?;
     let (width, height) = (info.width, info.height);
-    Texture::check_size(width, height)?;
+    Texture::check_source_size(width, height)?;
 
     let mut reader = decoder.read_info().map_err(bad)?;
     // The decoder (0.18.1) panics on an entry that is cut short.
@@ -61,11 +62,7 @@ pub fn import(file: &[u8]) -> Result<Texture, String> {
         ColorType::Grayscale => widen(&pixels, |&[g]| [g, g, g, 255]),
         ColorType::Indexed => return Err("has colors that were not expanded".into()),
     };
-    Ok(Texture {
-        width,
-        height,
-        rgba,
-    })
+    Texture::new(width, height, rgba)
 }
 
 fn widen<const N: usize>(pixels: &[u8], to_rgba: fn(&[u8; N]) -> [u8; 4]) -> Vec<u8> {

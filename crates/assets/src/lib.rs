@@ -11,7 +11,7 @@
 //! let mut importers = Importers::default();
 //! importers.add(Importer::new("gray", 1, &["gray"], |file| {
 //!     let rgba = file.iter().flat_map(|&g| [g, g, g, 255]).collect();
-//!     Ok(Texture { width: file.len() as u32, height: 1, rgba })
+//!     Texture::new(file.len() as u32, 1, rgba)
 //! }))?;
 //!
 //! // The first source that has a name wins.
@@ -32,6 +32,8 @@ mod engine_file;
 mod importer;
 mod live;
 mod loader;
+mod material;
+mod mistake;
 mod name;
 mod source;
 mod texture;
@@ -39,6 +41,8 @@ mod texture;
 pub use cache::Cache;
 pub use importer::{Importer, Importers};
 pub use live::{Assets, Handle};
+pub use material::{Material, Transparency};
+pub use mistake::Mistake;
 pub use name::{Name, is_portable_name};
 pub use source::{Embedded, Folder, Source, Stamp};
 pub use texture::Texture;
@@ -62,6 +66,17 @@ pub trait Asset: Sized + Send + Sync + 'static {
 
     /// Shown instead of one that is missing or broken. Easy to notice.
     fn placeholder() -> Self;
+
+    /// Makes it smaller if its pictures are wider or higher than the project
+    /// allows. Returns whether that changed it.
+    fn limit(&mut self, _texture_size: u32) -> bool {
+        false
+    }
+
+    /// What its author should know about it, although it works.
+    fn warning(&self) -> Option<Mistake> {
+        None
+    }
 }
 
 /// Why an asset can't be had. Whoever asked knows its name.
@@ -72,8 +87,7 @@ pub enum Error {
     /// The system did not let us read it, perhaps only because another program
     /// has it open.
     Unreadable(String),
-    /// Never holds a full path, which could name a person.
-    Other(String),
+    Other(Mistake),
 }
 
 impl fmt::Display for Error {
@@ -81,7 +95,7 @@ impl fmt::Display for Error {
         match self {
             Self::Missing => f.write_str("does not exist"),
             Self::Unreadable(reason) => write!(f, "can't be read: {reason}"),
-            Self::Other(message) => f.write_str(message),
+            Self::Other(mistake) => mistake.fmt(f),
         }
     }
 }
@@ -90,6 +104,12 @@ impl std::error::Error for Error {}
 
 impl From<String> for Error {
     fn from(message: String) -> Self {
-        Self::Other(message)
+        Self::Other(message.into())
+    }
+}
+
+impl From<Mistake> for Error {
+    fn from(mistake: Mistake) -> Self {
+        Self::Other(mistake)
     }
 }

@@ -46,7 +46,7 @@ pub struct Config {
     pub server: SocketAddr,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
-    /// The textures of maps.
+    /// The materials and textures of maps.
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub companion: Option<Companion>,
@@ -96,6 +96,12 @@ impl Client {
 
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// What the player stands on, such as `metal`, for sounds and effects.
+    pub fn stands_on(&self) -> Option<&str> {
+        let ground = self.session.ground()?;
+        self.scene.as_ref()?.made_of(ground)
     }
 
     /// The last picture, for tests and coding agents.
@@ -216,12 +222,12 @@ impl App for Client {
             return Ok(Flow::Continue);
         };
         if let Some(scene) = &mut self.scene {
-            scene.refresh(renderer.as_mut())?;
+            scene.refresh(renderer.as_mut(), &self.assets)?;
         }
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => (
                 scene::camera(eye, self.yaw, self.pitch),
-                scene.draws(&self.session.figures(now), &self.session.movers(now)),
+                scene.draws(&self.session.figures(now), &self.session.movers(now), now),
             ),
             _ => {
                 let bar = self.progress_bar.as_ref().zip(self.loading.as_ref());

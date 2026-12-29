@@ -27,12 +27,19 @@ pub use settings::{
     Budget, HARD_LIMIT, MachineSettings, ModelBudgets, PlayerSettings, ProjectSettings,
     SettingsFile, cache_folder, load, parse, user_folder,
 };
-pub use values::{FolderName, Line, MAX_MAP_PATH, MapPath, Version};
+pub use values::{Checked, FolderName, Line, MAX_MAP_PATH, MapPath, Rule, Version, number_within};
 pub use workspace::Workspace;
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 5] = ["maps", "models", "textures", "sounds", "scripts"];
+pub const FOLDERS: [&str; 6] = [
+    "maps",
+    "materials",
+    "models",
+    "textures",
+    "sounds",
+    "scripts",
+];
 
 /// Something wrong with a file, in words for whoever wrote it.
 #[derive(Clone, Debug, PartialEq)]

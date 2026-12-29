@@ -4,7 +4,7 @@
 //! Pictures, engine files and the names of assets.
 
 use crate::{Shape, Target};
-use assets::{Asset, Assets, Embedded, Importer, Importers, Name, Texture};
+use assets::{Asset, Assets, Embedded, Importer, Importers, Material, Name, Texture};
 use png::{BitDepth, ColorType, Encoder};
 use std::path::{Component, Path};
 use std::time::Duration;
@@ -47,8 +47,9 @@ pub const PNG: Target = Target {
         seeds
     },
     max_len: 4096,
-    // The decoded picture, its RGBA copy, and what the decoder may use itself.
-    max_memory: 2 * Texture::MAX_FILE_BYTES + 2 * 16 * MIB,
+    // The largest picture that is reduced, its RGBA copy, and what the decoder may
+    // use itself.
+    max_memory: 2 * 64 * MIB + Texture::MAX_FILE_BYTES,
     max_time: Duration::from_secs(5),
     run: |input| {
         let mut input = input.to_vec();
@@ -83,11 +84,7 @@ fn repair_checksums(file: &mut [u8]) {
 }
 
 fn picture() -> Texture {
-    Texture {
-        width: 3,
-        height: 2,
-        rgba: (0..24).collect(),
-    }
+    Texture::new(3, 2, (0..24).collect()).unwrap()
 }
 
 /// What a texture's engine file holds, without the header.
@@ -105,6 +102,85 @@ pub const TEXTURE: Target = Target {
             assert_eq!(texture.encode(), input);
         }
         texture.is_ok()
+    },
+};
+
+const FULL_MATERIAL: &str = "# Every setting.
+texture = \"water-1\"
+scale = 2.5
+transparency = \"blended\"
+scroll = [ 0.25 , -1 ]
+glow = 0.5
+surface = 'water'
+";
+
+pub const MATERIAL_FILE: Target = Target {
+    name: "material_file",
+    readers: &["material_toml::import"],
+    shape: Shape::Text(&[
+        "=",
+        "[",
+        "]",
+        "texture",
+        "scale",
+        "glow",
+        "\"none\"",
+        "\"cut-out\"",
+        "nan",
+        "-inf",
+        "0.125",
+        "16.000001",
+        "1e400",
+        "\"\"",
+        "\"../a\"",
+        "\"é\"",
+        "\"\\u001B\"",
+        "true",
+        "{a={a={a={a=",
+    ]),
+    seeds: || vec![FULL_MATERIAL.into(), "texture = 'a'".into()],
+    max_len: Material::MAX_FILE_BYTES + 100,
+    max_memory: 64 * MIB,
+    max_time: Duration::from_secs(10),
+    run: |input| match material_toml::import(input) {
+        // Reading it back checks every value.
+        Ok(material) => {
+            assert_eq!(Material::decode(&material.encode()), Ok(material));
+            true
+        }
+        Err(mistake) => {
+            let lines = input.split(|b| *b == b'\n').count();
+            assert!(mistake.line.is_none_or(|line| (1..=lines).contains(&line)));
+            assert!(!mistake.message.is_empty() && mistake.message.len() < 4000);
+            assert!(!mistake.message.contains(char::is_control));
+            false
+        }
+    },
+};
+
+/// What a material's engine file holds, without the header.
+pub const MATERIAL: Target = Target {
+    name: "material",
+    readers: &["assets::material::Material::decode"],
+    shape: Shape::Packet,
+    seeds: || {
+        let full = material_toml::import(FULL_MATERIAL.as_bytes()).unwrap();
+        vec![full.encode(), Material::plain("a").encode()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(material) = Material::decode(input) else {
+            return false;
+        };
+        assert!(Material::is_name(&material.texture));
+        assert!(material.surface.as_deref().is_none_or(Material::is_name));
+        assert!((0.125..=16.0).contains(&material.scale));
+        assert!((0.0..=1.0).contains(&material.glow));
+        assert!(material.scroll.iter().all(|speed| speed.abs() <= 16.0));
+        assert_eq!(material.encode(), input);
+        true
     },
 };
 

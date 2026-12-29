@@ -506,6 +506,7 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "material_toml",
  "mcp",
  "mechanisms",
  "modules",
@@ -735,6 +736,7 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "material_toml",
  "mcp",
  "mechanisms",
  "modules",
@@ -768,6 +770,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "material_toml",
  "mechanisms",
  "modules",
  "net_api",
@@ -997,6 +1000,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
 dependencies = [
  "regex-automata",
+]
+
+[[package]]
+name = "material_toml"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "modules",
+ "project",
+ "serde",
 ]
 
 [[package]]

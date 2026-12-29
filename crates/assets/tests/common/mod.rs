@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use assets::{Folder, Importer, Importers, Source, Texture};
+use assets::{Folder, Importer, Importers, Mistake, Source, Texture};
 use std::fs;
 use std::path::PathBuf;
 
@@ -18,15 +18,12 @@ pub fn open(path: &std::path::Path) -> Vec<Box<dyn Source>> {
 }
 
 /// A row of gray pixels. The letter x is not one.
-pub fn gray(file: &[u8]) -> Result<Texture, String> {
+pub fn gray(file: &[u8]) -> Result<Texture, Mistake> {
     if file.contains(&b'x') {
         return Err("has an x".into());
     }
-    Ok(Texture {
-        width: file.len() as u32,
-        height: 1,
-        rgba: file.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-    })
+    let rgba = file.iter().flat_map(|&g| [g, g, g, 255]).collect();
+    Texture::new(file.len() as u32, 1, rgba)
 }
 
 pub fn importers(importer: Importer) -> Importers {
