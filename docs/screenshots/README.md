@@ -94,6 +94,10 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](model.png)
 
+**`skeleton.png`**: a model bent by its bones, `models/plant.glb` of the example project, in the middle of its animation `sway`.
+
+![](skeleton.png)
+
 ## Renderers
 
 **`renderer-gl.png`, `renderer-soft.png`**: the same view, drawn with OpenGL and on the CPU.

@@ -81,6 +81,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         load_map: load(),
         assets,
         open_renderer: Box::new(move |target| renderers.open(None, target)),
+        audio: Box::new(audio_silent::Silent::default()),
         companion: None,
         mouse_sensitivity: 3.0,
     })?;

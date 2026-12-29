@@ -3,6 +3,7 @@
 
 //! The game, whatever modules it is made of. Tests run it with other ones.
 
+use audio_api::Audio;
 use content::Maps;
 use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
@@ -24,6 +25,7 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
     &platform_winit::WinitModule,
+    &audio_mixer::MixerModule,
     &net_udp::UdpModule,
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
@@ -59,6 +61,7 @@ pub fn start(
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
+    let audio: Box<dyn Audio> = registry.take()?;
     let mut assets = options.maps.assets(registry.take().unwrap_or_default())?;
     if options.maps.project.is_some() {
         assets.watch()?;
@@ -97,6 +100,7 @@ pub fn start(
             on_renderer(renderer.info());
             Ok(renderer)
         }),
+        audio,
         companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
     })?;

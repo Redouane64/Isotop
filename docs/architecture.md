@@ -311,7 +311,7 @@ A game can raise or lower its budgets in its [settings](projects.md#model-budget
 
 ### What the test showed
 
-A test leg with an IK rig, a control bone and two animations was converted by Blender 5.3.1. At all 10 frames checked, the shape calculated from the converted file matched Blender’s own shape. The control bone was left out and an attachment point survived.
+A test leg with an IK rig, a control bone and two animations was converted by Blender 5.3.1. At all 10 frames checked, the shape calculated from the converted file matched Blender’s own shape. The control bone was left out and an attachment point survived. `crates/model_gltf/tests/skeleton.rs` repeats this test with the engine's own code, except for the attachment point.
 
 Markers do not come through Blender’s [standard converter](https://docs.blender.org/manual/en/4.4/addons/import_export/scene_gltf2.html), so our import step reads those itself, along with the cyclic setting. Blender files can also contain scripts, so the import runs with automatic scripts turned off.
 

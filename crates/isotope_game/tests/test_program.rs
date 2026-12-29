@@ -5,12 +5,13 @@
 //! needs no screen, no graphics card and no network.
 
 use assets::{Assets, Embedded, Folder, Importer, Importers, Texture};
+use audio_api::*;
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use isotope_game::{Options, start};
 use map_api::{Entity, Format};
 use modules::{Info, Module, RegisterError, Registry, assemble};
-use platform_api::{Platform, WindowOptions};
+use platform_api::{Event, Key, Platform, WindowOptions};
 use platform_test::Scripted;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -28,6 +29,7 @@ const MODULES: &[&dyn Module] = &[
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    &audio_silent::SilentModule,
 ];
 
 fn window() -> WindowOptions {
@@ -102,6 +104,75 @@ fn entity_types_of_a_module_run_in_the_game() {
     assert_eq!(STEPS.load(Ordering::Relaxed), 19);
 }
 
+static PLAYED: AtomicU32 = AtomicU32::new(0);
+
+/// Counts what is played.
+struct Ears;
+
+impl Module for Ears {
+    fn info(&self) -> Info {
+        Info {
+            name: "ears",
+            ..audio_silent::SilentModule.info()
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide::<Box<dyn Audio>>(Box::new(Ears))
+    }
+}
+
+impl Audio for Ears {
+    fn create_sound(&mut self, data: &SoundData) -> Result<SoundId, AudioError> {
+        data.validate()?;
+        // It must not click.
+        assert_eq!((data.samples[0], data.samples.last()), (0, Some(&0)));
+        assert!(data.samples.iter().any(|s| s.abs() > 3000));
+        Ok(SoundId(1))
+    }
+    fn play(&mut self, _: &Play) -> Result<PlayingId, AudioError> {
+        PLAYED.fetch_add(1, Ordering::Relaxed);
+        Ok(PlayingId(1))
+    }
+    fn is_playing(&self, _: PlayingId) -> bool {
+        false
+    }
+    fn destroy_sound(&mut self, _: SoundId) {}
+    fn stop(&mut self, _: PlayingId) {}
+    fn move_to(&mut self, _: PlayingId, _: glam::Vec3) {}
+    fn set_listener(&mut self, _: Listener) {}
+    fn set_volume(&mut self, _: Group, _: f32) {}
+}
+
+#[test]
+fn the_use_key_is_heard_once_each_time_it_is_pressed() {
+    let press = |key, pressed| Event::Key { key, pressed };
+    let e = Key::Letter('E');
+    let platform = Scripted {
+        frame_time: Duration::from_millis(16),
+        frames: 40,
+        events: vec![
+            // There is no map yet.
+            (0, press(e, true)),
+            (1, press(e, false)),
+            (30, press(e, true)),
+            (31, press(e, true)),
+            (32, press(e, false)),
+            (33, press(Key::Space, true)),
+            (34, press(e, true)),
+        ],
+        scale: 1.0,
+    };
+    let mut modules = MODULES.to_vec();
+    modules[1] = &platform;
+    modules[5] = &Ears;
+    let mut registry = assemble(&modules).unwrap();
+    let mut client = start(&mut registry, Options::default(), |_| {}).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    platform.run(window(), &mut client).unwrap();
+    assert_eq!(PLAYED.load(Ordering::Relaxed), 2);
+}
+
 #[test]
 fn a_module_that_is_left_out_is_named_at_startup() {
     let error = |modules: &[&dyn Module], options| {
@@ -116,6 +187,7 @@ fn a_module_that_is_left_out_is_named_at_startup() {
         (2, "net_api::LocalNetwork"),
         (3, "physics_api::Backend"),
         (4, "map_api::Format"),
+        (5, "alloc::boxed::Box<dyn audio_api::Audio>"),
     ] {
         let mut modules = MODULES.to_vec();
         modules.remove(left_out);

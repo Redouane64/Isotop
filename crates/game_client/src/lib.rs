@@ -10,10 +10,12 @@ pub mod model;
 mod movers;
 pub mod scene;
 pub mod session;
+mod sounds;
 pub mod view;
 mod views;
 
 use assets::Assets;
+use audio_api::Audio;
 use content::Found;
 use glam::Vec3;
 use loading::Loading;
@@ -24,6 +26,7 @@ use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
 use scene::Scene;
 use session::Session;
+use sounds::Sounds;
 use std::collections::HashSet;
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
@@ -40,6 +43,7 @@ const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
+const USE_KEY: Key = Key::Letter('E');
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -58,6 +62,7 @@ pub struct Config {
     /// The materials and textures of maps, and the font.
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
+    pub audio: Box<dyn Audio>,
     pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
     pub mouse_sensitivity: f32,
@@ -69,6 +74,7 @@ pub struct Client {
     open_renderer: OpenRenderer,
     companion: Option<Companion>,
     renderer: Option<Box<dyn Renderer>>,
+    sounds: Sounds,
     /// Of the picture, in pixels.
     size: [u32; 2],
     ui: Ui,
@@ -84,7 +90,7 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(config: Config) -> Result<Self, getrandom::Error> {
+    pub fn new(config: Config) -> Result<Self, Box<dyn Error>> {
         let own_font = (*Font::built_in()).clone();
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
         let mut ui = Ui::new();
@@ -100,6 +106,7 @@ impl Client {
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
+            sounds: Sounds::new(config.audio)?,
             size: [1; 2],
             ui,
             font,
@@ -141,7 +148,7 @@ impl Client {
             pitch: self.pitch,
             jump: held(Key::Space),
             duck: held(Key::Control),
-            use_key: held(Key::Letter('E')),
+            use_key: held(USE_KEY),
         }
     }
 
@@ -211,7 +218,11 @@ impl App for Client {
                 pressed: true,
             } => self.debug_view.is_on = !self.debug_view.is_on,
             Event::Key { key, pressed: true } => {
-                self.held.insert(key);
+                // Holding a key down can send it many times.
+                let is_new = self.held.insert(key);
+                if is_new && key == USE_KEY && self.scene.is_some() {
+                    self.sounds.use_key()?;
+                }
             }
             Event::Key { key, .. } => {
                 self.held.remove(&key);

@@ -36,7 +36,9 @@ pub struct Document {
     #[serde(default)]
     pub images: Vec<Image>,
     #[serde(default)]
-    pub animations: Vec<IgnoredAny>,
+    pub skins: Vec<Skin>,
+    #[serde(default)]
+    pub animations: Vec<Animation>,
     #[serde(default)]
     accessors: Vec<Accessor>,
     #[serde(default)]
@@ -53,6 +55,7 @@ pub struct Scene {
 
 #[derive(Deserialize)]
 pub struct Node {
+    pub name: Option<String>,
     #[serde(default)]
     pub children: Vec<usize>,
     pub mesh: Option<usize>,
@@ -61,6 +64,41 @@ pub struct Node {
     pub translation: Option<[f32; 3]>,
     pub rotation: Option<[f32; 4]>,
     pub scale: Option<[f32; 3]>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skin {
+    pub joints: Vec<usize>,
+    pub inverse_bind_matrices: Option<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct Animation {
+    pub name: Option<String>,
+    #[serde(default)]
+    pub channels: Vec<Channel>,
+    #[serde(default)]
+    pub samplers: Vec<Sampler>,
+}
+
+#[derive(Deserialize)]
+pub struct Channel {
+    pub sampler: usize,
+    pub target: AnimationTarget,
+}
+
+#[derive(Deserialize)]
+pub struct AnimationTarget {
+    pub node: Option<usize>,
+    pub path: String,
+}
+
+#[derive(Deserialize)]
+pub struct Sampler {
+    pub input: usize,
+    pub output: usize,
+    pub interpolation: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -230,12 +268,28 @@ impl<'a> File<'a> {
         shape: &str,
         components: &[u32],
     ) -> Result<Elements<'a>, Mistake> {
+        self.numbers(index, shape, components, shape != "SCALAR")
+    }
+
+    /// Which four bones of its skin each point follows.
+    pub fn joints(&self, index: usize) -> Result<Elements<'a>, Mistake> {
+        self.numbers(index, "VEC4", &[U8, U16], false)
+    }
+
+    /// With `shares`, whole numbers must stand for shares of the largest one.
+    fn numbers(
+        &self,
+        index: usize,
+        shape: &str,
+        components: &[u32],
+        shares: bool,
+    ) -> Result<Elements<'a>, Mistake> {
         let accessor = get(&self.document.accessors, index, "an accessor")?;
         let component = accessor.component_type;
-        let whole = matches!(component, U8 | U16) && shape != "SCALAR";
+        let normalized = shares && matches!(component, U8 | U16);
         if accessor.shape != shape
             || !components.contains(&component)
-            || accessor.normalized != whole
+            || accessor.normalized != normalized
         {
             return Err("has numbers of a type that is not allowed there".into());
         }
@@ -249,7 +303,9 @@ impl<'a> File<'a> {
         let parts = match shape {
             "SCALAR" => 1,
             "VEC2" => 2,
-            _ => 3,
+            "VEC3" => 3,
+            "VEC4" => 4,
+            _ => 16,
         };
         let size = parts * component_bytes(component);
         let stride = view.byte_stride.map_or(size, |stride| stride as usize);
@@ -316,13 +372,13 @@ impl Elements<'_> {
         }))
     }
 
-    pub fn index(&self, index: usize) -> Result<u32, Mistake> {
+    pub fn whole<const N: usize>(&self, index: usize) -> Result<[u32; N], Mistake> {
         let bytes = self.bytes(index)?;
-        Ok(match self.component {
-            U8 => bytes[0].into(),
-            U16 => u16::from_le_bytes(bytes.as_chunks().0[0]).into(),
-            _ => u32::from_le_bytes(bytes.as_chunks().0[0]),
-        })
+        Ok(std::array::from_fn(|i| match self.component {
+            U8 => bytes[i].into(),
+            U16 => u16::from_le_bytes(bytes.as_chunks().0[i]).into(),
+            _ => u32::from_le_bytes(bytes.as_chunks().0[i]),
+        }))
     }
 }
 
@@ -347,4 +403,12 @@ pub fn get<'a, T>(list: &'a [T], index: usize, what: &str) -> Result<&'a T, Mist
 pub fn printable(text: &str) -> String {
     let shown = |c: char| if c.is_control() { ' ' } else { c };
     text.chars().take(200).map(shown).collect()
+}
+
+/// The name of a bone or animation, or one made of `what` and its number.
+pub fn name_or(name: Option<&str>, what: &str, index: usize) -> String {
+    match name.map(printable).filter(|name| !name.is_empty()) {
+        Some(name) => name,
+        None => format!("{what}_{index}"),
+    }
 }

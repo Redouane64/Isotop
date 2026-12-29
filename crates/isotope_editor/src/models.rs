@@ -15,6 +15,7 @@ use project::{NewFile, Workspace};
 use render_api::{Frame, Overlay, Renderers};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ScreenshotModel {
@@ -33,6 +34,13 @@ pub struct ScreenshotModel {
     #[serde(default = "pitch")]
     #[schemars(range(min = -89.0, max = 89.0))]
     pitch: f32,
+    /// Shows the model as this animation moves it, such as walk.
+    #[serde(default)]
+    animation: Option<String>,
+    /// How many seconds of the animation have passed. 0 unless given.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 3600.0))]
+    at: Option<f32>,
     /// The only renderer to use, such as soft, which needs no graphics card.
     /// The one in machine.toml unless given, or else the first that works.
     #[serde(default)]
@@ -64,18 +72,33 @@ pub struct Saved {
     triangles: usize,
     /// The names of its materials.
     materials: Vec<String>,
-    /// The smallest corner of the box around it, in metres.
+    /// How many bones it has.
+    bones: usize,
+    /// Its animations.
+    animations: Vec<Length>,
+    /// The smallest corner of the box around it as shown, in metres.
     min: [f64; 3],
-    /// The largest corner of the box around it, in metres.
+    /// The largest corner of the box around it as shown, in metres.
     max: [f64; 3],
     /// What its author should know, although it works.
     warning: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Length {
+    /// What its author called it.
+    name: String,
+    /// How long it takes.
+    seconds: f64,
 }
 
 pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result<Saved, Error> {
     if !input.output.ends_with(".png") {
         let expected = "a file name that ends in .png";
         return Err(wrong("output", expected, "another name"));
+    }
+    if input.at.is_some() && input.animation.is_none() {
+        return Err(wrong("at", "an animation as well", "none"));
     }
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let project = context.get::<Workspace>()?.open(&input.folder)?;
@@ -100,6 +123,19 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
             fix,
         });
     }
+
+    let skeleton = model.skeleton.as_ref();
+    let bones = skeleton.map_or(0, |skeleton| skeleton.bones.len());
+    let animations = skeleton.map_or(&[][..], |skeleton| &skeleton.animations);
+    let animations = animations.iter().map(|animation| Length {
+        name: animation.name.clone(),
+        seconds: hundredths(animation.seconds()),
+    });
+    let animations = animations.collect();
+    let model = match &input.animation {
+        Some(name) => Arc::new(bent(&model, name, input.at.unwrap_or(0.0), &file)?),
+        None => model,
+    };
 
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer)?;
@@ -132,8 +168,42 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         renderer: renderer.info().backend.into(),
         triangles: model.meshes.iter().map(|m| m.triangles.len()).sum(),
         materials: model.meshes.iter().map(|m| m.material.clone()).collect(),
+        bones,
+        animations,
         min,
         max,
         warning,
     })
+}
+
+/// The model as an animation moves it, without its bones.
+fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<Model, Error> {
+    let animations = model.skeleton.iter().flat_map(|s| &s.animations);
+    let found = animations.clone().find(|animation| animation.name == name);
+    let (Some(skeleton), Some(animation)) = (&model.skeleton, found) else {
+        let names: Vec<_> = animations.map(|a| a.name.as_str()).collect();
+        let expected = match names.is_empty() {
+            true => "nothing, because the model has no animations".into(),
+            false => format!("one of {}", names.join(", ")),
+        };
+        return Err(wrong("animation", &expected, name));
+    };
+    let bones = skeleton.matrices(Some(animation), seconds);
+    let mut meshes = model.meshes.clone();
+    for mesh in &mut meshes {
+        mesh.points = mesh.bent(&bones);
+        mesh.skins.clear();
+    }
+    // Also refuses points that ended up too far away.
+    let bent = Model::new(meshes, model.textures.clone(), None);
+    bent.map_err(|mistake| Error::Failed {
+        message: format!("the model {} in the animation {name}", mistake.message),
+        file: Some(file.into()),
+        line: None,
+        fix: mistake.fix,
+    })
+}
+
+fn hundredths(seconds: f32) -> f64 {
+    (f64::from(seconds) * 100.0).round() / 100.0
 }

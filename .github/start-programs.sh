@@ -14,7 +14,10 @@ check_libraries() {
   case $RUNNER_OS in
     Linux)
       found=$(objdump -p "$program" | awk '$1 == "NEEDED" { print $2 }')
-      extra=$(grep -vE '^(lib(c|m|dl|pthread|rt|gcc_s)|ld-linux-x86-64)\.so\.[0-9]+$' <<<"$found" || true)
+      # Every desktop has ALSA, but a server does not.
+      local sound=
+      if [ "$1" = isotope-game ]; then sound='|asound'; fi
+      extra=$(grep -vE "^(lib(c|m|dl|pthread|rt|gcc_s$sound)|ld-linux-x86-64)\.so\.[0-9]+$" <<<"$found" || true)
       # Ubuntu 22.04 has 2.35.
       local glibc
       glibc=$(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -1)
