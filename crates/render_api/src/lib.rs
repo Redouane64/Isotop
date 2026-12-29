@@ -54,6 +54,13 @@ impl MeshData<'_> {
         }
         Ok(())
     }
+
+    /// The middle of the box around it, which `Frame::in_order` needs.
+    pub fn middle(&self) -> Vec3 {
+        let corners = || self.vertices.iter().map(|v| Vec3::from(v.position));
+        let (min, max) = (corners().reduce(Vec3::min), corners().reduce(Vec3::max));
+        (min.unwrap_or_default() + max.unwrap_or_default()) / 2.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,12 +69,17 @@ pub enum Wrap {
     Clamp,
 }
 
-/// RGBA, 8 bits per channel.
+/// RGBA, 8 bits per channel. Backends blend the four nearest pixels.
 pub struct TextureData<'a> {
     pub width: u32,
     pub height: u32,
     pub rgba: &'a [u8],
     pub wrap: Wrap,
+    /// Whether ever smaller versions follow in `rgba`, down to 1 x 1: each half
+    /// as wide and high as the one before, rounded down but at least 1. Backends
+    /// blend the two that come closest to one pixel for each on the screen.
+    /// They come with the texture because each driver would make its own.
+    pub has_smaller: bool,
 }
 
 impl TextureData<'_> {
@@ -75,12 +87,32 @@ impl TextureData<'_> {
         if self.width == 0 || self.height == 0 || self.width > max_size || self.height > max_size {
             return Err(RenderError::InvalidData("texture size out of range"));
         }
-        if self.rgba.len() as u64 != u64::from(self.width) * u64::from(self.height) * 4 {
+        let bytes = |(width, height)| u64::from(width) * u64::from(height) * 4;
+        if self.rgba.len() as u64 != self.sizes().map(bytes).sum::<u64>() {
             return Err(RenderError::InvalidData(
                 "texture byte count does not match its size",
             ));
         }
         Ok(())
+    }
+
+    fn sizes(&self) -> impl Iterator<Item = (u32, u32)> {
+        let first = Some((self.width, self.height));
+        std::iter::successors(first, |&(width, height)| {
+            let more = self.has_smaller && (width, height) != (1, 1);
+            more.then(|| ((width / 2).max(1), (height / 2).max(1)))
+        })
+    }
+
+    /// The width, height and pixels of each version, largest first. Only for
+    /// data that is valid.
+    pub fn versions(&self) -> impl Iterator<Item = (u32, u32, &[u8])> {
+        let mut rest = self.rgba;
+        self.sizes().map(move |(width, height)| {
+            let (pixels, smaller) = rest.split_at(width as usize * height as usize * 4);
+            rest = smaller;
+            (width, height, pixels)
+        })
     }
 }
 
@@ -90,10 +122,38 @@ pub enum Material {
     Unlit {
         albedo: TextureId,
     },
+    /// The color of the albedo times the light, where the light is the lightmap
+    /// plus `glow`, and at most 1.
     Lightmapped {
         albedo: TextureId,
         lightmap: TextureId,
+        transparency: Transparency,
+        glow: f32,
+        /// The albedo is read at the mesh's `uv` times `uv_scale` plus `uv_offset`.
+        uv_scale: f32,
+        uv_offset: [f32; 2],
     },
+}
+
+/// What the alpha of the albedo does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transparency {
+    /// Nothing.
+    None,
+    /// Nothing is drawn where it is below one half.
+    CutOut,
+    /// It is the share of the color, and what was drawn before keeps the rest.
+    /// Such a draw hides nothing that is drawn after it.
+    Blended,
+}
+
+impl Material {
+    pub fn transparency(&self) -> Transparency {
+        match self {
+            Self::Unlit { .. } => Transparency::None,
+            Self::Lightmapped { transparency, .. } => *transparency,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +187,28 @@ pub struct Frame<'a> {
     pub camera: Camera,
     pub clear: [f32; 3],
     pub draws: &'a [Draw],
+}
+
+impl<'a> Frame<'a> {
+    /// The order in which every backend draws: first what is not blended, as
+    /// listed. Then what is, from the furthest to the nearest. What counts is
+    /// the distance from the camera to the `middle` of the mesh, and equally far
+    /// ones stay as listed. So a blended mesh should be one flat piece, and not
+    /// reach through another.
+    pub fn in_order(&self, middle: impl Fn(MeshId) -> Option<Vec3>) -> Vec<&'a Draw> {
+        let is_blended = |d: &&Draw| d.material.transparency() == Transparency::Blended;
+        let (blended, mut order): (Vec<_>, Vec<_>) = self.draws.iter().partition(is_blended);
+        let distance = |draw: &Draw| {
+            // Backends report a mesh that does not exist.
+            let middle = middle(draw.mesh).unwrap_or_default();
+            let place = draw.transform.transform_point3(middle);
+            place.distance_squared(self.camera.position)
+        };
+        let mut blended: Vec<_> = blended.into_iter().map(|d| (distance(d), d)).collect();
+        blended.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        order.extend(blended.into_iter().map(|(_, draw)| draw));
+        order
+    }
 }
 
 /// Rows run top to bottom.
@@ -234,5 +316,50 @@ impl Renderers {
             reasons.push("no such renderer in this build".into());
         }
         Err(RenderError::Unavailable(reasons.join("; ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blended_draws_come_last_and_from_far_to_near() {
+        let draw = |mesh, transparency, x: f32| Draw {
+            mesh: MeshId(mesh),
+            material: Material::Lightmapped {
+                albedo: TextureId(1),
+                lightmap: TextureId(1),
+                transparency,
+                glow: 0.0,
+                uv_scale: 1.0,
+                uv_offset: [0.0; 2],
+            },
+            transform: Mat4::from_translation(Vec3::X * x),
+        };
+        let draws = [
+            draw(1, Transparency::Blended, 2.0),
+            draw(2, Transparency::None, 1.0),
+            draw(3, Transparency::Blended, 9.0),
+            draw(4, Transparency::Blended, -2.0),
+            draw(5, Transparency::CutOut, 8.0),
+            draw(6, Transparency::Blended, 1.0),
+        ];
+        let frame = Frame {
+            camera: Camera {
+                position: Vec3::ZERO,
+                yaw: 0.0,
+                pitch: 0.0,
+                fov_y: 1.0,
+                near: 0.1,
+                far: 10.0,
+            },
+            clear: [0.0; 3],
+            draws: &draws,
+        };
+        // The last one is the nearest, but its middle is the furthest away.
+        let middle = |mesh| Some(Vec3::Y * if mesh == MeshId(6) { 20.0 } else { 0.0 });
+        let order: Vec<_> = frame.in_order(middle).iter().map(|d| d.mesh.0).collect();
+        assert_eq!(order, [2, 5, 6, 3, 1, 4]);
     }
 }

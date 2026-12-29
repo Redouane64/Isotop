@@ -3,13 +3,15 @@
 
 use crate::importer::Importers;
 use crate::source::{Source, Stamp};
-use crate::{Asset, Cache, Error, Name, cache, engine_file};
+use crate::{Asset, Cache, Error, Mistake, Name, cache, engine_file};
 
 /// Everything needed to load an asset, on any thread.
 pub struct Loader {
     pub sources: Vec<Box<dyn Source>>,
     pub importers: Importers,
     pub cache: Option<Cache>,
+    /// Largest width and height of a picture.
+    pub texture_size: u32,
 }
 
 impl Loader {
@@ -28,6 +30,16 @@ impl Loader {
 
     /// Returns the asset and its engine file.
     pub fn load<T: Asset>(&self, name: &Name) -> Result<(T, Vec<u8>), Error> {
+        let (mut asset, mut file): (T, _) = self.convert(name)?;
+        if asset.limit(self.texture_size) {
+            file = engine_file::write::<T>(&asset.encode());
+        }
+        Ok((asset, file))
+    }
+
+    /// As its importer made it, whatever the limits are, because the cache does
+    /// not depend on them.
+    fn convert<T: Asset>(&self, name: &Name) -> Result<(T, Vec<u8>), Error> {
         let file = self.read(name, T::MAX_FILE_BYTES)?;
         if engine_file::is_engine_file(&file) {
             return Ok((engine_file::read(&file)?, file));
@@ -59,7 +71,7 @@ impl Loader {
         recipe: (&str, u32),
         source: &[u8],
         usable: impl Fn(&T) -> bool,
-        make: impl FnOnce() -> Result<(T, Vec<u8>), String>,
+        make: impl FnOnce() -> Result<(T, Vec<u8>), Mistake>,
     ) -> Result<(T, Vec<u8>), Error> {
         let cache = self.cache.as_ref();
         let cache = cache.map(|cache| (cache, cache::key::<T>(recipe, source)));

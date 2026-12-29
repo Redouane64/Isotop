@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::loader::Loader;
 use crate::source::Stamp;
-use crate::{Asset, Cache, Error, Importers, Name, Source};
+use crate::{Asset, Cache, Error, Importers, Mistake, Name, Source, Texture};
 
 /// How often files are checked. A change counts when two checks in a row agree
 /// on it, so that a file is not read while something still writes to it.
@@ -32,12 +32,20 @@ impl Assets {
             sources,
             importers,
             cache,
+            texture_size: Texture::MAX_SIZE,
         };
         Self {
             loader: Arc::new(loader),
             entries: Arc::default(),
             watcher: None,
         }
+    }
+
+    /// Reduces every picture that is wider or higher than this.
+    pub fn with_texture_size(mut self, max: u32) -> Self {
+        let loader = Arc::get_mut(&mut self.loader);
+        loader.expect("nothing is watched yet").texture_size = max;
+        self
     }
 
     /// A placeholder if there is no such asset or it is broken, with one
@@ -82,7 +90,7 @@ impl Assets {
         recipe: (&str, u32),
         source: &[u8],
         usable: impl Fn(&T) -> bool,
-        make: impl FnOnce() -> Result<T, String>,
+        make: impl FnOnce() -> Result<T, Mistake>,
     ) -> Result<T, Error> {
         let make = || {
             let made = make()?;
@@ -123,17 +131,22 @@ impl<T> Clone for Handle<T> {
 
 impl<T> Handle<T> {
     pub fn get(&self) -> Arc<T> {
-        lock(&self.0.current).1.clone()
+        lock(&self.0.current).asset.clone()
+    }
+
+    /// Why this is a placeholder, or what else its author should know.
+    pub fn problem(&self) -> Option<Error> {
+        lock(&self.0.current).problem.clone()
     }
 
     /// The asset, if it is not the version in `seen`, which is then updated.
     /// Start with 0. For what makes something of the asset, such as a texture
     /// on the graphics card.
     pub fn changed(&self, seen: &mut u64) -> Option<Arc<T>> {
-        let (version, asset) = &*lock(&self.0.current);
-        (*version != *seen).then(|| {
-            *seen = *version;
-            asset.clone()
+        let current = lock(&self.0.current);
+        (current.version != *seen).then(|| {
+            *seen = current.version;
+            current.asset.clone()
         })
     }
 }
@@ -141,9 +154,15 @@ impl<T> Handle<T> {
 struct Entry<T> {
     /// `None` if the name is not allowed, so no file can have it.
     name: Option<Name>,
-    /// Counts from 1.
-    current: Mutex<(u64, Arc<T>)>,
+    current: Mutex<Current<T>>,
     files: Mutex<Files>,
+}
+
+struct Current<T> {
+    /// Counts from 1.
+    version: u64,
+    asset: Arc<T>,
+    problem: Option<Error>,
 }
 
 struct Files {
@@ -172,7 +191,7 @@ impl<T: Asset> Entry<T> {
         };
         Self {
             name,
-            current: Mutex::new((1, Arc::new(or_placeholder(text, loaded)))),
+            current: Mutex::new(Current::new(1, text, loaded)),
             files: Mutex::new(files),
         }
     }
@@ -205,20 +224,38 @@ impl<T: Asset> Reload for Entry<T> {
         }
         files.loaded = now;
         files.unreadable = matches!(loaded, Err(Error::Unreadable(_)));
-        let asset = Arc::new(or_placeholder(name.as_str(), loaded));
         let mut current = lock(&self.current);
-        *current = (current.0 + 1, asset);
+        *current = Current::new(current.version + 1, name.as_str(), loaded);
     }
 }
 
-fn or_placeholder<T: Asset>(name: &str, loaded: Result<(T, Vec<u8>), Error>) -> T {
-    match loaded {
-        Ok((asset, _)) => asset,
-        Err(error) => {
-            // A map can hold any name, of any length.
-            let name: String = name.chars().take(200).collect();
-            tracing::warn!(name, kind = T::KIND, %error, "asset replaced by a placeholder");
-            T::placeholder()
+impl<T: Asset> Current<T> {
+    /// Writes to the log if there is a problem.
+    fn new(version: u64, name: &str, loaded: Result<(T, Vec<u8>), Error>) -> Self {
+        // A map can hold any name, of any length.
+        let name: String = name.chars().take(200).collect();
+        let (asset, problem) = match loaded {
+            Ok((asset, _)) => {
+                let warning = asset.warning();
+                if let Some(warning) = &warning {
+                    let fix = warning.fix.as_deref();
+                    tracing::warn!(name, kind = T::KIND, %warning, fix, "asset is not used as it is");
+                }
+                (asset, warning.map(Error::Other))
+            }
+            Err(error) => {
+                let fix = match &error {
+                    Error::Other(mistake) => mistake.fix.as_deref(),
+                    _ => None,
+                };
+                tracing::warn!(name, kind = T::KIND, %error, fix, "asset replaced by a placeholder");
+                (T::placeholder(), Some(error))
+            }
+        };
+        Self {
+            version,
+            asset: Arc::new(asset),
+            problem,
         }
     }
 }
@@ -231,7 +268,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Importer, Texture};
+    use crate::Importer;
     use std::time::SystemTime;
 
     /// One file, or nothing while it can't be read, and when it was changed.
@@ -257,6 +294,7 @@ mod tests {
                 width: 1,
                 height: 1,
                 rgba: file.into(),
+                reduced_from: None,
             })
         };
         importers
@@ -266,6 +304,7 @@ mod tests {
             sources: vec![source],
             importers,
             cache: None,
+            texture_size: Texture::MAX_SIZE,
         }
     }
 

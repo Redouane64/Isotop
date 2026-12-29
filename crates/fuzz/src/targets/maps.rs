@@ -95,7 +95,9 @@ pub const BUILD: Target = Target {
         let Ok(map) = map_text::parse(input) else {
             return false;
         };
-        let Ok(level) = map_build::build(&map) else {
+        // Every second texture is glass.
+        let see_through: Vec<_> = (0..map.textures.len()).map(|i| i % 2 == 1).collect();
+        let Ok(level) = map_build::build(&map, &see_through) else {
             return false;
         };
         check_level(&level);

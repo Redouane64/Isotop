@@ -3,10 +3,10 @@
 
 //! Commands that compile, play and show a map.
 
-use assets::{Assets, Texture};
+use assets::Assets;
 use commands::{Command, Context, Error, Pictures, Problem};
 use content::Maps;
-use game_client::loading::{MAX_TEXTURE_BYTES, TOO_MANY_TEXTURES};
+use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use game_client::scene::{Scene, camera};
 use game_client::session::Session;
 use game_server::Server;
@@ -130,13 +130,18 @@ struct Compiled {
 
 #[derive(Serialize, JsonSchema)]
 struct Warning {
-    /// Line in the map, if it is known.
+    /// The map, or a material or texture that it uses.
+    file: String,
+    /// Line in the file, if it is known.
     line: Option<usize>,
     /// What is wrong.
     message: String,
+    /// What to do about it, if that is known.
+    fix: Option<String>,
 }
 
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {
+    let folder = input.folder.clone();
     let mut loaded = load(context, input.folder, input.map)?;
     let map = &loaded.map;
     let refused = |message: &str, fix: Option<&str>| Error::Failed {
@@ -145,34 +150,42 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         line: None,
         fix: fix.map(String::from),
     };
-    let level = map_build::light(map, &loaded.assets, |_| true)
-        .map_err(|error| refused(&error.to_string(), None))?;
+    let contents = Contents::load(map, &loaded.assets, |_| true).map_err(|error| {
+        let fix = "use fewer textures, or make them smaller";
+        refused(&error, (error == TOO_MANY_TEXTURES).then_some(fix))
+    })?;
     // A game may have no entity types.
     let types: EntityTypes = loaded.registry.take().unwrap_or_default();
     let mut world = World::new(types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
     let mut warnings = Vec::new();
-    let mut texture_bytes = 0;
-    for name in &map.textures {
-        let file = content::texture_file(name);
-        match loaded.assets.engine_file::<Texture>(&file) {
-            Ok(_) => texture_bytes += loaded.assets.load::<Texture>(&file).get().rgba.len(),
-            Err(assets::Error::Missing) if content::texture(name).is_some() => {}
-            Err(error) => warnings.push(Warning {
-                line: None,
-                message: format!("the texture {file} {error}"),
-            }),
-        }
-    }
-    if texture_bytes > MAX_TEXTURE_BYTES {
-        let fix = "use fewer textures, or make them smaller";
-        return Err(refused(TOO_MANY_TEXTURES, Some(fix)));
+    for (file, error) in contents.problems() {
+        let (line, message, fix) = match error {
+            assets::Error::Other(mistake) => (mistake.line, mistake.message, mistake.fix),
+            assets::Error::Missing => {
+                let fix = "add the file, or use another name where it is used";
+                (None, error.to_string(), Some(fix.into()))
+            }
+            assets::Error::Unreadable(_) => (None, error.to_string(), None),
+        };
+        warnings.push(Warning {
+            file: match &folder {
+                Some(folder) => format!("{folder}/{file}"),
+                None => file.into(),
+            },
+            line,
+            message,
+            fix,
+        });
     }
     warnings.extend(skipped.first.iter().map(|warning| Warning {
+        file: loaded.file.clone(),
         line: map.entities[warning.entity].line,
         message: warning.error.to_string(),
+        fix: None,
     }));
     let movers = map.movers.iter();
+    let level = &contents.level;
     Ok(Compiled {
         shapes: map.brushes.len() + movers.map(|m| m.brushes.len()).sum::<usize>(),
         lights: map.lights.len(),
@@ -253,15 +266,9 @@ struct Place {
     position: [f64; 3],
     /// Whether the player stands on something.
     on_ground: bool,
-}
-
-impl From<&PlayerState> for Place {
-    fn from(player: &PlayerState) -> Self {
-        Self {
-            position: rounded(player.position),
-            on_ground: player.on_ground,
-        }
-    }
+    /// What that is made of, if its material says so. Sounds and effects will
+    /// depend on it.
+    surface: Option<String>,
 }
 
 /// To the millimetre.
@@ -287,28 +294,40 @@ fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     };
     let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
     let (map, checksum) = (Rc::new(loaded.map), loaded.checksum);
+    let textures = map.textures.clone();
+    let place = |player: &PlayerState, ground: Option<usize>| Place {
+        position: rounded(player.position),
+        on_ground: player.on_ground,
+        surface: ground.and_then(|ground| {
+            let material = content::material(&loaded.assets, textures.get(ground)?);
+            material.get().surface.clone()
+        }),
+    };
     let load_map = move |_: &str| Ok(((*map).clone(), checksum));
     let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
     let mut session = session.map_err(Error::failed)?;
 
     let mut now = Duration::ZERO;
-    // Returns the player, and which way the spawn faces, once joined.
-    let mut step = |command| -> Result<Option<(PlayerState, f32)>, Error> {
+    // Returns the player, what it stands on, and which way the spawn faces, once
+    // joined.
+    let mut step = |command| -> Result<Option<(PlayerState, Option<usize>, f32)>, Error> {
         now += TICK;
         server.update(now);
         session.update(now, command).map_err(Error::failed)?;
-        let facing = session.map().map(|(_, yaw)| yaw);
-        Ok(session.player().copied().zip(facing))
+        let (player, map) = (session.player().copied(), session.map());
+        Ok(player
+            .zip(map)
+            .map(|(player, (_, facing))| (player, session.ground(), facing)))
     };
     let mut command = physics_api::Command::default();
     // Fails by itself if the server does not answer.
-    let (mut player, facing) = loop {
+    let (mut player, mut ground, facing) = loop {
         if let Some(joined) = step(command)? {
             break joined;
         }
     };
     command.yaw = facing;
-    let start = Place::from(&player);
+    let start = place(&player, ground);
     let mut after = Vec::new();
     for held in input.moves {
         command = physics_api::Command {
@@ -320,9 +339,11 @@ fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
             ..command
         };
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
-            player = step(command)?.map_or(player, |(player, _)| player);
+            if let Some(now) = step(command)? {
+                (player, ground, _) = now;
+            }
         }
-        after.push(Place::from(&player));
+        after.push(place(&player, ground));
     }
     Ok(Played {
         map: loaded.file,
@@ -353,6 +374,10 @@ struct Screenshot {
     #[serde(default)]
     #[schemars(range(min = -89.0, max = 89.0))]
     pitch: f32,
+    /// How many seconds textures have been scrolling.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 3600.0))]
+    time: f32,
     /// The only renderer to use, such as soft, which needs no graphics card.
     /// The one in machine.toml unless given, or else the first that works.
     #[serde(default)]
@@ -398,7 +423,7 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
     };
 
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
-    let (image, renderer) = draw(&renderers, input.renderer, &loaded, frame)?;
+    let (image, renderer) = draw(&renderers, input.renderer, &loaded, frame, input.time)?;
     let picture = encode(&image).map_err(Error::failed)?;
     let workspace = context.get::<Workspace>()?;
     workspace.write_new("output", &input.output, &picture)?;
@@ -420,6 +445,7 @@ fn draw(
     wanted: Option<String>,
     loaded: &Loaded,
     frame: Frame,
+    time: f32,
 ) -> Result<(Image, &'static str), Error> {
     let wanted = match (wanted, project::user_folder()) {
         (None, Some(folder)) => {
@@ -450,7 +476,7 @@ fn draw(
     );
     let scene =
         Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
-    let draws = &scene.draws(&[], &[]);
+    let draws = &scene.draws(&[], &[], Duration::from_secs_f32(time));
     renderer
         .render(&Frame { draws, ..frame })
         .and_then(|()| renderer.capture())

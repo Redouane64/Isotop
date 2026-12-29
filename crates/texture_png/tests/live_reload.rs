@@ -58,6 +58,7 @@ impl Game {
                 height: new.height,
                 rgba: &new.rgba,
                 wrap: Wrap::Repeat,
+                has_smaller: true,
             };
             let new = self.renderer.create_texture(&data).unwrap();
             if let Some(old) = self.texture.replace(new) {
