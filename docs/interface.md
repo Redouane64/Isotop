@@ -34,7 +34,7 @@ It returns one line of limited length that can't change the order of what is aro
 
 A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to that file shows at once.
 
-The file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because the library limits its work only for TrueType ones. A broken font is reported in the log, and the engine's own is used instead.
+The file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
 
 The engine's fonts are part of the program, 197 KB in all, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
 
@@ -55,3 +55,5 @@ F3 shows and hides the average and the slowest time of the last frames, and the 
 | `zeno` 0.3 | Draws outlines smoothly | MIT or Apache 2.0 |
 
 `cosmic-text` and `parley` do all of this and more, such as rich text and the fonts of the system. They consist of about 35 and 45 libraries. These three add 12 in all to the game, and what was missing, such as breaking lines, is about 200 lines of our own.
+
+We measured small programs that only shape and outline a word. `harfrust` made one 1.3 MB larger and `cosmic-text` 2.3 MB. `rustybuzz`, from which `harfrust` was made, added 0.8 MB, but its last release is from 2024. The whole interface makes the game 1.9 MB larger, to 7.1 MB on Linux without symbols.

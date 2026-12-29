@@ -31,9 +31,8 @@ impl Font {
     /// A project's file with this name replaces the engine's font.
     pub const NAME: &str = "fonts/interface.ttf";
 
-    /// The bytes can come from a stranger. The reader of fonts checks every
-    /// offset and bounds the work for each letter, but only for the outlines of
-    /// TrueType. So other kinds are refused.
+    /// The bytes can come from a stranger. Our tests with hostile files cover
+    /// only TrueType outlines, so other kinds are refused.
     fn new(file: Blob) -> Result<Self, String> {
         if file.len() > Self::MAX_FILE_BYTES {
             return Err("is larger than 8 MiB".into());
