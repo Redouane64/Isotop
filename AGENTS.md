@@ -30,6 +30,8 @@ The [command line](docs/commands.md) also creates projects, compiles maps and pl
 
 Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
+The macOS check runs only after a merge, because it costs the most. Look at the run on `main` after merging, and repair a failure there before starting other work.
+
 The `Performance` check on a pull request warns about slowdowns without failing. Look at its summary, and explain a clear slowdown in the pull request. [docs/performance.md](docs/performance.md) shows how to run it yourself.
 
 ## Rules
