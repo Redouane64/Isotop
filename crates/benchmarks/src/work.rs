@@ -195,8 +195,8 @@ pub fn multiplayer() -> Box<dyn FnMut()> {
 pub fn drawing() -> Box<dyn FnMut()> {
     let map = load_map();
     let mut renderer = (render_soft::BACKEND.create)(Target::Offscreen {
-        width: 640,
-        height: 360,
+        width: 320,
+        height: 180,
     })
     .unwrap();
     let no_files = Assets::new(vec![], Importers::default(), None);
