@@ -41,6 +41,8 @@ project = { path = "crates/project" }
 render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
+script_api = { path = "crates/script_api" }
+script_checks = { path = "crates/script_checks" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 world = { path = "crates/world" }
