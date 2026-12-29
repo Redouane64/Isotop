@@ -120,6 +120,9 @@ fn panels(brush: &Brush, face: usize, shine: Vec3, size: f32) -> Vec<Lamp> {
     let face = &brush.faces()[face];
     let normal = face.plane.normal;
     let frame = Frame::new(normal);
+    // All panels of a face together are this bright.
+    let bright = shine.max_element() * pieces::area(face.corners(), normal);
+    let reach = (bright / (PI * FAINT)).sqrt().min(FAR);
     let parts = pieces::tiles(face.corners().to_vec(), &frame, size);
     let panel = |corners: Vec<Vec3>| {
         let area = pieces::area(&corners, normal);
@@ -146,11 +149,10 @@ fn panels(brush: &Brush, face: usize, shine: Vec3, size: f32) -> Vec<Lamp> {
                 };
                 a + (b - a) * x + (c - a) * y + normal * 0.01
             });
-        let strongest = shine.max_element();
         Lamp {
             color: shine,
             middle,
-            reach: (strongest * area / (PI * FAINT)).sqrt().min(FAR),
+            reach,
             points: points.take(MAX_POINTS).collect(),
             seen: None,
             kind: Kind::Panel { normal, area, size },

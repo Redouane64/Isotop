@@ -50,11 +50,11 @@ A source can also hold engine files, under the names of their source files. `Ass
 
 ## The light of maps
 
-Calculating the light of a map can take half a minute, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, how textures lie on the shapes, and which of them can be seen through. Moving a spawn or an entity calculates nothing again, unless players then start in a part of the map that they could not get to before. The same file says [what can be seen from where](architecture.md#drawing-only-what-can-be-seen).
+Calculating the light of a map can take many seconds, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, how textures lie on the shapes, their materials with the average colors of their pictures, and the quality. Moving a spawn or an entity calculates nothing again, unless players then start in a part of the map that they could not get to before. The same file says [what can be seen from where](architecture.md#drawing-only-what-can-be-seen).
 
-Maps have no compiled file of their own yet, so an exported game will calculate its light at the first start on each computer.
+Maps have no compiled file of their own yet, so an exported game will calculate its light at the first start on each computer. That takes less than a second for a few rooms and about 5 seconds for 50 rooms, on 4 cores from 2020.
 
-The game reads textures and calculates light on a thread of its own, and shows a bar and a percentage. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file.
+The game reads textures and calculates light in the background, on all processor cores but one, and shows a bar and a percentage. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file.
 
 ## Textures
 

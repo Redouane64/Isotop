@@ -119,7 +119,7 @@ impl TextureData<'_> {
 
 /// What the brightest pixel of a lightmap stands for. 1 shows an albedo as it is,
 /// and more makes it brighter, as in the middle of a spotlight.
-pub const MAX_LIGHT: f32 = 2.0;
+pub const MAX_LIGHT: f32 = 255.0 / 128.0;
 
 /// A closed list: each entry is something every backend must implement.
 #[derive(Clone, Copy, Debug)]

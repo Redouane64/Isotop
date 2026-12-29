@@ -262,12 +262,8 @@ fn no_light_leaks_through_walls() {
     for i in 0..8 {
         for z in 0..3 {
             let (from, to) = (i - 4, i - 3);
-            write!(
-                blocks,
-                "box min 0 {from} {z} max 0.5 {to} {} texture a\n",
-                z + 1
-            )
-            .unwrap();
+            let top = z + 1;
+            writeln!(blocks, "box min 0 {from} {z} max 0.5 {to} {top} texture a").unwrap();
         }
     }
     for (name, wall) in [
@@ -390,7 +386,7 @@ fn light_is_the_same_on_every_computer() {
         .fold(0xcbf29ce484222325, |sum: u64, byte| {
             (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    assert_eq!(checksum, 0, "{checksum:#x}");
+    assert_eq!(checksum, 0x371a112e0228a1be, "{checksum:#x}");
 }
 
 /// The slowest case for a refusal: every line passes through all shapes.

@@ -108,7 +108,12 @@ pub const TEXT: Target = Target {
 
 pub const BUILD: Target = Target {
     name: "map_build",
-    readers: &["map_build::build"],
+    readers: &[
+        "map_build::build",
+        "map_build::lamps::all",
+        "map_build::solve::Scene::new",
+        "map_build::solve::Solver::new",
+    ],
     shape: WORDS,
     seeds: || vec![SMALL.into()],
     // Larger maps are allowed to take half a minute each.

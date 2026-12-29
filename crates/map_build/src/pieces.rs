@@ -170,6 +170,9 @@ pub fn tiles(part: Vec<Vec3>, frame: &Frame, distance: f32) -> Vec<Vec<Vec3>> {
     for along in [frame.right, frame.up] {
         let mut next = Vec::new();
         for mut rest in parts {
+            if rest.is_empty() {
+                continue;
+            }
             let places = || rest.iter().map(|&p| along.dot(p) / distance);
             let first = places().fold(f32::MAX, f32::min).floor() as i32 + 1;
             let last = places().fold(f32::MIN, f32::max).ceil() as i32;

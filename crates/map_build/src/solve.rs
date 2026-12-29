@@ -61,7 +61,7 @@ impl Effort {
                 spacing: 0.125,
                 shadow: [8, lamps::MAX_POINTS],
                 bounces: &[32, 32, 256],
-                work: 1e9,
+                work: 1.5e9,
             },
         }
     }
@@ -208,9 +208,9 @@ impl<'a> Solver<'a> {
         }
         lamps.iter_mut().for_each(|lamp| lamp.look(visibility));
         let mut solver = Self {
+            lit: lit(&scene, &lamps, visibility),
             scene,
             visibility,
-            lit: lit(map, &lamps, visibility),
             lamps,
             shining,
             effort: Effort::new(quality),
@@ -598,13 +598,18 @@ impl<'a> Solver<'a> {
 }
 
 /// The areas that light can get to, however often it bounces.
-fn lit(map: &Map, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> {
+fn lit(scene: &Scene, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> {
+    let map = scene.map;
     if map.sky != Vec3::ZERO || map.sun.is_some() {
         return None;
     }
     let mut lit = Areas::default();
     for lamp in lamps {
         lit = lit.or(&lamp.seen?);
+    }
+    let faces = map.brushes.iter().flat_map(|brush| brush.faces());
+    for face in faces.filter(|face| scene.surface(face.paint.texture).shine() != Vec3::ZERO) {
+        lit = lit.or(&visibility.areas_of(face.corners()));
     }
     loop {
         let reached = (0..visibility.areas()).filter(|&area| lit.has(area));

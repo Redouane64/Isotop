@@ -19,7 +19,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | Benchmark | Work |
 | --- | --- |
 | `map-read` | Read a map and prepare it for collisions |
-| `map-light` | Turn a map into triangles and calculate its light |
+| `map-light` | Turn a map into triangles and calculate its light, on a single thread |
 | `map-visibility` | Find what can be seen from where in a map with 50 rooms |
 | `movement` | 16 players run, jump and bump into each other |
 | `entities` | Run the logic of 2,000 entities |

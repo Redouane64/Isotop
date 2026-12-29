@@ -334,7 +334,7 @@ fn blended_surfaces_mix_from_far_to_near() {
         ("materials/blue.toml", "textures/blue.png", panes[2].2),
     ] {
         let name = &texture[9..texture.len() - 4];
-        let text = format!("texture = \"{name}\"\ntransparency = \"blended\"\nglow = 1");
+        let text = format!("texture = \"{name}\"\ntransparency = \"blended\"\nglow = 1\nlight = 0");
         files.push((material, text.into_bytes()));
         files.push((texture, png(1, 1, &[color[0], color[1], color[2], 128])));
     }

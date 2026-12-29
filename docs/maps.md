@@ -31,8 +31,10 @@ Add `--position '[0, 0, 8]' --pitch -89` to look down from above.
 
 | Statement | Values |
 |---|---|
-| `ambient R G B` | Light that reaches everywhere |
-| `light` | `at X Y Z` and `radius` are required. `color` is white and `brightness` is 1 unless given. The light fades to nothing at its radius. |
+| `ambient R G B` | Light that reaches everywhere, also into every shadow. A little is enough, because light bounces. |
+| `light` | A lamp, [described below](#light). `at X Y Z` and `radius` are required. |
+| `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. |
+| `sun` | Light from one direction, wherever the map is open to it. `direction X Y Z`, the way the light goes, is required. `color` and `brightness` are as for the sky. |
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
@@ -46,6 +48,34 @@ Boxes and wedges also take:
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
+
+## Light
+
+The light of a map is calculated once, with soft shadows and with the light that surfaces pass on to each other. A red wall makes the floor beside it a little red.
+
+    ambient 20 21 27
+    sky color 140 175 225  brightness 3
+    sun direction -0.45 1 -0.95  color 255 228 185  brightness 4
+    light at 0 0 3  color 255 200 130  brightness 5  radius 12  toward 2 0 0  cone 45
+    box min -1 -1 3.9  max 1 1 4  texture lamp fit
+
+| Value of a `light` | Unless given | Meaning |
+|---|---|---|
+| `at X Y Z` | required | Where it is. It must not be inside a shape. |
+| `radius` | required | Where its light ends, in metres |
+| `color R G B` | white | Its color, as something white shows it |
+| `brightness` | 1 | 1 shows a texture as it is, right next to the light. Half of that is left at a fifth of the radius, and a tenth at a little more than half of it. Rooms often need 2 to 10. |
+| `size` | 0.1 | Radius of the shining ball. A larger one has softer shadows. |
+| `toward X Y Z` | in all directions | Makes it a spotlight that points to this place |
+| `cone` | 60 | Angle of a spotlight in degrees, from edge to edge |
+
+- **Shining surfaces:** the texture `lamp` lights up its surroundings, and so does any [material](materials.md) with `light`. This looks best for lamps that players can see.
+- **Sky and sun** come in through windows and missing ceilings. A closed map gets none. The sky shows as an even color until [it can be drawn](https://github.com/Redouane64/Isotop/issues/20).
+- **Glass** colors the light that goes through it, and a fence weakens it.
+- **What moves**, such as a door, casts no shadow and lights up nothing.
+- `ambient 255 255 255` shows a map without any shadows.
+
+Points where light is calculated are 12.5 cm apart. In a map that needs more than about 15 seconds of work for one processor core, they are further apart, and shadows get coarser. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
 
 ## Hidden rooms and leaks
 
@@ -158,8 +188,8 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Textures
 
-`bricks`, `concrete`, `crate`, `metal`, `planks` and `tiles`. The engine draws these by code. In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
+`bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks` and `tiles`. The engine draws these by code. `lamp` [shines](#light). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

@@ -140,6 +140,24 @@ Direct3D 11 is the likely second renderer if Windows OpenGL drivers cause troubl
 
 The cost of this design is that a new visual effect must be written once for each renderer we ship. Keeping the material list short keeps that affordable.
 
+## Light
+
+The crate `map_build` calculates the light of a map once and keeps it in lightmaps, so it costs nearly nothing while playing. Lightmaps go through the renderer interface as plain pictures.
+
+1. **Cut:** a face is cut along every wall that stands on it and is less than 1.42 metres thick. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the wall covers is left out. Pieces share their corners, so no gaps open between them.
+2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft.
+3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
+
+| Choice | Reason |
+| --- | --- |
+| The same rays from every point, not random ones | No noise, and light changes smoothly from point to point |
+| Only basic arithmetic | The same map has the same light on every computer, with any number of threads. A test compares a checksum on all systems. |
+| Lightmaps hold the square root of light, up to 2 | Multiplying it with a picture is then close to what real light does, for free. The room above 1 lets the middle of a spotlight shine. |
+| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, and one that is far too much is refused. |
+| Glass colors light, and a fence weakens it evenly | Its wires are finer than the points of a lightmap |
+
+Rejected: tracing whole paths of light at random, which needs far more rays until the noise is gone, and calculating how much every pair of surfaces sees of each other, which takes too much memory in large maps.
+
 ## Drawing only what can be seen
 
 The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
@@ -148,7 +166,7 @@ The crate `map_visibility` splits a map into areas and finds out which ones can 
 2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
 3. **Follow:** a straight line can only go from area to area through openings. Every chain of openings that a line could pass is followed, as Quake's `vis` does.
 
-Whatever goes wrong must only cost speed. If a plane is badly chosen, a limit is reached or a number is rounded, areas get larger or see more. Surfaces are never cut, only left out, so the picture is the same to the last bit. Doors and other moving shapes hide nothing.
+Whatever goes wrong must only cost speed. If a plane is badly chosen, a limit is reached or a number is rounded, areas get larger or see more. The surfaces of an area are never cut at its border, only left out, so the picture is the same to the last bit. Doors and other moving shapes hide nothing.
 
 | Other way | Why not |
 | --- | --- |

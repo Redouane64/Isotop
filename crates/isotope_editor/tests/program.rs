@@ -201,7 +201,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, spawn, box, wedge or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -211,7 +211,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, spawn, box, wedge or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge or entity\n"
     );
 
     // Spawns where nobody could play.
@@ -346,7 +346,7 @@ fn maps_show_the_textures_of_their_project() {
 fn maps_use_the_materials_of_their_project() {
     let agent = Agent::new("materials");
     agent.create_game();
-    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+    let text = "isotope-map 1\nspawn at 0 0 0\n\
         box min -1 -1 -1 max 1 1 0 texture lava\nbox min 2 -50 -50 max 3 50 50 texture lava";
     fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
     let mut encoder = png::Encoder::new(
@@ -363,7 +363,7 @@ fn maps_use_the_materials_of_their_project() {
     let material = agent.0.join("game/materials/lava.toml");
     fs::write(
         &material,
-        "texture = \"rock\"\nglow = 1\nscale = 16\nscroll = [0.5, 0]\nsurface = \"stone\"",
+        "texture = \"rock\"\nglow = 1\nlight = 0\nscale = 16\nscroll = [0.5, 0]\nsurface = \"stone\"",
     )
     .unwrap();
 

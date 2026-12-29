@@ -195,18 +195,30 @@ impl Raster<'_> {
             let screen = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size;
             Vec4::new(screen.x, screen.y, ndc.z, 1.0 / c.clip.w)
         });
-        // With `f32`, a gap can open between two triangles that share an edge.
+        // Two triangles that share an edge calculate it in the same direction, and with
+        // `f64`, so that no pixel is left out between them and none is drawn twice.
+        let is_forward = |a: Vec4, b: Vec4| (a.y, a.x) < (b.y, b.x);
         let edge = |a: Vec4, b: Vec4, x: f32, y: f32| {
-            let [a, b] = [a, b].map(|p| p.truncate().truncate().as_dvec2());
-            (b - a).perp_dot(Vec2::new(x, y).as_dvec2() - a) as f32
+            let along = |a: Vec4, b: Vec4| {
+                let [a, b] = [a, b].map(|p| p.truncate().truncate().as_dvec2());
+                (b - a).perp_dot(Vec2::new(x, y).as_dvec2() - a) as f32
+            };
+            if is_forward(a, b) {
+                along(a, b)
+            } else {
+                -along(b, a)
+            }
         };
+        let sides = [(1, 2), (2, 0), (0, 1)];
+        // A pixel exactly on an edge belongs to one of the two.
+        let has_edge = sides.map(|(a, b)| is_forward(p[a], p[b]));
         // Screen y points down, so counter-clockwise triangles have negative area.
         let area = edge(p[0], p[1], p[2].x, p[2].y);
         if area >= 0.0 {
             return;
         }
         // How the share of each corner, its w and its uv change along the screen.
-        let along = [(1, 2), (2, 0), (0, 1)].map(|(a, b)| p[a] - p[b]);
+        let along = sides.map(|(a, b)| p[a] - p[b]);
         let (mut w_right, mut w_down) = (0.0, 0.0);
         let (mut uv_right, mut uv_down) = (Vec2::ZERO, Vec2::ZERO);
         for i in 0..3 {
@@ -224,12 +236,8 @@ impl Raster<'_> {
         for y in y0..y1 {
             for x in x0..x1 {
                 let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-                let k = [
-                    edge(p[1], p[2], fx, fy) / area,
-                    edge(p[2], p[0], fx, fy) / area,
-                    edge(p[0], p[1], fx, fy) / area,
-                ];
-                if k.iter().any(|&k| k < 0.0) {
+                let k = sides.map(|(a, b)| edge(p[a], p[b], fx, fy) / area);
+                if (0..3).any(|i| k[i] < 0.0 || k[i] == 0.0 && !has_edge[i]) {
                     continue;
                 }
                 let z = k[0] * p[0].z + k[1] * p[1].z + k[2] * p[2].z;

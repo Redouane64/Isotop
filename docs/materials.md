@@ -21,7 +21,8 @@ Only `texture` is required.
 | `scale` | From 0.125 to 16. 2 makes the picture twice as large as the map says, also with `fit`. | 1 |
 | `transparency` | What the alpha channel of the picture does, as below | `"none"` |
 | `scroll` | How far the picture moves to its right and down each second, counted in pictures, from -16 to 16 | `[0, 0]` |
-| `glow` | Light of its own, from 0 to 1. At 1 the picture looks as it is, even in the dark. It does not light up anything else yet. | 0 |
+| `glow` | Light of its own, from 0 to 1. At 1 the picture looks as it is, even in the dark. | 0 |
+| `light` | How strongly it lights up what is around it, from 0 to 1000. A lamp of one square metre needs about 30 to light a room. | As much as it glows |
 | `surface` | What it is made of, such as `"metal"` or `"wood"`, for sounds and effects | Nothing in particular |
 
 Names have up to 64 letters, digits, `-` and `_`.
@@ -39,12 +40,12 @@ Names have up to 64 letters, digits, `-` and `_`.
 
 `compile-map` lists every mistake with its file, its line and a fix. `--time` is how many seconds textures have been scrolling. While the game plays the project, it shows changed materials at once. A material with a mistake shows a pink and black pattern.
 
-A new file for a name that had none, and the light through a surface whose `transparency` has changed, only appear when the map is opened again.
+A new file for a name that had none only appears when the map is opened again. The same is true for the light in the map, which depends on the `transparency`, the `light` and the average color of its materials.
 
 ## Transparent surfaces
 
 - They are solid. Players do not walk through glass or water.
-- Light passes through them as if they were not there, and they throw no shadow. Colored light behind stained glass, and the shadow of a fence, belong to [the lighting work](https://github.com/Redouane64/Isotop/issues/19).
+- Light passes through them. Glass gives it the average color of its picture, as far as its alpha says: red glass with an alpha of one half lets through all red light and half of the rest. A `cut-out` surface lets through as much as it has holes, evenly, so a fence throws a light shadow without its wires. Each shape counts once, however thick it is.
 - Blended surfaces are drawn after everything else, from the furthest to the nearest. What counts for each side of a shape is the distance from the camera to its middle. This goes wrong where they reach through each other, or where a small one is close to a much larger one. Making the large one of several shapes helps.
 - Two shapes that touch and have the same transparent material look like one, without a seam.
 - Prefer `cut-out` where it is enough: it costs less and is always in the right order.
