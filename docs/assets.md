@@ -48,6 +48,14 @@ An importer turns a source file into an engine file, which is quick to read. A `
 
 A source can also hold engine files, under the names of their source files. `Assets::engine_file` returns the one to put in an exported game, which then needs no importer.
 
+## The light of maps
+
+Calculating the light of a map can take half a minute, so the cache keeps that too, with the triangles. `map_build::light` returns it from there or calculates it, for the game and for `compile-map` alike. It is kept by what it depends on: the shapes, the lights, and how textures lie on the shapes. Moving a spawn or an entity calculates nothing again.
+
+Maps have no compiled file of their own yet, so an exported game will calculate its light at the first start on each computer.
+
+The game reads textures and calculates light on a thread of its own, and shows a bar and a percentage in the window's title. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file.
+
 ## Textures
 
 `texture_png` reads every kind of PNG up to 2048 x 2048 pixels and 32 MiB. The size limit is the engine's [hard limit](architecture.md#keeping-models-light), and no setting raises it. Colors are used as they are: color profiles in the file are ignored.

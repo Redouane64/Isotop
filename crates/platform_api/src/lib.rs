@@ -95,6 +95,12 @@ pub trait App {
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow>;
     /// Draw one frame. `now` only moves forward, from an arbitrary start.
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow>;
+    /// Whether later frames depend on work that goes on beside them. A platform
+    /// that plays a script holds the clock meanwhile, so that the result does not
+    /// depend on how fast the computer is.
+    fn is_loading(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug)]

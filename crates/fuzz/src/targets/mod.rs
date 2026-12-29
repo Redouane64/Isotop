@@ -15,6 +15,7 @@ use crate::Target;
 pub static TARGETS: &[Target] = &[
     maps::TEXT,
     maps::BUILD,
+    maps::LEVEL,
     maps::PHYSICS,
     entities::ENTITIES,
     assets::PNG,

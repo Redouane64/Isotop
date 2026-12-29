@@ -36,25 +36,46 @@ impl Loader {
             .importers
             .find(T::KIND, name.ending())
             .ok_or_else(|| format!("this program can't make a {} from such a file", T::KIND))?;
+        let recipe = (importer.name, importer.version);
+        self.cached(
+            name.as_str(),
+            recipe,
+            &file,
+            |_| true,
+            || {
+                tracing::debug!(%name, importer = importer.name, "converting an asset");
+                let encoded = (importer.import)(&file)?;
+                Ok((T::decode(&encoded)?, encoded))
+            },
+        )
+    }
+
+    /// Returns the asset that a recipe makes from this source, and its engine
+    /// file. Runs `make`, which returns what it made and that encoded, only if
+    /// the cache has no `usable` one. `name` is for the log.
+    pub fn cached<T: Asset>(
+        &self,
+        name: &str,
+        recipe: (&str, u32),
+        source: &[u8],
+        usable: impl Fn(&T) -> bool,
+        make: impl FnOnce() -> Result<(T, Vec<u8>), String>,
+    ) -> Result<(T, Vec<u8>), Error> {
         let cache = self.cache.as_ref();
-        let cache = cache.map(|cache| (cache, cache::key::<T>(importer, &file)));
+        let cache = cache.map(|cache| (cache, cache::key::<T>(recipe, source)));
         if let Some((cache, key)) = &cache {
             match cache.read(key, T::MAX_FILE_BYTES) {
                 Ok(kept) => match engine_file::read(&kept) {
-                    Ok(asset) => return Ok((asset, kept)),
-                    Err(_) => {
-                        tracing::warn!(%name, "a converted asset is damaged; making it again")
-                    }
+                    Ok(asset) if usable(&asset) => return Ok((asset, kept)),
+                    _ => tracing::warn!(name, "a converted asset is damaged; making it again"),
                 },
                 Err(Error::Missing) => {}
                 Err(error) => {
-                    tracing::warn!(%name, %error, "a converted asset can't be read; making it again");
+                    tracing::warn!(name, %error, "a converted asset can't be read; making it again");
                 }
             }
         }
-        tracing::debug!(%name, importer = importer.name, "converting an asset");
-        let encoded = (importer.import)(&file)?;
-        let asset = T::decode(&encoded)?;
+        let (asset, encoded) = make()?;
         let made = engine_file::write::<T>(&encoded);
         if let Some((cache, key)) = &cache {
             cache.write(key, &made);

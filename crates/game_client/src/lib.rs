@@ -4,21 +4,25 @@
 //! The player's side of the game: input, the connection to a server, and the
 //! picture. It only knows interfaces; the program hands it the modules.
 
+pub mod loading;
 pub mod scene;
 pub mod session;
 
 use assets::Assets;
+use glam::Vec3;
+use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
 use physics_api::Command;
 use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
-use scene::Scene;
+use scene::{ProgressBar, Scene};
 use session::Session;
 use std::collections::HashSet;
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
@@ -30,6 +34,7 @@ const WALK: i8 = 50;
 
 pub type OpenRenderer = Box<dyn Fn(Target) -> Result<Box<dyn Renderer>, RenderError>>;
 /// Finds a map by the name a server gives, with its `game_shared::checksum`.
+/// Nothing is sent before it returns, so it must not take seconds.
 pub type LoadMap = Box<dyn Fn(&str) -> Result<(Map, u64), Box<dyn Error>>>;
 /// Something to run along with the client, such as a server for playing alone.
 pub type Companion = Box<dyn FnMut(Duration)>;
@@ -49,10 +54,12 @@ pub struct Config {
 
 pub struct Client {
     session: Session,
-    assets: Assets,
+    assets: Arc<Assets>,
     open_renderer: OpenRenderer,
     companion: Option<Companion>,
     renderer: Option<Box<dyn Renderer>>,
+    progress_bar: Option<ProgressBar>,
+    loading: Option<Loading>,
     scene: Option<Scene>,
     held: HashSet<Key>,
     looking: bool,
@@ -70,10 +77,12 @@ impl Client {
                 config.physics,
                 config.load_map,
             )?,
-            assets: config.assets,
+            assets: Arc::new(config.assets),
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
+            progress_bar: None,
+            loading: None,
             scene: None,
             held: HashSet::new(),
             looking: false,
@@ -93,7 +102,8 @@ impl Client {
     }
 
     fn command(&self) -> Command {
-        let held = |key| self.held.contains(&key);
+        // Nobody should walk before they can see.
+        let held = |key| self.scene.is_some() && self.held.contains(&key);
         let speed = if held(Key::Shift) { WALK } else { RUN };
         let axis = |plus, minus| (i8::from(held(plus)) - i8::from(held(minus))) * speed;
         Command {
@@ -104,6 +114,28 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
         }
+    }
+
+    /// Starts to prepare the map once it is known, shows how far that is, and
+    /// opens the map when it is done.
+    fn load(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        if self.scene.is_none()
+            && self.loading.is_none()
+            && let Some((map, yaw)) = self.session.map()
+        {
+            self.yaw = yaw;
+            self.loading = Some(Loading::start(map.clone(), self.assets.clone())?);
+        }
+        if let Some(loading) = self.loading.take_if(|loading| loading.is_finished()) {
+            let contents = loading.finish()?;
+            if let Some(renderer) = &mut self.renderer {
+                self.scene = Some(Scene::new(renderer.as_mut(), contents)?);
+            }
+            self.look(window, self.looking);
+        } else if let Some(percent) = self.loading.as_mut().and_then(Loading::new_percent) {
+            window.set_title(&format!("Isotope - loading {percent}%"));
+        }
+        Ok(())
     }
 
     fn look(&mut self, window: &mut dyn Window, looking: bool) {
@@ -119,13 +151,14 @@ impl Client {
 
 impl App for Client {
     fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
-        let renderer = (self.open_renderer)(window.target())?;
+        let mut renderer = (self.open_renderer)(window.target())?;
         let info = renderer.info();
         tracing::info!(
             renderer = info.backend,
             device = info.device,
             "renderer ready"
         );
+        self.progress_bar = Some(ProgressBar::new(renderer.as_mut())?);
         self.renderer = Some(renderer);
         window.set_title("Isotope - connecting");
         Ok(())
@@ -176,34 +209,35 @@ impl App for Client {
             companion(now);
         }
         self.session.update(now, self.command())?;
-        let Some(renderer) = &mut self.renderer else {
-            return Ok(Flow::Continue);
-        };
-        if self.scene.is_none()
-            && let Some((map, yaw)) = self.session.map()
-        {
-            self.scene = Some(Scene::load(renderer.as_mut(), map, &self.assets)?);
-            self.yaw = yaw;
-            self.look(window, self.looking);
-        }
+        self.load(window)?;
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
         if let Some(scene) = &mut self.scene {
             scene.refresh(renderer.as_mut())?;
         }
-        let draws = match (&self.scene, self.session.eye(now)) {
-            (Some(scene), Some(eye)) => Some((eye, scene.draws(&self.session.figures(now)))),
-            _ => None,
+        let (camera, draws) = match (&self.scene, self.session.eye(now)) {
+            (Some(scene), Some(eye)) => (
+                scene::camera(eye, self.yaw, self.pitch),
+                scene.draws(&self.session.figures(now)),
+            ),
+            _ => {
+                let bar = self.progress_bar.as_ref().zip(self.loading.as_ref());
+                let bar = bar.map(|(bar, loading)| bar.draws(loading.progress()).to_vec());
+                (scene::camera(Vec3::ZERO, 0.0, 0.0), bar.unwrap_or_default())
+            }
         };
-        let (eye, draws) = draws.unwrap_or_default();
         renderer.render(&Frame {
-            camera: scene::camera(eye, self.yaw, self.pitch),
+            camera,
             clear: [0.0; 3],
             draws: &draws,
         })?;
         renderer.present()?;
         Ok(Flow::Continue)
+    }
+
+    fn is_loading(&self) -> bool {
+        self.loading.is_some()
     }
 }
 

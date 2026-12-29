@@ -513,6 +513,7 @@ dependencies = [
  "physics_classic",
  "png",
  "project",
+ "render_api",
  "schemars",
  "serde",
  "serde_json",
@@ -966,10 +967,12 @@ dependencies = [
 name = "map_build"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "glam",
  "map_api",
  "map_text",
  "render_api",
+ "tracing",
 ]
 
 [[package]]

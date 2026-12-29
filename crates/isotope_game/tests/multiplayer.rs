@@ -4,6 +4,7 @@
 //! Whole games in one process: a real server and real clients on a network
 //! that can be made as bad as a test needs.
 
+use assets::{Assets, Embedded, Importer, Importers, Texture};
 use game_client::session::{Session, SessionError};
 use game_client::{Client, Config, LoadMap};
 use game_server::Server;
@@ -13,11 +14,13 @@ use isotope_game::local_server;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Command, PlayerState};
-use platform_api::{Event, Key, MouseButton, Platform, WindowOptions};
+use platform_api::{App, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions};
 use platform_test::Scripted;
-use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 const STILL: Command = Command {
@@ -429,7 +432,7 @@ fn play_with(
     let transport = Box::new(game.network.endpoint());
     let server = game.address;
     let mut other = game.session();
-    let started = Rc::new(RefCell::new(0));
+    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut client = Client::new(Config {
         transport,
         server,
@@ -439,9 +442,8 @@ fn play_with(
         open_renderer: Box::new(render_soft::BACKEND.create),
         companion: Some(Box::new(move |now| {
             game.server.update(now);
-            *started.borrow_mut() += 1;
             // Joins second, so the first player gets the first spawn.
-            if second_player && *started.borrow() > 20 {
+            if second_player && now >= 20 * tick {
                 other.update(now, STILL).unwrap();
             }
         })),
@@ -449,7 +451,7 @@ fn play_with(
     })
     .unwrap();
     let platform = Scripted {
-        frame_time: Duration::from_secs(1) / TICKS_PER_SECOND,
+        frame_time: tick,
         frames: 80,
         events,
     };
@@ -528,4 +530,203 @@ fn the_window_can_change_size() {
     };
     let (_, picture) = play(vec![(40, resize)], false);
     assert_eq!((picture.width, picture.height), (100, 60));
+}
+
+/// Remembers its title.
+#[derive(Default)]
+struct TestWindow(String);
+
+impl Window for TestWindow {
+    fn target(&self) -> render_api::Target {
+        render_api::Target::Offscreen {
+            width: 160,
+            height: 90,
+        }
+    }
+    fn set_title(&mut self, title: &str) {
+        self.0 = title.into();
+    }
+    fn capture_mouse(&mut self, _: bool) {}
+}
+
+/// The game with a server inside, on a map of its own.
+fn client_on(map: &'static str, assets: Assets) -> Client {
+    let network = Network::default();
+    let load = move || (map_text::parse(map.as_bytes()).unwrap(), 1);
+    let (mut server, address) = local_server(
+        &network,
+        physics_classic::BACKEND,
+        Default::default(),
+        "test",
+        load(),
+        1,
+    )
+    .unwrap();
+    Client::new(Config {
+        transport: Box::new(network.endpoint()),
+        server: address,
+        physics: physics_classic::BACKEND,
+        load_map: Box::new(move |_| Ok(load())),
+        assets,
+        open_renderer: Box::new(render_soft::BACKEND.create),
+        companion: Some(Box::new(move |now| {
+            server.update(now);
+        })),
+        mouse_sensitivity: 3.0,
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_map_that_loads_slowly_can_be_joined() {
+    /// The time of the client and the server, in milliseconds.
+    static CLOCK: AtomicU64 = AtomicU64::new(0);
+    static FRAMES: OnceLock<ThreadId> = OnceLock::new();
+    const SLOW: u64 = 15_000;
+    /// Longer than the server waits for a silent client.
+    fn slow(_: &[u8]) -> Result<Texture, String> {
+        let done = CLOCK.load(Ordering::Relaxed) + SLOW;
+        if FRAMES.get() == Some(&thread::current().id()) {
+            // No frame can pass before this returns, only time.
+            CLOCK.store(done, Ordering::Relaxed);
+        }
+        while CLOCK.load(Ordering::Relaxed) < done {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(Texture {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+        })
+    }
+    FRAMES.set(thread::current().id()).unwrap();
+    let mut importers = Importers::default();
+    importers
+        .add(Importer::new("slow", 1, &["png"], slow))
+        .unwrap();
+    let source = Embedded(&[("textures/slow.png", b"")]);
+    let map = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture slow\nbox min 2 -9 0 max 3 9 9 texture slow";
+    let mut client = client_on(map, Assets::new(vec![Box::new(source)], importers, None));
+
+    let mut window = TestWindow::default();
+    client.start(&mut window).unwrap();
+    while CLOCK.load(Ordering::Relaxed) < SLOW + 1000 || client.is_loading() {
+        let now = CLOCK.fetch_add(16, Ordering::Relaxed);
+        client
+            .frame(&mut window, Duration::from_millis(now))
+            .unwrap();
+    }
+    assert!(client.session().player().unwrap().on_ground);
+    let picture = client.capture().unwrap().unwrap();
+    assert_eq!(picture.rgba[..4], [255; 4], "the wall fills the view");
+}
+
+/// Opens a map whose two textures this importer reads, until it is loading.
+fn loading_client(import: fn(&[u8]) -> Result<Texture, String>) -> (Client, TestWindow) {
+    let mut importers = Importers::default();
+    importers
+        .add(Importer::new("test", 1, &["png"], import))
+        .unwrap();
+    let source = Embedded(&[("textures/a.png", b""), ("textures/b.png", b"")]);
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a\n\
+        box min 2 -9 0 max 3 9 9 texture b";
+    let mut client = client_on(map, Assets::new(vec![Box::new(source)], importers, None));
+    let mut window = TestWindow::default();
+    client.start(&mut window).unwrap();
+    for frame in 0.. {
+        let now = Duration::from_millis(16 * frame);
+        client.frame(&mut window, now).unwrap();
+        if client.is_loading() {
+            break;
+        }
+    }
+    (client, window)
+}
+
+#[test]
+fn loading_stops_when_the_game_is_left() {
+    static READ: AtomicU64 = AtomicU64::new(0);
+    static LEFT: Mutex<()> = Mutex::new(());
+    static THREAD: Mutex<Weak<()>> = Mutex::new(Weak::new());
+    thread_local!(static RUNS: Arc<()> = Arc::default());
+    let left = LEFT.lock().unwrap();
+    let (mut client, mut window) = loading_client(|_| {
+        *THREAD.lock().unwrap() = RUNS.with(Arc::downgrade);
+        READ.fetch_add(1, Ordering::Relaxed);
+        drop(LEFT.lock());
+        Err("not a picture".into())
+    });
+    while READ.load(Ordering::Relaxed) == 0 {
+        thread::yield_now();
+    }
+    // Closing the window does not wait for the thread.
+    let closed = client.event(&mut window, Event::CloseRequested);
+    assert_eq!(closed.unwrap(), Flow::Exit);
+    drop(client);
+    drop(left);
+    while THREAD.lock().unwrap().strong_count() > 0 {
+        thread::yield_now();
+    }
+    assert_eq!(READ.load(Ordering::Relaxed), 1, "the second is not read");
+}
+
+#[test]
+fn a_panic_while_loading_ends_the_game_with_an_error() {
+    let (mut client, mut window) = loading_client(|_| panic!("a mistake in an importer"));
+    let error = loop {
+        if let Err(error) = client.frame(&mut window, Duration::from_secs(1)) {
+            break error;
+        }
+        assert!(client.is_loading());
+        thread::yield_now();
+    };
+    assert_eq!(error.to_string(), "preparing the map failed");
+}
+
+/// The light of this map takes about a second here.
+#[test]
+fn loading_shows_its_progress_while_frames_go_on() {
+    let mut map = String::from("isotope-map 1\nspawn at 0 0 20\n");
+    for i in 0..400 {
+        let (x, y) = (i % 20 * 2, i / 20 * 2);
+        map += &format!(
+            "box min {x} {y} 0 max {} {} 1 texture metal\n",
+            x + 1,
+            y + 1
+        );
+    }
+    for i in 0..60 {
+        map += &format!("light at {} {} 4 radius 30\n", i % 10 * 4, i / 10 * 6);
+    }
+    let mut client = client_on(map.leak(), Assets::new(vec![], Default::default(), None));
+    let mut window = TestWindow::default();
+    client.start(&mut window).unwrap();
+    let mut seen = Vec::new();
+    for frame in 0.. {
+        let now = Duration::from_millis(frame);
+        client.frame(&mut window, now).unwrap();
+        if client.is_loading() {
+            let percent = window.0.strip_prefix("Isotope - loading ").unwrap();
+            let percent: u32 = percent.strip_suffix('%').unwrap().parse().unwrap();
+            let picture = client.capture().unwrap().unwrap();
+            // The filled part of the bar is the only thing that is not gray.
+            let pixels = picture.rgba.as_chunks::<4>().0;
+            let filled = pixels.iter().filter(|[r, _, b, _]| r != b).count();
+            if seen.last() != Some(&(percent, filled)) {
+                seen.push((percent, filled));
+            }
+        } else if !seen.is_empty() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(seen.is_sorted(), "{seen:?}");
+    // Textures end at 20%, so the light is being calculated between these.
+    let light = seen
+        .iter()
+        .filter(|(percent, _)| (21..100).contains(percent));
+    assert!(light.count() > 5, "{seen:?}");
+    assert!(seen.last().unwrap().1 > seen[0].1 + 50, "{seen:?}");
+    assert_eq!(window.0, "Isotope - click to look around");
 }

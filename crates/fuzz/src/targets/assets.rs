@@ -116,7 +116,6 @@ pub const ENGINE_FILE: Target = Target {
     readers: &[
         "assets::engine_file::read",
         "assets::engine_file::is_engine_file",
-        "assets::loader::Loader::load",
     ],
     shape: Shape::Packet,
     seeds: || {
