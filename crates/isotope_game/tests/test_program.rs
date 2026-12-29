@@ -222,7 +222,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(&[], Duration::ZERO),
+            draws: &scene.draws(&[], &[], Duration::ZERO),
             overlay: &render_api::Overlay::default(),
         };
         renderer.render(&frame).unwrap();
@@ -273,7 +273,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(&[], Duration::ZERO),
+            draws: &scene.draws(&[], &[], Duration::ZERO),
             overlay: &render_api::Overlay::default(),
         };
         renderer.render(&frame).unwrap();

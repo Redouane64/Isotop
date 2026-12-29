@@ -43,6 +43,7 @@ Boxes and wedges also take:
 - `turn ANGLE`: turns the shape around its own middle.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given.
 - `fit`: stretches the texture over each side exactly once.
+- `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
 
@@ -59,6 +60,17 @@ Which types exist, and which properties they have, depends on the modules of the
 - A property that is left out keeps the default of its type.
 - An unknown type, an unknown property or a value of the wrong kind does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line, and `compile-map` lists it.
 - Anything else that is wrong, such as a missing value or the same property twice, is a mistake like any other.
+
+### Shapes of entities
+
+    entity lift  name cargo
+    box min 0 0 0  max 2 2 0.2  texture metal  entity cargo
+    box min 0 0 0.2  max 0.1 2 1.2  texture metal  entity cargo
+
+- All shapes that name an entity move together with it. The map puts them where they start.
+- An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
+- They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
+- They keep the light of the place where the map puts them, and cast no shadow.
 
 ## Sizes that matter to players
 
@@ -77,4 +89,4 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.

@@ -307,6 +307,7 @@ The connection through MCP is off until the user turns it on, accepts connection
 The server decides everything, as in Half-Life. Clients send only their inputs, and the server sends back the state of the world. Single-player runs the same server code inside the game, so there is one set of game rules.
 
 - **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
+- **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
 - **Downloads:** a server can send content and scripts, but never native code.
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, EntityType, EntityTypes, Error, Value};
+use crate::{Body, EntityId, EntityType, EntityTypes, Error, Value};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// Keeps a hostile map or a runaway script from using up all memory.
@@ -12,6 +12,7 @@ struct Entity {
     name: String,
     /// In the order the type lists its properties.
     values: Vec<Value>,
+    body: Option<Body>,
     /// Counts up with each creation, unlike the slot, which is reused.
     order: u64,
     /// The last run of its logic failed, so don't log the same failure every step.
@@ -78,6 +79,7 @@ impl World {
             type_index,
             name: String::new(),
             values: properties.iter().map(|p| p.default.clone()).collect(),
+            body: None,
             order: self.next_order,
             failing: false,
         });
@@ -193,6 +195,20 @@ impl World {
             });
         }
         *current = value;
+        Ok(())
+    }
+
+    pub fn body(&self, id: EntityId) -> Result<&Body, Error> {
+        self.entity(id)?.body.as_ref().ok_or(Error::NoBody(id))
+    }
+
+    pub fn body_mut(&mut self, id: EntityId) -> Result<&mut Body, Error> {
+        let entity = entity_mut(&mut self.slots, id)?;
+        entity.body.as_mut().ok_or(Error::NoBody(id))
+    }
+
+    pub(crate) fn set_body(&mut self, id: EntityId, body: Option<Body>) -> Result<(), Error> {
+        entity_mut(&mut self.slots, id)?.body = body;
         Ok(())
     }
 
