@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The game's own maps and textures, built into every program that needs them.
+//! The maps and textures of a game: the engine's own, built into every program
+//! that needs them, and those of a project.
+
+mod maps;
+
+use assets::Texture;
+pub use maps::Maps;
 
 const MAPS: &[(&str, &[u8])] = &[("room", include_bytes!("../maps/room.map"))];
 
-/// The contents of a map file, ready for the `map_text` format.
+/// The contents of one of the engine's own maps, ready for the `map_text` format.
 pub fn map(name: &str) -> Option<&'static [u8]> {
     MAPS.iter().find(|(n, _)| *n == name).map(|(_, file)| *file)
 }
@@ -14,13 +20,13 @@ pub fn map_names() -> impl Iterator<Item = &'static str> {
     MAPS.iter().map(|(name, _)| *name)
 }
 
-/// A square picture that repeats, as RGBA.
-pub struct Texture {
-    pub size: u32,
-    pub rgba: Vec<u8>,
+/// The file of a texture that a map names.
+pub fn texture_file(name: &str) -> String {
+    format!("textures/{name}.png")
 }
 
-/// Until there are picture files, textures are drawn by code.
+/// The engine's own textures, which are drawn by code. A project's file with the
+/// same name comes first.
 pub fn texture(name: &str) -> Option<Texture> {
     let color: fn(i32, i32) -> [i32; 3] = match name {
         "bricks" => |x, y| {
@@ -80,17 +86,6 @@ pub fn texture(name: &str) -> Option<Texture> {
     Some(draw(color))
 }
 
-/// Shown where a map asks for a texture that does not exist.
-pub fn missing_texture() -> Texture {
-    draw(|x, y| {
-        if (x / 16 + y / 16) % 2 == 0 {
-            [255, 0, 255]
-        } else {
-            [0, 0, 0]
-        }
-    })
-}
-
 fn draw(color: fn(i32, i32) -> [i32; 3]) -> Texture {
     let size = 64;
     let rgba = (0..size * size)
@@ -100,7 +95,8 @@ fn draw(color: fn(i32, i32) -> [i32; 3]) -> Texture {
         })
         .collect();
     Texture {
-        size: size as u32,
+        width: size as u32,
+        height: size as u32,
         rgba,
     }
 }

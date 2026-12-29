@@ -43,16 +43,25 @@ pub fn create(parent: &Path, new: &NewProject) -> Result<Vec<&'static str>, Erro
         ("maps/start.map", START_MAP),
         (ProjectSettings::FILE, &settings.to_string()),
     ];
-    write_folder(&parent.join(&*new.folder), &files)
-        .map_err(|message| Error::new(&new.folder, None, message))?;
+    write_folder(&parent.join(&*new.folder), &files).map_err(|(message, fix)| Error {
+        fix: fix.map(String::from),
+        ..Error::new(&new.folder, None, message)
+    })?;
     Ok(files.map(|(path, _)| path).to_vec())
 }
 
-fn write_folder(folder: &Path, files: &[(&str, &str)]) -> Result<(), String> {
+/// Fails with a message and a fix.
+fn write_folder(
+    folder: &Path,
+    files: &[(&str, &str)],
+) -> Result<(), (String, Option<&'static str>)> {
     fs::create_dir(folder).map_err(|error| match error.kind() {
-        ErrorKind::AlreadyExists => "already exists, and is left as it is".into(),
-        ErrorKind::NotFound => "the folder to create it in does not exist".into(),
-        _ => reason(&error),
+        ErrorKind::AlreadyExists => (
+            "already exists, and is left as it is".into(),
+            Some("choose another name for the folder"),
+        ),
+        ErrorKind::NotFound => ("the folder to create it in does not exist".into(), None),
+        _ => (reason(&error), None),
     })?;
     let mut made = vec![folder.to_path_buf()];
     fill(folder, files, &mut made).map_err(|error| {
@@ -60,8 +69,14 @@ fn write_folder(folder: &Path, files: &[(&str, &str)]) -> Result<(), String> {
         // One by one, so that nothing is deleted that someone else put there.
         let remove = |path: &PathBuf| fs::remove_file(path).or_else(|_| fs::remove_dir(path));
         match made.iter().rev().try_for_each(remove) {
-            Ok(()) => format!("could not be written ({reason}), so nothing was created"),
-            Err(_) => format!("only part of it was written ({reason}); delete the folder"),
+            Ok(()) => (
+                format!("could not be written ({reason}), so nothing was created"),
+                None,
+            ),
+            Err(_) => (
+                format!("only part of it was written ({reason})"),
+                Some("delete the folder"),
+            ),
         }
     })
 }
@@ -91,7 +106,7 @@ mod tests {
         let name = format!("isotope-half-written-{}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         let twice = [("maps/a", "a"), ("b", "b"), ("maps/a", "a")];
-        let message = write_folder(&folder, &twice).unwrap_err();
+        let (message, _) = write_folder(&folder, &twice).unwrap_err();
         assert!(message.contains("nothing was created"), "{message}");
         assert!(!folder.exists());
     }

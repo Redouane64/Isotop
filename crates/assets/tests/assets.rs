@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+mod common;
+
+use assets::*;
+use common::{folder, gray, importers, open};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+
+const NAME: &str = "textures/ramp.gray";
+const MAX: usize = 100;
+
+fn gray_importers() -> Importers {
+    importers(Importer::new("gray", 1, &["gray"], gray))
+}
+
+fn from_folder(path: &Path) -> Assets {
+    Assets::new(open(path), gray_importers(), None)
+}
+
+#[test]
+fn a_name_works_in_a_project_and_in_an_exported_game() {
+    let project = folder("same-name");
+    fs::write(project.join(NAME), "abc").unwrap();
+    let editor = from_folder(&project);
+    let expected = gray(b"abc").unwrap();
+    assert_eq!(*editor.load::<Texture>(NAME).get(), expected);
+
+    let with_source = Embedded(&[(NAME, b"abc")]);
+    let game = Assets::new(vec![Box::new(with_source)], gray_importers(), None);
+    assert_eq!(*game.load::<Texture>(NAME).get(), expected);
+
+    // Without an importer, as only the engine file is in the game.
+    let file = editor.engine_file::<Texture>(NAME).unwrap();
+    let files = [(NAME, &*file.leak())];
+    let converted = Embedded(Box::leak(Box::new(files)));
+    let game = Assets::new(vec![Box::new(converted)], Importers::default(), None);
+    assert_eq!(*game.load::<Texture>(NAME).get(), expected);
+}
+
+#[test]
+fn a_damaged_engine_file_is_refused() {
+    let project = folder("damaged-engine-file");
+    fs::write(project.join(NAME), "abc").unwrap();
+    let assets = from_folder(&project);
+    let good = assets.engine_file::<Texture>(NAME).unwrap();
+    for at in 8..good.len() {
+        let mut bad = good.clone();
+        bad[at] ^= 1;
+        fs::write(project.join(NAME), &bad).unwrap();
+        assert!(assets.engine_file::<Texture>(NAME).is_err(), "byte {at}");
+        fs::write(project.join(NAME), &good[..at]).unwrap();
+        assert!(assets.engine_file::<Texture>(NAME).is_err(), "{at} bytes");
+    }
+}
+
+#[test]
+fn the_first_source_that_has_a_file_wins() {
+    let (first, second) = (folder("first"), folder("second"));
+    fs::write(first.join("textures/both"), "1").unwrap();
+    fs::write(second.join("textures/both"), "2").unwrap();
+    fs::write(second.join("textures/one"), "3").unwrap();
+    let mut sources = open(&first);
+    sources.extend(open(&second));
+    let assets = Assets::new(sources, Importers::default(), None);
+    assert_eq!(assets.read("textures/both", MAX).unwrap(), b"1");
+    assert_eq!(assets.read("textures/one", MAX).unwrap(), b"3");
+    assert_eq!(assets.read("textures/none", MAX), Err(Error::Missing));
+}
+
+#[test]
+fn only_names_that_work_on_every_system_are_allowed() {
+    for name in [
+        "a",
+        "textures/brick wall.png",
+        "sounds/é.ogg",
+        "a/b/c/d.e.f",
+    ] {
+        assert_eq!(Name::new(name).unwrap().as_str(), name);
+    }
+    let long = "a/".repeat(100) + "a";
+    let long_part = "a".repeat(65);
+    for name in [
+        "",
+        "/",
+        "/etc/passwd",
+        "a/",
+        "a//b",
+        ".",
+        "..",
+        "../a",
+        "a/../b",
+        "a/..",
+        "./a",
+        ".git/config",
+        "a\\b",
+        "..\\a",
+        "C:/a",
+        "C:a",
+        "\\\\server\\share",
+        "a:stream",
+        "a\0b",
+        "a\nb",
+        "a*",
+        "a?",
+        "nul",
+        "textures/CON.png",
+        "com1.png",
+        "a/LPT¹",
+        "a.",
+        "a ",
+        " a",
+        "-a",
+        &long,
+        &long_part,
+    ] {
+        assert!(Name::new(name).is_err(), "{name:?}");
+    }
+}
+
+#[test]
+fn spelling_matters_on_every_system() {
+    let project = folder("spelling");
+    fs::write(project.join("textures/Brick.gray"), "a").unwrap();
+    let assets = from_folder(&project);
+    assert_eq!(assets.read("textures/Brick.gray", MAX).unwrap(), b"a");
+    for name in ["textures/brick.gray", "Textures/Brick.gray"] {
+        assert_eq!(assets.read(name, MAX), Err(Error::Missing), "{name}");
+    }
+}
+
+#[test]
+fn links_can_not_lead_out_of_the_folder() {
+    let outside = folder("links-outside");
+    fs::write(outside.join("secret.gray"), "abc").unwrap();
+    // Its name is the start of the other's.
+    let project = folder("links");
+    let deep = project.join("textures/deep");
+    fs::create_dir(&deep).unwrap();
+    fs::write(project.join("textures/own.gray"), "own").unwrap();
+    link(&outside, &deep.join("outside"));
+    link(&project.join("textures"), &deep.join("inside"));
+    #[cfg(unix)]
+    link(&outside.join("secret.gray"), &deep.join("file.gray"));
+
+    let assets = from_folder(&project);
+    assert_eq!(
+        assets.read("textures/deep/inside/own.gray", MAX).unwrap(),
+        b"own"
+    );
+    let refused = |name| {
+        let error = assets.read(name, MAX).unwrap_err().to_string();
+        assert!(error.contains("outside"), "{error}");
+        let shown = assets.load::<Texture>(name).get();
+        assert_eq!(*shown, Texture::placeholder());
+    };
+    refused("textures/deep/outside/secret.gray");
+    #[cfg(unix)]
+    refused("textures/deep/file.gray");
+}
+
+#[cfg(unix)]
+fn link(to: &Path, link: &Path) {
+    std::os::unix::fs::symlink(to, link).unwrap();
+}
+
+/// Unlike other links on Windows, anyone can make a junction.
+#[cfg(windows)]
+fn link(to: &Path, link: &Path) {
+    let slashes = |path: &Path| path.to_str().unwrap().replace('/', "\\");
+    let mut make = Command::new("cmd");
+    make.args(["/c", "mklink", "/J", &slashes(link), &slashes(to)]);
+    assert!(make.status().unwrap().success());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_is_refused_without_waiting_for_it() {
+    let project = folder("pipe");
+    let mut make = Command::new("mkfifo");
+    let made = make.arg(project.join("textures/pipe")).status();
+    assert!(made.unwrap().success());
+    let error = from_folder(&project).read("textures/pipe", MAX);
+    assert_eq!(error, Err(Error::Other("is not a file".into())));
+}
+
+#[test]
+fn only_files_of_a_reasonable_size_are_read() {
+    let project = folder("size");
+    fs::write(project.join("textures/a"), [0; MAX + 1]).unwrap();
+    let assets = from_folder(&project);
+    assert_eq!(assets.read("textures/a", MAX + 1).unwrap().len(), MAX + 1);
+    let error = |name| assets.read(name, MAX).unwrap_err().to_string();
+    assert_eq!(error("textures/a"), "is larger than 100 bytes");
+    assert_eq!(error("textures"), "is not a file");
+    let embedded = Embedded(&[("a", &[0; MAX + 1])]);
+    let assets = Assets::new(vec![Box::new(embedded)], Importers::default(), None);
+    assert!(assets.read("a", MAX).is_err());
+}
+
+#[test]
+fn two_importers_can_not_make_the_same_from_the_same() {
+    let mut importers = gray_importers();
+    let error = importers
+        .add(Importer::new("other", 1, &["png", "GRAY"], gray))
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "importers `gray` and `other` both make a texture from .GRAY files"
+    );
+    let error = importers
+        .add(Importer::new("gray", 1, &["grey"], gray))
+        .unwrap_err();
+    assert_eq!(error, "two importers that make a texture are named `gray`");
+}
+
+#[test]
+fn a_file_is_converted_once() {
+    static CONVERTED: AtomicU32 = AtomicU32::new(0);
+    fn counting(file: &[u8]) -> Result<Texture, String> {
+        CONVERTED.fetch_add(1, Relaxed);
+        gray(file)
+    }
+    let project = folder("cache");
+    let cache = project.join("cache");
+    fs::write(project.join(NAME), "abc").unwrap();
+    // Loads like a program that has just started. Returns how often the file
+    // was converted.
+    let load = |version, expected: &[u8]| {
+        let before = CONVERTED.load(Relaxed);
+        let importer = Importer::new("gray", version, &["gray"], counting);
+        let cache = Cache::open(&cache).unwrap();
+        let assets = Assets::new(open(&project), importers(importer), Some(cache));
+        let loaded = assets.load::<Texture>(NAME).get();
+        assert_eq!(*loaded, gray(expected).unwrap());
+        CONVERTED.load(Relaxed) - before
+    };
+    assert_eq!([load(1, b"abc"), load(1, b"abc")], [1, 0]);
+    assert_eq!([load(2, b"abc"), load(2, b"abc")], [1, 0]);
+    assert_eq!(load(1, b"abc"), 0);
+    fs::write(project.join(NAME), "abd").unwrap();
+    assert_eq!([load(1, b"abd"), load(1, b"abd")], [1, 0]);
+    fs::write(project.join(NAME), "abc").unwrap();
+    assert_eq!(load(1, b"abc"), 0);
+
+    let files = || fs::read_dir(&cache).unwrap().map(|f| f.unwrap().path());
+    assert_eq!(files().count(), 3);
+    let good = fs::read(files().next().unwrap()).unwrap();
+    let mut changed = good.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    for damaged in [&b""[..], b"abc", &good[..good.len() - 1], &changed] {
+        files().for_each(|file| fs::write(file, damaged).unwrap());
+        assert_eq!([load(1, b"abc"), load(1, b"abc")], [1, 0]);
+    }
+}
+
+#[test]
+fn a_cache_that_can_not_be_written_changes_nothing() {
+    let project = folder("cache-gone");
+    fs::write(project.join(NAME), "abc").unwrap();
+    let cache = Cache::open(&project.join("cache")).unwrap();
+    fs::remove_dir(project.join("cache")).unwrap();
+    let assets = Assets::new(open(&project), gray_importers(), Some(cache));
+    let loaded = assets.load::<Texture>(NAME).get();
+    assert_eq!(*loaded, gray(b"abc").unwrap());
+}
+
+/// Not a test itself: the one below runs it in several processes.
+#[test]
+#[ignore = "needs a folder"]
+fn share_a_cache() {
+    let project = std::env::var("PROJECT").unwrap();
+    let cache = Path::new(&project).join("cache");
+    let expected = gray(b"abc").unwrap();
+    for i in 0..300 {
+        let kept = Cache::open(&cache).unwrap();
+        let sources = open(Path::new(&project));
+        let assets = Assets::new(sources, gray_importers(), Some(kept));
+        assert_eq!(*assets.load::<Texture>(NAME).get(), expected);
+        if i % 3 == 0 {
+            for file in fs::read_dir(&cache).unwrap().flatten() {
+                // Fails when another process has just replaced the file.
+                let _ = match i % 2 {
+                    0 => fs::remove_file(file.path()),
+                    _ => fs::write(file.path(), "damaged"),
+                };
+            }
+        }
+    }
+}
+
+#[test]
+fn several_programs_can_share_a_cache() {
+    let project = folder("shared-cache");
+    fs::write(project.join(NAME), "abc").unwrap();
+    let start = |_| {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "share_a_cache", "--ignored"])
+            .env("PROJECT", &project)
+            .spawn()
+            .unwrap()
+    };
+    let programs: Vec<_> = (0..3).map(start).collect();
+    for mut program in programs {
+        assert!(program.wait().unwrap().success());
+    }
+}
+
+/// Some programs on Windows lock a file while they have it open.
+#[cfg(windows)]
+#[test]
+fn a_locked_file_is_loaded_once_it_is_free() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let project = folder("locked");
+    let file = project.join(NAME);
+    fs::write(&file, "abc").unwrap();
+    let mut options = fs::OpenOptions::new();
+    let locked = options.read(true).share_mode(0).open(&file).unwrap();
+    let mut assets = from_folder(&project);
+    assets.watch().unwrap();
+    let ramp = assets.load::<Texture>(NAME);
+    assert_eq!(*ramp.get(), Texture::placeholder());
+    drop(locked);
+    let start = Instant::now();
+    while *ramp.get() != gray(b"abc").unwrap() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn assets_follow_their_files() {
+    let project = folder("reload");
+    let mut assets = Assets::new(
+        [
+            open(&project),
+            vec![Box::new(Embedded(&[("textures/extra.gray", b"built in")]))],
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+        gray_importers(),
+        None,
+    );
+    assets.watch().unwrap();
+    let ramp = assets.load::<Texture>(NAME);
+    let extra = assets.load::<Texture>("textures/extra.gray");
+    assert_eq!(*extra.get(), gray(b"built in").unwrap());
+    let wait_for = |handle: &Handle<Texture>, expected: Texture| {
+        let start = Instant::now();
+        while *handle.get() != expected {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let file = project.join(NAME);
+    fs::write(&file, "new").unwrap();
+    wait_for(&ramp, gray(b"new").unwrap());
+    fs::write(&file, "changed").unwrap();
+    wait_for(&ramp, gray(b"changed").unwrap());
+    fs::write(&file, "broken: x").unwrap();
+    wait_for(&ramp, Texture::placeholder());
+    fs::write(&file, "good").unwrap();
+    wait_for(&ramp, gray(b"good").unwrap());
+    fs::remove_file(&file).unwrap();
+    wait_for(&ramp, Texture::placeholder());
+
+    let own = project.join("textures/extra.gray");
+    fs::write(&own, "own").unwrap();
+    wait_for(&extra, gray(b"own").unwrap());
+    fs::remove_file(&own).unwrap();
+    wait_for(&extra, gray(b"built in").unwrap());
+}

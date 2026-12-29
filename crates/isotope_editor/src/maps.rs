@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Commands that compile, play and show a map.
+
+use assets::{Assets, Texture};
+use commands::{Command, Context, Error, Problem};
+use content::Maps;
+use game_client::scene::{MAX_TEXTURE_BYTES, Scene, TOO_MANY_TEXTURES, camera};
+use game_client::session::Session;
+use game_server::Server;
+use game_shared::TICKS_PER_SECOND;
+use glam::Vec3;
+use map_api::Map;
+use modules::Registry;
+use net_api::LocalNetwork;
+use physics_api::PlayerState;
+use project::{MachineSettings, Workspace};
+use render_api::{Frame, Image, Renderers, Target};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::rc::Rc;
+use std::time::Duration;
+use world::{EntityTypes, World};
+
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 720;
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
+
+pub fn commands() -> [Command; 3] {
+    [
+        Command::read_only(
+            "compile-map",
+            "Compiles a map with its light, as the game does when it opens one, and says what is \
+             in it. Writes no file.",
+            compile_map,
+        ),
+        Command::read_only(
+            "run-game",
+            "Plays a map without a window, faster than real time, and says where the player got.",
+            run_game,
+        ),
+        Command::changes_project(
+            "screenshot",
+            "Compiles a map and saves a picture of it as a new PNG file. Needs no graphics card.",
+            screenshot,
+        ),
+    ]
+}
+
+/// A map, wherever it comes from.
+struct Loaded {
+    /// The name that errors and results use.
+    file: String,
+    name: String,
+    map: Map,
+    checksum: u64,
+    assets: Assets,
+    registry: Registry,
+}
+
+/// The modules start afresh for each command, so that none sees what another
+/// left behind.
+fn load(context: &Context, folder: Option<String>, map: Option<String>) -> Result<Loaded, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let workspace = context.get::<Workspace>()?;
+    let project = folder.as_deref().map(|folder| workspace.open(folder));
+    let maps = Maps {
+        project: project.transpose()?,
+    };
+    let name = map.unwrap_or_else(|| maps.start().into());
+    let loaded = maps.load(registry.take().map_err(Error::failed)?, &name);
+    let (file, loaded) = match folder {
+        Some(folder) => (
+            format!("{folder}/{name}"),
+            loaded.map_err(|error| error.inside(&folder)),
+        ),
+        None => (name.clone(), loaded),
+    };
+    let (map, checksum) = loaded?;
+    // A program may have no importers.
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    Ok(Loaded {
+        file,
+        name,
+        map,
+        checksum,
+        assets: assets.map_err(Error::failed)?,
+        registry,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct CompileMap {
+    /// Name of the project's folder. The engine's own maps unless given.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The map, such as maps/start.map. The one that opens first unless given.
+    #[serde(default)]
+    map: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Compiled {
+    /// The map that was compiled.
+    map: String,
+    /// Boxes and wedges.
+    shapes: usize,
+    /// Lights.
+    lights: usize,
+    /// Places where players appear.
+    spawns: usize,
+    /// Entities that this program knows.
+    entities: usize,
+    /// Triangles that can be seen.
+    triangles: usize,
+    /// Pictures that hold the light.
+    lightmaps: usize,
+    /// Parts of the map that don't work, though the rest does. At most 20
+    /// about entities.
+    warnings: Vec<Warning>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Warning {
+    /// Line in the map, if it is known.
+    line: Option<usize>,
+    /// What is wrong.
+    message: String,
+}
+
+fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {
+    let mut loaded = load(context, input.folder, input.map)?;
+    let map = &loaded.map;
+    let refused = |message: &str, fix: Option<&str>| Error::Failed {
+        message: message.into(),
+        file: Some(loaded.file.clone()),
+        line: None,
+        fix: fix.map(String::from),
+    };
+    let level = map_build::build(map).map_err(|message| refused(message, None))?;
+    // A game may have no entity types.
+    let types: EntityTypes = loaded.registry.take().unwrap_or_default();
+    let mut world = World::new(types, TICK);
+    let skipped = game_server::create_entities(&mut world, map);
+    let mut warnings = Vec::new();
+    let mut texture_bytes = 0;
+    for name in &map.textures {
+        let file = content::texture_file(name);
+        match loaded.assets.engine_file::<Texture>(&file) {
+            Ok(_) => texture_bytes += loaded.assets.load::<Texture>(&file).get().rgba.len(),
+            Err(assets::Error::Missing) if content::texture(name).is_some() => {}
+            Err(error) => warnings.push(Warning {
+                line: None,
+                message: format!("the texture {file} {error}"),
+            }),
+        }
+    }
+    if texture_bytes > MAX_TEXTURE_BYTES {
+        let fix = "use fewer textures, or make them smaller";
+        return Err(refused(TOO_MANY_TEXTURES, Some(fix)));
+    }
+    warnings.extend(skipped.first.iter().map(|warning| Warning {
+        line: map.entities[warning.entity].line,
+        message: warning.error.to_string(),
+    }));
+    Ok(Compiled {
+        shapes: map.brushes.len(),
+        lights: map.lights.len(),
+        spawns: map.spawns.len(),
+        entities: world.ids().count(),
+        triangles: level.parts.iter().map(|p| p.indices.len() / 3).sum(),
+        lightmaps: level.pages.len(),
+        warnings,
+        map: loaded.file,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct RunGame {
+    /// Name of the project's folder. The engine's own maps unless given.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The map, such as maps/start.map. The one that opens first unless given.
+    #[serde(default)]
+    map: Option<String>,
+    /// What the player does, in this order. Stands still for 3 seconds unless
+    /// given.
+    #[serde(default = "stand_still")]
+    #[schemars(length(min = 1, max = 100))]
+    moves: Vec<Move>,
+}
+
+fn stand_still() -> Vec<Move> {
+    vec![Move {
+        seconds: 3.0,
+        forward: 0.0,
+        side: 0.0,
+        facing: None,
+        jump: false,
+        duck: false,
+    }]
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Move {
+    /// How long.
+    #[schemars(range(min = 0.0, max = 60.0))]
+    seconds: f32,
+    /// From -1, full speed backwards, to 1.
+    #[serde(default)]
+    #[schemars(range(min = -1.0, max = 1.0))]
+    forward: f32,
+    /// From -1, full speed to the left, to 1.
+    #[serde(default)]
+    #[schemars(range(min = -1.0, max = 1.0))]
+    side: f32,
+    /// Direction in degrees, as in maps. As before unless given, and at first
+    /// as the spawn faces.
+    #[serde(default)]
+    #[schemars(range(min = -360.0, max = 360.0))]
+    facing: Option<f32>,
+    /// Holds the key to jump.
+    #[serde(default)]
+    jump: bool,
+    /// Holds the key to duck.
+    #[serde(default)]
+    duck: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Played {
+    /// The map that was played.
+    map: String,
+    /// Where the player appeared.
+    start: Place,
+    /// Where the player was after each move.
+    after: Vec<Place>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Place {
+    /// The middle of the feet, in metres.
+    position: [f64; 3],
+    /// Whether the player stands on something.
+    on_ground: bool,
+}
+
+impl From<&PlayerState> for Place {
+    fn from(player: &PlayerState) -> Self {
+        Self {
+            position: rounded(player.position),
+            on_ground: player.on_ground,
+        }
+    }
+}
+
+/// To the millimetre.
+fn rounded(position: Vec3) -> [f64; 3] {
+    let round = |n: f32| (f64::from(n) * 1000.0).round() / 1000.0;
+    position.to_array().map(round)
+}
+
+fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
+    let mut loaded = load(context, input.folder, input.map)?;
+    let physics: physics_api::Backend = loaded.registry.take().map_err(Error::failed)?;
+    let LocalNetwork(network) = loaded.registry.take().map_err(Error::failed)?;
+    let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let open = || network.open(any).map_err(Error::failed);
+
+    let transport = open()?;
+    let address = transport.address().map_err(Error::failed)?;
+    let config = game_server::Config {
+        map: &loaded.map,
+        map_name: loaded.name,
+        map_checksum: loaded.checksum,
+        max_players: 1,
+        entity_types: loaded.registry.take().unwrap_or_default(),
+    };
+    let mut server = Server::new(transport, physics, config).map_err(Error::failed)?;
+    let (map, checksum) = (Rc::new(loaded.map), loaded.checksum);
+    let load_map = move |_: &str| Ok(((*map).clone(), checksum));
+    let session = Session::new(open()?, address, physics, Box::new(load_map));
+    let mut session = session.map_err(Error::failed)?;
+
+    let mut now = Duration::ZERO;
+    // Returns the player, and which way the spawn faces, once joined.
+    let mut step = |command| -> Result<Option<(PlayerState, f32)>, Error> {
+        now += TICK;
+        server.update(now);
+        session.update(now, command).map_err(Error::failed)?;
+        let facing = session.map().map(|(_, yaw)| yaw);
+        Ok(session.player().copied().zip(facing))
+    };
+    let mut command = physics_api::Command::default();
+    // Fails by itself if the server does not answer.
+    let (mut player, facing) = loop {
+        if let Some(joined) = step(command)? {
+            break joined;
+        }
+    };
+    command.yaw = facing;
+    let start = Place::from(&player);
+    let mut after = Vec::new();
+    for held in input.moves {
+        command = physics_api::Command {
+            forward: (held.forward * 127.0) as i8,
+            side: (held.side * 127.0) as i8,
+            yaw: held.facing.map_or(command.yaw, f32::to_radians),
+            jump: held.jump,
+            duck: held.duck,
+            ..command
+        };
+        for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
+            player = step(command)?.map_or(player, |(player, _)| player);
+        }
+        after.push(Place::from(&player));
+    }
+    Ok(Played {
+        map: loaded.file,
+        start,
+        after,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Screenshot {
+    /// The new file, such as my-game/room.png. Never replaces one.
+    output: String,
+    /// Name of the project's folder. The engine's own maps unless given.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The map, such as maps/start.map. The one that opens first unless given.
+    #[serde(default)]
+    map: Option<String>,
+    /// Where the camera is, in metres. At the eyes of the first spawn unless given.
+    #[serde(default)]
+    position: Option<[f32; 3]>,
+    /// Where the camera looks, in degrees, as in maps. As the first spawn does
+    /// unless given.
+    #[serde(default)]
+    #[schemars(range(min = -360.0, max = 360.0))]
+    facing: Option<f32>,
+    /// How far up the camera looks, in degrees.
+    #[serde(default)]
+    #[schemars(range(min = -89.0, max = 89.0))]
+    pitch: f32,
+    /// The only renderer to use, such as soft, which needs no graphics card.
+    /// The one in machine.toml unless given, or else the first that works.
+    #[serde(default)]
+    renderer: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Saved {
+    /// The new file.
+    output: String,
+    /// The map in the picture.
+    map: String,
+    /// Width in pixels.
+    width: u32,
+    /// Height in pixels.
+    height: u32,
+    /// The renderer that drew it.
+    renderer: String,
+    /// Where the camera was.
+    position: [f64; 3],
+}
+
+fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> {
+    if !input.output.ends_with(".png") {
+        return Err(Error::InvalidInput {
+            problems: vec![Problem {
+                field: "output".into(),
+                expected: "a file name that ends in .png".into(),
+                found: "another name".into(),
+            }],
+        });
+    }
+    let mut loaded = load(context, input.folder, input.map)?;
+    let spawn = loaded.map.spawns.first();
+    let spawn = spawn.ok_or_else(|| Error::failed("the map has no spawn"))?;
+    let eyes = spawn.position + Vec3::Z * PlayerState::at(spawn.position).eye_height();
+    let position = input.position.map_or(eyes, Vec3::from);
+    let yaw = input.facing.map_or(spawn.yaw, f32::to_radians);
+    let frame = Frame {
+        camera: camera(position, yaw, input.pitch.to_radians()),
+        clear: [0.0; 3],
+        draws: &[],
+    };
+
+    let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
+    let (image, renderer) = draw(&renderers, input.renderer, &loaded, frame)?;
+    let picture = encode(&image).map_err(Error::failed)?;
+    let workspace = context.get::<Workspace>()?;
+    workspace.write_new("output", &input.output, &picture)?;
+    Ok(Saved {
+        output: input.output,
+        map: loaded.file,
+        width: image.width,
+        height: image.height,
+        renderer: renderer.into(),
+        position: rounded(position),
+    })
+}
+
+fn draw(
+    renderers: &Renderers,
+    wanted: Option<String>,
+    loaded: &Loaded,
+    frame: Frame,
+) -> Result<(Image, &'static str), Error> {
+    let wanted = match (wanted, project::user_folder()) {
+        (None, Some(folder)) => {
+            let machine: MachineSettings = project::load(&folder)?;
+            machine.renderer.map(|name| name.to_string())
+        }
+        (wanted, _) => wanted,
+    };
+    let target = Target::Offscreen {
+        width: WIDTH,
+        height: HEIGHT,
+    };
+    let opened = renderers.open(wanted.as_deref(), target);
+    let mut renderer = opened.map_err(|error| {
+        let known: Vec<_> = renderers.0.iter().map(|b| b.name).collect();
+        Error::Failed {
+            message: error.to_string(),
+            file: None,
+            line: None,
+            fix: Some(format!("use another renderer: {}", known.join(" or "))),
+        }
+    })?;
+    let info = renderer.info();
+    tracing::info!(
+        renderer = info.backend,
+        device = info.device,
+        "renderer ready"
+    );
+    let scene =
+        Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
+    let draws = &scene.draws(&[]);
+    renderer
+        .render(&Frame { draws, ..frame })
+        .and_then(|()| renderer.capture())
+        .map(|image| (image, info.backend))
+        .map_err(Error::failed)
+}
+
+fn encode(image: &Image) -> Result<Vec<u8>, png::EncodingError> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&image.rgba)?;
+    writer.finish()?;
+    Ok(bytes)
+}

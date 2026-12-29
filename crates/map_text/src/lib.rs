@@ -34,10 +34,36 @@ impl Module for TextModule {
 const DEFAULT_TILE: f32 = 2.0;
 const MAX_MESSAGE: usize = 200;
 
+/// What is wrong with a line.
+struct Mistake {
+    message: String,
+    fix: Option<&'static str>,
+}
+
+impl Mistake {
+    fn new(message: String, fix: &'static str) -> Self {
+        let fix = Some(fix);
+        Self { message, fix }
+    }
+}
+
+impl From<String> for Mistake {
+    fn from(message: String) -> Self {
+        Self { message, fix: None }
+    }
+}
+
+impl From<&str> for Mistake {
+    fn from(message: &str) -> Self {
+        String::from(message).into()
+    }
+}
+
 pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     let whole = |message: &str| MapError {
         line: None,
         message: message.into(),
+        fix: None,
     };
     if bytes.len() > MAX_FILE_BYTES {
         return Err(whole("the file is too large"));
@@ -56,17 +82,24 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
             has_header = true;
             header(first, &mut words)
         };
-        result.map_err(|message| MapError {
+        result.map_err(|Mistake { message, fix }| MapError {
             line: Some(i + 1),
             // It repeats words from the file, which can be megabytes long.
             message: message.chars().take(MAX_MESSAGE).collect(),
+            fix: fix.map(String::from),
         })?;
     }
     if !has_header {
-        return Err(whole("the file is empty"));
+        return Err(MapError {
+            fix: Some(FIRST_LINE.into()),
+            ..whole("the file is empty")
+        });
     }
     if map.spawns.is_empty() {
-        return Err(whole("there is no spawn, so nobody could join"));
+        return Err(MapError {
+            fix: Some("add a line such as: spawn at 0 0 0".into()),
+            ..whole("there is no spawn, so nobody could join")
+        });
     }
     Ok(map)
 }
@@ -162,13 +195,19 @@ impl<'a> Words<'a> {
     }
 }
 
-fn header(first: &str, words: &mut Words) -> Result<(), String> {
+const FIRST_LINE: &str = "start the file with the line: isotope-map 1";
+
+fn header(first: &str, words: &mut Words) -> Result<(), Mistake> {
     if first != FORMAT.name {
-        return Err(format!("the first line must be \"{} 1\"", FORMAT.name));
+        let message = format!("the first line must be \"{} 1\"", FORMAT.name);
+        return Err(Mistake::new(message, FIRST_LINE));
     }
     match words.word("the format version")? {
         "1" => Ok(()),
-        other => Err(format!("format version {other} is not supported")),
+        other => {
+            let message = format!("format version {other} is not supported");
+            Err(Mistake::new(message, FIRST_LINE))
+        }
     }
 }
 
@@ -176,12 +215,12 @@ fn need<T>(value: Option<T>, what: &str) -> Result<T, String> {
     value.ok_or_else(|| format!("{what} is missing"))
 }
 
-fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Result<(), String> {
+fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Result<(), Mistake> {
     match kind {
         "ambient" => {
             map.ambient = words.color()?;
             match words.next() {
-                Some(extra) => Err(format!("unexpected {extra:?}")),
+                Some(extra) => Err(format!("unexpected {extra:?}").into()),
                 None => Ok(()),
             }
         }
@@ -189,11 +228,14 @@ fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Resul
         "spawn" => spawn(map, words),
         "entity" => entity(map, line, words),
         "box" | "wedge" => solid(map, kind == "wedge", words),
-        _ => Err(format!("unknown statement {kind:?}")),
+        _ => Err(Mistake::new(
+            format!("unknown statement {kind:?}"),
+            "a statement is ambient, light, spawn, box, wedge or entity",
+        )),
     }
 }
 
-fn light(map: &mut Map, words: &mut Words) -> Result<(), String> {
+fn light(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
     while let Some(name) = words.next() {
         match name {
@@ -201,7 +243,12 @@ fn light(map: &mut Map, words: &mut Words) -> Result<(), String> {
             "color" => color = words.color()?,
             "brightness" => brightness = words.number("brightness", 0.0, 100.0)?,
             "radius" => radius = Some(words.number("radius", 0.01, MAX_COORDINATE)?),
-            _ => return Err(format!("a light has no {name:?}")),
+            _ => {
+                return Err(Mistake::new(
+                    format!("a light has no {name:?}"),
+                    "a light has at, color, brightness and radius",
+                ));
+            }
         }
     }
     if map.lights.len() == MAX_LIGHTS {
@@ -215,13 +262,18 @@ fn light(map: &mut Map, words: &mut Words) -> Result<(), String> {
     Ok(())
 }
 
-fn spawn(map: &mut Map, words: &mut Words) -> Result<(), String> {
+fn spawn(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut facing) = (None, 0.0);
     while let Some(name) = words.next() {
         match name {
             "at" => position = Some(words.point("at")?),
             "facing" => facing = words.number("facing", -360.0, 360.0)?,
-            _ => return Err(format!("a spawn has no {name:?}")),
+            _ => {
+                return Err(Mistake::new(
+                    format!("a spawn has no {name:?}"),
+                    "a spawn has at and facing",
+                ));
+            }
         }
     }
     if map.spawns.len() == MAX_SPAWNS {
@@ -234,21 +286,21 @@ fn spawn(map: &mut Map, words: &mut Words) -> Result<(), String> {
     Ok(())
 }
 
-fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), String> {
+fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     let type_name = words.word("the type of the entity")?;
     check_name("an entity type", type_name)?;
     let mut properties: Vec<(String, String)> = Vec::new();
     while let Some(name) = words.next() {
         check_name("a property", name)?;
         if properties.iter().any(|(other, _)| other == name) {
-            return Err(format!("{name} is there twice"));
+            return Err(format!("{name} is there twice").into());
         }
         if properties.len() == MAX_PROPERTIES {
             return Err("too many properties".into());
         }
         let value = words.text(&format!("the value of {name}"))?;
         if value.len() > MAX_VALUE {
-            return Err(format!("the value of {name} is too long"));
+            return Err(format!("the value of {name} is too long").into());
         }
         properties.push((name.into(), value));
     }
@@ -263,7 +315,7 @@ fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), String> {
     Ok(())
 }
 
-fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), String> {
+fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), Mistake> {
     let (mut min, mut max, mut texture, mut rises) = (None, None, None, None);
     let (mut tile, mut turn) = (Some(DEFAULT_TILE), 0.0f32);
     while let Some(name) = words.next() {
@@ -280,10 +332,21 @@ fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), String>
                     "-x" => Vec3::NEG_X,
                     "+y" => Vec3::Y,
                     "-y" => Vec3::NEG_Y,
-                    other => return Err(format!("rises must be +x, -x, +y or -y, not {other:?}")),
+                    other => {
+                        let message = format!("rises must be +x, -x, +y or -y, not {other:?}");
+                        return Err(message.into());
+                    }
                 });
             }
-            _ => return Err(format!("this shape has no {name:?}")),
+            _ => {
+                return Err(Mistake::new(
+                    format!("this shape has no {name:?}"),
+                    match is_wedge {
+                        true => "a wedge has min, max, texture, rises, tile, fit and turn",
+                        false => "a box has min, max, texture, tile, fit and turn",
+                    },
+                ));
+            }
         }
     }
     let (min, max) = (need(min, "min")?, need(max, "max")?);
@@ -565,6 +628,24 @@ mod tests {
             message(&format!("entity a b {value}x")),
             "the value of b is too long"
         );
+    }
+
+    #[test]
+    fn errors_say_what_to_write_instead() {
+        let fix = |text: &str| parse(text.as_bytes()).unwrap_err().fix.unwrap_or_default();
+        for (text, expected) in [
+            ("", FIRST_LINE),
+            ("hello", FIRST_LINE),
+            ("isotope-map 2", FIRST_LINE),
+            ("isotope-map 1", "add a line such as: spawn at 0 0 0"),
+            (&format!("{START}bax"), "a statement is ambient, light"),
+            (&format!("{START}box size 1"), "a box has min, max"),
+            (&format!("{START}wedge size 1"), "rises"),
+            (&format!("{START}light size 1"), "a light has at"),
+            (&format!("{START}spawn size 1"), "a spawn has at"),
+        ] {
+            assert!(fix(text).contains(expected), "{text}: {}", fix(text));
+        }
     }
 
     /// Shuffled pieces of real statements must give a map or an error.

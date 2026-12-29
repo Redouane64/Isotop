@@ -10,3 +10,8 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+assets.workspace = true
+game_shared.workspace = true
+map_api.workspace = true
+project.workspace = true
+tracing.workspace = true

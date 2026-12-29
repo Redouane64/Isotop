@@ -15,14 +15,46 @@ use syn::visit::{self, Visit};
 
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
+    ("assets::cache::key", "adds up bytes, whatever they mean"),
+    ("assets::engine_file::write", "writes our own files"),
+    (
+        "assets::importer::Importer::new",
+        "takes the function that reads",
+    ),
+    ("assets::live::Assets::read", "copies files as they are"),
+    (
+        "assets::live::Entry::reload",
+        "only looks whether the file can be read",
+    ),
+    ("assets::loader::Loader::read", "copies files as they are"),
+    ("assets::source::read_file", "copies files as they are"),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
         "game_client::scene::Scene::load",
         "leaves the map to map_build",
     ),
+    (
+        "game_server::create_entities",
+        "leaves the entities to world::World::create_from_map",
+    ),
     ("game_shared::checksum", "adds up bytes, whatever they mean"),
-    ("host::read_file", "leaves the file to map_text"),
+    (
+        "isotope_editor::answer",
+        "leaves standard input to commands::parse",
+    ),
+    (
+        "isotope_editor::command_line::parse",
+        "leaves standard input to commands::parse",
+    ),
+    (
+        "isotope_editor::command_line::read_input",
+        "leaves the text to commands::parse",
+    ),
+    (
+        "isotope_game::local_server",
+        "leaves the map to game_server and physics_classic",
+    ),
     (
         "net_memory::Endpoint::receive",
         "copies packets as they are",
@@ -31,6 +63,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "project::read",
         "leaves the file to project::settings::parse or map_text",
+    ),
+    ("project::Project::read_map", "leaves the map to map_text"),
+    (
+        "project::workspace::Workspace::write_new",
+        "writes our own files",
     ),
     ("net_udp::Udp::send", "sends our own packets"),
 ];

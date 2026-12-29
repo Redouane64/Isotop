@@ -1,0 +1,64 @@
+# Assets
+
+An asset is anything a game loads: a texture now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps and textures of a project.
+
+    let wall = assets.load::<Texture>("textures/wall.png");
+    let texture = wall.get();
+
+## Names
+
+A name is the path from the project folder, written with `/` on every system: `textures/wall.png`. It stays the same in an exported game, where there is no such folder.
+
+- A name can't lead outside the project, neither with `..` nor through a link, however deep the link is.
+- A name that some system can't have, such as `textures/aux.png` on Windows, is refused on all of them.
+- Upper and lower case matter on every system. Windows would find `Wall.png` by the name `wall.png`, but Linux would not.
+
+## Where assets come from
+
+A program gives `Assets` a list of sources, and the first one that has a name wins.
+
+| Source | Holds |
+|---|---|
+| `Folder` | Loose files, such as a project |
+| `Embedded` | Files built into the program |
+| Packages | Planned. A package will implement `Source`, as the other two do. |
+
+## Missing and broken assets
+
+The game keeps running. A missing or broken texture shows magenta and black squares, and the log says once which one it is and why.
+
+## Live reload
+
+The game does this while it plays a project. After `Assets::watch`, a thread checks the date and size of every loaded file 5 times a second. That works the same on every system and on network folders. A file counts as changed when two checks in a row agree, so that it is not read half written. It is then loaded beside the game, and `Handle::changed` tells the game to use the new one.
+
+- A file that is broken now shows the placeholder, as it would after a restart. Keeping the old picture would hide the mistake. The next good version replaces the placeholder.
+- A file that another program has locked is tried again until it can be read.
+
+An exported game has no reason to call `watch`.
+
+## Engine files and the cache
+
+An importer turns a source file into an engine file, which is quick to read. A `Cache` folder keeps the engine files. Each is named after a SHA-256 of the source file, the importer and its version, so an old one is never used by mistake.
+
+- Several programs and projects can use the same folder at once.
+- A damaged file in it is noticed and made again. The whole folder can be deleted at any time.
+- Opening the cache deletes the oldest files above 1 GiB.
+- The programs keep it in `%LOCALAPPDATA%\Isotope\cache` on Windows, `~/Library/Caches/Isotope` on macOS, and `isotope` in `$XDG_CACHE_HOME` or `~/.cache` on Linux.
+- The folder must belong to the user and lie outside any project, because a project can come from a stranger.
+
+A source can also hold engine files, under the names of their source files. `Assets::engine_file` returns the one to put in an exported game, which then needs no importer.
+
+## Textures
+
+`texture_png` reads every kind of PNG up to 2048 x 2048 pixels and 32 MiB. The size limit is the engine's [hard limit](architecture.md#keeping-models-light), and no setting raises it. Colors are used as they are: color profiles in the file are ignored.
+
+## Add a type of file
+
+In a module's `register`, add an importer to the list in the registry:
+
+    let importer = Importer::new("png", 1, &["png"], import);
+    registry.slot::<Importers>().add(importer)?;
+
+Raise its version whenever the same file would give another result. `import` gets bytes that can come from a stranger, so it needs a [fuzz target](fuzzing.md).
+
+For a new kind of asset, implement `Asset`: how to write and read its engine file, the largest file, and what to show when it is missing.

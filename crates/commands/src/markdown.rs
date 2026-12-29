@@ -8,41 +8,35 @@ use serde_json::Value;
 use crate::schema::{describe, join, list, options};
 use crate::{CommandInfo, Effect};
 
-pub fn render<'a>(commands: impl Iterator<Item = &'a CommandInfo>) -> String {
-    let mut out = String::from("# Commands\n");
-    for command in commands {
-        let effect = match command.effect {
-            Effect::ReadOnly => "Read-only.",
-            Effect::ChangesProject => "Changes the project.",
-            Effect::NeedsConfirmation => "Needs confirmation.",
-        };
-        let _ = write!(
-            out,
-            "\n## {}\n\n{}\n\n{effect}\n",
-            command.name, command.description
-        );
+pub fn render(command: &CommandInfo, out: &mut String) {
+    let effect = match command.effect {
+        Effect::ReadOnly => "Read-only.",
+        Effect::ChangesProject => "Changes the project.",
+        Effect::NeedsConfirmation => "Needs confirmation.",
+    };
+    let _ = write!(
+        out,
+        "## {}\n\n{}\n\n{effect}\n",
+        command.name, command.description
+    );
 
-        let mut rows = String::new();
-        add_rows(&command.input_schema, "", true, &mut rows);
-        if rows.is_empty() {
-            let _ = write!(out, "\nInput: {}.\n", describe(&command.input_schema));
-        } else {
-            out.push_str(
-                "\n| Input | Value | Default | Description |\n| --- | --- | --- | --- |\n",
-            );
-            out.push_str(&rows);
-        }
-
-        let mut rows = String::new();
-        add_rows(&command.result_schema, "", false, &mut rows);
-        if rows.is_empty() {
-            let _ = write!(out, "\nResult: {}.\n", describe(&command.result_schema));
-        } else {
-            out.push_str("\n| Result | Value | Description |\n| --- | --- | --- |\n");
-            out.push_str(&rows);
-        }
+    let mut rows = String::new();
+    add_rows(&command.input_schema, "", true, &mut rows);
+    if rows.is_empty() {
+        let _ = write!(out, "\nInput: {}.\n", describe(&command.input_schema));
+    } else {
+        out.push_str("\n| Input | Value | Default | Description |\n| --- | --- | --- | --- |\n");
+        out.push_str(&rows);
     }
-    out
+
+    let mut rows = String::new();
+    add_rows(&command.result_schema, "", false, &mut rows);
+    if rows.is_empty() {
+        let _ = write!(out, "\nResult: {}.\n", describe(&command.result_schema));
+    } else {
+        out.push_str("\n| Result | Value | Description |\n| --- | --- | --- |\n");
+        out.push_str(&rows);
+    }
 }
 
 /// One row for each field, including those inside lists, objects and choices.

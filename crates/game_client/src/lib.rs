@@ -7,6 +7,7 @@
 pub mod scene;
 pub mod session;
 
+use assets::Assets;
 use map_api::Map;
 use net_api::Transport;
 use physics_api::Command;
@@ -20,8 +21,8 @@ use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
 use std::time::Duration;
 
-/// Radians for each step of the mouse, as in Half-Life with sensitivity 3.
-const MOUSE_SPEED: f32 = 3.0 * 0.022 * PI / 180.0;
+/// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
+const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 const RUN: i8 = 127;
@@ -38,18 +39,24 @@ pub struct Config {
     pub server: SocketAddr,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
+    /// The textures of maps.
+    pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub companion: Option<Companion>,
+    /// On the scale that Half-Life uses, where 3 is usual.
+    pub mouse_sensitivity: f32,
 }
 
 pub struct Client {
     session: Session,
+    assets: Assets,
     open_renderer: OpenRenderer,
     companion: Option<Companion>,
     renderer: Option<Box<dyn Renderer>>,
     scene: Option<Scene>,
     held: HashSet<Key>,
     looking: bool,
+    mouse_speed: f32,
     yaw: f32,
     pitch: f32,
 }
@@ -63,12 +70,14 @@ impl Client {
                 config.physics,
                 config.load_map,
             )?,
+            assets: config.assets,
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
             scene: None,
             held: HashSet::new(),
             looking: false,
+            mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             yaw: 0.0,
             pitch: 0.0,
         })
@@ -144,8 +153,8 @@ impl App for Client {
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.
-                    self.yaw = (self.yaw - dx * MOUSE_SPEED).rem_euclid(TAU);
-                    self.pitch = (self.pitch - dy * MOUSE_SPEED).clamp(-MAX_PITCH, MAX_PITCH);
+                    self.yaw = (self.yaw - dx * self.mouse_speed).rem_euclid(TAU);
+                    self.pitch = (self.pitch - dy * self.mouse_speed).clamp(-MAX_PITCH, MAX_PITCH);
                 }
             }
             Event::FocusLost => {
@@ -173,13 +182,16 @@ impl App for Client {
         if self.scene.is_none()
             && let Some((map, yaw)) = self.session.map()
         {
-            self.scene = Some(Scene::load(renderer.as_mut(), map)?);
+            self.scene = Some(Scene::load(renderer.as_mut(), map, &self.assets)?);
             self.yaw = yaw;
             self.look(window, self.looking);
         }
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
+        if let Some(scene) = &mut self.scene {
+            scene.refresh(renderer.as_mut())?;
+        }
         let draws = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => Some((eye, scene.draws(&self.session.figures(now)))),
             _ => None,

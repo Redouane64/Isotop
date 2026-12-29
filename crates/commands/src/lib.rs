@@ -59,6 +59,7 @@ use serde_json::Value;
 
 pub use context::Context;
 pub use error::{Error, Problem, RegisterError};
+pub use schema::{MAX_BYTES, parse};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -91,6 +92,15 @@ type Handler = dyn Fn(&Commands, &mut Context, Value) -> Result<Value, Error> + 
 pub struct Command {
     info: CommandInfo,
     handler: Box<Handler>,
+}
+
+impl CommandInfo {
+    /// Documentation of this command.
+    pub fn to_markdown(&self) -> String {
+        let mut out = String::new();
+        markdown::render(self, &mut out);
+        out
+    }
 }
 
 impl Command {
@@ -245,11 +255,16 @@ impl Commands {
 
     /// Documentation of every command.
     pub fn to_markdown(&self) -> String {
-        markdown::render(self.list())
+        let mut out = String::from("# Commands\n");
+        for command in self.list() {
+            out.push('\n');
+            markdown::render(command, &mut out);
+        }
+        out
     }
 
-    /// Checks the call, then runs the command. Input is limited to 1 MiB and
-    /// 32 levels; whoever parses it from text must limit the text itself.
+    /// Checks the call, then runs the command. Input is limited to
+    /// [`MAX_BYTES`] and 32 levels. Use [`parse`] if it arrives as text.
     pub fn run(&self, context: &mut Context, call: Call) -> Result<Value, Error> {
         let Some(command) = self.0.get(call.command) else {
             return Err(Error::UnknownCommand {

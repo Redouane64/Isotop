@@ -8,6 +8,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
 
+use assets::{Name, is_portable_name};
 use serde::de::{Deserialize, Deserializer, Error, Unexpected, Visitor};
 
 /// What a text must look like.
@@ -100,39 +101,33 @@ impl Rule for FolderNameRule {
     }
 }
 
+/// Bytes in the path of a map. Servers send it to players, in little space.
+pub const MAX_MAP_PATH: usize = 64;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapPathRule;
 pub type MapPath = Checked<MapPathRule>;
 
 impl Rule for MapPathRule {
-    const EXPECTED: &str = "a file in the maps folder, such as \"maps/start.map\"";
+    const EXPECTED: &str =
+        "a file in the maps folder, such as \"maps/start.map\", of at most 64 bytes";
 
     fn allows(text: &str) -> bool {
-        text.len() <= 200 && text.starts_with("maps/") && text.split('/').all(is_portable_name)
+        text.len() <= MAX_MAP_PATH && text.starts_with("maps/") && Name::new(text).is_ok()
     }
 }
 
-/// Whether Windows, Linux and macOS all take this as the name of one file or
-/// folder. The parent folder `..` is not one.
-fn is_portable_name(name: &str) -> bool {
-    let special = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    (1..=64).contains(&name.chars().count())
-        && !name.starts_with(['.', '-', ' '])
-        && !name.ends_with(['.', ' '])
-        && !name.contains(special)
-        && !is_windows_device(name)
-}
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewFilePathRule;
+pub type NewFilePath = Checked<NewFilePathRule>;
 
-/// Windows takes these for devices, whatever ending they have.
-fn is_windows_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or_default().trim_end();
-    let stem = stem.to_ascii_uppercase();
-    let port = stem
-        .strip_prefix("COM")
-        .or_else(|| stem.strip_prefix("LPT"));
-    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-        || port
-            .is_some_and(|n| n.chars().count() == 1 && n.contains(|c| "0123456789¹²³".contains(c)))
+impl Rule for NewFilePathRule {
+    const EXPECTED: &str = "a path such as \"my-game/picture.png\" that works on every system, \
+        without .. or special characters";
+
+    fn allows(text: &str) -> bool {
+        Name::new(text).is_ok()
+    }
 }
 
 /// A whole number within limits.

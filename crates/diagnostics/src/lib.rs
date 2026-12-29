@@ -20,13 +20,15 @@ use tracing_subscriber::{EnvFilter, Layer, fmt, prelude::*};
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_FILES_PER_KIND: usize = 10;
 const HISTORY_LINES: usize = 200;
-/// Overrides the console level, for example `debug` or `render_gl=trace,info`.
+/// Overrides `Config::console`, for example `debug` or `render_gl=trace,info`.
 const CONSOLE_VARIABLE: &str = "ISOTOPE_LOG";
 
 pub struct Config {
     pub program: &'static str,
     pub version: &'static str,
     pub directory: PathBuf,
+    /// The least important level shown in the console, such as `info`.
+    pub console: &'static str,
 }
 
 /// A handle for the running program's log.
@@ -135,6 +137,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
         program,
         version,
         directory,
+        console,
     } = config;
     fs::create_dir_all(&directory)?;
     let log_prefix = format!("{program}-log-");
@@ -147,7 +150,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
     let file = FileWriter(Arc::new(Mutex::new(file)));
     let history = History::default();
 
-    let console = EnvFilter::try_from_env(CONSOLE_VARIABLE).unwrap_or_else(|_| "info".into());
+    let console = EnvFilter::try_from_env(CONSOLE_VARIABLE).unwrap_or_else(|_| console.into());
     let recent = history.clone();
     tracing_subscriber::registry()
         .with(

@@ -219,6 +219,8 @@ fn is_closed(faces: &[Face]) -> bool {
 pub struct MapError {
     pub line: Option<usize>,
     pub message: String,
+    /// What to write instead, if that is known.
+    pub fix: Option<String>,
 }
 
 impl fmt::Display for MapError {

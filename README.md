@@ -2,30 +2,36 @@
 
 A modular game engine, and a first-person game built with it, inspired by Half-Life. Written in Rust.
 
-This is an early start: a lit room where players on a dedicated server see each other walk around. There is no sound, shooting or editor yet.
+This is an early start: a lit room where players on a dedicated server see each other walk around. There is no sound, shooting or visual editor yet.
 
     cargo run --release -p isotope_game                          # play alone
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks and Shift walks. Both programs explain their options with `--help`.
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks and Shift walks. To make a game of your own, create a project and play it:
+
+    cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
+    cargo run --release -p isotope_game -- --project my-game
+
+[docs/projects.md](docs/projects.md) explains what is in it, and [docs/commands.md](docs/commands.md) what else `isotope_editor` can do. All programs explain their options with `--help`.
 
 Every change on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond a desktop from 2022 or later), but Windows and macOS warn about them because they are not signed yet.
 
-    cargo run -p host -- soft room.png       # draw a map without a window
+    cargo run -p isotope_editor -- screenshot --output room.png   # draw a map without a window
     cargo test --workspace
 
 | Crate | Role |
 |---|---|
-| `isotope_game`, `isotope_server` | The programs people run |
-| `host` | Takes screenshots of maps |
+| `isotope_game`, `isotope_server` | The game and the dedicated server |
+| `isotope_editor` | The Isotope Editor. So far it is a [command line](docs/commands.md) without a window. |
 | `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
-| `content` | The game's own maps and textures |
+| `content` | The engine's own maps and textures, and the maps of projects |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
+| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `commands` | Named commands with checked input, for people and coding agents |

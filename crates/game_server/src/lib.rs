@@ -15,7 +15,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::{EntityTypes, MapEntity, World};
+use world::{EntityTypes, MapEntity, MapWarnings, World};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -437,9 +437,10 @@ impl Server {
     }
 }
 
-/// A mistake in an entity only skips that part, because the modules it was made
-/// for may not be in this program.
-fn create_entities(world: &mut World, map: &Map) {
+/// Puts the entities of a map in the world, and logs what it skipped. A mistake
+/// in an entity only skips that part, because the modules it was made for may
+/// not be in this program.
+pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
     let entities: Vec<MapEntity> = map
         .entities
         .iter()
@@ -461,6 +462,7 @@ fn create_entities(world: &mut World, map: &Map) {
         warnings = warnings.total,
         "map entities created"
     );
+    warnings
 }
 
 impl Player {

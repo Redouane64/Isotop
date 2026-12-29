@@ -3,26 +3,42 @@
 
 //! The game. Alone, it runs its own server inside; with `--connect` it joins one.
 
+use content::Maps;
 use isotope_game::{MODULES, Options, start};
 use platform_api::{Platform, WindowOptions};
+use project::{MachineSettings, PlayerSettings};
 use std::error::Error;
+use std::path::PathBuf;
+use std::process::ExitCode;
 
 const HELP: &str = "\
 isotope-game [options]
 
   --connect HOST[:PORT]  join a server instead of playing alone
-  --map NAME             the map to play alone (default room)
-  --renderer NAME        use only this renderer (default: the first that works)
+  --project FOLDER       play the game in this folder instead of the built-in one
+  --map NAME             the map to play alone, such as maps/start.map in a project
+                         (default: the one that opens first)
+  --renderer NAME        use only this renderer (default: the one in machine.toml,
+                         or else the first that works)
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks.";
 
+#[derive(Default)]
+struct Arguments {
+    connect: Option<String>,
+    project: Option<String>,
+    map: Option<String>,
+    renderer: Option<String>,
+}
+
 /// `None` when only help was asked for.
-fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
-    let mut options = Options::default();
+fn arguments(mut args: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
+    let mut options = Arguments::default();
     while let Some(name) = args.next() {
         let place = match name.as_str() {
             "--connect" => &mut options.connect,
+            "--project" => &mut options.project,
             "--map" => &mut options.map,
             "--renderer" => &mut options.renderer,
             "--help" => return Ok(None),
@@ -33,7 +49,30 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
     Ok(Some(options))
 }
 
-fn run(options: Options, diagnostics: &diagnostics::Diagnostics) -> Result<(), Box<dyn Error>> {
+/// Adds the project, and the settings of the player and this computer.
+fn options(arguments: Arguments) -> Result<Options, project::Error> {
+    let names = modules::names(MODULES);
+    let folder = arguments.project.map(PathBuf::from);
+    let project = folder.map(|folder| project::open(&folder, &names));
+    let (player, machine) = match project::user_folder() {
+        Some(folder) => (project::load(&folder)?, project::load(&folder)?),
+        None => (PlayerSettings::default(), MachineSettings::default()),
+    };
+    Ok(Options {
+        connect: arguments.connect,
+        maps: Maps {
+            project: project.transpose()?,
+        },
+        map: arguments.map,
+        renderer: arguments
+            .renderer
+            .or(machine.renderer.map(|name| name.to_string())),
+        player,
+    })
+}
+
+fn run(arguments: Arguments, diagnostics: &diagnostics::Diagnostics) -> Result<(), Box<dyn Error>> {
+    let options = options(arguments)?;
     let mut registry = modules::assemble(MODULES)?;
     let platform: Box<dyn Platform> = registry.take()?;
     let facts = diagnostics.clone();
@@ -50,8 +89,8 @@ fn run(options: Options, diagnostics: &diagnostics::Diagnostics) -> Result<(), B
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let Some(options) = options(std::env::args().skip(1))? else {
+fn play() -> Result<(), Box<dyn Error>> {
+    let Some(arguments) = arguments(std::env::args().skip(1))? else {
         println!("{HELP}");
         return Ok(());
     };
@@ -59,6 +98,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         program: "isotope-game",
         version: env!("CARGO_PKG_VERSION"),
         directory: "logs".into(),
+        console: "info",
     })?;
-    run(options, &diagnostics).inspect_err(|error| tracing::error!(%error, "stopped"))
+    run(arguments, &diagnostics).inspect_err(|error| tracing::error!(%error, "stopped"))
+}
+
+fn main() -> ExitCode {
+    match play() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
 }

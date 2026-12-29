@@ -82,3 +82,27 @@ fn two_players_meet_on_the_dedicated_server() {
     std::fs::remove_dir_all(folder).unwrap();
     assert!(met, "the second player never saw the first one walk");
 }
+
+#[test]
+fn a_mistake_in_a_project_is_explained() {
+    let parent = std::env::temp_dir().join(format!("isotope-wrong-{}", std::process::id()));
+    std::fs::create_dir_all(&parent).unwrap();
+    let new = project::NewProject {
+        folder: project::FolderName::new("game").unwrap(),
+        name: project::Line::new("Game").unwrap(),
+        author: project::Line::new("Ada").unwrap(),
+        license: project::Line::new("MIT").unwrap(),
+    };
+    project::create(&parent, &new).unwrap();
+    std::fs::write(parent.join("game/maps/start.map"), "isotope-map 1\n\nbax").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
+        .args(["--project", "game", "--listen", "127.0.0.1:0"])
+        .current_dir(&parent)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
+    assert!(!output.status.success());
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let last = errors.lines().last().unwrap();
+    assert_eq!(last, "maps/start.map, line 3: unknown statement \"bax\"");
+}

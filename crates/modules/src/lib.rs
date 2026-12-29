@@ -210,6 +210,11 @@ impl std::error::Error for AssembleError {
     }
 }
 
+/// For what refers to modules by name, such as the settings of a project.
+pub fn names(modules: &[&dyn Module]) -> Vec<&'static str> {
+    modules.iter().map(|module| module.info().name).collect()
+}
+
 /// Registers modules in list order, except that what a module needs comes
 /// before it. Nothing is registered if the list itself is wrong.
 pub fn assemble(modules: &[&dyn Module]) -> Result<Registry, AssembleError> {

@@ -21,6 +21,14 @@ pub enum Error {
     /// The command itself failed.
     Failed {
         message: String,
+        /// Where the mistake is, as the caller knows the file.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        line: Option<usize>,
+        /// What to do about it, if that is known.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fix: Option<String>,
     },
 }
 
@@ -37,6 +45,9 @@ impl Error {
     pub fn failed(message: impl fmt::Display) -> Self {
         Self::Failed {
             message: message.to_string(),
+            file: None,
+            line: None,
+            fix: None,
         }
     }
 }
@@ -67,7 +78,21 @@ impl fmt::Display for Error {
             Self::NeedsConfirmation { command } => {
                 write!(f, "{command} must be confirmed by the user before it runs")
             }
-            Self::Failed { message } => f.write_str(message),
+            Self::Failed {
+                message,
+                file,
+                line,
+                ..
+            } => {
+                if let Some(file) = file {
+                    write!(f, "{file}")?;
+                    if let Some(line) = line {
+                        write!(f, ", line {line}")?;
+                    }
+                    write!(f, ": ")?;
+                }
+                f.write_str(message)
+            }
         }
     }
 }

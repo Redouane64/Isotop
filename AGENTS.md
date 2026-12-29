@@ -24,25 +24,25 @@ An issue labelled `size: L` may need several pull requests. If a design decision
     cargo fmt --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
-    cargo run -p host -- soft room.png   # then look at the picture
+    cargo run -p isotope_editor -- screenshot --output room.png   # then look at the picture
 
-Add a map file to see your own map; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
+The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. They never replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
 
-`soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
+Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
 ## Rules
 
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.
 - Every crate names its layer in its own `Cargo.toml`, as described in [Add a crate](#add-a-crate).
-- Only programs (`host`, `isotope_game` and `isotope_server`) choose which modules are included, each in a list called `MODULES`. Each program builds to one executable, and none depends on another.
+- Only programs (`isotope_editor`, `isotope_game` and `isotope_server`) choose which modules are included, each in a list called `MODULES`. Each program builds to one executable, and none depends on another.
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
-- `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p host`.
+- `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p isotope_editor`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
-- Any capability a person gets in the editor must also be available as a command, so agents can use it.
+- Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it.
 
 ## Add a crate
 
@@ -75,5 +75,5 @@ Logic runs on the server at every tick, oldest entity first. Keep its state in p
 ## Add a renderer
 
 1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.
-2. Add the module, behind a Cargo feature, to `MODULES` in `crates/host/src/lib.rs` and `crates/isotope_game/src/lib.rs`.
-3. Pass `crates/host/tests/backends.rs`, which compares it with `soft`.
+2. Add the module, behind a Cargo feature, to `MODULES` in `crates/isotope_editor/src/lib.rs` and `crates/isotope_game/src/lib.rs`.
+3. Pass `crates/isotope_editor/tests/backends.rs`, which compares it with `soft`.

@@ -31,6 +31,8 @@ Isotope ships as three programs. Each is one executable that needs no separate l
 | Game | Engine, game rules, scripts, maps, models, textures and sounds |
 | Dedicated server | Engine core, game rules, scripts and maps, without graphics or audio |
 
+The Isotope Editor has no window yet, only its [command line](commands.md).
+
 Blender is the only outside tool, and only people making models need it. Players need just the game file. Maps and mods they add later are extra data files that the game loads and checks.
 
 ## Modules
@@ -86,6 +88,8 @@ Modules work in two ways:
 
 - **Replace:** a module implements an existing interface, such as a new renderer or audio system.
 - **Add:** a module registers something new at startup, such as an entity type, a file importer, a script function or an editor tool.
+
+Everything is loaded [by name](assets.md), the same way from a project folder and from inside a program.
 
 Programs are assembled from a list of modules, and everything on the list is built into the one executable. A list with a missing, repeated or circular part, or a module that does not deliver what it promises, stops the program at startup with an error that names it. Two limits keep this manageable:
 
@@ -291,9 +295,9 @@ Every action in the engine is a named command with described inputs and results.
 | Extend the engine | The Rust modules, their tests, and a guide in the repository |
 | Share the work | Commands to build packages and export games |
 
-Agents reach the commands in two ways, both built into the Isotope Editor: a command line with machine-readable results, and [MCP](https://modelcontextprotocol.io), a common standard for connecting agents to tools. MCP also lets an agent work in the map a person has open, and its changes can be undone like any others.
+Agents reach the commands in two ways, both built into the Isotope Editor: a [command line](commands.md) with machine-readable results, and [MCP](https://modelcontextprotocol.io), a common standard for connecting agents to tools. MCP also lets an agent work in the map a person has open, and its changes can be undone like any others.
 
-This access is off until the user turns it on, accepts connections only from the same computer, and is limited to the open project’s folder. Games given to players do not contain it.
+The connection through MCP is off until the user turns it on, accepts connections only from the same computer, and is limited to the open project’s folder. Games given to players do not contain it.
 
 ## Multiplayer and security
 
