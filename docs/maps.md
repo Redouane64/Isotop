@@ -33,7 +33,7 @@ Add `--position '[0, 0, 8]' --pitch -89` to look down from above.
 |---|---|
 | `ambient R G B` | Light that reaches everywhere |
 | `light` | `at X Y Z` and `radius` are required. `color` is white and `brightness` is 1 unless given. The light fades to nothing at its radius. |
-| `spawn` | `at X Y Z` is where the feet go. Leave as much space as a player needs, or whoever appears there is stuck. `facing` is 0 unless given. A map needs at least one. |
+| `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
@@ -140,6 +140,8 @@ Properties of `train`, `stop` and `breakable`:
 | Highest step that can be walked up | 0.45 |
 | Highest ledge that can be jumped onto | 1.1, or 1.5 by ducking in the air |
 | Steepest slope that can be walked up | 45 degrees |
+
+Players slide down steeper slopes. Where such slopes meet and hold a player from several sides, the player can walk and jump as on a floor. A pit deeper than a jump still needs stairs or a ramp.
 
 ## Textures
 
