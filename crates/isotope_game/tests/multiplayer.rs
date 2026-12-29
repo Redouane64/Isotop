@@ -692,7 +692,14 @@ fn loading_stops_when_the_game_is_left() {
 
 #[test]
 fn a_panic_while_loading_ends_the_game_with_an_error() {
-    let (mut client, mut window) = loading_client(|_| panic!("a mistake in an importer"));
+    static SHOWN: Mutex<()> = Mutex::new(());
+    let shown = SHOWN.lock().unwrap();
+    let (mut client, mut window) = loading_client(|_| {
+        // Otherwise it could fail within the frame that starts it.
+        drop(SHOWN.lock());
+        panic!("a mistake in an importer")
+    });
+    drop(shown);
     let error = loop {
         if let Err(error) = client.frame(&mut window, Duration::from_secs(1)) {
             break error;
