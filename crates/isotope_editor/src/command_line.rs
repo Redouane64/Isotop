@@ -4,9 +4,10 @@
 //! Turns arguments into a call of a command, and its result into text or JSON.
 
 use commands::{Call, CommandInfo, Commands, Context, Error, MAX_BYTES, Problem};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::fmt::Write;
 use std::io::Read;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 
 const HELP: &str = "\
@@ -26,6 +27,8 @@ Exit codes: 0 done, 1 the command failed, 2 the command or its input is wrong,
 const FAILED: u8 = 1;
 const WRONG_USE: u8 = 2;
 const NOT_CONFIRMED: u8 = 3;
+/// What Rust programs return after a panic.
+const CRASHED: u8 = 101;
 
 pub enum Asked {
     Help(String),
@@ -171,7 +174,7 @@ fn read_value(schema: &Value, text: String) -> Value {
     commands::parse(text.as_bytes()).unwrap_or_else(|_| text.into())
 }
 
-fn wrong(field: &str, expected: &str, found: &str) -> Error {
+pub fn wrong(field: &str, expected: &str, found: &str) -> Error {
     Error::InvalidInput {
         problems: vec![Problem {
             field: field.chars().take(60).collect(),
@@ -179,6 +182,28 @@ fn wrong(field: &str, expected: &str, found: &str) -> Error {
             found: found.into(),
         }],
     }
+}
+
+/// Whoever reads the JSON gets an answer even if the program crashes on the way.
+pub fn or_crashed(json: bool, answer: impl FnOnce() -> Answer) -> Answer {
+    // Nothing that the crash left half done is used afterwards.
+    std::panic::catch_unwind(AssertUnwindSafe(answer)).unwrap_or_else(|_| {
+        let error = json!({
+            "error": "crashed",
+            "message": "the program crashed, which is a mistake in Isotope",
+            "fix": "read the newest crash report in the folder logs",
+        });
+        Answer {
+            // The crash report has already told people.
+            text: if json {
+                format!("{error}\n")
+            } else {
+                String::new()
+            },
+            is_result: json,
+            code: CRASHED,
+        }
+    })
 }
 
 pub fn run(commands: &Commands, context: &mut Context, request: Request) -> Answer {

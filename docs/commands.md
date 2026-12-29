@@ -36,7 +36,7 @@ Then play it with `isotope-game --project my-game`.
 
 Without `--json`, results are readable text on standard output, and errors go to standard error.
 
-With `--json`, standard output holds one line of JSON and nothing else: the result, or the error if the exit code is not 0. Warnings of the program itself go to standard error. The full log is in the folder `logs` of the current folder.
+With `--json`, standard output holds one line of JSON and nothing else: the result, or the error if the exit code is not 0. Warnings of the program itself go to standard error. The full log is in the folder `logs` of the current folder. `--help` is always text; `list-commands` gives the same facts as JSON.
 
 | Exit code | Meaning | `error` in JSON |
 |---|---|---|
@@ -44,7 +44,7 @@ With `--json`, standard output holds one line of JSON and nothing else: the resu
 | 1 | The command failed | `failed` |
 | 2 | The command or its input is wrong | `unknown_command` or `invalid_input` |
 | 3 | The user must confirm first | `needs_confirmation` |
-| 101 | The program crashed. Standard output is empty, and the crash report is in `logs`. | |
+| 101 | The program crashed. The crash report is in `logs`. | `crashed` |
 
     $ isotope-editor compile-map --folder my-game --json
     {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge or entity"}

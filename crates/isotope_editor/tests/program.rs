@@ -199,6 +199,33 @@ fn maps_show_the_textures_of_their_project() {
     let compile = || agent.done(&["compile-map", "--folder", "game"])["warnings"].clone();
     assert_eq!(compile(), json!([]));
 
+    // 33 of the largest pictures, in small files.
+    let mut picture = Vec::new();
+    let mut encoder = png::Encoder::new(&mut picture, 2048, 2048);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::One);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&vec![0; 2048 * 256]).unwrap();
+    writer.finish().unwrap();
+    let mut text = String::from("isotope-map 1\nspawn at 0 0 0\n");
+    for i in 0..33 {
+        fs::write(agent.0.join(format!("game/textures/big{i}.png")), &picture).unwrap();
+        text += &format!("box min {i} 0 0 max {i}.5 1 1 texture big{i}\n");
+    }
+    fs::write(agent.0.join("game/maps/big.map"), text).unwrap();
+    let big = ["--folder", "game", "--map", "maps/big.map"];
+    for command in [
+        &["compile-map"][..],
+        &["screenshot", "--output", "big.png", "--renderer", "soft"],
+    ] {
+        let (code, error) = agent.json(&[command, &big].concat());
+        assert_eq!(code, 1);
+        assert!(
+            error["message"].as_str().unwrap().contains("512 MiB"),
+            "{error}"
+        );
+    }
+
     fs::write(&file, "not a picture").unwrap();
     let message = compile()[0]["message"].as_str().unwrap().to_string();
     assert!(message.starts_with("the texture textures/lava.png"));

@@ -6,7 +6,7 @@
 use assets::{Assets, Texture};
 use commands::{Command, Context, Error, Problem};
 use content::Maps;
-use game_client::scene::{Scene, camera};
+use game_client::scene::{MAX_TEXTURE_BYTES, Scene, TOO_MANY_TEXTURES, camera};
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
@@ -133,27 +133,33 @@ struct Warning {
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {
     let mut loaded = load(context, input.folder, input.map)?;
     let map = &loaded.map;
-    let level = map_build::build(map).map_err(|message| Error::Failed {
+    let refused = |message: &str, fix: Option<&str>| Error::Failed {
         message: message.into(),
         file: Some(loaded.file.clone()),
         line: None,
-        fix: None,
-    })?;
+        fix: fix.map(String::from),
+    };
+    let level = map_build::build(map).map_err(|message| refused(message, None))?;
     // A game may have no entity types.
     let types: EntityTypes = loaded.registry.take().unwrap_or_default();
     let mut world = World::new(types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
     let mut warnings = Vec::new();
+    let mut texture_bytes = 0;
     for name in &map.textures {
         let file = content::texture_file(name);
         match loaded.assets.engine_file::<Texture>(&file) {
-            Ok(_) => {}
+            Ok(_) => texture_bytes += loaded.assets.load::<Texture>(&file).get().rgba.len(),
             Err(assets::Error::Missing) if content::texture(name).is_some() => {}
             Err(error) => warnings.push(Warning {
                 line: None,
                 message: format!("the texture {file} {error}"),
             }),
         }
+    }
+    if texture_bytes > MAX_TEXTURE_BYTES {
+        let fix = "use fewer textures, or make them smaller";
+        return Err(refused(TOO_MANY_TEXTURES, Some(fix)));
     }
     warnings.extend(skipped.first.iter().map(|warning| Warning {
         line: map.entities[warning.entity].line,

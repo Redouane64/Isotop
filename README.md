@@ -15,7 +15,7 @@ Click to look around and press Esc to free the mouse. W A S D move, Space jumps,
 
 [docs/projects.md](docs/projects.md) explains what is in it, and [docs/commands.md](docs/commands.md) what else `isotope_editor` can do. All programs explain their options with `--help`.
 
-Every change on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond a desktop from 2022 or later), but Windows and macOS warn about them because they are not signed yet.
+Every change to the code on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond a desktop from 2022 or later), but Windows and macOS warn about them because they are not signed yet.
 
     cargo run -p isotope_editor -- screenshot --output room.png   # draw a map without a window
     cargo test --workspace
