@@ -248,6 +248,9 @@ fn broken_files_are_refused_with_a_reason() {
     for end in 0..file.len() {
         assert!(import(&file[..end]).is_err(), "{end}");
     }
+    let long = json!({ "extras": " ".repeat(1 << 20) });
+    let error = import(&glb(&long, &[])).unwrap_err();
+    assert!(error.message.contains("description"), "{error}");
     let mut old = file;
     old[4] = 1;
     assert!(import(&old).unwrap_err().message.contains("glTF 1"));

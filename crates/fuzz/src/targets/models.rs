@@ -74,7 +74,7 @@ fn description() -> String {
 fn glb(description: &[u8], data: &[u8]) -> Vec<u8> {
     let length = |bytes: &[u8]| (bytes.len() as u32).to_le_bytes();
     let mut file = [
-        b"glTF",
+        &b"glTF"[..],
         &2u32.to_le_bytes(),
         &[0; 4],
         &length(description),

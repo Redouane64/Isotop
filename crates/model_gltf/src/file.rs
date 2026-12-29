@@ -11,7 +11,7 @@ use serde::de::IgnoredAny;
 
 /// The description takes up to 100 times as much memory once it is read. Even for
 /// the most detailed model, a few hundred kB are enough.
-const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
+const MAX_JSON_BYTES: usize = 1024 * 1024;
 
 pub const EXPORT_AGAIN: &str = "export it from Blender again, as glTF Binary (.glb)";
 

@@ -751,8 +751,19 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-commands",
         "run-game",
         "screenshot",
+        "screenshot-model",
     ];
     assert_eq!(names, checked);
+
+    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    for folder in ["game", "other"] {
+        fs::create_dir_all(agent.0.join(folder).join("models")).unwrap();
+        fs::write(agent.0.join(folder).join("models/drum.glb"), drum).unwrap();
+    }
+    let look = |folder: &str, model: &str, output: &str| json!({ "folder": folder, "model": model, "output": output, "renderer": "soft" });
+    let model = "models/drum.glb";
+    let (result, _) = mcp.call("screenshot-model", look("game", model, "game/drum.png"));
+    assert_eq!(result["content"][1]["mimeType"], "image/png");
 
     let (result, shot) = mcp.call(
         "screenshot",
@@ -788,6 +799,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in ["check-project", "compile-map", "run-game"] {
             mcp.refused(command, json!({ "folder": folder }));
         }
+        mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
     }
     for map in [
         "../other/maps/start.map",
@@ -795,6 +807,12 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         &absolute,
     ] {
         mcp.refused("compile-map", json!({ "folder": "game", "map": map }));
+    }
+    for other in [
+        "../other/models/drum.glb",
+        "models/../../other/models/drum.glb",
+    ] {
+        mcp.refused("screenshot-model", look("game", other, "game/b.png"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
     for output in [
@@ -808,6 +826,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "screenshot",
             json!({ "output": output, "renderer": "soft" }),
         );
+        mcp.refused("screenshot-model", look("game", model, output));
     }
     let also = json!([{ "after": 0, "output": "other/b.png" }]);
     let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });
