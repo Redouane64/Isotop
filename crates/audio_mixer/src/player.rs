@@ -23,6 +23,9 @@ use std::time::{Duration, Instant};
 /// Until a device says otherwise.
 const FIRST_RATE: u32 = 48_000;
 
+/// How long closing waits for a sound library, which can get stuck.
+const CLOSING: Duration = Duration::from_secs(2);
+
 /// Opens the device that the player of the game wants to hear, and starts it. It
 /// plays until the value that comes back is dropped.
 pub type Open = Box<dyn FnMut(Feed) -> Result<Box<dyn Any>, Box<dyn Error>> + Send>;
@@ -66,7 +69,7 @@ impl Feed {
 /// disappear; the game notices nothing of that.
 pub struct Player {
     feed: Feed,
-    thread: Option<JoinHandle<()>>,
+    thread: JoinHandle<()>,
 }
 
 impl Player {
@@ -81,19 +84,21 @@ impl Player {
         let thread = std::thread::Builder::new()
             .name("audio".into())
             .spawn(move || run(open, &theirs, &events, retry))?;
-        Ok(Self {
-            feed,
-            thread: Some(thread),
-        })
+        Ok(Self { feed, thread })
     }
 }
 
 impl Drop for Player {
     fn drop(&mut self) {
         let _ = self.feed.events.send(Event::Closed);
-        // Programs must not end while a sound library still works.
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        // Programs should not end while a sound library still works.
+        let start = Instant::now();
+        while !self.thread.is_finished() {
+            if start.elapsed() > CLOSING {
+                tracing::warn!("the sound device does not close, so it is left alone");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 }

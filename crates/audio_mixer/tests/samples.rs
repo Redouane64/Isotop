@@ -354,6 +354,13 @@ fn hostile_values_give_neither_nan_nor_overflow() {
             check(&mut mixer);
         }
     }
+    // Devices with 384 kHz exist.
+    for rate in [200, 384_000] {
+        let mut mixer = Mixer::new(rate).unwrap();
+        let play = steady(&mut mixer, 0.5);
+        mixer.play(&play).unwrap();
+        check(&mut mixer);
+    }
     // Many loud sounds together did reach the limit.
     assert!(loudest > 0.95, "{loudest}");
 

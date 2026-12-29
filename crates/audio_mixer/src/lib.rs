@@ -29,6 +29,9 @@ pub const MAX_VOICES: usize = 64;
 
 const STEPS_PER_SECOND: u32 = 200;
 
+/// Some devices are faster than any sound may be.
+const MAX_RATE: u32 = 768_000;
+
 /// Louder samples are pressed together, so that none is above 1.
 const LIMIT_FROM: f32 = 0.8;
 
@@ -100,7 +103,7 @@ impl Mixer {
 
     /// For another device. Sounds go on where they are.
     pub fn set_rate(&mut self, rate: u32) -> Result<(), AudioError> {
-        if !(STEPS_PER_SECOND..=SoundData::MAX_RATE).contains(&rate) {
+        if !(STEPS_PER_SECOND..=MAX_RATE).contains(&rate) {
             return Err(AudioError::InvalidData("sample rate out of range"));
         }
         self.rate = rate;

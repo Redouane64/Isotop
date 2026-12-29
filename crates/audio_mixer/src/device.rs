@@ -77,9 +77,10 @@ fn start<T: SizedSample + FromSample<f32>>(
             }
         },
         move |error| match error.kind() {
-            // It goes on playing after these.
+            // It goes on playing after these. They can come so often that they
+            // would fill the log.
             ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {
-                tracing::debug!(%error, "sound device");
+                tracing::trace!(%error, "sound device");
             }
             _ => errors.fail(error),
         },

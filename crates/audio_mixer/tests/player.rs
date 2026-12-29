@@ -153,6 +153,27 @@ fn the_device_is_closed_with_the_player() {
     }
 }
 
+#[test]
+fn a_device_that_is_stuck_does_not_keep_the_game_open() {
+    let (stuck, is_stuck) = channel();
+    let (free, freed) = channel::<()>();
+    let open = move |_| {
+        stuck.send(())?;
+        let _ = freed.recv();
+        Err("too late".into())
+    };
+    let player = Player::start(Box::new(open), RETRY).unwrap();
+    is_stuck.recv_timeout(Duration::from_secs(20)).unwrap();
+    let (closed, is_closed) = channel();
+    std::thread::spawn(move || {
+        drop(player);
+        let _ = closed.send(());
+    });
+    let result = is_closed.recv_timeout(Duration::from_secs(20));
+    drop(free);
+    assert!(result.is_ok(), "it waits for the device");
+}
+
 /// Copying a long sound takes many times longer than a device can wait.
 #[test]
 fn the_device_plays_on_while_a_long_sound_is_copied() {
