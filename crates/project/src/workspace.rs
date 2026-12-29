@@ -9,17 +9,26 @@ use crate::commands::field;
 use crate::values::NewFilePath;
 use crate::{Error, FolderName, Problem, Project, open, reason, resolve};
 
-/// What commands work on. The program puts one in the `commands::Context`.
+/// What commands work on. The program puts one in the `commands::Context`. It
+/// does not tell where its folder is, so that no command can go around the limits.
 pub struct Workspace {
-    /// Commands reach the projects directly inside this folder, and no others.
-    pub folder: PathBuf,
+    pub(crate) folder: PathBuf,
     /// Set by [`limit_to`](Self::limit_to).
-    pub project: Option<FolderName>,
-    /// Names of the modules built into the program.
-    pub modules: Vec<&'static str>,
+    project: Option<FolderName>,
+    modules: Vec<&'static str>,
 }
 
 impl Workspace {
+    /// Commands reach the projects directly inside `folder`, and no others.
+    /// `modules` are the names of those built into the program.
+    pub fn new(folder: PathBuf, modules: Vec<&'static str>) -> Self {
+        Self {
+            folder,
+            project: None,
+            modules,
+        }
+    }
+
     /// From now on, commands reach only the project in this folder. It may have
     /// mistakes, so that commands can help to find them.
     pub fn limit_to(&mut self, folder: &str) -> Result<(), commands::Error> {

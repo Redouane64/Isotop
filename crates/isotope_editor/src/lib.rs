@@ -38,10 +38,6 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
 /// What the commands work on. They reach only the projects in `workspace`.
 pub fn context(workspace: PathBuf) -> Context {
     let mut context = Context::default();
-    context.insert(Workspace {
-        folder: workspace,
-        project: None,
-        modules: modules::names(MODULES),
-    });
+    context.insert(Workspace::new(workspace, modules::names(MODULES)));
     context
 }

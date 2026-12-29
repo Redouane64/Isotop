@@ -8,7 +8,7 @@ The connection is off until you turn it on.
 
     isotope-editor --mcp my-game
 
-This opens the project in the folder `my-game`. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. The program shows an address and a secret, and the command that connects Claude Code. Run that in another terminal.
+This opens the project in the folder `my-game`. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. The program shows an address and a secret, and the command that connects Claude Code. Run that in another terminal, in the folder where you use Claude Code: it remembers connections for each folder.
 
 Other agents have a settings file, usually with a part like this:
 
@@ -44,7 +44,7 @@ These limits hold for this connection. Many agents can also run programs and cha
 | Danger | Protection |
 |---|---|
 | Other computers | It listens only on 127.0.0.1. |
-| Other programs and people on this computer | Each session has a new random secret of 256 bits. It is shown to you and never written to a log. |
+| Other programs and people on this computer | Each session has a new random secret of 256 bits. It is shown to you and never written to a log. The command for Claude Code contains it, though: your terminal may keep it in its history, and other people who use this computer at that moment could see it in the list of running programs. |
 | Web pages you have open | Requests with an `Origin`, which browsers add, are refused. So are those for any other `Host` than the address shown, which stops pages that point their own name at your computer. No answer allows a page to read it. |
 | Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. |
 | Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. |

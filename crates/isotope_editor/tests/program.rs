@@ -382,6 +382,20 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     assert_eq!(agent.json(&["--mcp", "gone"]).0, 1);
     let mcp = Mcp::start(&agent);
 
+    // A new command belongs in the checks below, if it can reach any file.
+    let (_, list) = mcp.call("list-commands", json!({}));
+    let list = list["commands"].as_array().unwrap();
+    let names: Vec<_> = list.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    let checked = [
+        "check-project",
+        "compile-map",
+        "create-project",
+        "list-commands",
+        "run-game",
+        "screenshot",
+    ];
+    assert_eq!(names, checked);
+
     let (result, shot) = mcp.call(
         "screenshot",
         json!({ "folder": "game", "output": "game/a.png", "renderer": "soft" }),
