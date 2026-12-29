@@ -38,6 +38,8 @@ pub enum Error {
         property: String,
         target: String,
     },
+    /// The entity has no shapes in the map.
+    NoBody(EntityId),
     /// The entity was removed.
     Removed(EntityId),
     TooManyEntities,
@@ -99,6 +101,7 @@ impl fmt::Display for Error {
                     Quoted(target)
                 )
             }
+            Self::NoBody(id) => write!(f, "entity {id} has no shapes"),
             Self::Removed(id) => write!(f, "entity {id} no longer exists"),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }

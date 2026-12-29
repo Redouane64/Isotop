@@ -8,7 +8,8 @@
 //! [`World::step`] at a fixed rate.
 //!
 //! All state is plain data ([`Value`]), never hidden inside the logic, so it can
-//! be saved, sent over the network and shown to scripts and editors.
+//! be saved, sent over the network and shown to scripts and editors. Entities
+//! with shapes in the map also have a [`Body`].
 //!
 //! ```
 //! use std::time::Duration;
@@ -34,12 +35,14 @@
 //! # Ok::<(), world::Error>(())
 //! ```
 
+mod body;
 mod error;
 mod map;
 mod types;
 mod value;
 mod world;
 
+pub use body::Body;
 pub use error::Error;
 pub use glam::Vec3;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};

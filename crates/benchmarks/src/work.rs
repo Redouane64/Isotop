@@ -138,8 +138,10 @@ pub fn messages() -> Box<dyn FnMut()> {
                     yaw: 1.0,
                     pitch: 0.5,
                     ducked: id % 2 == 0,
+                    riding: None,
                 })
                 .collect(),
+            motions: Vec::new(),
         },
     };
     Box::new(move || {
@@ -218,7 +220,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
-                    draws: &scene.draws(&figures, Duration::ZERO),
+                    draws: &scene.draws(&figures, &[], Duration::ZERO),
                     overlay: &Overlay::default(),
                 })
                 .unwrap();

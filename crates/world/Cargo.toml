@@ -11,6 +11,7 @@ layer = "core"
 
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
+physics_api.workspace = true
 serde.workspace = true
 tracing.workspace = true
 

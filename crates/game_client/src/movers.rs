@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Doors, lifts and everything else in the map that moves.
+//!
+//! The own player is shown where the server will have it once the newest command
+//! arrives there. Movers are shown at that same moment, or a player on a lift
+//! would sink into it. That is possible because a [`Motion`] also says where a
+//! mover will be. Only its changes come as a surprise, and the view glides over
+//! those.
+
+use crate::glide::Glide;
+use glam::Vec3;
+use physics_api::{Motion, Physics, PlayerState};
+use std::collections::VecDeque;
+
+/// Snapshots to look back on, about a second.
+const MAX_LEADS: usize = 32;
+
+pub struct Movers {
+    list: Vec<Mover>,
+    /// The server's earliest tick that can run the next command.
+    tick: u32,
+    /// How far the server's ticks were ahead of the numbers of the commands they
+    /// ran, in the last snapshots.
+    leads: VecDeque<i64>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Mover {
+    motion: Motion,
+    place: Vec3,
+    view: Glide,
+}
+
+impl Movers {
+    pub fn new(count: usize) -> Self {
+        Self {
+            list: vec![Mover::default(); count],
+            tick: 0,
+            leads: VecDeque::new(),
+        }
+    }
+
+    /// Goes back to the moment of a snapshot, and learns what it says.
+    pub fn apply(
+        &mut self,
+        physics: &mut dyn Physics,
+        tick: u32,
+        command: u32,
+        motions: &[(u16, Motion)],
+    ) {
+        for (index, motion) in motions {
+            if let Some(mover) = self.list.get_mut(usize::from(*index)) {
+                mover.motion = *motion;
+            }
+        }
+        // The snapshot has all commands up to its own tick.
+        self.tick = tick.saturating_add(1);
+        for (i, mover) in self.list.iter_mut().enumerate() {
+            mover.place = mover.motion.at(tick);
+            physics.place_mover(i, mover.place);
+        }
+        if command > 0 {
+            if self.leads.len() == MAX_LEADS {
+                self.leads.pop_front();
+            }
+            self.leads.push_back(i64::from(tick) - i64::from(command));
+        }
+    }
+
+    /// Lets time pass until the server runs this command, and takes the player
+    /// along.
+    pub fn advance(&mut self, physics: &mut dyn Physics, command: u32, player: &mut PlayerState) {
+        // The lead only grows for a moment when packets come late: the server
+        // then runs several commands in one tick.
+        let lead = self.leads.iter().min();
+        let tick = lead.and_then(|lead| u32::try_from(lead + i64::from(command)).ok());
+        self.tick = tick.unwrap_or(0).max(self.tick);
+        for (i, mover) in self.list.iter_mut().enumerate() {
+            let to = mover.motion.at(self.tick);
+            // A mover that this player blocks waits for the server's decision.
+            if to != mover.place && physics.move_mover(i, to, &mut [&mut *player]) {
+                mover.place = to;
+            }
+        }
+    }
+
+    /// After a tick.
+    pub fn advance_view(&mut self) {
+        for mover in &mut self.list {
+            mover.view.advance(mover.place);
+        }
+    }
+
+    /// Where every mover is, as distances from where the map puts them.
+    pub fn places(&self) -> Vec<Vec3> {
+        self.list.iter().map(|mover| mover.place).collect()
+    }
+
+    /// Shows them where they are, for the first time.
+    pub fn show(&mut self) {
+        for mover in &mut self.list {
+            mover.view = Glide::new(mover.place);
+        }
+    }
+
+    /// Lets the view glide from these places to the corrected ones.
+    pub fn correct_view(&mut self, before: &[Vec3]) {
+        for (mover, before) in self.list.iter_mut().zip(before) {
+            mover.view.correct(*before, mover.place);
+        }
+    }
+
+    pub fn place(&self, mover: usize) -> Option<Vec3> {
+        self.list.get(mover).map(|mover| mover.place)
+    }
+
+    pub fn view(&self, left: f32) -> Vec<Vec3> {
+        let views = self.list.iter().map(|mover| mover.view.at(left));
+        views.collect()
+    }
+}

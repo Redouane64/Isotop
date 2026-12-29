@@ -3,9 +3,12 @@
 
 //! The server decides everything. Clients only say which keys they press.
 
+mod movers;
+
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use map_api::{Map, Spawn};
+use movers::Movers;
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, Physics, PlayerState};
 use siphasher::sip::SipHasher24;
@@ -14,7 +17,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::{EntityTypes, MapEntity, MapWarnings, World};
+use world::{Body, EntityTypes, MapEntity, MapWarnings, World};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -87,6 +90,7 @@ pub struct Server {
     transport: Box<dyn Transport>,
     physics: Box<dyn Physics>,
     world: World,
+    movers: Movers,
     spawns: Vec<Spawn>,
     next_spawn: usize,
     map_name: String,
@@ -127,6 +131,7 @@ impl Server {
             "server ready"
         );
         Ok(Self {
+            movers: Movers::new(&world),
             transport,
             physics: (physics.create)(config.map),
             world,
@@ -325,13 +330,15 @@ impl Server {
         self.send(to, &message);
     }
 
-    /// The next spawn that nobody stands in, or just the next one.
+    /// The next spawn that nothing is in the way of, or just the next one.
     fn choose_spawn(&mut self) -> Spawn {
         let count = self.spawns.len();
         let is_free = |spawn: &Spawn| {
             let bounds = PlayerState::at(spawn.position).bounds();
             let mut players = self.players.iter().flatten();
+            // A door or lift may have moved there.
             !players.any(|p| p.state.bounds().overlaps(&bounds))
+                && self.physics.check_start(spawn.position).is_ok()
         };
         let index = (0..count)
             .map(|i| (self.next_spawn + i) % count)
@@ -367,6 +374,15 @@ impl Server {
 
     fn run_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
+        self.world.step();
+        let players = self.players.iter_mut().flatten();
+        let mut players: Vec<_> = players.map(|p| &mut p.state).collect();
+        self.movers.step(
+            self.tick,
+            &mut self.world,
+            self.physics.as_mut(),
+            &mut players,
+        );
         for index in 0..self.players.len() {
             let Some(mut player) = self.players[index].take() else {
                 continue;
@@ -393,7 +409,6 @@ impl Server {
             }
             self.players[index] = Some(player);
         }
-        self.world.step();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
         }
@@ -412,9 +427,11 @@ impl Server {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     ducked: p.state.ducked,
+                    riding: self.physics.ridden(&p.state).map(|mover| mover as u16),
                 })
             })
             .collect();
+        let motions = self.movers.news(self.tick);
         let mut packets = Vec::new();
         for (id, player) in self.players.iter().enumerate() {
             let Some(player) = player else { continue };
@@ -426,6 +443,7 @@ impl Server {
                     command: player.last_run,
                     you: player.state,
                     others: others.copied().collect(),
+                    motions: motions.clone(),
                 },
             };
             packets.push((player.address, message));
@@ -440,7 +458,7 @@ impl Server {
 /// in an entity only skips that part, because the modules it was made for may
 /// not be in this program.
 pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
-    let entities: Vec<MapEntity> = map
+    let mut entities: Vec<MapEntity> = map
         .entities
         .iter()
         .map(|entity| {
@@ -448,9 +466,14 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
             MapEntity {
                 type_name: &entity.type_name,
                 properties: properties.map(|(n, v)| (n.as_str(), v.as_str())).collect(),
+                body: None,
             }
         })
         .collect();
+    for (i, mover) in map.movers.iter().enumerate() {
+        let (min, max) = mover.bounds();
+        entities[mover.entity].body = Some(Body::new(i, Bounds { min, max }));
+    }
     let warnings = world.create_from_map(&entities);
     for warning in &warnings.first {
         let line = map.entities[warning.entity].line;
