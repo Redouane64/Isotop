@@ -1,0 +1,26 @@
+[package]
+name = "benchmarks"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "program"
+
+[dependencies]
+assets.workspace = true
+game_client.workspace = true
+game_server.workspace = true
+game_shared.workspace = true
+glam.workspace = true
+map_api.workspace = true
+map_build.workspace = true
+map_text.workspace = true
+net_memory.workspace = true
+physics_api.workspace = true
+physics_classic.workspace = true
+render_api.workspace = true
+render_soft.workspace = true
+world.workspace = true
