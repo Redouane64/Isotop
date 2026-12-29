@@ -5,6 +5,7 @@
 //! automated tests and screenshots, and it keeps the renderer contract honest.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
+use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 use std::collections::HashMap;
 
@@ -12,6 +13,24 @@ pub const BACKEND: Backend = Backend {
     name: "soft",
     create,
 };
+
+pub struct SoftModule;
+
+impl Module for SoftModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "render_soft",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Choice("renderer")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Renderers>().0.push(BACKEND);
+        Ok(())
+    }
+}
 const MAX_TEXTURE: u32 = 8192;
 
 struct Texture {

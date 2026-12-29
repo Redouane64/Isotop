@@ -6,11 +6,29 @@
 
 use glam::{Quat, Vec3, Vec4};
 use map_api::*;
+use modules::{Module, Provides, RegisterError, Registry};
 
 pub const FORMAT: Format = Format {
     name: "isotope-map",
     parse,
 };
+
+pub struct TextModule;
+
+impl Module for TextModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "map_text",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("map format")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(FORMAT)
+    }
+}
 
 /// Metres that one copy of a texture covers unless the map says otherwise.
 const DEFAULT_TILE: f32 = 2.0;

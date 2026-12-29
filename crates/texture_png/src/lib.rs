@@ -42,9 +42,9 @@ pub fn import(file: &[u8]) -> Result<Texture, String> {
     Texture::check_size(width, height)?;
 
     let mut reader = decoder.read_info().map_err(bad)?;
-    // The decoder (0.18.1) panics on a palette of any other length.
-    let palette = reader.info().palette.as_ref().map_or(0, |p| p.len());
-    if !palette.is_multiple_of(3) || palette > 3 * 256 {
+    // The decoder (0.18.1) panics on an entry that is cut short.
+    let palette = &reader.info().palette;
+    if palette.as_ref().is_some_and(|p| !p.len().is_multiple_of(3)) {
         return Err("has a damaged palette".into());
     }
     let size = reader.output_buffer_size().ok_or("is too large")?;

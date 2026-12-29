@@ -5,11 +5,11 @@
 //! that can be made as bad as a test needs.
 
 use game_client::session::{Session, SessionError};
-use game_client::{Client, Config};
+use game_client::{Client, Config, LoadMap};
 use game_server::Server;
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
-use isotope_game::{load_map, local_server};
+use isotope_game::local_server;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Command, PlayerState};
@@ -29,6 +29,10 @@ const STILL: Command = Command {
     duck: false,
 };
 
+fn load_map() -> LoadMap {
+    isotope_game::load_map(map_text::FORMAT)
+}
+
 struct Game {
     network: Network,
     server: Server,
@@ -38,7 +42,14 @@ struct Game {
 
 impl Game {
     fn new(network: Network, max_players: usize) -> Self {
-        let (server, address) = local_server(&network, "room", max_players).unwrap();
+        let (server, address) = local_server(
+            &network,
+            physics_classic::BACKEND,
+            map_text::FORMAT,
+            "room",
+            max_players,
+        )
+        .unwrap();
         Self {
             network,
             server,
@@ -415,7 +426,7 @@ fn play(events: Vec<(u32, Event)>, second_player: bool) -> (Client, render_api::
         server,
         physics: physics_classic::BACKEND,
         load_map: load_map(),
-        open_renderer: Box::new(|target| host::open(Some("soft"), target)),
+        open_renderer: Box::new(render_soft::BACKEND.create),
         companion: Some(Box::new(move |now| {
             game.server.update(now);
             *started.borrow_mut() += 1;

@@ -118,7 +118,7 @@ fn a_changed_texture_is_on_screen_within_a_second() {
     save(&file, 4, [255, 0, 0]);
 
     let mut registry = modules::assemble(&[&texture_png::PngModule]).unwrap();
-    let importers = std::mem::take(registry.slot::<Importers>());
+    let importers = registry.take::<Importers>().unwrap();
     let folder = Folder::open(&project).unwrap();
     let mut assets = Assets::new(vec![Box::new(folder)], importers, None);
     assets.watch().unwrap();

@@ -6,9 +6,28 @@
 use crate::GlRenderer;
 use crate::offscreen::Offscreen;
 use crate::window::Windowed;
+use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 
 pub const BACKEND: Backend = Backend { name: "gl", create };
+
+pub struct GlModule;
+
+impl Module for GlModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "render_gl",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Choice("renderer")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Renderers>().0.push(BACKEND);
+        Ok(())
+    }
+}
 
 /// Current for as long as it exists.
 enum Context {

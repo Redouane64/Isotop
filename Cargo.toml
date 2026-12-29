@@ -17,7 +17,6 @@ diagnostics = { path = "crates/diagnostics" }
 game_client = { path = "crates/game_client" }
 game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
-host = { path = "crates/host" }
 map_api = { path = "crates/map_api" }
 map_build = { path = "crates/map_build" }
 map_text = { path = "crates/map_text" }

@@ -4,7 +4,8 @@
 //! A network inside one program: for playing alone, and for tests that need a
 //! bad connection that is bad in the same way every time.
 
-use net_api::Transport;
+use modules::{Module, Provides, RegisterError, Registry};
+use net_api::{LocalNetwork, Transport};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
@@ -60,6 +61,29 @@ impl Network {
     }
 }
 
+impl net_api::Network for Network {
+    fn open(&self, _: SocketAddr) -> io::Result<Box<dyn Transport>> {
+        Ok(Box::new(self.endpoint()))
+    }
+}
+
+pub struct MemoryModule;
+
+impl Module for MemoryModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "net_memory",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("local network")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(LocalNetwork(Box::new(Network::default())))
+    }
+}
+
 pub struct Endpoint {
     network: Network,
     index: usize,
@@ -107,5 +131,9 @@ impl Transport for Endpoint {
             buffer[..size].copy_from_slice(&p.bytes[..size]);
             (size, p.from)
         }))
+    }
+
+    fn address(&self) -> io::Result<SocketAddr> {
+        Ok(Endpoint::address(self))
     }
 }

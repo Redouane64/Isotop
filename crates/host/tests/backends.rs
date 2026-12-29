@@ -5,7 +5,7 @@
 
 use game_client::scene::{Figure, Scene, camera};
 use glam::Vec3;
-use host::{BACKENDS, open};
+use modules::assemble;
 use render_api::*;
 use std::process::Command;
 
@@ -14,10 +14,17 @@ const TARGET: Target = Target::Offscreen {
     height: 360,
 };
 
+fn open(name: Option<&str>) -> Result<Box<dyn Renderer>, RenderError> {
+    let mut registry = assemble(host::MODULES).unwrap();
+    registry.take::<Renderers>().unwrap().open(name, TARGET)
+}
+
 /// Outside Linux, OpenGL only draws to windows, and tests have none.
-fn backends() -> impl Iterator<Item = &'static Backend> {
-    BACKENDS
-        .iter()
+fn backends() -> impl Iterator<Item = Backend> {
+    let mut registry = assemble(host::MODULES).unwrap();
+    let renderers = registry.take::<Renderers>().unwrap().0;
+    renderers
+        .into_iter()
         .filter(|b| b.name != "gl" || cfg!(target_os = "linux"))
 }
 
@@ -35,7 +42,7 @@ fn draw(renderer: &mut dyn Renderer, draws: &[Draw]) -> Result<(), RenderError> 
 }
 
 fn draw_room(name: &str) -> Image {
-    let mut renderer = open(Some(name), TARGET).unwrap();
+    let mut renderer = open(Some(name)).unwrap();
     let scene = load_room(renderer.as_mut());
     let figure = Figure {
         position: Vec3::new(-3.0, -3.0, 0.0),
@@ -88,7 +95,7 @@ fn backends_draw_the_same_picture() {
 #[test]
 fn backends_reject_bad_data_and_stale_ids() {
     for backend in backends() {
-        let mut r = open(Some(backend.name), TARGET).unwrap();
+        let mut r = open(Some(backend.name)).unwrap();
         let v = Vertex {
             position: [0.0; 3],
             uv: [0.0; 2],
@@ -124,11 +131,24 @@ fn backends_reject_bad_data_and_stale_ids() {
 }
 
 #[test]
-fn a_named_backend_never_falls_back() {
-    assert!(matches!(
-        open(Some("metal"), TARGET),
-        Err(RenderError::Unavailable(_))
-    ));
+fn only_an_automatic_choice_falls_back() {
+    let unavailable = |_: Target| Err(RenderError::Unavailable("no driver".into()));
+    let broken = Backend {
+        name: "broken",
+        create: unavailable,
+    };
+    let renderers = Renderers(vec![broken, render_soft::BACKEND]);
+    let error = |name| {
+        let result = renderers.open(Some(name), TARGET);
+        result.err().unwrap().to_string()
+    };
+    assert_eq!(error("broken"), "renderer unavailable: broken: no driver");
+    assert_eq!(
+        error("metal"),
+        "renderer unavailable: no such renderer in this build"
+    );
+    let automatic = renderers.open(None, TARGET).unwrap();
+    assert_eq!(automatic.info().backend, "soft");
 }
 
 /// Every crate that a package pulls in, by name.

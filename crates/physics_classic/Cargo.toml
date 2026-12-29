@@ -12,6 +12,7 @@ layer = "backend"
 [dependencies]
 glam.workspace = true
 map_api.workspace = true
+modules.workspace = true
 physics_api.workspace = true
 
 [dev-dependencies]

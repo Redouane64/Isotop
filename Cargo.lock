@@ -653,6 +653,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "modules",
  "png",
  "render_api",
  "render_gl",
@@ -689,9 +690,9 @@ dependencies = [
  "game_server",
  "game_shared",
  "glam",
- "host",
  "map_api",
  "map_text",
+ "modules",
  "net_api",
  "net_memory",
  "net_udp",
@@ -701,6 +702,8 @@ dependencies = [
  "platform_test",
  "platform_winit",
  "render_api",
+ "render_gl",
+ "render_soft",
  "tracing",
 ]
 
@@ -713,7 +716,10 @@ dependencies = [
  "game_client",
  "game_server",
  "game_shared",
+ "map_api",
  "map_text",
+ "modules",
+ "net_api",
  "net_udp",
  "physics_api",
  "physics_classic",
@@ -896,6 +902,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "map_api",
+ "modules",
 ]
 
 [[package]]
@@ -988,6 +995,7 @@ version = "0.1.0"
 name = "net_memory"
 version = "0.1.0"
 dependencies = [
+ "modules",
  "net_api",
 ]
 
@@ -995,6 +1003,7 @@ dependencies = [
 name = "net_udp"
 version = "0.1.0"
 dependencies = [
+ "modules",
  "net_api",
 ]
 
@@ -1312,6 +1321,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "modules",
  "physics_api",
 ]
 
@@ -1364,6 +1374,7 @@ dependencies = [
 name = "platform_test"
 version = "0.1.0"
 dependencies = [
+ "modules",
  "platform_api",
  "render_api",
 ]
@@ -1372,6 +1383,7 @@ dependencies = [
 name = "platform_winit"
 version = "0.1.0"
 dependencies = [
+ "modules",
  "platform_api",
  "render_api",
  "tracing",
@@ -1520,6 +1532,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "raw-window-handle",
+ "tracing",
 ]
 
 [[package]]
@@ -1530,6 +1543,7 @@ dependencies = [
  "glow",
  "glutin",
  "khronos-egl",
+ "modules",
  "render_api",
 ]
 
@@ -1538,6 +1552,7 @@ name = "render_soft"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "modules",
  "render_api",
 ]
 

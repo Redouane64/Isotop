@@ -102,7 +102,7 @@ fn damaged_files_are_refused() {
     assert!(import(&changed).is_err());
 }
 
-/// The decoder itself would panic on these.
+/// The decoder itself would panic on the uneven one.
 #[test]
 fn a_palette_of_a_wrong_size_is_refused() {
     let with_palette = |bytes: usize| {
@@ -116,8 +116,6 @@ fn a_palette_of_a_wrong_size_is_refused() {
         import(&file)
     };
     assert!(with_palette(3 * 256).is_ok());
-    for bytes in [5, 3 * 257] {
-        let error = with_palette(bytes).unwrap_err();
-        assert_eq!(error, "has a damaged palette", "{bytes} bytes");
-    }
+    assert_eq!(with_palette(5).unwrap_err(), "has a damaged palette");
+    assert!(with_palette(3 * 257).is_err());
 }

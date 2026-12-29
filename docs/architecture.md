@@ -89,7 +89,7 @@ Modules work in two ways:
 
 Everything is loaded [by name](assets.md), the same way from a project folder and from inside a program.
 
-Programs are assembled from a list of modules, and everything on the list is built into the one executable. Two limits keep this manageable:
+Programs are assembled from a list of modules, and everything on the list is built into the one executable. A list with a missing, repeated or circular part, or a module that does not deliver what it promises, stops the program at startup with an error that names it. Two limits keep this manageable:
 
 - **Matching rules:** the client and server must use the same physics and game rules, so they compare versions when a player connects.
 - **Interfaces come from real use:** we build one working version first, then settle its interface. The renderer already has two versions to prove its interface; other parts get simple test versions.
@@ -128,7 +128,7 @@ These checks used Mesa’s software driver on Linux. Real graphics cards, Window
 ### Adding another renderer
 
 1. Write a module that implements the interface.
-2. Add it to the list of renderers in the editor and game.
+2. Add it to the module lists of the editor and game.
 3. Pass the shared tests, which compare its picture with the CPU renderer's.
 
 Direct3D 11 is the likely second renderer if Windows OpenGL drivers cause trouble. Metal follows if Apple removes OpenGL.

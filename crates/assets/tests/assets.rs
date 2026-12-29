@@ -140,21 +140,21 @@ fn links_can_not_lead_out_of_the_folder() {
     let deep = project.join("textures/deep");
     fs::create_dir(&deep).unwrap();
     fs::write(project.join("textures/own.gray"), "own").unwrap();
-    link_folder(&outside, &deep.join("outside"));
-    link_folder(&project.join("textures"), &deep.join("inside"));
-    let mut refused = vec!["textures/deep/outside/secret.gray"];
+    link(&outside, &deep.join("outside"));
+    link(&project.join("textures"), &deep.join("inside"));
     #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(outside.join("secret.gray"), deep.join("file.gray")).unwrap();
-        refused.push("textures/deep/file.gray");
-    }
+    link(&outside.join("secret.gray"), &deep.join("file.gray"));
 
     let assets = from_folder(&project);
     assert_eq!(
         assets.read("textures/deep/inside/own.gray", MAX).unwrap(),
         b"own"
     );
-    for name in refused {
+    for name in [
+        "textures/deep/outside/secret.gray",
+        #[cfg(unix)]
+        "textures/deep/file.gray",
+    ] {
         let error = assets.read(name, MAX).unwrap_err().to_string();
         assert!(error.contains("outside"), "{error}");
         let shown = assets.load::<Texture>(name).get();
@@ -163,13 +163,13 @@ fn links_can_not_lead_out_of_the_folder() {
 }
 
 #[cfg(unix)]
-fn link_folder(to: &Path, link: &Path) {
+fn link(to: &Path, link: &Path) {
     std::os::unix::fs::symlink(to, link).unwrap();
 }
 
 /// Unlike other links on Windows, anyone can make a junction.
 #[cfg(windows)]
-fn link_folder(to: &Path, link: &Path) {
+fn link(to: &Path, link: &Path) {
     let slashes = |path: &Path| path.to_str().unwrap().replace('/', "\\");
     let mut make = Command::new("cmd");
     make.args(["/c", "mklink", "/J", &slashes(link), &slashes(to)]);

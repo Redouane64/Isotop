@@ -10,5 +10,6 @@ publish.workspace = true
 layer = "backend"
 
 [dependencies]
+modules.workspace = true
 platform_api.workspace = true
 render_api.workspace = true
