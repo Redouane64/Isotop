@@ -10,6 +10,11 @@ use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::error::Error;
 
+/// For all textures of a map together. A stranger's project could otherwise use
+/// up the memory with small files that hold large pictures.
+pub const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
+pub const TOO_MANY_TEXTURES: &str = "the textures of the map need more than 512 MiB of memory";
+
 pub struct Scene {
     level: Vec<Draw>,
     figure: Vec<Draw>,
@@ -51,6 +56,7 @@ impl Scene {
     ) -> Result<Self, Box<dyn Error>> {
         let mut textures = Vec::new();
         let mut files = Vec::new();
+        let mut bytes = 0;
         for name in &map.textures {
             let file = content::texture_file(name);
             let no_file =
@@ -59,9 +65,13 @@ impl Scene {
             textures.push(match own {
                 Some(texture) => create_texture(renderer, &texture)?,
                 None => {
-                    let asset = assets.load(&file);
+                    let asset = assets.load::<Texture>(&file);
                     let mut seen = 0;
                     let texture = asset.changed(&mut seen).unwrap_or_else(|| asset.get());
+                    bytes += texture.rgba.len();
+                    if bytes > MAX_TEXTURE_BYTES {
+                        return Err(TOO_MANY_TEXTURES.into());
+                    }
                     let id = create_texture(renderer, &texture)?;
                     files.push(TextureFile { asset, seen, id });
                     id

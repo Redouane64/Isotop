@@ -437,9 +437,9 @@ impl Server {
     }
 }
 
-/// A mistake in an entity only skips that part, because the modules it was made
-/// for may not be in this program.
-/// Puts the entities of a map in the world, and logs what it skipped.
+/// Puts the entities of a map in the world, and logs what it skipped. A mistake
+/// in an entity only skips that part, because the modules it was made for may
+/// not be in this program.
 pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
     let entities: Vec<MapEntity> = map
         .entities

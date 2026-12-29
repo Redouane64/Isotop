@@ -75,4 +75,4 @@ Which types exist, and which properties they have, depends on the modules of the
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures, 8,192 entities with 64 properties each, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (32 of the largest size), 8,192 entities with 64 properties each, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take too long to calculate. The server logs the first 20 warnings about entities, and how many there were.

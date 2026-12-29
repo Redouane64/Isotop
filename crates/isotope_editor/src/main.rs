@@ -11,7 +11,8 @@ use std::process::ExitCode;
 
 fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
     let args: Result<Vec<_>, _> = args.into_iter().map(OsString::into_string).collect();
-    let args = args.map_err(|_| Error::failed("the arguments must be UTF-8 text"))?;
+    let args =
+        args.map_err(|_| command_line::wrong("arguments", "UTF-8 text", "something else"))?;
     let mut registry = modules::assemble(isotope_editor::MODULES).map_err(Error::failed)?;
     let commands = isotope_editor::commands(&mut registry).map_err(Error::failed)?;
     let request = match command_line::parse(args, &commands, io::stdin())? {
@@ -32,7 +33,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let json = args.iter().any(|arg| arg == "--json");
-    let answer = answer(args).unwrap_or_else(|error| Answer::error(&error, json));
+    let answer = command_line::or_crashed(json, || {
+        answer(args).unwrap_or_else(|error| Answer::error(&error, json))
+    });
     let written = match answer.is_result {
         true => io::stdout().write_all(answer.text.as_bytes()),
         false => io::stderr().write_all(answer.text.as_bytes()),

@@ -5,7 +5,7 @@
 //! no program has.
 
 use commands::{Command, Commands, Context, Error, MAX_BYTES};
-use isotope_editor::command_line::{Answer, Asked, Request, parse, run};
+use isotope_editor::command_line::{Answer, Asked, Request, or_crashed, parse, run};
 use modules::{Info, Module, RegisterError, Registry};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -143,6 +143,32 @@ fn people_get_text_that_cannot_control_their_terminal() {
         shown.text,
         "text: a\u{fffd}[2J b\nsmall_number: none\nflag: no\nlist: 1.0 2.5\n"
     );
+}
+
+#[test]
+fn a_crash_is_still_an_answer() {
+    let mut commands = Commands::default();
+    let crash = |_: &Context, _: Input| -> Result<Input, Error> { panic!("on purpose") };
+    commands
+        .register(Command::read_only("crash", "Crashes.", crash))
+        .unwrap();
+    let crash = |json| {
+        let request = Request {
+            command: "crash".into(),
+            input: json!({}),
+            workspace: ".".into(),
+            json,
+            confirmed: false,
+        };
+        or_crashed(json, || run(&commands, &mut Context::default(), request))
+    };
+    let answer = crash(true);
+    assert!(answer.is_result);
+    assert_eq!((answer.code, answer.text.lines().count()), (101, 1));
+    let error: Value = serde_json::from_str(&answer.text).unwrap();
+    assert_eq!(error["error"], "crashed");
+    let answer = crash(false);
+    assert_eq!((answer.code, answer.text.as_str()), (101, ""));
 }
 
 struct Greeter;
