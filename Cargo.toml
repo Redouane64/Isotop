@@ -20,6 +20,7 @@ game_shared = { path = "crates/game_shared" }
 map_api = { path = "crates/map_api" }
 map_build = { path = "crates/map_build" }
 map_text = { path = "crates/map_text" }
+mechanisms = { path = "crates/mechanisms" }
 mcp = { path = "crates/mcp" }
 modules = { path = "crates/modules" }
 net_api = { path = "crates/net_api" }

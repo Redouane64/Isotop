@@ -29,6 +29,7 @@ pub const MODULES: &[&dyn Module] = &[
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &texture_png::PngModule,
+    &mechanisms::MechanismsModule,
 ];
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);

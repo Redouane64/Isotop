@@ -506,6 +506,8 @@ dependencies = [
  "map_build",
  "map_text",
  "mcp",
+ "mechanisms",
+ "modules",
  "net_api",
  "net_memory",
  "net_udp",
@@ -733,6 +735,7 @@ dependencies = [
  "map_build",
  "map_text",
  "mcp",
+ "mechanisms",
  "modules",
  "net_api",
  "net_memory",
@@ -764,6 +767,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "mechanisms",
  "modules",
  "net_api",
  "net_memory",
@@ -793,6 +797,7 @@ dependencies = [
  "game_shared",
  "map_api",
  "map_text",
+ "mechanisms",
  "modules",
  "net_api",
  "net_udp",
@@ -1006,6 +1011,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "mechanisms"
+version = "0.1.0"
+dependencies = [
+ "game_server",
+ "map_text",
+ "modules",
+ "physics_api",
+ "world",
 ]
 
 [[package]]

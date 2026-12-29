@@ -11,6 +11,7 @@ use world::{EntityType, EntityTypes, MAX_ENTITIES, MAX_WARNINGS, MapEntity, Valu
 
 const SEED: &str = "door name=hall origin=1,2,3 speed=1.5 open=true text=hello target=lift
 door name=hall target=hall open=0
+relay name=start links=start,start
 lift name=lift origin=0,0,-4.5 target=
 button";
 
@@ -39,6 +40,10 @@ pub const ENTITIES: Target = Target {
         "open=1",
         "text=é",
         "=",
+        "relay",
+        "links=hall,lift,nobody",
+        "links=start,start",
+        "count=1",
     ]),
     seeds: || vec![SEED.into()],
     max_len: 256 << 10,
@@ -58,6 +63,15 @@ fn new_world() -> World {
             .property("target", Value::Entity(None), "");
         types.register(entity_type).unwrap();
     }
+    let relay = EntityType::new("relay", "")
+        .links("links", "")
+        .state("count", 0.0, "")
+        .activatable()
+        .logic(|world, id| match world.take_activation(id)? {
+            true => world.activate_linked(id, "links"),
+            false => Ok(()),
+        });
+    types.register(relay).unwrap();
     World::new(types, Duration::from_millis(10))
 }
 
@@ -94,6 +108,11 @@ fn run(input: &[u8]) -> bool {
         assert!(warning.to_string().len() < 2000);
     }
     let ids: Vec<_> = world.ids().collect();
+    for id in &ids {
+        world.activate(*id).unwrap();
+    }
+    world.step();
+    world.step();
     assert!(ids.len() <= entities.len().min(MAX_ENTITIES));
     for id in ids {
         let defaults = world.type_of(id).unwrap().properties().iter();

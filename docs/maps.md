@@ -49,21 +49,21 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 
 ## Entities
 
-    entity lift  name cargo  origin "1 2 0"  speed 1.5
-    entity button  opens cargo  text "Up, \"slowly\""
+    entity relay  name both  target "hall cargo"  delay 1.5
+    entity sign  text "Up, \"slowly\""
 
-Which types exist, and which properties they have, depends on the modules of the game. The engine has none of its own yet, so these two are only examples.
+Which types exist, and which properties they have, depends on the modules of the game. The engine brings those [below](#doors-lifts-buttons-and-triggers). There is no `sign`, so that line is only an example.
 
 - A value with spaces goes in quotes. In quotes, write `\"` for a quote and `\\` for a backslash; `#` does not start a comment.
 - Numbers are written `1.5`, positions `"1 2 3"`, and yes or no `true` or `false`.
-- Every entity can have a `name`. Others refer to it by that name, from any line. If several share it, a reference finds the first.
+- Every entity can have a `name`. Others refer to it by that name, from any line. Several can share one.
 - A property that is left out keeps the default of its type.
-- An unknown type, an unknown property or a value of the wrong kind does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line, and `compile-map` lists it.
+- An unknown type, an unknown property, a value of the wrong kind or a name that nothing has does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line, and `compile-map` lists it.
 - Anything else that is wrong, such as a missing value or the same property twice, is a mistake like any other.
 
 ### Shapes of entities
 
-    entity lift  name cargo
+    entity lift  name cargo  move "0 0 4"
     box min 0 0 0  max 2 2 0.2  texture metal  entity cargo
     box min 0 0 0.2  max 0.1 2 1.2  texture metal  entity cargo
 
@@ -71,6 +71,49 @@ Which types exist, and which properties they have, depends on the modules of the
 - An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
 - They keep the light of the place where the map puts them, and cast no shadow.
+
+### Doors, lifts, buttons and triggers
+
+    entity door    name hall   move "0 0 2.3"  wait 5
+    entity lift    name cargo  move "0 0 4"
+    entity button  name start  target "hall cargo"  delay 0.5
+    box min 0 0 0    max 1.6 0.2 2.4  texture metal  entity hall
+    box min 5 0 0    max 7 2 0.2      texture metal  entity cargo
+    box min 2 -0.1 1  max 2.3 0 1.3   texture crate  entity start
+
+A player who walks into this button opens the door and calls the lift. The engine's own map `machines` shows all of these at work.
+
+| Type | What it does | Needs shapes | Can be activated |
+|---|---|---|---|
+| `door` | Moves away when it is activated, waits, and returns | yes | yes |
+| `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
+| `button` | Activates its targets when a player touches it | yes | no |
+| `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
+| `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
+
+Properties of `door` and `lift`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `move` | `"0 0 2.5"` for a door, `"0 0 3"` for a lift | How far it goes, and which way |
+| `speed` | 2 | Metres per second, up to 36 |
+| `wait` | 3 | Seconds until it returns. If negative, it stays until it is activated again. |
+| `touch` | `false` | Whether players also start it by touching it or stepping on it |
+
+Properties of `button`, `trigger` and `relay`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `target` | none | Names of what it activates, with spaces between them, so such a name can't contain any. Every entity with one of the names is meant, up to 64. |
+| `delay` | 0 | Seconds until it does |
+| `wait` | 1, or 0 for a relay | Seconds until it works again. If negative, it works only once. |
+| `min`, `max` | none | Two corners of the area, only for a `trigger` |
+
+- Activating a door again while it is open makes it wait longer. While it closes, it opens again.
+- Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around.
+- Doors and lifts pass through walls and through each other, so a door can disappear into the wall.
+- `compile-map` lists targets that don't exist or can't be activated, and doors, lifts and buttons without shapes.
+- Things may activate each other in a circle. Each reacts once a tick at most.
 
 ## Sizes that matter to players
 

@@ -373,6 +373,9 @@ impl Server {
 
     fn run_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
+        let players = self.players.iter().flatten();
+        self.world
+            .set_players(players.map(|p| p.state.bounds()).collect());
         self.world.step();
         let players = self.players.iter_mut().flatten();
         let mut players: Vec<_> = players.map(|p| &mut p.state).collect();

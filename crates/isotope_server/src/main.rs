@@ -17,6 +17,7 @@ const MODULES: &[&dyn Module] = &[
     &net_udp::UdpModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    &mechanisms::MechanismsModule,
 ];
 
 const HELP: &str = "\

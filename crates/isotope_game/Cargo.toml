@@ -27,6 +27,7 @@ game_server.workspace = true
 game_shared.workspace = true
 map_api.workspace = true
 map_text.workspace = true
+mechanisms.workspace = true
 modules.workspace = true
 net_api.workspace = true
 net_memory.workspace = true

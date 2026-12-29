@@ -10,7 +10,7 @@ pub struct Body {
     pub mover: usize,
     /// The box around the shapes, where the map puts them.
     pub bounds: Bounds,
-    /// Counts the steps of the world. Logic sets this to make the entity move.
+    /// Counts [`World::tick`](crate::World::tick). Logic sets this to make the entity move.
     pub motion: Motion,
     /// Someone was in the way during the last step. The program that runs the
     /// world then replaces the motion with standing still.

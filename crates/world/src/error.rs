@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, world::MAX_ENTITIES};
+use crate::{EntityId, MAX_LINKED, world::MAX_ENTITIES};
 use std::fmt;
 
 /// Names and text can come from a map or a script, so messages print them
@@ -38,11 +38,26 @@ pub enum Error {
         property: String,
         target: String,
     },
+    /// An entity links to one that nothing can activate.
+    NotActivatable {
+        property: String,
+        target: String,
+    },
+    /// More than [`MAX_LINKED`] entities.
+    TooManyLinked {
+        property: String,
+    },
+    /// This type does nothing without shapes, and the map gives it none.
+    NeedsShapes {
+        type_name: String,
+    },
     /// The entity has no shapes in the map.
     NoBody(EntityId),
     /// The entity was removed.
     Removed(EntityId),
     TooManyEntities,
+    /// Entities start each other so often that the rest has to be left out.
+    TooManyActivations,
 }
 
 /// Keeps one huge name or text from filling the log.
@@ -101,8 +116,27 @@ impl fmt::Display for Error {
                     Quoted(target)
                 )
             }
+            Self::NotActivatable { property, target } => write!(
+                f,
+                "{} refers to {}, which can't be activated",
+                Quoted(property),
+                Quoted(target)
+            ),
+            Self::TooManyLinked { property } => write!(
+                f,
+                "{} refers to more than {MAX_LINKED} entities, so only the first are activated",
+                Quoted(property)
+            ),
+            Self::NeedsShapes { type_name } => write!(
+                f,
+                "this {} has no shapes: give it a name, and add \"entity\" and that name to a box or wedge",
+                Quoted(type_name)
+            ),
             Self::NoBody(id) => write!(f, "entity {id} has no shapes"),
             Self::Removed(id) => write!(f, "entity {id} no longer exists"),
+            Self::TooManyActivations => {
+                write!(f, "too many entities are activated at the same time")
+            }
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }
     }

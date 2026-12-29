@@ -11,6 +11,8 @@
 //! be saved, sent over the network and shown to scripts and editors. Entities
 //! with shapes in the map also have a [`Body`].
 //!
+//! Entities start each other by name: see [`World::activate_linked`].
+//!
 //! ```
 //! use std::time::Duration;
 //! use world::{EntityType, EntityTypes, Vec3, World};
@@ -37,6 +39,7 @@
 
 mod body;
 mod error;
+mod links;
 mod map;
 mod types;
 mod value;
@@ -45,7 +48,8 @@ mod world;
 pub use body::Body;
 pub use error::Error;
 pub use glam::Vec3;
+pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};
-pub use types::{EntityType, EntityTypes, Property};
+pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
 pub use world::{MAX_ENTITIES, World};
