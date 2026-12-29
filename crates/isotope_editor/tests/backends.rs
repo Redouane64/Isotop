@@ -8,6 +8,7 @@ use glam::Vec3;
 use modules::assemble;
 use render_api::*;
 use std::collections::HashSet;
+use std::io::Write;
 use std::process::Command;
 
 const TARGET: Target = Target::Offscreen {
@@ -54,8 +55,8 @@ fn inside() -> Camera {
 
 /// Apple's software renderer loses parts of large triangles that it has to
 /// clip. Only virtual Macs without a graphics card use it, such as GitHub's.
-fn clips_correctly(info: &Info) -> bool {
-    !info.device.starts_with("Apple Software Renderer")
+fn clips_wrongly(info: &Info) -> bool {
+    cfg!(target_os = "macos") && info.device.starts_with("Apple Software Renderer")
 }
 
 fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(), RenderError> {
@@ -98,22 +99,24 @@ fn backends_draw_the_same_picture() {
         for backend in backends() {
             let mut renderer = open(Some(backend.name)).unwrap();
             let info = renderer.info();
-            if name == "room" && !clips_correctly(&info) {
-                println!("{}: {name} not compared", info.device);
-                continue;
-            }
             let image = draw_map(renderer.as_mut(), map, camera);
             let pixels = image.rgba.as_chunks::<4>().0.iter().zip(reference);
             let off = pixels
                 .filter(|(a, b)| a.iter().zip(b.iter()).any(|(a, b)| a.abs_diff(*b) > 8))
                 .count();
             let percent = off as f64 / (640.0 * 360.0) * 100.0;
-            println!(
-                "{} ({}): {percent:.3}% of pixels differ visibly in the {name}",
+            let mut report = format!(
+                "{} ({}): {percent:.3}% of pixels differ visibly in the {name}\n",
                 backend.name, info.device
             );
+            let excused = name == "room" && clips_wrongly(&info);
+            if excused && percent >= 0.5 {
+                report = format!("NOT CHECKED, because this driver clips wrongly: {report}");
+            }
+            // Unlike `println`, this is visible although the test passes.
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
             assert!(
-                percent < 0.5,
+                excused || percent < 0.5,
                 "{} differs in {percent:.2}% of pixels in the {name}",
                 backend.name
             );
