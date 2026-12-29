@@ -361,3 +361,35 @@ fn hostile_values_give_neither_nan_nor_overflow() {
         assert!(Mixer::new(rate).is_err());
     }
 }
+
+#[test]
+fn a_sound_goes_on_at_another_rate() {
+    let mut mixer = mixer();
+    // 100 ms, of which half remains.
+    let sound = create(&mut mixer, RATE, &[1000; 4800]);
+    let mut play = steady(&mut mixer, 0.5);
+    (play.sound, play.repeat) = (sound, false);
+    let id = mixer.play(&play).unwrap();
+    mix(&mut mixer, 2400);
+    mixer.set_rate(RATE / 2).unwrap();
+    mix(&mut mixer, 1190);
+    assert!(mixer.is_playing(id));
+    mix(&mut mixer, 20);
+    assert!(!mixer.is_playing(id));
+    assert!(mixer.set_rate(0).is_err());
+}
+
+#[test]
+fn a_sound_that_was_stopped_or_dropped_plays_no_more() {
+    let mut mixer = mixer();
+    let play = steady(&mut mixer, 0.1);
+    let first = mixer.play(&play).unwrap();
+    let second = mixer.play(&play).unwrap();
+    mix(&mut mixer, STEP);
+    mixer.stop(first);
+    assert!(!mixer.is_playing(first) && mixer.is_playing(second));
+    for _ in 0..MAX_VOICES {
+        mixer.play(&play).unwrap();
+    }
+    assert!(!mixer.is_playing(second));
+}

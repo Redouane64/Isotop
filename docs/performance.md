@@ -7,7 +7,7 @@ Every pull request that changes more than documentation is compared with `main`,
     crates/benchmarks/compare.py                     # your last commit with origin/main
     crates/benchmarks/compare.py BEFORE AFTER        # any two commits
 
-This needs Linux, Python and Valgrind (`sudo apt-get install valgrind`). It compares commits, so commit your work first. It takes less than a minute, and leaves the result in `target/benchmarks/result.json`.
+This needs Linux, Python and Valgrind (`sudo apt-get install valgrind libasound2-dev`). It compares commits, so commit your work first. It takes less than a minute, and leaves the result in `target/benchmarks/result.json`.
 
 To see quickly how long the work takes on your own computer, on any system:
 

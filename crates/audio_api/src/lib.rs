@@ -116,6 +116,9 @@ pub trait Audio {
     fn play(&mut self, play: &Play) -> Result<PlayingId, AudioError>;
     /// Does nothing if it has ended or was dropped, which can happen at any time.
     fn stop(&mut self, id: PlayingId);
+    /// Whether it has not ended, and was neither stopped nor dropped. Without a
+    /// device, a system may let a sound that does not repeat end at once.
+    fn is_playing(&self, id: PlayingId) -> bool;
     /// Like `stop`, does nothing if it has ended. Neither if it has no place.
     fn move_to(&mut self, id: PlayingId, position: Vec3);
     fn set_listener(&mut self, listener: Listener);
