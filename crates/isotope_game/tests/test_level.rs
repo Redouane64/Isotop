@@ -138,6 +138,13 @@ fn a_player_reaches_every_area_in_a_circle() {
         game.stand(3.0);
         assert_eq!(game.moved("gate") > 3.0, closed);
     }
+    // Also while watching the gate through the window beside the button.
+    game.walk(vec3(15.6, 5.3, 3.2));
+    for closed in [true, false] {
+        game.press(vec3(14.5, 4.6, 4.6));
+        game.stand(3.0);
+        assert_eq!(game.moved("gate") > 3.0, closed);
+    }
     // Down and up and down again with the lift, by its button.
     game.walk(vec3(20.6, 7.6, 3.2));
     game.stand(3.0);

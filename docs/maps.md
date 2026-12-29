@@ -203,7 +203,7 @@ Properties of `train`, `stop` and `breakable`:
 | `target` of a breakable | none | Names of what it activates when it breaks |
 | `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
 
-- Activating a door again while it is open makes it wait longer. While it closes, it opens again.
+- Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
 - Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
 - Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.

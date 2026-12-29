@@ -431,8 +431,8 @@ impl Server {
         }
     }
 
-    /// Uses what the player looks at, or nearly, from where the server has them, until they
-    /// release the key, look away or get out of reach.
+    /// Uses what the player looks at, or nearly, from where the server has them,
+    /// until they release the key, look away or get out of reach.
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
@@ -460,8 +460,7 @@ impl Server {
         };
         let says = |id| self.world.get::<bool>(id, "use").ok();
         let ahead = seen(direction * USE_REACH);
-        // Types without the property may react in their own way.
-        if ahead.is_some_and(|id| says(id) != Some(false)) {
+        if ahead.and_then(says) == Some(true) {
             return ahead;
         }
         let mut near: Vec<(f32, EntityId, Vec3)> = self
@@ -480,6 +479,8 @@ impl Server {
             .take(USE_CHOICES)
             .find(|(_, id, way)| seen(*way) == Some(*id))
             .map(|(_, id, _)| id)
+            // Types without the property may react in their own way.
+            .or(ahead)
     }
 
     fn release(&mut self, using: Option<EntityId>) {

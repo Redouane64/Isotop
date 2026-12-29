@@ -545,7 +545,10 @@ fn nothing_is_used_out_of_reach_or_through_a_wall() {
     };
     let wall = "box min -1.2 -9 0 max -1.1 0 9 texture a
         box min -1.2 0 0 max -1.1 9 9 texture a";
-    for (wall, reached) in [(wall, false), ("", true)] {
+    let shut = "entity door name shut
+        box min -1.2 -9 0 max -1.1 0 9 texture a entity shut
+        box min -1.2 0 0 max -1.1 9 9 texture a entity shut";
+    for (wall, reached) in [(wall, false), (shut, false), ("", true)] {
         let mut game = Game::new(Network::default(), mechanisms(), &map(wall));
         let mut a = game.session();
         for _ in 0..30 {
