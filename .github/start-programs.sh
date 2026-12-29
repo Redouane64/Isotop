@@ -87,3 +87,23 @@ if [ "$RUNNER_OS" = Windows ]; then
 else
   start isotope-game "map ready to draw" "$programs/isotope-game"
 fi
+if [ "$RUNNER_OS" = macOS ]; then
+  # Command+Q, the Dock and logging out all end a program the way this does,
+  # and the server should hear of it at once.
+  "$programs/isotope-server" --listen 127.0.0.1:27020 2>server.log &
+  server=$!
+  "$programs/isotope-game" --connect 127.0.0.1:27020 2>game.log &
+  game=$!
+  for _ in $(seq 60); do
+    if grep -q "map ready to draw" game.log; then break; fi
+    sleep 0.5
+  done
+  osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($game).terminate"
+  sleep 2
+  kill "$game" "$server" 2>/dev/null || true
+  cat game.log server.log
+  if ! grep -q 'left.*reason="left"' server.log; then
+    echo "::error::isotope-game did not leave the server when it was asked to quit"
+    exit 1
+  fi
+fi

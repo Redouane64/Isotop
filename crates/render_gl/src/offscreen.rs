@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! A context without a window, through EGL on Linux. Windows and macOS have
-//! no equivalent, so there only the window target works.
+//! A context without a window, through EGL on Linux. Windows has no equivalent,
+//! so there only the window target works.
 
 use khronos_egl as egl;
 use render_api::*;

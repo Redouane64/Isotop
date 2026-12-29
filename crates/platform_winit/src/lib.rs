@@ -12,8 +12,11 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CursorGrabMode, WindowId};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::window::{CursorGrabMode, Fullscreen, WindowId};
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 struct Winit;
 
@@ -48,6 +51,7 @@ impl Platform for Winit {
             options,
             app,
             window: None,
+            modifiers: ModifiersState::empty(),
             started: Instant::now(),
             result: Ok(()),
         };
@@ -93,10 +97,21 @@ impl Window for Desktop {
     }
 }
 
+impl Desktop {
+    fn toggle_fullscreen(&self) {
+        let fullscreen = match self.window.fullscreen() {
+            Some(_) => None,
+            None => Some(Fullscreen::Borderless(None)),
+        };
+        self.window.set_fullscreen(fullscreen);
+    }
+}
+
 struct Runner<'a> {
     options: WindowOptions,
     app: &'a mut dyn App,
     window: Option<Desktop>,
+    modifiers: ModifiersState,
     started: Instant,
     result: Result<(), PlatformError>,
 }
@@ -138,6 +153,8 @@ impl ApplicationHandler for Runner<'_> {
                 return event_loop.exit();
             }
         };
+        #[cfg(target_os = "macos")]
+        macos::use_srgb(&window);
         let mut window = Desktop {
             window: Arc::new(window),
             captured: false,
@@ -167,9 +184,19 @@ impl ApplicationHandler for Runner<'_> {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
-                let Some(key) = key(code) else { return };
                 let pressed = event.state == ElementState::Pressed;
+                if pressed && toggles_fullscreen(self.modifiers, code) {
+                    if let Some(window) = &self.window {
+                        window.toggle_fullscreen();
+                    }
+                    return;
+                }
+                let Some(key) = key(code) else { return };
                 Event::Key { key, pressed }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers.state();
+                return;
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let button = match button {
@@ -205,9 +232,19 @@ impl ApplicationHandler for Runner<'_> {
         }
     }
 
-    fn exiting(&mut self, _: &ActiveEventLoop) {
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        // Command+Q, the Dock and logging out end a program on macOS without
+        // asking. After any other end, `send` does nothing.
+        self.send(event_loop, Event::CloseRequested);
         self.window = None;
     }
+}
+
+/// Control+Command+F, as in every program for macOS.
+fn toggles_fullscreen(modifiers: ModifiersState, code: KeyCode) -> bool {
+    cfg!(target_os = "macos")
+        && modifiers == ModifiersState::CONTROL | ModifiersState::SUPER
+        && code == KeyCode::KeyF
 }
 
 fn key(code: KeyCode) -> Option<Key> {
@@ -276,4 +313,28 @@ fn key(code: KeyCode) -> Option<Key> {
         Backquote => Key::Backquote,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_macos_has_a_shortcut_for_full_screen() {
+        let (control, command) = (ModifiersState::CONTROL, ModifiersState::SUPER);
+        let macos = cfg!(target_os = "macos");
+        assert_eq!(toggles_fullscreen(control | command, KeyCode::KeyF), macos);
+        for (modifiers, code) in [
+            (ModifiersState::empty(), KeyCode::KeyF),
+            (command, KeyCode::KeyF),
+            (control, KeyCode::KeyF),
+            (control | command, KeyCode::KeyD),
+            (control | command | ModifiersState::SHIFT, KeyCode::KeyF),
+        ] {
+            assert!(
+                !toggles_fullscreen(modifiers, code),
+                "{modifiers:?} {code:?}"
+            );
+        }
+    }
 }

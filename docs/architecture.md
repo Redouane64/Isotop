@@ -125,7 +125,7 @@ A working prototype draws one lit room through two renderers, OpenGL and a CPU r
 | OpenGL version too low | Fell back to the CPU renderer |
 | Build with only one renderer | Works for either; the CPU-only build contains no OpenGL shaders |
 
-These checks used Mesa’s software driver on Linux. Real graphics cards, Windows and macOS are still untested.
+These checks used Mesa’s software driver on Linux. The checks on GitHub also draw through Apple’s OpenGL on macOS, but only with its software renderer, which loses parts of large triangles that reach behind the camera. Real graphics cards and Windows are still untested.
 
 ### Adding another renderer
 

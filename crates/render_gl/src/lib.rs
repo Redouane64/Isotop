@@ -15,6 +15,7 @@ use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 mod context;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(target_os = "macos", path = "offscreen_macos.rs")]
 mod offscreen;
 #[cfg(not(target_arch = "wasm32"))]
 mod window;

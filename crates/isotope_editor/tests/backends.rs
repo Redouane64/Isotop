@@ -7,6 +7,8 @@ use game_client::scene::{Figure, Scene, camera};
 use glam::Vec3;
 use modules::assemble;
 use render_api::*;
+use std::collections::HashSet;
+use std::io::Write;
 use std::process::Command;
 
 const TARGET: Target = Target::Offscreen {
@@ -19,32 +21,54 @@ fn open(name: Option<&str>) -> Result<Box<dyn Renderer>, RenderError> {
     registry.take::<Renderers>().unwrap().open(name, TARGET)
 }
 
-/// Outside Linux, OpenGL only draws to windows, and tests have none.
+/// On Windows, OpenGL only draws to windows, and tests have none.
 fn backends() -> impl Iterator<Item = Backend> {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
     let renderers = registry.take::<Renderers>().unwrap().0;
     renderers
         .into_iter()
-        .filter(|b| b.name != "gl" || cfg!(target_os = "linux"))
+        .filter(|b| b.name != "gl" || !cfg!(windows))
 }
 
-fn load_room(renderer: &mut dyn Renderer) -> Scene {
-    let map = (map_text::FORMAT.parse)(content::map("room").unwrap()).unwrap();
+/// Seen from above, so that the whole map is in the picture.
+const YARD: &[u8] = b"isotope-map 1
+ambient 54 58 68
+light at -2 -1 4 color 255 236 205 brightness 1.8 radius 14
+light at 3 2 3 color 150 190 255 brightness 1.5 radius 8
+spawn at 0 0 0
+box min -5 -5 -0.5 max 5 5 0 texture tiles
+box min -5 4.5 0 max 5 5 2 texture bricks
+box min 4.5 -5 0 max 5 4.5 2 texture metal
+box min 0 0 0 max 1.2 1.2 1.2 texture crate fit turn 28
+wedge min -4 1 0 max -1 3 1.5 texture concrete rises +x";
+
+fn load(renderer: &mut dyn Renderer, map: &[u8]) -> Scene {
+    let map = (map_text::FORMAT.parse)(map).unwrap();
     let assets = assets::Assets::new(vec![], Default::default(), None);
     Scene::load(renderer, &map, &assets).unwrap()
 }
 
-fn draw(renderer: &mut dyn Renderer, draws: &[Draw]) -> Result<(), RenderError> {
+/// Where a player would stand. Walls and floor reach behind the camera.
+fn inside() -> Camera {
+    camera(Vec3::new(-7.0, -4.0, 1.7), 0.5, -0.08)
+}
+
+/// Apple's software renderer loses parts of large triangles that it has to
+/// clip. Only virtual Macs without a graphics card use it, such as GitHub's.
+fn clips_wrongly(info: &Info) -> bool {
+    cfg!(target_os = "macos") && info.device.starts_with("Apple Software Renderer")
+}
+
+fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(), RenderError> {
     renderer.render(&Frame {
-        camera: camera(Vec3::new(-7.0, -4.0, 1.7), 0.5, -0.08),
+        camera,
         clear: [0.0; 3],
         draws,
     })
 }
 
-fn draw_room(name: &str) -> Image {
-    let mut renderer = open(Some(name)).unwrap();
-    let scene = load_room(renderer.as_mut());
+fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
+    let scene = load(renderer, map);
     let figure = Figure {
         position: Vec3::new(-3.0, -3.0, 0.0),
         yaw: 2.5,
@@ -52,44 +76,51 @@ fn draw_room(name: &str) -> Image {
     };
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
-    draw(renderer.as_mut(), &scene.draws(&[])).unwrap();
+    draw(renderer, camera, &scene.draws(&[])).unwrap();
     renderer.resize(640, 360).unwrap();
-    draw(renderer.as_mut(), &scene.draws(&[figure])).unwrap();
+    draw(renderer, camera, &scene.draws(&[figure])).unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
 }
 
 #[test]
 fn backends_draw_the_same_picture() {
-    let reference = draw_room("soft");
-    let distinct: std::collections::HashSet<_> = reference.rgba.as_chunks::<4>().0.iter().collect();
-    assert!(
-        distinct.len() > 1000,
-        "the reference picture is nearly blank"
-    );
-    for backend in backends() {
-        let image = draw_room(backend.name);
-        let pixels = image
-            .rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(reference.rgba.as_chunks::<4>().0.iter());
-        let off = pixels
-            .filter(|(a, b)| a.iter().zip(b.iter()).any(|(a, b)| a.abs_diff(*b) > 8))
-            .count();
-        let share = off as f64 / (640.0 * 360.0);
-        println!(
-            "{}: {:.3}% of pixels differ visibly from soft",
-            backend.name,
-            share * 100.0
-        );
+    let room = content::map("room").unwrap();
+    let above = camera(Vec3::new(-7.0, -7.0, 7.0), 0.785, -0.65);
+    for (name, map, camera) in [("room", room, inside()), ("yard", YARD, above)] {
+        let mut soft = open(Some("soft")).unwrap();
+        let reference = draw_map(soft.as_mut(), map, camera);
+        let reference = reference.rgba.as_chunks::<4>().0;
+        let distinct: HashSet<_> = reference.iter().collect();
         assert!(
-            share < 0.005,
-            "{} differs in {:.2}% of pixels",
-            backend.name,
-            share * 100.0
+            distinct.len() > 1000,
+            "the reference picture of the {name} is nearly blank"
         );
+        for backend in backends() {
+            let mut renderer = open(Some(backend.name)).unwrap();
+            let info = renderer.info();
+            let image = draw_map(renderer.as_mut(), map, camera);
+            let pixels = image.rgba.as_chunks::<4>().0.iter().zip(reference);
+            let off = pixels
+                .filter(|(a, b)| a.iter().zip(b.iter()).any(|(a, b)| a.abs_diff(*b) > 8))
+                .count();
+            let percent = off as f64 / (640.0 * 360.0) * 100.0;
+            let mut report = format!(
+                "{} ({}): {percent:.3}% of pixels differ visibly in the {name}\n",
+                backend.name, info.device
+            );
+            let excused = name == "room" && clips_wrongly(&info);
+            if excused && percent >= 0.5 {
+                report = format!("NOT CHECKED, because this driver clips wrongly: {report}");
+            }
+            // Unlike `println`, this is visible although the test passes.
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
+            assert!(
+                excused || percent < 0.5,
+                "{} differs in {percent:.2}% of pixels in the {name}",
+                backend.name
+            );
+        }
     }
 }
 
@@ -123,10 +154,10 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load_room(r.as_mut()).draws(&[]);
+        let draws = load(r.as_mut(), YARD).draws(&[]);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
-        let result = draw(r.as_mut(), &draws);
+        let result = draw(r.as_mut(), inside(), &draws);
         assert!(matches!(result, Err(RenderError::UnknownMesh(m)) if m == mesh));
     }
 }
