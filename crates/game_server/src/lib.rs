@@ -7,7 +7,6 @@ mod movers;
 
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
-use glam::Vec3;
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::{MAX_PACKET, Transport};
@@ -331,13 +330,15 @@ impl Server {
         self.send(to, &message);
     }
 
-    /// The next spawn that nobody stands in, or just the next one.
+    /// The next spawn that nothing is in the way of, or just the next one.
     fn choose_spawn(&mut self) -> Spawn {
         let count = self.spawns.len();
         let is_free = |spawn: &Spawn| {
             let bounds = PlayerState::at(spawn.position).bounds();
             let mut players = self.players.iter().flatten();
+            // A door or lift may have moved there.
             !players.any(|p| p.state.bounds().overlaps(&bounds))
+                && self.physics.check_start(spawn.position).is_ok()
         };
         let index = (0..count)
             .map(|i| (self.next_spawn + i) % count)
@@ -407,7 +408,7 @@ impl Server {
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
-                player.state = PlayerState::at(self.spawns[0].position + Vec3::Z * 0.01);
+                player.state = PlayerState::at(self.spawns[0].position);
             }
             self.players[index] = Some(player);
         }

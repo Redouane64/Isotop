@@ -82,7 +82,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
             .transpose()?,
     };
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
-    let (map, map_checksum) = maps.load(map_format, &map_name)?;
+    let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
