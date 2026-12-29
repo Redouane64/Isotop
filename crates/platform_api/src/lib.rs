@@ -45,6 +45,18 @@ pub enum MouseButton {
     Middle,
 }
 
+/// What menus need of a game controller. `South` and `East` are the lower and
+/// the right one of the four buttons under the right thumb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ControllerButton {
+    Up,
+    Down,
+    Left,
+    Right,
+    South,
+    East,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// Never sent with a zero size, such as when the window is minimised.
@@ -57,9 +69,23 @@ pub enum Event {
         key: Key,
         pressed: bool,
     },
+    /// A character that a key types on this person's keyboard, for text fields.
+    /// It repeats while the key is held, and comes besides `Key`. Backspace
+    /// types `\u{8}`; there are no other control characters.
+    Typed(char),
     MouseButton {
         button: MouseButton,
         pressed: bool,
+    },
+    Controller {
+        button: ControllerButton,
+        pressed: bool,
+    },
+    /// Where the pointer is, in pixels from the top left corner of the window.
+    /// Not sent while the mouse is captured.
+    PointerMoved {
+        x: f32,
+        y: f32,
     },
     /// Raw movement, without the system's pointer acceleration where possible.
     /// Positive is right and down.

@@ -10,6 +10,37 @@ Nothing is kept between frames: the game says in every frame what is on the scre
     ui.text(panel.shrink(8.0), "Health 100", &TextStyle::default());
     let overlay = ui.finish(renderer)?;                           // goes into the Frame
 
+## Buttons and text fields
+
+    if ui.button("quit", panel.cut_top(32.0), "Quit") {
+        // Clicked, or chosen with a key.
+    }
+    if ui.text_field("name", panel.cut_top(32.0), &mut name, 32) {
+        // Enter was pressed. `name` changes while the person types.
+    }
+
+The first text is an id. It stays the same from frame to frame, and nothing else on the screen has the same one.
+
+Pass the events of the platform to `ui.event`. A menu then works with each of these alone:
+
+| | Move the focus | Choose | Go back |
+|---|---|---|---|
+| Mouse | Point at it | Left button | |
+| Keyboard | Arrow keys, Tab, Shift+Tab | Enter, Space | Escape |
+| Controller | Directional pad | Lower button | Right button |
+
+`ui.is_back()` says whether someone asked to go back. `ui.set_focus("name")` moves the focus, such as to the text field of a chat that just opened.
+
+For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen.
+
+The loading screen and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. The first menu will.
+
+Not there yet:
+
+- **Controllers.** `platform_api` has the events and the interface understands them, but `platform_winit` doesn't send them: winit has no controllers. The usual library, `gilrs`, needs the system library `libudev` on Linux, and Isotope should run without installing anything.
+- **Input methods**, which write Chinese, Japanese and Korean.
+- **Selecting, copying and pasting** in text fields.
+
 ## Sizes
 
 All sizes are in units. A unit is one pixel at a scale of 100% and 1.5 pixels at 150%. The scale comes from the system, as the person set it for that screen. At least 480 x 270 units always fit: in a smaller window, everything shrinks.

@@ -150,6 +150,53 @@ fn renderers_draw_the_same_interface_at_every_scale() {
     }
 }
 
+/// A menu, with the focus on its text field.
+fn menu(ui: &mut Ui, screen: ui::Rect, name: &mut String) {
+    let mut panel = screen.place(vec2(0.5, 0.5), vec2(240.0, 200.0));
+    ui.fill(panel, [10, 14, 24, 220]);
+    panel = panel.shrink(12.0);
+    ui.button("play", panel.cut_top(32.0), "Играть");
+    panel.cut_top(8.0);
+    ui.text_field("name", panel.cut_top(32.0), name, 60);
+    panel.cut_top(8.0);
+    ui.button("options", panel.cut_top(32.0), "الإعدادات");
+    panel.cut_top(8.0);
+    ui.button(
+        "quit",
+        panel.cut_top(32.0),
+        "A label that is too long to fit into it",
+    );
+}
+
+#[test]
+fn renderers_draw_the_same_menu_at_every_scale() {
+    let names = [
+        ("short", "Ångström"),
+        ("arabic", "أحمد علي"),
+        ("long", "A name that is much too long for its field"),
+    ];
+    for percent in [100, 150, 200] {
+        let size = [480 * percent / 100, 270 * percent / 100];
+        for (kind, name) in names {
+            let mut backends: Vec<_> = backends().collect();
+            backends.sort_by_key(|b| b.name != "soft");
+            let mut reference: Option<Image> = None;
+            for backend in backends {
+                let mut renderer = open(&backend, size);
+                let mut ui = Ui::new();
+                ui.set_focus("name");
+                let scale = percent as f32 / 100.0;
+                let content = |ui: &mut Ui, screen| menu(ui, screen, &mut name.into());
+                let image = draw(renderer.as_mut(), &mut ui, size, scale, content);
+                let what = format!("menu-{kind}-{}-{percent}", backend.name);
+                save(&what, &image);
+                let reference = reference.get_or_insert_with(|| image.clone());
+                assert_same(&image, reference, &what);
+            }
+        }
+    }
+}
+
 /// Allows for the rounding of colors. The corners of lines may differ more.
 fn assert_same(image: &Image, reference: &Image, what: &str) {
     let pixels = image.rgba.as_chunks::<4>().0;
