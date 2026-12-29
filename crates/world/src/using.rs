@@ -4,13 +4,15 @@
 use crate::{EntityId, Error, World};
 
 /// The use key. The program that runs the world decides what a player reaches.
-/// Quick presses and releases are both kept until the logic of the entity runs.
+/// A quick press and its release are both kept until the logic of the entity runs.
+/// If it finds both, the press came first, and nobody holds the entity now.
 impl World {
     /// A player begins to use an entity. Each press needs one
     /// [`release`](Self::release).
     pub fn press(&mut self, id: EntityId) -> Result<(), Error> {
         let entity = self.entity_mut(id)?;
         entity.pressed = true;
+        entity.released = false;
         entity.holders += 1;
         Ok(())
     }
