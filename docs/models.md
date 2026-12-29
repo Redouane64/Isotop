@@ -25,6 +25,25 @@ The result also names the animations of the model and how long they take. This s
 - Turn on Data > Armature > Export Deformation Bones Only when you export. Then control bones are left out, and what they do is kept.
 - Keep Animation > Sampling Animations turned on, as it is unless you change it.
 
+## The default player
+
+`examples/test-level/models/player.glb` is a simple person for games that don't have their own yet. It was made for this project, so the [license](../LICENSE) of the engine covers it. It is 1.8 metres tall, with 1,336 triangles, 22 bones and one texture of 512 x 512 pixels.
+
+| Animation | Seconds | Repeats | Made for |
+|---|---|---|---|
+| `idle` | 3 | yes | standing |
+| `walk` | 0.9 | yes | 1.33 m/s |
+| `run` | 0.6 | yes | 8.13 m/s, the fastest that players run |
+| `crouch_idle` | 3 | yes | ducking |
+| `crouch_walk` | 0.6 | yes | 2.71 m/s, the fastest while ducking |
+| `jump` | 0.67 | no | from leaving the ground until landing on the same height |
+| `climb` | 0.6 | yes | 1.67 m/s, up a ladder in front |
+| `death` | 1.4 | no | falling on the back, and then lying there |
+
+It moves in place: the game moves the player. At another speed, play an animation faster or slower, or the feet slide. In `jump`, the origin is the bottom of the player's box, not the feet.
+
+To change it, open `player.blend` beside it, move the bones `foot_control` and `knee_control` to pose the legs, and export it as described above. `player.py` made both files and makes them again, without changes made by hand.
+
 ## What is read
 
 | In the file | In the engine |

@@ -1282,6 +1282,7 @@ dependencies = [
  "glam",
  "libm",
  "modules",
+ "physics_api",
  "png",
  "serde",
  "serde_json",

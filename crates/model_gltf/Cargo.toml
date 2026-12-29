@@ -18,5 +18,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+physics_api.workspace = true
 png.workspace = true
 texture_png.workspace = true
