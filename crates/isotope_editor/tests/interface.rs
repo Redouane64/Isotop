@@ -288,6 +288,7 @@ fn a_cross_is_exactly_in_the_middle() {
             ([961, 541], 1.0),
             ([960, 541], 1.5),
             ([961, 540], 1.75),
+            ([961, 540], 2.0),
             ([320, 181], 1.0),
         ] {
             let mut renderer = open(&backend, size);
