@@ -39,6 +39,10 @@ const SCRIPTS: Scripts = Scripts {
             let a b = swap text number
             return a b
         end",
+    repeat: "
+        function run a
+            return a a a a
+        end",
     call_while_loading: r#"echo "loading""#,
     remember: r#"
         let text = join "a" ""

@@ -15,6 +15,9 @@ const MAX_MESSAGE: usize = 500;
 /// Scripts are hostile. They reach nothing but the engine's functions, and
 /// nothing they do may panic, keep running or take more than the limits. Each
 /// script is on its own: it can't see or change what another one remembers.
+///
+/// A script may catch its own mistakes, but not the end of its time: the call
+/// still reports [`Problem::TimeLimit`].
 pub trait Language: Send + Sync {
     fn name(&self) -> &'static str;
 
@@ -55,7 +58,8 @@ pub struct Limits {
     /// For loading, and for each call. It includes what the engine's functions
     /// take, though nothing interrupts those.
     pub time: Duration,
-    /// Bytes for everything the script has and remembers.
+    /// Bytes for everything the script has and remembers. The values it gives to
+    /// the engine in one call count too, because each of them is a copy.
     pub memory: usize,
 }
 

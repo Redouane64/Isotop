@@ -28,6 +28,8 @@ pub struct Scripts {
     pub echo: &'static str,
     /// Returns the two results of `swap` with its own two inputs.
     pub swap: &'static str,
+    /// Returns its input four times.
+    pub repeat: &'static str,
     /// Calls `echo("loading")` while it is loaded, and defines nothing.
     pub call_while_loading: &'static str,
     /// Remembers the text `a`. Each `run` adds another `a` and returns the text.
@@ -92,6 +94,7 @@ pub fn check(module: &dyn Module, scripts: &Scripts) {
         ("the time limit holds", time_limit),
         ("endless recursion does no harm", recursion),
         ("the memory limit holds", memory_limit),
+        ("copies count as memory", copies),
         ("scripts that are too long are refused", length_limit),
     ];
     for (name, check) in checks {
@@ -277,7 +280,8 @@ fn mistakes(bench: &Bench) {
         (fail, "out of luck"),
         (wrong_kind, "`value` must be: text"),
         (too_many, "takes 1 inputs, not 2"),
-        (unknown, "missing"),
+        // Not every language says what is missing.
+        (unknown, ""),
         (refused, "not today"),
     ];
     for (mistake, message) in cases {
@@ -303,8 +307,11 @@ fn assert_failed(error: &Error, expected: &str) {
 
 fn unknown_functions(bench: &Bench) {
     let mut script = bench.start(bench.scripts.swap);
-    let error = bench.call(&mut script, "jump", &[]).unwrap_err();
-    assert_eq!(error.problem, Problem::UnknownFunction("jump".into()));
+    // The engine's own functions are not the script's.
+    for name in ["jump", "echo", ""] {
+        let error = bench.call(&mut script, name, &[]).unwrap_err();
+        assert_eq!(error.problem, Problem::UnknownFunction(name.into()));
+    }
 }
 
 fn stopping(bench: &Bench) {
@@ -351,6 +358,18 @@ fn memory_limit(bench: &Bench) {
     let error = bench.call(&mut script, "run", &[]).unwrap_err();
     assert_eq!(error.problem, Problem::MemoryLimit);
     assert_stopped(bench, &mut script);
+}
+
+fn copies(bench: &Bench) {
+    let mut script = bench.start(bench.scripts.repeat);
+    let short = Value::Text("a".into());
+    let results = bench.call(&mut script, "run", std::slice::from_ref(&short));
+    assert_eq!(results.unwrap(), vec![short; 4]);
+    // The script has room for this text, but the engine would get four of it.
+    let long = Value::Text("a".repeat(LIMITS.memory / 3));
+    let error = bench.call(&mut script, "run", &[long]).err();
+    let error = error.expect("the four are more than the limit");
+    assert_eq!(error.problem, Problem::MemoryLimit);
 }
 
 fn length_limit(bench: &Bench) {

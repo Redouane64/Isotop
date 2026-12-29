@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::parse::{Function, Statement, Word, failed};
+use crate::parse::{Function, OUTSIDE, Statement, Word, failed};
 use script_api::{Engine, Fault, Limits, Problem, Program, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,6 +33,27 @@ impl Running {
             variables: HashMap::new(),
             limits,
         }
+    }
+
+    /// Runs the lines outside every function.
+    pub fn load(&mut self, engine: &mut dyn Engine) -> Result<Vec<Value>, Fault> {
+        let outside = self.functions[OUTSIDE].clone();
+        self.start(&outside, &[], engine)
+    }
+
+    fn start(
+        &mut self,
+        function: &Function,
+        inputs: &[Value],
+        engine: &mut dyn Engine,
+    ) -> Result<Vec<Value>, Fault> {
+        let mut call = Call {
+            engine,
+            start: Instant::now(),
+            depth: 0,
+        };
+        let line = function.lines.first().map_or(1, |(line, _)| *line);
+        self.run(line, function, inputs.to_vec(), &mut call)
     }
 
     /// `line` is where the call is.
@@ -116,12 +137,20 @@ impl Running {
     }
 
     fn values(&self, line: usize, words: &[Word]) -> Result<Vec<Value>, Fault> {
-        let value = |word: &Word| match word {
-            Word::Is(value) => Ok(value.clone()),
-            Word::Variable(name) => match self.variables.get(name) {
-                Some(value) => Ok(value.clone()),
-                None => Err(failed(line, format!("there is no variable {name}"))),
-            },
+        let mut used = self.used();
+        let value = |word: &Word| {
+            let value = match word {
+                Word::Is(value) => value,
+                Word::Variable(name) => match self.variables.get(name) {
+                    Some(value) => value,
+                    None => return Err(failed(line, format!("there is no variable {name}"))),
+                },
+            };
+            used += text_bytes(value);
+            if used > self.limits.memory {
+                return Err(at(line, Problem::MemoryLimit));
+            }
+            Ok(value.clone())
         };
         words.iter().map(value).collect()
     }
@@ -141,13 +170,9 @@ impl Running {
     }
 
     fn used(&self) -> usize {
-        let text = |value: &Value| match value {
-            Value::Text(text) => text.len(),
-            _ => 0,
-        };
         let variables = self.variables.iter();
         variables
-            .map(|(name, value)| VARIABLE_BYTES + name.len() + text(value))
+            .map(|(name, value)| VARIABLE_BYTES + name.len() + text_bytes(value))
             .sum()
     }
 }
@@ -159,20 +184,22 @@ impl Program for Running {
         inputs: &[Value],
         engine: &mut dyn Engine,
     ) -> Result<Vec<Value>, Fault> {
-        let Some(function) = self.functions.get(name).cloned() else {
+        let function = self.functions.get(name).filter(|_| name != OUTSIDE);
+        let Some(function) = function.cloned() else {
             let problem = Problem::UnknownFunction(name.into());
             return Err(Fault {
                 line: None,
                 problem,
             });
         };
-        let mut call = Call {
-            engine,
-            start: Instant::now(),
-            depth: 0,
-        };
-        let line = function.lines.first().map_or(1, |(line, _)| *line);
-        self.run(line, &function, inputs.to_vec(), &mut call)
+        self.start(&function, inputs, engine)
+    }
+}
+
+fn text_bytes(value: &Value) -> usize {
+    match value {
+        Value::Text(text) => text.len(),
+        _ => 0,
     }
 }
 

@@ -20,7 +20,8 @@
 //! ```
 //!
 //! `join` puts two texts together. Text has no spaces, because words are split
-//! first. `again` starts the function from its first line. Any other function is one of the script or of the engine.
+//! first. `again` starts the function from its first line. Any other function is
+//! one of the script or of the engine.
 
 mod parse;
 mod run;
@@ -63,7 +64,7 @@ impl Language for Toy {
         engine: &mut dyn Engine,
     ) -> Result<Box<dyn Program>, Fault> {
         let mut running = run::Running::new(parse::parse(source)?, limits);
-        running.call(parse::OUTSIDE, &[], engine)?;
+        running.load(engine)?;
         Ok(Box::new(running))
     }
 }

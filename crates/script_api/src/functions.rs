@@ -128,7 +128,7 @@ pub trait Engine {
 
     /// Checks the inputs, so a language only has to turn its values into plain
     /// ones. Inputs that the script left out at the end can be missing. An error
-    /// has to end the script's call, at the line that called the function.
+    /// is a mistake of the script, at the line that called the function.
     fn call(&mut self, name: &str, inputs: &[Value]) -> Result<Vec<Value>, String>;
 }
 

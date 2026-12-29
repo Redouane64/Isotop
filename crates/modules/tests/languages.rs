@@ -38,10 +38,12 @@ fn named(crate_name: &str, layer: &str, text: &str) -> Vec<&'static str> {
     let named = others.filter(|(language, forbidden)| {
         let mut text = text.to_string();
         if layer == "program" {
-            // Programs choose modules, and this is how they name one.
+            // Programs choose modules, and this is how they name one, and the
+            // Cargo feature that leaves it out.
             let word = language.strip_prefix("script_").unwrap();
             let module = format!("{}{}Module", word[..1].to_uppercase(), &word[1..]);
             text = text.replace(&format!("{language}::{module}"), "");
+            text = text.replace(&format!("feature = \"{word}\""), "");
         }
         words(&text).any(|word| forbidden.contains(&word.as_str()))
     });
@@ -127,7 +129,7 @@ fn a_named_language_is_found() {
     }
     assert!(named("game_server", "rules", "evaluate(value)").is_empty());
 
-    let choice = "&script_luau::LuauModule,";
+    let choice = r#"#[cfg(feature = "luau")] &script_luau::LuauModule,"#;
     assert!(named("isotope_game", "program", choice).is_empty());
     assert_eq!(named("game_server", "rules", choice), luau);
     assert_eq!(
