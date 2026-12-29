@@ -12,6 +12,16 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](multiplayer.png)
 
+**`players.png`**: three players in the test level, as another one sees them: one climbs a ladder, one jumps, and one runs out of the store.
+
+![](players.png)
+
+**`players-walk.png`, `players-crouch.png`**: a player who walks, and one who walks ducked.
+
+| | |
+|---|---|
+| ![](players-walk.png) | ![](players-crouch.png) |
+
 **`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
 
 ![](crosshair.png)

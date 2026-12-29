@@ -4,7 +4,7 @@
 //! Prepares a map on a thread of its own. Meanwhile frames go on, and with them
 //! the connection, because a server drops a client that stays silent.
 
-use assets::{Assets, Error, Material, Texture};
+use assets::{Asset, Assets, Error, Material, Model, Texture};
 use content::Found;
 use map_api::{Brush, Map};
 use map_build::{Level, Quality, Settings};
@@ -19,6 +19,9 @@ pub const TOO_MANY_TEXTURES: &str = "the textures of the map need more than 512 
 /// The part of the progress that the textures take. The light takes the rest.
 const TEXTURE_SHARE: f32 = 0.2;
 
+/// What other players look like, if the project has it.
+const PLAYER_MODEL: &str = "models/player.glb";
+
 /// Everything about a map that takes long to make, ready for a renderer.
 pub struct Contents {
     /// In the order of `Map::textures`.
@@ -28,6 +31,7 @@ pub struct Contents {
     pub(crate) sky: [f32; 3],
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
+    pub(crate) player: Option<Arc<Model>>,
 }
 
 pub(crate) struct Surface {
@@ -71,6 +75,7 @@ impl Contents {
         Ok(Self {
             solid: solid.cloned().collect(),
             surfaces,
+            player: player_model(assets),
             sky: map.sky.to_array().map(|light| light.sqrt().min(1.0)),
             level: level.map_err(|error| error.to_string())?,
         })
@@ -90,6 +95,18 @@ impl Contents {
         }
         problems
     }
+}
+
+/// `None` if there is none, or if it can't be loaded, which the log then says.
+fn player_model(assets: &Assets) -> Option<Arc<Model>> {
+    if assets.read(PLAYER_MODEL, Model::MAX_FILE_BYTES) == Err(Error::Missing) {
+        return None;
+    }
+    let file = assets.load::<Model>(PLAYER_MODEL);
+    let model = file.get();
+    // Without a warning, a problem means that this is only the placeholder.
+    let is_usable = file.problem().is_none() || model.warning().is_some();
+    is_usable.then_some(model)
 }
 
 /// A map that is being prepared. The work stops soon after this is dropped.

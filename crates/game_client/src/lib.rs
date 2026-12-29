@@ -4,6 +4,7 @@
 //! The player's side of the game: input, the connection to a server, and the
 //! picture. It only knows interfaces; the program hands it the modules.
 
+pub mod gait;
 mod glide;
 pub mod loading;
 pub mod model;
@@ -269,6 +270,7 @@ impl App for Client {
             self.ui.set_font(self.font.get().clone());
         }
         let screen = self.ui.begin(self.size, window.scale());
+        let posed;
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => {
                 views::crosshair(&mut self.ui, screen);
@@ -276,7 +278,8 @@ impl App for Client {
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (figures, movers) = (self.session.figures(now), self.session.movers(now));
-                (camera, scene.draws(Some(&view), &figures, &movers, now))
+                posed = scene.pose(&figures, &movers);
+                (camera, scene.draws(Some(&view), &posed, &movers, now))
             }
             _ => {
                 if let Some(loading) = &self.loading {
