@@ -41,6 +41,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
+| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard, `audio_silent` is for tests. Nothing plays it yet. |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |

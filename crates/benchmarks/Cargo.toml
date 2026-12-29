@@ -11,6 +11,8 @@ layer = "program"
 
 [dependencies]
 assets.workspace = true
+audio_api.workspace = true
+audio_mixer.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
