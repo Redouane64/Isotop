@@ -14,12 +14,12 @@ use isotope_game::local_server;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Command, PlayerState};
-use platform_api::{App, Event, Key, MouseButton, Platform, Window, WindowOptions};
+use platform_api::{App, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions};
 use platform_test::Scripted;
 use std::net::SocketAddr;
 use std::rc::Rc;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
@@ -620,6 +620,68 @@ fn a_map_that_loads_slowly_can_be_joined() {
     assert!(client.session().player().unwrap().on_ground);
     let picture = client.capture().unwrap().unwrap();
     assert_eq!(picture.rgba[..4], [255; 4], "the wall fills the view");
+}
+
+/// Opens a map whose two textures this importer reads, until it is loading.
+fn loading_client(import: fn(&[u8]) -> Result<Texture, String>) -> (Client, TestWindow) {
+    let mut importers = Importers::default();
+    importers
+        .add(Importer::new("test", 1, &["png"], import))
+        .unwrap();
+    let source = Embedded(&[("textures/a.png", b""), ("textures/b.png", b"")]);
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a\n\
+        box min 2 -9 0 max 3 9 9 texture b";
+    let mut client = client_on(map, Assets::new(vec![Box::new(source)], importers, None));
+    let mut window = TestWindow::default();
+    client.start(&mut window).unwrap();
+    for frame in 0.. {
+        let now = Duration::from_millis(16 * frame);
+        client.frame(&mut window, now).unwrap();
+        if client.is_loading() {
+            break;
+        }
+    }
+    (client, window)
+}
+
+#[test]
+fn loading_stops_when_the_game_is_left() {
+    static READ: AtomicU64 = AtomicU64::new(0);
+    static LEFT: Mutex<()> = Mutex::new(());
+    static THREAD: Mutex<Weak<()>> = Mutex::new(Weak::new());
+    thread_local!(static RUNS: Arc<()> = Arc::default());
+    let left = LEFT.lock().unwrap();
+    let (mut client, mut window) = loading_client(|_| {
+        *THREAD.lock().unwrap() = RUNS.with(Arc::downgrade);
+        READ.fetch_add(1, Ordering::Relaxed);
+        drop(LEFT.lock());
+        Err("not a picture".into())
+    });
+    while READ.load(Ordering::Relaxed) == 0 {
+        thread::yield_now();
+    }
+    // Closing the window does not wait for the thread.
+    let closed = client.event(&mut window, Event::CloseRequested);
+    assert_eq!(closed.unwrap(), Flow::Exit);
+    drop(client);
+    drop(left);
+    while THREAD.lock().unwrap().strong_count() > 0 {
+        thread::yield_now();
+    }
+    assert_eq!(READ.load(Ordering::Relaxed), 1, "the second is not read");
+}
+
+#[test]
+fn a_panic_while_loading_ends_the_game_with_an_error() {
+    let (mut client, mut window) = loading_client(|_| panic!("a mistake in an importer"));
+    let error = loop {
+        if let Err(error) = client.frame(&mut window, Duration::from_secs(1)) {
+            break error;
+        }
+        assert!(client.is_loading());
+        thread::yield_now();
+    };
+    assert_eq!(error.to_string(), "preparing the map failed");
 }
 
 /// The light of this map takes about a second here.
