@@ -81,7 +81,7 @@ Which types exist, and which properties they have, depends on the modules of the
     box min 5 0 0    max 7 2 0.2      texture metal  entity cargo
     box min 2 -0.1 1  max 2.3 0 1.3   texture crate  entity start
 
-A player who walks into this button opens the door and calls the lift. The engine's own map `machines` shows all of these at work.
+A player who walks into this button opens the door and calls the lift. The engine's own map `machines` has all three and a trigger.
 
 | Type | What it does | Needs shapes | Can be activated |
 |---|---|---|---|
