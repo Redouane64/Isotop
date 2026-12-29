@@ -179,6 +179,12 @@ fn a_new_project_can_be_played() {
         play(Some("maps/other.map")).unwrap_err(),
         "maps/other.map, line 4: unknown statement \"bax\""
     );
+    let hole = map.replace("spawn at 7", "spawn at 17");
+    std::fs::write(folder.join("maps/other.map"), hole).unwrap();
+    assert_eq!(
+        play(Some("maps/other.map")).unwrap_err(),
+        "maps/other.map, line 2: there is no floor below this spawn"
+    );
     std::fs::remove_dir_all(parent).unwrap();
 }
 

@@ -5,7 +5,6 @@
 
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
-use glam::Vec3;
 use map_api::{Map, Spawn};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, Physics, PlayerState};
@@ -390,7 +389,7 @@ impl Server {
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
-                player.state = PlayerState::at(self.spawns[0].position + Vec3::Z * 0.01);
+                player.state = PlayerState::at(self.spawns[0].position);
             }
             self.players[index] = Some(player);
         }

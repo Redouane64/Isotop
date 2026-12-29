@@ -7,7 +7,7 @@
 //! show its own movement at once and rarely has to correct it.
 
 use glam::Vec3;
-use map_api::Map;
+use map_api::{Map, MapError};
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
 /// at one inch a unit.
@@ -92,6 +92,48 @@ pub trait Physics {
         others: &[Bounds],
         seconds: f32,
     );
+
+    /// Whether a player can appear with their feet here.
+    fn check_start(&self, position: Vec3) -> Result<(), BadStart>;
+}
+
+/// Why nobody can start at a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadStart {
+    /// A standing player would be inside a shape.
+    Blocked,
+    /// The player would fall forever.
+    NoFloor,
+}
+
+/// Finds the first spawn that would trap a player or let them fall out of the
+/// map. This is separate from reading a map, because only the physics knows.
+pub fn check_spawns(map: &Map, physics: &dyn Physics) -> Result<(), MapError> {
+    let rounded_up = |metres: f32| (metres * 100.0).ceil() / 100.0;
+    for spawn in &map.spawns {
+        let (message, fix) = match physics.check_start(spawn.position) {
+            Ok(()) => continue,
+            Err(BadStart::Blocked) => (
+                "a player who appears at this spawn is stuck in a shape",
+                format!(
+                    "move the spawn up or away from the shape: a player is {} metres \
+                     wide and {} high",
+                    rounded_up(PLAYER_WIDTH),
+                    rounded_up(STANDING_HEIGHT),
+                ),
+            ),
+            Err(BadStart::NoFloor) => (
+                "there is no floor below this spawn",
+                "put a box below the spawn, or move the spawn above one".into(),
+            ),
+        };
+        return Err(MapError {
+            line: spawn.line,
+            message: message.into(),
+            fix: Some(fix),
+        });
+    }
+    Ok(())
 }
 
 /// What a physics crate exports.
