@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use assets::{Assets, Cache, Importers, Source};
-use map_api::{Format, Map};
+use map_api::{Format, Map, MapError};
 use project::{Error, Project};
 
 const START: &str = "room";
@@ -44,19 +44,26 @@ impl Maps {
         }
     }
 
-    /// Reads a map, and returns it with its `game_shared::checksum`. The name
-    /// can come from a server.
-    pub fn load(&self, format: Format, name: &str) -> Result<(Map, u64), Error> {
+    /// Reads a map, checks its spawns, and returns it with its
+    /// `game_shared::checksum`. The name can come from a server.
+    pub fn load(
+        &self,
+        format: Format,
+        physics: physics_api::Backend,
+        name: &str,
+    ) -> Result<(Map, u64), Error> {
         let file = match &self.project {
             Some(project) => project.read_map(name)?,
             None => built_in(name)?.to_vec(),
         };
-        let map = (format.parse)(&file).map_err(|error| Error {
+        let in_file = |error: MapError| Error {
             file: name.into(),
             line: error.line,
             message: error.message,
             fix: error.fix,
-        })?;
+        };
+        let map = (format.parse)(&file).map_err(in_file)?;
+        physics_api::check_spawns(&map, (physics.create)(&map).as_ref()).map_err(in_file)?;
         Ok((map, game_shared::checksum(&file)))
     }
 }

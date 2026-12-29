@@ -161,6 +161,30 @@ fn errors_name_the_file_the_line_and_a_fix() {
          fix: a statement is ambient, light, spawn, box, wedge or entity\n"
     );
 
+    // Spawns where nobody could play.
+    let wall = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture tiles\n\n\
+        spawn at 2 0 0 # by the wall\nbox min 2.4 -9 0 max 3 9 3 texture bricks";
+    fs::write(&map, wall).unwrap();
+    for command in ["compile-map", "run-game"] {
+        let error = agent.json(&[&[command], &in_map[..]].concat());
+        let expected = json!({
+            "error": "failed",
+            "message": "a player who appears at this spawn is stuck in a shape",
+            "file": "game/maps/bad.map",
+            "line": 5,
+            "fix": "move the spawn up or away from the shape: a player is 0.82 metres \
+                wide and 1.83 high",
+        });
+        assert_eq!(error, (1, expected));
+    }
+    fs::write(&map, wall.replace("at 2 0 0", "at 20 0 0")).unwrap();
+    let output = agent.run(&[&["compile-map"], &in_map[..]].concat());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: game/maps/bad.map, line 5: there is no floor below this spawn\n\
+         fix: put a box below the spawn, or move the spawn above one\n"
+    );
+
     // Mistakes that only stop a part of the map.
     let text = "isotope-map 1\nspawn at 0 0 0\nbox min -1 -1 -1 max 1 1 0 texture lava\nentity ufo";
     fs::write(&map, text).unwrap();
@@ -183,7 +207,8 @@ fn maps_show_the_textures_of_their_project() {
     let agent = Agent::new("textures");
     agent.create_game();
     let text = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
-        box min 2 -50 -50 max 3 50 50 texture lava";
+        box min 2 -50 -50 max 3 50 50 texture lava\n\
+        box min -1 -1 -1 max 1 1 0 texture lava";
     fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
     let shot = |output| {
         let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
@@ -213,7 +238,8 @@ fn maps_show_the_textures_of_their_project() {
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(&vec![0; 2048 * 256]).unwrap();
     writer.finish().unwrap();
-    let mut text = String::from("isotope-map 1\nspawn at 0 0 0\n");
+    let mut text =
+        String::from("isotope-map 1\nspawn at 0 -2 1\nbox min -1 -3 0 max 1 -1 1 texture big0\n");
     for i in 0..33 {
         fs::write(agent.0.join(format!("game/textures/big{i}.png")), &picture).unwrap();
         text += &format!("box min {i} 0 0 max {i}.5 1 1 texture big{i}\n");

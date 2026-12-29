@@ -176,7 +176,7 @@ fn check_level(level: &Level) {
 
 pub const PHYSICS: Target = Target {
     name: "map_physics",
-    readers: &["physics_classic::Classic::new"],
+    readers: &["physics_classic::Classic::new", "physics_api::check_spawns"],
     shape: WORDS,
     seeds,
     max_len: 256 << 10,
@@ -187,6 +187,9 @@ pub const PHYSICS: Target = Target {
             return false;
         };
         let physics = (physics_classic::BACKEND.create)(&map);
+        if let Err(error) = physics_api::check_spawns(&map, physics.as_ref()) {
+            assert!(error.line.is_some() && error.fix.is_some());
+        }
         for spawn in map.spawns.iter().take(4) {
             let mut player = PlayerState::at(spawn.position);
             for i in 0..60 {
@@ -226,7 +229,7 @@ fn check_map(map: &Map) {
         assert!(inside(light.position) && light.color.is_finite() && light.radius > 0.0);
     }
     for spawn in &map.spawns {
-        assert!(inside(spawn.position) && spawn.yaw.is_finite());
+        assert!(inside(spawn.position) && spawn.yaw.is_finite() && spawn.line.is_some());
     }
     for face in map.brushes.iter().flat_map(|b| b.faces()) {
         assert!(face.corners().len() >= 3 && face.corners().iter().all(|c| inside(*c)));
