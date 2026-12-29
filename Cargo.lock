@@ -2284,7 +2284,9 @@ dependencies = [
  "glam",
  "harfrust",
  "modules",
+ "platform_api",
  "render_api",
+ "render_soft",
  "unicode-bidi",
  "zeno",
 ]

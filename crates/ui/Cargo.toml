@@ -14,6 +14,10 @@ assets.workspace = true
 glam.workspace = true
 harfrust.workspace = true
 modules.workspace = true
+platform_api.workspace = true
 render_api.workspace = true
 unicode-bidi.workspace = true
 zeno.workspace = true
+
+[dev-dependencies]
+render_soft.workspace = true

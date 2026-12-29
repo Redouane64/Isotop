@@ -21,15 +21,19 @@
 
 mod font;
 mod glyphs;
+mod input;
 mod rect;
 mod text;
+mod widgets;
 
 pub use font::{Font, FontModule, import};
+pub use input::Response;
 pub use rect::Rect;
 pub use text::{Align, MAX_CHARS, untrusted};
 
 use glam::{Vec2, Vec4, vec2};
 use glyphs::{Glyphs, PAGE_SIZE, WHITE};
+use input::Input;
 use render_api::{Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureId};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -79,6 +83,9 @@ pub struct Ui {
     overlay: Overlay,
     /// For each part of the overlay.
     sources: Vec<Source>,
+    input: Input,
+    /// The text field that has the focus, and where the next character goes.
+    caret: Option<(String, usize)>,
 }
 
 impl Default for Ui {
@@ -96,6 +103,8 @@ impl Ui {
             clip: Rect::default(),
             overlay: Overlay::default(),
             sources: Vec::new(),
+            input: Input::default(),
+            caret: None,
         }
     }
 
@@ -230,6 +239,7 @@ impl Ui {
     /// Hands new letters to the renderer, always the same one, and returns
     /// everything that was drawn since `begin`.
     pub fn finish(&mut self, renderer: &mut dyn Renderer) -> Result<&Overlay, RenderError> {
+        self.input.end_frame();
         let pages = self.glyphs.textures(renderer)?;
         for (part, source) in self.overlay.parts.iter_mut().zip(&self.sources) {
             part.texture = match *source {

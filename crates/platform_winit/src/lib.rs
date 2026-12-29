@@ -184,11 +184,20 @@ impl ApplicationHandler for Runner<'_> {
                 width: size.width,
                 height: size.height,
             },
-            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+            WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                if pressed {
+                    let text = event.text.as_deref().unwrap_or_default();
+                    for c in typed(self.modifiers, code, text) {
+                        self.send(event_loop, Event::Typed(c));
+                    }
+                }
+                if event.repeat {
+                    return;
+                }
                 if pressed && toggles_fullscreen(self.modifiers, code) {
                     if let Some(window) = &self.window {
                         window.toggle_fullscreen();
@@ -211,6 +220,13 @@ impl ApplicationHandler for Runner<'_> {
                 };
                 let pressed = state == ElementState::Pressed;
                 Event::MouseButton { button, pressed }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if self.window.as_ref().is_some_and(|w| w.captured) {
+                    return;
+                }
+                let (x, y) = (position.x as f32, position.y as f32);
+                Event::PointerMoved { x, y }
             }
             WindowEvent::Focused(false) => Event::FocusLost,
             WindowEvent::CloseRequested => Event::CloseRequested,
@@ -249,6 +265,17 @@ fn toggles_fullscreen(modifiers: ModifiersState, code: KeyCode) -> bool {
     cfg!(target_os = "macos")
         && modifiers == ModifiersState::CONTROL | ModifiersState::SUPER
         && code == KeyCode::KeyF
+}
+
+/// What a key adds to a text field. `text` is what the system says it types.
+fn typed(modifiers: ModifiersState, code: KeyCode, text: &str) -> Vec<char> {
+    if code == KeyCode::Backspace {
+        return vec!['\u{8}']; // macOS types another control character.
+    }
+    // Control and Alt together type characters on some keyboards.
+    let is_shortcut = modifiers.super_key() || modifiers.control_key() && !modifiers.alt_key();
+    let allowed = |c: &char| !c.is_control() && !is_shortcut;
+    text.chars().filter(allowed).collect()
 }
 
 fn key(code: KeyCode) -> Option<Key> {
@@ -322,6 +349,19 @@ fn key(code: KeyCode) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_type_what_belongs_in_a_text_field() {
+        use KeyCode::{Backspace, Enter, KeyV};
+        let none = ModifiersState::empty();
+        let (control, alt) = (ModifiersState::CONTROL, ModifiersState::ALT);
+        assert_eq!(typed(none, KeyV, "е"), ['е']);
+        assert_eq!(typed(none, Backspace, "\u{7f}"), ['\u{8}']);
+        assert_eq!(typed(none, Enter, "\r"), []);
+        assert_eq!(typed(control, KeyV, "v"), []);
+        assert_eq!(typed(ModifiersState::SUPER, KeyV, "v"), []);
+        assert_eq!(typed(control | alt, KeyV, "@"), ['@']);
+    }
 
     #[test]
     fn only_macos_has_a_shortcut_for_full_screen() {

@@ -215,7 +215,10 @@ impl App for Client {
                 self.held.remove(&key);
             }
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
-            Event::MouseButton { .. } => {}
+            Event::MouseButton { .. }
+            | Event::PointerMoved { .. }
+            | Event::Typed(_)
+            | Event::Controller { .. } => {}
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.

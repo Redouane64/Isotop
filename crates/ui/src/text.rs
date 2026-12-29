@@ -130,8 +130,16 @@ struct Segment {
 struct Line {
     glyphs: Vec<Glyph>,
     width: f32,
-    /// How far each letter moves the next, and where it is in the text.
-    advances: Vec<(usize, f32)>,
+    /// For each letter.
+    advances: Vec<Advance>,
+}
+
+struct Advance {
+    /// Where the character is that it belongs to, in the text.
+    at: usize,
+    /// How far it moves the next letter.
+    width: f32,
+    is_rtl: bool,
 }
 
 impl Shaper {
@@ -188,17 +196,7 @@ impl Shaper {
     fn lay_out(&self, text: &str, size: f32, max_width: f32, align: Align) -> Block {
         let mut lines: Vec<(Line, bool)> = Vec::new();
         for paragraph in text.split('\n') {
-            let is_deepest = |level: &Level| level.number() == Level::max_implicit_depth();
-            let simple: String;
-            let mut paragraph = paragraph;
-            let mut bidi = ParagraphBidiInfo::new(paragraph, None);
-            // Only hostile text nests directions this deep, and `unicode_bidi`
-            // panics if a whole line is at the last level.
-            if bidi.levels.iter().any(is_deepest) {
-                simple = paragraph.replace(is_direction_change, "");
-                paragraph = &simple;
-                bidi = ParagraphBidiInfo::new(paragraph, None);
-            }
+            let bidi = ParagraphBidiInfo::new(paragraph, None);
             let is_rtl = bidi.paragraph_level.is_rtl();
             let whole = self.line(&bidi, 0..paragraph.len(), size);
             if whole.width > max_width {
@@ -251,7 +249,13 @@ impl Shaper {
             return line;
         }
         let mut buffer = Buffer::new();
-        let (levels, runs) = bidi.visual_runs(range);
+        // `visual_runs` panics if all of a line is at the last level. Only hostile
+        // text nests directions so deep.
+        let is_deepest = |level: &Level| level.number() == Level::max_implicit_depth();
+        let (levels, runs) = match bidi.levels[range.clone()].iter().all(is_deepest) {
+            true => (bidi.levels.clone(), vec![range]),
+            false => bidi.visual_runs(range),
+        };
         for run in runs {
             let is_rtl = levels[run.start].is_rtl();
             let mut segments = self.segments(bidi.text, run);
@@ -263,6 +267,35 @@ impl Shaper {
             }
         }
         line
+    }
+
+    /// How far from the left the next letter goes if it is typed at this place in
+    /// a single line of text: behind the letter before it.
+    pub fn caret(&self, text: &str, at: usize, size: u32) -> f32 {
+        let bidi = ParagraphBidiInfo::new(text, None);
+        let line = self.line(&bidi, 0..text.len(), size as f32);
+        // Several characters can share one letter.
+        let clusters = line.advances.iter().map(|a| a.at);
+        let last = clusters.filter(|&cluster| cluster < at).max();
+        let mut x = 0.0;
+        // Where the letter that was looked for starts and ends.
+        let mut found: Option<(f32, f32, bool)> = None;
+        for advance in &line.advances {
+            let end = x + advance.width;
+            if Some(advance.at) == last.or(Some(0)) {
+                let (start, ..) = found.unwrap_or((x, end, false));
+                found = Some((start, end, advance.is_rtl));
+            }
+            x = end;
+        }
+        // In front of the first letter, or behind the one before.
+        let is_front = last.is_none();
+        found.map_or(
+            0.0,
+            |(start, end, is_rtl)| {
+                if is_rtl == is_front { end } else { start }
+            },
+        )
     }
 
     /// Splits text where the font or the script changes.
@@ -333,7 +366,11 @@ impl Shaper {
                 x: line.width + position.x_offset as f32 * scale,
                 y: -position.y_offset as f32 * scale,
             });
-            line.advances.push((info.cluster as usize, advance));
+            line.advances.push(Advance {
+                at: info.cluster as usize,
+                width: advance,
+                is_rtl,
+            });
             line.width += advance;
         }
     }
@@ -341,10 +378,10 @@ impl Shaper {
 
 /// Where the lines of a paragraph are if none may be wider than `max`. Spaces
 /// at the end of a line belong to none. A word that is too long is broken.
-fn break_lines(text: &str, advances: &[(usize, f32)], max: f32) -> Vec<Range<usize>> {
+fn break_lines(text: &str, advances: &[Advance], max: f32) -> Vec<Range<usize>> {
     let mut widths = vec![0.0; text.len()];
-    for &(at, advance) in advances {
-        widths[at] += advance;
+    for advance in advances {
+        widths[advance.at] += advance.width;
     }
     let mut lines = Vec::new();
     let (mut start, mut width) = (0, 0.0);
@@ -385,7 +422,7 @@ mod tests {
     fn order(text: &str) -> Vec<usize> {
         let bidi = ParagraphBidiInfo::new(text, None);
         let line = Shaper::new().line(&bidi, 0..text.len(), 20.0);
-        line.advances.into_iter().map(|(at, _)| at).collect()
+        line.advances.iter().map(|a| a.at).collect()
     }
 
     fn ids(text: &str) -> Vec<GlyphId> {
@@ -417,6 +454,22 @@ mod tests {
         assert!(ids(letters).iter().all(|id| id.to_u32() != 0));
         // And a box for others, instead of nothing.
         assert_eq!(ids("漢"), [GlyphId::new(0)]);
+    }
+
+    #[test]
+    fn the_caret_follows_the_direction_of_the_text() {
+        let shaper = Shaper::new();
+        let caret = |text: &str, at| shaper.caret(text, at, 20);
+        let width = |text| lay_out(text, f32::INFINITY, Align::Start).width;
+        assert_eq!(caret("", 0), 0.0);
+        assert_eq!(caret("abc", 0), 0.0);
+        assert!(caret("abc", 1) < caret("abc", 2));
+        assert!((caret("abc", 3) - width("abc")).abs() < 1.0);
+        assert!((caret("حح", 0) - width("حح")).abs() < 1.0);
+        assert!(caret("حح", 2) < caret("حح", 0));
+        assert_eq!(caret("حح", 4), 0.0);
+        // Typing Arabic after "a " goes on at the left end of the Arabic part.
+        assert!((caret("a حح", 6) - caret("a حح", 2)).abs() < 0.1);
     }
 
     #[test]
@@ -489,11 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn directions_nested_too_deep_are_left_out() {
+    fn directions_can_be_nested_as_deep_as_anyone_likes() {
         let plain = "a".repeat(100);
         let nested = "\u{2067}".repeat(70) + &plain;
-        let glyphs = |text| lay_out(text, 90.0, Align::Start).glyphs.clone();
-        assert_eq!(glyphs(&nested), glyphs(&plain));
+        let height = |text| lay_out(text, 90.0, Align::Start).height;
+        assert_eq!(height(&nested), height(&plain));
+        assert!(Shaper::new().caret(&nested, nested.len(), 20) > 90.0);
     }
 
     #[test]
