@@ -171,7 +171,7 @@ fn the_least_important_of_65_sounds_is_dropped() {
 fn sounds_play_at_their_own_rate_and_end() {
     // A ramp shows the position in the sound.
     let ramp: Vec<_> = (0..100).map(|i| i * 100).collect();
-    for (rate, length) in [(24_000, 200), (48_000, 100), (96_000, 50)] {
+    for (rate, length) in [(24_000, 200), (36_000, 134), (48_000, 100), (96_000, 50)] {
         let mut mixer = mixer();
         let mut play = steady(&mut mixer, 0.0);
         play.sound = create(&mut mixer, rate, &ramp);
@@ -186,9 +186,11 @@ fn sounds_play_at_their_own_rate_and_end() {
 
         play.repeat = true;
         mixer.play(&play).unwrap();
-        let again = mix(&mut mixer, 1000 * length + 1);
-        assert_near(again[1000 * length - length + 7][0], again[7][0]);
-        assert_ne!(again[1000 * length - length + 7][0], 0.0);
+        // Every second it is at the same place again, having lost no fraction.
+        let second = RATE as usize;
+        let again = mix(&mut mixer, second + STEP);
+        assert_ne!(again[second + 7][0], 0.0);
+        assert!(again[second..] == again[..STEP]);
     }
 }
 
