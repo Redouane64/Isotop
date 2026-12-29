@@ -28,6 +28,7 @@ pub const MODULES: &[&dyn Module] = &[
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    &texture_png::PngModule,
 ];
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
@@ -55,6 +56,10 @@ pub fn start(
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
+    let mut assets = options.maps.assets(registry.take().unwrap_or_default())?;
+    if options.maps.project.is_some() {
+        assets.watch()?;
+    }
     let maps = Rc::new(options.maps);
     let mut companion: Option<Companion> = None;
     let (transport, server) = if let Some(host) = &options.connect {
@@ -83,6 +88,7 @@ pub fn start(
         server,
         physics,
         load_map: load_map(map_format, maps),
+        assets,
         open_renderer: Box::new(move |target| {
             let renderer = renderers.open(options.renderer.as_deref(), target)?;
             on_renderer(renderer.info());

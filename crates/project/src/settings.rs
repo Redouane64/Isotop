@@ -216,6 +216,24 @@ fn user_folder_from(os: &str, var: impl Fn(&str) -> Option<OsString>) -> Option<
     }
 }
 
+/// Where this person's programs keep what they can make again, outside any
+/// project. `None` if the system does not say.
+pub fn cache_folder() -> Option<PathBuf> {
+    cache_folder_from(std::env::consts::OS, |name| std::env::var_os(name))
+}
+
+fn cache_folder_from(os: &str, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let folder = |name| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    match os {
+        "windows" => Some(folder("LOCALAPPDATA")?.join("Isotope/cache")),
+        "macos" => Some(folder("HOME")?.join("Library/Caches/Isotope")),
+        _ => {
+            let cache = folder("XDG_CACHE_HOME").or_else(|| Some(folder("HOME")?.join(".cache")));
+            Some(cache?.join("isotope"))
+        }
+    }
+}
+
 pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
     let fail = |at: Option<usize>, message: &str| {
         Error::new(S::FILE, at.map(|at| line_at(bytes, at)), message)
@@ -281,6 +299,12 @@ mod tests {
             some("/XDG_CONFIG_HOME/isotope")
         );
         assert_eq!(find("linux", &[]), None);
+
+        let cache = |os| cache_folder_from(os, |name| Some(format!("{root}/{name}").into()));
+        let cache = |os| cache(os).map(|f| f.to_str().unwrap()[root.len()..].replace('\\', "/"));
+        assert_eq!(cache("windows"), some("/LOCALAPPDATA/Isotope/cache"));
+        assert_eq!(cache("macos"), some("/HOME/Library/Caches/Isotope"));
+        assert_eq!(cache("linux"), some("/XDG_CACHE_HOME/isotope"));
         let relative = user_folder_from("linux", |_| Some("somewhere".into()));
         assert_eq!(relative, None);
     }

@@ -21,6 +21,7 @@ pub const MODULES: &[&dyn Module] = &[
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    &texture_png::PngModule,
 ];
 
 /// Every command of this program: those that modules put in the registry, those

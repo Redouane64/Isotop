@@ -19,11 +19,13 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use assets::{Folder, Name, Source};
+
 pub use commands::commands;
 pub use create::{NewProject, create};
 pub use settings::{
     Budget, HARD_LIMIT, MachineSettings, ModelBudgets, PlayerSettings, ProjectSettings,
-    SettingsFile, load, parse, user_folder,
+    SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{FolderName, Line, MAX_MAP_PATH, MapPath, Version};
 pub use workspace::Workspace;
@@ -127,12 +129,20 @@ impl Project {
 
     /// The contents of any of its maps. The name can come from a stranger.
     pub fn read_map(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let max = map_api::MAX_FILE_BYTES;
         let name = MapPath::new(name).ok_or_else(|| {
             let name: String = name.chars().take(60).collect();
             Error::new(&name.escape_debug().to_string(), None, "is not a map")
                 .with_fix(format!("name {}", MapPath::EXPECTED))
         })?;
-        read_inside(&self.folder, &name, map_api::MAX_FILE_BYTES)
+        let found = Name::new(&name).and_then(|name| self.files()?.read(&name, max));
+        found.map_err(|error| Error::new(&name, None, error.to_string()))
+    }
+
+    /// Its files, by name.
+    pub fn files(&self) -> Result<Folder, assets::Error> {
+        let folder = Folder::open(&self.folder);
+        folder.map_err(|error| assets::Error::Unreadable(reason(&error)))
     }
 }
 

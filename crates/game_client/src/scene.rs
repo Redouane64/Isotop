@@ -3,6 +3,7 @@
 
 //! What the player sees: the map, and a stand-in figure for every other player.
 
+use assets::{Asset, Assets, Handle, Texture};
 use glam::{Mat4, Vec3};
 use map_api::Map;
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
@@ -12,6 +13,14 @@ use std::error::Error;
 pub struct Scene {
     level: Vec<Draw>,
     figure: Vec<Draw>,
+    files: Vec<TextureFile>,
+}
+
+/// A texture that can change while the game runs.
+struct TextureFile {
+    asset: Handle<Texture>,
+    seen: u64,
+    id: TextureId,
 }
 
 /// Another player, as shown on screen.
@@ -35,19 +44,29 @@ pub fn camera(eye: Vec3, yaw: f32, pitch: f32) -> Camera {
 }
 
 impl Scene {
-    pub fn load(renderer: &mut dyn Renderer, map: &Map) -> Result<Self, Box<dyn Error>> {
+    pub fn load(
+        renderer: &mut dyn Renderer,
+        map: &Map,
+        assets: &Assets,
+    ) -> Result<Self, Box<dyn Error>> {
         let mut textures = Vec::new();
+        let mut files = Vec::new();
         for name in &map.textures {
-            let texture = content::texture(name).unwrap_or_else(|| {
-                tracing::warn!(texture = name, "the map uses an unknown texture");
-                content::missing_texture()
+            let file = content::texture_file(name);
+            let no_file =
+                assets.read(&file, Texture::MAX_FILE_BYTES) == Err(assets::Error::Missing);
+            let own = content::texture(name).filter(|_| no_file);
+            textures.push(match own {
+                Some(texture) => create_texture(renderer, &texture)?,
+                None => {
+                    let asset = assets.load(&file);
+                    let mut seen = 0;
+                    let texture = asset.changed(&mut seen).unwrap_or_else(|| asset.get());
+                    let id = create_texture(renderer, &texture)?;
+                    files.push(TextureFile { asset, seen, id });
+                    id
+                }
             });
-            textures.push(renderer.create_texture(&TextureData {
-                width: texture.size,
-                height: texture.size,
-                rgba: &texture.rgba,
-                wrap: Wrap::Repeat,
-            })?);
         }
         let built = map_build::build(map)?;
         let mut pages = Vec::new();
@@ -83,7 +102,28 @@ impl Scene {
         Ok(Self {
             level,
             figure: figure(renderer)?,
+            files,
         })
+    }
+
+    /// Shows the newest version of every texture.
+    pub fn refresh(&mut self, renderer: &mut dyn Renderer) -> Result<(), RenderError> {
+        for file in &mut self.files {
+            let Some(new) = file.asset.changed(&mut file.seen) else {
+                continue;
+            };
+            let new = create_texture(renderer, &new)?;
+            let old = std::mem::replace(&mut file.id, new);
+            for draw in &mut self.level {
+                if let Material::Lightmapped { albedo, .. } = &mut draw.material
+                    && *albedo == old
+                {
+                    *albedo = new;
+                }
+            }
+            renderer.destroy_texture(old);
+        }
+        Ok(())
     }
 
     pub fn draws(&self, figures: &[Figure]) -> Vec<Draw> {
@@ -104,6 +144,18 @@ impl Scene {
         }
         draws
     }
+}
+
+fn create_texture(
+    renderer: &mut dyn Renderer,
+    texture: &Texture,
+) -> Result<TextureId, RenderError> {
+    renderer.create_texture(&TextureData {
+        width: texture.width,
+        height: texture.height,
+        rgba: &texture.rgba,
+        wrap: Wrap::Repeat,
+    })
 }
 
 /// Legs, a body, a head and a visor that shows which way it looks.

@@ -64,6 +64,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "project::read",
         "leaves the file to project::settings::parse or map_text",
     ),
+    ("project::Project::read_map", "leaves the map to map_text"),
     (
         "project::workspace::Workspace::write_new",
         "writes our own files",

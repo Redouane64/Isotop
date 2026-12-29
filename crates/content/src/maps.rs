@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use assets::{Assets, Cache, Importers, Source};
 use map_api::{Format, Map};
 use project::{Error, Project};
 
@@ -13,6 +14,24 @@ pub struct Maps {
 }
 
 impl Maps {
+    /// What maps name, such as textures. Converted files are kept in this
+    /// person's cache.
+    pub fn assets(&self, importers: Importers) -> Result<Assets, assets::Error> {
+        let mut sources: Vec<Box<dyn Source>> = Vec::new();
+        if let Some(project) = &self.project {
+            sources.push(Box::new(project.files()?));
+        }
+        let cache = project::cache_folder().map(|folder| Cache::open(&folder));
+        let cache = cache.and_then(|cache| {
+            let warn = |error: &std::io::Error| {
+                let error = error.kind().to_string();
+                tracing::warn!(error, "converted assets can't be kept for the next time");
+            };
+            cache.inspect_err(warn).ok()
+        });
+        Ok(Assets::new(sources, importers, cache))
+    }
+
     /// The name of the map that opens first.
     pub fn start(&self) -> &str {
         match &self.project {

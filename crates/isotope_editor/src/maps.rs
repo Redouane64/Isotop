@@ -3,6 +3,7 @@
 
 //! Commands that compile, play and show a map.
 
+use assets::{Assets, Texture};
 use commands::{Command, Context, Error, Problem};
 use content::Maps;
 use game_client::scene::{Scene, camera};
@@ -55,6 +56,7 @@ struct Loaded {
     name: String,
     map: Map,
     checksum: u64,
+    assets: Assets,
     registry: Registry,
 }
 
@@ -77,11 +79,14 @@ fn load(context: &Context, folder: Option<String>, map: Option<String>) -> Resul
         None => (name.clone(), loaded),
     };
     let (map, checksum) = loaded?;
+    // A program may have no importers.
+    let assets = maps.assets(registry.take().unwrap_or_default());
     Ok(Loaded {
         file,
         name,
         map,
         checksum,
+        assets: assets.map_err(Error::failed)?,
         registry,
     })
 }
@@ -138,16 +143,18 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     let types: EntityTypes = loaded.registry.take().unwrap_or_default();
     let mut world = World::new(types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
-    let unknown = map
-        .textures
-        .iter()
-        .filter(|t| content::texture(t).is_none());
-    let mut warnings: Vec<_> = unknown
-        .map(|name| Warning {
-            line: None,
-            message: format!("there is no texture {name:?}"),
-        })
-        .collect();
+    let mut warnings = Vec::new();
+    for name in &map.textures {
+        let file = content::texture_file(name);
+        match loaded.assets.engine_file::<Texture>(&file) {
+            Ok(_) => {}
+            Err(assets::Error::Missing) if content::texture(name).is_some() => {}
+            Err(error) => warnings.push(Warning {
+                line: None,
+                message: format!("the texture {file} {error}"),
+            }),
+        }
+    }
     warnings.extend(skipped.first.iter().map(|warning| Warning {
         line: map.entities[warning.entity].line,
         message: warning.error.to_string(),
@@ -378,7 +385,7 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
     };
 
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
-    let (image, renderer) = draw(&renderers, input.renderer, &loaded.map, frame)?;
+    let (image, renderer) = draw(&renderers, input.renderer, &loaded, frame)?;
     let picture = encode(&image).map_err(Error::failed)?;
     let workspace = context.get::<Workspace>()?;
     workspace.write_new("output", &input.output, &picture)?;
@@ -395,7 +402,7 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
 fn draw(
     renderers: &Renderers,
     wanted: Option<String>,
-    map: &Map,
+    loaded: &Loaded,
     frame: Frame,
 ) -> Result<(Image, &'static str), Error> {
     let wanted = match (wanted, project::user_folder()) {
@@ -425,7 +432,8 @@ fn draw(
         device = info.device,
         "renderer ready"
     );
-    let scene = Scene::load(renderer.as_mut(), map).map_err(Error::failed)?;
+    let scene =
+        Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
     let draws = &scene.draws(&[]);
     renderer
         .render(&Frame { draws, ..frame })

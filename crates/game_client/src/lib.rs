@@ -7,6 +7,7 @@
 pub mod scene;
 pub mod session;
 
+use assets::Assets;
 use map_api::Map;
 use net_api::Transport;
 use physics_api::Command;
@@ -38,6 +39,8 @@ pub struct Config {
     pub server: SocketAddr,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
+    /// The textures of maps.
+    pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
@@ -46,6 +49,7 @@ pub struct Config {
 
 pub struct Client {
     session: Session,
+    assets: Assets,
     open_renderer: OpenRenderer,
     companion: Option<Companion>,
     renderer: Option<Box<dyn Renderer>>,
@@ -66,6 +70,7 @@ impl Client {
                 config.physics,
                 config.load_map,
             )?,
+            assets: config.assets,
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
@@ -177,13 +182,16 @@ impl App for Client {
         if self.scene.is_none()
             && let Some((map, yaw)) = self.session.map()
         {
-            self.scene = Some(Scene::load(renderer.as_mut(), map)?);
+            self.scene = Some(Scene::load(renderer.as_mut(), map, &self.assets)?);
             self.yaw = yaw;
             self.look(window, self.looking);
         }
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
+        if let Some(scene) = &mut self.scene {
+            scene.refresh(renderer.as_mut())?;
+        }
         let draws = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => Some((eye, scene.draws(&self.session.figures(now)))),
             _ => None,

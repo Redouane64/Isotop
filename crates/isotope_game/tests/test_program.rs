@@ -4,6 +4,8 @@
 //! A program of its own: the real game, on another list of modules, so that it
 //! needs no screen, no graphics card and no network.
 
+use assets::{Assets, Folder, Importer, Importers, Texture};
+use game_client::scene::{Scene, camera};
 use isotope_game::{Options, start};
 use map_api::{Entity, Format};
 use modules::{Info, Module, RegisterError, Registry, assemble};
@@ -11,7 +13,7 @@ use platform_api::{Platform, WindowOptions};
 use platform_test::Scripted;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use world::{EntityType, EntityTypes};
 
 const MODULES: &[&dyn Module] = &[
@@ -178,6 +180,59 @@ fn a_new_project_can_be_played() {
         "maps/other.map, line 4: unknown statement \"bax\""
     );
     std::fs::remove_dir_all(parent).unwrap();
+}
+
+#[test]
+fn a_changed_texture_appears_while_the_map_is_open() {
+    let folder = std::env::temp_dir().join(format!("isotope-reload-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("textures")).unwrap();
+    // The importer makes one pixel of the first byte.
+    let mut importers = Importers::default();
+    let import = |file: &[u8]| {
+        let gray = *file.first().ok_or("is empty")?;
+        let rgba = vec![gray, gray, gray, 255];
+        Ok(Texture {
+            width: 1,
+            height: 1,
+            rgba,
+        })
+    };
+    importers
+        .add(Importer::new("one", 1, &["png"], import))
+        .unwrap();
+    let file = folder.join("textures/wall.png");
+    std::fs::write(&file, [100]).unwrap();
+    let source = Folder::open(&folder).unwrap();
+    let mut assets = Assets::new(vec![Box::new(source)], importers, None);
+    assets.watch().unwrap();
+
+    let map = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
+        box min 2 -50 -50 max 3 50 50 texture wall";
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let target = render_api::Target::Offscreen {
+        width: 8,
+        height: 8,
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+    let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+    let mut frame = || {
+        scene.refresh(renderer.as_mut()).unwrap();
+        let frame = render_api::Frame {
+            camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
+            clear: [0.0; 3],
+            draws: &scene.draws(&[]),
+        };
+        renderer.render(&frame).unwrap();
+        renderer.capture().unwrap().rgba[0]
+    };
+    assert_eq!(frame(), 100);
+    std::fs::write(&file, [200, 0]).unwrap();
+    let start = Instant::now();
+    while frame() != 200 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// Otherwise a project could open but not be played.

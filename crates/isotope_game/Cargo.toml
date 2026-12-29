@@ -19,6 +19,7 @@ gl = ["dep:render_gl"]
 soft = ["dep:render_soft"]
 
 [dependencies]
+assets.workspace = true
 content.workspace = true
 diagnostics.workspace = true
 game_client.workspace = true
@@ -38,6 +39,7 @@ project.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
+texture_png.workspace = true
 tracing.workspace = true
 world.workspace = true
 

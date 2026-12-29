@@ -435,6 +435,7 @@ fn play_with(
         server,
         physics: physics_classic::BACKEND,
         load_map: load_map(),
+        assets: assets::Assets::new(vec![], Default::default(), None),
         open_renderer: Box::new(render_soft::BACKEND.create),
         companion: Some(Box::new(move |now| {
             game.server.update(now);

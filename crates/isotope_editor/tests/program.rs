@@ -24,7 +24,13 @@ impl Agent {
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_isotope-editor"));
         command.args(args).current_dir(&self.0);
-        for variable in ["XDG_CONFIG_HOME", "HOME", "APPDATA"] {
+        for variable in [
+            "XDG_CONFIG_HOME",
+            "XDG_CACHE_HOME",
+            "HOME",
+            "APPDATA",
+            "LOCALAPPDATA",
+        ] {
             command.env(variable, self.0.join("settings"));
         }
         command
@@ -160,10 +166,42 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let compiled = agent.done(&[&["compile-map"], &in_map[..]].concat());
     assert_eq!(
         compiled["warnings"][0],
-        json!({ "line": null, "message": "there is no texture \"lava\"" })
+        json!({ "line": null, "message": "the texture textures/lava.png does not exist" })
     );
     assert_eq!(compiled["warnings"][1]["line"], 4);
     assert_eq!(compiled["entities"], 0);
+}
+
+#[test]
+fn maps_show_the_textures_of_their_project() {
+    let agent = Agent::new("textures");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
+        box min 2 -50 -50 max 3 50 50 texture lava";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let shot = |output| {
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        agent.done(&[&args[..], &["--output", output]].concat());
+        let picture = agent.picture(output);
+        let colors: HashSet<_> = picture.as_chunks::<4>().0.iter().copied().collect();
+        colors
+    };
+    let missing = shot("missing.png");
+    assert!(missing.contains(&[255, 0, 255, 255]), "{missing:?}");
+
+    let file = agent.0.join("game/textures/lava.png");
+    let mut encoder = png::Encoder::new(File::create(&file).unwrap(), 1, 1);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[200, 80, 0]).unwrap();
+    writer.finish().unwrap();
+    assert_eq!(shot("found.png"), HashSet::from([[200, 80, 0, 255]]));
+    let compile = || agent.done(&["compile-map", "--folder", "game"])["warnings"].clone();
+    assert_eq!(compile(), json!([]));
+
+    fs::write(&file, "not a picture").unwrap();
+    let message = compile()[0]["message"].as_str().unwrap().to_string();
+    assert!(message.starts_with("the texture textures/lava.png"));
 }
 
 #[test]

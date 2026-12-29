@@ -30,7 +30,8 @@ fn backends() -> impl Iterator<Item = Backend> {
 
 fn load_room(renderer: &mut dyn Renderer) -> Scene {
     let map = (map_text::FORMAT.parse)(content::map("room").unwrap()).unwrap();
-    Scene::load(renderer, &map).unwrap()
+    let assets = assets::Assets::new(vec![], Default::default(), None);
+    Scene::load(renderer, &map, &assets).unwrap()
 }
 
 fn draw(renderer: &mut dyn Renderer, draws: &[Draw]) -> Result<(), RenderError> {
@@ -177,6 +178,7 @@ fn game_code_depends_only_on_interfaces() {
         "net_udp",
         "net_memory",
         "map_text",
+        "texture_png",
     ];
     for package in ["game_shared", "game_client", "game_server"] {
         let found = dependencies(package);

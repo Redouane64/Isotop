@@ -71,7 +71,7 @@ Which types exist, and which properties they have, depends on the modules of the
 
 ## Textures
 
-`bricks`, `concrete`, `crate`, `metal`, `planks` and `tiles`. They are drawn by code in `crates/content` until picture files are supported. Any other name shows a pink and black pattern.
+`bricks`, `concrete`, `crate`, `metal`, `planks` and `tiles`. The engine draws these by code. In a project, `texture wall` shows the file `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
 
 ## Limits
 
