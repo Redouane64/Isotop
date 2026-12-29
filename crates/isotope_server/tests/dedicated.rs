@@ -94,15 +94,23 @@ fn a_mistake_in_a_project_is_explained() {
         license: project::Line::new("MIT").unwrap(),
     };
     project::create(&parent, &new).unwrap();
-    std::fs::write(parent.join("game/maps/start.map"), "isotope-map 1\n\nbax").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
-        .args(["--project", "game", "--listen", "127.0.0.1:0"])
-        .current_dir(&parent)
-        .output()
-        .unwrap();
+    for (map, message) in [
+        ("isotope-map 1\n\nbax", "unknown statement \"bax\""),
+        (
+            "isotope-map 1\nbox min -1 -1 -1 max 1 1 0 texture a\nspawn at 0 0 -0.1",
+            "a player who appears at this spawn is stuck in a shape",
+        ),
+    ] {
+        std::fs::write(parent.join("game/maps/start.map"), map).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
+            .args(["--project", "game", "--listen", "127.0.0.1:0"])
+            .current_dir(&parent)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let errors = String::from_utf8_lossy(&output.stderr);
+        let last = errors.lines().last().unwrap();
+        assert_eq!(last, format!("maps/start.map, line 3: {message}"));
+    }
     std::fs::remove_dir_all(parent).unwrap();
-    assert!(!output.status.success());
-    let errors = String::from_utf8_lossy(&output.stderr);
-    let last = errors.lines().last().unwrap();
-    assert_eq!(last, "maps/start.map, line 3: unknown statement \"bax\"");
 }

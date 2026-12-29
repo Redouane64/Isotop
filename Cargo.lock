@@ -246,6 +246,7 @@ dependencies = [
  "assets",
  "game_shared",
  "map_api",
+ "physics_api",
  "project",
  "tracing",
 ]
