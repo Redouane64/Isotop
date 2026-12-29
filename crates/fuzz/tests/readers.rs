@@ -48,6 +48,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "content::materials::Found::new",
         "only looks whether there is a file",
     ),
+    (
+        "audio_mixer::player::run",
+        "receives events from inside the program",
+    ),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
