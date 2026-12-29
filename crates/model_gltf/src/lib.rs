@@ -34,10 +34,15 @@ impl Module for GltfModule {
 /// of Blender again, which are also the engine's.
 const FROM_GLTF: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Z, Vec4::NEG_Y, Vec4::W);
 
+/// Blender writes this for a Mapping node. Only refused where it changes a
+/// picture that is read.
+const MOVED_TEXTURE: &str = "KHR_texture_transform";
+
 /// Reads a model that does not move. `importers` read the pictures in it.
 pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
     let file = File::read(file)?;
-    if let Some(extension) = file.document.extensions_required.first() {
+    let mut required = file.document.extensions_required.iter();
+    if let Some(extension) = required.find(|name| *name != MOVED_TEXTURE) {
         return Err(Mistake::with_fix(
             format!("needs the glTF extension {}", printable(extension)),
             format!("{EXPORT_AGAIN}, without compression"),
@@ -271,6 +276,12 @@ impl Builder<'_> {
         let color = [curve(r), curve(g), curve(b), byte(a)];
         let picture = match &colors.base_color_texture {
             None => None,
+            Some(info) if info.extensions.contains_key(MOVED_TEXTURE) => {
+                return Err(Mistake::with_fix(
+                    "has a picture that is moved, turned or scaled by its material",
+                    "remove the Mapping node in Blender, change the UV map instead, and export the model again",
+                ));
+            }
             Some(info) => {
                 let texture = get(&self.file.document.textures, info.index, "a texture")?;
                 Some(texture.source.ok_or("has a picture of an unknown type")?)

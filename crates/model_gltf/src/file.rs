@@ -101,6 +101,8 @@ pub struct TextureInfo {
     pub index: usize,
     #[serde(default)]
     pub tex_coord: u32,
+    #[serde(default)]
+    pub extensions: HashMap<String, IgnoredAny>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]

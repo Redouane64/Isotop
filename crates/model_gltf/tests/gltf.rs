@@ -186,6 +186,21 @@ fn colors_change_the_picture_of_a_material() {
     assert_eq!(texture.rgba[16..], [100, 0, 73, 255]);
 }
 
+/// Blender writes this for a Mapping node, also for pictures that are ignored.
+#[test]
+fn a_picture_that_its_material_moves_is_refused() {
+    let (mut description, data) = triangle(&png(2, 2));
+    description["extensionsRequired"] = json!(["KHR_texture_transform"]);
+    assert!(import(&glb(&description, &data)).is_ok());
+    description["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({
+        "index": 0,
+        "extensions": { "KHR_texture_transform": { "scale": [4, 4] } },
+    });
+    let error = import(&glb(&description, &data)).unwrap_err();
+    assert!(error.message.contains("moved, turned or scaled"), "{error}");
+    assert!(error.fix.unwrap().contains("Mapping"));
+}
+
 #[test]
 fn broken_files_are_refused_with_a_reason() {
     let part = "/meshes/0/primitives/0";

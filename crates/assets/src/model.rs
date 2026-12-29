@@ -189,12 +189,12 @@ impl Asset for Model {
     fn decode(bytes: &[u8]) -> Result<Self, String> {
         let mut rest = Rest(bytes);
         let mut textures = Vec::new();
-        for _ in 0..rest.number()? {
+        for _ in 0..rest.few()? {
             let length = rest.number()?;
             textures.push(Texture::decode(rest.take(length, 1)?)?);
         }
         let mut meshes = Vec::new();
-        for _ in 0..rest.number()? {
+        for _ in 0..rest.few()? {
             let head = rest.take(2, 1)?;
             let name = rest.take(head[0].into(), 1)?;
             let texture = rest.number()? as u32;
@@ -295,6 +295,15 @@ impl<'a> Rest<'a> {
         let bytes = self.take(1, 4)?.as_chunks().0[0];
         Ok(u32::from_le_bytes(bytes) as usize)
     }
+
+    /// How many textures or meshes follow. Checked before they are read, because
+    /// millions of empty ones take far more memory than the file.
+    fn few(&mut self) -> Result<usize, String> {
+        match self.number()? {
+            count if count > Model::MAX_MATERIALS => Err("has too many materials".into()),
+            count => Ok(count),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -334,6 +343,15 @@ mod tests {
             let error = Model::decode(&model.encode()).unwrap_err();
             assert!(error.contains(expected), "{error}");
         }
+    }
+
+    #[test]
+    fn too_many_parts_are_refused_before_they_are_read() {
+        let mut bytes = Model::placeholder().encode();
+        bytes[0] = 65;
+        assert!(Model::decode(&bytes).unwrap_err().contains("too many"));
+        let meshes = [[0; 4], [65, 0, 0, 0]].concat();
+        assert!(Model::decode(&meshes).unwrap_err().contains("too many"));
     }
 
     #[test]

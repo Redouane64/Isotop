@@ -32,6 +32,7 @@ The command says why, and what to do about it.
 - More than 50,000 triangles or 64 materials
 - Pictures larger than 2048 x 2048, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
 - Pictures that are not PNG. JPEG is not supported yet.
+- Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
 - Skeletons, animations and shape keys. They are not left out silently, because the model would look wrong.
-- Lines and loose points, compressed files, and files that need others beside them
+- Lines, loose points and triangle strips, compressed files, and files that need others beside them
 - Anything further than 1000 metres from the origin
