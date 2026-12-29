@@ -1,0 +1,57 @@
+# Text and interface
+
+The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen and the debug view use it, and the HUD, menus and console will. It looks the same with every renderer.
+
+Nothing is kept between frames: the game says in every frame what is on the screen.
+
+    let screen = ui.begin([1920, 1080], window.scale());
+    let panel = screen.place(vec2(0.0, 1.0), vec2(200.0, 40.0));  // bottom left
+    ui.fill(panel, [0, 0, 0, 160]);
+    ui.text(panel.shrink(8.0), "Health 100", &TextStyle::default());
+    let overlay = ui.finish(renderer)?;                           // goes into the Frame
+
+## Sizes
+
+All sizes are in units. A unit is one pixel at a scale of 100% and 1.5 pixels at 150%. The scale comes from the system, as the person set it for that screen. At least 480 x 270 units always fit: in a smaller window, everything shrinks.
+
+Letters are drawn anew for each size and never stretched, and boxes end at whole pixels. So both are sharp at any scale.
+
+## Text
+
+Any Unicode text can be drawn. Letters join, and Arabic runs from right to left, also in the middle of other text. Lines that are too long break between words. A text that starts with a right-to-left letter lies on the right, unless `Align` says otherwise.
+
+A letter that no font has shows as a box. The engine's fonts have Latin, Greek, Cyrillic and Arabic letters, but no Hebrew, Chinese, Japanese or Korean ones yet.
+
+### Text from other players
+
+Drawing any text is safe: control characters are left out, and nothing after 8192 characters is drawn. But a name could still pretend to be something else, by turning the direction of the text after it or by adding lines. Pass every part that comes from a player or a server through `untrusted` before you put it together with other text:
+
+    let line = format!("{}: {}", untrusted(name, 32), untrusted(message, 200));
+
+It returns one line of limited length that can't change the order of what is around it. It does not stop players from choosing names that look alike.
+
+## Fonts
+
+A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to that file shows at once.
+
+The file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because the library limits its work only for TrueType ones. A broken font is reported in the log, and the engine's own is used instead.
+
+The engine's fonts are part of the program, 197 KB in all, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
+
+## Debug view
+
+F3 shows and hides the average and the slowest time of the last frames, and the player's position in metres. It is off when the game starts.
+
+## How renderers draw it
+
+`render_api::Overlay` holds triangles in pixels, with a texture and a color. Every renderer draws them in order on top of the 3D view. The pictures of letters are ordinary textures, so renderers know nothing about text.
+
+## Why these libraries
+
+| Library | Does | License |
+|---|---|---|
+| `harfrust` 0.16 | Reads fonts, and chooses and places letters, as HarfBuzz does | MIT |
+| `unicode-bidi` 0.3 | Finds the order of text in both directions | MIT or Apache 2.0 |
+| `zeno` 0.3 | Draws outlines smoothly | MIT or Apache 2.0 |
+
+`cosmic-text` and `parley` do all of this and more, such as rich text and the fonts of the system. They consist of about 35 and 45 libraries. These three add 12 in all to the game, and what was missing, such as breaking lines, is about 200 lines of our own.

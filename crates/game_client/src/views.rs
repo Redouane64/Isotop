@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What is written on top of the 3D view.
+
+use glam::{Vec3, vec2};
+use std::time::Duration;
+use ui::{Align, Rect, TextStyle, Ui};
+
+/// How often the numbers change. Faster, nobody could read them.
+const REFRESH: Duration = Duration::from_millis(250);
+
+/// Shows how much of a map is prepared, from 0 to 1.
+pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
+    let mut area = screen.place(vec2(0.5, 0.5), vec2(320.0, 40.0));
+    let style = TextStyle {
+        align: Align::Center,
+        ..Default::default()
+    };
+    let text = format!("Loading {}%", (share * 100.0) as u32);
+    ui.text(area.cut_top(28.0), &text, &style);
+    ui.fill(area, [48, 48, 48, 255]);
+    area.max.x = area.min.x + area.size().x * share;
+    ui.fill(area, [217, 153, 51, 255]);
+}
+
+/// Frame times and the player's position. Off until someone asks for it.
+#[derive(Default)]
+pub struct DebugView {
+    pub is_on: bool,
+    last_frame: Option<Duration>,
+    /// Since the numbers changed last.
+    frames: u32,
+    time: Duration,
+    slowest: Duration,
+    text: String,
+}
+
+impl DebugView {
+    /// Call it for every frame, also while the view is off.
+    pub fn count_frame(&mut self, now: Duration) {
+        let Some(last) = self.last_frame.replace(now) else {
+            return;
+        };
+        let time = now.saturating_sub(last);
+        self.frames += 1;
+        self.time += time;
+        self.slowest = self.slowest.max(time);
+        if self.time >= REFRESH {
+            let average = self.time.as_secs_f64() / f64::from(self.frames);
+            let slowest = self.slowest.as_secs_f64() * 1000.0;
+            self.text = format!(
+                "{:.1} ms a frame ({:.0} fps), slowest {slowest:.1} ms",
+                average * 1000.0,
+                1.0 / average
+            );
+            (self.frames, self.time, self.slowest) = Default::default();
+        }
+    }
+
+    pub fn draw(&self, ui: &mut Ui, screen: Rect, position: Option<Vec3>) {
+        if !self.is_on {
+            return;
+        }
+        let mut text = self.text.clone();
+        if let Some(Vec3 { x, y, z }) = position {
+            text += &format!("\nx {x:.2}  y {y:.2}  z {z:.2}");
+        }
+        let style = TextStyle {
+            size: 13.0,
+            ..Default::default()
+        };
+        let area = screen.shrink(8.0);
+        let size = ui.measure(&text, &style, area.size().x);
+        let area = Rect::new(area.min, size);
+        ui.fill(area.shrink(-4.0), [0, 0, 0, 160]);
+        ui.text(area, &text, &style);
+    }
+}

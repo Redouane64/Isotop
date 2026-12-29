@@ -9,6 +9,8 @@ use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 use std::collections::HashMap;
 
+mod overlay;
+
 pub const BACKEND: Backend = Backend {
     name: "soft",
     create,
@@ -316,6 +318,7 @@ impl Renderer for Soft {
     }
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
+        frame.overlay.validate()?;
         let clear = pixel(frame.clear.into());
         self.color.as_chunks_mut::<4>().0.fill(clear);
         self.depth.fill(1.0);
@@ -381,7 +384,7 @@ impl Renderer for Soft {
                 }
             }
         }
-        Ok(())
+        raster.overlay(frame.overlay, textures)
     }
 
     fn present(&mut self) -> Result<(), RenderError> {

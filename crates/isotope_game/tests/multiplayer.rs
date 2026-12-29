@@ -454,6 +454,7 @@ fn play_with(
         frame_time: tick,
         frames: 80,
         events,
+        scale: 1.0,
     };
     let options = WindowOptions {
         title: String::new(),
@@ -532,6 +533,24 @@ fn the_window_can_change_size() {
     assert_eq!((picture.width, picture.height), (100, 60));
 }
 
+#[test]
+fn f3_shows_the_debug_view_and_hides_it() {
+    let press = |frame| {
+        let key = Key::Function(3);
+        (frame, Event::Key { key, pressed: true })
+    };
+    let (_, without) = play(vec![], false);
+    let (_, shown) = play(vec![press(40)], false);
+    let (_, hidden) = play(vec![press(40), press(60)], false);
+    assert_eq!(difference(&without, &hidden), 0);
+    let changed = shown.rgba.as_chunks::<4>().0.iter().enumerate();
+    let old = without.rgba.as_chunks::<4>().0;
+    let changed: Vec<_> = changed.filter(|(i, p)| old[*i] != **p).collect();
+    assert!(changed.len() > 500, "{} pixels changed", changed.len());
+    // It stays in its corner.
+    assert!(changed.iter().all(|(i, _)| i % 160 < 120 && i / 160 < 45));
+}
+
 /// Remembers its title.
 #[derive(Default)]
 struct TestWindow(String);
@@ -542,6 +561,9 @@ impl Window for TestWindow {
             width: 160,
             height: 90,
         }
+    }
+    fn scale(&self) -> f32 {
+        1.0
     }
     fn set_title(&mut self, title: &str) {
         self.0 = title.into();

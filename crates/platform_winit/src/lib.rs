@@ -75,6 +75,10 @@ impl Window for Desktop {
         }
     }
 
+    fn scale(&self) -> f32 {
+        self.window.scale_factor() as f32
+    }
+
     fn set_title(&mut self, title: &str) {
         self.window.set_title(title);
     }

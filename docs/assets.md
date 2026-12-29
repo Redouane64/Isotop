@@ -1,6 +1,6 @@
 # Assets
 
-An asset is anything a game loads: a texture or a material now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project.
+An asset is anything a game loads: a texture, a material or a [font](interface.md#fonts) now, and later models, sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project.
 
     let wall = assets.load::<Texture>("textures/wall.png");
     let texture = wall.get();
@@ -54,7 +54,7 @@ Calculating the light of a map can take half a minute, so the cache keeps that t
 
 Maps have no compiled file of their own yet, so an exported game will calculate its light at the first start on each computer.
 
-The game reads textures and calculates light on a thread of its own, and shows a bar and a percentage in the window's title. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file.
+The game reads textures and calculates light on a thread of its own, and shows a bar and a percentage. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file.
 
 ## Textures
 

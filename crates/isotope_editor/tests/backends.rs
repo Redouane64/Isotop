@@ -67,6 +67,7 @@ fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(
         camera,
         clear: [0.0; 3],
         draws,
+        overlay: &Overlay::default(),
     })
 }
 

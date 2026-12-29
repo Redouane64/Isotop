@@ -9,6 +9,7 @@
 
 use glam::{Mat4, Vec3};
 use glow::HasContext;
+use overlay::OverlayPainter;
 use render_api::*;
 use std::collections::HashMap;
 
@@ -17,6 +18,7 @@ mod context;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(target_os = "macos", path = "offscreen_macos.rs")]
 mod offscreen;
+mod overlay;
 #[cfg(not(target_arch = "wasm32"))]
 mod window;
 #[cfg(not(target_arch = "wasm32"))]
@@ -75,6 +77,7 @@ pub struct GlRenderer {
     depth: glow::Renderbuffer,
     program: glow::Program,
     uniforms: Uniforms,
+    overlay: OverlayPainter,
     /// Bound as the lightmap of unlit materials, so one shader serves both.
     white: glow::Texture,
     meshes: HashMap<MeshId, Mesh>,
@@ -89,14 +92,20 @@ fn device(e: String) -> RenderError {
     RenderError::Device(e)
 }
 
-fn build_program(gl: &glow::Context, header: &str) -> Result<glow::Program, RenderError> {
+/// `sources` are the vertex and the fragment shader. The attributes get slots,
+/// and the textures units, in their order.
+fn build_program(
+    gl: &glow::Context,
+    header: &str,
+    sources: [&str; 2],
+    attributes: &[&str],
+    textures: &[&str],
+) -> Result<glow::Program, RenderError> {
     // SAFETY: every object used here was created from this context just above its use.
     unsafe {
         let program = gl.create_program().map_err(device)?;
-        for (kind, source) in [
-            (glow::VERTEX_SHADER, VERTEX),
-            (glow::FRAGMENT_SHADER, FRAGMENT),
-        ] {
+        let kinds = [glow::VERTEX_SHADER, glow::FRAGMENT_SHADER];
+        for (kind, source) in kinds.into_iter().zip(sources) {
             let shader = gl.create_shader(kind).map_err(device)?;
             gl.shader_source(shader, &format!("{header}{source}"));
             gl.compile_shader(shader);
@@ -106,7 +115,7 @@ fn build_program(gl: &glow::Context, header: &str) -> Result<glow::Program, Rend
             gl.attach_shader(program, shader);
             gl.delete_shader(shader);
         }
-        for (i, name) in ["a_position", "a_uv", "a_light_uv"].iter().enumerate() {
+        for (i, name) in attributes.iter().enumerate() {
             gl.bind_attrib_location(program, i as u32, name);
         }
         gl.link_program(program);
@@ -114,7 +123,7 @@ fn build_program(gl: &glow::Context, header: &str) -> Result<glow::Program, Rend
             return Err(device(gl.get_program_info_log(program)));
         }
         gl.use_program(Some(program));
-        for (unit, name) in ["u_albedo", "u_lightmap"].iter().enumerate() {
+        for (unit, name) in textures.iter().enumerate() {
             gl.uniform_1_i32(gl.get_uniform_location(program, name).as_ref(), unit as i32);
         }
         Ok(program)
@@ -179,7 +188,10 @@ impl GlRenderer {
                 )));
             }
         };
-        let program = build_program(&gl, header)?;
+        let attributes = ["a_position", "a_uv", "a_light_uv"];
+        let textures = ["u_albedo", "u_lightmap"];
+        let program = build_program(&gl, header, [VERTEX, FRAGMENT], &attributes, &textures)?;
+        let overlay = OverlayPainter::new(&gl, header)?;
         let white = TextureData {
             width: 1,
             height: 1,
@@ -209,6 +221,7 @@ impl GlRenderer {
                     min_alpha: uniform("u_min_alpha"),
                 },
                 program,
+                overlay,
                 white,
                 meshes: HashMap::new(),
                 textures: HashMap::new(),
@@ -329,6 +342,7 @@ impl Renderer for GlRenderer {
     }
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
+        frame.overlay.validate()?;
         let gl = &self.gl;
         let cam = &frame.camera;
         let aspect = self.width as f32 / self.height as f32;
@@ -405,6 +419,8 @@ impl Renderer for GlRenderer {
             }
             gl.bind_vertex_array(None);
         }
+        let size = [self.width, self.height];
+        self.overlay.draw(gl, frame.overlay, size, texture)?;
         self.check()
     }
 
@@ -504,6 +520,7 @@ impl Drop for GlRenderer {
                 .values()
                 .for_each(|t| self.gl.delete_texture(*t));
             self.gl.delete_texture(self.white);
+            self.overlay.delete(&self.gl);
             self.gl.delete_program(self.program);
             self.gl.delete_framebuffer(self.framebuffer);
             self.gl.delete_renderbuffer(self.color);

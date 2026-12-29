@@ -6,6 +6,7 @@ mod assets;
 mod commands;
 mod conversations;
 mod entities;
+mod interface;
 mod maps;
 mod packets;
 mod settings;
@@ -24,6 +25,8 @@ pub static TARGETS: &[Target] = &[
     assets::MATERIAL,
     assets::ENGINE_FILE,
     assets::NAME,
+    interface::FONT,
+    interface::PLAYER_TEXT,
     commands::INPUT,
     agents::HTTP,
     agents::MESSAGE,

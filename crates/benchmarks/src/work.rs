@@ -12,7 +12,7 @@ use glam::Vec3;
 use map_api::Map;
 use net_memory::Network;
 use physics_api::{Bounds, Command, PlayerState};
-use render_api::{Frame, Target};
+use render_api::{Frame, Overlay, Target};
 use std::hint::black_box;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, World};
@@ -219,6 +219,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
                     draws: &scene.draws(&figures, Duration::ZERO),
+                    overlay: &Overlay::default(),
                 })
                 .unwrap();
         }

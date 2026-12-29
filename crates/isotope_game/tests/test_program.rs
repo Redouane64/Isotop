@@ -22,6 +22,7 @@ const MODULES: &[&dyn Module] = &[
         frame_time: Duration::from_millis(16),
         frames: 20,
         events: Vec::new(),
+        scale: 1.0,
     },
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
@@ -216,6 +217,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
             draws: &scene.draws(&[], Duration::ZERO),
+            overlay: &render_api::Overlay::default(),
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba[0]
@@ -266,6 +268,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
             draws: &scene.draws(&[], Duration::ZERO),
+            overlay: &render_api::Overlay::default(),
         };
         renderer.render(&frame).unwrap();
         let color = renderer.capture().unwrap().rgba[..3].try_into().unwrap();

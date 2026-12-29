@@ -83,6 +83,7 @@ impl Game {
             },
             clear: [0.0; 3],
             draws: &[wall],
+            overlay: &Overlay::default(),
         };
         self.renderer.render(&frame).unwrap();
         let image = self.renderer.capture().unwrap();
