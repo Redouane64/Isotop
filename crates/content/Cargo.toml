@@ -13,5 +13,6 @@ layer = "rules"
 assets.workspace = true
 game_shared.workspace = true
 map_api.workspace = true
+physics_api.workspace = true
 project.workspace = true
 tracing.workspace = true

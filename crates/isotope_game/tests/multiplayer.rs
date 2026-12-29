@@ -33,7 +33,7 @@ const STILL: Command = Command {
 };
 
 fn load_map() -> LoadMap {
-    isotope_game::load_map(map_text::FORMAT, Rc::default())
+    isotope_game::load_map(map_text::FORMAT, physics_classic::BACKEND, Rc::default())
 }
 
 struct Game {

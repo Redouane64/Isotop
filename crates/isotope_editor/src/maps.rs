@@ -59,6 +59,7 @@ struct Loaded {
     name: String,
     map: Map,
     checksum: u64,
+    physics: physics_api::Backend,
     assets: Assets,
     registry: Registry,
 }
@@ -73,7 +74,9 @@ fn load(context: &Context, folder: Option<String>, map: Option<String>) -> Resul
         project: project.transpose()?,
     };
     let name = map.unwrap_or_else(|| maps.start().into());
-    let loaded = maps.load(registry.take().map_err(Error::failed)?, &name);
+    let format = registry.take().map_err(Error::failed)?;
+    let physics = registry.take().map_err(Error::failed)?;
+    let loaded = maps.load(format, physics, &name);
     let (file, loaded) = match folder {
         Some(folder) => (
             format!("{folder}/{name}"),
@@ -89,6 +92,7 @@ fn load(context: &Context, folder: Option<String>, map: Option<String>) -> Resul
         name,
         map,
         checksum,
+        physics,
         assets: assets.map_err(Error::failed)?,
         registry,
     })
@@ -291,7 +295,6 @@ fn rounded(position: Vec3) -> [f64; 3] {
 
 fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let mut loaded = load(context, input.folder, input.map)?;
-    let physics: physics_api::Backend = loaded.registry.take().map_err(Error::failed)?;
     let LocalNetwork(network) = loaded.registry.take().map_err(Error::failed)?;
     let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let open = || network.open(any).map_err(Error::failed);
@@ -305,7 +308,7 @@ fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
         max_players: 1,
         entity_types: loaded.registry.take().unwrap_or_default(),
     };
-    let mut server = Server::new(transport, physics, config).map_err(Error::failed)?;
+    let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
     let (map, checksum) = (Rc::new(loaded.map), loaded.checksum);
     let textures = map.textures.clone();
     let place = |player: &PlayerState, ground: Option<usize>| Place {
@@ -317,7 +320,7 @@ fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
         }),
     };
     let load_map = move |_: &str| Ok(((*map).clone(), checksum));
-    let session = Session::new(open()?, address, physics, Box::new(load_map));
+    let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
     let mut session = session.map_err(Error::failed)?;
 
     let mut now = Duration::ZERO;

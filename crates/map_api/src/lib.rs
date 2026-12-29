@@ -51,6 +51,8 @@ pub struct Light {
 /// Where a player appears.
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
     /// The middle of the player's feet.
     pub position: Vec3,
     /// Radians around +Z; 0 looks along +X.

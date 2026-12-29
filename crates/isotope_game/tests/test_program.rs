@@ -180,6 +180,12 @@ fn a_new_project_can_be_played() {
         play(Some("maps/other.map")).unwrap_err(),
         "maps/other.map, line 4: unknown statement \"bax\""
     );
+    let hole = map.replace("spawn at 7", "spawn at 17");
+    std::fs::write(folder.join("maps/other.map"), hole).unwrap();
+    assert_eq!(
+        play(Some("maps/other.map")).unwrap_err(),
+        "maps/other.map, line 2: there is no floor below this spawn"
+    );
     std::fs::remove_dir_all(parent).unwrap();
 }
 
@@ -294,13 +300,22 @@ fn a_changed_material_appears_while_the_map_is_open() {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    // A mistake shows magenta and black squares.
+    // A mistake or a missing file shows magenta and black squares.
+    let mut wait_for = |is_expected: fn([u8; 3]) -> bool| {
+        let start = Instant::now();
+        while !is_expected(frame().0) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let is_placeholder = |color: [u8; 3]| matches!(color, [50..=255, 0, 50..=255]);
     std::fs::write(&file, "texture = 'dark'\nglow = 'no'").unwrap();
-    let start = Instant::now();
-    while !matches!(frame(), ([50..=255, 0, 50..=255], None)) {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_for(is_placeholder);
+    // Seen through completely, it shows the background.
+    std::fs::write(&file, "texture = 'dark'\ntransparency = 'blended'").unwrap();
+    wait_for(|color| color == [0; 3]);
+    std::fs::remove_file(&file).unwrap();
+    wait_for(is_placeholder);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
