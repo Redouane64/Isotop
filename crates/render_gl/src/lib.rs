@@ -7,7 +7,7 @@
 //! attributes, sampler objects or instanced attributes. That keeps Intel HD
 //! 3000, which stops at OpenGL 3.1, in range.
 
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use glow::HasContext;
 use render_api::*;
 use std::collections::HashMap;
@@ -27,10 +27,11 @@ in vec3 a_position;
 in vec2 a_uv;
 in vec2 a_light_uv;
 uniform mat4 u_mvp;
+uniform vec3 u_uv; // Offset and scale.
 out vec2 v_uv;
 out vec2 v_light_uv;
 void main() {
-    v_uv = a_uv;
+    v_uv = a_uv * u_uv.z + u_uv.xy;
     v_light_uv = a_light_uv;
     gl_Position = u_mvp * vec4(a_position, 1.0);
 }";
@@ -40,9 +41,14 @@ in vec2 v_uv;
 in vec2 v_light_uv;
 uniform sampler2D u_albedo;
 uniform sampler2D u_lightmap;
+uniform float u_glow;
+uniform float u_min_alpha;
 out vec4 o_color;
 void main() {
-    o_color = vec4(texture(u_albedo, v_uv).rgb * texture(u_lightmap, v_light_uv).rgb, 1.0);
+    vec4 color = texture(u_albedo, v_uv);
+    if (color.a < u_min_alpha) discard;
+    vec3 light = min(texture(u_lightmap, v_light_uv).rgb + u_glow, 1.0);
+    o_color = vec4(color.rgb * light, color.a);
 }";
 
 struct Mesh {
@@ -50,6 +56,14 @@ struct Mesh {
     vertices: glow::Buffer,
     indices: glow::Buffer,
     count: i32,
+    middle: Vec3,
+}
+
+struct Uniforms {
+    mvp: Option<glow::UniformLocation>,
+    uv: Option<glow::UniformLocation>,
+    glow: Option<glow::UniformLocation>,
+    min_alpha: Option<glow::UniformLocation>,
 }
 
 pub struct GlRenderer {
@@ -60,7 +74,7 @@ pub struct GlRenderer {
     color: glow::Renderbuffer,
     depth: glow::Renderbuffer,
     program: glow::Program,
-    mvp: Option<glow::UniformLocation>,
+    uniforms: Uniforms,
     /// Bound as the lightmap of unlit materials, so one shader serves both.
     white: glow::Texture,
     meshes: HashMap<MeshId, Mesh>,
@@ -112,23 +126,32 @@ fn upload_texture(gl: &glow::Context, data: &TextureData) -> Result<glow::Textur
         Wrap::Repeat => glow::REPEAT,
         Wrap::Clamp => glow::CLAMP_TO_EDGE,
     } as i32;
-    // SAFETY: callers validated that `rgba` holds width * height * 4 bytes.
+    // SAFETY: callers validated the data, so every version has all its bytes.
     unsafe {
         let texture = gl.create_texture().map_err(device)?;
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-        gl.tex_image_2d(
-            glow::TEXTURE_2D,
-            0,
-            glow::RGBA8 as i32,
-            data.width as i32,
-            data.height as i32,
-            0,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(data.rgba)),
-        );
+        let mut last = 0;
+        for (level, (width, height, rgba)) in (0..).zip(data.versions()) {
+            last = level;
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                level,
+                glow::RGBA8 as i32,
+                width as i32,
+                height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(rgba)),
+            );
+        }
+        let shrink = match data.has_smaller {
+            true => glow::LINEAR_MIPMAP_LINEAR,
+            false => glow::LINEAR,
+        } as i32;
         for (key, value) in [
-            (glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32),
+            (glow::TEXTURE_MAX_LEVEL, last),
+            (glow::TEXTURE_MIN_FILTER, shrink),
             (glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32),
             (glow::TEXTURE_WRAP_S, wrap),
             (glow::TEXTURE_WRAP_T, wrap),
@@ -162,6 +185,7 @@ impl GlRenderer {
             height: 1,
             rgba: &[255; 4],
             wrap: Wrap::Clamp,
+            has_smaller: false,
         };
         let white = upload_texture(&gl, &white)?;
         // SAFETY: plain calls on a current context, with objects created here.
@@ -171,13 +195,19 @@ impl GlRenderer {
             let framebuffer = gl.create_framebuffer().map_err(device)?;
             let color = gl.create_renderbuffer().map_err(device)?;
             let depth = gl.create_renderbuffer().map_err(device)?;
+            let uniform = |name| gl.get_uniform_location(program, name);
             let mut renderer = Self {
                 width: 0,
                 height: 0,
                 framebuffer,
                 color,
                 depth,
-                mvp: gl.get_uniform_location(program, "u_mvp"),
+                uniforms: Uniforms {
+                    mvp: uniform("u_mvp"),
+                    uv: uniform("u_uv"),
+                    glow: uniform("u_glow"),
+                    min_alpha: uniform("u_min_alpha"),
+                },
                 program,
                 white,
                 meshes: HashMap::new(),
@@ -267,6 +297,7 @@ impl Renderer for GlRenderer {
                 vertices: vertex_buffer,
                 indices: index_buffer,
                 count: data.indices.len() as i32,
+                middle: data.middle(),
             }
         };
         self.check()?;
@@ -316,26 +347,59 @@ impl Renderer for GlRenderer {
             gl.viewport(0, 0, self.width, self.height);
             gl.enable(glow::DEPTH_TEST);
             gl.enable(glow::CULL_FACE);
+            gl.color_mask(true, true, true, true);
+            gl.depth_mask(true);
             gl.clear_color(r, g, b, 1.0);
             gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+            // The picture itself is never see-through, so its alpha stays 1.
+            gl.color_mask(true, true, true, false);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
-            for draw in frame.draws {
+            for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
                 let mesh = self
                     .meshes
                     .get(&draw.mesh)
                     .ok_or(RenderError::UnknownMesh(draw.mesh))?;
-                let (albedo, lightmap) = match draw.material {
-                    Material::Unlit { albedo } => (texture(albedo)?, self.white),
-                    Material::Lightmapped { albedo, lightmap } => {
-                        (texture(albedo)?, texture(lightmap)?)
+                let transparency = draw.material.transparency();
+                let (albedo, lightmap, glow, [x, y], scale) = match draw.material {
+                    Material::Unlit { albedo } => {
+                        (texture(albedo)?, self.white, 0.0, [0.0; 2], 1.0)
                     }
+                    Material::Lightmapped {
+                        albedo,
+                        lightmap,
+                        transparency: _,
+                        glow,
+                        uv_scale,
+                        uv_offset,
+                    } => (
+                        texture(albedo)?,
+                        texture(lightmap)?,
+                        glow,
+                        uv_offset,
+                        uv_scale,
+                    ),
                 };
+                let is_blended = transparency == Transparency::Blended;
+                match is_blended {
+                    true => gl.enable(glow::BLEND),
+                    false => gl.disable(glow::BLEND),
+                }
+                gl.depth_mask(!is_blended);
+                let min_alpha = match transparency {
+                    Transparency::CutOut => 0.5,
+                    _ => 0.0,
+                };
+                let uniforms = &self.uniforms;
+                gl.uniform_1_f32(uniforms.min_alpha.as_ref(), min_alpha);
+                gl.uniform_1_f32(uniforms.glow.as_ref(), glow);
+                gl.uniform_3_f32(uniforms.uv.as_ref(), x, y, scale);
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));
                 gl.active_texture(glow::TEXTURE0);
                 gl.bind_texture(glow::TEXTURE_2D, Some(albedo));
                 let mvp = (view_proj * draw.transform).to_cols_array();
-                gl.uniform_matrix_4_f32_slice(self.mvp.as_ref(), false, &mvp);
+                gl.uniform_matrix_4_f32_slice(uniforms.mvp.as_ref(), false, &mvp);
                 gl.bind_vertex_array(Some(mesh.vao));
                 gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }

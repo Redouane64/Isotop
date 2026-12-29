@@ -4,7 +4,8 @@
 //! Prepares a map on a thread of its own. Meanwhile frames go on, and with them
 //! the connection, because a server drops a client that stays silent.
 
-use assets::{Asset, Assets, Handle, Texture};
+use assets::{Assets, Error, Material, Texture};
+use content::Found;
 use map_api::Map;
 use map_build::Level;
 use std::sync::Arc;
@@ -20,14 +21,14 @@ const TEXTURE_SHARE: f32 = 0.2;
 
 /// Everything about a map that takes long to make, ready for a renderer.
 pub struct Contents {
-    pub(crate) textures: Vec<Picture>,
-    pub(crate) level: Level,
+    /// In the order of `Map::textures`.
+    pub(crate) surfaces: Vec<Surface>,
+    pub level: Level,
 }
 
-pub(crate) struct Picture {
-    pub texture: Arc<Texture>,
-    /// If it comes from a file: that, and which version of it this is.
-    pub file: Option<(Handle<Texture>, u64)>,
+pub(crate) struct Surface {
+    pub material: Found<Material>,
+    pub texture: Found<Texture>,
 }
 
 impl Contents {
@@ -38,44 +39,45 @@ impl Contents {
         assets: &Assets,
         mut on_progress: impl FnMut(f32) -> bool,
     ) -> Result<Self, String> {
-        let mut textures = Vec::new();
+        let mut surfaces = Vec::new();
         let mut bytes = 0;
         for name in &map.textures {
-            let file = content::texture_file(name);
-            let no_file =
-                assets.read(&file, Texture::MAX_FILE_BYTES) == Err(assets::Error::Missing);
-            let own = content::texture(name).filter(|_| no_file);
-            textures.push(match own {
-                Some(texture) => Picture {
-                    texture: Arc::new(texture),
-                    file: None,
-                },
-                None => {
-                    let asset = assets.load::<Texture>(&file);
-                    let mut seen = 0;
-                    let texture = asset.changed(&mut seen).unwrap_or_else(|| asset.get());
-                    bytes += texture.rgba.len();
-                    if bytes > MAX_TEXTURE_BYTES {
-                        return Err(TOO_MANY_TEXTURES.into());
-                    }
-                    Picture {
-                        texture,
-                        file: Some((asset, seen)),
-                    }
-                }
-            });
-            let share = textures.len() as f32 / map.textures.len() as f32;
+            let material = content::material(assets, name);
+            let texture = content::texture(assets, material.get());
+            bytes += texture.get().rgba.len();
+            if bytes > MAX_TEXTURE_BYTES {
+                return Err(TOO_MANY_TEXTURES.into());
+            }
+            surfaces.push(Surface { material, texture });
+            let share = surfaces.len() as f32 / map.textures.len() as f32;
             if !on_progress(share * TEXTURE_SHARE) {
                 return Err("the map is no longer needed".into());
             }
         }
-        let level = map_build::light(map, assets, |share| {
+        let see_through = surfaces.iter().map(|s| s.material.get().is_see_through());
+        let see_through: Vec<bool> = see_through.collect();
+        let level = map_build::light(map, &see_through, assets, |share| {
             on_progress(TEXTURE_SHARE + share * (1.0 - TEXTURE_SHARE))
         });
         Ok(Self {
-            textures,
+            surfaces,
             level: level.map_err(|error| error.to_string())?,
         })
+    }
+
+    /// The files of materials and textures that have a problem, and what it is.
+    /// No file comes twice.
+    pub fn problems(&self) -> Vec<(&str, Error)> {
+        let mut problems: Vec<(&str, Error)> = Vec::new();
+        for surface in &self.surfaces {
+            let both = [surface.material.problem(), surface.texture.problem()];
+            for (file, error) in both.into_iter().flatten() {
+                if problems.iter().all(|(other, _)| *other != file) {
+                    problems.push((file, error));
+                }
+            }
+        }
+        problems
     }
 }
 

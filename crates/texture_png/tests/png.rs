@@ -61,17 +61,13 @@ fn every_kind_of_png_becomes_rgba() {
     ];
     for (color, depth, data, rgba) in cases {
         let texture = import(&png((2, 1), color, depth, data)).unwrap();
-        let expected = Texture {
-            width: 2,
-            height: 1,
-            rgba: rgba.into(),
-        };
+        let expected = Texture::new(2, 1, rgba.into()).unwrap();
         assert_eq!(texture, expected, "{color:?} {depth:?}");
     }
 }
 
 #[test]
-fn the_largest_size_is_2048() {
+fn pictures_above_2048_are_reduced_and_above_4096_refused() {
     let gray = |width: u32, height: u32| {
         let data = vec![0; (width * height) as usize];
         import(&png(
@@ -82,10 +78,17 @@ fn the_largest_size_is_2048() {
         ))
     };
     let largest = gray(2048, 2048).unwrap();
-    assert_eq!(largest.rgba.len(), 2048 * 2048 * 4);
-    for (width, height) in [(2049, 1), (1, 2049)] {
+    assert_eq!(
+        (largest.width, largest.height, largest.reduced_from),
+        (2048, 2048, None)
+    );
+    let reduced = gray(4096, 2048).unwrap();
+    assert_eq!((reduced.width, reduced.height), (2048, 1024));
+    assert_eq!(reduced.reduced_from, Some((4096, 2048)));
+    for (width, height) in [(4097, 1), (1, 4097)] {
         let error = gray(width, height).unwrap_err();
-        assert!(error.contains("2048 x 2048"), "{error}");
+        assert!(error.message.contains("4096 x 4096"), "{error}");
+        assert!(error.fix.unwrap().contains("2048"));
     }
 }
 
@@ -116,6 +119,9 @@ fn a_palette_of_a_wrong_size_is_refused() {
         import(&file)
     };
     assert!(with_palette(3 * 256).is_ok());
-    assert_eq!(with_palette(5).unwrap_err(), "has a damaged palette");
+    assert_eq!(
+        with_palette(5).unwrap_err().message,
+        "has a damaged palette"
+    );
     assert!(with_palette(3 * 257).is_err());
 }

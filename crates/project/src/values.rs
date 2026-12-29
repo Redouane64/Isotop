@@ -6,7 +6,7 @@
 
 use std::fmt;
 use std::marker::PhantomData;
-use std::ops::Deref;
+use std::ops::{Deref, RangeInclusive};
 
 use assets::{Name, is_portable_name};
 use serde::de::{Deserialize, Deserializer, Error, Unexpected, Visitor};
@@ -156,4 +156,31 @@ impl<'de, const MIN: u32, const MAX: u32> Deserialize<'de> for Number<MIN, MAX> 
         }
         deserializer.deserialize_i64(Whole)
     }
+}
+
+/// A number with or without decimals.
+pub fn number_within<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    range: RangeInclusive<f64>,
+) -> Result<f64, D::Error> {
+    struct Within(RangeInclusive<f64>);
+    impl Visitor<'_> for Within {
+        type Value = f64;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            write!(f, "a number from {} to {}", self.0.start(), self.0.end())
+        }
+
+        fn visit_i64<E: Error>(self, n: i64) -> Result<f64, E> {
+            self.visit_f64(n as f64)
+        }
+
+        fn visit_f64<E: Error>(self, n: f64) -> Result<f64, E> {
+            match self.0.contains(&n) {
+                true => Ok(n),
+                false => Err(E::invalid_value(Unexpected::Float(n), &self)),
+            }
+        }
+    }
+    deserializer.deserialize_f64(Within(range))
 }

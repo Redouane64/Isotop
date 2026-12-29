@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::Asset;
+use crate::{Asset, Mistake};
 
-type Import = dyn Fn(&[u8]) -> Result<Vec<u8>, String> + Send + Sync;
+type Import = dyn Fn(&[u8]) -> Result<Vec<u8>, Mistake> + Send + Sync;
 
 /// Turns one type of source file into something the engine uses.
 pub struct Importer {
@@ -23,7 +23,7 @@ impl Importer {
         name: &'static str,
         version: u32,
         endings: &'static [&'static str],
-        import: fn(&[u8]) -> Result<T, String>,
+        import: fn(&[u8]) -> Result<T, Mistake>,
     ) -> Self {
         Self {
             name,

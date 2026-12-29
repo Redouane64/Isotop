@@ -85,6 +85,14 @@ impl Bounds {
     }
 }
 
+/// What a player touched while moving, for sounds and effects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Touched {
+    /// What the player stands on now, as its position in `Map::textures`. The
+    /// physics knows no more about it. `None` in the air and on other players.
+    pub ground: Option<usize>,
+}
+
 pub trait Physics {
     /// Moves a player by `seconds`. The same input always gives the same
     /// result, as long as the movers are in the same places. `others` are solid,
@@ -95,7 +103,7 @@ pub trait Physics {
         command: &Command,
         others: &[Bounds],
         seconds: f32,
-    );
+    ) -> Touched;
 
     /// Moves the shapes of one entity, from where they are to `to`. Players who
     /// stand on them come along, and players in the way are pushed. If one of

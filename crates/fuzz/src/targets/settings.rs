@@ -19,6 +19,7 @@ author = "Ada \"A\" Lovelace"
 license = 'MIT'
 start_map = "maps/town/start.map"
 modules = [ "doors" , "lifts" ]
+texture_size = 1_024
 
 [models.small_prop]
 triangles = 2000
@@ -154,6 +155,8 @@ fn check_project(settings: &ProjectSettings) {
     for name in map.split('/') {
         assert!(!name.is_empty() && !name.starts_with('.') && !name.ends_with(['.', ' ']));
     }
+
+    assert!((1..=HARD_LIMIT.texture_size).contains(&settings.texture_size()));
 
     let models = settings.models;
     for budget in [

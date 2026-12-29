@@ -25,13 +25,13 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `isotope_game`, `isotope_server` | The game and the dedicated server |
 | `isotope_editor` | The Isotope Editor. So far it is a [command line](docs/commands.md) without a window. |
 | `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
-| `content` | The engine's own maps and textures, and the maps of projects |
+| `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
-| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures |
+| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
