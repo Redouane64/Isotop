@@ -52,6 +52,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
         textures: _, // Faces only hold their position in the list.
         spawns: _,   // Only where they lead to matters.
         entities: _,
+        volumes: _, // Nobody sees them.
     } = map;
     let mut bytes = map_visibility::reached(map);
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
