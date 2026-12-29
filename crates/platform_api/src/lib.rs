@@ -76,6 +76,9 @@ pub enum Event {
 pub trait Window {
     /// Where a renderer should draw to appear in this window.
     fn target(&self) -> Target;
+    /// How much larger than usual the person wants text and buttons on this
+    /// screen: 1.5 for 150%. It can change while the program runs.
+    fn scale(&self) -> f32;
     fn set_title(&mut self, title: &str);
     /// Hides the pointer and keeps it in the window, for looking around.
     fn capture_mouse(&mut self, captured: bool);

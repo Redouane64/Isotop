@@ -33,10 +33,12 @@ physics_classic.workspace = true
 png.workspace = true
 project.workspace = true
 render_api.workspace = true
+render_soft.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 texture_png.workspace = true
+ui.workspace = true
 world.workspace = true
 
 [dev-dependencies]

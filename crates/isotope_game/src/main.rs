@@ -22,7 +22,8 @@ isotope-game [options]
                          or else the first that works)
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
-Control ducks, Shift walks. On macOS, Control+Command+F switches full screen.";
+Control ducks, Shift walks. F3 shows frame times and the position. On macOS,
+Control+Command+F switches full screen.";
 
 #[derive(Default)]
 struct Arguments {

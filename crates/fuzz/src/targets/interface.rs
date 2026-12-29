@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Fonts of projects, and text of other players.
+
+use crate::{Shape, Target};
+use assets::Asset;
+use glam::Vec3;
+use render_api::{Camera, Frame, Target as Place};
+use std::sync::Arc;
+use std::time::Duration;
+use ui::{Align, Font, TextStyle, Ui, untrusted};
+
+const MIB: usize = 1 << 20;
+/// Few letters, so that most of the damage hits something that is used.
+const LATIN: &[u8] = include_bytes!("../../fonts/latin.ttf");
+const ARABIC: &[u8] = include_bytes!("../../fonts/arabic.ttf");
+const EXPLOSION: &[u8] = include_bytes!("../../../ui/tests/explosion.ttf");
+
+/// Draws text on a real renderer, which refuses what makes no sense.
+fn draw(font: Option<Font>, texts: &[&str]) {
+    let (width, height) = (480, 270);
+    let mut renderer = (render_soft::BACKEND.create)(Place::Offscreen { width, height }).unwrap();
+    let mut ui = Ui::new();
+    if let Some(font) = font {
+        ui.set_font(Arc::new(font));
+    }
+    let screen = ui.begin([width, height], 1.0);
+    for text in texts {
+        for (size, align) in [(16.0, Align::Start), (90.0, Align::Center)] {
+            let style = TextStyle {
+                size,
+                align,
+                ..Default::default()
+            };
+            let used = ui.text(screen, text, &style);
+            assert!(used.is_finite() && used.min_element() >= 0.0);
+        }
+    }
+    let overlay = ui.finish(renderer.as_mut()).unwrap();
+    let camera = Camera {
+        position: Vec3::ZERO,
+        yaw: 0.0,
+        pitch: 0.0,
+        fov_y: 1.0,
+        near: 0.1,
+        far: 1.0,
+    };
+    let frame = Frame {
+        camera,
+        clear: [0.0; 3],
+        draws: &[],
+        overlay,
+    };
+    renderer.render(&frame).unwrap();
+}
+
+pub const FONT: Target = Target {
+    name: "font",
+    readers: &["ui::font::import", "ui::font::Font::decode"],
+    shape: Shape::Packet,
+    seeds: || [LATIN, ARABIC, EXPLOSION].map(Into::into).into(),
+    max_len: 16 * 1024,
+    max_memory: 64 * MIB,
+    max_time: Duration::from_secs(5),
+    run: |input| {
+        let Ok(font) = ui::import(input) else {
+            return false;
+        };
+        assert!(font.encode() == input);
+        draw(Some(font), &["AVÅ fifé.\nAVA 1السَّلام,"]);
+        true
+    },
+};
+
+pub const PLAYER_TEXT: Target = Target {
+    name: "player_text",
+    readers: &[],
+    shape: Shape::Text(&[
+        "\u{202e}",
+        "\u{202c}",
+        "\u{2066}",
+        "\u{2067}",
+        "\u{2068}",
+        "\u{2069}",
+        "\u{200d}",
+        "\u{200f}",
+        "\u{2029}",
+        "\u{301}",
+        "\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}",
+        "\u{0}",
+        "\u{1b}[31m",
+        "\u{fffd}",
+        "\u{e0041}",
+        "\u{fe0f}",
+        "\u{1f468}\u{200d}\u{1f469}",
+        "ﷺ",
+        "漢字",
+        "שלום",
+        "हिन्दी",
+        "ไทย",
+        "ab",
+        "12",
+        "\t",
+    ]),
+    seeds: || {
+        let text = "Hello Привет 42 (ok)\nالسَّلام عليكم 3 b, c\n\u{2067}a\u{2069} e\u{301}";
+        vec![text.into(), text.replace(' ', "").into()]
+    },
+    // Longer than what is drawn.
+    max_len: 32 * 1024,
+    max_memory: 64 * MIB,
+    max_time: Duration::from_secs(5),
+    run: |input| {
+        let Ok(text) = std::str::from_utf8(input) else {
+            return false;
+        };
+        let safe = untrusted(text, 40);
+        let inside = safe.strip_prefix('\u{2068}').unwrap();
+        let inside = inside.strip_suffix('\u{2069}').unwrap();
+        assert!(inside.chars().count() <= 40);
+        let forbidden = |c: char| {
+            c.is_control() || "\u{2028}\u{2029}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}".contains(c)
+        };
+        assert!(!inside.contains(forbidden));
+        assert!(!inside.contains(['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}']));
+        draw(None, &[text, &format!("{safe}: hi")]);
+        true
+    },
+};

@@ -85,6 +85,7 @@ mod tests {
                     camera,
                     clear,
                     draws,
+                    overlay: &Default::default(),
                 };
                 renderer.render(&frame).unwrap();
                 renderer.capture().unwrap().rgba

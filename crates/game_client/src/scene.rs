@@ -337,50 +337,6 @@ fn create_texture(
     })
 }
 
-/// Shows how much of a map is prepared.
-pub struct ProgressBar {
-    back: Draw,
-    front: Draw,
-}
-
-impl ProgressBar {
-    pub fn new(renderer: &mut dyn Renderer) -> Result<Self, RenderError> {
-        let mesh = create_cube(renderer)?;
-        let mut part = |color| -> Result<Draw, RenderError> {
-            let albedo = shaded(renderer, color)?;
-            Ok(Draw {
-                mesh,
-                material: Material::Unlit { albedo },
-                transform: Mat4::IDENTITY,
-            })
-        };
-        Ok(Self {
-            back: part([70, 70, 70])?,
-            front: part([255, 180, 60])?,
-        })
-    }
-
-    /// For a camera at the origin that looks along +X. `share` is from 0 to 1.
-    pub fn draws(&self, share: f32) -> [Draw; 2] {
-        const WIDTH: f32 = 0.6;
-        // The left end stays where it is.
-        let middle = Vec3::new(0.95, WIDTH * (1.0 - share) / 2.0, 0.0);
-        // Without any size it could not be drawn.
-        let size = Vec3::new(0.01, WIDTH * share.max(0.001), 0.03);
-        [
-            Draw {
-                transform: Mat4::from_translation(Vec3::X)
-                    * Mat4::from_scale(Vec3::new(0.01, WIDTH, 0.03)),
-                ..self.back
-            },
-            Draw {
-                transform: Mat4::from_translation(middle) * Mat4::from_scale(size),
-                ..self.front
-            },
-        ]
-    }
-}
-
 /// Legs, a body, a head and a visor that shows which way it looks.
 fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw>, RenderError> {
     let mesh = create_cube(renderer)?;

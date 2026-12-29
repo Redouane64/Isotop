@@ -23,6 +23,7 @@ pub const MODULES: &[&dyn Module] = &[
     &map_text::TextModule,
     &material_toml::MaterialModule,
     &texture_png::PngModule,
+    &ui::FontModule,
     &mechanisms::MechanismsModule,
     &mcp::McpModule,
 ];

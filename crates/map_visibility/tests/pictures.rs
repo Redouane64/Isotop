@@ -73,6 +73,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                         camera,
                         clear,
                         draws,
+                        overlay: &Default::default(),
                     };
                     renderer.render(&frame).unwrap();
                     renderer.capture().unwrap().rgba

@@ -18,7 +18,7 @@ use modules::Registry;
 use net_api::LocalNetwork;
 use physics_api::PlayerState;
 use project::{MachineSettings, Workspace};
-use render_api::{Frame, Image, Renderers, Target};
+use render_api::{Frame, Image, Overlay, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -447,6 +447,7 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
         camera: camera(position, yaw, input.pitch.to_radians()),
         clear: [0.0; 3],
         draws: &[],
+        overlay: &Overlay::default(),
     };
 
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;

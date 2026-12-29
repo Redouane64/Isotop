@@ -10,8 +10,10 @@ mod movers;
 pub mod scene;
 pub mod session;
 pub mod view;
+mod views;
 
 use assets::Assets;
+use content::Found;
 use glam::Vec3;
 use loading::Loading;
 use map_api::Map;
@@ -19,7 +21,7 @@ use net_api::Transport;
 use physics_api::Command;
 use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
-use scene::{ProgressBar, Scene};
+use scene::Scene;
 use session::Session;
 use std::collections::HashSet;
 use std::error::Error;
@@ -27,12 +29,16 @@ use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use ui::{Font, Ui};
 use view::View;
+use views::DebugView;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
 const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
+/// Shows or hides the debug view.
+const DEBUG_KEY: Key = Key::Function(3);
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -48,7 +54,7 @@ pub struct Config {
     pub server: SocketAddr,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
-    /// The materials and textures of maps.
+    /// The materials and textures of maps, and the font.
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub companion: Option<Companion>,
@@ -62,13 +68,15 @@ pub struct Client {
     open_renderer: OpenRenderer,
     companion: Option<Companion>,
     renderer: Option<Box<dyn Renderer>>,
-    progress_bar: Option<ProgressBar>,
+    /// Of the picture, in pixels.
+    size: [u32; 2],
+    ui: Ui,
+    font: Found<Font>,
+    debug_view: DebugView,
     loading: Option<Loading>,
     scene: Option<Scene>,
     held: HashSet<Key>,
     looking: bool,
-    /// The width of the window divided by its height.
-    aspect: f32,
     mouse_speed: f32,
     yaw: f32,
     pitch: f32,
@@ -76,6 +84,10 @@ pub struct Client {
 
 impl Client {
     pub fn new(config: Config) -> Result<Self, getrandom::Error> {
+        let own_font = (*Font::built_in()).clone();
+        let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
+        let mut ui = Ui::new();
+        ui.set_font(font.get().clone());
         Ok(Self {
             session: Session::new(
                 config.transport,
@@ -87,12 +99,14 @@ impl Client {
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
-            progress_bar: None,
+            size: [1; 2],
+            ui,
+            font,
+            debug_view: DebugView::default(),
             loading: None,
             scene: None,
             held: HashSet::new(),
             looking: false,
-            aspect: 1.0,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             yaw: 0.0,
             pitch: 0.0,
@@ -165,16 +179,14 @@ impl Client {
 impl App for Client {
     fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
         let target = window.target();
-        let (Target::Window { width, height, .. } | Target::Offscreen { width, height }) = target;
-        self.aspect = width as f32 / height as f32;
-        let mut renderer = (self.open_renderer)(target)?;
+        self.size = target.size();
+        let renderer = (self.open_renderer)(target)?;
         let info = renderer.info();
         tracing::info!(
             renderer = info.backend,
             device = info.device,
             "renderer ready"
         );
-        self.progress_bar = Some(ProgressBar::new(renderer.as_mut())?);
         self.renderer = Some(renderer);
         window.set_title("Isotope - connecting");
         Ok(())
@@ -183,7 +195,7 @@ impl App for Client {
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
         match event {
             Event::Resized { width, height } => {
-                self.aspect = width as f32 / height as f32;
+                self.size = [width, height];
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(width, height)?;
                 }
@@ -192,6 +204,10 @@ impl App for Client {
                 key: Key::Escape,
                 pressed: true,
             } => self.look(window, false),
+            Event::Key {
+                key: DEBUG_KEY,
+                pressed: true,
+            } => self.debug_view.is_on = !self.debug_view.is_on,
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
             }
@@ -233,23 +249,34 @@ impl App for Client {
         if let Some(scene) = &mut self.scene {
             scene.refresh(renderer.as_mut(), &self.assets)?;
         }
+        if self.font.refresh() {
+            self.ui.set_font(self.font.get().clone());
+        }
+        let screen = self.ui.begin(self.size, window.scale());
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => {
                 let camera = scene::camera(eye, self.yaw, self.pitch);
-                let view = View::new(&camera, self.aspect);
+                let [width, height] = self.size.map(|n| n as f32);
+                let view = View::new(&camera, width / height);
                 let (figures, movers) = (self.session.figures(now), self.session.movers(now));
                 (camera, scene.draws(Some(&view), &figures, &movers, now))
             }
             _ => {
-                let bar = self.progress_bar.as_ref().zip(self.loading.as_ref());
-                let bar = bar.map(|(bar, loading)| bar.draws(loading.progress()).to_vec());
-                (scene::camera(Vec3::ZERO, 0.0, 0.0), bar.unwrap_or_default())
+                if let Some(loading) = &self.loading {
+                    views::loading(&mut self.ui, screen, loading.progress());
+                }
+                (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
         };
+        self.debug_view.count_frame(now);
+        let position = self.session.player().map(|player| player.position);
+        self.debug_view.draw(&mut self.ui, screen, position);
+        let overlay = self.ui.finish(renderer.as_mut())?;
         renderer.render(&Frame {
             camera,
             clear: [0.0; 3],
             draws: &draws,
+            overlay,
         })?;
         renderer.present()?;
         Ok(Flow::Continue)

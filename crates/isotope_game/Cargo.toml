@@ -43,6 +43,7 @@ render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 texture_png.workspace = true
 tracing.workspace = true
+ui.workspace = true
 world.workspace = true
 
 [dev-dependencies]

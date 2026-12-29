@@ -17,6 +17,8 @@ pub struct Scripted {
     pub frames: u32,
     /// Each event is sent just before the frame it is listed with.
     pub events: Vec<(u32, Event)>,
+    /// What `Window::scale` returns.
+    pub scale: f32,
 }
 
 impl Module for Scripted {
@@ -37,6 +39,7 @@ impl Module for Scripted {
 struct Offscreen {
     width: u32,
     height: u32,
+    scale: f32,
 }
 
 impl Window for Offscreen {
@@ -45,6 +48,9 @@ impl Window for Offscreen {
             width: self.width,
             height: self.height,
         }
+    }
+    fn scale(&self) -> f32 {
+        self.scale
     }
     fn set_title(&mut self, _title: &str) {}
     fn capture_mouse(&mut self, _captured: bool) {}
@@ -59,12 +65,13 @@ impl Platform for Scripted {
         let mut window = Offscreen {
             width: options.width,
             height: options.height,
+            scale: self.scale,
         };
         app.start(&mut window).map_err(PlatformError::App)?;
         for frame in 0..self.frames {
             for &(_, event) in self.events.iter().filter(|(at, _)| *at == frame) {
                 if let Event::Resized { width, height } = event {
-                    window = Offscreen { width, height };
+                    (window.width, window.height) = (width, height);
                 }
                 if app.event(&mut window, event).map_err(PlatformError::App)? == Flow::Exit {
                     return Ok(());

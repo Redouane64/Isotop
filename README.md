@@ -8,7 +8,7 @@ This is an early start: a lit room where players on a dedicated server see each 
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks and Shift walks. To make a game of your own, create a project and play it:
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks and Shift walks. F3 shows frame times and your position. To make a game of your own, create a project and play it:
 
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game
@@ -26,6 +26,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `isotope_editor` | The Isotope Editor. So far it is a [command line](docs/commands.md) without a window. |
 | `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
+| `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
@@ -47,4 +48,4 @@ The design is in [docs/architecture.md](docs/architecture.md), and planned work 
 
 ## License
 
-[MIT](LICENSE), copyright (c) 2026 Redhouane Sobaihi.
+[MIT](LICENSE), copyright (c) 2026 Redhouane Sobaihi. The [fonts](crates/ui/fonts/README.md) in the programs have the SIL Open Font License.

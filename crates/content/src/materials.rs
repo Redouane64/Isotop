@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use assets::{Asset, Assets, Error, Handle, Material, Texture};
 
-/// Something that a map names: a file of the project, or else the engine's own.
+/// Something that a map or the game names: a file of the project, or else the engine's own.
 pub struct Found<T> {
     name: String,
     newest: Arc<T>,
@@ -14,7 +14,8 @@ pub struct Found<T> {
 }
 
 impl<T: Asset> Found<T> {
-    fn new(assets: &Assets, name: String, own: Option<T>) -> Self {
+    /// `own` is the engine's, for a project without such a file.
+    pub fn new(assets: &Assets, name: String, own: Option<T>) -> Self {
         let is_file = |name| assets.read(name, T::MAX_FILE_BYTES) != Err(Error::Missing);
         if let Some(own) = own
             && !is_file(&name)

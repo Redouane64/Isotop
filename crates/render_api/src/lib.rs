@@ -15,6 +15,7 @@
 use glam::{Mat4, Vec3};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Ids are never reused within a renderer, so a stale id is always an error.
@@ -187,6 +188,66 @@ pub struct Frame<'a> {
     pub camera: Camera,
     pub clear: [f32; 3],
     pub draws: &'a [Draw],
+    pub overlay: &'a Overlay,
+}
+
+/// What lies flat on top of the 3D view, such as text and menus. The parts are
+/// drawn in order, each blended with what is already there.
+#[derive(Clone, Debug, Default)]
+pub struct Overlay {
+    pub vertices: Vec<OverlayVertex>,
+    /// Three for each triangle, whichever way it turns.
+    pub indices: Vec<u32>,
+    pub parts: Vec<OverlayPart>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayVertex {
+    /// In pixels from the top left corner of the picture. A pixel is filled if
+    /// its middle, such as (0.5, 0.5), is inside a triangle. Where two triangles
+    /// touch, it belongs to one of them.
+    pub position: [f32; 2],
+    pub uv: [f32; 2],
+    /// Multiplies the texture. Red, green, blue and alpha, not premultiplied.
+    pub color: [u8; 4],
+}
+
+/// Triangles that share a texture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayPart {
+    pub texture: TextureId,
+    /// Nothing is drawn outside: left, top, right and bottom in pixels.
+    pub clip: [u32; 4],
+    /// Where they are in `Overlay::indices`.
+    pub indices: Range<u32>,
+}
+
+impl Overlay {
+    /// The furthest a corner may be from the top left of the picture.
+    pub const MAX_POSITION: f32 = 32768.0;
+
+    /// Backends call this before they draw it.
+    pub fn validate(&self) -> Result<(), RenderError> {
+        let in_range = |v: &OverlayVertex| {
+            let near = |p: &f32| p.abs() <= Self::MAX_POSITION;
+            v.position.iter().all(near) && v.uv.iter().all(|uv| uv.is_finite())
+        };
+        if !self.vertices.iter().all(in_range) {
+            return Err(RenderError::InvalidData("overlay corner out of range"));
+        }
+        let count = self.vertices.len();
+        if self.indices.iter().any(|&i| i as usize >= count) {
+            return Err(RenderError::InvalidData("index past the last vertex"));
+        }
+        let whole = |part: &OverlayPart| {
+            let Range { start, end } = part.indices;
+            start <= end && end as usize <= self.indices.len() && (end - start).is_multiple_of(3)
+        };
+        if !self.parts.iter().all(whole) {
+            return Err(RenderError::InvalidData("overlay part is not triangles"));
+        }
+        Ok(())
+    }
 }
 
 impl<'a> Frame<'a> {
@@ -212,6 +273,7 @@ impl<'a> Frame<'a> {
 }
 
 /// Rows run top to bottom.
+#[derive(Clone)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
@@ -281,6 +343,14 @@ pub enum Target {
         width: u32,
         height: u32,
     },
+}
+
+impl Target {
+    /// Width and height in pixels.
+    pub fn size(&self) -> [u32; 2] {
+        let (Self::Offscreen { width, height } | Self::Window { width, height, .. }) = self;
+        [*width, *height]
+    }
 }
 
 /// What a backend crate exports.
@@ -356,6 +426,7 @@ mod tests {
             },
             clear: [0.0; 3],
             draws: &draws,
+            overlay: &Overlay::default(),
         };
         // The last one is the nearest, but its middle is the furthest away.
         let middle = |mesh| Some(Vec3::Y * if mesh == MeshId(6) { 20.0 } else { 0.0 });

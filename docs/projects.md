@@ -9,6 +9,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       models/           Blender and glTF files
       textures/         pictures, described in assets.md
       sounds/           recordings
+      fonts/            interface.ttf, described in interface.md
       scripts/          game rules
       .gitignore        leaves out logs and Blender's backups
       .gitattributes    lets Git convert line ends between systems

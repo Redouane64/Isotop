@@ -1,7 +1,7 @@
 name: Performance
 on:
   pull_request:
-    paths-ignore: ["*.md", "docs/**/*.md"]
+    paths-ignore: ["*.md", "docs/**/*.md", "docs/screenshots/**"]
 permissions:
   contents: read
 concurrency:

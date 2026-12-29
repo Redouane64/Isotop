@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Draws text, pictures, boxes and lines on top of the 3D view.
+//! `docs/interface.md` describes it.
+//!
+//! Every frame says anew what is on the screen:
+//!
+//! ```
+//! use glam::vec2;
+//! use ui::{TextStyle, Ui};
+//!
+//! let mut ui = Ui::new();
+//! // For a window of 1920 x 1080 pixels at a scale of 150%.
+//! let screen = ui.begin([1920, 1080], 1.5);
+//! let panel = screen.place(vec2(0.5, 1.0), vec2(200.0, 40.0));
+//! ui.fill(panel, [0, 0, 0, 160]);
+//! ui.text(panel.shrink(8.0), "Health 100", &TextStyle::default());
+//! // `ui.finish(renderer)` returns what `render_api::Frame` needs.
+//! ```
+
+mod font;
+mod glyphs;
+mod rect;
+mod text;
+
+pub use font::{Font, FontModule, import};
+pub use rect::Rect;
+pub use text::{Align, MAX_CHARS, untrusted};
+
+use glam::{Vec2, Vec4, vec2};
+use glyphs::{Glyphs, PAGE_SIZE, WHITE};
+use render_api::{Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureId};
+use std::rc::Rc;
+use std::sync::Arc;
+use text::{Block, Shaper};
+
+/// Red, green, blue and alpha.
+pub type Color = [u8; 4];
+
+/// A window always shows at least so many units. In a smaller one, everything
+/// becomes smaller instead of being cut off.
+pub const MIN_SCREEN: Vec2 = vec2(480.0, 270.0);
+/// In pixels. Larger letters would not fit in a texture.
+const TEXT_SIZES: std::ops::RangeInclusive<f32> = 1.0..=256.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    /// The height that capital letters and the space around them take, in units.
+    pub size: f32,
+    pub color: Color,
+    pub align: Align,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        Self {
+            size: 16.0,
+            color: [255; 4],
+            align: Align::Start,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    /// Letters, or white for everything that has only a color.
+    Page(usize),
+    Texture(TextureId),
+}
+
+/// The interface of one window.
+pub struct Ui {
+    shaper: Shaper,
+    glyphs: Glyphs,
+    scale: f32,
+    /// In pixels.
+    clip: Rect,
+    overlay: Overlay,
+    /// For each part of the overlay.
+    sources: Vec<Source>,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Ui {
+    pub fn new() -> Self {
+        Self {
+            shaper: Shaper::new(),
+            glyphs: Glyphs::new(),
+            scale: 1.0,
+            clip: Rect::default(),
+            overlay: Overlay::default(),
+            sources: Vec::new(),
+        }
+    }
+
+    /// Uses this font for all text. Letters that it lacks come from the engine's
+    /// own fonts. Call it between two frames.
+    pub fn set_font(&mut self, font: Arc<Font>) {
+        self.shaper.set_font(font);
+        self.glyphs.clear();
+    }
+
+    /// Starts a frame with nothing on it. `scale` is what the platform says:
+    /// 1.5 for 150%. Returns the whole screen.
+    pub fn begin(&mut self, pixels: [u32; 2], scale: f32) -> Rect {
+        let pixels = Vec2::from(pixels.map(|p| p as f32));
+        let largest = (pixels / MIN_SCREEN).min_element();
+        // Also when a platform reports nonsense.
+        self.scale = scale.clamp(0.5, 8.0).min(largest).max(0.01);
+        self.clip = Rect::new(Vec2::ZERO, pixels);
+        self.shaper.next_frame();
+        self.glyphs.next_frame();
+        self.overlay.vertices.clear();
+        self.overlay.indices.clear();
+        self.overlay.parts.clear();
+        self.sources.clear();
+        Rect::new(Vec2::ZERO, pixels / self.scale)
+    }
+
+    /// Fills a box. Its edges move to whole pixels, so that they are sharp.
+    pub fn fill(&mut self, rect: Rect, color: Color) {
+        let rect = self.to_pixels(rect);
+        self.push_box(Source::Page(0), rect, [WHITE; 2], color);
+    }
+
+    /// Draws the four sides of a box, inside of it.
+    pub fn frame(&mut self, rect: Rect, thickness: f32, color: Color) {
+        let Rect { min, max } = self.to_pixels(rect);
+        let t = (thickness * self.scale).round().max(1.0);
+        // The sides don't overlap, or a see-through color would show twice.
+        for (a, b) in [
+            (min, vec2(max.x, min.y + t)),
+            (vec2(min.x, max.y - t), max),
+            (vec2(min.x, min.y + t), vec2(min.x + t, max.y - t)),
+            (vec2(max.x - t, min.y + t), vec2(max.x, max.y - t)),
+        ] {
+            let side = Rect { min: a, max: b };
+            self.push_box(Source::Page(0), side, [WHITE; 2], color);
+        }
+    }
+
+    /// Draws a line in any direction, with smooth edges.
+    pub fn line(&mut self, from: Vec2, to: Vec2, thickness: f32, color: Color) {
+        let (from, to) = (from * self.scale, to * self.scale);
+        let along = (to - from).normalize_or_zero();
+        let side = along.perp();
+        let half = (thickness * self.scale).max(1.0) / 2.0;
+        let clear = [color[0], color[1], color[2], 0];
+        // Across the line, the color fades in and out within one pixel each.
+        let across = [
+            (-half - 0.5, clear),
+            (-half + 0.5, color),
+            (half - 0.5, color),
+            (half + 0.5, clear),
+        ];
+        for pair in across.windows(2) {
+            let [(a, a_color), (b, b_color)] = [pair[0], pair[1]];
+            let corners = [
+                (from + side * a, a_color),
+                (to + side * a, a_color),
+                (to + side * b, b_color),
+                (from + side * b, b_color),
+            ];
+            self.push(
+                Source::Page(0),
+                corners.map(|(at, color)| (at, WHITE, color)),
+            );
+        }
+    }
+
+    /// Stretches a picture over a box. `tint` multiplies it; white leaves it as
+    /// it is.
+    pub fn image(&mut self, rect: Rect, texture: TextureId, tint: Color) {
+        let rect = self.to_pixels(rect);
+        let whole = [Vec2::ZERO, Vec2::ONE];
+        self.push_box(Source::Texture(texture), rect, whole, tint);
+    }
+
+    /// Writes text from the top of `area`, and breaks lines that are wider. Text
+    /// can go on below `area`; use [`Ui::clip`] to cut it off. Returns the size
+    /// that it takes.
+    ///
+    /// Any text is safe to draw. If it has parts from other players, pass those
+    /// through [`untrusted`] first.
+    pub fn text(&mut self, area: Rect, text: &str, style: &TextStyle) -> Vec2 {
+        let size = self.text_size(style);
+        let block = self.block(text, style, area.size().x);
+        let area = self.to_pixels(area);
+        // All letters of what is out of sight would cost time and memory.
+        let above = self.clip.min.y - area.min.y - 2.0 * size as f32;
+        let below = self.clip.max.y - area.min.y + 2.0 * size as f32;
+        let shown = block.glyphs.iter().filter(|g| g.y > above && g.y < below);
+        for glyph in shown {
+            let font = (self.shaper.font(glyph.font), glyph.font);
+            let (picture, x) = self
+                .glyphs
+                .picture(font, glyph.id, size, area.min.x + glyph.x);
+            let Some(picture) = picture else { continue };
+            let [left, top] = picture.offset.map(|p| p as f32);
+            let min = vec2(x + left, area.min.y + glyph.y.round() + top);
+            let rect = Rect::new(min, Vec2::from(picture.size.map(|p| p as f32)));
+            let corner = Vec2::from(picture.corner.map(|p| p as f32));
+            let uv = [corner, corner + rect.size()].map(|p| p / PAGE_SIZE as f32);
+            self.push_box(Source::Page(picture.page), rect, uv, style.color);
+        }
+        vec2(block.width, block.height) / self.scale
+    }
+
+    /// The size that text takes if no line may be wider than `max_width`.
+    pub fn measure(&mut self, text: &str, style: &TextStyle, max_width: f32) -> Vec2 {
+        let block = self.block(text, style, max_width);
+        vec2(block.width, block.height) / self.scale
+    }
+
+    /// Cuts off whatever `draw` draws outside of `rect`.
+    pub fn clip<T>(&mut self, rect: Rect, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.clip;
+        self.clip = self.to_pixels(rect).overlap(&outer);
+        let result = draw(self);
+        self.clip = outer;
+        result
+    }
+
+    /// Hands new letters to the renderer, always the same one, and returns
+    /// everything that was drawn since `begin`.
+    pub fn finish(&mut self, renderer: &mut dyn Renderer) -> Result<&Overlay, RenderError> {
+        let pages = self.glyphs.textures(renderer)?;
+        for (part, source) in self.overlay.parts.iter_mut().zip(&self.sources) {
+            part.texture = match *source {
+                Source::Page(page) => pages[page],
+                Source::Texture(texture) => texture,
+            };
+        }
+        Ok(&self.overlay)
+    }
+
+    fn block(&mut self, text: &str, style: &TextStyle, max_width: f32) -> Rc<Block> {
+        // An area that was made for the text can be off by a tiny bit.
+        let max = (max_width * self.scale).round();
+        let size = self.text_size(style);
+        self.shaper.block(text, size, max, style.align)
+    }
+
+    /// In whole pixels, because letters are drawn for exactly one size.
+    fn text_size(&self, style: &TextStyle) -> u32 {
+        let size = (style.size * self.scale).round();
+        size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end()) as u32
+    }
+
+    fn to_pixels(&self, rect: Rect) -> Rect {
+        let pixels = |p: Vec2| (p * self.scale).round();
+        Rect {
+            min: pixels(rect.min),
+            max: pixels(rect.max),
+        }
+    }
+
+    fn push_box(&mut self, source: Source, rect: Rect, uv: [Vec2; 2], color: Color) {
+        let Rect { min, max } = rect;
+        let seen = rect.overlap(&self.clip).size();
+        if min.cmpge(max).any() || seen.min_element() <= 0.0 {
+            return;
+        }
+        let corners = [
+            (min, uv[0]),
+            (vec2(max.x, min.y), vec2(uv[1].x, uv[0].y)),
+            (max, uv[1]),
+            (vec2(min.x, max.y), vec2(uv[0].x, uv[1].y)),
+        ];
+        self.push(source, corners.map(|(at, uv)| (at, uv, color)));
+    }
+
+    /// Adds a shape with four corners, in the order around it.
+    fn push(&mut self, source: Source, corners: [(Vec2, Vec2, Color); 4]) {
+        let far = Vec2::splat(Overlay::MAX_POSITION);
+        // Also refuses what is not a number.
+        if !corners.iter().all(|(at, ..)| at.abs().cmple(far).all()) {
+            return;
+        }
+        let clip = Vec4::from((self.clip.min, self.clip.max));
+        let clip = clip.to_array().map(|edge| edge as u32);
+        let Overlay {
+            vertices,
+            indices,
+            parts,
+        } = &mut self.overlay;
+        let start = indices.len() as u32;
+        let first = vertices.len() as u32;
+        vertices.extend(corners.map(|(at, uv, color)| OverlayVertex {
+            position: at.into(),
+            uv: uv.into(),
+            color,
+        }));
+        indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+        let end = indices.len() as u32;
+        match parts.last_mut() {
+            Some(last) if last.clip == clip && self.sources.last() == Some(&source) => {
+                last.indices.end = end;
+            }
+            _ => {
+                self.sources.push(source);
+                parts.push(OverlayPart {
+                    texture: TextureId(0), // `finish` knows it.
+                    clip,
+                    indices: start..end,
+                });
+            }
+        }
+    }
+}
