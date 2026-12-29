@@ -1,0 +1,89 @@
+# Projects
+
+A project is the folder that holds a game. Everything in it is text or a common media format, so it works well with Git, and it can be moved or shared as it is.
+
+    my-game/
+      isotope.toml      settings, described below
+      maps/             maps, described in maps.md
+      models/           Blender and glTF files
+      textures/         pictures
+      sounds/           recordings
+      scripts/          game rules
+      .gitignore        leaves out logs and Blender's backups
+      .gitattributes    lets Git convert line ends between systems
+
+A missing folder counts as an empty one, because Git does not keep empty folders.
+
+## Commands
+
+The programs do not offer these yet; the crate `project` has them ready.
+
+| Command | Input | What it does |
+|---|---|---|
+| `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists |
+
+Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
+
+`check-project` does not read the contents of the map. Opening the map does that.
+
+## Project settings
+
+`isotope.toml` is [TOML](https://toml.io):
+
+    format = 1
+    name = "My game"
+    version = "0.1.0"
+    author = "Ada Lovelace"
+    license = "MIT"
+    start_map = "maps/start.map"
+    modules = []
+
+    [models.character]
+    triangles = 8000
+
+| Setting | Value |
+|---|---|
+| `format` | Always 1. A later version of Isotope that changes this file will raise it. Keep it first, so that an older version can say what is wrong. |
+| `name`, `author`, `license` | One line of up to 100 characters |
+| `version` | Three numbers |
+| `start_map` | The map that opens first: a file in `maps`, written with `/` on every system |
+| `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
+| `models` | Detail budgets, described below. May be left out. |
+
+### Model budgets
+
+Each kind of model has a budget. A project can change any of these numbers, up to the hard limit:
+
+| Table | `triangles` | `texture_size` | `bones` |
+|---|---|---|---|
+| `[models.small_prop]` | 1500 | 512 | 16 |
+| `[models.character]` | 5000 | 1024 | 64 |
+| `[models.held_weapon]` | 5000 | 1024 | 64 |
+| `[models.large_object]` | 10000 | 1024 | 64 |
+| Hard limit | 50000 | 2048 | 128 |
+
+`texture_size` is the width and height in pixels. The hard limit is part of the engine, and no setting changes it. [Keeping models light](architecture.md#keeping-models-light) explains why.
+
+## Player and machine settings
+
+These are not part of a project, so sharing one reveals nothing about you, and a project from a stranger can't change them. Both files are optional.
+
+| File | Holds | Settings |
+|---|---|---|
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. |
+| `machine.toml` | What suits one computer | `renderer`, the only one to use. Without it, the first that works is used. |
+
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The programs do not read them yet.
+
+## Mistakes
+
+A mistake stops the project from opening. The error names the file, the line and what belongs there:
+
+    isotope.toml, line 14: invalid value: integer `90000`, expected a whole number from 1 to 50000
+
+A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link. Links deeper inside the folders are not looked for, so whatever loads a file from them must check it too.
+
+## For programs
+
+`project::open` takes the folder and the names of the program's modules, and returns the settings and the start map's contents. `project::commands` returns the commands, which work in the folder of the `Workspace` that the program puts in the command context.

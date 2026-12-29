@@ -24,6 +24,7 @@ net_memory.workspace = true
 net_udp.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
+project.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

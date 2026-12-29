@@ -6,6 +6,7 @@ mod conversations;
 mod entities;
 mod maps;
 mod packets;
+mod settings;
 
 use crate::Target;
 
@@ -15,6 +16,7 @@ pub static TARGETS: &[Target] = &[
     maps::PHYSICS,
     entities::ENTITIES,
     commands::INPUT,
+    settings::SETTINGS,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,

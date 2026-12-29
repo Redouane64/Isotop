@@ -1,0 +1,18 @@
+# The settings of this project.
+# https://github.com/Redouane64/Isotop/blob/main/docs/projects.md explains them.
+
+format = 1
+name = "My game"
+version = "0.1.0"
+author = "Unknown"
+license = "All rights reserved"
+
+# The map that opens first.
+start_map = "maps/start.map"
+
+# Engine modules that the game can't run without, by name.
+modules = []
+
+# Detail budgets of this project's models. Without them the engine's own apply.
+# [models.character]
+# triangles = 8000
