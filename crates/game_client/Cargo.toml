@@ -11,6 +11,7 @@ layer = "view"
 
 [dependencies]
 assets.workspace = true
+audio_api.workspace = true
 content.workspace = true
 game_shared.workspace = true
 getrandom.workspace = true

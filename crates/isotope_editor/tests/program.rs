@@ -652,6 +652,33 @@ fn a_model_can_be_looked_at() {
     agent.done(&[&below[..], &["--pitch", "60", "--facing=-90"]].concat());
     assert!(agent.picture("game/front.png") != agent.picture("game/below.png"));
 
+    let plant = include_bytes!("../../../examples/showcase/models/plant.glb");
+    fs::write(models.join("plant.glb"), plant).unwrap();
+    let saved = agent.done(&args("models/plant.glb", "game/still.png"));
+    assert_eq!(saved["bones"], 5);
+    let expected = json!([
+        { "name": "grow", "seconds": 1.0 },
+        { "name": "sway", "seconds": 1.0 },
+    ]);
+    assert_eq!(saved["animations"], expected);
+    let height = |saved: &Value| saved["max"][2].as_f64().unwrap();
+    let sway = [
+        &args("models/plant.glb", "game/sway.png")[..],
+        &["--animation", "sway", "--at", "0.25"],
+    ];
+    let swayed = agent.done(&sway.concat());
+    assert!(height(&swayed) < height(&saved) - 0.1, "{swayed}");
+    assert!(agent.picture("game/still.png") != agent.picture("game/sway.png"));
+    for (more, input, expected) in [
+        (["--animation", "run"], "animation", "grow, sway"),
+        (["--at", "1"], "at", "an animation"),
+    ] {
+        let start = args("models/plant.glb", "game/broken.png");
+        let (_, error) = agent.json(&[&start[..], &more].concat());
+        assert_eq!(error["problems"][0]["field"], input, "{error}");
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+
     for (model, expected) in [
         ("models/half.glb", "cut short"),
         ("models/none.glb", "does not exist"),

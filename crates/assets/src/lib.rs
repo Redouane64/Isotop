@@ -36,6 +36,8 @@ mod material;
 mod mistake;
 mod model;
 mod name;
+mod rest;
+mod skeleton;
 mod source;
 mod texture;
 
@@ -46,6 +48,7 @@ pub use material::{Material, Transparency};
 pub use mistake::Mistake;
 pub use model::{Mesh, Model, Point};
 pub use name::{Name, is_portable_name};
+pub use skeleton::{Animation, Bone, Skeleton, Skin, Track, Transform, Values};
 pub use source::{Embedded, Folder, Source, Stamp};
 pub use texture::Texture;
 

@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Turns playing sounds into stereo samples, on the CPU and without a device.
+//! Turns playing sounds into stereo samples on the CPU, and plays them on the
+//! sound device of the computer.
+//!
+//! [`Mixer`] calculates the samples and needs no device. [`Player`] feeds a
+//! device from it, and [`MixerModule`] does so with the real one.
 //!
 //! Time is cut into steps of 5 ms. What the game changes counts from the next
 //! step on, and volumes slide to their new value within it. So nothing clicks,
 //! and the result does not depend on how many samples are asked for at a time.
+
+mod device;
+mod player;
+
+pub use device::MixerModule;
+pub use player::{Feed, Open, Player};
 
 use audio_api::*;
 use glam::Vec3;
@@ -18,6 +28,9 @@ use std::sync::Arc;
 pub const MAX_VOICES: usize = 64;
 
 const STEPS_PER_SECOND: u32 = 200;
+
+/// Some devices are faster than any sound may be.
+const MAX_RATE: u32 = 768_000;
 
 /// Louder samples are pressed together, so that none is above 1.
 const LIMIT_FROM: f32 = 0.8;
@@ -42,10 +55,10 @@ enum State {
 struct Voice {
     id: PlayingId,
     play: Play,
-    samples: Arc<[i16]>,
+    sound: Sound,
     state: State,
     /// Where it is in the samples, and how far it goes for each one that comes
-    /// out. The low 32 bits are the fraction.
+    /// out in this step. The low 32 bits are the fraction.
     at: u64,
     advance: u64,
     /// Volume on the left and right: now, at the end of the step, and the
@@ -72,11 +85,8 @@ pub struct Mixer {
 impl Mixer {
     /// `rate` is how many samples come out for each second.
     pub fn new(rate: u32) -> Result<Self, AudioError> {
-        if !(STEPS_PER_SECOND..=SoundData::MAX_RATE).contains(&rate) {
-            return Err(AudioError::InvalidData("sample rate out of range"));
-        }
-        Ok(Self {
-            rate,
+        let mut mixer = Self {
+            rate: 0,
             sounds: HashMap::new(),
             destroyed: Vec::new(),
             // In one step, all can be replaced while others still fade out.
@@ -86,7 +96,19 @@ impl Mixer {
             last_sound: 0,
             last_playing: 0,
             left_in_step: 0,
-        })
+        };
+        mixer.set_rate(rate)?;
+        Ok(mixer)
+    }
+
+    /// For another device. Sounds go on where they are.
+    pub fn set_rate(&mut self, rate: u32) -> Result<(), AudioError> {
+        if !(STEPS_PER_SECOND..=MAX_RATE).contains(&rate) {
+            return Err(AudioError::InvalidData("sample rate out of range"));
+        }
+        self.rate = rate;
+        self.left_in_step = 0;
+        Ok(())
     }
 
     /// Fills `out` with the next samples, left and right, from -1 to 1. Never
@@ -116,6 +138,7 @@ impl Mixer {
         self.voices
             .retain(|v| !matches!(v.state, State::Fading | State::Ended));
         for voice in &mut self.voices {
+            voice.advance = (u64::from(voice.sound.rate) << 32) / u64::from(self.rate);
             voice.volume = voice.target;
             voice.target = heard(&voice.play, &self.listener, &self.volumes);
             match voice.state {
@@ -132,6 +155,28 @@ impl Mixer {
             voice.slope =
                 [0, 1].map(|side| (voice.target[side] - voice.volume[side]) / length as f32);
         }
+    }
+
+    /// The samples must be valid.
+    fn add(&mut self, sound: Sound) -> SoundId {
+        self.last_sound += 1;
+        let id = SoundId(self.last_sound);
+        self.sounds.insert(id, sound);
+        id
+    }
+
+    /// Stops a sound and forgets it.
+    fn remove(&mut self, id: SoundId) {
+        self.voices.retain_mut(|v| v.play.sound != id || v.stop());
+        self.destroyed
+            .extend(self.sounds.remove(&id).map(|s| s.samples));
+    }
+
+    /// Hands over what was destroyed and has faded out, to be freed.
+    fn take_unused(&mut self) -> Vec<Arc<[i16]>> {
+        self.destroyed
+            .extract_if(.., |s| Arc::strong_count(s) == 1)
+            .collect()
     }
 
     /// Drops the least important voice if there are too many.
@@ -159,36 +204,27 @@ impl Mixer {
 impl Audio for Mixer {
     fn create_sound(&mut self, data: &SoundData) -> Result<SoundId, AudioError> {
         data.validate()?;
-        self.last_sound += 1;
-        let id = SoundId(self.last_sound);
-        let sound = Sound {
-            rate: data.rate,
-            samples: data.samples.into(),
-        };
-        self.sounds.insert(id, sound);
-        self.destroyed.retain(|s| Arc::strong_count(s) > 1);
-        Ok(id)
+        self.take_unused();
+        Ok(self.add(Sound::copy(data)))
     }
 
     fn destroy_sound(&mut self, id: SoundId) {
-        self.voices.retain_mut(|v| v.play.sound != id || v.stop());
-        self.destroyed
-            .extend(self.sounds.remove(&id).map(|s| s.samples));
-        self.destroyed.retain(|s| Arc::strong_count(s) > 1);
+        self.remove(id);
+        self.take_unused();
     }
 
     fn play(&mut self, play: &Play) -> Result<PlayingId, AudioError> {
         let sound = self.sounds.get(&play.sound);
-        let Sound { rate, samples } = sound.cloned().ok_or(AudioError::UnknownSound(play.sound))?;
+        let sound = sound.cloned().ok_or(AudioError::UnknownSound(play.sound))?;
         self.last_playing += 1;
         let id = PlayingId(self.last_playing);
         self.voices.push(Voice {
             id,
             play: *play,
-            samples,
+            sound,
             state: State::New,
             at: 0,
-            advance: (u64::from(rate) << 32) / u64::from(self.rate),
+            advance: 0,
             volume: [0.0; 2],
             target: [0.0; 2],
             slope: [0.0; 2],
@@ -199,6 +235,10 @@ impl Audio for Mixer {
 
     fn stop(&mut self, id: PlayingId) {
         self.voices.retain_mut(|v| v.id != id || v.stop());
+    }
+
+    fn is_playing(&self, id: PlayingId) -> bool {
+        self.voices.iter().any(|v| v.id == id && v.is_playing())
     }
 
     fn move_to(&mut self, id: PlayingId, position: Vec3) {
@@ -217,6 +257,15 @@ impl Audio for Mixer {
     }
 }
 
+impl Sound {
+    fn copy(data: &SoundData) -> Self {
+        Self {
+            rate: data.rate,
+            samples: data.samples.into(),
+        }
+    }
+}
+
 impl Voice {
     fn is_playing(&self) -> bool {
         matches!(self.state, State::New | State::Playing)
@@ -232,7 +281,7 @@ impl Voice {
 
     /// Reads between two samples along a straight line.
     fn add_to(&mut self, out: &mut [[f32; 2]]) {
-        let samples = &*self.samples;
+        let samples = &*self.sound.samples;
         let end = (samples.len() as u64) << 32;
         // What comes after the last sample.
         let after = if self.play.repeat { samples[0] } else { 0 };

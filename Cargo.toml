@@ -44,8 +44,10 @@ render_soft = { path = "crates/render_soft" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 world = { path = "crates/world" }
+alsa = "0.11"
 base64 = "0.23"
 cgl = "0.3"
+cpal = "0.18"
 getrandom = { version = "0.3", features = ["std"] }
 glam = "0.30"
 glow = "0.18"

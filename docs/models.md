@@ -1,6 +1,6 @@
 # Models
 
-A model is a shape from a 3D program, such as a chair. The crate `model_gltf` reads glTF Binary files (`.glb`), which Blender and most other programs can write. So far models can't move, and maps can't use them yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
+A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which Blender and most other programs can write. So far, animations are only shown in pictures: maps can't use models yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
 
 ## From Blender
 
@@ -12,6 +12,19 @@ A model is a shape from a 3D program, such as a chair. The crate `model_gltf` re
 
 A model has the same size and the same axes as in Blender: one unit is one metre, +Z is up, and its front is -Y. The point where all axes are 0 is its origin. `--facing` and `--pitch` show it from other sides. The result also says how large it is, how many triangles it has and what its materials are called.
 
+## Animations
+
+The result also names the animations of the model and how long they take. This shows one after half a second:
+
+    isotope-editor screenshot-model --folder my-game --model models/plant.glb --animation sway --at 0.5 --output my-game/sway.png
+
+`examples/showcase/models/plant.glb` is an example. For your own:
+
+- Use an armature, and give every point a weight for at least one bone. An object can also hang on a bone, as its child, or on none, if it stays where it is.
+- Each action becomes an animation with the same name. It starts at its first key, whatever its first frame is.
+- Turn on Data > Armature > Export Deformation Bones Only when you export. Then control bones are left out, and what they do is kept.
+- Keep Animation > Sampling Animations turned on, as it is unless you change it.
+
 ## What is read
 
 | In the file | In the engine |
@@ -19,6 +32,9 @@ A model has the same size and the same axes as in Blender: one unit is one metre
 | Objects, one inside the other | One model, with every object at its place |
 | Normals | Smooth or flat shading. Without them, every triangle is flat. |
 | Base color and its picture | The texture of the material. Only this picture is read. |
+| Skeleton | Bones with their names, parents and resting places |
+| Weights | The four bones that each point follows most, with weights that make up a whole |
+| Animations | Position, rotation and scale of bones, which change in a straight line or in steps |
 | Alpha mode | None, cut out or blended, as in [materials](materials.md) |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
 | Cameras, lights, vertex colors, other pictures and settings of materials | Ignored |
@@ -33,6 +49,10 @@ The command says why, and what to do about it.
 - Pictures larger than 2048 x 2048, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
 - Pictures that are not PNG. JPEG is not supported yet.
 - Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
-- Skeletons, animations and shape keys. They are not left out silently, because the model would look wrong.
+- More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour
+- Two bones or two animations with the same name
+- A skeleton that is stretched, mirrored or slanted. Apply its scale in Blender. The same scale in all directions is fine.
+- Curves between keys (`CUBICSPLINE`), which Blender only writes without Sampling Animations
+- Shape keys, and animations of anything else than bones. They are not left out silently, because the model would look wrong.
 - Lines, loose points and triangle strips, compressed files, and files that need others beside them
 - Anything further than 1000 metres from the origin
