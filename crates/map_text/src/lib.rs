@@ -225,7 +225,7 @@ fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Resul
             }
         }
         "light" => light(map, words),
-        "spawn" => spawn(map, words),
+        "spawn" => spawn(map, line, words),
         "entity" => entity(map, line, words),
         "box" | "wedge" => solid(map, kind == "wedge", words),
         _ => Err(Mistake::new(
@@ -262,7 +262,7 @@ fn light(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     Ok(())
 }
 
-fn spawn(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+fn spawn(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut facing) = (None, 0.0);
     while let Some(name) = words.next() {
         match name {
@@ -280,6 +280,7 @@ fn spawn(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
         return Err("too many spawns".into());
     }
     map.spawns.push(Spawn {
+        line: Some(line),
         position: need(position, "at")?,
         yaw: facing.to_radians(),
     });

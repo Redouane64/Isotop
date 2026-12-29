@@ -5,7 +5,7 @@
 //! steerable in the air, sliding along walls and walking up steps.
 
 use glam::Vec3;
-use map_api::{Brush, Map, Plane};
+use map_api::{Brush, MAX_COORDINATE, Map, Plane};
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
@@ -244,13 +244,45 @@ impl Step<'_> {
             return None;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
-        let hit = self.sweep(player, down);
-        if !hit.stuck && hit.fraction < 1.0 && hit.normal.z >= WALKABLE {
+        let mut hit = self.sweep(player, down);
+        if hit.stuck {
+            self.free(player);
+            hit = self.sweep(player, down);
+        }
+        if hit.stuck || hit.fraction == 1.0 {
+            return None;
+        }
+        if hit.normal.z >= WALKABLE {
             player.on_ground = true;
             player.position += down * hit.fraction;
-            return Some(hit);
+        } else if player.velocity.z <= 0.0 {
+            player.on_ground = self.is_wedged(player);
         }
-        None
+        player.on_ground.then_some(hit)
+    }
+
+    /// Whether steep slopes hold the player from several sides: nothing is
+    /// level enough to stand on, but the player cannot fall either.
+    fn is_wedged(&self, player: &PlayerState) -> bool {
+        let fall = GRAVITY * self.seconds;
+        let mut falling = *player;
+        falling.velocity = Vec3::NEG_Z * fall;
+        self.slide(&mut falling);
+        player.position.z - falling.position.z < 0.1 * fall * self.seconds
+    }
+
+    /// Rounding can add up until a player is barely inside a shape and cannot
+    /// move. This is far too little to get through one.
+    fn free(&self, player: &mut PlayerState) {
+        for i in 0..27 {
+            let side = |n: i32| (n % 3 - 1) as f32;
+            let mut moved = *player;
+            moved.position += Vec3::new(side(i), side(i / 3), side(i / 9)) * 2.0 * GAP;
+            if self.fits(&moved) {
+                *player = moved;
+                return;
+            }
+        }
     }
 
     fn duck(&self, player: &mut PlayerState, wanted: bool) {
@@ -412,6 +444,23 @@ impl Physics for Classic {
         }
         Touched {
             ground: ground.and_then(|hit| hit.solid?.texture(hit.normal)),
+        }
+    }
+
+    fn check_start(&self, position: Vec3) -> Result<(), BadStart> {
+        let step = Step {
+            world: &self.solids,
+            others: Vec::new(),
+            seconds: 0.0,
+        };
+        let to_the_bottom = Vec3::NEG_Z * 2.0 * MAX_COORDINATE;
+        let hit = step.sweep(&PlayerState::at(position), to_the_bottom);
+        if hit.stuck {
+            Err(BadStart::Blocked)
+        } else if hit.fraction == 1.0 {
+            Err(BadStart::NoFloor)
+        } else {
+            Ok(())
         }
     }
 }
@@ -610,6 +659,38 @@ mod tests {
         assert!(player.position.x > 3.0, "walks out of an overlap");
     }
 
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0
+        }
+
+        fn chance(&mut self, one_in: u64) -> bool {
+            (self.next() >> 33).is_multiple_of(one_in)
+        }
+
+        fn between(&mut self, min: f32, max: f32) -> f32 {
+            min + (max - min) * (self.next() >> 40) as f32 / (1 << 24) as f32
+        }
+
+        fn command(&mut self) -> Command {
+            let random = self.next();
+            Command {
+                forward: (random >> 40) as i8,
+                side: (random >> 48) as i8,
+                yaw: (random >> 56) as f32 / 40.0,
+                pitch: 0.0,
+                jump: random >> 33 & 1 == 1,
+                duck: random >> 34 & 3 == 0,
+            }
+        }
+    }
+
     /// Random input for minutes in a cluttered room, always inside and never stuck.
     #[test]
     fn nobody_leaves_the_room_and_every_run_is_the_same() {
@@ -625,23 +706,13 @@ mod tests {
             box min -5 3 0 max -4 4 5 texture a turn 45
             box min -4.2 3.4 1 max 2 4 1.4 texture a",
         );
-        let mut random = 7u64;
+        let mut random = Random(7);
         for run in 0..20 {
             let mut player = PlayerState::at(Vec3::new(0.0, run as f32 * 0.1, 0.0));
             let mut command = RUN;
             for tick in 0..3000 {
                 if tick % 20 == 0 {
-                    random = random
-                        .wrapping_mul(6364136223846793005)
-                        .wrapping_add(1442695040888963407);
-                    command = Command {
-                        forward: (random >> 40) as i8,
-                        side: (random >> 48) as i8,
-                        yaw: (random >> 56) as f32 / 40.0,
-                        pitch: 0.0,
-                        jump: random >> 33 & 1 == 1,
-                        duck: random >> 34 & 3 == 0,
-                    };
+                    command = random.command();
                 }
                 world.move_player(&mut player, &command, &[], TICK);
                 let p = player.position;
@@ -657,5 +728,176 @@ mod tests {
             ends.push(player);
         }
         ends
+    }
+
+    #[test]
+    fn a_start_needs_room_and_a_floor() {
+        let world = world("box min 2 -1 0 max 4 1 1 texture a");
+        let beside = 2.0 - PLAYER_WIDTH / 2.0;
+        for (x, z, expected) in [
+            (0.0, 0.0, Ok(())),
+            (0.0, 2.0, Ok(())),
+            (3.0, 1.0, Ok(())),
+            (beside, 0.0, Ok(())),
+            // The fault in the first room: 6 mm inside the stairs.
+            (beside + 0.006, 0.0, Err(BadStart::Blocked)),
+            (3.0, 0.5, Err(BadStart::Blocked)),
+            (0.0, -0.01, Err(BadStart::Blocked)),
+            (0.0, 3.5, Err(BadStart::Blocked)),
+            (0.0, -3.0, Err(BadStart::NoFloor)),
+            (20.0, 0.0, Err(BadStart::NoFloor)),
+        ] {
+            assert_eq!(world.check_start(Vec3::new(x, 0.0, z)), expected, "{x} {z}");
+        }
+        let floor = "isotope-map 1\nspawn at 0 0 0\nbox min -1 -1 -1000 max 1 1 -999 texture a";
+        let deep = Classic::new(&map_text::parse(floor.as_bytes()).unwrap());
+        assert_eq!(deep.check_start(Vec3::Z * MAX_COORDINATE), Ok(()));
+    }
+
+    /// Random rooms led players to these places, where they could neither move
+    /// nor stand up nor jump.
+    #[test]
+    fn wedged_players_can_get_out() {
+        for (shapes, position) in [
+            (
+                "wedge min 1.024 -3.041 0 max 1.346 -2.571 0.848 texture a turn -3.5 rises -x
+                wedge min 0.843 -3.631 0.626 max 2.749 -3.163 1.833 texture a rises -y
+                wedge min 1.484 -2.589 0 max 3.339 -0.338 1.632 texture a turn 40.3 rises -y",
+                Vec3::new(1.5387924, -2.7556002, 0.6034771),
+            ),
+            (
+                "box min 904 895 0 max 905 905 5 texture a
+                box min 901.815 898.012 0 max 903.831 898.812 0.525 texture a turn 111.8
+                wedge min 902.795 899.324 0 max 903.958 900.232 2.556 texture a rises +y",
+                Vec3::new(903.59265, 898.98987, 0.20648082),
+            ),
+            (
+                "wedge min 0.09 0.592 0 max 0.434 2.733 1.436 texture a turn 121.5 rises +x
+                wedge min 1.527 -0.751 0 max 4.452 1.64 2.837 texture a rises +y
+                wedge min -1.338 -1.149 0 max 0.914 1.161 2.428 texture a rises +y",
+                Vec3::new(1.1195999, 1.5684, 0.84971845),
+            ),
+        ] {
+            let world = world(shapes);
+            let mut wedged = PlayerState::at(position);
+            wedged.ducked = true;
+            let still = Command {
+                duck: true,
+                ..Command::default()
+            };
+            let touched = world.move_player(&mut wedged.clone(), &still, &[], TICK);
+            assert_eq!(touched.ground, Some(0), "stands on a slope");
+            let gets_out = (0..16).any(|direction| {
+                let mut player = wedged;
+                for tick in 0..180 {
+                    let command = Command {
+                        yaw: direction as f32 * std::f32::consts::TAU / 16.0,
+                        jump: tick % 2 == 1,
+                        ..RUN
+                    };
+                    world.move_player(&mut player, &command, &[], TICK);
+                }
+                (player.position - position).truncate().length() > 1.0
+            });
+            assert!(gets_out, "wedged at {position}");
+        }
+    }
+
+    #[test]
+    fn a_player_barely_inside_a_wall_gets_out_on_the_same_side() {
+        let world = world("box min 2 -9 0 max 2.01 9 5 texture a");
+        let touching = 2.0 - PLAYER_WIDTH / 2.0;
+        let after = |depth: f32| {
+            let from = Vec3::new(touching + depth, 0.0, 0.0);
+            let back = Command {
+                forward: -127,
+                ..RUN
+            };
+            [RUN, back].map(|command| walk(&world, from, command, 60).position.x)
+        };
+        let [forward, back] = after(0.001);
+        assert!(forward <= touching && back < 0.0, "{forward} {back}");
+        // Deeper than rounding ever gets: stays, and never comes out behind.
+        let deep = touching + 0.1;
+        assert_eq!(after(0.1), [deep; 2]);
+    }
+
+    /// A closed room, 8 metres wide, full of random shapes.
+    fn random_room(random: &mut Random, middle: f32) -> Classic {
+        let (low, high) = (middle - 4.0, middle + 4.0);
+        let (outer_low, outer_high) = (low - 1.0, high + 1.0);
+        let mut text = format!(
+            "isotope-map 1
+            spawn at 0 0 0
+            box min {outer_low} {outer_low} -1 max {outer_high} {outer_high} 0 texture a
+            box min {outer_low} {outer_low} 5 max {outer_high} {outer_high} 6 texture a
+            box min {outer_low} {outer_low} 0 max {low} {outer_high} 5 texture a
+            box min {high} {outer_low} 0 max {outer_high} {outer_high} 5 texture a
+            box min {low} {outer_low} 0 max {high} {low} 5 texture a
+            box min {low} {high} 0 max {high} {outer_high} 5 texture a\n"
+        );
+        for _ in 0..12 {
+            let x = random.between(low, high);
+            let y = random.between(low, high);
+            let z = if random.chance(2) {
+                0.0
+            } else {
+                random.between(0.0, 3.0)
+            };
+            let (right, back) = (x + random.between(0.3, 3.0), y + random.between(0.3, 3.0));
+            let top = z + random.between(0.2, 3.0);
+            let turn = random.between(-180.0, 180.0);
+            let kind = if random.chance(3) {
+                "box"
+            } else {
+                "wedge rises +x"
+            };
+            text +=
+                &format!("{kind} min {x} {y} {z} max {right} {back} {top} texture a turn {turn}\n");
+        }
+        Classic::new(&map_text::parse(text.as_bytes()).unwrap())
+    }
+
+    const ROOMS: u32 = 300;
+
+    /// Half of the rooms are far from the middle, where rounding is worst.
+    #[test]
+    fn nobody_leaves_a_random_room_or_hangs_in_it() {
+        let mut random = Random(3);
+        for room in 0..ROOMS {
+            let middle = if room % 2 == 0 { 0.0 } else { 900.0 };
+            let world = random_room(&mut random, middle);
+            for _ in 0..4 {
+                let mut place = || middle + random.between(-3.5, 3.5);
+                let start = Vec3::new(place(), place(), random.between(0.0, 3.0));
+                if world.check_start(start).is_err() {
+                    continue;
+                }
+                let mut player = PlayerState::at(start);
+                let mut command = RUN;
+                for tick in 0..900 {
+                    match tick {
+                        // Lets go of every key, to come to rest.
+                        600.. => command = Command::default(),
+                        _ if tick % 20 == 0 => command = random.command(),
+                        _ => {}
+                    }
+                    world.move_player(&mut player, &command, &[], TICK);
+                    let p = player.position - Vec3::new(middle, middle, 0.0);
+                    assert!(
+                        p.x.abs() < 4.0 && p.y.abs() < 4.0,
+                        "room {room}: {player:?}"
+                    );
+                    assert!(p.z > -0.01 && p.z < 5.0, "room {room}: {player:?}");
+                    let step = Step {
+                        world: &world.solids,
+                        others: Vec::new(),
+                        seconds: TICK,
+                    };
+                    assert!(step.fits(&player), "stuck in room {room}: {player:?}");
+                }
+                assert!(player.on_ground, "hangs in room {room}: {player:?}");
+            }
+        }
     }
 }

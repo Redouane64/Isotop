@@ -77,7 +77,7 @@ pub fn start(
         // A game may have no entity types.
         let entity_types: EntityTypes = registry.take().unwrap_or_default();
         let map = options.map.as_deref().unwrap_or(maps.start());
-        let loaded = maps.load(map_format, map)?;
+        let loaded = maps.load(map_format, physics, map)?;
         let (mut local, address) =
             local_server(network.as_ref(), physics, entity_types, map, loaded, 1)?;
         companion = Some(Box::new(move |now| {
@@ -89,7 +89,7 @@ pub fn start(
         transport,
         server,
         physics,
-        load_map: load_map(map_format, maps),
+        load_map: load_map(map_format, physics, maps),
         assets,
         open_renderer: Box::new(move |target| {
             let renderer = renderers.open(options.renderer.as_deref(), target)?;
@@ -112,8 +112,8 @@ fn resolve(host: &str) -> Result<SocketAddr, Box<dyn Error>> {
     first.ok_or_else(|| format!("cannot find the server {host:?}").into())
 }
 
-pub fn load_map(format: Format, maps: Rc<Maps>) -> LoadMap {
-    Box::new(move |name| Ok(maps.load(format, name)?))
+pub fn load_map(format: Format, physics: physics_api::Backend, maps: Rc<Maps>) -> LoadMap {
+    Box::new(move |name| Ok(maps.load(format, physics, name)?))
 }
 
 /// A server inside this program, and where on the network to reach it. The map
