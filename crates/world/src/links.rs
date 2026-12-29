@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::{EntityId, Error, World};
+
+/// Entities that one link activates.
+pub const MAX_LINKED: usize = 64;
+/// Names to look up and entities to activate through links in one step. Together
+/// with the limit above it keeps a hostile map, where everything starts
+/// everything, from holding up the game.
+const MAX_ACTIVATIONS: usize = 8192;
+
+impl World {
+    /// Starts an entity. Its logic notices when it runs next, in this step or
+    /// the following one. Starting it several times until then is the same as
+    /// once.
+    pub fn activate(&mut self, id: EntityId) -> Result<(), Error> {
+        self.set_activated(id, true)
+    }
+
+    /// Starts what a property from [`EntityType::links`](crate::EntityType::links)
+    /// names, up to [`MAX_LINKED`] entities. Fails if this happens thousands of
+    /// times in one step.
+    pub fn activate_linked(&mut self, id: EntityId, property: &str) -> Result<(), Error> {
+        if self.activations > MAX_ACTIVATIONS {
+            return Err(Error::TooManyActivations);
+        }
+        let names: &str = self.get(id, property)?;
+        let names = names.split_whitespace().take(MAX_LINKED);
+        let count = names.clone().count();
+        let linked = names.flat_map(|name| self.find(name));
+        let linked: Vec<EntityId> = linked.take(MAX_LINKED).collect();
+        self.activations += count + linked.len();
+        linked.into_iter().try_for_each(|id| self.activate(id))
+    }
+
+    /// Whether something has started this entity since the last call.
+    pub fn take_activation(&mut self, id: EntityId) -> Result<bool, Error> {
+        let activated = self.entity(id)?.activated;
+        if activated {
+            self.set_activated(id, false)?;
+        }
+        Ok(activated)
+    }
+
+    /// What is wrong with the names in a link, among the entities created since
+    /// `first`.
+    pub(crate) fn broken_links(&self, property: &str, names: &str, first: u64) -> Vec<Error> {
+        let mut errors = Vec::new();
+        let mut count = 0;
+        for name in names.split_whitespace() {
+            let mut found = self.find_since(first, name).peekable();
+            let (property, target) = (property.into(), name.into());
+            if found.peek().is_none() {
+                errors.push(Error::UnknownTarget { property, target });
+                continue;
+            }
+            // Counting any further would not change the answer.
+            let found: Vec<EntityId> = found.take(MAX_LINKED + 1).collect();
+            count += found.len();
+            let activatable = |id: &EntityId| self.type_of(*id).is_ok_and(|t| t.is_activatable());
+            if !found.iter().all(activatable) {
+                errors.push(Error::NotActivatable { property, target });
+            }
+        }
+        if count > MAX_LINKED {
+            let property = property.into();
+            errors.push(Error::TooManyLinked { property });
+        }
+        errors
+    }
+}

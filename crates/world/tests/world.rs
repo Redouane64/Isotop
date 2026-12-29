@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 use world::{
-    EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MAX_WARNINGS, MapEntity, Value, Vec3,
-    World,
+    EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MAX_LINKED, MAX_WARNINGS, MapEntity,
+    Value, Vec3, World,
 };
 
 fn world(types: impl IntoIterator<Item = EntityType>) -> World {
@@ -345,4 +345,119 @@ fn only_the_first_warnings_are_kept() {
     let entities: Vec<usize> = warnings.first.iter().map(|w| w.entity).collect();
     assert_eq!(entities, Vec::from_iter(0..MAX_WARNINGS));
     assert_eq!(world.ids().count(), 1);
+}
+
+/// Counts how often it was activated, and activates others.
+fn switch() -> EntityType {
+    EntityType::new("switch", "")
+        .links("target", "What it activates")
+        .state("count", 0.0, "")
+        .activatable()
+        .logic(|world, id| {
+            if world.take_activation(id)? {
+                let count: f64 = world.get(id, "count")?;
+                world.set(id, "count", count + 1.0)?;
+                world.activate_linked(id, "target")?;
+            }
+            Ok(())
+        })
+}
+
+#[test]
+fn links_activate_everything_with_one_of_their_names() {
+    let mut world = world([switch()]);
+    let named = |name, target| map_entity("switch", &[("name", name), ("target", target)]);
+    let warnings = world.create_from_map(&[
+        named("a", " b  c "),
+        named("b", ""),
+        named("b", ""),
+        named("c", ""),
+        named("d", ""),
+    ]);
+    assert_eq!(warnings.total, 0);
+    let ids: Vec<_> = world.ids().collect();
+    world.activate(ids[0]).unwrap();
+    world.activate(ids[0]).unwrap();
+    for _ in 0..5 {
+        world.step();
+    }
+    let counts: Vec<f64> = ids
+        .iter()
+        .map(|id| world.get(*id, "count").unwrap())
+        .collect();
+    assert_eq!(counts, [1.0, 1.0, 1.0, 1.0, 0.0]);
+}
+
+#[test]
+fn entities_that_start_each_other_run_once_a_step() {
+    let mut world = world([switch()]);
+    world.create_from_map(&[
+        map_entity("switch", &[("name", "a"), ("target", "a b")]),
+        map_entity("switch", &[("name", "b"), ("target", "a b")]),
+    ]);
+    let ids: Vec<_> = world.ids().collect();
+    world.activate(ids[0]).unwrap();
+    for _ in 0..100 {
+        world.step();
+    }
+    for id in ids {
+        assert_eq!(world.get(id, "count"), Ok(100.0));
+    }
+}
+
+#[test]
+fn broken_links_and_missing_shapes_are_reported() {
+    let mut world = world([
+        switch(),
+        EntityType::new("lamp", ""),
+        EntityType::new("wall", "").needs_shapes(),
+    ]);
+    let mut map = vec![
+        map_entity("switch", &[("target", "lamp nobody lamp switch dragon")]),
+        map_entity("lamp", &[("name", "lamp")]),
+        map_entity("dragon", &[("name", "dragon")]),
+        map_entity("wall", &[]),
+        map_entity("switch", &[("target", "switch"), ("count", "3")]),
+    ];
+    map.extend(vec![
+        map_entity("switch", &[("name", "switch")]);
+        MAX_LINKED + 1
+    ]);
+    let warnings = world.create_from_map(&map);
+    let messages: Vec<String> = warnings.first.iter().map(|w| w.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            r#"map entity 2: there is no entity type "dragon""#,
+            r#"map entity 0: "target" refers to "lamp", which can't be activated"#,
+            r#"map entity 0: "target" refers to "nobody", which does not exist"#,
+            r#"map entity 0: "target" refers to "lamp", which can't be activated"#,
+            r#"map entity 0: "target" refers to "dragon", which does not exist"#,
+            r#"map entity 0: "target" refers to more than 64 entities, so only the first are activated"#,
+            r#"map entity 3: this "wall" has no shapes: give it a name, and add "entity" and that name to a box or wedge"#,
+            r#"map entity 4: "target" refers to more than 64 entities, so only the first are activated"#,
+            r#"map entity 4: "switch" has no property "count""#,
+        ]
+    );
+}
+
+#[test]
+fn a_map_where_everything_starts_everything_stays_fast() {
+    let mut world = world([switch()]);
+    let names = "a ".repeat(500);
+    let map = vec![map_entity("switch", &[("name", "a"), ("target", &names)]); 8192];
+    world.create_from_map(&map);
+    for id in world.ids().collect::<Vec<_>>() {
+        world.activate(id).unwrap();
+    }
+    let start = std::time::Instant::now();
+    for _ in 0..60 {
+        world.step();
+    }
+    // A second of play. It takes about 0.1 seconds.
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
 }

@@ -4,6 +4,8 @@
 use crate::MAX_COORDINATE;
 use glam::Vec3;
 
+/// On each axis. Enough to get from one end of the largest map to the other.
+const MAX_PLACE: f32 = 2.0 * MAX_COORDINATE;
 /// Slower than this would take longer than any game.
 const MIN_PER_TICK: f32 = 1e-4;
 /// Faster ones could jump over a player without touching them.
@@ -41,6 +43,11 @@ impl Motion {
         }
     }
 
+    /// Where nobody can see or touch it, for shapes whose entity was removed.
+    pub fn gone() -> Self {
+        Self::still(Vec3::splat(-MAX_PLACE))
+    }
+
     /// `None` if it takes no time or leads too far away.
     pub fn new(from: Vec3, to: Vec3, start: u32, ticks: u32) -> Option<Self> {
         let valid = ticks > 0 && from == in_reach(from) && to == in_reach(to);
@@ -58,9 +65,6 @@ impl Motion {
     /// who hear of it in time see it start smoothly.
     pub fn towards(self, start: u32, to: Vec3, per_tick: f32) -> Self {
         let (from, to) = (self.at(start), in_reach(to));
-        if from == to {
-            return Self::still(to);
-        }
         // Also when it is not a number.
         let per_tick = if per_tick > MIN_PER_TICK {
             per_tick.min(MAX_PER_TICK)
@@ -71,7 +75,8 @@ impl Motion {
             from,
             to,
             start,
-            ticks: (from.distance(to) / per_tick).ceil().max(1.0) as u32,
+            // Rounding must not add a tick.
+            ticks: (from.distance(to) / per_tick - 0.01).ceil().max(1.0) as u32,
         }
     }
 
@@ -82,6 +87,11 @@ impl Motion {
         } else {
             self.from.lerp(self.to, passed as f32 / self.ticks as f32)
         }
+    }
+
+    /// Whether it has left the place where it starts.
+    pub fn has_started(self, tick: u32) -> bool {
+        tick > self.start
     }
 
     pub fn has_arrived(self, tick: u32) -> bool {
@@ -111,12 +121,11 @@ impl Motion {
 
 /// Also turns "not a number" into a place.
 fn in_reach(place: Vec3) -> Vec3 {
-    let limit = 2.0 * MAX_COORDINATE;
     Vec3::from_array(place.to_array().map(|n| {
         if n.is_nan() {
             0.0
         } else {
-            n.clamp(-limit, limit)
+            n.clamp(-MAX_PLACE, MAX_PLACE)
         }
     }))
 }
@@ -131,6 +140,7 @@ mod tests {
         let motion = Motion::still(Vec3::ZERO).towards(100, up, 0.05);
         assert_eq!(motion.at(100), Vec3::ZERO);
         assert_eq!(motion.at(99), Vec3::ZERO);
+        assert!(!motion.has_started(100) && motion.has_started(101));
         assert!((motion.at(130).z - 1.5).abs() < 1e-5);
         assert!(!motion.has_arrived(159) && motion.has_arrived(160));
         assert_eq!(motion.at(160), up);

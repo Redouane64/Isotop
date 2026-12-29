@@ -22,6 +22,7 @@ map_build = { path = "crates/map_build" }
 map_text = { path = "crates/map_text" }
 map_visibility = { path = "crates/map_visibility" }
 material_toml = { path = "crates/material_toml" }
+mechanisms = { path = "crates/mechanisms" }
 mcp = { path = "crates/mcp" }
 modules = { path = "crates/modules" }
 net_api = { path = "crates/net_api" }

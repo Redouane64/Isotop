@@ -98,25 +98,31 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
 
 #[test]
 fn shapes_of_entities_are_drawn_where_they_moved() {
+    // Everything fits in the picture, for the sake of `clips_wrongly`.
     let map = b"isotope-map 1
 ambient 255 255 255
 spawn at 0 0 0
 entity door name door
-box min 3 -9 -9 max 4 9 9 texture crate entity door
-box min 8 -9 -9 max 9 9 9 texture metal";
+box min 3 -3 -1.8 max 4 3 1.8 texture crate entity door
+box min 8 -9 -5 max 9 9 5 texture metal";
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
         let scene = load(renderer.as_mut(), map);
         let mut picture = |movers: &[Vec3]| {
             let draws = scene.draws(None, &[], movers, Duration::ZERO);
             draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
-            renderer.capture().unwrap().rgba
+            renderer.capture().unwrap()
         };
         let closed = picture(&[]);
-        assert!(closed == picture(&[Vec3::ZERO]));
+        // Not every driver draws the same frame twice without any difference.
+        let percent = difference(&closed, &picture(&[Vec3::ZERO]));
+        assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
         let open = picture(&[Vec3::Z * 20.0]);
-        assert!(open != closed, "{} left the door closed", backend.name);
-        assert!(open == picture(&[Vec3::Y * 20.0]), "both show the wall");
+        let percent = difference(&closed, &open);
+        assert!(percent > 50.0, "{}: only {percent}% changed", backend.name);
+        // Both show the wall.
+        let percent = difference(&open, &picture(&[Vec3::Y * 20.0]));
+        assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
     }
 }
 

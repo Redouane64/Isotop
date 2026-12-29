@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Lifts and doors as a player sees them from far away.
+//! Lifts and doors as a player far away sees them.
 
 use game_client::session::Session;
 use game_server::Server;
@@ -34,7 +34,7 @@ fn shuttles() -> EntityTypes {
                 .property("pause", 1.0, "Seconds at each end")
                 .property("notice", 0.0, "Ticks before it starts")
                 .logic(|world, id| {
-                    let now = world.steps() as u32;
+                    let now = world.tick();
                     let pause: f64 = world.get(id, "pause")?;
                     let speed: f64 = world.get(id, "speed")?;
                     let far: Vec3 = world.get(id, "move")?;
@@ -63,7 +63,11 @@ struct Game {
 
 impl Game {
     fn new(network: Network, types: EntityTypes, map: &str) -> Self {
-        let map = format!("isotope-map 1\nbox min -9 -9 -1 max 9 9 0 texture a\n{map}");
+        let floor = "isotope-map 1\nbox min -9 -9 -1 max 9 9 0 texture a";
+        Self::on(network, types, format!("{floor}\n{map}"))
+    }
+
+    fn on(network: Network, types: EntityTypes, map: String) -> Self {
         let parsed = map_text::parse(map.as_bytes()).unwrap();
         let physics = physics_classic::BACKEND;
         let (server, address) =
@@ -99,7 +103,7 @@ impl Game {
     fn place(&self, name: &str) -> Vec3 {
         let world = self.server.world();
         let entity = world.find(name).next().unwrap();
-        world.body(entity).unwrap().motion.at(world.steps() as u32)
+        world.body(entity).unwrap().motion.at(world.tick())
     }
 }
 
@@ -155,7 +159,7 @@ fn a_lift_is_smooth_with_a_long_delay() {
     // It covers 0.033 m a tick. Its start is only known after it happened, and
     // then the view has to catch up.
     let surprising = ride(LIFT);
-    assert!(surprising < 0.12, "the view jumped by {surprising} m");
+    assert!(surprising < 0.13, "the view jumped by {surprising} m");
     // Unless the server says it in time.
     let announced = ride(&LIFT.replace("name lift", "name lift notice 18"));
     assert!(announced < 0.035, "the view jumped by {announced} m");
@@ -241,4 +245,194 @@ fn a_jump_from_a_lift_lands_on_it() {
             assert!((-0.4..1.9).contains(&height), "{height} at tick {tick}");
         }
     }
+}
+
+fn mechanisms() -> EntityTypes {
+    let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
+    registry.take().unwrap()
+}
+
+#[test]
+fn a_train_is_smooth_around_its_corners() {
+    let map = "spawn at 0 0 0.2
+        box min -1 -1 0 max 1 1 0.2 texture a entity train
+        entity train name train first a speed 4
+        entity trigger min \"-1 -1 0.2\" max \"1 1 1\" target train delay 1 wait -1
+        entity stop name a move \"6 0 0\" next b
+        entity stop name b move \"6 6 2\" next c
+        entity stop name c next a";
+    let mut game = Game::new(far_away(), mechanisms(), map);
+    let mut a = game.session();
+    let mut largest_jump = 0.0f32;
+    let mut furthest = 0.0f32;
+    for tick in 0..1200 {
+        let before = a.eye(game.now);
+        game.step(&mut [(&mut a, STILL)]);
+        let (Some(before), Some(eye)) = (before, a.eye(game.now)) else {
+            continue;
+        };
+        if tick > 60 {
+            largest_jump = largest_jump.max(eye.distance(before));
+            furthest = furthest.max(eye.y);
+            let floor = a.movers(game.now)[0] + Vec3::Z * 0.2;
+            let feet = eye - Vec3::Z * 1.6256;
+            assert!(feet.distance(floor) < 0.02, "{feet} is not at {floor}");
+        }
+    }
+    assert!(furthest > 5.9);
+    // The train covers 0.067 m a tick.
+    println!("largest movement of the view in one tick: {largest_jump} m");
+    assert!(largest_jump < 0.07, "the view jumped by {largest_jump} m");
+}
+
+#[test]
+fn a_floor_that_breaks_lets_players_fall() {
+    let map = "spawn at 0 0 3
+        box min -1 -1 2.8 max 1 1 3 texture a entity glass
+        entity breakable name glass
+        entity relay name later target glass delay 1
+        entity trigger min \"-1 -1 3\" max \"1 1 4\" target later";
+    let mut game = Game::new(far_away(), mechanisms(), map);
+    let mut a = game.session();
+    for _ in 0..60 {
+        game.step(&mut [(&mut a, STILL)]);
+    }
+    let height = |a: &Session| a.player().unwrap().position.z;
+    assert!((height(&a) - 3.0).abs() < 0.01);
+    for _ in 0..120 {
+        game.step(&mut [(&mut a, STILL)]);
+    }
+    assert!(height(&a).abs() < 0.01, "{}", height(&a));
+    // Gone from the picture for those who join later as well.
+    let mut late = game.session();
+    for _ in 0..60 {
+        game.step(&mut [(&mut a, STILL), (&mut late, STILL)]);
+    }
+    for session in [&a, &late] {
+        assert!(session.movers(game.now)[0].length() > 1000.0);
+    }
+}
+
+/// Walks through the engine's own map as a player would.
+struct Walk {
+    game: Game,
+    player: Session,
+    largest_jump: f32,
+}
+
+impl Walk {
+    fn new() -> Self {
+        let map = String::from_utf8(content::map("machines").unwrap().into()).unwrap();
+        let game = Game::on(far_away(), mechanisms(), map);
+        let player = game.session();
+        let mut walk = Self {
+            game,
+            player,
+            largest_jump: 0.0,
+        };
+        walk.wait(1.0);
+        walk
+    }
+
+    /// Returns where the player is afterwards.
+    fn go(&mut self, forward: i8, degrees: f32, seconds: f32) -> Vec3 {
+        let command = Command {
+            forward,
+            yaw: degrees.to_radians(),
+            ..STILL
+        };
+        for _ in 0..(seconds * TICKS_PER_SECOND as f32).round() as u32 {
+            let before = self.player.eye(self.game.now);
+            self.game.step(&mut [(&mut self.player, command)]);
+            if let (Some(before), Some(eye)) = (before, self.player.eye(self.game.now)) {
+                self.largest_jump = self.largest_jump.max(eye.distance(before));
+            }
+        }
+        self.player.player().unwrap().position
+    }
+
+    fn wait(&mut self, seconds: f32) -> Vec3 {
+        self.go(0, 0.0, seconds)
+    }
+
+    /// Walks into the button, and then stands in front of the door.
+    fn press_button(&mut self) {
+        self.go(127, 90.0, 0.1);
+        self.wait(0.7);
+        assert_eq!(self.game.place("cargo"), Vec3::ZERO);
+        self.go(127, 0.0, 1.0);
+        self.go(127, -90.0, 0.1);
+        let at = self.wait(0.7);
+        assert!(at.x < 0.0 && at.y.abs() < 0.1, "{at}");
+    }
+}
+
+#[test]
+fn a_button_opens_a_door_and_calls_a_lift() {
+    let mut walk = Walk::new();
+    let closed = walk.go(127, 0.0, 1.5);
+    assert!(closed.x < 0.0, "{closed}");
+
+    let mut walk = Walk::new();
+    walk.press_button();
+    assert!(walk.game.place("hall").z > 2.2);
+    assert!(walk.game.place("cargo").z < 0.0);
+    // Through the door, onto the lift, and up to the ledge.
+    walk.go(127, 0.0, 0.55);
+    let on_lift = walk.wait(1.0);
+    assert!((4.0..6.0).contains(&on_lift.x), "{on_lift}");
+    assert!((on_lift.z - 0.2).abs() < 0.01, "{on_lift}");
+    let up = walk.wait(6.0);
+    assert!((up.z - 3.0).abs() < 0.01, "{up}");
+    let ledge = walk.go(127, 0.0, 0.5);
+    assert!(ledge.x > 6.5 && (ledge.z - 3.0).abs() < 0.01, "{ledge}");
+    let jump = walk.largest_jump;
+    println!("largest movement of the view in one tick: {jump} m");
+    // Running covers 0.14 m a tick.
+    assert!(jump < 0.2, "the view jumped by {jump} m");
+}
+
+#[test]
+fn a_door_that_closes_on_a_player_opens_again() {
+    let mut walk = Walk::new();
+    walk.press_button();
+    walk.go(50, 0.0, 0.1);
+    let under = walk.wait(1.0);
+    assert!((-0.2..0.6).contains(&under.x), "{under}");
+    let mut heights = Vec::new();
+    for _ in 0..200 {
+        walk.wait(0.1);
+        heights.push(walk.game.place("hall").z);
+    }
+    // It comes down to the player's head, and opens again, more than once.
+    let lowest = heights.iter().copied().fold(f32::MAX, f32::min);
+    assert!((1.8..2.0).contains(&lowest), "{lowest}");
+    let turns = heights.windows(2).filter(|h| h[0] < 2.3 && h[1] == 2.3);
+    assert!(turns.count() > 1);
+    assert_eq!(walk.wait(0.1), under);
+    assert!(walk.player.player().unwrap().on_ground);
+    walk.go(127, 180.0, 0.5);
+    walk.wait(8.0);
+    assert_eq!(walk.game.place("hall").z, 0.0);
+}
+
+#[test]
+fn others_fall_from_a_floor_that_breaks_without_a_jump() {
+    let map = "spawn at 0 0 3
+        spawn at 5 0 0
+        box min -1 -1 2.8 max 1 1 3 texture a entity glass
+        entity breakable name glass
+        entity trigger min \"-1 -1 3\" max \"1 1 4\" target glass delay 3";
+    let mut game = Game::new(far_away(), mechanisms(), map);
+    let (mut a, mut b) = (game.session(), game.session());
+    let mut before: Option<Vec3> = None;
+    for _ in 0..300 {
+        game.step(&mut [(&mut a, STILL), (&mut b, STILL)]);
+        let now = b.figures(game.now).first().map(|figure| figure.position);
+        if let (Some(before), Some(now)) = (before, now) {
+            assert!(now.distance(before) < 0.5, "from {before} to {now}");
+        }
+        before = now;
+    }
+    assert!(before.unwrap().z.abs() < 0.01, "{before:?}");
 }

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Body, EntityId, EntityType, EntityTypes, Error, Value};
+use crate::{Body, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Value};
+use physics_api::Bounds;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
 
-struct Entity {
+pub(crate) struct Entity {
     type_index: usize,
     name: String,
     /// In the order the type lists its properties.
@@ -17,6 +18,8 @@ struct Entity {
     order: u64,
     /// The last run of its logic failed, so don't log the same failure every step.
     failing: bool,
+    /// Something started it, and its logic has not run since.
+    pub(crate) activated: bool,
 }
 
 #[derive(Default)]
@@ -35,6 +38,13 @@ pub struct World {
     next_order: u64,
     step_length: Duration,
     steps: u64,
+    players: Vec<Bounds>,
+    /// What links have started during this step.
+    pub(crate) activations: usize,
+    /// How often the logic of an entity began to fail.
+    failures: usize,
+    /// The number of failures that the last summary left out.
+    left_out: usize,
 }
 
 impl World {
@@ -48,6 +58,10 @@ impl World {
             next_order: 0,
             step_length,
             steps: 0,
+            players: Vec::new(),
+            activations: 0,
+            failures: 0,
+            left_out: 0,
         }
     }
 
@@ -82,6 +96,7 @@ impl World {
             body: None,
             order: self.next_order,
             failing: false,
+            activated: false,
         });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
@@ -216,9 +231,11 @@ impl World {
     /// this once per [`step_length`](Self::step_length) of game time.
     ///
     /// Logic may create and remove any entity, including its own. If it fails,
-    /// the failure is logged and the other entities still run. Logic must not
-    /// call `step` itself, which would never end.
+    /// the other entities still run. The first [`MAX_WARNINGS`] failures are
+    /// logged, and then only how many more there were. Logic must not call
+    /// `step` itself, which would never end.
     pub fn step(&mut self) {
+        self.activations = 0;
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
         for id in ids {
@@ -237,10 +254,30 @@ impl World {
             if let Err(error) = result
                 && !was_failing
             {
+                self.failures += 1;
+                if self.failures > MAX_WARNINGS {
+                    continue;
+                }
                 tracing::warn!(entity = %id, entity_type = entity_type.name(), %error, "entity logic failed");
             }
         }
         self.steps += 1;
+        // Ever more rarely, so that failing again and again can't fill the log.
+        let left_out = self.failures.saturating_sub(MAX_WARNINGS);
+        if left_out > 2 * self.left_out {
+            self.left_out = left_out;
+            tracing::warn!(left_out, "entity logic failed more often than is logged");
+        }
+    }
+
+    /// The space that each player takes up, for logic to react to.
+    pub fn players(&self) -> &[Bounds] {
+        &self.players
+    }
+
+    /// The program that runs the world tells it this before each step.
+    pub fn set_players(&mut self, players: Vec<Bounds>) {
+        self.players = players;
     }
 
     pub fn step_length(&self) -> Duration {
@@ -252,17 +289,27 @@ impl World {
         self.steps
     }
 
-    /// The first entity with this name among those created since `order`.
-    pub(crate) fn find_since(&self, order: u64, name: &str) -> Option<EntityId> {
-        let (_, id) = self.by_name.get(name)?.range(order..).next()?;
-        Some(*id)
+    /// The completed steps as a [`Motion`](physics_api::Motion) counts them.
+    pub fn tick(&self) -> u32 {
+        self.steps as u32
+    }
+
+    /// Every entity with this name among those created since `order`.
+    pub(crate) fn find_since(&self, order: u64, name: &str) -> impl Iterator<Item = EntityId> {
+        let ids = self.by_name.get(name).into_iter();
+        ids.flat_map(move |ids| ids.range(order..).map(|(_, id)| *id))
+    }
+
+    pub(crate) fn set_activated(&mut self, id: EntityId, to: bool) -> Result<(), Error> {
+        entity_mut(&mut self.slots, id)?.activated = to;
+        Ok(())
     }
 
     pub(crate) fn next_order(&self) -> u64 {
         self.next_order
     }
 
-    fn entity(&self, id: EntityId) -> Result<&Entity, Error> {
+    pub(crate) fn entity(&self, id: EntityId) -> Result<&Entity, Error> {
         self.slots
             .get(id.index as usize)
             .filter(|slot| slot.generation == id.generation)

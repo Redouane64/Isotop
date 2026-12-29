@@ -256,6 +256,33 @@ fn errors_name_the_file_the_line_and_a_fix() {
 }
 
 #[test]
+fn broken_links_between_entities_are_reported() {
+    let agent = Agent::new("links");
+    agent.create_game();
+    let text = "isotope-map 1
+spawn at 0 0 0
+box min -1 -1 -1 max 1 1 0 texture tiles
+entity door name hall
+entity trigger name area min \"0 0 0\" max \"1 1 1\" target \"hall hal area\"";
+    fs::write(agent.0.join("game/maps/links.map"), text).unwrap();
+    let compiled = agent.done(&["compile-map", "--folder", "game", "--map", "maps/links.map"]);
+    let warning = |line: usize, message: &str| json!({ "file": "game/maps/links.map", "line": line, "message": message, "fix": null });
+    let warnings = [
+        warning(
+            4,
+            "this \"door\" has no shapes: give it a name, and add \"entity\" and that name to a \
+             box or wedge",
+        ),
+        warning(5, "\"target\" refers to \"hal\", which does not exist"),
+        warning(5, "\"target\" refers to \"area\", which can't be activated"),
+    ];
+    assert_eq!(compiled["warnings"], json!(warnings));
+    assert_eq!(compiled["entities"], 2);
+    let own = agent.done(&["compile-map", "--map", "machines"]);
+    assert_eq!(own["warnings"], json!([]));
+}
+
+#[test]
 fn maps_show_the_textures_of_their_project() {
     let agent = Agent::new("textures");
     agent.create_game();
