@@ -27,6 +27,7 @@ Every change on `main` also leaves ready-made programs for Windows, Linux and ma
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
 | `world` | Every door, enemy, item and player, and the rules for running them |
+| `project` | The [folder and settings](docs/projects.md) of a game |
 | `commands` | Named commands with checked input, for people and coding agents |
 | `modules` | Builds a program from a list of modules |
 | `diagnostics` | Logging and crash reports for every program |

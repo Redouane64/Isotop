@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use std::ffi::OsString;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde::de::{DeserializeOwned, Deserializer, Unexpected, Visitor};
+use serde_spanned::Spanned;
+
+use crate::values::{Line, MapPath, Number, Version};
+use crate::{Error, read};
+
+/// Far more than any settings need.
+pub const MAX_BYTES: usize = 64 * 1024;
+const MAX_MESSAGE: usize = 500;
+
+/// One kind of settings. Each has its own file, so that sharing a project
+/// shares nothing about the person or their computer.
+pub trait SettingsFile: DeserializeOwned {
+    const FILE: &str;
+    /// The settings that must be there, and what belongs in them.
+    const REQUIRED: &[(&str, &str)] = &[];
+}
+
+/// What the game is. Everybody who works on it shares these.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectSettings {
+    /// Raised when old files can't be read any more.
+    #[serde(rename = "format")]
+    _format: Number<1, 1>,
+    pub name: Line,
+    pub version: Version,
+    pub author: Line,
+    pub license: Line,
+    pub start_map: Spanned<MapPath>,
+    #[serde(default)]
+    pub modules: Vec<Spanned<Line>>,
+    #[serde(default)]
+    pub models: ModelBudgets,
+}
+
+impl SettingsFile for ProjectSettings {
+    const FILE: &str = "isotope.toml";
+    const REQUIRED: &[(&str, &str)] = &[
+        ("format", "1"),
+        ("name", Line::EXPECTED),
+        ("version", Version::EXPECTED),
+        ("author", Line::EXPECTED),
+        ("license", Line::EXPECTED),
+        ("start_map", MapPath::EXPECTED),
+    ];
+}
+
+/// The most detail a kind of model may have.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Budget {
+    pub triangles: u32,
+    /// Width and height of the largest texture, in pixels.
+    pub texture_size: u32,
+    pub bones: u32,
+}
+
+/// Part of the engine, because it protects players from harmful downloads. No
+/// setting can raise it.
+pub const HARD_LIMIT: Budget = Budget {
+    triangles: 50_000,
+    texture_size: 2048,
+    bones: 128,
+};
+
+/// The default holds the engine's own budgets.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(from = "ModelChanges")]
+pub struct ModelBudgets {
+    pub small_prop: Budget,
+    pub character: Budget,
+    pub held_weapon: Budget,
+    pub large_object: Budget,
+}
+
+impl Default for ModelBudgets {
+    fn default() -> Self {
+        let budget = |triangles, texture_size, bones| Budget {
+            triangles,
+            texture_size,
+            bones,
+        };
+        Self {
+            small_prop: budget(1_500, 512, 16),
+            character: budget(5_000, 1024, 64),
+            held_weapon: budget(5_000, 1024, 64),
+            large_object: budget(10_000, 1024, 64),
+        }
+    }
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "a table")]
+struct ModelChanges {
+    small_prop: BudgetChanges,
+    character: BudgetChanges,
+    held_weapon: BudgetChanges,
+    large_object: BudgetChanges,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "a table")]
+struct BudgetChanges {
+    triangles: Option<Number<1, { HARD_LIMIT.triangles }>>,
+    texture_size: Option<Number<1, { HARD_LIMIT.texture_size }>>,
+    bones: Option<Number<0, { HARD_LIMIT.bones }>>,
+}
+
+impl From<ModelChanges> for ModelBudgets {
+    fn from(changes: ModelChanges) -> Self {
+        let apply = |changes: BudgetChanges, budget: Budget| Budget {
+            triangles: changes.triangles.map_or(budget.triangles, |n| n.0),
+            texture_size: changes.texture_size.map_or(budget.texture_size, |n| n.0),
+            bones: changes.bones.map_or(budget.bones, |n| n.0),
+        };
+        let engine = Self::default();
+        Self {
+            small_prop: apply(changes.small_prop, engine.small_prop),
+            character: apply(changes.character, engine.character),
+            held_weapon: apply(changes.held_weapon, engine.held_weapon),
+            large_object: apply(changes.large_object, engine.large_object),
+        }
+    }
+}
+
+/// What a person likes, on any computer and in any game.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlayerSettings {
+    /// On the scale that Half-Life uses.
+    #[serde(deserialize_with = "sensitivity")]
+    pub mouse_sensitivity: f64,
+}
+
+impl Default for PlayerSettings {
+    fn default() -> Self {
+        Self {
+            mouse_sensitivity: 3.0,
+        }
+    }
+}
+
+impl SettingsFile for PlayerSettings {
+    const FILE: &str = "player.toml";
+}
+
+fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    struct Sensitivity;
+    impl Visitor<'_> for Sensitivity {
+        type Value = f64;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("a number from 0.1 to 20")
+        }
+
+        fn visit_i64<E: serde::de::Error>(self, n: i64) -> Result<f64, E> {
+            self.visit_f64(n as f64)
+        }
+
+        fn visit_f64<E: serde::de::Error>(self, n: f64) -> Result<f64, E> {
+            match (0.1..=20.0).contains(&n) {
+                true => Ok(n),
+                false => Err(E::invalid_value(Unexpected::Float(n), &self)),
+            }
+        }
+    }
+    deserializer.deserialize_f64(Sensitivity)
+}
+
+/// What suits one computer. These may come to name programs to run, so they are
+/// never read from a project, which could come from a stranger.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MachineSettings {
+    /// The only renderer to use. Otherwise it is the first that works.
+    pub renderer: Option<Line>,
+}
+
+impl SettingsFile for MachineSettings {
+    const FILE: &str = "machine.toml";
+}
+
+/// Reads the player's or the machine's settings from the [`user_folder`]. A
+/// missing file means the defaults.
+pub fn load<S: SettingsFile + Default>(folder: &Path) -> Result<S, Error> {
+    let path = folder.join(S::FILE);
+    match path.try_exists() {
+        Ok(false) => Ok(S::default()),
+        _ => parse(&read(&path, S::FILE, MAX_BYTES)?),
+    }
+}
+
+/// Where player and machine settings are kept. `None` if the system does not
+/// say where this person's files belong.
+pub fn user_folder() -> Option<PathBuf> {
+    user_folder_from(std::env::consts::OS, |name| std::env::var_os(name))
+}
+
+fn user_folder_from(os: &str, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let folder = |name| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    match os {
+        "windows" => Some(folder("APPDATA")?.join("Isotope")),
+        "macos" => Some(folder("HOME")?.join("Library/Application Support/Isotope")),
+        _ => {
+            let config =
+                folder("XDG_CONFIG_HOME").or_else(|| Some(folder("HOME")?.join(".config")));
+            Some(config?.join("isotope"))
+        }
+    }
+}
+
+pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
+    let fail = |at: Option<usize>, message: &str| {
+        Error::new(S::FILE, at.map(|at| line_at(bytes, at)), message)
+    };
+    if bytes.len() > MAX_BYTES {
+        return Err(fail(None, &format!("is larger than {MAX_BYTES} bytes")));
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|error| fail(Some(error.valid_up_to()), "this is not UTF-8 text"))?;
+    toml_edit::de::from_str(text).map_err(|error| {
+        // It can repeat text from the file, of any length and with control codes.
+        let shown = |c: char| if c.is_control() { ' ' } else { c };
+        let mut message: String = error
+            .message()
+            .chars()
+            .map(shown)
+            .take(MAX_MESSAGE)
+            .collect();
+        for (name, expected) in S::REQUIRED {
+            if message == format!("missing field `{name}`") {
+                message += &format!(", expected {expected}");
+            }
+        }
+        fail(error.span().map(|span| span.start), &message)
+    })
+}
+
+/// The line that holds the byte at this position.
+pub(crate) fn line_at(bytes: &[u8], position: usize) -> usize {
+    let before = &bytes[..position.min(bytes.len())];
+    1 + before.iter().filter(|b| **b == b'\n').count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_settings_go_where_each_system_keeps_them() {
+        let root = if cfg!(windows) { "C:/u" } else { "/u" };
+        let find = |os, set: &'static [&str]| {
+            let folder = user_folder_from(os, |name| {
+                set.contains(&name).then(|| format!("{root}/{name}").into())
+            });
+            folder.map(|f| f.to_str().unwrap()[root.len()..].replace('\\', "/"))
+        };
+        let some = |path: &str| Some(path.to_string());
+        assert_eq!(find("windows", &["APPDATA"]), some("/APPDATA/Isotope"));
+        assert_eq!(
+            find("macos", &["HOME"]),
+            some("/HOME/Library/Application Support/Isotope")
+        );
+        assert_eq!(find("linux", &["HOME"]), some("/HOME/.config/isotope"));
+        assert_eq!(
+            find("linux", &["HOME", "XDG_CONFIG_HOME"]),
+            some("/XDG_CONFIG_HOME/isotope")
+        );
+        assert_eq!(find("linux", &[]), None);
+        let relative = user_folder_from("linux", |_| Some("somewhere".into()));
+        assert_eq!(relative, None);
+    }
+}
