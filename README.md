@@ -17,7 +17,10 @@ This is an early start: players on a dedicated server see each other walk around
 
 `examples/test-level` is a small level with one of everything that works, to try new features in.
 
-On Linux, building it needs the headers of ALSA, for example from `sudo apt-get install libasound2-dev`.
+On Linux, building it needs a C compiler, `pkg-config` and the headers of ALSA:
+
+    sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel      # Fedora
+    sudo apt-get install gcc pkg-config libasound2-dev          # Debian and Ubuntu
 
 The game itself starts in the first room:
 
@@ -25,7 +28,7 @@ The game itself starts in the first room:
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks and E uses what you look at. F3 shows frame times and your position. To make a game of your own, create a project and play it:
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks and E uses what you look at. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
 
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game
@@ -53,6 +56,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
+| `script_api` | Interface for scripting languages, not used by the game yet: `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |

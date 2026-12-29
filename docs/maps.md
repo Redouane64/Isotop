@@ -49,6 +49,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
+| `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
 Boxes and wedges also take:
@@ -87,6 +88,25 @@ The light of a map is calculated once, with soft shadows and with the light that
 - `ambient 255 255 255` shows a map without any shadows.
 
 Points where light is calculated are 12.5 cm apart. In a map that needs more than about 15 seconds of work for one processor core, they are further apart, and shadows get coarser. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
+
+## Ladders
+
+    box min 2 -2 0  max 6 2 3  texture bricks                 # the ledge
+    ladder min 1.7 -0.4 0  max 1.95 0.4 3  facing 0
+    box min 1.95 -0.4 0  max 2 0.4 3  texture metal           # what players see of it
+
+A `ladder` is the space in front of the rungs, where a player holds on. It is no shape and can't be seen, so build the rails and rungs from boxes. `facing` is the way a player looks who climbs it, as for a spawn.
+
+![A player on the ladder of the test level](screenshots/ladder.png)
+
+- Moving towards the ladder leads up and moving away from it leads down. Looking up or down does the same, so whoever looks down steeply climbs down. Without a key pressed, players stay where they are.
+- Jumping pushes players off. They also leave at the sides, and by walking away from it on the ground.
+- Let it end exactly as high as the ledge, so that players walk onto it. If it ends below, they can't get past the edge.
+- It needs something solid behind it, or players climb through. Rungs with gaps are enough if players don't fit between them.
+- A ladder can go on where another ends. Where several touch a player, the one that ends highest counts.
+- Leave 1.5 metres or more between the wall behind it and the one opposite. Someone who jumps off in a narrower shaft may fall to its end, because players only hold on again after they have left the ladder.
+- 0.2 to 0.3 metres is a good depth. Less is easy to miss from above, and more catches players who only pass by.
+- A ladder never moves, also not with an entity.
 
 ## Hidden rooms and leaks
 
@@ -216,4 +236,4 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

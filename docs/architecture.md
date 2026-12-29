@@ -185,6 +185,8 @@ Tests look along millions of lines in random maps, and compare pictures with and
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
 
+The interface exists, as `crates/script_api`, with a tiny test language. Luau and scripts in the game come next.
+
 **What the interface covers**
 
 - Load a script, call it when something happens in the game, and stop it
@@ -227,7 +229,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Using things | A use key for buttons, doors, levers and objects | Built for buttons, doors and lifts; [the rest planned](https://github.com/Redouane64/Isotop/issues/115) |
 | Breaking | Crates and glass break into pieces that fall, bounce and fade | Triggers can break objects; [pieces and hits planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
-| Getting around | [Ladders](https://github.com/Redouane64/Isotop/issues/118), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Planned |
+| Getting around | [Ladders](maps.md#ladders), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders built; the rest planned |
 | Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
 | Damage | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | Planned |
 | Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
@@ -284,7 +286,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** follow the bones, and the server uses the same poses to judge hits.
 
-Animation is a module like the others. It calculates the pose, and the renderer interface gains support for bone positions, shape keys and recorded frames.
+Animation is a module like the others. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
 ### Keeping models light
 

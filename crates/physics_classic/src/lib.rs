@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Movement that feels like Half-Life: quick to start and stop on the ground,
-//! steerable in the air, sliding along walls and walking up steps.
+//! steerable in the air, sliding along walls, walking up steps and climbing
+//! ladders.
 
 use glam::Vec3;
-use map_api::{Brush, MAX_COORDINATE, Map, Plane};
+use map_api::{Brush, MAX_COORDINATE, Map, Plane, VolumeKind};
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
@@ -44,6 +45,9 @@ const ACCELERATION: f32 = 10.0;
 const AIR_SPEED: f32 = 30.0 * UNIT;
 const JUMP_HEIGHT: f32 = 45.0 * UNIT;
 const STEP_HEIGHT: f32 = 18.0 * UNIT;
+const CLIMB_SPEED: f32 = 200.0 * UNIT;
+/// Speed away from a ladder after jumping off it.
+const PUSH_OFF: f32 = 270.0 * UNIT;
 /// Steeper slopes than this are walls: the upward part of their normal.
 const WALKABLE: f32 = 0.7;
 /// How far below the feet the ground may be.
@@ -68,6 +72,13 @@ const LOOK: f32 = 0.005;
 pub struct Classic {
     solids: Vec<Solid>,
     movers: Vec<Mover>,
+    ladders: Vec<Ladder>,
+}
+
+struct Ladder {
+    bounds: Bounds,
+    /// Towards what the player climbs.
+    facing: Vec3,
 }
 
 /// The shapes of one entity, and how far they are from where the map puts them.
@@ -251,9 +262,18 @@ impl Classic {
             solids: solids(&mover.brushes),
             place: Vec3::ZERO,
         };
+        let ladder = |volume: &map_api::Volume| {
+            let VolumeKind::Ladder { facing } = volume.kind;
+            let (min, max) = (volume.min, volume.max);
+            Ladder {
+                bounds: Bounds { min, max },
+                facing,
+            }
+        };
         Self {
             solids: solids(&map.brushes),
             movers: map.movers.iter().map(mover).collect(),
+            ladders: map.volumes.iter().map(ladder).collect(),
         }
     }
 
@@ -263,6 +283,7 @@ impl Classic {
         Step {
             world: &self.solids,
             movers: movers.filter(|(i, _)| wanted(*i)).map(|(_, m)| m).collect(),
+            ladders: &self.ladders,
             others: Vec::new(),
             seconds: 0.0,
         }
@@ -328,6 +349,7 @@ impl Classic {
 struct Step<'a> {
     world: &'a [Solid],
     movers: Vec<&'a Mover>,
+    ladders: &'a [Ladder],
     others: Vec<Solid>,
     seconds: f32,
 }
@@ -351,8 +373,10 @@ impl Step<'_> {
 
     /// Returns where the player touches the ground.
     fn find_ground(&self, player: &mut PlayerState) -> Option<Hit<'_>> {
-        player.on_ground = false;
-        if player.velocity.z > LEAVE_GROUND_SPEED {
+        // Who walks up a ramp beside a ladder also moves up, but from the ground.
+        let was_on_ground = std::mem::take(&mut player.on_ground);
+        let climbs = !was_on_ground && player.velocity.z > 0.0 && self.ladder(player).is_some();
+        if climbs || player.velocity.z > LEAVE_GROUND_SPEED {
             return None;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
@@ -412,6 +436,47 @@ impl Step<'_> {
         if wanted || self.fits(&changed) {
             *player = changed;
         }
+    }
+
+    /// The ladder that the player is at. Of several, the one that ends highest, so
+    /// that a ladder can go on where another ends.
+    fn ladder(&self, player: &PlayerState) -> Option<&Ladder> {
+        let mut bounds = player.bounds();
+        // Still holds someone who has climbed to its top.
+        bounds.min.z -= 2.0 * GAP;
+        let ladders = self.ladders.iter();
+        ladders
+            .filter(|ladder| ladder.bounds.overlaps(&bounds))
+            .max_by(|a, b| a.bounds.max.z.total_cmp(&b.bounds.max.z))
+    }
+
+    /// How fast the player moves on a ladder. `None` for someone who stands on
+    /// the ground and wants to walk there.
+    fn climb(&self, player: &PlayerState, command: &Command, ladder: &Ladder) -> Option<Vec3> {
+        let (sin, cos) = command.yaw.sin_cos();
+        let right = Vec3::new(sin, -cos, 0.0) * f32::from(command.side);
+        let forward = command.direction() * f32::from(command.forward);
+        let wish = ((forward + right) / 127.0).clamp_length_max(1.0);
+        let toward = wish.dot(ladder.facing);
+        // Moving towards the ladder leads up, and away from it leads down.
+        let up = wish.z + toward;
+        let left = ladder.bounds.max.z + GAP - player.position.z;
+        if player.on_ground {
+            let passes_by = toward < 0.5 * wish.truncate().length();
+            if passes_by || up <= 0.0 || left < GROUND_REACH {
+                return None;
+            }
+        }
+        let speed = match player.ducked {
+            true => CLIMB_SPEED * DUCKED_SPEED,
+            false => CLIMB_SPEED,
+        };
+        // What leads towards the ladder stays, so that the player moves onto the
+        // ledge as soon as nothing is in the way.
+        let along = wish - ladder.facing * toward.min(0.0);
+        // Stops exactly at the top. Climbing past it would end in a fall.
+        let most = if left > GAP { left / self.seconds } else { 0.0 };
+        Some((along * speed).with_z((up * speed).min(most)))
     }
 
     fn friction(&self, player: &mut PlayerState) {
@@ -520,9 +585,20 @@ impl Physics for Classic {
         step.find_ground(player);
         step.duck(player, command.duck);
 
-        if command.jump && !player.jump_held && player.on_ground {
-            player.velocity.z = (2.0 * GRAVITY * JUMP_HEIGHT).sqrt();
-            player.on_ground = false;
+        let mut ladder = step.ladder(player);
+        player.off_ladder &= ladder.is_some() && !player.on_ground;
+        if player.off_ladder {
+            ladder = None;
+        }
+        if command.jump && !player.jump_held {
+            if player.on_ground {
+                player.velocity.z = (2.0 * GRAVITY * JUMP_HEIGHT).sqrt();
+                player.on_ground = false;
+                ladder = None;
+            } else if let Some(ladder) = ladder.take() {
+                player.velocity = ladder.facing * -PUSH_OFF;
+                player.off_ladder = true;
+            }
         }
         player.jump_held = command.jump;
 
@@ -536,7 +612,15 @@ impl Physics for Classic {
             speed *= DUCKED_SPEED;
         }
 
-        if player.on_ground {
+        let climbing = ladder.and_then(|ladder| step.climb(player, command, ladder));
+        if let Some(velocity) = climbing {
+            player.on_ground = false;
+            player.velocity = velocity;
+            step.slide(player);
+            // Only a trace of the way up, which tells `find_ground` that the player
+            // climbs. More would throw whoever ducks at the top or leaves sideways.
+            player.velocity.z = player.velocity.z.min(NUDGE);
+        } else if player.on_ground {
             player.velocity.z = 0.0;
             step.friction(player);
             accelerate(&mut player.velocity, direction, speed, speed, seconds);
@@ -932,6 +1016,208 @@ mod tests {
         world.place_mover(7, Vec3::X);
     }
 
+    /// A ledge 3 metres high with a ladder in front, and a taller wall with a
+    /// ladder that ends in the middle of it.
+    const LADDERS: &str = "box min 2 -9 0 max 6 9 3 texture a
+        ladder min 1.7 -0.5 0 max 2 0.5 3 facing 0
+        box min -7 -9 0 max -6 9 5 texture a
+        ladder min -6 -0.5 0 max -5 0.5 2 facing 180";
+
+    #[test]
+    fn a_ladder_leads_up_and_smoothly_onto_the_ledge() {
+        let world = world(LADDERS);
+        for degrees in [-30.0f32, 0.0, 30.0, 80.0] {
+            for forward in [127, 60, 25] {
+                let pitch = degrees.to_radians();
+                let command = Command {
+                    forward,
+                    pitch,
+                    ..RUN
+                };
+                let mut player = PlayerState::at(Vec3::new(1.5, 0.3, 0.0));
+                let mut ticks = 0;
+                while player.position.x < 2.5 {
+                    let before = player.position;
+                    world.move_player(&mut player, &command, &[], TICK);
+                    let moved = player.position - before;
+                    let what = format!("{degrees} {forward}: {player:?}");
+                    assert!(moved.length() > 0.001, "sticks, {what}");
+                    assert!(moved.length() < 0.15, "jumps, {what}");
+                    assert!(moved.z > -0.002 && player.position.z < 3.002, "{what}");
+                    ticks += 1;
+                    assert!(ticks < 1200, "{what}");
+                }
+                assert!(player.on_ground && player.position.z > 2.999);
+            }
+        }
+        let steep = Command { pitch: -1.2, ..RUN };
+        let below = walk(&world, Vec3::new(1.5, 0.0, 0.0), steep, 120);
+        assert!(below.on_ground && below.position.z < 0.01, "{below:?}");
+    }
+
+    #[test]
+    fn a_ladder_leads_down_from_the_ledge_without_a_fall() {
+        let world = world(LADDERS);
+        // Looking away from the ladder, and backwards while looking at it.
+        for (forward, yaw) in [(127, std::f32::consts::PI), (-127, 0.0)] {
+            let command = Command {
+                forward,
+                yaw,
+                pitch: if forward > 0 { -0.5 } else { 0.5 },
+                ..RUN
+            };
+            let mut player = walk(&world, Vec3::new(3.0, 0.0, 3.0), command, 5);
+            assert!(player.on_ground && player.position.z > 2.999);
+            let mut ticks = 0;
+            while player.position.z > 0.01 {
+                let before = player.position.z;
+                world.move_player(&mut player, &command, &[], TICK);
+                assert!(before - player.position.z < 0.13, "falls: {player:?}");
+                ticks += 1;
+                assert!(ticks < 100, "{player:?}");
+            }
+            assert!(player.position.x > 1.0);
+            for _ in 0..30 {
+                world.move_player(&mut player, &command, &[], TICK);
+            }
+            assert!(player.position.x < 0.0, "walks on: {player:?}");
+        }
+    }
+
+    #[test]
+    fn a_player_hangs_on_a_ladder_and_leaves_it_at_the_sides() {
+        let world = world(LADDERS);
+        let up = Command {
+            yaw: std::f32::consts::PI,
+            pitch: 1.0,
+            ..RUN
+        };
+        // Its end is no ledge, so that is as far as it goes.
+        let top = walk(&world, Vec3::new(-5.5, 0.0, 0.5), up, 60);
+        assert!((top.position.z - 2.0).abs() < 0.002, "{top:?}");
+        for command in [up, Command::default()] {
+            let mut player = top;
+            for _ in 0..60 {
+                world.move_player(&mut player, &command, &[], TICK);
+                assert!((player.position.z - top.position.z).abs() < 0.001);
+            }
+        }
+        for side in [127, -127] {
+            let command = Command {
+                forward: 0,
+                side,
+                ..up
+            };
+            let mut player = top;
+            for _ in 0..5 {
+                world.move_player(&mut player, &command, &[], TICK);
+            }
+            assert!((player.position.z - top.position.z).abs() < 0.001);
+            for _ in 0..40 {
+                world.move_player(&mut player, &command, &[], TICK);
+            }
+            assert!(player.on_ground && player.position.y.abs() > 0.9);
+        }
+        // Whoever runs past along the wall is not held up.
+        let past = Command {
+            yaw: std::f32::consts::FRAC_PI_2 + 0.1,
+            ..RUN
+        };
+        let player = walk(&world, Vec3::new(-5.5, -4.0, 0.0), past, 60);
+        assert!(player.on_ground && player.position.y > 3.0, "{player:?}");
+    }
+
+    #[test]
+    fn a_new_press_of_jump_pushes_off_a_ladder() {
+        let world = world(LADDERS);
+        let look = Command {
+            forward: 0,
+            yaw: std::f32::consts::PI,
+            ..RUN
+        };
+        let jump = Command { jump: true, ..look };
+        let start = Vec3::new(-5.5, 0.0, 1.5);
+        // Held since before the ladder.
+        let mut player = PlayerState {
+            jump_held: true,
+            ..PlayerState::at(start)
+        };
+        world.move_player(&mut player, &jump, &[], TICK);
+        assert_eq!(player.position, start);
+        // A short press is enough to get away, though the ladder is a metre deep.
+        world.move_player(&mut player, &look, &[], TICK);
+        world.move_player(&mut player, &jump, &[], TICK);
+        for _ in 0..60 {
+            world.move_player(&mut player, &look, &[], TICK);
+        }
+        assert!(player.on_ground && player.position.x > -4.0, "{player:?}");
+        assert!(!player.off_ladder);
+    }
+
+    #[test]
+    fn a_ladder_goes_on_where_another_ends() {
+        let low = "ladder min 1.7 -0.5 0 max 2 0.5 2 facing 0";
+        let high = "ladder min 1.7 -0.5 2 max 2 0.5 3 facing 0";
+        for (first, second) in [(low, high), (high, low)] {
+            let ledge = "box min 2 -9 0 max 6 9 3 texture a";
+            let world = world(&format!("{ledge}\n{first}\n{second}"));
+            let player = walk(&world, Vec3::new(1.5, 0.0, 0.0), RUN, 60);
+            assert!(player.on_ground && player.position.z > 2.999, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn nobody_is_thrown_off_a_ladder_upwards() {
+        let world = world(LADDERS);
+        let up = Command {
+            yaw: std::f32::consts::PI,
+            pitch: 0.7,
+            ..RUN
+        };
+        let start = Vec3::new(-5.5, 0.0, 0.0);
+        for ticks in 1..40 {
+            let climbing = walk(&world, start, up, ticks);
+            // Ducking pulls up the legs, as in any other place.
+            let legs = (STANDING_HEIGHT - DUCKED_HEIGHT) / 2.0;
+            let duck = Command { duck: true, ..up };
+            let mut player = climbing;
+            for _ in 0..30 {
+                world.move_player(&mut player, &duck, &[], TICK);
+                assert!(player.position.z < 2.01 + legs, "{ticks}: {player:?}");
+            }
+            // Off at the side, just before it would have moved on.
+            let mut player = climbing;
+            player.position.y = 0.9;
+            let aside = Command {
+                forward: 0,
+                side: 127,
+                ..up
+            };
+            for _ in 0..30 {
+                world.move_player(&mut player, &aside, &[], TICK);
+                let most = climbing.position.z + 0.01;
+                assert!(player.position.z < most, "{ticks}: {player:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ladder_beside_a_ramp_does_not_catch_who_runs_past() {
+        let ramp = "wedge min -1 -3 0 max 2 3 1 texture a rises +y
+            box min 2 -9 0 max 6 9 4 texture a";
+        let run = |ladder: &str| {
+            let world = world(&format!("{ramp}\n{ladder}"));
+            let past = Command {
+                yaw: std::f32::consts::FRAC_PI_2,
+                ..RUN
+            };
+            walk(&world, Vec3::new(1.4, -4.0, 0.0), past, 45)
+        };
+        let player = run("ladder min 1.7 -1 0 max 2 1 4 facing 0");
+        assert!(player.on_ground && player.position.y > 1.0, "{player:?}");
+        assert_eq!(player, run(""));
+    }
+
     struct Random(u64);
 
     impl Random {
@@ -957,7 +1243,7 @@ mod tests {
                 forward: (random >> 40) as i8,
                 side: (random >> 48) as i8,
                 yaw: (random >> 56) as f32 / 40.0,
-                pitch: 0.0,
+                pitch: (random >> 35 & 31) as f32 / 10.0 - 1.55,
                 jump: random >> 33 & 1 == 1,
                 duck: random >> 34 & 3 == 0,
                 use_key: false,
@@ -1202,6 +1488,54 @@ mod tests {
                 assert!(player.on_ground, "hangs in room {room}: {player:?}");
             }
         }
+    }
+
+    /// Everyone looks up and down, as `Random::command` says.
+    #[test]
+    fn random_ladders_never_leave_anyone_in_a_shape_or_outside() {
+        let mut random = Random(11);
+        let mut climbed = 0;
+        for room in 0..ROOMS {
+            let middle = if room % 2 == 0 { 0.0 } else { 900.0 };
+            let mut world = random_room(&mut random, middle, 0);
+            for _ in 0..6 {
+                let mut place = || middle + random.between(-4.0, 3.5);
+                let min = Vec3::new(place(), place(), random.between(0.0, 2.0));
+                let size = [(); 3].map(|()| random.between(0.1, 2.0));
+                let yaw = random.between(-3.2, 3.2);
+                world.ladders.push(Ladder {
+                    bounds: Bounds {
+                        min,
+                        max: min + Vec3::from(size) + Vec3::Z,
+                    },
+                    facing: Vec3::new(yaw.cos(), yaw.sin(), 0.0),
+                });
+            }
+            for _ in 0..4 {
+                let mut place = || middle + random.between(-3.5, 3.5);
+                let start = Vec3::new(place(), place(), random.between(0.0, 3.0));
+                if world.check_start(start).is_err() {
+                    continue;
+                }
+                let mut player = PlayerState::at(start);
+                let mut command = RUN;
+                for tick in 0..900 {
+                    if tick % 20 == 0 {
+                        command = random.command();
+                    }
+                    let before = player.position.z;
+                    world.move_player(&mut player, &command, &[], TICK);
+                    let p = player.position - Vec3::new(middle, middle, 0.0);
+                    let inside = p.x.abs() < 4.0 && p.y.abs() < 4.0 && p.z > -0.01 && p.z < 5.0;
+                    assert!(inside, "room {room}, tick {tick}: {player:?}");
+                    let step = world.step_among(|_| true);
+                    assert!(step.fits(&player), "room {room}, tick {tick}: {player:?}");
+                    let is_higher = player.position.z > before && !player.on_ground;
+                    climbed += u32::from(is_higher && step.ladder(&player).is_some());
+                }
+            }
+        }
+        assert!(climbed > 10_000, "{climbed}");
     }
 
     #[test]

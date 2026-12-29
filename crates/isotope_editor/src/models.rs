@@ -9,8 +9,8 @@ use crate::screenshot::{HEIGHT, WIDTH, encode, open};
 use assets::{Asset, Model};
 use commands::{Context, Error, Pictures};
 use content::Maps;
-use game_client::model::{BACKGROUND, camera, draws};
-use glam::Vec3;
+use game_client::model::{BACKGROUND, camera, draws, still};
+use glam::{Mat4, Vec3};
 use project::{NewFile, Workspace};
 use render_api::{Frame, Overlay, Renderers};
 use schemars::JsonSchema;
@@ -132,16 +132,19 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         seconds: hundredths(animation.seconds()),
     });
     let animations = animations.collect();
-    let model = match &input.animation {
-        Some(name) => Arc::new(bent(&model, name, input.at.unwrap_or(0.0), &file)?),
-        None => model,
+    let (bones_now, shown) = match &input.animation {
+        Some(name) => {
+            let (bones, shown) = bent(&model, name, input.at.unwrap_or(0.0), &file)?;
+            (bones, Arc::new(shown))
+        }
+        None => (still(&model), model.clone()),
     };
 
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer)?;
-    let draws = draws(renderer.as_mut(), &model).map_err(Error::failed)?;
+    let draws = draws(renderer.as_mut(), &model, &bones_now).map_err(Error::failed)?;
     let frame = Frame {
-        camera: camera(&model, input.facing.to_radians(), input.pitch.to_radians()),
+        camera: camera(&shown, input.facing.to_radians(), input.pitch.to_radians()),
         clear: BACKGROUND,
         draws: &draws,
         overlay: &Overlay::default(),
@@ -159,7 +162,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     if let Ok(shown) = context.get_mut::<Pictures>() {
         shown.0.push(picture.bytes);
     }
-    let [min, max] = model.bounds().map(|corner| rounded(Vec3::from(corner)));
+    let [min, max] = shown.bounds().map(|corner| rounded(Vec3::from(corner)));
     Ok(Saved {
         model: file,
         output: input.output,
@@ -176,8 +179,8 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     })
 }
 
-/// The model as an animation moves it, without its bones.
-fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<Model, Error> {
+/// Where an animation moves the bones, and the shape that the model then has.
+fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<(Vec<Mat4>, Model), Error> {
     let animations = model.skeleton.iter().flat_map(|s| &s.animations);
     let found = animations.clone().find(|animation| animation.name == name);
     let (Some(skeleton), Some(animation)) = (&model.skeleton, found) else {
@@ -196,12 +199,13 @@ fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<Model, Er
     }
     // Also refuses points that ended up too far away.
     let bent = Model::new(meshes, model.textures.clone(), None);
-    bent.map_err(|mistake| Error::Failed {
+    let bent = bent.map_err(|mistake| Error::Failed {
         message: format!("the model {} in the animation {name}", mistake.message),
         file: Some(file.into()),
         line: None,
         fix: mistake.fix,
-    })
+    })?;
+    Ok((bones, bent))
 }
 
 fn hundredths(seconds: f32) -> f64 {

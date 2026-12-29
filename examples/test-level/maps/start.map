@@ -107,11 +107,13 @@ box min -11.5 -7.9 0      max -11.4 -5.95 0.14  texture stripes tile 1  entity b
 box min -6.8 -7.9 0       max -6.7 -5.95 0.14   texture stripes tile 1  entity barge
 box min -9.6 -7.8 0       max -8.6 -6.8 1    texture crate fit  entity barge
 
-# ---- Walkway: along the north wall, 3.2 metres high ----
+# ---- Walkway: along the north wall, 3.2 metres high, with stairs and a ladder ----
 
 box min -8 5.6 3      max 14 8 3.2       texture deck
-box min -8 5.6 3.2    max 14 5.64 4.2    texture fence tile 1
-box min -8 5.56 4.2   max 14 5.68 4.28   texture plate
+box min -8 5.6 3.2    max 12.3 5.64 4.2  texture fence tile 1
+box min -8 5.56 4.2   max 12.3 5.68 4.28 texture plate
+box min 13.7 5.6 3.2  max 14 5.64 4.2    texture fence tile 1
+box min 13.7 5.56 4.2 max 14 5.68 4.28   texture plate
 box min -8 5.54 2.9   max 14 5.6 3.2     texture stripes tile 1
 box min -7.9 5.7 0    max -7.5 6.1 3     texture plate
 box min -0.6 5.7 0    max -0.2 6.1 3     texture plate
@@ -129,6 +131,22 @@ box min -9.6 5.6 0  max -9.2 8 2.24  texture deck
 box min -9.2 5.6 0  max -8.8 8 2.56  texture deck
 box min -8.8 5.6 0  max -8.4 8 2.88  texture deck
 box min -8.4 5.6 0  max -8.0 8 3.20  texture deck
+
+# A ladder at the other end, the short way up from the store door. Its rails and
+# rungs are boxes like any other.
+ladder min 12.6 5.2 0  max 13.4 5.5 3.2  facing 90
+box min 12.6 5.5 0    max 12.7 5.6 3.2   texture stripes tile 1
+box min 13.3 5.5 0    max 13.4 5.6 3.2   texture stripes tile 1
+box min 12.7 5.5 0.25  max 13.3 5.54 0.30  texture plate
+box min 12.7 5.5 0.55  max 13.3 5.54 0.60  texture plate
+box min 12.7 5.5 0.85  max 13.3 5.54 0.90  texture plate
+box min 12.7 5.5 1.15  max 13.3 5.54 1.20  texture plate
+box min 12.7 5.5 1.45  max 13.3 5.54 1.50  texture plate
+box min 12.7 5.5 1.75  max 13.3 5.54 1.80  texture plate
+box min 12.7 5.5 2.05  max 13.3 5.54 2.10  texture plate
+box min 12.7 5.5 2.35  max 13.3 5.54 2.40  texture plate
+box min 12.7 5.5 2.65  max 13.3 5.54 2.70  texture plate
+box min 12.7 5.5 2.95  max 13.3 5.54 3.00  texture plate
 
 # ---- Bunker: x -26 to -14.8, y -5 to 5 ----
 

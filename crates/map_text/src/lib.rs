@@ -307,6 +307,7 @@ fn statement(
         "sun" => sun(map, words),
         "spawn" => spawn(map, line, words),
         "entity" => entity(map, line, words),
+        "ladder" => ladder(map, words),
         "box" | "wedge" => {
             let (brush, entity) = solid(map, kind == "wedge", words)?;
             if map.brushes.len() + parts.len() == MAX_BRUSHES {
@@ -324,7 +325,7 @@ fn statement(
         }
         _ => Err(Mistake::new(
             format!("unknown statement {kind:?}"),
-            "a statement is ambient, light, sky, sun, spawn, box, wedge or entity",
+            "a statement is ambient, light, sky, sun, spawn, box, wedge, ladder or entity",
         )),
     }
 }
@@ -448,6 +449,45 @@ fn spawn(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     Ok(())
 }
 
+fn ladder(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+    let (mut min, mut max, mut facing) = (None, None, None);
+    while let Some(name) = words.next() {
+        match name {
+            "min" => min = Some(words.point("min")?),
+            "max" => max = Some(words.point("max")?),
+            "facing" => facing = Some(words.number("facing", -360.0, 360.0)?),
+            _ => {
+                return Err(Mistake::new(
+                    format!("a ladder has no {name:?}"),
+                    "a ladder has min, max and facing; its rails and rungs are boxes",
+                ));
+            }
+        }
+    }
+    let (min, max) = corners(min, max)?;
+    let (sin, cos) = libm::sincosf(need(facing, "facing")?.to_radians());
+    if map.volumes.len() == MAX_VOLUMES {
+        return Err("too many ladders".into());
+    }
+    map.volumes.push(Volume {
+        min,
+        max,
+        kind: VolumeKind::Ladder {
+            facing: Vec3::new(cos, sin, 0.0),
+        },
+    });
+    Ok(())
+}
+
+/// Two corners of an upright box.
+fn corners(min: Option<Vec3>, max: Option<Vec3>) -> Result<(Vec3, Vec3), String> {
+    let (min, max) = (need(min, "min")?, need(max, "max")?);
+    if !min.cmplt(max).all() {
+        return Err("every number of min must be below the one of max".into());
+    }
+    Ok((min, max))
+}
+
 fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     let type_name = words.word("the type of the entity")?;
     check_name("an entity type", type_name)?;
@@ -518,10 +558,7 @@ fn solid(
             }
         }
     }
-    let (min, max) = (need(min, "min")?, need(max, "max")?);
-    if !min.cmplt(max).all() {
-        return Err("every number of min must be below the one of max".into());
-    }
+    let (min, max) = corners(min, max)?;
     let texture = texture_index(map, need(texture, "texture")?)?;
     let size = max - min;
     let mut normals = vec![Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::NEG_Z];
@@ -717,6 +754,19 @@ mod tests {
                 "light at 0 0 1 radius 5 cone 30",
                 "a light with a cone needs toward",
             ),
+            ("ladder min 0 0 0 max 1 1 1", "facing is missing"),
+            (
+                "ladder min 0 0 0 max 1 0 1 facing 0",
+                "every number of min must be below the one of max",
+            ),
+            (
+                "ladder min 0 0 0 max 1 1 1001 facing 0",
+                "max must be from -1000 to 1000, not 1001",
+            ),
+            (
+                "ladder min 0 0 0 max 1 1 1 texture a",
+                "a ladder has no \"texture\"",
+            ),
             ("sun color 1 1 1", "direction is missing"),
             ("sun direction 0 0 0", "direction must not be 0 0 0"),
             ("entity", "the type of the entity is missing"),
@@ -863,6 +913,20 @@ mod tests {
     }
 
     #[test]
+    fn a_ladder_is_no_shape_and_ladders_are_limited() {
+        let line = "ladder min 1 2 0 max 2 2.5 3 facing 90\n";
+        let map = with(&line.repeat(MAX_VOLUMES)).unwrap();
+        assert!(map.brushes.is_empty() && map.volumes.len() == MAX_VOLUMES);
+        let volume = map.volumes[0];
+        assert_eq!(volume.min, Vec3::new(1.0, 2.0, 0.0));
+        assert_eq!(volume.max, Vec3::new(2.0, 2.5, 3.0));
+        let VolumeKind::Ladder { facing } = volume.kind;
+        assert!(facing.abs_diff_eq(Vec3::Y, 1e-6));
+        let error = with(&line.repeat(MAX_VOLUMES + 1)).unwrap_err();
+        assert_eq!(error.message, "too many ladders");
+    }
+
+    #[test]
     fn errors_say_what_to_write_instead() {
         let fix = |text: &str| parse(text.as_bytes()).unwrap_err().fix.unwrap_or_default();
         for (text, expected) in [
@@ -877,6 +941,7 @@ mod tests {
             (&format!("{START}sky size 1"), "the sky has color"),
             (&format!("{START}sun size 1"), "the sun has direction"),
             (&format!("{START}spawn size 1"), "a spawn has at"),
+            (&format!("{START}ladder size 1"), "a ladder has min, max"),
         ] {
             assert!(fix(text).contains(expected), "{text}: {}", fix(text));
         }
@@ -938,6 +1003,8 @@ mod tests {
             "direction",
             "toward",
             "cone",
+            "ladder",
+            "facing",
         ];
         let mut random = 1u64;
         for _ in 0..20_000 {

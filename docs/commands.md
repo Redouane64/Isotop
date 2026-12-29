@@ -68,7 +68,7 @@ With `--json`, standard output holds one line of JSON and nothing else: the resu
 | 101 | The program crashed. The crash report is in `logs`. | `crashed` |
 
     $ isotope-editor compile-map --folder my-game --json
-    {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge or entity"}
+    {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge, ladder or entity"}
 
 Every error has a `message`. `file` (from the workspace), `line` and `fix` are there when they are known. `invalid_input` has `problems` instead: a list with the `field`, what was `expected` and what was `found`.
 

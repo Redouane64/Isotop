@@ -163,6 +163,70 @@ fn play_together(network: Network) {
     assert!(a.figures(game.now).is_empty());
 }
 
+/// The client shows its climb long before the server knows of it, and is right.
+#[test]
+fn a_climb_is_predicted_on_a_bad_connection() {
+    const LEDGE: &[u8] = b"isotope-map 1
+        spawn at 0 0 0
+        box min -9 -9 -1 max 9 9 0 texture a
+        box min 2 -2 0 max 6 2 3 texture a
+        ladder min 1.7 -0.5 0 max 2 0.5 3 facing 0";
+    let load = |_: &str| Ok((map_text::parse(LEDGE).unwrap(), 1));
+    let physics = physics_classic::BACKEND;
+    let network = Network::with_faults(Duration::from_millis(100), 10);
+    let map = load("").unwrap();
+    let (server, address) =
+        local_server(&network, physics, Default::default(), "ledge", map, 1).unwrap();
+    let endpoint = Box::new(network.endpoint());
+    let mut session = Session::new(endpoint, address, physics, Box::new(load)).unwrap();
+    let mut game = Game {
+        network,
+        server,
+        address,
+        now: Duration::ZERO,
+    };
+    for _ in 0..120 {
+        game.step(&mut [(&mut session, STILL)]).unwrap();
+    }
+    let look = |forward, yaw, pitch| Command {
+        forward,
+        yaw,
+        pitch,
+        ..STILL
+    };
+    let jump = Command {
+        jump: true,
+        ..STILL
+    };
+    let parts = [
+        (32, look(127, 0.0, 0.5)), // Up, and stops halfway.
+        (10, STILL),
+        (4, look(127, 0.0, -1.2)), // Down a little, then onto the ledge.
+        (26, look(127, 0.0, 0.5)),
+        (31, look(-127, 0.0, 0.5)), // Back, and down until it jumps off.
+        (1, jump),
+        (60, STILL),
+    ];
+    // The same without a network in between.
+    let alone = (physics.create)(&load("").unwrap().0);
+    let mut expected = *session.player().unwrap();
+    let (mut highest, mut jumped_off) = (0.0f32, false);
+    for (ticks, command) in parts {
+        for _ in 0..ticks {
+            game.step(&mut [(&mut session, command)]).unwrap();
+            alone.move_player(&mut expected, &command, &[], TICK_SECONDS);
+            let shown = session.player().unwrap();
+            let apart = shown.position.distance(expected.position);
+            assert!(apart < 0.001, "{shown:?} is not {expected:?}");
+            highest = highest.max(shown.position.z);
+            jumped_off |= shown.off_ladder;
+        }
+        println!("{command:?} {expected:?}");
+    }
+    assert!((highest - 3.0).abs() < 0.01 && jumped_off, "{highest}");
+    assert!(expected.on_ground && expected.position.z < 0.01);
+}
+
 #[test]
 fn a_full_or_silent_server_gives_a_clear_error() {
     let mut game = Game::new(Network::default(), 1);
