@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::sandbox;
+use crate::values::{Refused, to_engine, to_script};
+use mlua::chunk::ChunkMode;
+use mlua::{Function, Lua, MultiValue, VmState};
+use script_api::{Engine, Fault, Limits, Problem, Program, Value};
+use std::any::Any;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+/// How Luau names the script in its messages.
+const SCRIPT: &str = "script";
+const PRELUDE: &str = "engine";
+/// The text of every memory error of Luau.
+const NO_MEMORY: &str = "not enough memory";
+/// Bytes of an error message that are looked at.
+const MAX_MESSAGE: usize = 4000;
+
+pub struct Running {
+    lua: Lua,
+    limits: Limits,
+    state: Arc<Mutex<State>>,
+    /// Calls its second input, while the first one stands for the engine.
+    run: Function,
+    /// The `xpcall` of Luau, and what it does with an error.
+    protect: Function,
+    explain: Function,
+}
+
+/// What a call leaves behind for its end.
+struct State {
+    deadline: Instant,
+    /// Bytes in use at which dropped values are freed. Luau by itself waits until
+    /// twice as much is in use as before, which can be more than the limit.
+    clean_up_at: usize,
+    /// Ends the script, even if it catches its errors.
+    end: Option<End>,
+    /// The error that the script did not catch.
+    mistake: Option<Fault>,
+}
+
+enum End {
+    Limit(Fault),
+    /// A function of the engine panicked.
+    Panic(Box<dyn Any + Send>),
+}
+
+impl Running {
+    pub fn load(source: &str, limits: Limits, engine: &mut dyn Engine) -> Result<Self, Fault> {
+        let mut running = Self::new(limits, engine).map_err(without_line)?;
+        let chunk = running.lua.load(source).set_name(format!("={SCRIPT}"));
+        // Compiled code is not checked by Luau and could do anything.
+        let outside = chunk.set_mode(ChunkMode::Text).into_function();
+        let outside = outside.map_err(|error| match error {
+            mlua::Error::SyntaxError { message, .. } => {
+                let (line, message) = split_line(&message);
+                failed(line, message)
+            }
+            other => without_line(other),
+        })?;
+        running.run(&outside, &[], engine)?;
+        Ok(running)
+    }
+
+    fn new(limits: Limits, engine: &dyn Engine) -> mlua::Result<Self> {
+        let state = Arc::new(Mutex::new(State {
+            deadline: Instant::now() + limits.time,
+            clean_up_at: limits.memory / 2,
+            end: None,
+            mistake: None,
+        }));
+        let lua = sandbox::create()?;
+        let protect = lua.globals().get("xpcall")?;
+        let throw: Function = lua.globals().get("error")?;
+
+        let shared = state.clone();
+        let explain = lua.create_function(move |lua, error: mlua::Value| {
+            let mistake = explain(lua, &error, &throw);
+            lock(&shared).mistake = Some(mistake);
+            Ok(())
+        })?;
+
+        let names: Vec<_> = engine.functions().iter().map(|f| f.name).collect();
+        let prelude = lua.load(include_str!("prelude.luau"));
+        let run = prelude.set_name(format!("={PRELUDE}"));
+        let run = run.call((names, lua.globals()))?;
+
+        let shared = state.clone();
+        lua.set_interrupt(move |lua| {
+            let mut state = lock(&shared);
+            if state.end.is_none() && Instant::now() >= state.deadline {
+                state.end = Some(End::Limit(Fault {
+                    line: line(lua),
+                    problem: Problem::TimeLimit,
+                }));
+            }
+            if state.end.is_some() {
+                return Err(stopped());
+            }
+            if lua.used_memory() >= state.clean_up_at {
+                lua.gc_collect()?;
+                let used = lua.used_memory();
+                // Not too often, because it takes time.
+                let more = limits.memory.saturating_sub(used).max(limits.memory / 16) / 2;
+                state.clean_up_at = used + more;
+            }
+            Ok(VmState::Continue)
+        });
+        lua.sandbox(true)?;
+        // Zero would mean no limit.
+        lua.set_memory_limit(limits.memory.max(1))?;
+        Ok(Self {
+            lua,
+            limits,
+            state,
+            run,
+            protect,
+            explain,
+        })
+    }
+
+    fn run(
+        &mut self,
+        function: &Function,
+        inputs: &[Value],
+        engine: &mut dyn Engine,
+    ) -> Result<Vec<Value>, Fault> {
+        let mut state = lock(&self.state);
+        state.mistake = None;
+        drop(state);
+
+        let result = self.lua.scope(|scope| {
+            let call = scope.create_function_mut(|lua, (place, inputs): (usize, MultiValue)| {
+                self.call_engine(lua, engine, place, inputs)
+            })?;
+            let inputs = inputs.iter().map(|value| to_script(&self.lua, value));
+            let inputs: MultiValue = inputs.collect::<mlua::Result<_>>()?;
+            let explain = &self.explain;
+            let run = (&self.run, explain, call, function, inputs);
+            self.protect.call::<(bool, MultiValue)>(run)
+        });
+
+        let mut state = lock(&self.state);
+        match state.end.take() {
+            Some(End::Limit(fault)) => return Err(fault),
+            Some(End::Panic(panic)) => {
+                drop(state);
+                resume_unwind(panic)
+            }
+            None => {}
+        }
+        match result.map_err(without_line)? {
+            (true, results) => to_engine(results, self.room()).map_err(|refused| match refused {
+                Refused::TooMuch => fault(None, Problem::MemoryLimit),
+                Refused::Mistake(why) => failed(None, why),
+            }),
+            // Without an explanation, there was no memory left for one.
+            (false, _) => Err(state
+                .mistake
+                .take()
+                .unwrap_or_else(|| fault(None, Problem::MemoryLimit))),
+        }
+    }
+
+    /// Returns `true` and the results, or `false` and what is wrong. An error of
+    /// Rust would show scripts more than they should see, and take memory that
+    /// is not counted.
+    fn call_engine(
+        &self,
+        lua: &Lua,
+        engine: &mut dyn Engine,
+        place: usize,
+        inputs: MultiValue,
+    ) -> mlua::Result<MultiValue> {
+        let end = |end| {
+            lock(&self.state).end = Some(end);
+            Err(stopped())
+        };
+        let too_much = || End::Limit(fault(line(lua), Problem::MemoryLimit));
+
+        // Luau counts from 1.
+        let name = place.checked_sub(1).and_then(|i| engine.functions().get(i));
+        let name = name.map_or("", |function| function.name);
+        let result = match to_engine(inputs, self.room()) {
+            Ok(inputs) => match catch_unwind(AssertUnwindSafe(|| engine.call(name, &inputs))) {
+                Ok(result) => result,
+                Err(panic) => return end(End::Panic(panic)),
+            },
+            Err(Refused::TooMuch) => return end(too_much()),
+            Err(Refused::Mistake(why)) => Err(format!("`{name}`: {why}")),
+        };
+        let answer = match result {
+            Ok(mut results) => {
+                results.insert(0, Value::Bool(true));
+                results
+            }
+            Err(why) => vec![Value::Bool(false), Value::Text(why)],
+        };
+        let answer = answer.iter().map(|value| to_script(lua, value));
+        match answer.collect() {
+            Ok(answer) => Ok(answer),
+            Err(_) => end(too_much()),
+        }
+    }
+
+    /// What is left of the memory for copies.
+    fn room(&self) -> usize {
+        self.limits.memory.saturating_sub(self.lua.used_memory())
+    }
+}
+
+impl Program for Running {
+    fn call(
+        &mut self,
+        name: &str,
+        inputs: &[Value],
+        engine: &mut dyn Engine,
+    ) -> Result<Vec<Value>, Fault> {
+        lock(&self.state).deadline = Instant::now() + self.limits.time;
+        // The engine's functions and the library are behind another table.
+        let found = self.lua.globals().raw_get(name).map_err(without_line)?;
+        let mlua::Value::Function(function) = found else {
+            let problem = Problem::UnknownFunction(name.into());
+            return Err(fault(None, problem));
+        };
+        self.run(&function, inputs, engine)
+    }
+}
+
+/// Turns the value of an error into a message, while the stack still shows where
+/// it happened. `throw` is the function `error`.
+fn explain(lua: &Lua, error: &mlua::Value, throw: &Function) -> Fault {
+    let line = line(lua);
+    let message = match error {
+        mlua::Value::String(text) => {
+            let bytes = text.as_bytes();
+            // The first level is this function, and the next one what failed.
+            let thrown = lua.inspect_stack(1, |level| level.function() == *throw);
+            if *bytes == *NO_MEMORY.as_bytes() && thrown != Some(true) {
+                return fault(line, Problem::MemoryLimit);
+            }
+            String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_MESSAGE)]).into_owned()
+        }
+        mlua::Value::Integer(number) => number.to_string(),
+        mlua::Value::Number(number) => number.to_string(),
+        // Only the library makes these, when it can't get more memory.
+        mlua::Value::Error(_) => return fault(line, Problem::MemoryLimit),
+        other => format!("the script failed with a {}", other.type_name()),
+    };
+    failed(line, split_line(&message).1)
+}
+
+/// The line of the script that runs. Messages have one too, but scripts can write
+/// any other into them.
+fn line(lua: &Lua) -> Option<usize> {
+    let mut level = 0;
+    loop {
+        let line = lua.inspect_stack(level, |level| {
+            let source = level.source();
+            let in_script = source.short_src.as_deref() == Some(SCRIPT);
+            level.current_line().filter(|_| in_script)
+        })?;
+        if line.is_some() {
+            return line;
+        }
+        level += 1;
+    }
+}
+
+/// Takes the place, such as `script:5: `, from the start of a message.
+fn split_line(message: &str) -> (Option<usize>, &str) {
+    let split = || {
+        let (place, rest) = message.split_once(": ")?;
+        let (chunk, line) = place.split_once(':')?;
+        let line = line.parse().ok()?;
+        (chunk == SCRIPT || chunk == PRELUDE).then_some((Some(line), rest))
+    };
+    split().unwrap_or((None, message))
+}
+
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Scripts never see it, because the next step of theirs fails as well.
+fn stopped() -> mlua::Error {
+    mlua::Error::runtime("stopped")
+}
+
+fn fault(line: Option<usize>, problem: Problem) -> Fault {
+    Fault { line, problem }
+}
+
+fn failed(line: Option<usize>, message: impl Into<String>) -> Fault {
+    fault(line, Problem::Failed(message.into()))
+}
+
+/// For errors that did not happen in a line of the script.
+fn without_line(error: mlua::Error) -> Fault {
+    match error {
+        mlua::Error::MemoryError(_) => fault(None, Problem::MemoryLimit),
+        other => failed(None, other.to_string()),
+    }
+}

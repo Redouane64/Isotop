@@ -43,6 +43,7 @@ render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
+script_luau = { path = "crates/script_luau" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 world = { path = "crates/world" }
@@ -59,6 +60,7 @@ httparse = "1"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libm = "0.2"
+mlua = { version = "0.12", features = ["luau", "send"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"
 raw-window-handle = "0.6"
