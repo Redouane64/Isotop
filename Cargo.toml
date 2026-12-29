@@ -20,6 +20,7 @@ game_shared = { path = "crates/game_shared" }
 map_api = { path = "crates/map_api" }
 map_build = { path = "crates/map_build" }
 map_text = { path = "crates/map_text" }
+mcp = { path = "crates/mcp" }
 modules = { path = "crates/modules" }
 net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
@@ -35,10 +36,12 @@ render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
 texture_png = { path = "crates/texture_png" }
 world = { path = "crates/world" }
+base64 = "0.23"
 getrandom = { version = "0.3", features = ["std"] }
 glam = "0.30"
 glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }
+httparse = "1"
 khronos-egl = { version = "6", features = ["dynamic"] }
 png = "0.18"
 raw-window-handle = "0.6"

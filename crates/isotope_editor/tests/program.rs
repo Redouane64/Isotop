@@ -6,9 +6,10 @@
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 /// An empty folder that is deleted afterwards, with the settings of nobody.
 struct Agent(PathBuf);
@@ -308,4 +309,185 @@ fn a_map_larger_than_memory_is_refused() {
     assert_eq!(code, 1);
     let message = error["message"].as_str().unwrap();
     assert!(message.contains("larger than"), "{message}");
+}
+
+/// The program, while it lets agents connect to the project `game`.
+struct Mcp {
+    program: Child,
+    url: String,
+    secret: String,
+}
+
+impl Mcp {
+    fn start(agent: &Agent) -> Self {
+        let mut command = agent.command(&["--mcp", "game", "--json"]);
+        let mut program = command.stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        let mut output = BufReader::new(program.stdout.take().unwrap());
+        output.read_line(&mut line).unwrap();
+        let value: Value = serde_json::from_str(&line).unwrap();
+        let text = |name: &str| value[name].as_str().unwrap().to_string();
+        Self {
+            program,
+            url: text("url"),
+            secret: text("secret"),
+        }
+    }
+
+    /// The result that the protocol wraps, and its first text as JSON.
+    fn call(&self, command: &str, input: Value) -> (Value, Value) {
+        let params = json!({ "name": command, "arguments": input });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+        let body = body.to_string();
+        let host = self.url.strip_prefix("http://").unwrap();
+        let host = host.strip_suffix("/mcp").unwrap();
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\n\
+             MCP-Protocol-Version: 2025-11-25\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            self.secret,
+            body.len()
+        );
+        let mut stream = TcpStream::connect(host).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+        let body: Value = serde_json::from_str(body).unwrap();
+        let result = body["result"].clone();
+        let text = result["content"][0]["text"].as_str().expect("a result");
+        let text = serde_json::from_str(text).unwrap();
+        (result, text)
+    }
+
+    fn refused(&self, command: &str, input: Value) -> Value {
+        let (result, error) = self.call(command, input.clone());
+        assert_eq!(result["isError"], true, "{command} {input}");
+        error
+    }
+}
+
+impl Drop for Mcp {
+    fn drop(&mut self) {
+        let _ = self.program.kill();
+        let _ = self.program.wait();
+    }
+}
+
+#[test]
+fn agents_work_in_the_open_project_and_nowhere_else() {
+    let agent = Agent::new("mcp");
+    agent.create_game();
+    agent.done(&["create-project", "--folder", "other", "--author", "Bob"]);
+    assert_eq!(agent.json(&["--mcp", "gone"]).0, 1);
+    let mcp = Mcp::start(&agent);
+
+    // A new command belongs in the checks below, if it can reach any file.
+    let (_, list) = mcp.call("list-commands", json!({}));
+    let list = list["commands"].as_array().unwrap();
+    let names: Vec<_> = list.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    let checked = [
+        "check-project",
+        "compile-map",
+        "create-project",
+        "list-commands",
+        "run-game",
+        "screenshot",
+    ];
+    assert_eq!(names, checked);
+
+    let (result, shot) = mcp.call(
+        "screenshot",
+        json!({ "folder": "game", "output": "game/a.png", "renderer": "soft" }),
+    );
+    assert_eq!(shot["output"], "game/a.png");
+    assert_eq!(result["content"][1]["mimeType"], "image/png");
+    // The start of every PNG file, as Base64.
+    let image = result["content"][1]["data"].as_str().unwrap();
+    assert!(image.starts_with("iVBORw0KGgo"), "not a PNG file");
+    let size = fs::metadata(agent.0.join("game/a.png")).unwrap().len();
+    assert_eq!(image.len() as u64, size.div_ceil(3) * 4);
+
+    fs::write(agent.0.join("game/maps/bad.map"), "isotope-map 1\nbax").unwrap();
+    let input = json!({ "folder": "game", "map": "maps/bad.map" });
+    let error = mcp.refused("compile-map", input);
+    assert_eq!(
+        (&error["file"], &error["line"]),
+        (&json!("game/maps/bad.map"), &json!(2))
+    );
+    assert!(error["fix"].is_string());
+
+    let absolute = agent.0.join("other").to_str().unwrap().to_string();
+    for folder in [
+        "other",
+        "../other",
+        "game/../other",
+        "GAME",
+        ".",
+        "",
+        &absolute,
+    ] {
+        for command in ["check-project", "compile-map", "run-game"] {
+            mcp.refused(command, json!({ "folder": folder }));
+        }
+    }
+    for map in [
+        "../other/maps/start.map",
+        "maps/../../other/maps/start.map",
+        &absolute,
+    ] {
+        mcp.refused("compile-map", json!({ "folder": "game", "map": map }));
+    }
+    mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
+    for output in [
+        "b.png",
+        "other/b.png",
+        "game/../b.png",
+        "../b.png",
+        "/b.png",
+    ] {
+        mcp.refused(
+            "screenshot",
+            json!({ "output": output, "renderer": "soft" }),
+        );
+    }
+    assert!(!agent.0.join("new").exists());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        // To a file and a folder of the project next to this one.
+        let game = agent.0.join("game");
+        symlink(
+            agent.0.join("other/maps/start.map"),
+            game.join("maps/link.map"),
+        )
+        .unwrap();
+        symlink(agent.0.join("other"), game.join("out")).unwrap();
+        let input = json!({ "folder": "game", "map": "maps/link.map" });
+        let error = mcp.refused("compile-map", input);
+        assert!(
+            error["message"].as_str().unwrap().contains("link"),
+            "{error}"
+        );
+        mcp.refused(
+            "screenshot",
+            json!({ "output": "game/out/b.png", "renderer": "soft" }),
+        );
+        // The project itself, swapped while it is open.
+        fs::rename(&game, agent.0.join("moved")).unwrap();
+        symlink(agent.0.join("other"), &game).unwrap();
+        mcp.refused("check-project", json!({ "folder": "game" }));
+        mcp.refused(
+            "screenshot",
+            json!({ "output": "game/b.png", "renderer": "soft" }),
+        );
+    }
+    assert!(!agent.0.join("b.png").exists());
+    assert!(!agent.0.join("other/b.png").exists());
+
+    for log in fs::read_dir(agent.0.join("logs")).unwrap() {
+        let log = fs::read_to_string(log.unwrap().path()).unwrap();
+        assert!(!log.contains(&mcp.secret), "the secret is in a log");
+    }
 }

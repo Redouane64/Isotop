@@ -4,7 +4,7 @@
 //! Commands that compile, play and show a map.
 
 use assets::{Assets, Texture};
-use commands::{Command, Context, Error, Problem};
+use commands::{Command, Context, Error, Pictures, Problem};
 use content::Maps;
 use game_client::loading::{MAX_TEXTURE_BYTES, TOO_MANY_TEXTURES};
 use game_client::scene::{Scene, camera};
@@ -398,6 +398,9 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
     let picture = encode(&image).map_err(Error::failed)?;
     let workspace = context.get::<Workspace>()?;
     workspace.write_new("output", &input.output, &picture)?;
+    if let Ok(pictures) = context.get_mut::<Pictures>() {
+        pictures.0.push(picture);
+    }
     Ok(Saved {
         output: input.output,
         map: loaded.file,

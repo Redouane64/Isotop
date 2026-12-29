@@ -57,9 +57,20 @@ start() {
   fi
 }
 
+# contains_mcp NAME: whether coding agents can connect to it.
+contains_mcp() {
+  local program=$programs/$1
+  if [ "$RUNNER_OS" = Windows ]; then program+=.exe; fi
+  grep -q io.modelcontextprotocol "$program"
+}
+
 check_libraries isotope-server
 check_libraries isotope-game
 check_libraries isotope-editor
+if ! contains_mcp isotope-editor || contains_mcp isotope-game || contains_mcp isotope-server; then
+  echo "::error::the connection for coding agents belongs in the editor, and only there"
+  exit 1
+fi
 "$programs/isotope-editor" create-project --folder my-game --author "Ada Lovelace"
 "$programs/isotope-editor" screenshot --folder my-game --output start.png --renderer soft
 test -s start.png

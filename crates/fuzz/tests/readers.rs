@@ -72,6 +72,12 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to game_server and physics_classic",
     ),
     (
+        "mcp::Server::answer_next",
+        "leaves requests to mcp::protocol::read",
+    ),
+    ("mcp::Timed::read", "copies bytes as they are"),
+    ("mcp::Timed::write", "copies bytes as they are"),
+    (
         "net_memory::Endpoint::receive",
         "copies packets as they are",
     ),

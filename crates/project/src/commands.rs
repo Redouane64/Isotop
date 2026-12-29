@@ -81,6 +81,7 @@ fn create_project(context: &mut Context, input: Create) -> Result<Created, Error
         author: field("author", &input.author)?,
         license: field("license", &input.license)?,
     };
+    workspace.folder_of(&new.folder)?;
     let files = create(&workspace.folder, &new)?;
     let license = input.license;
     Ok(Created { files, license })

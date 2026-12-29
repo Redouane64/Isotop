@@ -9,35 +9,74 @@ use crate::commands::field;
 use crate::values::NewFilePath;
 use crate::{Error, FolderName, Problem, Project, open, reason, resolve};
 
-/// What commands work on. The program puts one in the `commands::Context`.
+/// What commands work on. The program puts one in the `commands::Context`. It
+/// does not tell where its folder is, so that no command can go around the limits.
 pub struct Workspace {
-    /// Commands reach the projects directly inside this folder, and no others.
-    pub folder: PathBuf,
-    /// Names of the modules built into the program.
-    pub modules: Vec<&'static str>,
+    pub(crate) folder: PathBuf,
+    /// Set by [`limit_to`](Self::limit_to).
+    project: Option<FolderName>,
+    modules: Vec<&'static str>,
 }
 
 impl Workspace {
+    /// Commands reach the projects directly inside `folder`, and no others.
+    /// `modules` are the names of those built into the program.
+    pub fn new(folder: PathBuf, modules: Vec<&'static str>) -> Self {
+        Self {
+            folder,
+            project: None,
+            modules,
+        }
+    }
+
+    /// From now on, commands reach only the project in this folder. It may have
+    /// mistakes, so that commands can help to find them.
+    pub fn limit_to(&mut self, folder: &str) -> Result<(), commands::Error> {
+        let name: FolderName = field("folder", folder)?;
+        let path = self.folder_of(&name)?;
+        if !path.is_dir() {
+            return Err(Error::new(&name, None, "is not a folder").into());
+        }
+        self.project = Some(name);
+        Ok(())
+    }
+
+    /// Where a project is or would be, if commands may reach it.
+    pub(crate) fn folder_of(&self, name: &FolderName) -> Result<PathBuf, Error> {
+        if let Some(project) = self.project.as_ref().filter(|project| *project != name) {
+            return Err(outside(name, project));
+        }
+        let path = self.folder.join(&**name);
+        match path.is_symlink() {
+            true => Err(Error::new(name, None, "is a link")),
+            false => Ok(path),
+        }
+    }
+
     /// Opens the project in the folder with this name. Errors name files from
     /// the workspace.
     pub fn open(&self, folder: &str) -> Result<Project, commands::Error> {
         let name: FolderName = field("folder", folder)?;
-        let path = self.folder.join(&*name);
-        if path.is_symlink() {
-            return Err(Error::new(&name, None, "is a link").into());
-        }
+        let path = self.folder_of(&name)?;
         Ok(open(&path, &self.modules).map_err(|error| error.inside(&name))?)
     }
 
     /// Writes what a command made. `path` starts at the workspace and can't lead
-    /// out of it. `input` is the name of the command's input that holds it.
+    /// out of it, or out of the only project that commands may reach. `input` is
+    /// the name of the command's input that holds it.
     /// Never changes a file that exists.
     pub fn write_new(&self, input: &str, path: &str, bytes: &[u8]) -> Result<(), commands::Error> {
         let path: NewFilePath = field(input, path)?;
         let fail = |message: String| Error::new(&path, None, message);
-        let (parent, name) = path.rsplit_once('/').unwrap_or((".", &path));
-        let folder = self
-            .folder
+        let (folder, inside) = match &self.project {
+            None => (self.folder.clone(), &*path),
+            Some(project) => match path.split_once('/') {
+                Some((first, rest)) if first == &**project => (self.folder_of(project)?, rest),
+                _ => return Err(outside(&path, project).into()),
+            },
+        };
+        let (parent, name) = inside.rsplit_once('/').unwrap_or((".", inside));
+        let folder = folder
             .canonicalize()
             .map_err(|error| fail(reason(&error)))?;
         let parent = resolve(&folder, parent).map_err(|problem| match problem {
@@ -58,6 +97,11 @@ impl Workspace {
         })?;
         Ok(())
     }
+}
+
+fn outside(file: &str, project: &FolderName) -> Error {
+    Error::new(file, None, "is outside the open project")
+        .with_fix(format!("use a name inside {}", &**project))
 }
 
 impl Error {
