@@ -63,8 +63,11 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 }
                 let camera = camera(eye, chance.between(0.0, 6.3), chance.between(-1.5, 1.5));
                 let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
+                let reach = Vec3::new(12.0, 12.0, 4.0);
+                let movers = map.movers.iter();
+                let movers: Vec<_> = movers.map(|_| chance.point(-reach, reach)).collect();
                 let mut picture = |view| {
-                    let draws = &scene.draws(view, &figures, Duration::ZERO);
+                    let draws = &scene.draws(view, &figures, &movers, Duration::ZERO);
                     let clear = [0.0; 3];
                     let frame = Frame {
                         camera,
@@ -78,7 +81,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                     picture(Some(&view)) == picture(None),
                     "something is missing in {kind} {seed} from {camera:?}"
                 );
-                let statistics = scene.statistics(&view);
+                let statistics = scene.statistics(&view, &movers);
                 drawn += statistics.drawn_triangles;
                 all += statistics.triangles;
             }

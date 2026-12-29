@@ -17,6 +17,8 @@ pub const MAX_LIGHTS: usize = 1024;
 pub const MAX_SPAWNS: usize = 256;
 pub const MAX_TEXTURES: usize = 256;
 pub const MAX_ENTITIES: usize = 8192;
+/// Entities with shapes of their own.
+pub const MAX_MOVERS: usize = 1024;
 /// For each entity.
 pub const MAX_PROPERTIES: usize = 64;
 /// Bytes in the value of one property.
@@ -34,7 +36,10 @@ pub struct Map {
     pub ambient: Vec3,
     /// Texture names, which faces refer to by position.
     pub textures: Vec<String>,
+    /// The shapes that never move.
     pub brushes: Vec<Brush>,
+    /// The shapes of entities, such as doors. `MAX_BRUSHES` counts these too.
+    pub movers: Vec<Mover>,
     pub lights: Vec<Light>,
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
@@ -68,6 +73,26 @@ pub struct Entity {
     pub type_name: String,
     /// Names and values. No name comes twice.
     pub properties: Vec<(String, String)>,
+}
+
+/// The shapes of one entity, which move together. The map puts them where they
+/// start, and they stay there unless something moves the entity.
+#[derive(Clone, Debug)]
+pub struct Mover {
+    /// Index into `Map::entities`. No entity comes twice.
+    pub entity: usize,
+    /// At least one.
+    pub brushes: Vec<Brush>,
+}
+
+impl Mover {
+    /// The smallest box around all its shapes.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let bounds = self.brushes.iter().map(Brush::bounds);
+        bounds.fold((Vec3::MAX, Vec3::MIN), |(min, max), (low, high)| {
+            (min.min(low), max.max(high))
+        })
+    }
 }
 
 /// The points `p` where `normal.dot(p) == distance`.

@@ -148,8 +148,10 @@ pub fn messages() -> Box<dyn FnMut()> {
                     yaw: 1.0,
                     pitch: 0.5,
                     ducked: id % 2 == 0,
+                    riding: None,
                 })
                 .collect(),
+            motions: Vec::new(),
         },
     };
     Box::new(move || {
@@ -228,7 +230,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
-                    draws: &scene.draws(None, &figures, Duration::ZERO),
+                    draws: &scene.draws(None, &figures, &[], Duration::ZERO),
                 })
                 .unwrap();
         }
@@ -257,7 +259,7 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
         for turn in 0..4 {
             let camera = camera(eye, turn as f32 * std::f32::consts::FRAC_PI_2, -0.1);
             let view = View::new(&camera, 320.0 / 180.0);
-            let draws = &scene.draws(Some(&view), &[], Duration::ZERO);
+            let draws = &scene.draws(Some(&view), &[], &[], Duration::ZERO);
             let clear = [0.0; 3];
             let frame = Frame {
                 camera,

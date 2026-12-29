@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, Error, Value, World};
+use crate::{Body, EntityId, Error, Value, World};
 use glam::Vec3;
 use std::fmt;
 
@@ -11,6 +11,8 @@ pub struct MapEntity<'a> {
     pub type_name: &'a str,
     /// `name` names the entity. If a key is repeated, the last valid one counts.
     pub properties: Vec<(&'a str, &'a str)>,
+    /// If the map gives it shapes.
+    pub body: Option<Body>,
 }
 
 /// Something in a map that was skipped.
@@ -91,6 +93,7 @@ impl World {
         if let Some((_, name)) = names.next_back() {
             self.set_name(id, name)?;
         }
+        self.set_body(id, source.body)?;
         Ok(id)
     }
 

@@ -7,6 +7,7 @@
 use glam::{Quat, Vec3, Vec4};
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
+use std::collections::HashMap;
 
 pub const FORMAT: Format = Format {
     name: "isotope-map",
@@ -45,6 +46,15 @@ impl Mistake {
         let fix = Some(fix);
         Self { message, fix }
     }
+
+    fn on(self, line: usize) -> MapError {
+        MapError {
+            line: Some(line),
+            // It repeats words from the file, which can be megabytes long.
+            message: self.message.chars().take(MAX_MESSAGE).collect(),
+            fix: self.fix.map(String::from),
+        }
+    }
 }
 
 impl From<String> for Mistake {
@@ -70,6 +80,7 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     }
     let text = std::str::from_utf8(bytes).map_err(|_| whole("the file is not UTF-8 text"))?;
     let mut map = Map::default();
+    let mut parts = Vec::new();
     let mut has_header = false;
     for (i, line) in text.lines().enumerate() {
         let mut words = Words(without_comment(line));
@@ -77,17 +88,12 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
             continue;
         };
         let result = if has_header {
-            statement(&mut map, i + 1, first, &mut words)
+            statement(&mut map, &mut parts, i + 1, first, &mut words)
         } else {
             has_header = true;
             header(first, &mut words)
         };
-        result.map_err(|Mistake { message, fix }| MapError {
-            line: Some(i + 1),
-            // It repeats words from the file, which can be megabytes long.
-            message: message.chars().take(MAX_MESSAGE).collect(),
-            fix: fix.map(String::from),
-        })?;
+        result.map_err(|mistake| mistake.on(i + 1))?;
     }
     if !has_header {
         return Err(MapError {
@@ -101,7 +107,61 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
             ..whole("there is no spawn, so nobody could join")
         });
     }
+    add_movers(&mut map, parts)?;
     Ok(map)
+}
+
+/// A shape that names the entity it belongs to, which can come later in the file.
+struct EntityPart {
+    line: usize,
+    entity: String,
+    brush: Brush,
+}
+
+fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
+    // The entities with each name.
+    let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, entity) in map.entities.iter().enumerate() {
+        if let Some((_, name)) = entity.properties.iter().find(|(key, _)| key == "name") {
+            named.entry(name).or_default().push(i);
+        }
+    }
+    let mut movers: HashMap<usize, usize> = HashMap::new();
+    for EntityPart {
+        line,
+        entity,
+        brush,
+    } in parts
+    {
+        let mistake = |what: String, fix| Err(Mistake::new(what, fix).on(line));
+        let entity = match named.get(entity.as_str()).map_or(&[][..], Vec::as_slice) {
+            [only] => *only,
+            [] => {
+                return mistake(
+                    format!("no entity has the name {entity:?}"),
+                    "add a line such as: entity door name NAME",
+                );
+            }
+            _ => {
+                return mistake(
+                    format!("several entities have the name {entity:?}"),
+                    "give each entity with shapes a name of its own",
+                );
+            }
+        };
+        let place = *movers.entry(entity).or_insert_with(|| {
+            map.movers.push(Mover {
+                entity,
+                brushes: Vec::new(),
+            });
+            map.movers.len() - 1
+        });
+        if map.movers.len() > MAX_MOVERS {
+            return Err(Mistake::from("too many entities have shapes").on(line));
+        }
+        map.movers[place].brushes.push(brush);
+    }
+    Ok(())
 }
 
 /// A `#` in quotes is not a comment.
@@ -215,7 +275,13 @@ fn need<T>(value: Option<T>, what: &str) -> Result<T, String> {
     value.ok_or_else(|| format!("{what} is missing"))
 }
 
-fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Result<(), Mistake> {
+fn statement(
+    map: &mut Map,
+    parts: &mut Vec<EntityPart>,
+    line: usize,
+    kind: &str,
+    words: &mut Words,
+) -> Result<(), Mistake> {
     match kind {
         "ambient" => {
             map.ambient = words.color()?;
@@ -227,7 +293,21 @@ fn statement(map: &mut Map, line: usize, kind: &str, words: &mut Words) -> Resul
         "light" => light(map, words),
         "spawn" => spawn(map, line, words),
         "entity" => entity(map, line, words),
-        "box" | "wedge" => solid(map, kind == "wedge", words),
+        "box" | "wedge" => {
+            let (brush, entity) = solid(map, kind == "wedge", words)?;
+            if map.brushes.len() + parts.len() == MAX_BRUSHES {
+                return Err("too many shapes".into());
+            }
+            match entity {
+                Some(entity) => parts.push(EntityPart {
+                    line,
+                    entity,
+                    brush,
+                }),
+                None => map.brushes.push(brush),
+            }
+            Ok(())
+        }
         _ => Err(Mistake::new(
             format!("unknown statement {kind:?}"),
             "a statement is ambient, light, spawn, box, wedge or entity",
@@ -316,8 +396,14 @@ fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> 
     Ok(())
 }
 
-fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), Mistake> {
+/// Returns the shape, and the name of the entity it belongs to, if any.
+fn solid(
+    map: &mut Map,
+    is_wedge: bool,
+    words: &mut Words,
+) -> Result<(Brush, Option<String>), Mistake> {
     let (mut min, mut max, mut texture, mut rises) = (None, None, None, None);
+    let mut entity = None;
     let (mut tile, mut turn) = (Some(DEFAULT_TILE), 0.0f32);
     while let Some(name) = words.next() {
         match name {
@@ -326,6 +412,7 @@ fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), Mistake
             "texture" => texture = Some(words.word("texture")?),
             "tile" => tile = Some(words.number("tile", 0.01, MAX_COORDINATE)?),
             "fit" => tile = None,
+            "entity" => entity = Some(words.text("the name of the entity")?),
             "turn" => turn = words.number("turn", -360.0, 360.0)?,
             "rises" if is_wedge => {
                 rises = Some(match words.word("rises")? {
@@ -343,8 +430,8 @@ fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), Mistake
                 return Err(Mistake::new(
                     format!("this shape has no {name:?}"),
                     match is_wedge {
-                        true => "a wedge has min, max, texture, rises, tile, fit and turn",
-                        false => "a box has min, max, texture, tile, fit and turn",
+                        true => "a wedge has min, max, texture, rises, tile, fit, turn and entity",
+                        false => "a box has min, max, texture, tile, fit, turn and entity",
                     },
                 ));
             }
@@ -403,11 +490,7 @@ fn solid(map: &mut Map, is_wedge: bool, words: &mut Words) -> Result<(), Mistake
             )
         })
         .collect();
-    if map.brushes.len() == MAX_BRUSHES {
-        return Err("too many shapes".into());
-    }
-    map.brushes.push(Brush::new(&sides)?);
-    Ok(())
+    Ok((Brush::new(&sides)?, entity))
 }
 
 /// `along.dot(p) + offset`, for a point that is then turned around `middle`.
@@ -607,6 +690,61 @@ mod tests {
                 entity(6, "door", &[]),
             ]
         );
+    }
+
+    #[test]
+    fn shapes_can_belong_to_an_entity() {
+        let shape = "min 0 0 0 max 1 1 1 texture a";
+        let map = with(&format!(
+            "box {shape} entity hall\nentity sign name other\nbox {shape}\n\
+             entity door name hall\nwedge {shape} rises +x entity \"two words\"\n\
+             box min 2 0 0 max 3 1 1 texture a entity hall\nentity door name \"two words\""
+        ))
+        .unwrap();
+        assert_eq!(map.brushes.len(), 1);
+        let movers: Vec<_> = map
+            .movers
+            .iter()
+            .map(|m| (m.entity, m.brushes.len()))
+            .collect();
+        assert_eq!(movers, [(1, 2), (2, 1)]);
+        assert_eq!(map.movers[0].bounds(), (Vec3::ZERO, Vec3::new(3., 1., 1.)));
+
+        for (entities, message) in [
+            ("", "no entity has the name \"hall\""),
+            ("entity hall", "no entity has the name \"hall\""),
+            (
+                "entity a name hall\nentity b name hall",
+                "several entities have the name \"hall\"",
+            ),
+        ] {
+            let error = with(&format!("box {shape} entity hall\n{entities}")).unwrap_err();
+            assert_eq!((error.line, error.message.as_str()), (Some(3), message));
+        }
+    }
+
+    #[test]
+    fn movers_are_limited() {
+        let shape = "min 0 0 0 max 1 1 1 texture a";
+        let movers = |count| -> String {
+            (0..count)
+                .map(|i| format!("entity a name n{i}\nbox {shape} entity n{i}\n"))
+                .collect()
+        };
+        assert_eq!(with(&movers(MAX_MOVERS)).unwrap().movers.len(), MAX_MOVERS);
+        let error = with(&movers(MAX_MOVERS + 1)).unwrap_err();
+        assert_eq!(error.message, "too many entities have shapes");
+
+        // They count as shapes like any other.
+        let many = format!("entity a name n\n{}", {
+            let half = MAX_BRUSHES / 2;
+            format!("box {shape}\n").repeat(half) + &format!("box {shape} entity n\n").repeat(half)
+        });
+        assert!(with(&many).is_ok());
+        for more in ["", " entity n"] {
+            let error = with(&format!("{many}box {shape}{more}")).unwrap_err();
+            assert_eq!(error.message, "too many shapes");
+        }
     }
 
     #[test]

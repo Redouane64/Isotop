@@ -222,7 +222,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(None, &[], Duration::ZERO),
+            draws: &scene.draws(None, &[], &[], Duration::ZERO),
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba[0]
@@ -272,7 +272,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(None, &[], Duration::ZERO),
+            draws: &scene.draws(None, &[], &[], Duration::ZERO),
         };
         renderer.render(&frame).unwrap();
         let color = renderer.capture().unwrap().rgba[..3].try_into().unwrap();
@@ -348,12 +348,15 @@ fn a_wall_that_turns_to_glass_shows_the_room_behind_it() {
     let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
     let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
     let view = View::new(&camera(glam::Vec3::new(1.0, 2.0, 1.6), 0.0, 0.0), 1.0);
-    let visible = |scene: &Scene| scene.statistics(&view).visible_areas;
-    assert_eq!((visible(&scene), scene.statistics(&view).areas), (1, 2));
-    let hidden = scene.draws(Some(&view), &[], Duration::ZERO).len();
+    let visible = |scene: &Scene| scene.statistics(&view, &[]).visible_areas;
+    assert_eq!(
+        (visible(&scene), scene.statistics(&view, &[]).areas),
+        (1, 2)
+    );
+    let hidden = scene.draws(Some(&view), &[], &[], Duration::ZERO).len();
     std::fs::write(&file, "texture = 'bricks'\ntransparency = 'blended'").unwrap();
     let start = Instant::now();
-    while scene.draws(Some(&view), &[], Duration::ZERO).len() <= hidden {
+    while scene.draws(Some(&view), &[], &[], Duration::ZERO).len() <= hidden {
         assert!(start.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(5));
         scene.refresh(renderer.as_mut(), &assets).unwrap();

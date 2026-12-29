@@ -63,6 +63,7 @@ pub fn make(kind: &str, seed: u64) -> Map {
         "clutter" => maker.clutter(),
         _ => panic!("there is no such kind"),
     }
+    maker.doors();
     map_text::parse(maker.text.as_bytes()).unwrap()
 }
 
@@ -225,6 +226,24 @@ impl Maker {
                 self.block([from, y + 0.6, floor], [to, y + 0.9, 2.7]);
             }
             arrives = leaves;
+        }
+    }
+
+    /// Shapes that can move, near the spawns. Some are in walls or in others.
+    fn doors(&mut self) {
+        let map = map_text::parse(self.text.as_bytes()).unwrap();
+        for i in 0..4 {
+            let spawn = map.spawns[self.chance.next() as usize % map.spawns.len()];
+            let reach = Vec3::new(4.0, 4.0, 1.0);
+            let low = spawn.position + self.chance.point(-reach, reach);
+            let high = low + self.chance.point(Vec3::splat(0.1), Vec3::splat(2.0));
+            writeln!(
+                self.text,
+                "entity door name door{i}
+                box min {} {} {} max {} {} {} texture metal entity door{i}",
+                low.x, low.y, low.z, high.x, high.y, high.z
+            )
+            .unwrap();
         }
     }
 

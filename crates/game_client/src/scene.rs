@@ -180,39 +180,61 @@ impl Scene {
         is_free.then(|| visibility.visible(area))
     }
 
-    /// The parts of the map that have to be drawn.
-    fn parts<'a>(&'a self, view: Option<&'a View>) -> impl Iterator<Item = &'a ShownPart> {
+    /// The parts of the map that have to be drawn, and how far they have moved.
+    fn parts<'a>(
+        &'a self,
+        view: Option<&'a View>,
+        movers: &'a [Vec3],
+    ) -> impl Iterator<Item = (&'a ShownPart, Vec3)> {
         let visible = view.and_then(|view| self.visible(view.eye));
-        self.parts.iter().filter(move |shown| {
-            visible.is_none_or(|visible| visible.overlaps(&shown.part.areas))
-                && view.is_none_or(|view| view.shows(shown.bounds))
+        let parts = self.parts.iter().map(|shown| {
+            let place = shown.part.mover.and_then(|mover| movers.get(mover));
+            (shown, place.copied().unwrap_or_default())
+        });
+        parts.filter(move |(shown, place)| {
+            let bounds = (shown.bounds.0 + *place, shown.bounds.1 + *place);
+            view.is_none_or(|view| match shown.part.mover {
+                Some(_) => self.may_show(view, visible, bounds),
+                None => {
+                    visible.is_none_or(|visible| visible.overlaps(&shown.part.areas))
+                        && view.shows(bounds)
+                }
+            })
         })
     }
 
-    /// Whether something in a box may be in the picture.
-    fn may_show(&self, view: &View, bounds: (Vec3, Vec3)) -> bool {
+    /// Whether something in a box may be in the picture. `visible` is what
+    /// `visible` returns for the eye.
+    fn may_show(&self, view: &View, visible: Option<&Areas>, bounds: (Vec3, Vec3)) -> bool {
         let sees = |v: &Visibility| v.sees_box(view.eye, bounds.0, bounds.1);
-        view.shows(bounds)
-            && (self.visible(view.eye).is_none() || self.visibility.as_ref().is_none_or(sees))
+        view.shows(bounds) && (visible.is_none() || self.visibility.as_ref().is_none_or(sees))
     }
 
     /// How much of the map `draws` returns for a view.
-    pub fn statistics(&self, view: &View) -> Statistics {
+    pub fn statistics(&self, view: &View, movers: &[Vec3]) -> Statistics {
         let areas = self.visibility.as_ref().map_or(1, Visibility::areas);
         let count = |shown: &ShownPart| shown.part.indices.len() / 3;
         Statistics {
             areas,
             visible_areas: self.visible(view.eye).map_or(areas, Areas::count),
             triangles: self.parts.iter().map(count).sum(),
-            drawn_triangles: self.parts(Some(view)).map(count).sum(),
+            drawn_triangles: self.parts(Some(view), movers).map(|p| count(p.0)).sum(),
         }
     }
 
     /// Without a view, this returns everything, whether it is hidden or not.
-    /// `time` is how long textures have been scrolling, from any start.
-    pub fn draws(&self, view: Option<&View>, figures: &[Figure], time: Duration) -> Vec<Draw> {
+    /// `movers` are distances from where the map puts them. They are there if the
+    /// list ends early. `time` is how long textures have been scrolling, from any
+    /// start.
+    pub fn draws(
+        &self,
+        view: Option<&View>,
+        figures: &[Figure],
+        movers: &[Vec3],
+        time: Duration,
+    ) -> Vec<Draw> {
         let mut draws = Vec::new();
-        for shown in self.parts(view) {
+        for (shown, place) in self.parts(view, movers) {
             let (surface, albedo) = &self.surfaces[shown.part.texture];
             let look = surface.material.get();
             // The rest of whole pictures is enough, and stays exact for days.
@@ -225,18 +247,20 @@ impl Scene {
                 uv_scale: 1.0 / look.scale,
                 uv_offset: look.scroll.map(offset),
             };
+            let transform = Mat4::from_translation(place);
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
                 mesh,
                 material,
-                transform: Mat4::IDENTITY,
+                transform,
             }));
         }
+        let visible = view.and_then(|view| self.visible(view.eye));
         for f in figures {
             let box_around = (
                 f.position - Vec3::new(0.5, 0.5, 0.0),
                 f.position + Vec3::new(0.5, 0.5, STANDING_HEIGHT),
             );
-            if view.is_some_and(|view| !self.may_show(view, box_around)) {
+            if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
             }
             let squash = if f.ducked {

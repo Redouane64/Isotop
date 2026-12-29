@@ -200,9 +200,10 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         message: warning.error.to_string(),
         fix: None,
     }));
+    let movers = map.movers.iter();
     let level = &contents.level;
     Ok(Compiled {
-        shapes: map.brushes.len(),
+        shapes: map.brushes.len() + movers.map(|m| m.brushes.len()).sum::<usize>(),
         lights: map.lights.len(),
         spawns: map.spawns.len(),
         entities: world.ids().count(),
@@ -508,11 +509,11 @@ fn draw(
     let scene =
         Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
     let view = View::new(&frame.camera, WIDTH as f32 / HEIGHT as f32);
-    let draws = &scene.draws(Some(&view), &[], Duration::from_secs_f32(time));
+    let draws = &scene.draws(Some(&view), &[], &[], Duration::from_secs_f32(time));
     renderer
         .render(&Frame { draws, ..frame })
         .and_then(|()| renderer.capture())
-        .map(|image| (image, info.backend, scene.statistics(&view)))
+        .map(|image| (image, info.backend, scene.statistics(&view, &[])))
         .map_err(Error::failed)
 }
 

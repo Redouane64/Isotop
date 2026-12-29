@@ -4,6 +4,9 @@
 //! Turns a map into what a renderer draws: triangles, and lightmaps that hold
 //! how much light reaches every spot, shadows included. It also keeps which
 //! parts can be seen from where.
+//!
+//! Doors and other shapes that move keep the light of the place where the map
+//! puts them. They cast no shadows, because those could not move along.
 
 mod file;
 
@@ -33,14 +36,18 @@ pub struct Level {
     pub visibility: Visibility,
 }
 
-/// Triangles that share a texture, a lightmap, and all areas that they are in.
-/// They are not cut where areas meet, so nothing can come apart there.
+/// Triangles that share a texture, a lightmap, and all areas that they are in, and
+/// move together. They are not cut where areas meet, so nothing can come apart
+/// there.
 pub struct Part {
+    /// Index into `Map::movers`, or `None` for what never moves.
+    pub mover: Option<usize>,
     /// Index into `Map::textures`.
     pub texture: usize,
     /// Index into `Level::pages`.
     pub page: usize,
-    /// Areas of `Level::visibility`.
+    /// Areas of `Level::visibility`. None for what moves, because it can be in
+    /// any of them.
     pub areas: Areas,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -67,10 +74,19 @@ fn calculate(
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
     let mut work = 0;
-    let faces: Vec<&Face> = map.brushes.iter().flat_map(Brush::faces).collect();
-    for (done, &face) in (1..).zip(&faces) {
+    let movers = map.movers.iter().enumerate();
+    let movers = movers.flat_map(|(i, m)| m.brushes.iter().map(move |b| (Some(i), b)));
+    let faces: Vec<_> = (map.brushes.iter().map(|b| (None, b)))
+        .chain(movers)
+        .flat_map(|(mover, b)| b.faces().iter().map(move |face| (mover, face)))
+        .collect();
+    for (done, &(mover, face)) in (1..).zip(&faces) {
         let grid = Grid::new(face);
-        let around = Around::new(map, &shapes, face);
+        let mut around = Around::new(map, &shapes, face);
+        if mover.is_some() {
+            // What covers a door now may not when it has opened.
+            around.covers.clear();
+        }
         work += around.work(map, &grid);
         if work > MAX_WORK {
             return Err("the map has too many shapes and lights close together to light");
@@ -100,9 +116,14 @@ fn calculate(
             }
         }
         let texture = face.paint.texture;
-        let areas = level.visibility.areas_of(face.corners());
-        let part = *parts.entry((texture, page, areas)).or_insert_with(|| {
+        let areas = match mover {
+            None => level.visibility.areas_of(face.corners()),
+            Some(_) => Areas::default(),
+        };
+        let key = (mover, texture, page, areas);
+        let part = *parts.entry(key).or_insert_with(|| {
             level.parts.push(Part {
+                mover,
                 texture,
                 page,
                 areas,
@@ -441,6 +462,25 @@ mod tests {
         let hidden = map.textures.iter().position(|t| t == "hidden").unwrap();
         let level = build(&map, &[]).unwrap();
         assert!(level.parts.iter().all(|p| p.texture != hidden));
+    }
+
+    #[test]
+    fn a_door_keeps_its_hidden_faces_and_casts_no_shadow() {
+        let map = map_text::parse(
+            format!("{ROOM} entity door\nentity door name door").as_bytes(), // The shelf.
+        )
+        .unwrap();
+        let level = build(&map, &[]).unwrap();
+        assert!(floor(&level, 0.0, 0.0) > 80, "the shelf's shadow is gone");
+
+        let sunk = "box min -3 -3 -0.8 max -2 -2 0 texture hidden entity door";
+        let map = format!("{ROOM}\nentity door name door\n{sunk}\n{sunk}");
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let level = build(&map, &[]).unwrap();
+        let hidden: Vec<_> = level.parts.iter().filter(|p| p.mover == Some(0)).collect();
+        let triangles: usize = hidden.iter().map(|p| p.indices.len() / 3).sum();
+        assert_eq!(triangles, 2 * 6 * 2);
+        assert!(level.parts.iter().any(|p| p.mover.is_none()));
     }
 
     #[test]
