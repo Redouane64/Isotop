@@ -237,8 +237,11 @@ impl Space {
             path.push(back.expect("the way was free"));
         }
         let walls = |index: usize| (0..6).filter(|way| self.has_wall(index, *way)).count();
-        let place = path.iter().find(|&&index| walls(index) >= 5);
-        place.map(|&index| self.position(index))
+        // In a hole, five sides are closed. Without a ceiling and one wall, it is
+        // four from the start.
+        let least = path.iter().map(|&index| walls(index)).max()?.min(5);
+        let place = path.into_iter().find(|&index| walls(index) >= least)?;
+        (least >= 4).then(|| self.position(place))
     }
 
     /// Whether anything is in this direction, however far away.

@@ -340,7 +340,8 @@ mod tests {
         type Damage = fn(&mut Level);
         let level = || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]).unwrap();
         assert!(Level::decode(&level().encode()).is_ok());
-        let damages: [Damage; 9] = [
+        let damages: [Damage; 10] = [
+            |level| level.parts[0].indices.clear(),
             |level| level.parts[0].page = 1,
             |level| level.parts[0].indices[4] = 1000,
             |level| level.parts[0].indices.truncate(4),
@@ -361,7 +362,8 @@ mod tests {
         }
         // A count that would need 100 GB.
         let mut huge = level().encode();
-        huge[16..20].copy_from_slice(&[255; 4]);
+        let vertex_count = 8 + level().visibility.encode().len() + 8;
+        huge[vertex_count..][..4].copy_from_slice(&[255; 4]);
         assert_eq!(Level::decode(&huge).err().unwrap(), "ends too early");
     }
 }

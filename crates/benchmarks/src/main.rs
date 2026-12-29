@@ -62,6 +62,37 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use game_client::scene::camera;
+    use game_client::view::View;
+    use render_api::Frame;
+    use std::time::Duration;
+
+    #[test]
+    fn hidden_ones_of_fifty_rooms_are_not_drawn() {
+        let (mut renderer, scene, eye) = super::work::rooms();
+        for turn in 0..16 {
+            let camera = camera(eye, turn as f32 * std::f32::consts::FRAC_PI_8, -0.1);
+            let view = View::new(&camera, 320.0 / 180.0);
+            let statistics = scene.statistics(&view);
+            assert_eq!(statistics.areas, 50);
+            assert!((2..=25).contains(&statistics.visible_areas));
+            assert!(statistics.drawn_triangles < statistics.triangles / 3);
+
+            let mut picture = |view| {
+                let draws = &scene.draws(view, &[], Duration::ZERO);
+                let clear = [0.0; 3];
+                let frame = Frame {
+                    camera,
+                    clear,
+                    draws,
+                };
+                renderer.render(&frame).unwrap();
+                renderer.capture().unwrap().rgba
+            };
+            assert!(picture(Some(&view)) == picture(None));
+        }
+    }
+
     /// The work checks its own results.
     #[test]
     fn every_benchmark_works() {

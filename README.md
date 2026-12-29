@@ -30,7 +30,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
-| `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
+| `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `project` | The [folder and settings](docs/projects.md) of a game |

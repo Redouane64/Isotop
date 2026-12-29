@@ -139,6 +139,29 @@ Direct3D 11 is the likely second renderer if Windows OpenGL drivers cause troubl
 
 The cost of this design is that a new visual effect must be written once for each renderer we ship. Keeping the material list short keeps that affordable.
 
+## Drawing only what can be seen
+
+The crate `map_visibility` splits a map into areas and finds out which ones can see each other. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
+
+1. **Reach:** a grid of points finds where players can get from the spawns. It also finds holes to the outside.
+2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
+3. **Follow:** a straight line can only go from area to area through openings. Every chain of openings that a line could pass is followed, as Quake's `vis` does.
+
+Whatever goes wrong must only cost speed. If a plane is badly chosen, a limit is reached or a number is rounded, areas get larger or see more. Surfaces are never cut, only left out, so the picture is the same to the last bit. Doors and other moving shapes hide nothing.
+
+| Other way | Why not |
+| --- | --- |
+| Areas and openings marked by the author | A burden, and a mistake makes things disappear |
+| Test lines between many points | A line can always miss a narrow gap |
+| Cut along every surface, as Quake does | Thousands of tiny areas, and small mistakes in rounding open or close them |
+| Find what is hidden while playing | Costs time in every frame, and the server would have to do it for each player |
+
+Tests look along millions of lines in random maps, and compare pictures with and without the hidden parts. What remains possible:
+
+- Gaps narrower than 0.2 mm count as closed.
+- A camera inside a shape sees everything, because it looks out through the back of it. One within 10 cm of a surface may look through that surface, as before.
+- Compiling takes at most about 5 seconds for this, and the result needs at most about 150 kB for areas and 128 bytes for each part of the map.
+
 ## Swapping the scripting language
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.

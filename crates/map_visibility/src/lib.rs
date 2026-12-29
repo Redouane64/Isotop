@@ -69,7 +69,7 @@ pub fn hides(brush: &Brush, see_through: &[bool]) -> bool {
 
 /// A place where the map is open to the outside: just inside the hole, on the
 /// shortest way out from a spawn. `None` also if nothing surrounds that way on
-/// five sides, because such a map is meant to be open. Holes less than 0.25
+/// four sides, because such a map is meant to be open. Holes less than 0.25
 /// metres wide can be missed, and wider ones in maps of more than 60,000 cubic
 /// metres.
 pub fn find_leak(map: &Map) -> Option<Vec3> {

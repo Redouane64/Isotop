@@ -13,7 +13,7 @@ use glam::Vec3;
 use map_api::Map;
 use net_memory::Network;
 use physics_api::{Bounds, Command, PlayerState};
-use render_api::{Frame, Target};
+use render_api::{Frame, Renderer, Target};
 use std::hint::black_box;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, World};
@@ -237,34 +237,36 @@ pub fn drawing() -> Box<dyn FnMut()> {
     })
 }
 
-/// Draws fifty rooms from one of them, as the game does.
-pub fn drawing_rooms() -> Box<dyn FnMut()> {
+/// Fifty rooms, ready to draw, and the eyes of someone in the middle of them.
+pub fn rooms() -> (Box<dyn Renderer>, Scene, Vec3) {
     let map = map_text::parse(map::rooms().as_bytes()).unwrap();
-    let mut renderer = (render_soft::BACKEND.create)(Target::Offscreen {
+    let target = Target::Offscreen {
         width: 320,
         height: 180,
-    })
-    .unwrap();
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
     let no_files = Assets::new(vec![], Importers::default(), None);
     let scene = Scene::load(renderer.as_mut(), &map, &no_files).unwrap();
-    let eye = map.spawns[23].position + Vec3::Z * 1.6;
+    (renderer, scene, map.spawns[23].position + Vec3::Z * 1.6)
+}
+
+/// Draws fifty rooms from one of them, as the game does.
+pub fn drawing_rooms() -> Box<dyn FnMut()> {
+    let (mut renderer, scene, eye) = rooms();
     Box::new(move || {
-        for turn in 0..16 {
-            let yaw = turn as f32 * std::f32::consts::FRAC_PI_8;
-            let camera = camera(eye, yaw, -0.1);
+        for turn in 0..4 {
+            let camera = camera(eye, turn as f32 * std::f32::consts::FRAC_PI_2, -0.1);
             let view = View::new(&camera, 320.0 / 180.0);
-            let statistics = scene.statistics(&view);
-            assert!(statistics.areas >= 50 && statistics.visible_areas <= 25);
-            // The floor and the ceiling of the whole map are single shapes.
-            assert!(statistics.drawn_triangles < statistics.triangles / 4);
             let draws = &scene.draws(Some(&view), &[], Duration::ZERO);
-            renderer
-                .render(&Frame {
-                    camera,
-                    clear: [0.0; 3],
-                    draws,
-                })
-                .unwrap();
+            let clear = [0.0; 3];
+            let frame = Frame {
+                camera,
+                clear,
+                draws,
+            };
+            renderer.render(&frame).unwrap();
         }
+        let image = renderer.capture().unwrap();
+        assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
     })
 }

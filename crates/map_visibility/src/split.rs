@@ -48,6 +48,8 @@ struct Solid {
 #[derive(Clone)]
 struct Middle {
     plane: Plane,
+    /// The numbers that `plane` comes from, for the finished node.
+    exact: map_api::Plane,
     /// How much of it that wall covers.
     area: f64,
     /// Half as thick as the wall.
@@ -143,17 +145,16 @@ fn middles(solid: usize, brush: &Brush, shape: &Solid) -> Vec<Middle> {
     let mut middles: Vec<Middle> = Vec::new();
     for side in &shape.planes {
         let (low, high) = side.heights(&shape.corners);
-        // The finished nodes hold these numbers, so the split has to use them too.
-        let normal = side.normal.as_vec3();
-        let mut plane = space::plane(&map_api::Plane {
-            normal,
+        let mut exact = map_api::Plane {
+            normal: side.normal.as_vec3(),
             distance: (side.distance + (low + high) / 2.0) as f32,
-        });
+        };
         // The two sides of a wall give the same plane.
-        let first = normal.to_array().into_iter().find(|n| n.abs() > 1e-3);
-        if first < Some(0.0) {
-            plane = plane.flipped();
+        let numbers = exact.normal.to_array();
+        if numbers.into_iter().find(|n| n.abs() > 1e-3) < Some(0.0) {
+            (exact.normal, exact.distance) = (-exact.normal, -exact.distance);
         }
+        let plane = space::plane(&exact);
         let is_known = |m: &Middle| {
             m.plane.normal.distance(plane.normal) < 1e-3
                 && (m.plane.distance - plane.distance).abs() < 1e-3
@@ -169,6 +170,7 @@ fn middles(solid: usize, brush: &Brush, shape: &Solid) -> Vec<Middle> {
         }
         middles.extend(polygon.map(|p| Middle {
             plane,
+            exact,
             area: p.area(),
             half: (high - low) / 2.0,
             solid,
@@ -227,14 +229,11 @@ impl Splitter<'_> {
                     areas.push(is_reached);
                     Place::Area(areas.len() - 1)
                 }
-                Some(plane) => {
+                Some(Middle { plane, exact, .. }) => {
                     let index = nodes.len();
                     holes.push(self.holes(&cell, &plane));
                     nodes.push(Node {
-                        plane: map_api::Plane {
-                            normal: plane.normal.as_vec3(),
-                            distance: plane.distance as f32,
-                        },
+                        plane: exact,
                         children: [Place::Area(0); 2],
                     });
                     waiting.extend(self.halves(cell, index, &plane));
@@ -254,7 +253,7 @@ impl Splitter<'_> {
     }
 
     /// The plane that leaves the least open between places that players can reach.
-    fn choose(&mut self, cell: &Cell) -> Option<Plane> {
+    fn choose(&mut self, cell: &Cell) -> Option<Middle> {
         // Walls in the same plane count together, if they are equally thick.
         let mut planes: BTreeMap<[i64; 5], (f64, &Middle)> = BTreeMap::new();
         let mut here = vec![false; self.solids.len()];
@@ -280,7 +279,8 @@ impl Splitter<'_> {
         let (reached, unused) = (some(&cell.reached), some(&cell.unused));
         let mut best = None;
         let mut compared = 0;
-        for (_, Middle { plane, half, .. }) in planes {
+        for (_, middle) in planes {
+            let Middle { plane, half, .. } = middle;
             if compared == MAX_PLANES || self.work > MAX_WORK {
                 break;
             }
@@ -300,14 +300,14 @@ impl Splitter<'_> {
             // Of two that are nearly as good, the more even one.
             let even = shared as f64 / reached.len() as f64;
             let score = covered + 0.1 * even + if is_shared { 1.0 } else { 0.0 };
-            if covered >= MIN_COVERED && best.is_none_or(|(other, _)| score > other) {
-                best = Some((score, plane));
+            if covered >= MIN_COVERED && best.as_ref().is_none_or(|(other, _)| score > *other) {
+                best = Some((score, middle));
             }
             if score > GOOD {
                 break;
             }
         }
-        best.map(|(_, plane)| plane)
+        best.map(|(_, middle)| middle)
     }
 
     /// The part of a cell that is on the plane.

@@ -91,6 +91,29 @@ fn walls_that_stand_at_an_angle_hide_as_well() {
     assert_eq!(sees, IN_A_ROW);
 }
 
+/// Too many in a row to follow a line through all of them.
+#[test]
+fn a_hundred_rooms_in_line_see_each_other() {
+    let mut text = String::from(
+        "isotope-map 1\nspawn at 2 2 0
+        box min 0 0 -1 max 400 4 0 texture floor
+        box min 0 0 3 max 400 4 4 texture floor
+        box min 0 -1 -1 max 400 0 4 texture wall
+        box min 0 4 -1 max 400 5 4 texture wall",
+    );
+    for x in (0..=400).step_by(4) {
+        let door = if x % 400 == 0 { 1 } else { 2 };
+        text += &format!(
+            "\nbox min {x} 0 0 max {x}.5 1 3 texture wall
+            box min {x} {door} 0 max {x}.5 4 3 texture wall"
+        );
+    }
+    let visibility = Visibility::new(&parse(&text), &[]);
+    assert!(visibility.areas() >= 100);
+    let far = Vec3::new(398.0, 1.5, 1.0);
+    assert!(visibility.sees_box(Vec3::new(2.0, 1.5, 1.0), far, far));
+}
+
 fn turn(p: Vec3) -> Vec3 {
     glam::Quat::from_rotation_z(30f32.to_radians()) * p
 }
