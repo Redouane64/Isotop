@@ -15,11 +15,12 @@ pub struct Name(String);
 
 impl Name {
     pub fn new(text: &str) -> Result<Self, Error> {
-        if text.len() <= MAX_BYTES && text.split('/').all(is_portable) {
+        if text.len() <= MAX_BYTES && text.split('/').all(is_portable_name) {
             return Ok(Self(text.into()));
         }
         let message = "is not a name for an asset: it must be like \"textures/brick.png\", \
-            without special characters, and at most 200 bytes long";
+            without special characters, with at most 64 characters \
+            in each part and 200 bytes in all";
         Err(Error::Other(message.into()))
     }
 
@@ -41,10 +42,10 @@ impl fmt::Display for Name {
 }
 
 /// Whether Windows, Linux and macOS all take this as the name of one file or
-/// folder. The parent folder `..` is not one.
-fn is_portable(name: &str) -> bool {
+/// folder. It has at most 64 characters. The parent folder `..` is not one.
+pub fn is_portable_name(name: &str) -> bool {
     let special = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    !name.is_empty()
+    (1..=64).contains(&name.chars().count())
         && !name.starts_with(['.', '-', ' '])
         && !name.ends_with(['.', ' '])
         && !name.contains(special)

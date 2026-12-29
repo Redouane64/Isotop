@@ -28,6 +28,7 @@ Every change on `main` also leaves ready-made programs for Windows, Linux and ma
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures |
 | `world` | Every door, enemy, item and player, and the rules for running them |
+| `project` | The [folder and settings](docs/projects.md) of a game |
 | `commands` | Named commands with checked input, for people and coding agents |
 | `modules` | Builds a program from a list of modules |
 | `diagnostics` | Logging and crash reports for every program |

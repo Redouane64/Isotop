@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The folder that holds a game, and the settings in it. `docs/projects.md`
+//! describes both.
+//!
+//! A project can come from a stranger: opening one never reads outside its
+//! folder. This holds for a folder that stays as it is: a program that swaps
+//! files for links at the same time already runs on this computer.
+
+mod commands;
+mod create;
+mod settings;
+mod values;
+
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+
+pub use commands::{Workspace, commands};
+pub use create::{NewProject, create};
+pub use settings::{
+    Budget, HARD_LIMIT, MachineSettings, ModelBudgets, PlayerSettings, ProjectSettings,
+    SettingsFile, load, parse, user_folder,
+};
+pub use values::{FolderName, Line, MapPath, Version};
+
+/// Where each kind of file belongs. A missing folder is an empty one, because
+/// Git does not keep empty folders.
+pub const FOLDERS: [&str; 5] = ["maps", "models", "textures", "sounds", "scripts"];
+
+/// Something wrong with a file, in words for whoever wrote it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Error {
+    /// From the project folder. Never a full path, which could name a person.
+    pub file: String,
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+impl Error {
+    fn new(file: &str, line: Option<usize>, message: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            line,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "{}, line {line}: {}", self.file, self.message),
+            None => write!(f, "{}: {}", self.file, self.message),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// A project whose settings are valid and whose start map exists.
+#[derive(Debug)]
+pub struct Project {
+    /// Without links, so that other paths can be compared with it.
+    folder: PathBuf,
+    pub settings: ProjectSettings,
+}
+
+/// Opens the project in `folder`. `modules` are the names of those built into
+/// the program, which must include all that the project needs.
+pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
+    let file = ProjectSettings::FILE;
+    let folder = folder.canonicalize().map_err(|error| match error.kind() {
+        ErrorKind::NotFound => Error::new(file, None, "the project folder does not exist"),
+        _ => Error::new(file, None, reason(&error)),
+    })?;
+    let bytes = read_inside(&folder, file, settings::MAX_BYTES)?;
+    let settings: ProjectSettings = parse(&bytes)?;
+
+    for name in FOLDERS {
+        match resolve(&folder, name) {
+            Ok(path) if !path.is_dir() => return Err(Error::new(name, None, "is not a folder")),
+            Err(Problem::Other(message)) => return Err(Error::new(name, None, message)),
+            Ok(_) | Err(Problem::Missing) => {}
+        }
+    }
+    let at = |span: std::ops::Range<usize>, message| {
+        Error::new(file, Some(settings::line_at(&bytes, span.start)), message)
+    };
+    for module in &settings.modules {
+        let name: &str = module.get_ref();
+        if !modules.contains(&name) {
+            let message = format!("this program has no module {name:?}");
+            return Err(at(module.span(), message));
+        }
+    }
+    let map = &settings.start_map;
+    find_file(&folder, map.get_ref())
+        .map_err(|message| at(map.span(), format!("{:?}: {message}", &**map.get_ref())))?;
+    Ok(Project { folder, settings })
+}
+
+impl Project {
+    /// The contents of the start map, for a map format to read.
+    pub fn read_start_map(&self) -> Result<Vec<u8>, Error> {
+        let path = self.settings.start_map.get_ref();
+        read_inside(&self.folder, path, map_api::MAX_FILE_BYTES)
+    }
+}
+
+enum Problem {
+    Missing,
+    Other(String),
+}
+
+/// Follows links, and refuses to end outside the folder.
+fn resolve(folder: &Path, path: &str) -> Result<PathBuf, Problem> {
+    let found = folder.join(path).canonicalize();
+    let found = found.map_err(|error| match error.kind() {
+        ErrorKind::NotFound => Problem::Missing,
+        _ => Problem::Other(reason(&error)),
+    })?;
+    if !found.starts_with(folder) {
+        let message = "is a link to somewhere outside the project folder";
+        return Err(Problem::Other(message.into()));
+    }
+    Ok(found)
+}
+
+fn find_file(folder: &Path, path: &str) -> Result<PathBuf, String> {
+    match resolve(folder, path) {
+        Ok(found) => Ok(found),
+        Err(Problem::Missing) => Err("does not exist".into()),
+        Err(Problem::Other(message)) => Err(message),
+    }
+    .and_then(|found| is_file(&found).map(|()| found))
+}
+
+/// Opening a pipe or a device could wait forever.
+fn is_file(path: &Path) -> Result<(), String> {
+    match fs::metadata(path) {
+        Ok(found) if found.is_file() => Ok(()),
+        Ok(_) => Err("is not a file".into()),
+        Err(error) => Err(reason(&error)),
+    }
+}
+
+fn read_inside(folder: &Path, path: &str, max: usize) -> Result<Vec<u8>, Error> {
+    let found = find_file(folder, path).map_err(|message| Error::new(path, None, message))?;
+    read(&found, path, max)
+}
+
+/// `name` is what errors call the file.
+fn read(path: &Path, name: &str, max: usize) -> Result<Vec<u8>, Error> {
+    let fail = |message: String| Error::new(name, None, message);
+    is_file(path).map_err(fail)?;
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(max as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|error| fail(reason(&error)))?;
+    if bytes.len() > max {
+        return Err(fail(format!("is larger than {max} bytes")));
+    }
+    Ok(bytes)
+}
+
+/// The system's own message can hold more than the kind says, such as a path.
+fn reason(error: &std::io::Error) -> String {
+    error.kind().to_string()
+}

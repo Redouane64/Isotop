@@ -82,7 +82,8 @@ fn only_names_that_work_on_every_system_are_allowed() {
     ] {
         assert_eq!(Name::new(name).unwrap().as_str(), name);
     }
-    let long = "a".repeat(201);
+    let long = "a/".repeat(100) + "a";
+    let long_part = "a".repeat(65);
     for name in [
         "",
         "/",
@@ -115,6 +116,7 @@ fn only_names_that_work_on_every_system_are_allowed() {
         " a",
         "-a",
         &long,
+        &long_part,
     ] {
         assert!(Name::new(name).is_err(), "{name:?}");
     }

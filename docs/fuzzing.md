@@ -1,6 +1,6 @@
 # Fuzzing
 
-Maps and packets can come from strangers. The `fuzz` crate takes valid ones, damages them, and gives them to every function that reads outside data. A reader fails if it panics, takes too long, uses more memory than its limit, or returns something it should have refused.
+Maps, projects and packets can come from strangers. The `fuzz` crate takes valid ones, damages them, and gives them to every function that reads outside data. A reader fails if it panics, takes too long, uses more memory than its limit, or returns something it should have refused.
 
 ## Run it
 

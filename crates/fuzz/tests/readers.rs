@@ -37,6 +37,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies packets as they are",
     ),
     ("net_memory::Endpoint::send", "copies packets as they are"),
+    (
+        "project::read",
+        "leaves the file to project::settings::parse or map_text",
+    ),
     ("net_udp::Udp::send", "sends our own packets"),
 ];
 

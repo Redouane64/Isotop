@@ -39,7 +39,7 @@ mod texture;
 pub use cache::Cache;
 pub use importer::{Importer, Importers};
 pub use live::{Assets, Handle};
-pub use name::Name;
+pub use name::{Name, is_portable_name};
 pub use source::{Embedded, Folder, Source, Stamp};
 pub use texture::Texture;
 

@@ -7,6 +7,7 @@ mod conversations;
 mod entities;
 mod maps;
 mod packets;
+mod settings;
 
 use crate::Target;
 
@@ -20,6 +21,7 @@ pub static TARGETS: &[Target] = &[
     assets::ENGINE_FILE,
     assets::NAME,
     commands::INPUT,
+    settings::SETTINGS,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,

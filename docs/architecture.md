@@ -241,7 +241,7 @@ Redouane approved these limits. We will check them against a real map.
 - **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
 - **Whole map:** the editor shows the total cost of what is on screen and warns when a scene gets too heavy.
 
-A game can raise or lower its budgets in its settings, up to the hard limit. The hard limit is part of the engine, because it protects players from harmful downloads.
+A game can raise or lower its budgets in its [settings](projects.md#model-budgets), up to the hard limit. The hard limit is part of the engine, because it protects players from harmful downloads.
 
 ### What the test showed
 
