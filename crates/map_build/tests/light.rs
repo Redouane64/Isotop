@@ -266,6 +266,29 @@ fn no_light_leaks_through_walls() {
             writeln!(blocks, "box min 0 {from} {z} max 0.5 {to} {top} texture a").unwrap();
         }
     }
+    let mut bricks = String::new();
+    for i in 0..32 {
+        for z in 0..12 {
+            let (y, z) = (i as f32 * 0.25 - 4.0, z as f32 * 0.25);
+            let (end, top) = (y + 0.25, z + 0.25);
+            writeln!(
+                bricks,
+                "box min 0.03 {y} {z} max 0.08 {end} {top} texture a"
+            )
+            .unwrap();
+        }
+    }
+    let mut crates = String::new();
+    for i in 0..400 {
+        let (x, y) = ((i % 10) as f32 * 0.4 + 0.5, (i / 10) as f32 * 0.19 - 3.9);
+        let (end, side, turn) = (x + 0.05, y + 0.04, i * 37 % 90);
+        let shape = format!("box min {x} {y} 0 max {end} {side} 0.1 texture a turn {turn}");
+        writeln!(crates, "{shape}").unwrap();
+    }
+    crates += "box min 0.03 -4 0 max 0.1 4 3 texture a";
+    // The points are 2 metres apart then.
+    let in_large_map = "box min 0.4 -4 0 max 2 4 3 texture a
+        box min -900 -900 -9 max 900 900 -8 texture a";
     for (name, wall) in [
         ("thin", "box min 0 -4 0 max 0.01 4 3 texture a"),
         ("usual", "box min 0 -4 0 max 0.2 4 3 texture a"),
@@ -273,6 +296,15 @@ fn no_light_leaks_through_walls() {
         ("thicker", "box min 0.06 -4 0 max 1.6 4 3 texture a"),
         ("turned", "box min 0 -6 -1 max 0.1 6 4 texture a turn 17"),
         ("blocks", &blocks),
+        ("bricks", &bricks),
+        ("behind many small shapes", &crates),
+        ("in a large map", in_large_map),
+        (
+            // Thick pillars that touch only where their corners meet.
+            "corners",
+            "box min -0.43 -3.43 0 max 2.43 -0.57 3 texture a turn 45\n\
+             box min -0.43 0.57 0 max 2.43 3.43 3 texture a turn 45",
+        ),
         (
             "with a crate",
             "box min 0 -4 0 max 0.2 4 3 texture a\n\
@@ -304,6 +336,8 @@ fn no_light_leaks_through_walls() {
                             let across = Vec3::new(angle.cos(), angle.sin(), 0.0);
                             across.dot(place - Vec3::X * 0.05) > 0.05
                         }
+                        "in a large map" => x > 2.0,
+                        "corners" => x > 1.05,
                         _ => x > 0.1,
                     };
                     let is_free = !map.brushes.iter().any(|b| b.contains(inside));
@@ -386,7 +420,7 @@ fn light_is_the_same_on_every_computer() {
         .fold(0xcbf29ce484222325, |sum: u64, byte| {
             (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    assert_eq!(checksum, 0x371a112e0228a1be, "{checksum:#x}");
+    assert_eq!(checksum, 0x8e24391e717a66a4, "{checksum:#x}");
 }
 
 /// The slowest case for a refusal: every line passes through all shapes.

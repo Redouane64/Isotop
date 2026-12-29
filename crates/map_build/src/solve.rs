@@ -165,14 +165,18 @@ impl<'a> Scene<'a> {
 
     /// Whether a spot on a see-through shape is in another one of the same kind,
     /// so that both look like one.
-    fn is_seam(&self, piece: &Piece, spot: Vec3) -> bool {
+    fn is_seam(&self, piece: &Piece, spot: Vec3, work: &mut u64) -> bool {
         let texture = self.face(piece).paint.texture;
-        self.surface(texture).is_see_through()
-            && self.panes.near(spot, spot).into_iter().any(|pane| {
-                let (_, brush) = self.pane_brushes[pane];
-                let mut faces = brush.faces().iter();
-                brush.contains(spot) && faces.all(|f| f.paint.texture == texture)
-            })
+        if !self.surface(texture).is_see_through() {
+            return false;
+        }
+        let near = self.panes.near(spot, spot);
+        *work += near.len() as u64;
+        near.into_iter().any(|pane| {
+            let (_, brush) = self.pane_brushes[pane];
+            let mut faces = brush.faces().iter();
+            brush.contains(spot) && faces.all(|f| f.paint.texture == texture)
+        })
     }
 }
 
@@ -463,7 +467,7 @@ impl<'a> Solver<'a> {
             let around = around.map(|p| sheet.position(place(x) + (p * 2.0 - 1.0) * SPOT_REACH));
             let spots = around.filter_map(|p| sheet.spot(&self.scene.solid, p, work));
             let mut spots: Vec<Vec3> = spots.collect();
-            spots.retain(|&spot| !self.scene.is_seam(&sheet.piece, spot));
+            spots.retain(|&spot| !self.scene.is_seam(&sheet.piece, spot, work));
             (!spots.is_empty()).then(|| {
                 let lamps = lamps.iter_mut();
                 lamps

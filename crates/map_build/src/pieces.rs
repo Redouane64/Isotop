@@ -5,19 +5,15 @@
 //!
 //! Between two points of a lightmap, a renderer blends their light. Where a wall
 //! stands on a floor, that would let light through under the wall. So the floor
-//! is cut along every wall that is too thin to keep the points on both sides
-//! apart, and what the wall hides is left out.
+//! is cut along every shape that stands on it, and what the shape hides is left
+//! out. Thick shapes count too, because two of them can meet at a corner, and
+//! small ones, because many of them can make a wall.
 
 use crate::rays::Rays;
 use glam::Vec3;
 use map_api::{Brush, Face};
 use std::ops::Range;
 
-/// A shape that is at least this wide, in metres, has enough points under it to
-/// keep both of its sides apart, wherever they are and whichever way it turns.
-const THIN: f32 = 1.42;
-/// Shapes that are smaller than this in every direction separate nothing.
-const TINY: f32 = 0.3;
 /// How close a shape must be to a face to touch it.
 const TOUCH: f32 = 0.002;
 /// Closer corners become one.
@@ -75,7 +71,7 @@ impl Default for Cuts {
     }
 }
 
-/// The parts of a face that thin shapes standing on it leave open. `solid` are
+/// The parts of a face that shapes standing on it leave open. `solid` are
 /// the shapes in `rays`, which hide what is behind them.
 pub fn open_parts(
     face: &Face,
@@ -90,7 +86,13 @@ pub fn open_parts(
     if cuts.0 == 0 {
         return open;
     }
-    let near = rays.near(min - TOUCH, max + TOUCH);
+    let mut near = rays.near(min - TOUCH, max + TOUCH);
+    // The largest come first. If there are too many, long walls matter most.
+    let size = |i: usize| {
+        let (min, max) = solid[i].1.bounds();
+        (max - min).max_element()
+    };
+    near.sort_by(|&a, &b| size(b).total_cmp(&size(a)));
     cuts.0 = cuts.0.saturating_sub(near.len());
     for (index, cover) in near.into_iter().map(|i| solid[i]) {
         if index == brush {
@@ -124,7 +126,7 @@ pub fn open_parts(
             break;
         }
         cuts.0 = cuts.0.saturating_sub(sides.len());
-        if !separates(&inside(face.corners()), normal) {
+        if area(&inside(face.corners()), normal) < NO_AREA {
             continue;
         }
         let mut next = Vec::new();
@@ -146,21 +148,6 @@ pub fn open_parts(
         open = next;
     }
     open
-}
-
-/// Whether a footprint on a face is thin, but not tiny.
-fn separates(footprint: &[Vec3], normal: Vec3) -> bool {
-    if area(footprint, normal) < NO_AREA {
-        return false;
-    }
-    let (mut thinnest, mut widest) = (f32::MAX, 0.0f32);
-    for (a, b) in edges(footprint) {
-        let inward = normal.cross(b - a).normalize_or_zero();
-        let reach = footprint.iter().map(|&p| inward.dot(p - a));
-        let reach = reach.fold(0.0, f32::max);
-        (thinnest, widest) = (thinnest.min(reach), widest.max(reach));
-    }
-    thinnest < THIN && widest > TINY
 }
 
 /// Cuts a part along lines that are `distance` apart, so that none needs a larger
@@ -370,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn a_floor_is_cut_along_a_thin_wall_that_touches_it() {
+    fn a_floor_is_cut_along_a_wall_that_touches_it() {
         let halves = parts("box min -8 -0.1 0 max 8 0.1 3 texture a");
         assert_eq!(halves.len(), 2);
         assert!((total(&halves) - 16.0 * 15.8).abs() < 0.01);
@@ -380,13 +367,8 @@ mod tests {
         // A wall that ends in the middle of the floor leaves the rest whole.
         let around = parts("box min -2 -0.1 0 max 8 0.1 3 texture a turn 20");
         assert!((total(&around) - (256.0 - 2.0)).abs() < 0.01);
-        for whole in [
-            "box min -8 -0.1 0.01 max 8 0.1 3 texture a", // It does not touch.
-            "box min -8 -1 0 max 8 1 3 texture a",        // It is wide enough.
-            "box min 0 0 0 max 0.1 0.1 3 texture a",
-        ] {
-            assert_eq!(total(&parts(whole)), 256.0, "{whole}");
-        }
+        let above = parts("box min -8 -0.1 0.01 max 8 0.1 3 texture a");
+        assert_eq!(total(&above), 256.0);
     }
 
     /// Nothing visible is lost: under a wall that leans over the floor, the floor

@@ -144,7 +144,7 @@ The cost of this design is that a new visual effect must be written once for eac
 
 The crate `map_build` calculates the light of a map once and keeps it in lightmaps, so it costs nearly nothing while playing. Lightmaps go through the renderer interface as plain pictures.
 
-1. **Cut:** a face is cut along every wall that stands on it and is less than 1.42 metres thick. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the wall covers is left out. Pieces share their corners, so no gaps open between them.
+1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces of one shape share their corners, so no gaps open between them. Those of two shapes don't yet: along the foot of a wall, a single pixel can show what is behind.
 2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft.
 3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
 
