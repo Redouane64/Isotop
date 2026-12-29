@@ -193,8 +193,8 @@ def build():
     # Height, half the width, half the depth, and how far to the front.
     torso = [
         (1.515, 0.062, 0.062, 0.0),
-        (1.475, 0.105, 0.080, 0.0),
-        (1.43, 0.178, 0.100, 0.0),
+        (1.475, 0.128, 0.080, 0.0),
+        (1.43, 0.194, 0.098, 0.0),
         (1.34, 0.186, 0.124, 0.008),
         (1.22, 0.172, 0.118, 0.008),
         (1.08, 0.152, 0.102, 0.0),
@@ -225,8 +225,8 @@ def build():
         [oval((0, -f, z), up, w, d, 10) for z, w, d, f in head],
         lambda at: split(at.z, ["neck", (1.55, "head")]),
     )
-    nose = [(0, -0.098, 1.685), (-0.014, -0.098, 1.645), (0.014, -0.098, 1.645)]
-    tip = (0, -0.132, 1.65)
+    nose = [(0, -0.102, 1.655), (-0.014, -0.099, 1.612), (0.014, -0.099, 1.612)]
+    tip = (0, -0.132, 1.617)
     left, top, right, bottom = PARTS["nose"]
     skin = ((left + right) / 1024, 1 - (top + bottom) / 1024 - 0.05)
     ids = [shape.point(at, {"head": 1.0}) for at in (*nose, tip)]
@@ -292,9 +292,9 @@ def build():
             return split((mirror @ at - SHOULDER).dot(ARM), joints)
 
         sleeve = [
-            (-0.055, 0.040, 0.045),
-            (-0.015, 0.060, 0.070),
-            (0.07, 0.066, 0.070),
+            (-0.055, 0.030, 0.045),
+            (-0.015, 0.046, 0.066),
+            (0.07, 0.062, 0.070),
             (0.18, 0.055, 0.060),
             (0.25, 0.050, 0.055),
             (0.29, 0.049, 0.054),
@@ -656,8 +656,10 @@ def climb(t):
 
     for side, phase in (("L", t % 1), ("R", (t + 0.5) % 1)):
         away = 0.06 * math.sin(math.pi * max(2 * phase - 1, 0))
-        height = travel((phase + 0.5) % 1)
-        reach = 0.05 * math.sin(math.pi * max(2 * ((phase + 0.5) % 1) - 1, 0))
+        # Hands and feet take turns, so that they are never level together.
+        turn = (phase + 0.25) % 1
+        height = travel(turn)
+        reach = 0.05 * math.sin(math.pi * max(2 * turn - 1, 0))
         pose[f"foot.{side}"] = [0.12, -0.17 + away, 0.12 + 0.5 * travel(phase), 0, 0, 8]
         pose[f"arm.{side}"] = [0.0, -0.33 + reach, -0.19 + 0.5 * height]
         pose[f"elbow.{side}"] = [0.9, 0.3, -1]
