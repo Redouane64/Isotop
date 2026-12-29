@@ -56,7 +56,7 @@ impl Loader {
             |_| true,
             || {
                 tracing::debug!(%name, importer = importer.name, "converting an asset");
-                let encoded = (importer.import)(&file)?;
+                let encoded = (importer.import)(&file, &self.importers)?;
                 Ok((T::decode(&encoded)?, encoded))
             },
         )

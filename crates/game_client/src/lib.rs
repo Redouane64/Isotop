@@ -6,6 +6,7 @@
 
 mod glide;
 pub mod loading;
+pub mod model;
 mod movers;
 pub mod scene;
 pub mod session;

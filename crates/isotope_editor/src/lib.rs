@@ -5,6 +5,7 @@
 
 pub mod command_line;
 mod maps;
+mod models;
 mod play;
 mod screenshot;
 
@@ -25,6 +26,7 @@ pub const MODULES: &[&dyn Module] = &[
     &map_text::TextModule,
     &material_toml::MaterialModule,
     &texture_png::PngModule,
+    &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
     &mcp::McpModule,

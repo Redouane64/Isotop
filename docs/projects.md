@@ -6,7 +6,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       isotope.toml      settings, described below
       maps/             maps, described in maps.md
       materials/        how surfaces look, described in materials.md
-      models/           Blender and glTF files
+      models/           Blender and glTF files, described in models.md
       textures/         pictures, described in assets.md
       sounds/           recordings
       fonts/            interface.ttf, described in interface.md

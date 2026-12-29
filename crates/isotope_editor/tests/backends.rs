@@ -4,6 +4,7 @@
 //! Every backend must pass these. A new renderer is done when it does.
 
 use assets::{Assets, Name, Source, Stamp};
+use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
 use glam::Vec3;
 use modules::assemble;
@@ -256,6 +257,32 @@ box min -1 1 0.2 max 2 1.2 3 texture panel tile 0.7
 box min 0 2 0 max 3 2.2 2.5 texture crate turn 10";
 
 #[test]
+fn backends_draw_models_the_same() {
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let file = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let model = model_gltf::import(file, &registry.take().unwrap()).unwrap();
+    let mut first: Option<Image> = None;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let draws = model::draws(renderer.as_mut(), &model).unwrap();
+        let camera = model::camera(&model, 2.2, -0.35);
+        draw(renderer.as_mut(), camera, &draws).unwrap();
+        let picture = renderer.capture().unwrap();
+        let pixels = picture.rgba.as_chunks::<4>().0;
+        let is_drawn = |x: usize, y: usize| pixels[y * 640 + x][..3] != [0; 3];
+        assert!(is_drawn(320, 180), "{}: nothing is there", backend.name);
+        // The whole model is in the picture, and nearly fills it.
+        assert!(!(0..640).any(|x| is_drawn(x, 0) || is_drawn(x, 359)));
+        assert!((0..640).any(|x| is_drawn(x, 60)) && (0..640).any(|x| is_drawn(x, 300)));
+        if let Some(first) = &first {
+            let percent = difference(first, &picture);
+            assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
+        }
+        first.get_or_insert(picture);
+    }
+}
+
+#[test]
 fn backends_draw_every_material_setting_the_same() {
     let camera = camera(Vec3::new(-1.0, -4.0, 2.2), 1.35, -0.05);
     let picture = |backend: &str, settings: &str| {
@@ -479,6 +506,7 @@ fn game_code_depends_only_on_interfaces() {
         "map_text",
         "material_toml",
         "texture_png",
+        "model_gltf",
     ];
     for package in ["game_shared", "game_client", "game_server"] {
         let found = dependencies(package);
