@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Saves pictures of a map, at rest or while a game plays.
+
+use crate::command_line::wrong;
+use crate::maps::{Loaded, load, rounded};
+use crate::play::{Game, Move};
+use commands::{Context, Error, Pictures};
+use game_client::scene::{Figure, Scene, Statistics, camera};
+use game_client::view::View;
+use glam::Vec3;
+use physics_api::PlayerState;
+use project::{MachineSettings, NewFile, Workspace};
+use render_api::{Frame, Image, Overlay, Renderer, Renderers, Target};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::time::Duration;
+
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 720;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Screenshot {
+    /// The picture after all moves.
+    #[serde(flatten)]
+    last: Shot,
+    /// Name of the project's folder. The engine's own maps unless given.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The map, such as maps/start.map. The one that opens first unless given.
+    #[serde(default)]
+    map: Option<String>,
+    /// What the player does first, as in run-game. Unless given, nothing in the
+    /// map has moved yet.
+    #[serde(default)]
+    #[schemars(length(max = 100))]
+    moves: Vec<Move>,
+    /// More pictures from the same game.
+    #[serde(default)]
+    #[schemars(length(max = 8))]
+    also: Vec<EarlierShot>,
+    /// How many seconds textures have been scrolling when the moves start.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 3600.0))]
+    time: f32,
+    /// The only renderer to use, such as soft, which needs no graphics card.
+    /// The one in machine.toml unless given, or else the first that works.
+    #[serde(default)]
+    renderer: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct EarlierShot {
+    /// How many of the moves come before the picture.
+    #[schemars(range(min = 0, max = 100))]
+    after: usize,
+    #[serde(flatten)]
+    shot: Shot,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Shot {
+    /// The new file, such as my-game/room.png. Never replaces one.
+    output: String,
+    /// Where the camera is, in metres. Unless given, at the eyes of the player,
+    /// who starts at the first spawn. From elsewhere, the player is in the
+    /// picture too if there are moves.
+    #[serde(default)]
+    position: Option<[f32; 3]>,
+    /// Where the camera looks, in degrees, as in maps. As the player does unless
+    /// given.
+    #[serde(default)]
+    #[schemars(range(min = -360.0, max = 360.0))]
+    facing: Option<f32>,
+    /// How far up the camera looks, in degrees.
+    #[serde(default)]
+    #[schemars(range(min = -89.0, max = 89.0))]
+    pitch: f32,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Saved {
+    /// The map in the pictures.
+    map: String,
+    /// Width in pixels.
+    width: u32,
+    /// Height in pixels.
+    height: u32,
+    /// The renderer that drew them.
+    renderer: String,
+    /// The picture after all moves.
+    #[serde(flatten)]
+    last: Taken,
+    /// The other pictures, in the order they were asked for.
+    also: Vec<Taken>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Taken {
+    /// The new file.
+    output: String,
+    /// Where the camera was.
+    position: [f64; 3],
+    /// Areas that the map was split into, along its walls.
+    areas: usize,
+    /// Areas that may be visible from the camera, in any direction. The others
+    /// are not drawn.
+    visible_areas: usize,
+    /// Triangles of the map.
+    triangles: usize,
+    /// Triangles that were drawn: those in visible areas that may be in the
+    /// picture.
+    drawn_triangles: usize,
+}
+
+pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> {
+    // The last picture comes last.
+    let mut shots: Vec<(String, usize, Shot)> = Vec::new();
+    for (i, EarlierShot { after, shot }) in input.also.into_iter().enumerate() {
+        if after > input.moves.len() {
+            return Err(wrong(
+                &format!("also[{i}].after"),
+                &format!("at most the number of moves, {}", input.moves.len()),
+                &after.to_string(),
+            ));
+        }
+        shots.push((format!("also[{i}].output"), after, shot));
+    }
+    shots.push(("output".into(), input.moves.len(), input.last));
+    let mut names = HashSet::new();
+    for (field, _, shot) in &shots {
+        if !shot.output.ends_with(".png") {
+            let expected = "a file name that ends in .png";
+            return Err(wrong(field, expected, "another name"));
+        }
+        if !names.insert(&shot.output) {
+            let expected = "another name for each picture";
+            return Err(wrong(field, expected, "the same name twice"));
+        }
+    }
+
+    let mut loaded = load(context, input.folder, input.map)?;
+    let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
+    let mut renderer = open(&renderers, input.renderer)?;
+    let scene =
+        Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
+
+    let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
+    let mut game = match input.moves.is_empty() {
+        true => None,
+        false => Some(Game::start(&mut loaded)?),
+    };
+    let mut order: Vec<usize> = (0..shots.len()).collect();
+    order.sort_by_key(|&i| shots[i].1);
+    let mut order = order.into_iter().peekable();
+    let mut pictures: Vec<_> = shots.iter().map(|_| None).collect();
+    for done in 0..=input.moves.len() {
+        if let Some(game) = &game {
+            now.follow(game);
+        }
+        while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
+            pictures[i] = Some(take(renderer.as_mut(), &scene, &now, &shots[i].2)?);
+        }
+        if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
+            game.play(held)?;
+            now.time += Duration::from_secs_f32(held.seconds);
+        }
+    }
+
+    let (mut files, mut also) = (Vec::new(), Vec::new());
+    for ((field, _, shot), picture) in shots.into_iter().zip(pictures.into_iter().flatten()) {
+        let (bytes, taken) = picture;
+        files.push(NewFile {
+            input: field,
+            path: shot.output,
+            bytes,
+        });
+        also.push(taken);
+    }
+    context.get::<Workspace>()?.write_new(&files)?;
+    if let Ok(shown) = context.get_mut::<Pictures>() {
+        shown.0.extend(files.into_iter().map(|file| file.bytes));
+    }
+    let last = also.pop();
+    Ok(Saved {
+        map: loaded.file,
+        width: WIDTH,
+        height: HEIGHT,
+        renderer: renderer.info().backend.into(),
+        last: last.ok_or_else(|| Error::failed("nothing was drawn"))?,
+        also,
+    })
+}
+
+/// A moment of the game.
+struct Now {
+    eye: Vec3,
+    yaw: f32,
+    /// How long textures have been scrolling.
+    time: Duration,
+    movers: Vec<Vec3>,
+    /// The player, once there is one.
+    figure: Option<Figure>,
+}
+
+impl Now {
+    /// The map as it was made, from its first spawn.
+    fn at_rest(loaded: &Loaded, time: Duration) -> Result<Self, Error> {
+        let spawn = loaded.map.spawns.first();
+        let spawn = spawn.ok_or_else(|| Error::failed("the map has no spawn"))?;
+        Ok(Self {
+            eye: spawn.position + Vec3::Z * PlayerState::at(spawn.position).eye_height(),
+            yaw: spawn.yaw,
+            time,
+            movers: Vec::new(),
+            figure: None,
+        })
+    }
+
+    fn follow(&mut self, game: &Game) {
+        let now = game.end_of_tick();
+        self.eye = game.session.eye(now).unwrap_or(self.eye);
+        self.yaw = game.command.yaw;
+        self.movers = game.session.movers(now);
+        self.figure = Some(Figure {
+            position: game.player.position,
+            yaw: self.yaw,
+            ducked: game.player.ducked,
+        });
+    }
+}
+
+fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Renderer>, Error> {
+    let wanted = match (wanted, project::user_folder()) {
+        (None, Some(folder)) => {
+            let machine: MachineSettings = project::load(&folder)?;
+            machine.renderer.map(|name| name.to_string())
+        }
+        (wanted, _) => wanted,
+    };
+    let target = Target::Offscreen {
+        width: WIDTH,
+        height: HEIGHT,
+    };
+    let opened = renderers.open(wanted.as_deref(), target);
+    let renderer = opened.map_err(|error| {
+        let known: Vec<_> = renderers.0.iter().map(|b| b.name).collect();
+        Error::Failed {
+            message: error.to_string(),
+            file: None,
+            line: None,
+            fix: Some(format!("use another renderer: {}", known.join(" or "))),
+        }
+    })?;
+    let info = renderer.info();
+    tracing::info!(
+        renderer = info.backend,
+        device = info.device,
+        "renderer ready"
+    );
+    Ok(renderer)
+}
+
+/// Returns a PNG file, and what is in it.
+fn take(
+    renderer: &mut dyn Renderer,
+    scene: &Scene,
+    now: &Now,
+    shot: &Shot,
+) -> Result<(Vec<u8>, Taken), Error> {
+    let position = shot.position.map_or(now.eye, Vec3::from);
+    let yaw = shot.facing.map_or(now.yaw, f32::to_radians);
+    let camera = camera(position, yaw, shot.pitch.to_radians());
+    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
+    // From the player's own eyes, the figure would hide everything.
+    let figure = now.figure.filter(|_| shot.position.is_some());
+    let draws = scene.draws(Some(&view), figure.as_slice(), &now.movers, now.time);
+    let frame = Frame {
+        camera,
+        clear: [0.0; 3],
+        draws: &draws,
+        overlay: &Overlay::default(),
+    };
+    let image = renderer.render(&frame).and_then(|()| renderer.capture());
+    let png = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;
+    let Statistics {
+        areas,
+        visible_areas,
+        triangles,
+        drawn_triangles,
+    } = scene.statistics(&view, &now.movers);
+    let taken = Taken {
+        output: shot.output.clone(),
+        position: rounded(position),
+        areas,
+        visible_areas,
+        triangles,
+        drawn_triangles,
+    };
+    Ok((png, taken))
+}
+
+fn encode(image: &Image) -> Result<Vec<u8>, png::EncodingError> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&image.rgba)?;
+    writer.finish()?;
+    Ok(bytes)
+}

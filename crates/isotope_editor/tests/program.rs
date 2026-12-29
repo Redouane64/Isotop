@@ -430,6 +430,130 @@ fn nothing_is_replaced_and_nothing_is_written_elsewhere() {
     assert!(agent.0.join("projects/other.png").exists());
 }
 
+/// Into the button that opens the door and calls the lift, back, and through the
+/// door onto the lift.
+const RIDE: &str = r#"[
+    { "seconds": 1, "forward": 1, "facing": 14 },
+    { "seconds": 0.5, "facing": -90 },
+    { "seconds": 0.21, "forward": 1 },
+    { "seconds": 0.9, "forward": 1, "facing": 0 },
+    { "seconds": 7 }
+]"#;
+
+#[test]
+fn pictures_show_a_game_that_plays() {
+    let agent = Agent::new("playing");
+    let shot = |run: &str| {
+        let also = json!([
+            { "after": 2, "output": format!("{run}-open.png") },
+            { "after": 0, "output": format!("{run}-shut.png"), "position": [-1.5, -0.5, 1.6] },
+            { "after": 2, "output": format!("{run}-lift.png"), "position": [2, 3, 2], "facing": -30 },
+        ]);
+        let last = format!("{run}.png");
+        let args = ["screenshot", "--map", "machines", "--renderer", "soft"];
+        let moves = ["--moves", RIDE, "--also", &also.to_string()];
+        let saved = agent.done(&[&args[..], &moves, &["--output", &last]].concat());
+        assert_eq!(saved["also"][1]["output"], format!("{run}-shut.png"));
+        saved
+    };
+    let saved = shot("a");
+    // The lift took the player up to the ledge.
+    let played = agent.done(&["run-game", "--map", "machines", "--moves", RIDE]);
+    let feet = &played["after"][4]["position"];
+    assert!(feet[2].as_f64().unwrap() > 2.9, "{played}");
+    assert_eq!(saved["position"][0], feet[0]);
+    assert!(saved["position"][2].as_f64().unwrap() > 4.0, "{saved}");
+
+    let pictures = ["", "-open", "-shut", "-lift"];
+    shot("b");
+    for name in pictures {
+        let [a, b] = ["a", "b"].map(|run| agent.picture(&format!("{run}{name}.png")));
+        assert!(a == b, "{name} is not the same again");
+    }
+
+    let at_rest = |output: &str, position: &str, facing: &str| {
+        let args = ["screenshot", "--map", "machines", "--renderer", "soft"];
+        let place = ["--position", position, "--facing", facing];
+        agent.done(&[&args[..], &place, &["--output", output]].concat());
+        agent.picture(output)
+    };
+    let changed = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter().zip(b).filter(|(a, b)| a != b).count()
+    };
+    // Nothing has happened when the game starts, and the player is behind the
+    // camera.
+    let shut = at_rest("shut.png", "[-1.5, -0.5, 1.6]", "0");
+    assert_eq!(changed(&shut, &agent.picture("a-shut.png")), 0);
+    let lift = at_rest("lift.png", "[2, 3, 2]", "-30");
+    assert!(changed(&lift, &agent.picture("a-lift.png")) > 10_000);
+}
+
+#[test]
+fn a_player_is_seen_from_elsewhere_and_breaks_things() {
+    let agent = Agent::new("breaks");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\nentity breakable name pane touch true\n\
+        box min 2 -9 0 max 2.2 9 9 texture metal entity pane";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let args = [
+        "screenshot",
+        "--folder",
+        "game",
+        "--renderer",
+        "soft",
+        "--output",
+        "after.png",
+        "--moves",
+        r#"[{ "seconds": 1, "forward": 1 }]"#,
+        "--also",
+        r#"[{ "after": 0, "output": "before.png" },
+            { "after": 0, "output": "side.png", "position": [0, -4, 1], "facing": 90 }]"#,
+    ];
+    agent.done(&args);
+    let middle = |file| agent.picture(file)[(360 * 1280 + 640) * 4..][..3].to_vec();
+    // The pane, and then nothing.
+    assert_ne!(middle("before.png"), [0, 0, 0]);
+    assert_eq!(middle("after.png"), [0, 0, 0]);
+    // The jacket is the only orange thing here.
+    let [r, g, b] = middle("side.png")[..] else {
+        panic!()
+    };
+    assert!(r > g + 40 && g > b, "{r} {g} {b}");
+}
+
+#[test]
+fn pictures_that_cannot_be_taken_or_saved_leave_nothing() {
+    let agent = Agent::new("refused");
+    fs::write(agent.0.join("mine.png"), "mine").unwrap();
+    let problem = |also: &str| {
+        let args = ["screenshot", "--renderer", "soft", "--output", "new.png"];
+        let moves = ["--moves", r#"[{ "seconds": 0.1 }]"#, "--also", also];
+        let (code, error) = agent.json(&[&args[..], &moves].concat());
+        assert!(!agent.0.join("new.png").exists());
+        assert!(!agent.0.join("other.png").exists());
+        (code, error)
+    };
+    let shot = |after: u32, output: &str| json!({ "after": after, "output": output }).to_string();
+    for (also, field) in [
+        (format!("[{}]", shot(2, "other.png")), "also[0].after"),
+        (format!("[{}]", shot(1, "other.gif")), "also[0].output"),
+        (format!("[{}]", shot(1, "new.png")), "output"),
+        (
+            format!("[{}]", vec![shot(0, "other.png"); 9].join(",")),
+            "also",
+        ),
+    ] {
+        let (code, error) = problem(&also);
+        assert_eq!((code, &error["problems"][0]["field"]), (2, &json!(field)));
+    }
+    let both = [shot(0, "other.png"), shot(1, "mine.png")].join(",");
+    let (code, error) = problem(&format!("[{both}]"));
+    assert_eq!((code, &error["file"]), (1, &json!("mine.png")));
+    assert_eq!(fs::read(agent.0.join("mine.png")).unwrap(), b"mine");
+}
+
 #[test]
 fn input_can_come_from_standard_input() {
     let agent = Agent::new("stdin");
@@ -628,6 +752,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             json!({ "output": output, "renderer": "soft" }),
         );
     }
+    let also = json!([{ "after": 0, "output": "other/b.png" }]);
+    let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });
+    mcp.refused("screenshot", input);
+    assert!(!agent.0.join("game/b.png").exists());
     assert!(!agent.0.join("new").exists());
 
     #[cfg(unix)]

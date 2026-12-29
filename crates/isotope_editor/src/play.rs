@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Plays a map without a window, for the commands `run-game` and `screenshot`.
+
+use crate::maps::{Loaded, load, rounded};
+use commands::{Context, Error};
+use game_client::session::Session;
+use game_server::Server;
+use game_shared::TICKS_PER_SECOND;
+use net_api::LocalNetwork;
+use physics_api::{Command, PlayerState};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::time::Duration;
+
+pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RunGame {
+    /// Name of the project's folder. The engine's own maps unless given.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The map, such as maps/start.map. The one that opens first unless given.
+    #[serde(default)]
+    map: Option<String>,
+    /// What the player does, in this order. Stands still for 3 seconds unless
+    /// given.
+    #[serde(default = "stand_still")]
+    #[schemars(length(min = 1, max = 100))]
+    moves: Vec<Move>,
+}
+
+fn stand_still() -> Vec<Move> {
+    vec![Move {
+        seconds: 3.0,
+        forward: 0.0,
+        side: 0.0,
+        facing: None,
+        jump: false,
+        duck: false,
+    }]
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct Move {
+    /// How long.
+    #[schemars(range(min = 0.0, max = 60.0))]
+    pub seconds: f32,
+    /// From -1, full speed backwards, to 1.
+    #[serde(default)]
+    #[schemars(range(min = -1.0, max = 1.0))]
+    forward: f32,
+    /// From -1, full speed to the left, to 1.
+    #[serde(default)]
+    #[schemars(range(min = -1.0, max = 1.0))]
+    side: f32,
+    /// Direction in degrees, as in maps. As before unless given, and at first
+    /// as the spawn faces.
+    #[serde(default)]
+    #[schemars(range(min = -360.0, max = 360.0))]
+    facing: Option<f32>,
+    /// Holds the key to jump.
+    #[serde(default)]
+    jump: bool,
+    /// Holds the key to duck.
+    #[serde(default)]
+    duck: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Played {
+    /// The map that was played.
+    map: String,
+    /// Where the player appeared.
+    start: Place,
+    /// Where the player was after each move.
+    after: Vec<Place>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Place {
+    /// The middle of the feet, in metres.
+    position: [f64; 3],
+    /// Whether the player stands on something.
+    on_ground: bool,
+    /// What that is made of, if its material says so. Sounds and effects will
+    /// depend on it.
+    surface: Option<String>,
+}
+
+pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
+    let mut loaded = load(context, input.folder, input.map)?;
+    let mut game = Game::start(&mut loaded)?;
+    let place = |game: &Game| Place {
+        position: rounded(game.player.position),
+        on_ground: game.player.on_ground,
+        surface: game.session.ground().and_then(|ground| {
+            let material = content::material(&loaded.assets, loaded.map.textures.get(ground)?);
+            material.get().surface.clone()
+        }),
+    };
+    let start = place(&game);
+    let mut after = Vec::new();
+    for held in &input.moves {
+        game.play(held)?;
+        after.push(place(&game));
+    }
+    Ok(Played {
+        map: loaded.file,
+        start,
+        after,
+    })
+}
+
+/// One player on a server of their own, in the same program.
+pub struct Game {
+    server: Server,
+    pub session: Session,
+    pub player: PlayerState,
+    /// What the player did last.
+    pub command: Command,
+    now: Duration,
+}
+
+impl Game {
+    /// Returns as soon as the player has appeared.
+    pub fn start(loaded: &mut Loaded) -> Result<Self, Error> {
+        let LocalNetwork(network) = loaded.registry.take().map_err(Error::failed)?;
+        let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+        let open = || network.open(any).map_err(Error::failed);
+
+        let transport = open()?;
+        let address = transport.address().map_err(Error::failed)?;
+        let config = game_server::Config {
+            map: &loaded.map,
+            map_name: loaded.name.clone(),
+            map_checksum: loaded.checksum,
+            max_players: 1,
+            entity_types: loaded.registry.take().unwrap_or_default(),
+        };
+        let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
+        let (map, checksum) = (loaded.map.clone(), loaded.checksum);
+        let load_map = move |_: &str| Ok((map.clone(), checksum));
+        let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
+        let mut session = session.map_err(Error::failed)?;
+
+        let mut now = Duration::ZERO;
+        // Fails by itself if the server does not answer.
+        let (player, yaw) = loop {
+            now += TICK;
+            server.update(now);
+            session
+                .update(now, Command::default())
+                .map_err(Error::failed)?;
+            if let (Some(player), Some((_, yaw))) = (session.player(), session.map()) {
+                break (*player, yaw);
+            }
+        };
+        Ok(Self {
+            server,
+            session,
+            player,
+            command: Command {
+                yaw,
+                ..Default::default()
+            },
+            now,
+        })
+    }
+
+    pub fn play(&mut self, held: &Move) -> Result<(), Error> {
+        self.command = Command {
+            forward: (held.forward * 127.0) as i8,
+            side: (held.side * 127.0) as i8,
+            yaw: held.facing.map_or(self.command.yaw, f32::to_radians),
+            jump: held.jump,
+            duck: held.duck,
+            ..self.command
+        };
+        for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
+            self.now += TICK;
+            self.server.update(self.now);
+            let updated = self.session.update(self.now, self.command);
+            updated.map_err(Error::failed)?;
+            if let Some(player) = self.session.player() {
+                self.player = *player;
+            }
+        }
+        Ok(())
+    }
+
+    /// The moment to ask the session about, so that everything is where the last
+    /// tick put it. The picture on a screen is always on its way there.
+    pub fn end_of_tick(&self) -> Duration {
+        self.now + TICK
+    }
+}
