@@ -45,6 +45,7 @@ What this cannot see:
 
 - **Waiting**, such as for a file, a lock or a timer.
 - **Slow memory.** An instruction that waits for memory counts the same as one that does not.
+- **Other threads.** Only the thread that starts the work is counted. Work that moves to another thread looks as if it became free.
 - **The graphics card**, sound, and the time a player really waits for a picture.
 - Anything that the seven benchmarks do not do.
 
@@ -52,7 +53,7 @@ What this cannot see:
 
 ## Read the trend
 
-Each run keeps `result.json` as the artifact `performance` for 90 days. `before` is `main` at that moment and `after` is the pull request merged into it, so the `before` values in order of time are the history of `main`:
+Each run keeps `result.json` as the artifact `performance` for 90 days. `before` is `main` at that moment and `after` is the pull request merged into it, so the `before` values in order of time are the history of `main`. They are empty where `main` did not build:
 
     for run in $(gh run list --workflow performance.yml --limit 50 --json databaseId --jq '.[].databaseId'); do
       gh run download "$run" --name performance --dir "results/$run"

@@ -111,17 +111,24 @@ def main():
     if SOURCE.exists():  # An earlier run was stopped.
         run("git", "worktree", "remove", "--force", str(SOURCE))
     run("git", "worktree", "add", "--quiet", "--force", "--detach", str(SOURCE), after)
+    notes = []
+    old_program = None
     try:
-        old_program = build(before, "before") if has_benchmarks(before) else None
+        if not has_benchmarks(before):
+            notes.append("The older commit has no benchmarks to compare with.")
+        else:
+            try:
+                old_program = build(before, "before")
+            except subprocess.CalledProcessError:
+                # Otherwise the change that repairs `main` could not pass.
+                notes.append("The older commit could not be built, so nothing is compared.")
         new_program = build(after, "after")
     finally:
         run("git", "worktree", "remove", "--force", str(SOURCE))
 
-    notes = []
     new = count(new_program)
     if old_program is None:
         old = {}
-        notes.append("The older commit has no benchmarks to compare with.")
     elif filecmp.cmp(old_program, new_program, shallow=False):
         old = new
         notes.append("Both commits compile to the same program.")
@@ -131,7 +138,9 @@ def main():
             notes.append("The benchmarks changed too, which can explain a difference.")
 
     found = slower(old, new)
-    if found:
+    if not old:
+        verdict = "There is nothing to compare with."
+    elif found:
         verdict = f"Clearly slower: {', '.join(found)}."
     else:
         verdict = "Nothing is clearly slower."
