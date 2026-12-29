@@ -38,6 +38,7 @@ render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 tracing.workspace = true
+world.workspace = true
 
 [dev-dependencies]
 glam.workspace = true

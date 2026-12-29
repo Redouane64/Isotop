@@ -26,6 +26,7 @@ net_udp.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
 tracing.workspace = true
+world.workspace = true
 
 [dev-dependencies]
 game_client.workspace = true

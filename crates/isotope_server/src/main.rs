@@ -63,6 +63,8 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
+    // A game may have no entity types.
+    let entity_types: world::EntityTypes = registry.take().unwrap_or_default();
     let file = content::map(&options.map).ok_or_else(|| {
         let known: Vec<_> = content::map_names().collect();
         format!("no map {:?}; there is {}", options.map, known.join(", "))
@@ -77,6 +79,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         map_name: options.map,
         map_checksum: game_shared::checksum(file),
         max_players: options.players,
+        entity_types,
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
     let start = Instant::now();

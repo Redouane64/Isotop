@@ -8,7 +8,8 @@ use std::{
     time::Duration,
 };
 use world::{
-    EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MapEntity, Value, Vec3, World,
+    EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MAX_WARNINGS, MapEntity, Value, Vec3,
+    World,
 };
 
 fn world(types: impl IntoIterator<Item = EntityType>) -> World {
@@ -281,7 +282,7 @@ fn a_map_fills_the_world_and_reports_what_it_skips() {
     for property in door().properties() {
         assert_eq!(world.value(right, &property.name), Ok(&property.default));
     }
-    let messages: Vec<String> = warnings.iter().map(|w| w.to_string()).collect();
+    let messages: Vec<String> = warnings.first.iter().map(|w| w.to_string()).collect();
     assert_eq!(
         messages,
         [
@@ -306,8 +307,8 @@ fn messages_shorten_huge_text() {
             &[("speed", &huge), ("partner", &huge), (&huge, "1")],
         ),
     ]);
-    assert_eq!(warnings.len(), 4);
-    for warning in warnings {
+    assert_eq!(warnings.total, 4);
+    for warning in warnings.first {
         let message = warning.to_string();
         assert!(message.len() < 300 && message.contains("..."), "{message}");
     }
@@ -318,7 +319,7 @@ fn vectors_in_a_map_need_three_finite_numbers() {
     let mut world = world([door()]);
     for text in ["", "1 2", "1 2 3 4", "1 2 x", "1 2 nan", "1 2 1e99"] {
         let warnings = world.create_from_map(&[map_entity("door", &[("origin", text)])]);
-        assert_eq!(warnings.len(), 1, "{text:?}");
+        assert_eq!(warnings.total, 1, "{text:?}");
     }
 }
 
@@ -327,8 +328,20 @@ fn an_oversized_map_fills_the_world_and_stops_with_one_warning() {
     let mut world = world([EntityType::new("item", "")]);
     let map = vec![map_entity("item", &[]); MAX_ENTITIES + 100];
     let warnings = world.create_from_map(&map);
-    assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].entity, MAX_ENTITIES);
-    assert_eq!(warnings[0].error, Error::TooManyEntities);
+    assert_eq!(warnings.total, 1);
+    assert_eq!(warnings.first[0].entity, MAX_ENTITIES);
+    assert_eq!(warnings.first[0].error, Error::TooManyEntities);
     assert_eq!(world.ids().count(), MAX_ENTITIES);
+}
+
+#[test]
+fn only_the_first_warnings_are_kept() {
+    let mut world = world([door()]);
+    let mut map = vec![map_entity("dragon", &[]); MAX_WARNINGS + 5];
+    map.push(map_entity("door", &[("wings", "2")]));
+    let warnings = world.create_from_map(&map);
+    assert_eq!(warnings.total, MAX_WARNINGS + 6);
+    let entities: Vec<usize> = warnings.first.iter().map(|w| w.entity).collect();
+    assert_eq!(entities, Vec::from_iter(0..MAX_WARNINGS));
+    assert_eq!(world.ids().count(), 1);
 }

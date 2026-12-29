@@ -21,6 +21,26 @@ pub struct MapWarning {
     pub error: Error,
 }
 
+/// Keeps a hostile map from filling the memory or the log.
+pub const MAX_WARNINGS: usize = 20;
+
+/// Everything in a map that was skipped.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapWarnings {
+    /// The first [`MAX_WARNINGS`].
+    pub first: Vec<MapWarning>,
+    pub total: usize,
+}
+
+impl MapWarnings {
+    fn add(&mut self, entity: usize, error: Error) {
+        self.total += 1;
+        if self.first.len() < MAX_WARNINGS {
+            self.first.push(MapWarning { entity, error });
+        }
+    }
+}
+
 impl fmt::Display for MapWarning {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "map entity {}: {}", self.entity, self.error)
@@ -35,8 +55,8 @@ impl World {
     /// Numbers are written `1.5`, vectors `1 2 3`, and booleans `true`, `false`,
     /// `1` or `0`. An entity reference is the name of any entity in the same
     /// map, or empty for none.
-    pub fn create_from_map(&mut self, entities: &[MapEntity]) -> Vec<MapWarning> {
-        let mut warnings = Vec::new();
+    pub fn create_from_map(&mut self, entities: &[MapEntity]) -> MapWarnings {
+        let mut warnings = MapWarnings::default();
         let first = self.next_order();
         let mut created = Vec::new();
         for (entity, source) in entities.iter().enumerate() {
@@ -44,7 +64,7 @@ impl World {
                 Ok(id) => created.push((entity, id)),
                 Err(error) => {
                     let full = error == Error::TooManyEntities;
-                    warnings.push(MapWarning { entity, error });
+                    warnings.add(entity, error);
                     if full {
                         break;
                     }
@@ -58,7 +78,7 @@ impl World {
                     continue;
                 }
                 if let Err(error) = self.set_from_text(id, property, text, first) {
-                    warnings.push(MapWarning { entity, error });
+                    warnings.add(entity, error);
                 }
             }
         }

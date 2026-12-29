@@ -5,11 +5,14 @@
 //! needs no screen, no graphics card and no network.
 
 use isotope_game::{Options, start};
-use modules::{Module, assemble};
+use map_api::{Entity, Format};
+use modules::{Info, Module, RegisterError, Registry, assemble};
 use platform_api::{Platform, WindowOptions};
 use platform_test::Scripted;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
+use world::{EntityType, EntityTypes};
 
 const MODULES: &[&dyn Module] = &[
     &render_soft::SoftModule,
@@ -23,17 +26,20 @@ const MODULES: &[&dyn Module] = &[
     &map_text::TextModule,
 ];
 
+fn window() -> WindowOptions {
+    WindowOptions {
+        title: String::new(),
+        width: 160,
+        height: 90,
+    }
+}
+
 #[test]
 fn the_game_runs_on_other_modules() {
     let mut registry = assemble(MODULES).unwrap();
     let mut client = start(&mut registry, Options::default(), |_| {}).unwrap();
     let platform: Box<dyn Platform> = registry.take().unwrap();
-    let window = WindowOptions {
-        title: String::new(),
-        width: 160,
-        height: 90,
-    };
-    platform.run(window, &mut client).unwrap();
+    platform.run(window(), &mut client).unwrap();
     assert!(client.session().player().is_some());
     let picture = client.capture().unwrap().unwrap();
     let colors: HashSet<_> = picture.rgba.as_chunks::<4>().0.iter().collect();
@@ -42,6 +48,54 @@ fn the_game_runs_on_other_modules() {
         "the picture has {} colors",
         colors.len()
     );
+}
+
+static STEPS: AtomicU32 = AtomicU32::new(0);
+
+/// Adds an entity type, and a map format that puts one such entity in every map.
+struct Counter;
+
+impl Module for Counter {
+    fn info(&self) -> Info {
+        Info {
+            name: "counter",
+            version: "1.0.0",
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(Format {
+            name: "counted",
+            parse: |bytes| {
+                let mut map = map_text::parse(bytes)?;
+                map.entities.push(Entity {
+                    line: None,
+                    type_name: "counter".into(),
+                    properties: Vec::new(),
+                });
+                Ok(map)
+            },
+        })?;
+        let counter = EntityType::new("counter", "Counts steps").logic(|_, _| {
+            STEPS.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        });
+        Ok(registry.slot::<EntityTypes>().register(counter)?)
+    }
+}
+
+#[test]
+fn entity_types_of_a_module_run_in_the_game() {
+    let mut modules = MODULES.to_vec();
+    modules[4] = &Counter;
+    let mut registry = assemble(&modules).unwrap();
+    let mut client = start(&mut registry, Options::default(), |_| {}).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    platform.run(window(), &mut client).unwrap();
+    // The last of the 20 frames is at 304 ms, and the first step at 0.
+    assert_eq!(STEPS.load(Ordering::Relaxed), 19);
 }
 
 #[test]

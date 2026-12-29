@@ -122,6 +122,7 @@ fn run_server(input: &[u8]) -> bool {
         map_name: "room".into(),
         map_checksum: 0,
         max_players: usize::from(HOSTILE_CLIENTS),
+        entity_types: Default::default(),
     };
     let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
     let mut now = Duration::ZERO;
