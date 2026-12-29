@@ -168,14 +168,14 @@ impl Rays {
         self.split(first + 1, start + best.2, end, depth + 1);
     }
 
-    /// Calls `meet` with every shape on a line, and with where the line enters
+    /// Calls `meet` with the position of every shape on a line, and with where the line enters
     /// and leaves it. It returns how much further to look.
     fn follow(
         &self,
         line: &Line,
         mut end: f32,
         work: &mut u64,
-        mut meet: impl FnMut(&Shape, f32, f32) -> f32,
+        mut meet: impl FnMut(usize, f32, f32) -> f32,
     ) {
         if self.nodes.is_empty() {
             return;
@@ -192,11 +192,12 @@ impl Rays {
             let node = &self.nodes[node as usize];
             if node.count > 0 {
                 let range = node.first as usize..(node.first + node.count) as usize;
-                for shape in &self.shapes[range] {
+                for i in range {
+                    let shape = &self.shapes[i];
                     *work += 1 + u64::from(shape.planes.end - shape.planes.start) / 4;
                     let (enter, leave) = self.cross(line, shape);
                     if enter <= leave && leave >= 0.0 && enter <= end {
-                        end = meet(shape, enter, leave);
+                        end = meet(i, enter, leave);
                     }
                 }
                 continue;
@@ -243,7 +244,7 @@ impl Rays {
     pub fn first(&self, from: Vec3, along: Vec3, end: f32, work: &mut u64) -> Option<Hit> {
         let mut hit: Option<Hit> = None;
         self.follow(&Line::new(from, along), end, work, |shape, enter, _| {
-            let (distance, brush) = (enter.max(0.0), shape.brush as usize);
+            let (distance, brush) = (enter.max(0.0), self.shapes[shape].brush as usize);
             let is_closer = hit.as_ref().is_none_or(|hit| {
                 distance < hit.distance || distance == hit.distance && brush < hit.brush
             });
@@ -266,10 +267,38 @@ impl Rays {
         blocked
     }
 
+    /// The same, but looks first at the shape that was in between the last time.
+    /// For lines close to each other, that is often the one.
+    pub fn is_blocked_again(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        last: &mut Option<usize>,
+        work: &mut u64,
+    ) -> bool {
+        let line = Line::new(from, to - from);
+        if let Some(last) = *last {
+            *work += 1;
+            let (enter, leave) = self.cross(&line, &self.shapes[last]);
+            if enter <= leave && leave >= 0.0 && enter <= 1.0 {
+                return true;
+            }
+        }
+        let before = *last;
+        *last = None;
+        self.follow(&line, 1.0, work, |i, _, _| {
+            *last = Some(i);
+            -1.0
+        });
+        let is_blocked = last.is_some();
+        *last = last.or(before);
+        is_blocked
+    }
+
     /// Every shape between two points, in no useful order.
     pub fn all(&self, from: Vec3, to: Vec3, work: &mut u64, mut meet: impl FnMut(usize)) {
         self.follow(&Line::new(from, to - from), 1.0, work, |shape, _, _| {
-            meet(shape.brush as usize);
+            meet(self.shapes[shape].brush as usize);
             1.0
         });
     }
@@ -344,7 +373,7 @@ mod tests {
         let map = map_text::parse(text.as_bytes()).unwrap();
         let rays = Rays::new(&map.brushes);
         let singles: Vec<_> = map.brushes.iter().map(|b| Rays::new([b])).collect();
-        let (mut hits, mut work) = (0, 0);
+        let (mut hits, mut work, mut last) = (0, 0, None);
         for _ in 0..2000 {
             let [a, b] = [(); 2].map(|()| Vec3::from([(); 3].map(|()| number(-14.0, 14.0))));
             let first = rays.first(a, b - a, 1.0, &mut work);
@@ -358,6 +387,8 @@ mod tests {
             let nearest = slowly.into_iter().min_by(|x, y| x.partial_cmp(y).unwrap());
             assert_eq!(first.map(|hit| (hit.distance, hit.brush)), nearest);
             assert_eq!(rays.is_blocked(a, b, &mut 0), nearest.is_some());
+            let again = rays.is_blocked_again(a, b, &mut last, &mut 0);
+            assert_eq!(again, nearest.is_some());
             let inside = map.brushes.iter().any(|brush| brush.contains(a));
             assert!(rays.has(a, &mut 0) || !inside);
             hits += usize::from(nearest.is_some());

@@ -16,6 +16,7 @@ mod file;
 mod lamps;
 mod pieces;
 mod rays;
+mod sheets;
 mod solve;
 mod spread;
 mod surface;
@@ -28,7 +29,8 @@ use glam::{Vec2, Vec3, Vec4};
 use map_api::{Face, Map};
 use map_visibility::{Areas, Visibility};
 use render_api::{MAX_LIGHT, Vertex};
-use solve::{Lights, Sheet, Solver};
+use sheets::Sheet;
+use solve::{Lights, Solver};
 use std::collections::HashMap;
 use std::time::Instant;
 use workers::Workers;
@@ -109,12 +111,9 @@ fn calculate(
     mut on_progress: impl FnMut(f32) -> bool,
 ) -> Result<Level, &'static str> {
     let start = Instant::now();
-    // First, because this refuses what would take too long.
-    let solver = Solver::new(map, surfaces, settings.quality)?;
     let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
-
     let visibility = Visibility::new(map, &see_through);
-
+    let solver = Solver::new(map, surfaces, settings.quality, &visibility)?;
     let mut workers = Workers {
         threads: settings.threads,
         on_progress: &mut |share| on_progress(VIEW_SHARE + share * (1.0 - VIEW_SHARE)),
@@ -123,7 +122,7 @@ fn calculate(
     };
     let lights = solver.solve(&mut workers)?;
 
-    let level = assemble(map, &solver, lights, visibility)?;
+    let level = assemble(map, &solver, lights, &visibility)?;
     tracing::info!(
         shapes = map.brushes.len(),
         lights = map.lights.len(),
@@ -142,7 +141,7 @@ fn assemble(
     map: &Map,
     solver: &Solver,
     lights: Vec<Option<Lights>>,
-    visibility: Visibility,
+    visibility: &Visibility,
 ) -> Result<Level, &'static str> {
     // What a wall covers of a door can appear when the door moves. It gets the
     // average light of the rest.
@@ -177,7 +176,7 @@ fn assemble(
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
-        visibility,
+        visibility: visibility.clone(),
     };
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();

@@ -12,27 +12,26 @@
 use crate::lamps::{self, FAR, Lamp};
 use crate::pieces::{self, Frame, Piece};
 use crate::rays::Rays;
+use crate::sheets::{BOUNCE_SPACING, Grid, LIFT, OfFace, Sheet};
 use crate::surface::Surface;
 use crate::workers::{MAX_WORK, TOO_CROWDED, Workers};
 use crate::{Quality, spread};
 use glam::{Vec2, Vec3};
 use map_api::{Brush, Face, Map};
+use map_visibility::{Areas, Visibility};
 use std::f32::consts::SQRT_2;
 use std::ops::Range;
 
-/// How far above a surface its light is calculated, in metres.
-const LIFT: f32 = 0.01;
-/// Points for bounced light are at least this far apart, because it changes
-/// slowly.
-const BOUNCE_SPACING: f32 = 0.5;
 /// If the light were calculated less often, it would show nothing useful.
 const MAX_SPACING: f32 = 2.0;
 /// Points in all lightmaps together.
 const MAX_POINTS: f32 = 3_000_000.0;
 /// Points in a lightmap, along each side. The piece is a little smaller.
 const MAX_SIDE: f32 = 120.0;
-/// Places around a point whose light is averaged.
-const SPOTS: usize = 8;
+/// Places around a point whose light is averaged. They reach over half of the
+/// way to the next points, or the edges of shadows would look like stairs.
+const SPOTS: usize = 16;
+const SPOT_REACH: f32 = 0.8;
 /// Places in the map that show how much work it is.
 const SAMPLES: usize = 96;
 /// The samples stop when they took this much work: about a second.
@@ -56,13 +55,13 @@ impl Effort {
                 spacing: 0.5,
                 shadow: [2, 8],
                 bounces: &[48],
-                work: 2e8,
+                work: 1e8,
             },
             Quality::Full => Self {
                 spacing: 0.125,
-                shadow: [SPOTS, lamps::MAX_POINTS],
+                shadow: [8, lamps::MAX_POINTS],
                 bounces: &[32, 32, 256],
-                work: 2e9,
+                work: 1e9,
             },
         }
     }
@@ -174,184 +173,20 @@ impl<'a> Scene<'a> {
     }
 }
 
-/// Points in rows on a face, counted from the origin of the world, so that faces
-/// in the same plane share them.
-#[derive(Clone, Copy, Debug)]
-pub struct Grid {
-    pub spacing: f32,
-    first: [i32; 2],
-    pub width: usize,
-    pub height: usize,
-}
-
-impl Grid {
-    /// All points that matter to a shape, when what is between them is blended.
-    fn new(corners: &[Vec3], frame: &Frame, spacing: f32) -> Self {
-        let flat = |p: &Vec3| Vec2::new(frame.right.dot(*p), frame.up.dot(*p)) / spacing;
-        let min = corners.iter().map(flat).fold(Vec2::MAX, Vec2::min);
-        let max = corners.iter().map(flat).fold(Vec2::MIN, Vec2::max);
-        Self::around(min, max, spacing)
-    }
-
-    /// `min` and `max` are counted in points.
-    fn around(min: Vec2, max: Vec2, spacing: f32) -> Self {
-        let min = min.floor();
-        let size = (max.ceil() - min).max(Vec2::ONE);
-        Self {
-            spacing,
-            first: [min.x as i32, min.y as i32],
-            width: size.x as usize + 1,
-            height: size.y as usize + 1,
-        }
-    }
-
-    /// The same points, for a grid where each stands for `step` by `step` of these.
-    fn coarser(&self, step: usize) -> Self {
-        let from_origin = |n: i32| (n as f32 - (step as f32 - 1.0) / 2.0) / step as f32;
-        let [left, bottom] = self.first;
-        let (right, top) = (
-            left + self.width as i32 - 1,
-            bottom + self.height as i32 - 1,
-        );
-        let min = Vec2::new(from_origin(left), from_origin(bottom));
-        let max = Vec2::new(from_origin(right), from_origin(top));
-        Self::around(min, max, self.spacing * step as f32)
-    }
-
-    fn count(&self) -> usize {
-        self.width * self.height
-    }
-}
-
-/// A piece with its points.
-pub struct Sheet {
-    pub piece: Piece,
-    pub frame: Frame,
-    /// Of its plane.
-    distance: f32,
-    pub grid: Grid,
-    /// The points for bounced light. Each stands for `step` by `step` others.
-    coarse: Grid,
-    step: usize,
-}
-
-impl Sheet {
-    fn new(piece: Piece, face: &Face, spacing: f32) -> Self {
-        let frame = Frame::new(face.plane.normal);
-        let step = ((BOUNCE_SPACING / spacing) - 0.01).ceil().max(1.0) as usize;
-        let grid = Grid::new(&piece.corners, &frame, spacing);
-        Self {
-            coarse: grid.coarser(step),
-            grid,
-            step,
-            distance: face.plane.distance,
-            piece,
-            frame,
-        }
-    }
-
-    /// Where a position on the face falls, counted in points of `grid`.
-    pub fn locate(&self, p: Vec3) -> Vec2 {
-        let place = Vec2::new(self.frame.right.dot(p), self.frame.up.dot(p));
-        place / self.grid.spacing - Vec2::from(self.grid.first.map(|n| n as f32))
-    }
-
-    /// A place on the face, counted in points of `grid` from the origin.
-    fn position(&self, at: Vec2) -> Vec3 {
-        let at = at * self.grid.spacing;
-        let Frame { right, up, normal } = self.frame;
-        normal * self.distance + right * at.x + up * at.y
-    }
-
-    /// Of a point of the coarse grid, in the same units.
-    fn coarse_place(&self, x: usize, y: usize) -> Vec2 {
-        let [left, bottom] = self.coarse.first;
-        let index = Vec2::new((left + x as i32) as f32, (bottom + y as i32) as f32);
-        index * self.step as f32 + (self.step as f32 - 1.0) / 2.0
-    }
-
-    /// Where a position on the face falls, counted in points of `coarse`.
-    fn coarse_position(&self, p: Vec3) -> Vec2 {
-        self.in_coarse(self.locate(p))
-    }
-
-    /// The same for a place that is counted in points of `grid`.
-    fn in_coarse(&self, at: Vec2) -> Vec2 {
-        let step = self.step as f32;
-        let from_origin = at + Vec2::from(self.grid.first.map(|n| n as f32));
-        let coarse = (from_origin - (step - 1.0) / 2.0) / step;
-        coarse - Vec2::from(self.coarse.first.map(|n| n as f32))
-    }
-
-    /// The light of the coarse grid at a point of the fine one.
-    fn blend(&self, lights: &Lights, point: usize) -> Vec3 {
-        let (x, y) = (point % self.grid.width, point / self.grid.width);
-        let at = self.in_coarse(Vec2::new(x as f32, y as f32));
-        let Grid { width, height, .. } = self.coarse;
-        let at = at.clamp(
-            Vec2::ZERO,
-            Vec2::new((width - 1) as f32, (height - 1) as f32),
-        );
-        let (left, bottom) = (at.x as usize, at.y as usize);
-        let (right, top) = ((left + 1).min(width - 1), (bottom + 1).min(height - 1));
-        let part = at - at.floor();
-        let row = |y: usize| {
-            let start = y * width;
-            lights[start + left].lerp(lights[start + right], part.x)
-        };
-        row(bottom).lerp(row(top), part.y)
-    }
-
-    /// Moves a place on the plane to just inside the edges of the piece.
-    fn pull_inside(&self, place: Vec3) -> Vec3 {
-        let corners = &self.piece.corners;
-        let edges = || {
-            let next = corners.iter().cycle().skip(1);
-            corners.iter().zip(next).map(|(&a, &b)| {
-                let inward = self.frame.normal.cross(b - a).normalize_or_zero();
-                (a, inward)
-            })
-        };
-        let mut p = place;
-        for (a, inward) in edges() {
-            p += inward * (LIFT - inward.dot(p - a)).max(0.0);
-        }
-        // Between edges that are very close together there is no such place.
-        if edges().any(|(a, inward)| inward.dot(p - a) < 0.0) {
-            p = corners.iter().sum::<Vec3>() / corners.len() as f32;
-        }
-        p
-    }
-
-    /// Where to calculate the light that counts for a place on the plane. That is
-    /// just above it, if the surface goes on there without anything in between,
-    /// or else at the nearest edge of the piece. `None` if a shape covers it.
-    fn spot(&self, scene: &Scene, place: Vec3, work: &mut u64) -> Option<Vec3> {
-        let lift = self.frame.normal * LIFT;
-        let near = self.pull_inside(place);
-        if near != place
-            && self.piece.mover.is_none()
-            && scene.solid.has(place - lift, work)
-            && !scene.solid.is_blocked(near + lift, place + lift, work)
-        {
-            return Some(place + lift);
-        }
-        let spot = near + lift;
-        (!scene.solid.has(spot, work)).then_some(spot)
-    }
-}
-
 /// The light on a piece, point by point.
 pub type Lights = Vec<Vec3>;
 
 pub struct Solver<'a> {
     scene: Scene<'a>,
+    visibility: &'a Visibility,
     lamps: Vec<Lamp>,
+    /// The areas that light can get to. `None` for all of them.
+    lit: Option<Areas>,
     /// Faces that are lamps, by shape and face, in order.
     shining: Vec<(usize, usize)>,
     effort: Effort,
-    /// The sheets of each face, by shape and face.
-    of_face: Vec<Vec<Range<usize>>>,
+    /// By shape and face.
+    of_face: Vec<Vec<OfFace>>,
     pub sheets: Vec<Sheet>,
 }
 
@@ -361,17 +196,21 @@ impl<'a> Solver<'a> {
         map: &'a Map,
         surfaces: &'a [Surface],
         quality: Quality,
+        visibility: &'a Visibility,
     ) -> Result<Self, &'static str> {
         let mut scene = Scene::new(map, surfaces);
-        let (lamps, shining) = lamps::all(map, &scene.solid, &|texture| scene.surface(texture));
+        let (mut lamps, shining) = lamps::all(map, &scene.solid, &|texture| scene.surface(texture));
         for ((brush, _), (_, shine)) in scene.pane_brushes.iter().zip(&mut scene.pane_colors) {
             // A small one is a lamp already.
             if shining.iter().any(|(lamp, _)| lamp == brush) {
                 *shine = Vec3::ZERO;
             }
         }
+        lamps.iter_mut().for_each(|lamp| lamp.look(visibility));
         let mut solver = Self {
             scene,
+            visibility,
+            lit: lit(map, &lamps, visibility),
             lamps,
             shining,
             effort: Effort::new(quality),
@@ -385,6 +224,12 @@ impl<'a> Solver<'a> {
 
     pub fn face(&self, sheet: &Sheet) -> &'a Face {
         self.scene.face(&sheet.piece)
+    }
+
+    /// Whether any light can get to a sheet, on whatever way. Outside of a closed
+    /// map, none can.
+    fn is_lit(&self, sheet: &Sheet) -> bool {
+        self.lit.is_none_or(|lit| lit.overlaps(&sheet.areas))
     }
 
     pub fn spacing(&self) -> f32 {
@@ -414,13 +259,7 @@ impl<'a> Solver<'a> {
         let rays = spread::upwards(32);
         let (mut direct, mut bounced, mut count) = (0, 0, 0u64);
         for (i, (brush, index, face)) in samples.into_iter().enumerate() {
-            let piece = Piece {
-                mover: None,
-                brush,
-                face: index,
-                corners: face.corners().to_vec(),
-            };
-            let sheet = Sheet::new(piece, face, BOUNCE_SPACING);
+            let sheet = self.sample(brush, index, face, i);
             let at = i * 7919 % sheet.grid.count();
             let (x, y) = (at % sheet.grid.width, at / sheet.grid.width);
             self.direct_row(&sheet, y, x..x + 1, &mut direct);
@@ -459,6 +298,26 @@ impl<'a> Solver<'a> {
         }
     }
 
+    /// A small piece somewhere on a face.
+    fn sample(&self, brush: usize, index: usize, face: &Face, number: usize) -> Sheet {
+        let corners = face.corners();
+        let frame = Frame::new(face.plane.normal);
+        // Somewhere between its middle and one of its corners.
+        let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
+        let part = (number * 5 % 8) as f32 / 8.0;
+        let place = middle.lerp(corners[number % corners.len()], part);
+        let (right, up) = (frame.right * 0.2, frame.up * 0.2);
+        let piece = Piece {
+            mover: None,
+            brush,
+            face: index,
+            corners: [-right - up, right - up, right + up, up - right]
+                .map(|way| place + way)
+                .into(),
+        };
+        Sheet::new(piece, face, BOUNCE_SPACING, self.visibility)
+    }
+
     fn cut(&mut self) {
         let spacing = self.effort.spacing;
         let mut pieces = Vec::new();
@@ -480,21 +339,24 @@ impl<'a> Solver<'a> {
         }
         pieces::join(&mut pieces);
         pieces.retain(|piece| piece.corners.len() >= 3);
-        let faces = self
-            .scene
-            .brushes
-            .iter()
-            .map(|b| vec![0..0; b.faces().len()]);
-        self.of_face = faces.collect();
-        for (i, piece) in pieces.iter().enumerate() {
-            let range = &mut self.of_face[piece.brush][piece.face];
-            *range = if range.end == 0 { i } else { range.start }..i + 1;
-        }
         let sheet = |piece: Piece| {
             let face = self.scene.face(&piece);
-            Sheet::new(piece, face, spacing)
+            Sheet::new(piece, face, spacing, self.visibility)
         };
         self.sheets = pieces.into_iter().map(sheet).collect();
+        let faces = |brush: &&Brush| vec![0..0; brush.faces().len()];
+        let mut of_face: Vec<Vec<Range<usize>>> = self.scene.brushes.iter().map(faces).collect();
+        for (i, sheet) in self.sheets.iter().enumerate() {
+            let range = &mut of_face[sheet.piece.brush][sheet.piece.face];
+            *range = if range.end == 0 { i } else { range.start }..i + 1;
+        }
+        let find = |ranges: Vec<Range<usize>>| {
+            let ranges = ranges.into_iter();
+            ranges
+                .map(|range| OfFace::new(&self.sheets, range))
+                .collect()
+        };
+        self.of_face = of_face.into_iter().map(find).collect();
     }
 
     /// The light on every sheet, or `None` where it is covered.
@@ -578,27 +440,40 @@ impl<'a> Solver<'a> {
         *work += self.lamps.len() as u64 / 8;
         let normal = sheet.frame.normal;
         let lamps = self.lamps.iter();
-        let lamps: Vec<&Lamp> = lamps
+        // Each with the shape that was in the way last.
+        let mut lamps: Vec<(&Lamp, Option<usize>)> = lamps
             .filter(|lamp| lamp.may_reach(min - room, max + room, normal, sheet.distance))
+            .filter(|lamp| lamp.is_seen(&sheet.areas))
+            .map(|lamp| (lamp, None))
             .collect();
+        // Without light, only whether a point is covered matters.
+        let spots = if self.is_lit(sheet) { SPOTS } else { 1 };
         let points = columns.map(|x| {
-            let around = spread::in_square().take(SPOTS);
-            let around = around.map(|p| sheet.position(place(x) + p - 0.5));
-            let spots = around.filter_map(|p| sheet.spot(&self.scene, p, work));
+            let around = spread::in_square().take(spots);
+            let around = around.map(|p| sheet.position(place(x) + (p * 2.0 - 1.0) * SPOT_REACH));
+            let spots = around.filter_map(|p| sheet.spot(&self.scene.solid, p, work));
             let mut spots: Vec<Vec3> = spots.collect();
             spots.retain(|&spot| !self.scene.is_seam(&sheet.piece, spot));
             (!spots.is_empty()).then(|| {
-                let lamps = lamps.iter();
+                let lamps = lamps.iter_mut();
                 lamps
-                    .map(|lamp| self.direct(lamp, &spots, normal, work))
+                    .map(|(lamp, last)| self.direct(lamp, last, &spots, normal, work))
                     .sum()
             })
         });
         points.collect()
     }
 
-    fn direct(&self, lamp: &Lamp, spots: &[Vec3], normal: Vec3, work: &mut u64) -> Vec3 {
+    fn direct(
+        &self,
+        lamp: &Lamp,
+        last: &mut Option<usize>,
+        spots: &[Vec3],
+        normal: Vec3,
+        work: &mut u64,
+    ) -> Vec3 {
         let [first, all] = self.effort.shadow;
+        let first = if lamp.is_close(spots[0]) { all } else { first };
         let (mut open, mut closed) = (0, 0);
         let (mut sum, mut count) = (Vec3::ZERO, 0);
         for i in 0..all {
@@ -611,7 +486,7 @@ impl<'a> Solver<'a> {
             let Some((light, from)) = lamp.at(spot, normal, i % lamp.count()) else {
                 continue;
             };
-            if self.scene.solid.is_blocked(spot, from, work) {
+            if self.scene.solid.is_blocked_again(spot, from, last, work) {
                 closed += 1;
             } else {
                 open += 1;
@@ -632,7 +507,10 @@ impl<'a> Solver<'a> {
         work: &mut u64,
     ) -> Option<Vec3> {
         let scene = &self.scene;
-        let spot = sheet.spot(scene, place, work)?;
+        let spot = sheet.spot(&scene.solid, place, work)?;
+        if !self.is_lit(sheet) {
+            return Some(Vec3::ZERO);
+        }
         let Frame { right, up, normal } = sheet.frame;
         let sum: Vec3 = (rays.iter())
             .map(|ray| {
@@ -695,22 +573,11 @@ impl<'a> Solver<'a> {
     }
 
     fn read(&self, sent: &[Lights], brush: usize, face: usize, place: Vec3) -> Vec3 {
-        let normal = self.scene.brushes[brush].faces()[face].plane.normal;
-        // How far a place is outside of a piece.
-        let outside = |sheet: &Sheet| {
-            let corners = &sheet.piece.corners;
-            let next = corners.iter().cycle().skip(1);
-            let edges = corners.iter().zip(next);
-            let outside =
-                edges.map(|(&a, &b)| normal.cross(b - a).normalize_or_zero().dot(a - place));
-            outside.fold(f32::MIN, f32::max)
-        };
-        let sheets = self.of_face[brush][face].clone();
         let mut best = (f32::MAX, 0);
-        for i in sheets {
+        for &i in self.of_face[brush][face].near(place) {
             let distance = match sent[i].is_empty() {
                 true => continue,
-                false => outside(&self.sheets[i]),
+                false => self.sheets[i].outside(place),
             };
             if distance < best.0 {
                 best = (distance, i);
@@ -727,6 +594,25 @@ impl<'a> Solver<'a> {
         let x = (at.x as usize).min(sheet.coarse.width - 1);
         let y = (at.y as usize).min(sheet.coarse.height - 1);
         sent[best.1][y * sheet.coarse.width + x]
+    }
+}
+
+/// The areas that light can get to, however often it bounces.
+fn lit(map: &Map, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> {
+    if map.sky != Vec3::ZERO || map.sun.is_some() {
+        return None;
+    }
+    let mut lit = Areas::default();
+    for lamp in lamps {
+        lit = lit.or(&lamp.seen?);
+    }
+    loop {
+        let reached = (0..visibility.areas()).filter(|&area| lit.has(area));
+        let next = reached.fold(lit, |all, area| all.or(visibility.visible(area)));
+        if next == lit {
+            return Some(lit);
+        }
+        lit = next;
     }
 }
 

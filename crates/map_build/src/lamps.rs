@@ -9,6 +9,7 @@ use crate::spread;
 use crate::surface::Surface;
 use glam::Vec3;
 use map_api::{Brush, Light, Map};
+use map_visibility::{Areas, Visibility};
 use std::f32::consts::PI;
 
 /// Rays to one lamp. If the first few agree, the others are not needed.
@@ -20,7 +21,7 @@ const LARGE: f32 = 4.0;
 const PANEL: f32 = 1.0;
 const MAX_PANELS: usize = 512;
 /// Light that is weaker than this is left out.
-const FAINT: f32 = 0.002;
+const FAINT: f32 = 0.004;
 /// How far the light of the sun spreads, as in hazy air.
 const SUN_SIZE: f32 = 0.015;
 /// Further than anything in a map.
@@ -34,12 +35,19 @@ pub struct Lamp {
     reach: f32,
     /// Where on the lamp its light starts. For the sun, directions to it.
     points: Vec<Vec3>,
+    /// The areas that can see it. `None` for all of them.
+    pub seen: Option<Areas>,
 }
 
 enum Kind {
     Light(Light),
     Sun,
-    Panel { normal: Vec3, area: f32 },
+    Panel {
+        normal: Vec3,
+        area: f32,
+        /// From its middle to its furthest corner.
+        size: f32,
+    },
 }
 
 /// Of a map with these shapes that stop light. The second list says which faces
@@ -59,6 +67,7 @@ pub fn all(
             middle: Vec3::ZERO,
             reach: f32::INFINITY,
             points: points.take(MAX_POINTS).collect(),
+            seen: None,
         }
     }));
     let is_lit = |light: &&Light| light.color != Vec3::ZERO;
@@ -68,6 +77,7 @@ pub fn all(
         middle: light.position,
         reach: light.radius,
         points: ball(light, solid),
+        seen: None,
     }));
     let mut faces = Vec::new();
     for (i, brush) in map.brushes.iter().enumerate() {
@@ -114,6 +124,8 @@ fn panels(brush: &Brush, face: usize, shine: Vec3, size: f32) -> Vec<Lamp> {
     let panel = |corners: Vec<Vec3>| {
         let area = pieces::area(&corners, normal);
         let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
+        let size = corners.iter().map(|c| c.distance(middle));
+        let size = size.fold(0.0, f32::max);
         // Points between the corners, evenly by area.
         let mut triangles = Vec::new();
         let mut before = 0.0;
@@ -140,13 +152,33 @@ fn panels(brush: &Brush, face: usize, shine: Vec3, size: f32) -> Vec<Lamp> {
             middle,
             reach: (strongest * area / (PI * FAINT)).sqrt().min(FAR),
             points: points.take(MAX_POINTS).collect(),
-            kind: Kind::Panel { normal, area },
+            seen: None,
+            kind: Kind::Panel { normal, area, size },
         }
     };
     parts.into_iter().map(panel).collect()
 }
 
 impl Lamp {
+    /// Finds the areas that can see any of its points.
+    pub fn look(&mut self, visibility: &Visibility) {
+        if let Kind::Sun = self.kind {
+            return;
+        }
+        let areas = self.points.iter().map(|&point| visibility.area(point));
+        let areas: Option<Vec<usize>> = areas.collect();
+        self.seen = areas.map(|mut areas| {
+            areas.dedup();
+            let seen = areas.into_iter().map(|area| *visibility.visible(area));
+            seen.fold(Areas::default(), |all, seen| all.or(&seen))
+        });
+    }
+
+    /// Whether anything in these areas can see it.
+    pub fn is_seen(&self, areas: &Areas) -> bool {
+        self.seen.is_none_or(|seen| seen.overlaps(areas))
+    }
+
     /// Whether any light may reach a flat shape in a box. The shape is in the
     /// plane with this normal and distance.
     pub fn may_reach(&self, min: Vec3, max: Vec3, normal: Vec3, distance: f32) -> bool {
@@ -164,8 +196,13 @@ impl Lamp {
         match self.kind {
             Kind::Light(light) => light.size,
             Kind::Sun => 0.0,
-            Kind::Panel { area, .. } => area.sqrt() * 2.0,
+            Kind::Panel { size, .. } => size,
         }
+    }
+
+    /// Whether a place is so close that single points of the lamp would show.
+    pub fn is_close(&self, place: Vec3) -> bool {
+        self.middle.distance(place) < 4.0 * self.size()
     }
 
     pub fn count(&self) -> usize {
@@ -199,10 +236,10 @@ impl Lamp {
                 let share = distance / light.radius;
                 strength / (1.0 + 25.0 * share * share) * in_cone(light, place)
             }
-            Kind::Panel { normal, area } => {
+            Kind::Panel { normal, area, size } => {
                 let sent = -normal.dot(way) / distance;
                 // The second part keeps single points from standing out.
-                strength * sent * area / (PI * distance * distance + area / 8.0)
+                strength * sent * area / (PI * distance * distance + size * size / 16.0)
             }
         };
         (strength > 0.0).then(|| (self.color * strength, point))

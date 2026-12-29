@@ -32,7 +32,8 @@ impl Areas {
         self.combine(other, |a, b| a & b)
     }
 
-    pub(crate) fn or(&self, other: &Self) -> Self {
+    /// What is in either of them.
+    pub fn or(&self, other: &Self) -> Self {
         self.combine(other, |a, b| a | b)
     }
 

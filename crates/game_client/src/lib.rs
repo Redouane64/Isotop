@@ -277,7 +277,10 @@ impl App for Client {
         let overlay = self.ui.finish(renderer.as_mut())?;
         renderer.render(&Frame {
             camera,
-            clear: [0.0; 3],
+            clear: self
+                .scene
+                .as_ref()
+                .map_or([0.0; 3], |scene| scene.background),
             draws: &draws,
             overlay,
         })?;

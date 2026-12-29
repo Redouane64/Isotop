@@ -19,6 +19,8 @@ pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
     figure: Vec<Draw>,
+    /// What is behind everything else: the color of the sky.
+    pub background: [f32; 3],
     /// `None` once a surface has become transparent that was not when the map was
     /// opened, because everything behind it may be visible then.
     visibility: Option<Visibility>,
@@ -87,6 +89,7 @@ impl Scene {
         let Contents {
             surfaces,
             level,
+            sky,
             solid,
         } = contents;
         let mut shown = Vec::new();
@@ -123,6 +126,7 @@ impl Scene {
             surfaces: shown,
             parts,
             figure: figure(renderer)?,
+            background: sky,
             visibility: Some(level.visibility),
             solid,
         })

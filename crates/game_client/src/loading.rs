@@ -24,6 +24,8 @@ pub struct Contents {
     /// In the order of `Map::textures`.
     pub(crate) surfaces: Vec<Surface>,
     pub level: Level,
+    /// The color of the sky, as a screen shows it.
+    pub(crate) sky: [f32; 3],
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
 }
@@ -69,6 +71,7 @@ impl Contents {
         Ok(Self {
             solid: solid.cloned().collect(),
             surfaces,
+            sky: map.sky.to_array().map(|light| light.sqrt().min(1.0)),
             level: level.map_err(|error| error.to_string())?,
         })
     }
