@@ -27,6 +27,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | `multiplayer` | A server and 8 clients play together on a bad connection |
 | `drawing` | Draw a map and 16 players with the CPU renderer |
 | `drawing-rooms` | Draw the visible part of a map with 50 rooms |
+| `sounds` | Mix one second of 64 sounds around a listener who turns |
 
 They use their own maps, so that a change to a map of the game does not look like a change in speed.
 
@@ -48,7 +49,7 @@ What this cannot see:
 - **Waiting**, such as for a file, a lock or a timer.
 - **Slow memory.** An instruction that waits for memory counts the same as one that does not.
 - **Other threads.** Only the thread that starts the work is counted. Work that moves to another thread looks as if it became free.
-- **The graphics card**, sound, and the time a player really waits for a picture.
+- **The graphics card**, the sound device, and the time a player really waits for a picture.
 - Anything that these benchmarks do not do.
 
 `cargo bench -p world` does look at the time: it fails if 10,000 entities need more than 2 ms.

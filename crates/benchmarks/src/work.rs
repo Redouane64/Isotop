@@ -3,6 +3,8 @@
 
 use crate::map;
 use assets::{Assets, Importers};
+use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
+use audio_mixer::{MAX_VOICES, Mixer};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_client::view::View;
@@ -279,5 +281,43 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
         }
         let image = renderer.capture().unwrap();
         assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
+    })
+}
+
+/// Mixes one second of as many sounds as can play, in blocks of 10 ms.
+pub fn sounds() -> Box<dyn FnMut()> {
+    let mut mixer = Mixer::new(48_000).unwrap();
+    let wave = |i: i32| ((i * 601) % 40_000 - 20_000) as i16;
+    let samples: Vec<_> = (0..22_050).map(wave).collect();
+    let data = SoundData {
+        rate: 22_050,
+        samples: &samples,
+    };
+    let sound = mixer.create_sound(&data).unwrap();
+    for i in 0..MAX_VOICES {
+        let position = Vec3::new(i as f32 - 32.0, 10.0, 0.0);
+        let play = Play {
+            sound,
+            place: Some(Place {
+                position,
+                range: 50.0,
+            }),
+            volume: 0.2,
+            group: Group::Effects,
+            priority: 0,
+            repeat: true,
+        };
+        mixer.play(&play).unwrap();
+    }
+    Box::new(move || {
+        let mut out = [[0.0; 2]; 480];
+        for block in 0..100 {
+            mixer.set_listener(Listener {
+                position: Vec3::ZERO,
+                yaw: block as f32 * 0.05,
+            });
+            mixer.mix(black_box(&mut out));
+            assert!(out.iter().any(|[left, right]| left != right));
+        }
     })
 }

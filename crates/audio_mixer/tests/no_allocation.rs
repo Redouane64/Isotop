@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! A sound device asks for samples at a moment when waiting for memory could be
+//! heard, so mixing must not touch the allocator.
+
+use audio_api::*;
+use audio_mixer::{MAX_VOICES, Mixer};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+thread_local! {
+    static USES: Cell<u32> = const { Cell::new(0) };
+}
+
+struct Counting;
+
+// SAFETY: passes everything on to the allocator of the system.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        USES.set(USES.get() + 1);
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        USES.set(USES.get() + 1);
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+#[test]
+fn mixing_neither_allocates_nor_frees() {
+    let mut mixer = Mixer::new(48_000).unwrap();
+    let mut out = [[0.0; 2]; 480];
+    let mut uses = 0;
+    for round in 0..10 {
+        let data = SoundData {
+            rate: 22_050,
+            samples: &[1000; 300],
+        };
+        let sound = mixer.create_sound(&data).unwrap();
+        for i in 0..2 * MAX_VOICES {
+            let play = Play {
+                sound,
+                place: None,
+                volume: 1.0,
+                group: Group::Effects,
+                priority: round,
+                repeat: i % 2 == 0,
+            };
+            mixer.play(&play).unwrap();
+        }
+        // The last use of the samples may then be while they fade out.
+        let destroy_after = round % 3;
+        for block in 0..4 {
+            if block == destroy_after {
+                mixer.destroy_sound(sound);
+            }
+            let before = USES.get();
+            mixer.mix(&mut out);
+            uses += USES.get() - before;
+        }
+    }
+    assert_eq!(uses, 0);
+    assert_ne!(USES.get(), 0, "nothing is counted");
+}

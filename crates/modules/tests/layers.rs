@@ -84,6 +84,14 @@ fn only_the_editor_contains_mcp() {
     assert!(!contains("isotope_server"));
 }
 
+#[test]
+fn the_server_contains_no_audio() {
+    let contents = contents(&metadata(), "isotope_server");
+    assert!(contents.contains("game_server"));
+    let audio: Vec<_> = contents.iter().filter(|c| c.contains("audio")).collect();
+    assert!(audio.is_empty(), "{audio:?}");
+}
+
 fn metadata() -> Value {
     let out = Command::new(env!("CARGO"))
         .args(["metadata", "--offline", "--no-deps", "--format-version=1"])

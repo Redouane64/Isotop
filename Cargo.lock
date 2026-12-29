@@ -87,6 +87,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audio_api"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
+name = "audio_mixer"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "audio_silent",
+ "glam",
+ "modules",
+]
+
+[[package]]
+name = "audio_silent"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "glam",
+ "modules",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -97,6 +123,8 @@ name = "benchmarks"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "audio_api",
+ "audio_mixer",
  "game_client",
  "game_server",
  "game_shared",
