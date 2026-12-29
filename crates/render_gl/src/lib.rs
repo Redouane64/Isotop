@@ -38,8 +38,8 @@ void main() {
     gl_Position = u_mvp * vec4(a_position, 1.0);
 }";
 
-/// `u_bones` has room for `MAX_BONES`. It is a uniform block, because there may
-/// be too little room for it among the other shader.
+/// `u_bones` has room for `MAX_BONES`. It is a uniform block, because OpenGL may
+/// have too little room for that many plain uniforms.
 const MODEL_VERTEX: &str = "
 in vec3 a_position;
 in vec3 a_normal;

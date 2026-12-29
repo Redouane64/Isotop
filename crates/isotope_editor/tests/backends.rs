@@ -354,9 +354,12 @@ fn backends_bend_models_the_same() {
     let turned = Mat4::from_translation(Vec3::new(3.0, -2.0, 1.0))
         * Mat4::from_scale(Vec3::new(2.0, 0.7, 1.0))
         * Mat4::from_rotation_z(2.0);
+    let mirrored = turned * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
     for (name, model, bones, transform) in [
         ("plant", &plant, &sway, Mat4::IDENTITY),
         ("turned plant", &plant, &sway, turned),
+        // Shows its triangles from behind, but the light must stay outside.
+        ("mirrored plant", &plant, &sway, mirrored),
         ("column", &column, &bent, turned),
     ] {
         // The same shape without bones, and its light calculated on the CPU.
@@ -393,13 +396,64 @@ fn backends_bend_models_the_same() {
     }
 }
 
+/// Nothing of one draw may stay for the next, which has another shader or bones.
+#[test]
+fn backends_draw_models_between_maps_the_same() {
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let file = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let plant = model_gltf::import(file, &registry.take().unwrap()).unwrap();
+    let sway = plant.skeleton.as_ref().unwrap();
+    let sway = sway.matrices(sway.animations.first(), 0.25);
+    let (column, bent) = column(MAX_BONES as u8);
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, 0.0);
+    let mut pictures = backends().map(|backend| {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let scene = load(renderer, PANELS.as_bytes());
+        let map = scene.draws(None, &[], &[], Duration::ZERO);
+        let mut both = [
+            model::draws(renderer, &column, &bent).unwrap(),
+            model::draws(renderer, &plant, &sway).unwrap(),
+        ];
+        for (draws, x) in both.iter_mut().zip([-2.0, 2.0]) {
+            let place = Mat4::from_translation(Vec3::new(x, -2.0, 0.0));
+            draws.iter_mut().for_each(|draw| draw.transform = place);
+        }
+        draw(renderer, view, &map).unwrap();
+        let empty = renderer.capture().unwrap();
+        let [column, plant] = both;
+        let all = [&column, &map[..], &plant].concat();
+        draw(renderer, view, &all).unwrap();
+        let image = renderer.capture().unwrap();
+        let percent = difference(&image, &empty);
+        assert!(percent > 2.0, "models cover only {percent}%");
+        // The next picture shows nothing of them.
+        draw(renderer, view, &map).unwrap();
+        assert!(renderer.capture().unwrap().rgba == empty.rgba);
+        (backend.name, renderer.info(), image)
+    });
+    let (_, _, first) = pictures.next().unwrap();
+    for (name, info, image) in pictures {
+        let percent = difference(&image, &first);
+        assert!(
+            percent < 0.5 || clips_wrongly(&info),
+            "{name} ({}): {percent:.3}% differs",
+            info.device
+        );
+    }
+}
+
 /// Mesa can pretend to be as old as the oldest OpenGL we support. Other drivers
 /// ignore this.
 #[test]
 #[cfg(target_os = "linux")]
 fn models_bend_with_opengl_3_1() {
     let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "backends_bend_models_the_same"])
+        .args([
+            "--exact",
+            "backends_bend_models_the_same",
+            "backends_draw_models_between_maps_the_same",
+        ])
         .env("MESA_GL_VERSION_OVERRIDE", "3.1")
         .env("MESA_GLSL_VERSION_OVERRIDE", "140")
         .status();
