@@ -4,10 +4,10 @@
 //! Maps, from the text to what the renderer and the physics make of it.
 
 use crate::{Shape, Target};
-use assets::Asset;
+use assets::{Asset, Transparency};
 use glam::Vec3;
 use map_api::*;
-use map_build::{Level, Part};
+use map_build::{Level, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
@@ -34,6 +34,12 @@ const WORDS: Shape = Shape::Text(&[
     "color",
     "brightness",
     "radius",
+    "size",
+    "toward",
+    "cone",
+    "sky",
+    "sun",
+    "direction",
     "facing",
     "crate",
     "bricks",
@@ -53,7 +59,9 @@ const WORDS: Shape = Shape::Text(&[
 const SMALL: &str = "isotope-map 1
 ambient 10 20 30
 light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
-light at -3 2 0.5 radius 4
+light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
+sky color 100 150 255 brightness 0.5
+sun direction 1 2 -3 color 255 255 200 brightness 2
 spawn at 0 0 0 facing 90
 spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
@@ -111,9 +119,16 @@ pub const BUILD: Target = Target {
         let Ok(map) = map_text::parse(input) else {
             return false;
         };
-        // Every second texture is glass.
-        let see_through: Vec<_> = (0..map.textures.len()).map(|i| i % 2 == 1).collect();
-        let Ok(level) = map_build::build(&map, &see_through) else {
+        // Every second texture is glass, and every third shines.
+        let surfaces = (0..map.textures.len()).map(|i| Surface {
+            alpha: 0.5,
+            transparency: [Transparency::None, Transparency::Blended][i % 2],
+            light: [0.0, 0.0, 5.0][i % 3],
+            ..Surface::default()
+        });
+        let surfaces: Vec<_> = surfaces.collect();
+        let settings = Settings::new(Quality::Preview);
+        let Ok(level) = map_build::build(&map, &surfaces, settings) else {
             return false;
         };
         check_level(&level);
@@ -342,9 +357,17 @@ fn check_map(map: &Map) {
         assert!(entity.properties.iter().all(|(_, v)| v.len() <= MAX_VALUE));
     }
     let inside = |p: Vec3| p.is_finite() && p.abs().max_element() <= MAX_COORDINATE;
-    assert!(map.ambient.is_finite());
+    assert!(map.ambient.is_finite() && map.sky.is_finite());
+    let is_direction = |d: Vec3| (d.length() - 1.0).abs() < 1e-3;
+    if let Some(sun) = map.sun {
+        assert!(is_direction(sun.direction) && sun.color.is_finite());
+    }
     for light in &map.lights {
         assert!(inside(light.position) && light.color.is_finite() && light.radius > 0.0);
+        assert!((0.0..=10.0).contains(&light.size));
+        if let Some(cone) = light.cone {
+            assert!(is_direction(cone.direction) && cone.edge < cone.full);
+        }
     }
     for spawn in &map.spawns {
         assert!(inside(spawn.position) && spawn.yaw.is_finite() && spawn.line.is_some());

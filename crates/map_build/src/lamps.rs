@@ -188,7 +188,8 @@ impl Lamp {
             return None;
         }
         // Ends at zero, without a visible edge.
-        let left = 1.0 - from_middle * from_middle;
+        let square = from_middle * from_middle;
+        let left = 1.0 - square * square;
         let strength = facing * left * left;
         let strength = match &self.kind {
             Kind::Sun => unreachable!("handled above"),

@@ -87,20 +87,32 @@ pub fn open_parts(
     let normal = face.plane.normal;
     let mut open = vec![face.corners().to_vec()];
     let (min, max) = bounds(face.corners());
-    for (index, cover) in rays
-        .near(min - TOUCH, max + TOUCH)
-        .into_iter()
-        .map(|i| solid[i])
-    {
+    if cuts.0 == 0 {
+        return open;
+    }
+    let near = rays.near(min - TOUCH, max + TOUCH);
+    cuts.0 = cuts.0.saturating_sub(near.len());
+    for (index, cover) in near.into_iter().map(|i| solid[i]) {
         if index == brush {
             continue;
         }
         // Behind these, both the face and what is just above it are covered.
-        let sides = cover.faces().iter().map(|side| {
-            let lift = side.plane.normal.dot(normal).max(0.0) * TOUCH;
-            (side.plane.normal, side.plane.distance - lift)
-        });
-        let sides: Vec<(Vec3, f32)> = sides.collect();
+        let mut sides: Vec<(Vec3, f32)> = Vec::new();
+        let mut touches = true;
+        for side in cover.faces() {
+            let (along, distance) = (side.plane.normal, side.plane.distance);
+            let slope = along.dot(normal);
+            let distance = distance - slope.max(0.0) * TOUCH;
+            if slope.abs() < 0.9999 {
+                sides.push((along, distance));
+            } else {
+                // It runs along the face, so it covers all of it or nothing.
+                touches &= along.dot(face.corners()[0]) < distance + SAME;
+            }
+        }
+        if !touches {
+            continue;
+        }
         let inside = |part: &[Vec3]| {
             let mut left = part.to_vec();
             for &(normal, distance) in &sides {
@@ -108,6 +120,9 @@ pub fn open_parts(
             }
             left
         };
+        if open.len() >= MAX_OF_FACE || cuts.0 == 0 {
+            break;
+        }
         cuts.0 = cuts.0.saturating_sub(sides.len());
         if !separates(&inside(face.corners()), normal) {
             continue;
@@ -115,8 +130,7 @@ pub fn open_parts(
         let mut next = Vec::new();
         for part in open {
             cuts.0 = cuts.0.saturating_sub(sides.len());
-            let is_full = next.len() >= MAX_OF_FACE || cuts.0 == 0;
-            if is_full || area(&inside(&part), normal) < NO_AREA {
+            if area(&inside(&part), normal) < NO_AREA {
                 next.push(part);
                 continue;
             }

@@ -45,6 +45,8 @@ struct Effort {
     shadow: [usize; 2],
     /// Rays in all directions, for each bounce.
     bounces: &'static [usize],
+    /// If the map is more work than this, the points are further apart.
+    work: f32,
 }
 
 impl Effort {
@@ -54,11 +56,13 @@ impl Effort {
                 spacing: 0.5,
                 shadow: [2, 8],
                 bounces: &[48],
+                work: 2e8,
             },
             Quality::Full => Self {
                 spacing: 0.125,
                 shadow: [SPOTS, lamps::MAX_POINTS],
                 bounces: &[32, 32, 256],
+                work: 2e9,
             },
         }
     }
@@ -439,13 +443,19 @@ impl<'a> Solver<'a> {
                 faces().map(|(_, _, face)| of_face(face)).sum()
             };
             let (fine, coarse) = (points(spacing), points(spacing.max(BOUNCE_SPACING)));
-            if fine <= MAX_POINTS && fine * point + coarse * ray < MAX_WORK as f32 * 0.7 {
-                return Ok(spacing);
+            let work = fine * point + coarse * ray;
+            let is_last = spacing * SQRT_2 > MAX_SPACING * 1.01;
+            if fine > MAX_POINTS || work > self.effort.work && !is_last {
+                spacing *= SQRT_2;
+                continue;
             }
-            spacing *= SQRT_2;
-            if spacing > MAX_SPACING * 1.01 {
-                return Err(TOO_CROWDED);
-            }
+            // The rest is for what the samples missed.
+            let is_too_much = work > MAX_WORK as f32 * 0.7;
+            return if is_too_much {
+                Err(TOO_CROWDED)
+            } else {
+                Ok(spacing)
+            };
         }
     }
 
@@ -726,7 +736,7 @@ impl<'a> Solver<'a> {
 fn fill(mut points: Vec<Option<Vec3>>, width: usize) -> Option<Lights> {
     let near = |i: usize| {
         let sides = [
-            (i % width > 0).then(|| i - 1),
+            (!i.is_multiple_of(width)).then(|| i - 1),
             (i % width + 1 < width).then_some(i + 1),
             i.checked_sub(width),
             Some(i + width),

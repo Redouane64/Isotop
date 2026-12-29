@@ -6,9 +6,9 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 /// How much work a map may be, counted in shapes and boxes that lines are
-/// compared with. That is about a minute and a half on one core of a computer
-/// from 2020.
-pub const MAX_WORK: u64 = 10_000_000_000;
+/// compared with. One core of a computer from 2020 does about 100 million in a
+/// second.
+pub const MAX_WORK: u64 = 6_000_000_000;
 pub const TOO_CROWDED: &str = "the map has too many shapes and lights close together to light";
 const STOPPED: &str = "the light is no longer needed";
 

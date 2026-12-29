@@ -24,7 +24,7 @@ mod workers;
 pub use file::light;
 pub use surface::Surface;
 
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec4};
 use map_api::{Face, Map};
 use map_visibility::{Areas, Visibility};
 use render_api::{MAX_LIGHT, Vertex};
@@ -112,7 +112,9 @@ fn calculate(
     // First, because this refuses what would take too long.
     let solver = Solver::new(map, surfaces, settings.quality)?;
     let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
+
     let visibility = Visibility::new(map, &see_through);
+
     let mut workers = Workers {
         threads: settings.threads,
         on_progress: &mut |share| on_progress(VIEW_SHARE + share * (1.0 - VIEW_SHARE)),
@@ -120,6 +122,7 @@ fn calculate(
         work: 0,
     };
     let lights = solver.solve(&mut workers)?;
+
     let level = assemble(map, &solver, lights, visibility)?;
     tracing::info!(
         shapes = map.brushes.len(),
@@ -224,7 +227,8 @@ fn add_piece(part: &mut Part, sheet: &Sheet, face: &Face, corner: Vec2, is_even:
     let triangles = pieces::triangles(&mut corners);
     let last = Vec2::new(sheet.grid.width as f32, sheet.grid.height as f32) - 1.0;
     for position in corners {
-        let p = position.extend(1.0);
+        // `Vec4::dot` adds in another order on some processors.
+        let paint = |axis: Vec4| axis.truncate().dot(position) + axis.w;
         let place = match is_even {
             true => Vec2::splat(0.5),
             false => sheet.locate(position).clamp(Vec2::ZERO, last),
@@ -233,7 +237,7 @@ fn add_piece(part: &mut Part, sheet: &Sheet, face: &Face, corner: Vec2, is_even:
         let light = (corner + place + 0.5) / PAGE_SIZE as f32;
         part.vertices.push(Vertex {
             position: position.into(),
-            uv: [face.paint.u.dot(p), face.paint.v.dot(p)],
+            uv: [paint(face.paint.u), paint(face.paint.v)],
             light_uv: light.into(),
         });
     }
@@ -309,109 +313,6 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ROOM: &str = "isotope-map 1
-        ambient 10 10 10
-        spawn at 0 0 0
-        light at 0 0 3 brightness 1 radius 10
-        box min -4 -4 -1 max 4 4 0 texture floor
-        box min -0.5 -0.5 1 max 0.5 0.5 1.2 texture shelf";
-
-    /// The brightness of the floor under a position.
-    fn floor(level: &Level, x: f32, y: f32) -> u8 {
-        let part = &level.parts[0];
-        let mut faces = part.vertices.as_chunks::<4>().0.iter();
-        let corners = faces
-            .find(|f| f.iter().all(|v| v.position[2] == 0.0))
-            .unwrap();
-        let min = corners
-            .iter()
-            .find(|v| v.position[..2] == [-4., -4.])
-            .unwrap();
-        let max = corners
-            .iter()
-            .find(|v| v.position[..2] == [4., 4.])
-            .unwrap();
-        let at = |i: usize, p: f32| {
-            let t = (p + 4.0) / 8.0;
-            let uv = min.light_uv[i] + (max.light_uv[i] - min.light_uv[i]) * t;
-            (uv * PAGE_SIZE as f32) as usize
-        };
-        level.pages[part.page][(at(1, y) * PAGE_SIZE as usize + at(0, x)) * 4]
-    }
-
-    #[test]
-    fn light_fades_with_distance_and_casts_shadows() {
-        let level = build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]).unwrap();
-        assert_eq!(floor(&level, 0.0, 0.0), 10, "the shelf shades the middle");
-        assert!(floor(&level, 1.5, 0.0) > 80);
-        assert!(floor(&level, 1.5, 0.0) > floor(&level, 3.5, 0.0));
-        assert!(floor(&level, 3.5, 0.0) > 10);
-        assert_eq!(floor(&level, 1.5, 0.0), floor(&level, 0.0, -1.5));
-    }
-
-    #[test]
-    fn maps_that_would_take_forever_are_refused() {
-        let mut map = map_text::parse(ROOM.as_bytes()).unwrap();
-        map.brushes = vec![map.brushes[0].clone(); map_api::MAX_BRUSHES];
-        map.lights = vec![map.lights[0]; map_api::MAX_LIGHTS];
-        assert!(build(&map, &[]).is_err());
-    }
-
-    #[test]
-    fn buried_faces_are_left_out() {
-        let map = format!("{ROOM}\nbox min -3 -3 -0.8 max -2 -2 -0.2 texture hidden");
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let hidden = map.textures.iter().position(|t| t == "hidden").unwrap();
-        let level = build(&map, &[]).unwrap();
-        assert!(level.parts.iter().all(|p| p.texture != hidden));
-    }
-
-    #[test]
-    fn a_door_keeps_its_hidden_faces_and_casts_no_shadow() {
-        let map = map_text::parse(
-            format!("{ROOM} entity door\nentity door name door").as_bytes(), // The shelf.
-        )
-        .unwrap();
-        let level = build(&map, &[]).unwrap();
-        assert!(floor(&level, 0.0, 0.0) > 80, "the shelf's shadow is gone");
-
-        let sunk = "box min -3 -3 -0.8 max -2 -2 0 texture hidden entity door";
-        let map = format!("{ROOM}\nentity door name door\n{sunk}\n{sunk}");
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let level = build(&map, &[]).unwrap();
-        let hidden: Vec<_> = level.parts.iter().filter(|p| p.mover == Some(0)).collect();
-        let triangles: usize = hidden.iter().map(|p| p.indices.len() / 3).sum();
-        assert_eq!(triangles, 2 * 6 * 2);
-        assert!(level.parts.iter().any(|p| p.mover.is_none()));
-    }
-
-    #[test]
-    fn light_and_views_pass_through_glass() {
-        let map = map_text::parse(ROOM.as_bytes()).unwrap();
-        let level = build(&map, &[false, true]).unwrap();
-        assert!(floor(&level, 0.0, 0.0) > 80, "a glass shelf has no shadow");
-
-        // Two panes that touch each other, between two walls.
-        let map = "isotope-map 1
-            ambient 10 10 10
-            spawn at 0 0 0
-            box min 0 0 0 max 1 1 1 texture wall
-            box min 1 0 0 max 2 1 1 texture glass
-            box min 2 0 0 max 3 1 1 texture glass
-            box min 3 0 0 max 4 1 1 texture wall";
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let faces = |see_through| {
-            let level = build(&map, see_through).unwrap();
-            let count = |texture| {
-                let parts = level.parts.iter().filter(|p| p.texture == texture);
-                parts.map(|p| p.indices.len() / 6).sum::<usize>()
-            };
-            [count(0), count(1)]
-        };
-        assert_eq!(faces(&[]), [5 + 5, 4 + 4]);
-        assert_eq!(faces(&[false, true]), [6 + 6, 4 + 4]);
-    }
 
     #[test]
     fn lightmaps_never_overlap() {

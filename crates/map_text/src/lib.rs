@@ -4,7 +4,7 @@
 //! Isotope's own map format: text that people and coding agents can write, and
 //! that Git can compare. `docs/maps.md` describes it.
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{Vec3, Vec4};
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
 use std::collections::HashMap;
@@ -535,9 +535,9 @@ fn solid(
     }
 
     let middle = (min + max) / 2.0;
-    // `f32::sin` differs between systems, and maps must not.
-    let (sin, cos) = libm::sincosf(turn.to_radians() / 2.0);
-    let rotation = Quat::from_xyzw(0.0, 0.0, sin, cos);
+    // `f32::sin` and `Quat` differ between systems, and maps must not.
+    let (sin, cos) = libm::sincosf(turn.to_radians());
+    let rotate = |v: Vec3| Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z);
     let sides: Vec<_> = normals
         .into_iter()
         .map(|normal| {
@@ -557,9 +557,9 @@ fn solid(
                         (1.0 / extent, 0.5 - along.dot(middle) / extent)
                     }
                 };
-                turned(along * scale, offset, middle, rotation)
+                turned(along * scale, offset, middle, rotate)
             };
-            let plane = turned(normal, -distance, middle, rotation);
+            let plane = turned(normal, -distance, middle, rotate);
             (
                 Plane {
                     normal: plane.truncate(),
@@ -577,8 +577,8 @@ fn solid(
 }
 
 /// `along.dot(p) + offset`, for a point that is then turned around `middle`.
-fn turned(along: Vec3, offset: f32, middle: Vec3, rotation: Quat) -> Vec4 {
-    let after = rotation * along;
+fn turned(along: Vec3, offset: f32, middle: Vec3, rotate: impl Fn(Vec3) -> Vec3) -> Vec4 {
+    let after = rotate(along);
     after.extend(offset + along.dot(middle) - after.dot(middle))
 }
 

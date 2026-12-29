@@ -11,6 +11,7 @@ use game_shared::protocol::{MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
+use map_build::{Quality, Settings};
 use net_memory::Network;
 use physics_api::{Bounds, Command, PlayerState};
 use render_api::{Frame, Overlay, Renderer, Target};
@@ -55,7 +56,12 @@ pub fn map_read() -> Box<dyn FnMut()> {
 pub fn map_light() -> Box<dyn FnMut()> {
     let map = load_map();
     Box::new(move || {
-        let level = map_build::build(black_box(&map), &[]).unwrap();
+        // Only the work of this thread is counted.
+        let settings = Settings {
+            quality: Quality::Full,
+            threads: 1,
+        };
+        let level = map_build::build(black_box(&map), &[], settings).unwrap();
         assert!(!black_box(level).parts.is_empty());
     })
 }

@@ -111,6 +111,7 @@ scale = 2.5
 transparency = \"blended\"
 scroll = [ 0.25 , -1 ]
 glow = 0.5
+light = 20
 surface = 'water'
 ";
 
@@ -124,6 +125,7 @@ pub const MATERIAL_FILE: Target = Target {
         "texture",
         "scale",
         "glow",
+        "light",
         "\"none\"",
         "\"cut-out\"",
         "nan",
@@ -178,6 +180,7 @@ pub const MATERIAL: Target = Target {
         assert!(material.surface.as_deref().is_none_or(Material::is_name));
         assert!((0.125..=16.0).contains(&material.scale));
         assert!((0.0..=1.0).contains(&material.glow));
+        assert!((0.0..=1000.0).contains(&material.light));
         assert!(material.scroll.iter().all(|speed| speed.abs() <= 16.0));
         assert_eq!(material.encode(), input);
         true

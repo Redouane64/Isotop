@@ -258,6 +258,11 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
+    const SETTINGS: Settings = Settings {
+        quality: crate::Quality::Preview,
+        threads: 1,
+    };
+
     const ROOM: &str = "isotope-map 1
         ambient 10 10 10
         light at 0 0 3 radius 10
@@ -267,16 +272,16 @@ mod tests {
 
     /// Returns the level, and whether it was calculated.
     fn open(map: &str, folder: &Path) -> (Vec<u8>, bool) {
-        open_with(map, &[false, false], folder)
+        open_with(map, &[Surface::default(); 2], folder)
     }
 
-    fn open_with(map: &str, see_through: &[bool], folder: &Path) -> (Vec<u8>, bool) {
+    fn open_with(map: &str, surfaces: &[Surface], folder: &Path) -> (Vec<u8>, bool) {
         let map = map_text::parse(map.as_bytes()).unwrap();
         // As a program does that starts again.
         let cache = Cache::open(folder).unwrap();
         let assets = Assets::new(vec![], Default::default(), Some(cache));
         let mut calculated = false;
-        let level = light(&map, see_through, &assets, |_| {
+        let level = light(&map, surfaces, SETTINGS, &assets, |_| {
             calculated = true;
             true
         });
@@ -293,7 +298,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("isotope-light-{}", std::process::id()));
         let (level, calculated) = open(ROOM, &folder);
         assert!(calculated);
-        let built = crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]);
+        let built = crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[], SETTINGS);
         assert!(level == built.unwrap().encode());
         assert!(open(ROOM, &folder) == (level.clone(), false));
 
@@ -311,6 +316,10 @@ mod tests {
             ("ambient 10", "ambient 11"),
             ("light at 0", "light at 1"),
             ("radius 10", "radius 11"),
+            ("radius 10", "radius 10 size 0.3"),
+            ("radius 10", "radius 10 toward 0 0 0"),
+            ("spawn at 0 0 0", "spawn at 0 0 0\nsky"),
+            ("spawn at 0 0 0", "spawn at 0 0 0\nsun direction 1 1 -1"),
             ("max 1 1 1", "max 1 1 1.5"),
             ("texture crate", "texture crate fit"),
             ("texture crate", "texture floor"),
@@ -318,7 +327,11 @@ mod tests {
             let (other, calculated) = open(&ROOM.replace(old, new), &folder);
             assert!(calculated && other != level, "{new}");
         }
-        let (other, calculated) = open_with(ROOM, &[false, true], &folder);
+        let glass = Surface {
+            transparency: assets::Transparency::Blended,
+            ..Surface::default()
+        };
+        let (other, calculated) = open_with(ROOM, &[Surface::default(), glass], &folder);
         assert!(calculated && other != level);
 
         // Shapes that move are another part, and light passes them.
@@ -348,7 +361,7 @@ mod tests {
                 Default::default(),
                 Some(Cache::open(&folder).unwrap()),
             );
-            let source = source(&map, &[false, false]);
+            let source = source(&map, &[Surface::default(); 2], SETTINGS);
             let written = assets.derive(RECIPE, &source, |_| true, || Ok(forged));
             assert!(written.is_ok() && file.exists());
             assert!(open(ROOM, &folder) == (level.clone(), true));
@@ -360,16 +373,17 @@ mod tests {
     fn progress_grows_and_can_be_ended() {
         let map = map_text::parse(ROOM.as_bytes()).unwrap();
         let mut shares = Vec::new();
-        calculate(&map, &[], |share| {
+        calculate(&map, &[], SETTINGS, |share| {
             shares.push(share);
             true
         })
         .unwrap();
         assert!(shares.is_sorted());
-        assert_eq!((shares.len(), shares.last()), (12, Some(&1.0)));
+        assert!(shares.len() > 12 && shares[0] < 0.2);
+        assert!((shares[shares.len() - 1] - 1.0).abs() < 1e-3);
 
         let mut calls = 0;
-        let ended = calculate(&map, &[], |_| {
+        let ended = calculate(&map, &[], SETTINGS, |_| {
             calls += 1;
             calls < 3
         });
@@ -380,7 +394,8 @@ mod tests {
     #[test]
     fn impossible_levels_are_refused() {
         type Damage = fn(&mut Level);
-        let level = || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[]).unwrap();
+        let level =
+            || crate::build(&map_text::parse(ROOM.as_bytes()).unwrap(), &[], SETTINGS).unwrap();
         assert!(Level::decode(&level().encode()).is_ok());
         let damages: [Damage; 10] = [
             |level| level.parts[0].indices.clear(),
