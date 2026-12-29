@@ -6,12 +6,15 @@
 use assets::{Asset, Assets, Embedded};
 use glam::Vec2;
 use modules::assemble;
+use std::sync::Arc;
 use ui::{Font, FontModule, TextStyle, Ui, import};
 
 const SANS: &[u8] = include_bytes!("../fonts/NotoSans.ttf");
 const ARABIC: &[u8] = include_bytes!("../fonts/NotoSansArabic.ttf");
+/// Made with fonttools. It has 12 rules, and each turns every letter into 20.
+const EXPLOSION: &[u8] = include_bytes!("explosion.ttf");
 
-fn load(file: &'static [u8]) -> (std::sync::Arc<Font>, Option<assets::Error>) {
+fn load(file: &'static [u8]) -> (Arc<Font>, Option<assets::Error>) {
     let files: &'static [(&str, &[u8])] = vec![(Font::NAME, file)].leak();
     let importers = assemble(&[&FontModule]).unwrap().take().unwrap();
     let assets = Assets::new(vec![Box::new(Embedded(files))], importers, None);
@@ -68,4 +71,15 @@ fn a_broken_font_is_reported_and_text_stays_readable() {
 fn a_font_keeps_its_bytes() {
     let font = import(SANS).unwrap();
     assert!(font.encode() == SANS);
+}
+
+#[test]
+fn a_font_that_multiplies_letters_draws_none_of_them() {
+    let mut ui = Ui::new();
+    ui.set_font(Arc::new(import(EXPLOSION).unwrap()));
+    assert_eq!(measure(&mut ui, "Hello").x, 0.0);
+    // Without a limit, this takes 13 seconds and 1.7 GB.
+    assert_eq!(measure(&mut ui, &"Hello".repeat(1000)).x, 0.0);
+    // Letters that it lacks still come from the engine.
+    assert!(measure(&mut ui, "1").x > 0.0);
 }
