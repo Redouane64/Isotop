@@ -22,6 +22,7 @@ use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::fmt;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 const RESEND: Duration = Duration::from_millis(300);
@@ -83,7 +84,7 @@ pub struct Session {
 
 struct World {
     session: u64,
-    map: Map,
+    map: Arc<Map>,
     yaw: f32,
     physics: Box<dyn Physics>,
     last_heard: Duration,
@@ -134,7 +135,7 @@ impl Session {
     }
 
     /// The map to show and which way to look at first, once joined.
-    pub fn map(&self) -> Option<(&Map, f32)> {
+    pub fn map(&self) -> Option<(&Arc<Map>, f32)> {
         self.world.as_ref().map(|w| (&w.map, w.yaw))
     }
 
@@ -239,7 +240,7 @@ impl Session {
                     session,
                     yaw,
                     physics: (self.physics.create)(&map),
-                    map,
+                    map: Arc::new(map),
                     last_heard: now,
                     player: None,
                     commands: VecDeque::new(),

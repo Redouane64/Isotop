@@ -4,9 +4,10 @@
 //! Commands that compile, play and show a map.
 
 use assets::{Assets, Texture};
-use commands::{Command, Context, Error, Problem};
+use commands::{Command, Context, Error, Pictures, Problem};
 use content::Maps;
-use game_client::scene::{MAX_TEXTURE_BYTES, Scene, TOO_MANY_TEXTURES, camera};
+use game_client::loading::{MAX_TEXTURE_BYTES, TOO_MANY_TEXTURES};
+use game_client::scene::{Scene, camera};
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
@@ -33,7 +34,8 @@ pub fn commands() -> [Command; 3] {
         Command::read_only(
             "compile-map",
             "Compiles a map with its light, as the game does when it opens one, and says what is \
-             in it. Writes no file.",
+             in it. Writes no file to the project, but keeps the light on this computer, so \
+             that the game opens the map faster.",
             compile_map,
         ),
         Command::read_only(
@@ -139,7 +141,8 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         line: None,
         fix: fix.map(String::from),
     };
-    let level = map_build::build(map).map_err(|message| refused(message, None))?;
+    let level = map_build::light(map, &loaded.assets, |_| true)
+        .map_err(|error| refused(&error.to_string(), None))?;
     // A game may have no entity types.
     let types: EntityTypes = loaded.registry.take().unwrap_or_default();
     let mut world = World::new(types, TICK);
@@ -395,6 +398,9 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
     let picture = encode(&image).map_err(Error::failed)?;
     let workspace = context.get::<Workspace>()?;
     workspace.write_new("output", &input.output, &picture)?;
+    if let Ok(pictures) = context.get_mut::<Pictures>() {
+        pictures.0.push(picture);
+    }
     Ok(Saved {
         output: input.output,
         map: loaded.file,

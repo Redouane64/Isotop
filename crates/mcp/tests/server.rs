@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Talks to a real server over the network, as agents, web pages and attackers do.
+
+use commands::{Command, Commands, Context, Error, Pictures};
+use mcp::{MAX_CONNECTIONS, Mcp};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::channel;
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Text {
+    /// Any text.
+    text: String,
+}
+
+static DELETED: AtomicUsize = AtomicUsize::new(0);
+
+fn commands() -> Commands {
+    let mut commands = Commands::default();
+    for command in [
+        Command::read_only("echo", "Returns its input.", |_, input: Text| Ok(input)),
+        Command::read_only("length", "Counts.", |_, input: Text| Ok(input.text.len())),
+        Command::changes_project("draw", "Draws.", |context, input: Text| {
+            let pictures = context.get_mut::<Pictures>()?;
+            pictures.0.push(b"a picture".into());
+            Ok(input)
+        }),
+        Command::needs_confirmation("delete", "Deletes everything.", |_, input: Text| {
+            DELETED.fetch_add(1, SeqCst);
+            Ok(input)
+        }),
+        Command::read_only("fail", "Fails.", |_, _: Text| -> Result<Text, _> {
+            Err(Error::Failed {
+                message: "unknown statement".into(),
+                file: Some("game/maps/a.map".into()),
+                line: Some(4),
+                fix: Some("remove it".into()),
+            })
+        }),
+    ] {
+        commands.register(command).unwrap();
+    }
+    commands
+}
+
+struct Session {
+    host: String,
+    secret: String,
+}
+
+/// Runs until the tests end.
+fn session() -> Session {
+    let (sender, started) = channel();
+    std::thread::spawn(move || {
+        let server = Mcp.start("Be careful.".into()).unwrap();
+        let url = server.url();
+        let host = url.strip_prefix("http://").unwrap();
+        let host = host.strip_suffix("/mcp").unwrap().to_string();
+        let secret = server.secret().to_string();
+        sender.send(Session { host, secret }).unwrap();
+        let (commands, mut context) = (commands(), Context::default());
+        loop {
+            server.answer_next(&commands, &mut context);
+        }
+    });
+    started.recv().unwrap()
+}
+
+/// The status, the whole head, and the body as JSON.
+type Answer = (u16, String, Value);
+
+impl Session {
+    fn send(&self, bytes: &[u8]) -> Answer {
+        let mut stream = TcpStream::connect(&self.host).unwrap();
+        // It may refuse what it has not read to the end.
+        let _ = stream.write_all(bytes);
+        answer(stream)
+    }
+
+    /// Sends headers that `change` has replaced or added. An empty value leaves
+    /// one out.
+    fn post(&self, change: &[(&str, &str)], body: &str) -> Answer {
+        let authorization = format!("Bearer {}", self.secret);
+        let length = body.len().to_string();
+        let mut headers = vec![
+            ("Host", self.host.as_str()),
+            ("Authorization", &authorization),
+            ("Content-Type", "application/json"),
+            ("Content-Length", &length),
+            ("Accept", "application/json, text/event-stream"),
+        ];
+        headers.retain(|(name, _)| !change.iter().any(|(changed, _)| changed == name));
+        headers.extend(change.iter().filter(|(_, value)| !value.is_empty()));
+        let headers = headers.iter().map(|(n, v)| format!("{n}: {v}\r\n"));
+        let headers: String = headers.collect();
+        self.send(format!("POST /mcp HTTP/1.1\r\n{headers}\r\n{body}").as_bytes())
+    }
+
+    fn ask(&self, method: &str, mut params: Value) -> Answer {
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        });
+        let name = params["name"].as_str().unwrap_or_default().to_string();
+        let headers = [
+            ("MCP-Protocol-Version", "2026-07-28"),
+            ("Mcp-Method", method),
+            ("Mcp-Name", &name),
+        ];
+        self.post(&headers, &message(method, params))
+    }
+
+    fn call(&self, name: &str, more: Value) -> Value {
+        let mut params = json!({ "name": name, "arguments": { "text": "hi" } });
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let (status, _, body) = self.ask("tools/call", params);
+        assert_eq!(status, 200, "{body}");
+        body["result"].clone()
+    }
+}
+
+fn message(method: &str, params: Value) -> String {
+    json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string()
+}
+
+fn answer(mut stream: TcpStream) -> Answer {
+    let mut text = String::new();
+    stream.read_to_string(&mut text).unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").expect("an HTTP answer");
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    let body = match body {
+        "" => Value::Null,
+        body => serde_json::from_str(body).unwrap(),
+    };
+    (status, head.to_lowercase(), body)
+}
+
+#[test]
+fn commands_are_tools() {
+    let session = session();
+    let (status, _, body) = session.ask("tools/list", json!({}));
+    assert_eq!((status, &body["id"]), (200, &json!(7)));
+    let result = &body["result"];
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["cacheScope"], "private");
+    assert!(result["ttlMs"].is_u64());
+    let tools = result["tools"].as_array().unwrap();
+    let tool = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    let commands = commands();
+    for command in commands.list() {
+        assert_eq!(tool(&command.name)["inputSchema"], command.input_schema);
+    }
+    let echo = tool("echo");
+    assert_eq!(echo["description"], "Returns its input.");
+    assert_eq!(echo["outputSchema"]["required"], json!(["text"]));
+    assert_eq!(echo["annotations"]["readOnlyHint"], true);
+    assert_eq!(tool("draw")["annotations"]["readOnlyHint"], false);
+    assert_eq!(tool("draw")["annotations"]["destructiveHint"], false);
+    assert_eq!(tool("delete")["annotations"]["destructiveHint"], true);
+    assert!(tool("length")["outputSchema"].is_null());
+
+    let result = session.call("echo", json!({}));
+    assert_eq!(result["structuredContent"], json!({ "text": "hi" }));
+    assert_eq!(
+        result["content"],
+        json!([{ "type": "text", "text": r#"{"text":"hi"}"# }])
+    );
+    let result = session.call("length", json!({}));
+    assert_eq!(result["content"][0]["text"], "2");
+    assert!(result["structuredContent"].is_null());
+}
+
+#[test]
+fn pictures_are_images_and_belong_to_one_call() {
+    let session = session();
+    let result = session.call("draw", json!({}));
+    let picture = json!({ "type": "image", "data": "YSBwaWN0dXJl", "mimeType": "image/png" });
+    assert_eq!(result["content"][1], picture);
+    let next = session.call("echo", json!({}));
+    assert_eq!(next["content"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn errors_tell_an_agent_what_to_do() {
+    let session = session();
+    let error = |name, more| {
+        let result = session.call(name, more);
+        assert_eq!(result["isError"], true);
+        assert!(result["structuredContent"].is_null());
+        serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let expected = json!({
+        "error": "failed", "message": "unknown statement", "file": "game/maps/a.map",
+        "line": 4, "fix": "remove it",
+    });
+    assert_eq!(error("fail", json!({})), expected);
+    let wrong = error("echo", json!({ "arguments": { "text": 5 } }));
+    assert_eq!(wrong["problems"][0]["field"], "text");
+    assert_eq!(wrong["message"], "text: expected text, found 5");
+
+    let unknown = session.ask("tools/call", json!({ "name": "gone" })).2;
+    assert_eq!(unknown["error"]["code"], -32602);
+}
+
+#[test]
+fn an_agent_cannot_confirm_a_call() {
+    let session = session();
+    for more in [
+        json!({}),
+        json!({ "confirmed": true, "confirm": true }),
+        json!({ "inputResponses": { "confirm": { "action": "accept" } }, "requestState": "yes" }),
+    ] {
+        let result = session.call("delete", more);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        let error: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(result["isError"], true);
+        assert_eq!(error["error"], "needs_confirmation");
+        assert!(error["fix"].as_str().unwrap().contains("Tell them"));
+    }
+    let arguments = json!({ "arguments": { "text": "hi", "confirmed": true } });
+    let result = session.call("delete", arguments);
+    assert_eq!(result["isError"], true);
+    assert_eq!(DELETED.load(SeqCst), 0);
+}
+
+#[test]
+fn a_web_page_gets_nothing() {
+    let session = session();
+    let list = message("tools/list", json!({}));
+    let version = ("MCP-Protocol-Version", "2025-11-25");
+    assert_eq!(session.post(&[version], &list).0, 200);
+    let own = format!("http://{}", session.host);
+    let port = session.host.split_once(':').unwrap().1;
+    let rebound = format!("evil.example:{port}");
+    let localhost = format!("localhost:{port}");
+    // Even a page that knows the secret.
+    for header in [
+        ("Origin", "https://evil.example"),
+        ("Origin", "null"),
+        ("Origin", &own),
+        ("Host", &rebound),
+        ("Host", "evil.example"),
+        ("Host", &localhost),
+        ("Host", ""),
+    ] {
+        let (status, head, body) = session.post(&[version, header], &list);
+        assert_eq!(status, 403, "{header:?}");
+        assert!(body["result"].is_null());
+        assert!(!head.contains("access-control"), "{head}");
+    }
+    // What a browser asks before it sends a header such as Authorization.
+    let ask = format!(
+        "OPTIONS /mcp HTTP/1.1\r\nHost: {}\r\nOrigin: https://evil.example\r\n\
+         Access-Control-Request-Method: POST\r\n\
+         Access-Control-Request-Headers: authorization\r\n\r\n",
+        session.host
+    );
+    let (status, head, _) = session.send(ask.as_bytes());
+    assert_eq!(status, 403);
+    assert!(!head.contains("access-control"), "{head}");
+}
+
+#[test]
+fn every_session_has_its_own_secret() {
+    let (session, other) = (session(), session());
+    assert_eq!(session.secret.len(), 64);
+    assert_ne!(session.secret, other.secret);
+    let list = message("tools/list", json!({}));
+    let theirs = format!("Bearer {}", other.secret);
+    let short = format!("Bearer {}", &session.secret[..63]);
+    let long = format!("Bearer {}0", session.secret);
+    for wrong in [
+        "",
+        "Bearer",
+        "Bearer ",
+        &theirs,
+        &short,
+        &long,
+        &session.secret,
+    ] {
+        let (status, head, _) = session.post(&[("Authorization", wrong)], &list);
+        assert_eq!(status, 401, "{wrong}");
+        assert!(head.contains("www-authenticate: bearer"));
+        assert!(!head.contains(&session.secret));
+    }
+}
+
+#[test]
+fn it_listens_only_to_this_computer() {
+    assert!(session().host.starts_with("127.0.0.1:"));
+}
+
+#[test]
+fn only_reasonable_requests_are_read() {
+    let session = session();
+    let list = message("tools/list", json!({}));
+    let version = ("MCP-Protocol-Version", "2025-11-25");
+    let host = session.host.as_str();
+    let long = "a".repeat(20_000);
+    for (status, header) in [
+        (400, ("Host ", host)),
+        (400, ("host", host)),
+        (411, ("Content-Length", "")),
+        (411, ("Transfer-Encoding", "chunked")),
+        (400, ("Content-Length", "+5")),
+        (400, ("Content-Length", "-5")),
+        (413, ("Content-Length", "2000000")),
+        (413, ("Content-Length", "99999999999999999999999")),
+        (415, ("Content-Type", "text/plain")),
+        (415, ("Content-Type", "")),
+        (431, ("X-Long", &long)),
+    ] {
+        let change = [version, header];
+        assert_eq!(session.post(&change, &list).0, status, "{header:?}");
+    }
+    let many = vec![("X-Many", "1"); 100];
+    assert_eq!(session.post(&many, &list).0, 400);
+    assert_eq!(session.post(&[version], &" ".repeat(1_200_000)).0, 413);
+
+    let head = format!("Host: {host}\r\nAuthorization: Bearer {}", session.secret);
+    let start = |line| {
+        session
+            .send(format!("{line}\r\n{head}\r\n\r\n").as_bytes())
+            .0
+    };
+    assert_eq!(start("GET /mcp HTTP/1.1"), 405);
+    assert_eq!(start("DELETE /mcp HTTP/1.1"), 405);
+    assert_eq!(start("POST /other HTTP/1.1"), 404);
+    assert_eq!(start("hello"), 400);
+    // The server still works.
+    assert_eq!(session.post(&[version], &list).0, 200);
+}
+
+#[test]
+fn messages_follow_the_protocol() {
+    let session = session();
+    let older = [("MCP-Protocol-Version", "2025-11-25")];
+    let code = |answer: Answer| (answer.0, answer.2["error"]["code"].as_i64().unwrap_or(0));
+    let batch = format!("[{}]", message("ping", json!({})));
+    let deep = "[".repeat(100_000);
+    for (body, expected) in [
+        ("", (400, -32700)),
+        ("{", (400, -32700)),
+        (&deep, (400, -32700)),
+        (&batch, (400, -32600)),
+        (r#"{"id":1,"method":"ping"}"#, (400, -32600)),
+        (r#"{"jsonrpc":"2.0","id":1,"result":{}}"#, (400, -32600)),
+        (
+            r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#,
+            (400, -32600),
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#,
+            (400, -32600),
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":[]}"#,
+            (400, -32600),
+        ),
+        (
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            (202, 0),
+        ),
+        (r#"{"jsonrpc":"2.0","id":"a","method":"ping"}"#, (200, 0)),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/list"}"#,
+            (200, -32601),
+        ),
+    ] {
+        assert_eq!(code(session.post(&older, body)), expected, "{body}");
+    }
+
+    let (status, _, body) = session.ask("server/discover", json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(body["result"]["supportedVersions"][0], "2026-07-28");
+    assert_eq!(body["result"]["instructions"], "Be careful.");
+    assert_eq!(
+        code(session.ask("resources/list", json!({}))),
+        (404, -32601)
+    );
+
+    // What the current version repeats in headers must agree with the body.
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let params = json!({ "name": "echo", "arguments": { "text": "" }, "_meta": meta });
+    let call = message("tools/call", params);
+    let post = |version, method, name| {
+        let headers = [
+            ("MCP-Protocol-Version", version),
+            ("Mcp-Method", method),
+            ("Mcp-Name", name),
+        ];
+        code(session.post(&headers, &call))
+    };
+    let current = "2026-07-28";
+    assert_eq!(post(current, "tools/call", "echo"), (200, 0));
+    assert_eq!(post(current, "tools/call", "=?base64?ZWNobw==?="), (200, 0));
+    for (version, method, name) in [
+        ("", "tools/call", "echo"),
+        ("2025-11-25", "tools/call", "echo"),
+        (current, "", "echo"),
+        (current, "tools/list", "echo"),
+        (current, "tools/call", ""),
+        (current, "tools/call", "delete"),
+        (current, "tools/call", "=?base64?!?="),
+    ] {
+        let found = post(version, method, name);
+        assert_eq!(found, (400, -32020), "{version} {method} {name}");
+    }
+    let bare = message("tools/list", json!({}));
+    let headers = [
+        ("MCP-Protocol-Version", current),
+        ("Mcp-Method", "tools/list"),
+    ];
+    assert_eq!(code(session.post(&headers, &bare)), (400, -32602));
+    let unknown = session.post(&[("MCP-Protocol-Version", "1900-01-01")], &bare);
+    assert_eq!(unknown.2["error"]["data"]["requested"], "1900-01-01");
+    assert_eq!(code(unknown), (400, -32022));
+}
+
+#[test]
+fn older_clients_start_with_a_handshake() {
+    let session = session();
+    for (wanted, given) in [
+        ("2025-06-18", "2025-06-18"),
+        ("2025-11-25", "2025-11-25"),
+        ("2024-11-05", "2025-11-25"),
+    ] {
+        let hello = message("initialize", json!({ "protocolVersion": wanted }));
+        let (status, head, body) = session.post(&[], &hello);
+        assert_eq!(status, 200);
+        assert_eq!(body["result"]["protocolVersion"], given);
+        assert_eq!(body["result"]["serverInfo"]["name"], "isotope-editor");
+        assert!(!head.contains("mcp-session-id"));
+    }
+}
+
+#[test]
+fn there_is_a_limit_on_connections() {
+    let session = session();
+    let connect = || TcpStream::connect(&session.host).unwrap();
+    let idle: Vec<_> = (0..MAX_CONNECTIONS).map(|_| connect()).collect();
+    assert_eq!(answer(connect()).0, 503);
+    drop(idle);
+    let list = message("tools/list", json!({}));
+    let works = || {
+        session
+            .post(&[("MCP-Protocol-Version", "2025-11-25")], &list)
+            .0
+            == 200
+    };
+    // The threads need a moment to notice.
+    let freed = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        works()
+    });
+    assert!(freed);
+}
+
+#[test]
+fn nothing_listens_after_the_session() {
+    let server = Mcp.start(String::new()).unwrap();
+    let url = server.url();
+    let host = url.trim_start_matches("http://").trim_end_matches("/mcp");
+    TcpStream::connect(host).unwrap();
+    drop(server);
+    TcpStream::connect(host).unwrap_err();
+}

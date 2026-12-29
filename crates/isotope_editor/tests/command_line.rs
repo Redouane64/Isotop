@@ -43,6 +43,7 @@ fn request(args: &[&str]) -> Result<Request, Error> {
     match parse(args, &commands(), std::io::empty())? {
         Asked::Run(request) => Ok(request),
         Asked::Help(text) => panic!("{text}"),
+        Asked::Serve { project, .. } => panic!("{project}"),
     }
 }
 
@@ -208,5 +209,31 @@ fn no_command_has_an_input_with_the_name_of_an_option() {
             let taken = &info.input_schema["properties"][option];
             assert!(taken.is_null(), "{} has an input {option}", info.name);
         }
+    }
+}
+
+#[test]
+fn agents_connect_only_when_asked_and_with_no_calls_confirmed() {
+    let ask = |args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        parse(args, &commands(), std::io::empty())
+    };
+    let asked = ask(&["--workspace", "projects", "--mcp", "game", "--json"]);
+    assert!(matches!(
+        asked,
+        Ok(Asked::Serve { project, workspace, json: true })
+            if project == "game" && workspace.as_os_str() == "projects"
+    ));
+    for args in [
+        &["--mcp"][..],
+        &["--mcp", "game", "--confirm"],
+        &["--mcp", "game", "echo"],
+        &["--mcp", "game", "--input", "{}"],
+        &["--mcp", "game", "--mcp", "other"],
+    ] {
+        assert!(
+            matches!(ask(args), Err(Error::InvalidInput { .. })),
+            "{args:?}"
+        );
     }
 }

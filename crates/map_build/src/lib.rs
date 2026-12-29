@@ -4,6 +4,10 @@
 //! Turns a map into what a renderer draws: triangles, and lightmaps that hold
 //! how much light reaches every spot, shadows included.
 
+mod file;
+
+pub use file::light;
+
 use glam::{Vec2, Vec3, Vec4};
 use map_api::{Brush, Face, Light, Map};
 use render_api::Vertex;
@@ -37,20 +41,29 @@ pub struct Part {
 
 /// Fails only if the map needs more lightmaps or more work than the limits.
 pub fn build(map: &Map) -> Result<Level, &'static str> {
+    calculate(map, |_| true)
+}
+
+fn calculate(map: &Map, mut on_progress: impl FnMut(f32) -> bool) -> Result<Level, &'static str> {
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
     };
     let mut shelf = Shelf::default();
     let mut work = 0;
-    for face in map.brushes.iter().flat_map(Brush::faces) {
+    let faces: Vec<&Face> = map.brushes.iter().flat_map(Brush::faces).collect();
+    for (done, &face) in (1..).zip(&faces) {
         let grid = Grid::new(face);
         let around = Around::new(map, face);
         work += around.work(map, &grid);
         if work > MAX_WORK {
             return Err("the map has too many shapes and lights close together to light");
         }
-        let Some(light) = grid.light(map, face, &around) else {
+        let light = grid.light(map, face, &around);
+        if !on_progress(done as f32 / faces.len() as f32) {
+            return Err("the light is no longer needed");
+        }
+        let Some(light) = light else {
             continue; // Buried in other brushes, so nobody can see it.
         };
         let (page, x, y) = shelf.place(grid.width, grid.height);

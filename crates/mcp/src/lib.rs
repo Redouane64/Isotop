@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Lets coding agents on this computer call the commands of a program, through
+//! the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP.
+//! `docs/agents.md` describes it for people.
+//!
+//! Nothing listens until the program calls [`Mcp::start`], and nothing does
+//! after the [`Server`] is dropped. Commands run on the thread that calls
+//! [`Server::answer_next`], one at a time, because their state belongs to it.
+
+pub mod http;
+pub mod protocol;
+
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use commands::{Commands, Context};
+use modules::{Info, Module, Provides, RegisterError, Registry};
+
+use http::{Guard, Refused, Request};
+use protocol::Reply;
+
+pub const MAX_CONNECTIONS: usize = 16;
+/// For a whole request to arrive, and for a whole answer to leave.
+const TRANSFER_TIME: Duration = Duration::from_secs(10);
+/// For a command, including the wait for those before it.
+const ANSWER_TIME: Duration = Duration::from_secs(300);
+
+/// Puts [`Mcp`] in the registry, for a program to start.
+pub struct McpModule;
+
+impl Module for McpModule {
+    fn info(&self) -> Info {
+        Info {
+            name: "mcp",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("agents")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(Mcp)
+    }
+}
+
+pub struct Mcp;
+
+impl Mcp {
+    /// Starts a session with a new secret. `instructions` tell a model how to
+    /// use the commands of this program.
+    pub fn start(&self, instructions: String) -> io::Result<Server> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let address = listener.local_addr()?;
+        let mut secret = [0; 32];
+        getrandom::fill(&mut secret)?;
+        let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
+        let guard = Guard::new(address, &secret);
+        let (sender, jobs) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let thread = thread::Builder::new()
+            .name("mcp".into())
+            .spawn(move || listen(&listener, &Arc::new(guard), &sender, &stopped))?;
+        tracing::info!("coding agents can connect");
+        Ok(Server {
+            address,
+            secret,
+            instructions,
+            jobs,
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+/// A session. Dropping it turns the connection off.
+pub struct Server {
+    address: SocketAddr,
+    secret: String,
+    instructions: String,
+    jobs: Receiver<Job>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+struct Job {
+    request: Request,
+    /// Nobody waits for the answer after this.
+    until: Instant,
+    answer: Sender<Reply>,
+}
+
+impl Server {
+    /// Where agents connect.
+    pub fn url(&self) -> String {
+        format!("http://{}/mcp", self.address)
+    }
+
+    /// For the person to give to the agent. It must not get into a log.
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    /// Waits for a request and answers it.
+    pub fn answer_next(&self, commands: &Commands, context: &mut Context) {
+        // Only fails if the thread that listens is gone.
+        let Ok(job) = self.jobs.recv() else {
+            return thread::sleep(Duration::from_secs(1));
+        };
+        if Instant::now() < job.until {
+            let reply = protocol::answer(&job.request, &self.instructions, commands, context);
+            let _ = job.answer.send(reply);
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+        // Wakes the thread up.
+        let woken = TcpStream::connect(self.address).is_ok();
+        if let Some(thread) = self.thread.take().filter(|_| woken) {
+            let _ = thread.join();
+        }
+        tracing::info!("coding agents can no longer connect");
+    }
+}
+
+fn listen(listener: &TcpListener, guard: &Arc<Guard>, jobs: &Sender<Job>, stop: &AtomicBool) {
+    // Every connection holds a copy.
+    let open = Arc::new(());
+    for stream in listener.incoming() {
+        if stop.load(Relaxed) {
+            return;
+        }
+        let Ok(mut stream) = stream else {
+            // Such as too many open files, which would repeat at once.
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        if Arc::strong_count(&open) > MAX_CONNECTIONS {
+            let reply = refusal(503, "too many connections at once");
+            // So short that it can't block.
+            let _ = http::write(&mut stream, reply.status, &reply.body);
+            continue;
+        }
+        let (guard, jobs, open) = (guard.clone(), jobs.clone(), open.clone());
+        let _ = thread::Builder::new()
+            .name("mcp connection".into())
+            .spawn(move || {
+                let _open = open;
+                // The agent may be gone, and there is nobody else to tell.
+                let _ = handle(&stream, &guard, &jobs);
+            });
+    }
+}
+
+fn handle(stream: &TcpStream, guard: &Guard, jobs: &Sender<Job>) -> io::Result<()> {
+    let within = |time| Timed {
+        stream,
+        until: Instant::now() + time,
+    };
+    let reply = match http::read(within(TRANSFER_TIME), guard) {
+        Ok(request) => run(request, jobs),
+        Err(Refused { status, why }) => {
+            tracing::info!(status, why, "refused a request to the agent connection");
+            refusal(status, why)
+        }
+    };
+    http::write(&mut within(TRANSFER_TIME), reply.status, &reply.body)?;
+    // Closing at once would discard an answer to a request that was only half read.
+    stream.shutdown(Shutdown::Write)?;
+    io::copy(&mut within(Duration::from_secs(1)), &mut io::sink())?;
+    Ok(())
+}
+
+/// Leaves the request to the thread that owns the commands.
+fn run(request: Request, jobs: &Sender<Job>) -> Reply {
+    let (answer, answered) = channel();
+    let job = Job {
+        request,
+        until: Instant::now() + ANSWER_TIME,
+        answer,
+    };
+    if jobs.send(job).is_err() {
+        return refusal(503, "the connection was turned off");
+    }
+    let reply = answered.recv_timeout(ANSWER_TIME);
+    reply.unwrap_or_else(|_| refusal(504, "the command takes too long, and may still finish"))
+}
+
+fn refusal(status: u16, why: &str) -> Reply {
+    Reply {
+        status,
+        body: protocol::error(None, protocol::INVALID_REQUEST, why, None),
+    }
+}
+
+/// Limits the time for everything together. The limit of a socket itself starts
+/// again with every byte.
+struct Timed<'a> {
+    stream: &'a TcpStream,
+    until: Instant,
+}
+
+impl Timed<'_> {
+    fn left(&self) -> io::Result<Option<Duration>> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        match left.is_zero() {
+            true => Err(io::ErrorKind::TimedOut.into()),
+            false => Ok(Some(left)),
+        }
+    }
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.stream.set_read_timeout(self.left()?)?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for Timed<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.stream.set_write_timeout(self.left()?)?;
+        self.stream.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_sender_runs_out_of_time() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let sender = thread::spawn(move || {
+            let mut stream = TcpStream::connect(address).unwrap();
+            // Each byte comes long before the time is up.
+            while stream.write_all(b"a").is_ok() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let start = Instant::now();
+        let timed = Timed {
+            stream: &stream,
+            until: start + Duration::from_millis(300),
+        };
+        let refused = http::read(timed, &Guard::new(address, "secret"));
+        assert_eq!(refused.err().unwrap().status, 408);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        drop(stream);
+        sender.join().unwrap();
+    }
+}

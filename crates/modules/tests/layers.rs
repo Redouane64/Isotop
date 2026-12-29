@@ -5,6 +5,7 @@
 //! Each crate names its layer in its own `Cargo.toml`.
 
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::process::Command;
 
 /// A layer, and the layers its crates may depend on.
@@ -53,8 +54,37 @@ fn problems(metadata: &Value) -> Vec<String> {
     problems
 }
 
+/// Everything from this repository that can end up inside a crate, with the
+/// features that are off as well.
+fn contents(metadata: &Value, name: &str) -> BTreeSet<String> {
+    let packages = metadata["packages"].as_array().unwrap();
+    let mut found = BTreeSet::new();
+    let mut left = vec![name.to_string()];
+    while let Some(name) = left.pop() {
+        let package = packages.iter().find(|p| p["name"] == name.as_str());
+        let package = package.unwrap_or_else(|| panic!("there is no crate {name}"));
+        for dependency in package["dependencies"].as_array().unwrap() {
+            let own = dependency["source"].is_null() && dependency["kind"] != "dev";
+            let name = dependency["name"].as_str().unwrap();
+            if own && found.insert(name.into()) {
+                left.push(name.into());
+            }
+        }
+    }
+    found
+}
+
+/// The way in for coding agents. Exported games are `isotope_game` as well.
 #[test]
-fn every_crate_follows_the_dependency_rules() {
+fn only_the_editor_contains_mcp() {
+    let metadata = metadata();
+    let contains = |program| contents(&metadata, program).contains("mcp");
+    assert!(contains("isotope_editor"));
+    assert!(!contains("isotope_game"));
+    assert!(!contains("isotope_server"));
+}
+
+fn metadata() -> Value {
     let out = Command::new(env!("CARGO"))
         .args(["metadata", "--offline", "--no-deps", "--format-version=1"])
         .output()
@@ -64,7 +94,12 @@ fn every_crate_follows_the_dependency_rules() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let metadata: Value = serde_json::from_slice(&out.stdout).unwrap();
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn every_crate_follows_the_dependency_rules() {
+    let metadata = metadata();
     let packages = metadata["packages"].as_array().unwrap();
     assert!(packages.iter().any(|p| p["name"] == "isotope_editor"));
 

@@ -26,7 +26,7 @@ An issue labelled `size: L` may need several pull requests. If a design decision
     cargo test --workspace
     cargo run -p isotope_editor -- screenshot --output room.png   # then look at the picture
 
-The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. They never replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
+The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. They never replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
 
 Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
@@ -40,6 +40,7 @@ The `Performance` check on a pull request warns about slowdowns without failing.
 - Nothing specific to a graphics system goes in `render_api`: no OpenGL objects, shaders or projection matrices.
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p isotope_editor`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
+- Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles or light. Otherwise players keep the old ones from their cache.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.

@@ -72,6 +72,27 @@ impl Assets {
         Ok(file)
     }
 
+    /// Something that a program makes from data that is not a file, such as the
+    /// light from the shapes of a map. `make` runs only if the cache has no
+    /// `usable` one that the same recipe made from the same `source`. A recipe
+    /// has a name and a version, to be raised whenever the same source would give
+    /// another result.
+    pub fn derive<T: Asset>(
+        &self,
+        recipe: (&str, u32),
+        source: &[u8],
+        usable: impl Fn(&T) -> bool,
+        make: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, Error> {
+        let make = || {
+            let made = make()?;
+            let encoded = made.encode();
+            Ok((made, encoded))
+        };
+        let made = self.loader.cached(recipe.0, recipe, source, usable, make);
+        made.map(|(made, _)| made)
+    }
+
     /// From now on, loaded assets follow their files. A thread of its own does
     /// the work, so frames never wait for it.
     pub fn watch(&mut self) -> std::io::Result<()> {

@@ -4,6 +4,7 @@
 use std::fmt;
 
 use serde::Serialize;
+use serde_json::Value;
 
 /// Why a command did not succeed. As JSON, `error` tells the cases apart.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -49,6 +50,17 @@ impl Error {
             line: None,
             fix: None,
         }
+    }
+
+    /// For callers that are programs. Always has a `message`.
+    pub fn to_json(&self) -> Value {
+        let mut value = serde_json::to_value(self).expect("an error is plain data");
+        value["message"] = match self {
+            Self::Failed { message, .. } => message.clone(),
+            _ => self.to_string(),
+        }
+        .into();
+        value
     }
 }
 

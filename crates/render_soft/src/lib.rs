@@ -59,8 +59,10 @@ impl Texture {
         let p = uv * Vec2::new(self.width as f32, self.height as f32) - 0.5;
         let (base, t) = (p.floor(), p - p.floor());
         let (x, y) = (base.x as i64, base.y as i64);
-        let top = self.texel(x, y).lerp(self.texel(x + 1, y), t.x);
-        let bottom = self.texel(x, y + 1).lerp(self.texel(x + 1, y + 1), t.x);
+        // Far coordinates end at the largest number.
+        let (right, below) = (x.saturating_add(1), y.saturating_add(1));
+        let top = self.texel(x, y).lerp(self.texel(right, y), t.x);
+        let bottom = self.texel(x, below).lerp(self.texel(right, below), t.x);
         top.lerp(bottom, t.y)
     }
 }
@@ -301,5 +303,26 @@ impl Renderer for Soft {
             height: self.height,
             rgba: self.color.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_texture_can_be_read_at_any_place() {
+        for wrap in [Wrap::Repeat, Wrap::Clamp] {
+            let texture = Texture {
+                width: 3,
+                height: 2,
+                rgba: vec![255; 24],
+                wrap,
+            };
+            for far in [1e30, -1e30, f32::MAX, f32::INFINITY, f32::NAN] {
+                texture.sample(Vec2::new(far, 0.0));
+                texture.sample(Vec2::new(0.0, far));
+            }
+        }
     }
 }

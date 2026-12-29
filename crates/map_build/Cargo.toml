@@ -10,9 +10,11 @@ publish.workspace = true
 layer = "view"
 
 [dependencies]
+assets.workspace = true
 glam.workspace = true
 map_api.workspace = true
 render_api.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 map_text.workspace = true

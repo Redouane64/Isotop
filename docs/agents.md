@@ -1,0 +1,60 @@
+# Connect a coding agent
+
+A coding agent on your computer can use the Isotope Editor's [commands](commands.md) while it works on your project: compile maps, play them and look at screenshots. It connects through [MCP](https://modelcontextprotocol.io), which most coding agents understand.
+
+The connection is off until you turn it on.
+
+## Turn it on
+
+    isotope-editor --mcp my-game
+
+This opens the project in the folder `my-game`. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. The program shows an address and a secret, and the command that connects Claude Code. Run that in another terminal, in the folder where you use Claude Code: it remembers connections for each folder.
+
+Other agents have a settings file, usually with a part like this:
+
+    {
+      "mcpServers": {
+        "isotope": {
+          "type": "http",
+          "url": "http://127.0.0.1:PORT/mcp",
+          "headers": { "Authorization": "Bearer SECRET" }
+        }
+      }
+    }
+
+Press Ctrl+C to turn it off. The next time, the address and the secret are new, so connect the agent again. In Claude Code, run `claude mcp remove isotope` first.
+
+With `--json`, the program prints the address and secret as one line of JSON instead: `{"url":"…","secret":"…"}`.
+
+## What an agent can do
+
+- Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
+- Screenshots come back as images, and are also saved in the project.
+- Errors name the file, the line and the fix, as on the command line.
+- Commands run one at a time.
+
+Commands reach only the open project. Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
+
+A command that can't be undone is always refused, because the program has no way yet to ask you without the agent being able to answer. Run it yourself on the command line. No command needs this so far.
+
+These limits hold for this connection. Many agents can also run programs and change files by themselves; what they may do there is up to the agent's own settings.
+
+## Safety
+
+| Danger | Protection |
+|---|---|
+| Other computers | It listens only on 127.0.0.1. |
+| Other programs and people on this computer | Each session has a new random secret of 256 bits. It is shown to you and never written to a log. The command for Claude Code contains it, though: your terminal may keep it in its history, and other people who use this computer at that moment could see it in the list of running programs. |
+| Web pages you have open | Requests with an `Origin`, which browsers add, are refused. So are those for any other `Host` than the address shown, which stops pages that point their own name at your computer. No answer allows a page to read it. |
+| Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. |
+| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. |
+
+Whoever has the secret can use the connection until you turn it off. Don't put it in a file that you share, such as one in Git.
+
+## For developers
+
+The crate `mcp` implements version 2026-07-28 of the [specification](https://modelcontextprotocol.io/specification/2026-07-28), and the handshake of 2025-11-25 and 2025-06-18 for older agents. It offers tools and nothing else. Each request gets one JSON answer; there are no streams, because nothing is sent later.
+
+It has no connection over standard input and output, where the agent starts the program itself. Then the agent would turn it on and not you, and it could not use what you have open. An agent that may start programs can use the [command line](commands.md) directly.
+
+To let agents see a picture that a command makes, add it to `commands::Pictures` if that is in the context.

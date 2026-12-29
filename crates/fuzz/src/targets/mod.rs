@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+mod agents;
 mod assets;
 mod commands;
 mod conversations;
@@ -14,6 +15,7 @@ use crate::Target;
 pub static TARGETS: &[Target] = &[
     maps::TEXT,
     maps::BUILD,
+    maps::LEVEL,
     maps::PHYSICS,
     entities::ENTITIES,
     assets::PNG,
@@ -21,6 +23,8 @@ pub static TARGETS: &[Target] = &[
     assets::ENGINE_FILE,
     assets::NAME,
     commands::INPUT,
+    agents::HTTP,
+    agents::MESSAGE,
     settings::SETTINGS,
     packets::TO_SERVER,
     packets::TO_CLIENT,

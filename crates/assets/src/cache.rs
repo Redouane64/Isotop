@@ -10,7 +10,6 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
-use crate::importer::Importer;
 use crate::source::read_file;
 use crate::{Asset, Error};
 
@@ -67,15 +66,16 @@ impl Cache {
     }
 }
 
-/// Names the engine file that this importer makes from this source file.
-pub fn key<T: Asset>(importer: &Importer, source: &[u8]) -> String {
+/// Names the engine file that this recipe, which has a name and a version, makes
+/// from this source.
+pub fn key<T: Asset>((recipe, version): (&str, u32), source: &[u8]) -> String {
     let mut hash = Sha256::new();
-    for name in [T::KIND, importer.name] {
+    for name in [T::KIND, recipe] {
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name);
     }
     hash.update(T::FORMAT.to_le_bytes());
-    hash.update(importer.version.to_le_bytes());
+    hash.update(version.to_le_bytes());
     hash.update(source);
     hash.finalize().iter().fold(String::new(), |mut key, byte| {
         let _ = write!(key, "{byte:02x}");

@@ -44,10 +44,7 @@ fn run(folder: &Path, command: &str, input: Value) -> Result<Value, commands::Er
         commands.register(command).unwrap();
     }
     let mut context = Context::default();
-    context.insert(Workspace {
-        folder: folder.into(),
-        modules: vec!["doors"],
-    });
+    context.insert(Workspace::new(folder.into(), vec!["doors"]));
     let call = Call {
         command,
         input,
@@ -471,10 +468,7 @@ fn any_map_of_a_project_can_be_read_but_nothing_else() {
 #[test]
 fn a_command_writes_only_new_files_in_the_workspace() {
     let temp = Temp::new("output");
-    let workspace = Workspace {
-        folder: temp.join("projects"),
-        modules: vec![],
-    };
+    let workspace = Workspace::new(temp.join("projects"), vec![]);
     fs::create_dir_all(temp.join("projects/game")).unwrap();
     let write = |path: &str| workspace.write_new("output", path, b"new");
     write("a.png").unwrap();
@@ -510,6 +504,37 @@ fn a_command_writes_only_new_files_in_the_workspace() {
         }
     }
     assert!(!absolute.exists());
+}
+
+#[test]
+fn a_limited_workspace_reaches_only_one_project() {
+    let temp = Temp::new("limited");
+    for folder in ["game", "other"] {
+        run(
+            &temp,
+            "create-project",
+            json!({ "folder": folder, "author": "Ada" }),
+        )
+        .unwrap();
+    }
+    fs::write(temp.join("file"), "").unwrap();
+    let mut workspace = Workspace::new(temp.to_path_buf(), vec![]);
+    for wrong in ["gone", "file", "", ".", "..", "game/maps"] {
+        workspace.limit_to(wrong).unwrap_err();
+    }
+    workspace.open("other").unwrap();
+    workspace.limit_to("game").unwrap();
+    workspace.open("game").unwrap();
+    let error = workspace.open("other").unwrap_err().to_string();
+    assert_eq!(error, "other: is outside the open project");
+
+    let write = |path: &str| workspace.write_new("output", path, b"new");
+    write("game/a.png").unwrap();
+    write("game/maps/a.png").unwrap();
+    for path in ["a.png", "other/a.png", "game2/a.png", "game"] {
+        write(path).unwrap_err();
+    }
+    assert!(!temp.join("other/a.png").exists());
 }
 
 #[cfg(unix)]
