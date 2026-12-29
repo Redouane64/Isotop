@@ -33,6 +33,12 @@ impl Module for TextModule {
 
 /// Metres that one copy of a texture covers unless the map says otherwise.
 const DEFAULT_TILE: f32 = 2.0;
+/// The radius of a lamp in metres, unless the map says otherwise.
+const DEFAULT_LIGHT_SIZE: f32 = 0.1;
+/// The angle of a spotlight in degrees, from edge to edge.
+const DEFAULT_CONE: f32 = 60.0;
+/// The part of that angle with the full light. The rest gets darker outwards.
+const FULL_CONE: f32 = 0.6;
 const MAX_MESSAGE: usize = 200;
 
 /// What is wrong with a line.
@@ -250,8 +256,14 @@ impl<'a> Words<'a> {
         self.vector(what, -MAX_COORDINATE, MAX_COORDINATE)
     }
 
+    /// Written as it looks on a screen, and returned as linear light.
     fn color(&mut self) -> Result<Vec3, String> {
-        Ok(self.vector("color", 0.0, 255.0)? / 255.0)
+        let color = self.vector("color", 0.0, 255.0)? / 255.0;
+        Ok(color * color)
+    }
+
+    fn brightness(&mut self) -> Result<f32, String> {
+        self.number("brightness", 0.0, 100.0)
     }
 }
 
@@ -291,6 +303,8 @@ fn statement(
             }
         }
         "light" => light(map, words),
+        "sky" => sky(map, words),
+        "sun" => sun(map, words),
         "spawn" => spawn(map, line, words),
         "entity" => entity(map, line, words),
         "box" | "wedge" => {
@@ -310,23 +324,27 @@ fn statement(
         }
         _ => Err(Mistake::new(
             format!("unknown statement {kind:?}"),
-            "a statement is ambient, light, spawn, box, wedge or entity",
+            "a statement is ambient, light, sky, sun, spawn, box, wedge or entity",
         )),
     }
 }
 
 fn light(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
+    let (mut size, mut toward, mut cone) = (DEFAULT_LIGHT_SIZE, None, None);
     while let Some(name) = words.next() {
         match name {
             "at" => position = Some(words.point("at")?),
             "color" => color = words.color()?,
-            "brightness" => brightness = words.number("brightness", 0.0, 100.0)?,
+            "brightness" => brightness = words.brightness()?,
             "radius" => radius = Some(words.number("radius", 0.01, MAX_COORDINATE)?),
+            "size" => size = words.number("size", 0.0, 10.0)?,
+            "toward" => toward = Some(words.point("toward")?),
+            "cone" => cone = Some(words.number("cone", 1.0, 180.0)?),
             _ => {
                 return Err(Mistake::new(
                     format!("a light has no {name:?}"),
-                    "a light has at, color, brightness and radius",
+                    "a light has at, color, brightness, radius, size, toward and cone",
                 ));
             }
         }
@@ -334,10 +352,73 @@ fn light(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     if map.lights.len() == MAX_LIGHTS {
         return Err("too many lights".into());
     }
+    let position = need(position, "at")?;
+    let cone = match (toward, cone) {
+        (Some(toward), cone) => {
+            let half = cone.unwrap_or(DEFAULT_CONE).to_radians() / 2.0;
+            Some(Cone {
+                direction: direction(toward - position, "toward must not be where the light is")?,
+                edge: libm::cosf(half),
+                full: libm::cosf(half * FULL_CONE),
+            })
+        }
+        (None, None) => None,
+        (None, Some(_)) => {
+            let fix = "add where it shines, such as: toward 0 0 0";
+            return Err(Mistake::new("a light with a cone needs toward".into(), fix));
+        }
+    };
     map.lights.push(Light {
-        position: need(position, "at")?,
+        position,
         color: color * brightness,
         radius: need(radius, "radius")?,
+        size,
+        cone,
+    });
+    Ok(())
+}
+
+fn direction(way: Vec3, otherwise: &str) -> Result<Vec3, String> {
+    way.try_normalize().ok_or_else(|| otherwise.into())
+}
+
+fn sky(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+    let (mut color, mut brightness) = (Vec3::ONE, 1.0);
+    while let Some(name) = words.next() {
+        match name {
+            "color" => color = words.color()?,
+            "brightness" => brightness = words.brightness()?,
+            _ => {
+                return Err(Mistake::new(
+                    format!("the sky has no {name:?}"),
+                    "the sky has color and brightness",
+                ));
+            }
+        }
+    }
+    map.sky = color * brightness;
+    Ok(())
+}
+
+fn sun(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+    let (mut way, mut color, mut brightness) = (None, Vec3::ONE, 1.0);
+    while let Some(name) = words.next() {
+        match name {
+            "direction" => way = Some(words.vector("direction", -1000.0, 1000.0)?),
+            "color" => color = words.color()?,
+            "brightness" => brightness = words.brightness()?,
+            _ => {
+                return Err(Mistake::new(
+                    format!("the sun has no {name:?}"),
+                    "the sun has direction, color and brightness",
+                ));
+            }
+        }
+    }
+    let way = need(way, "direction")?;
+    map.sun = Some(Sun {
+        direction: direction(way, "direction must not be 0 0 0")?,
+        color: color * brightness,
     });
     Ok(())
 }
@@ -454,7 +535,9 @@ fn solid(
     }
 
     let middle = (min + max) / 2.0;
-    let rotation = Quat::from_rotation_z(turn.to_radians());
+    // `f32::sin` differs between systems, and maps must not.
+    let (sin, cos) = libm::sincosf(turn.to_radians() / 2.0);
+    let rotation = Quat::from_xyzw(0.0, 0.0, sin, cos);
     let sides: Vec<_> = normals
         .into_iter()
         .map(|normal| {
@@ -626,6 +709,16 @@ mod tests {
             ),
             ("light at 0 0 0", "radius is missing"),
             ("ambient 1 2", "color is missing"),
+            (
+                "light at 0 0 1 radius 5 toward 0 0 1",
+                "toward must not be where the light is",
+            ),
+            (
+                "light at 0 0 1 radius 5 cone 30",
+                "a light with a cone needs toward",
+            ),
+            ("sun color 1 1 1", "direction is missing"),
+            ("sun direction 0 0 0", "direction must not be 0 0 0"),
             ("entity", "the type of the entity is missing"),
             (
                 "entity a/b",
@@ -780,20 +873,71 @@ mod tests {
             (&format!("{START}bax"), "a statement is ambient, light"),
             (&format!("{START}box size 1"), "a box has min, max"),
             (&format!("{START}wedge size 1"), "rises"),
-            (&format!("{START}light size 1"), "a light has at"),
+            (&format!("{START}light length 1"), "a light has at"),
+            (&format!("{START}sky size 1"), "the sky has color"),
+            (&format!("{START}sun size 1"), "the sun has direction"),
             (&format!("{START}spawn size 1"), "a spawn has at"),
         ] {
             assert!(fix(text).contains(expected), "{text}: {}", fix(text));
         }
     }
 
+    #[test]
+    fn lights_have_a_kind_and_linear_colors() {
+        let map = with(
+            "light at 0 0 3 radius 5 color 255 0 51 brightness 2\n\
+             light at 0 0 3 radius 5 toward 0 0 0 cone 120 size 0\n\
+             sky color 51 51 255\nsun direction 0 3 -4 brightness 3\nambient 255 51 0",
+        )
+        .unwrap();
+        let is = |a: Vec3, b: [f32; 3]| a.abs_diff_eq(b.into(), 1e-5);
+        let [point, spot] = &map.lights[..] else {
+            panic!("there are two lights");
+        };
+        assert!(is(point.color, [2.0, 0.0, 0.08]) && point.cone.is_none());
+        let cone = spot.cone.unwrap();
+        assert_eq!((spot.size, cone.direction), (0.0, Vec3::NEG_Z));
+        assert!((cone.edge - 0.5).abs() < 1e-6 && cone.full > 0.7);
+        assert!(is(map.sky, [0.04, 0.04, 1.0]) && is(map.ambient, [1.0, 0.04, 0.0]));
+        let sun = map.sun.unwrap();
+        assert!(is(sun.direction, [0.0, 0.6, -0.8]) && is(sun.color, [3.0; 3]));
+    }
+
     /// Shuffled pieces of real statements must give a map or an error.
     #[test]
     fn nonsense_never_panics() {
         let pieces = [
-            "box", "wedge", "light", "spawn", "at", "min", "max", "texture", "a", "rises", "+x",
-            "turn", "fit", "tile", "radius", "0", "1", "-1000", "1000", "1e-30", "0.001", "\n",
-            "entity", "\"", "\\", "\"0 1\"",
+            "box",
+            "wedge",
+            "light",
+            "spawn",
+            "at",
+            "min",
+            "max",
+            "texture",
+            "a",
+            "rises",
+            "+x",
+            "turn",
+            "fit",
+            "tile",
+            "radius",
+            "0",
+            "1",
+            "-1000",
+            "1000",
+            "1e-30",
+            "0.001",
+            "\n",
+            "entity",
+            "\"",
+            "\\",
+            "\"0 1\"",
+            "sky",
+            "sun",
+            "direction",
+            "toward",
+            "cone",
         ];
         let mut random = 1u64;
         for _ in 0..20_000 {

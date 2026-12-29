@@ -32,8 +32,12 @@ const TOLERANCE: f64 = 1e-4;
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
-    /// Light that reaches everywhere. 1 shows textures as they are.
+    /// Light that reaches everywhere.
     pub ambient: Vec3,
+    /// The light from above that comes in wherever the map is open. Every
+    /// direction of the sky is equally bright.
+    pub sky: Vec3,
+    pub sun: Option<Sun>,
     /// Texture names, which faces refer to by position.
     pub textures: Vec<String>,
     /// The shapes that never move.
@@ -45,12 +49,38 @@ pub struct Map {
     pub entities: Vec<Entity>,
 }
 
-/// A point light that fades out completely at `radius`.
+/// A lamp. All light in a map is linear, so that light from two lamps can be
+/// added up, and 1 shows textures as they are. It can be more.
 #[derive(Clone, Copy, Debug)]
 pub struct Light {
     pub position: Vec3,
+    /// How bright it makes something that is right next to it.
     pub color: Vec3,
+    /// Where it has faded out completely.
     pub radius: f32,
+    /// The radius of the shining ball. A larger one has softer shadows.
+    pub size: f32,
+    /// `None` shines in all directions.
+    pub cone: Option<Cone>,
+}
+
+/// Where a spotlight shines.
+#[derive(Clone, Copy, Debug)]
+pub struct Cone {
+    /// 1 long.
+    pub direction: Vec3,
+    /// The cosine of the angle between the direction and the edge of the cone.
+    pub edge: f32,
+    /// The same for the part with the full light, so it is larger.
+    pub full: f32,
+}
+
+/// Light that comes from one direction, wherever the map is open to it.
+#[derive(Clone, Copy, Debug)]
+pub struct Sun {
+    /// Where the light goes, 1 long.
+    pub direction: Vec3,
+    pub color: Vec3,
 }
 
 /// Where a player appears.
