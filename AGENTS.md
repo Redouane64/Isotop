@@ -34,6 +34,14 @@ The macOS check runs only after a merge, because it costs the most. Look at the 
 
 The `Performance` check on a pull request warns about slowdowns without failing. Look at its summary, and explain a clear slowdown in the pull request. [docs/performance.md](docs/performance.md) shows how to run it yourself.
 
+## Show what you built
+
+When a finished feature can be seen, add pictures of it:
+
+- Save them as PNG in `docs/screenshots`, named after the feature, such as `glass.png`, and list them with one line each in `docs/screenshots/README.md`. Use `isotope-editor screenshot`, 1280 x 720.
+- Show them in the pull request with `![What it shows](https://github.com/Redouane64/Isotop/blob/<commit>/docs/screenshots/<name>.png?raw=true)`, using the commit that added the picture.
+- Look at every picture first. Keep each one under 1 MB, and replace a picture when the feature changes instead of adding another.
+
 ## Rules
 
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.

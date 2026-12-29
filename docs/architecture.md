@@ -1,6 +1,6 @@
 # Isotope engine architecture
 
-Last updated on December 28, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
+Last updated on December 29, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
 
 Every part of Isotope is a module behind an interface, so new technologies, platforms and capabilities can be added without rewriting the rest. OpenGL is the first case: another renderer can replace it or ship beside it without changes to the game.
 
@@ -197,6 +197,26 @@ There are four ways to extend Isotope, from the safest to the most powerful.
 Rust modules are linked when the program is built, not loaded as separate library files. Rust [gives no guarantee](https://users.rust-lang.org/t/abi-stability-guarantee-of-dylib-vs-cdylib/50879) that separately built libraries can share its types safely. This also gives the single executable per program that we want, and WebAssembly covers plugins added after the build.
 
 Coding agents use the same routes. Source formats are text where possible, and commands in the Isotope Editor build a map, check it and save a screenshot without opening a window. The CPU renderer lets that work on a machine with no graphics card.
+
+## Interacting with the world
+
+The basic interactions of a Half-Life-style game are part of the engine, so that every game can use them without writing them again. They are modules, so a game can also leave them out.
+
+| Interaction | What it covers | State |
+| --- | --- | --- |
+| Moving parts | Doors, lifts, trains, buttons, triggers, delays | Built |
+| Using things | A use key for buttons, doors, levers and objects | [Planned](https://github.com/Redouane64/Isotop/issues/115) |
+| Breaking | Crates and glass break into pieces that fall, bounce and fade | Triggers can break objects; [pieces and hits planned](https://github.com/Redouane64/Isotop/issues/116) |
+| Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
+| Getting around | [Ladders](https://github.com/Redouane64/Isotop/issues/118), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Planned |
+| Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
+| Damage | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | Planned |
+| Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
+| Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | Planned |
+
+The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
+
+Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
 
 ## Models and animation from Blender
 
