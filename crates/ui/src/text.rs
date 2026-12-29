@@ -196,17 +196,7 @@ impl Shaper {
     fn lay_out(&self, text: &str, size: f32, max_width: f32, align: Align) -> Block {
         let mut lines: Vec<(Line, bool)> = Vec::new();
         for paragraph in text.split('\n') {
-            let is_deepest = |level: &Level| level.number() == Level::max_implicit_depth();
-            let simple: String;
-            let mut paragraph = paragraph;
-            let mut bidi = ParagraphBidiInfo::new(paragraph, None);
-            // Only hostile text nests directions this deep, and `unicode_bidi`
-            // panics if a whole line is at the last level.
-            if bidi.levels.iter().any(is_deepest) {
-                simple = paragraph.replace(is_direction_change, "");
-                paragraph = &simple;
-                bidi = ParagraphBidiInfo::new(paragraph, None);
-            }
+            let bidi = ParagraphBidiInfo::new(paragraph, None);
             let is_rtl = bidi.paragraph_level.is_rtl();
             let whole = self.line(&bidi, 0..paragraph.len(), size);
             if whole.width > max_width {
@@ -259,7 +249,13 @@ impl Shaper {
             return line;
         }
         let mut buffer = Buffer::new();
-        let (levels, runs) = bidi.visual_runs(range);
+        // `visual_runs` panics if all of a line is at the last level. Only hostile
+        // text nests directions so deep.
+        let is_deepest = |level: &Level| level.number() == Level::max_implicit_depth();
+        let (levels, runs) = match bidi.levels[range.clone()].iter().all(is_deepest) {
+            true => (bidi.levels.clone(), vec![range]),
+            false => bidi.visual_runs(range),
+        };
         for run in runs {
             let is_rtl = levels[run.start].is_rtl();
             let mut segments = self.segments(bidi.text, run);
@@ -546,11 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn directions_nested_too_deep_are_left_out() {
+    fn directions_can_be_nested_as_deep_as_anyone_likes() {
         let plain = "a".repeat(100);
         let nested = "\u{2067}".repeat(70) + &plain;
-        let glyphs = |text| lay_out(text, 90.0, Align::Start).glyphs.clone();
-        assert_eq!(glyphs(&nested), glyphs(&plain));
+        let height = |text| lay_out(text, 90.0, Align::Start).height;
+        assert_eq!(height(&nested), height(&plain));
+        assert!(Shaper::new().caret(&nested, nested.len(), 20) > 90.0);
     }
 
     #[test]

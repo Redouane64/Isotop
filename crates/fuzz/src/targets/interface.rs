@@ -36,6 +36,8 @@ fn draw(font: Option<Font>, texts: &[&str]) {
             let used = ui.text(screen, text, &style);
             assert!(used.is_finite() && used.min_element() >= 0.0);
         }
+        ui.set_focus("field");
+        ui.text_field("field", screen, &mut text.to_string(), 40);
     }
     let overlay = ui.finish(renderer.as_mut()).unwrap();
     let camera = Camera {
