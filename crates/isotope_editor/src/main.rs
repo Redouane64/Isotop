@@ -18,7 +18,8 @@ fn start_log() -> Result<(), Error> {
         directory: "logs".into(),
         console: "warn",
     })
-    .map_err(|error| Error::failed(format!("cannot write a log to the folder logs: {error}")))
+    .map_err(|error| Error::failed(format!("cannot write a log to the folder logs: {error}")))?;
+    Ok(())
 }
 
 fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
