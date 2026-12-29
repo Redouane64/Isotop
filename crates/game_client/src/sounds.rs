@@ -2,23 +2,80 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! What the player hears.
+//!
+//! The client knows how everything in the map moves, so it finds out by itself
+//! what starts and stops. The server only has to say which buttons were pressed.
 
+use crate::movers::Movers;
+use assets::{Assets, Sound};
 use audio_api::*;
+use content::Found;
+use game_shared::TICKS_PER_SECOND;
+use glam::Vec3;
+use map_api::Map;
+use physics_api::Motion;
 use std::f32::consts::TAU;
+
+/// How far away machines can be heard, in metres.
+const MACHINE_RANGE: f32 = 22.0;
+const BUTTON_RANGE: f32 = 12.0;
+/// A start that is heard of later than this, in ticks, is no longer news. That
+/// happens to players who join.
+const LATE: u32 = TICKS_PER_SECOND / 2;
 
 pub struct Sounds {
     audio: Box<dyn Audio>,
     click: SoundId,
+    start: FromFile,
+    stop: FromFile,
+    button: FromFile,
+    /// For each mover of the map.
+    heard: Vec<Heard>,
+}
+
+/// A sound of the project. Without the file there is silence.
+struct FromFile {
+    file: Found<Sound>,
+    id: SoundId,
+}
+
+/// What was already heard of a mover. The client's idea of the time can go back
+/// a little, and nothing should be heard twice.
+#[derive(Clone, Copy, Default)]
+struct Heard {
+    /// The tick at which its last motion started.
+    start: Option<u32>,
+    is_moving: bool,
+    press: Option<u32>,
 }
 
 impl Sounds {
-    pub fn new(mut audio: Box<dyn Audio>) -> Result<Self, AudioError> {
+    pub fn new(mut audio: Box<dyn Audio>, assets: &Assets) -> Result<Self, AudioError> {
         const RATE: u32 = 48_000;
         let click = audio.create_sound(&SoundData {
             rate: RATE,
             samples: &click(RATE),
         })?;
-        Ok(Self { audio, click })
+        let mut load = |name| FromFile::load(audio.as_mut(), assets, name);
+        Ok(Self {
+            click,
+            start: load("move-start")?,
+            stop: load("move-stop")?,
+            button: load("button")?,
+            audio,
+            heard: Vec::new(),
+        })
+    }
+
+    /// Uses the newest version of every file.
+    pub fn refresh(&mut self) -> Result<(), AudioError> {
+        for sound in [&mut self.start, &mut self.stop, &mut self.button] {
+            if sound.file.refresh() {
+                self.audio.destroy_sound(sound.id);
+                sound.id = create(self.audio.as_mut(), sound.file.get())?;
+            }
+        }
+        Ok(())
     }
 
     /// The use key was pressed. Only the server knows whether something reacts.
@@ -33,6 +90,92 @@ impl Sounds {
         })?;
         Ok(())
     }
+
+    /// Hears with the player's ears.
+    pub fn listen(&mut self, position: Vec3, yaw: f32) {
+        self.audio.set_listener(Listener { position, yaw });
+    }
+
+    /// Plays what has happened to doors, lifts, buttons and the like since the
+    /// last call.
+    pub fn follow(&mut self, map: &Map, movers: &Movers) -> Result<(), AudioError> {
+        self.heard.resize(map.movers.len(), Heard::default());
+        let tick = movers.tick();
+        let mut news = Vec::new();
+        for (i, (heard, motion)) in self.heard.iter_mut().zip(movers.motions()).enumerate() {
+            let (starts, stops) = heard.follow(motion, tick);
+            if starts {
+                news.push((i, self.start.id, MACHINE_RANGE));
+            }
+            if stops {
+                news.push((i, self.stop.id, MACHINE_RANGE));
+            }
+        }
+        for &(i, press) in movers.presses() {
+            if let Some(heard) = self.heard.get_mut(i)
+                && heard.press.is_none_or(|last| press > last)
+            {
+                heard.press = Some(press);
+                news.push((i, self.button.id, BUTTON_RANGE));
+            }
+        }
+        for (i, sound, range) in news {
+            let (min, max) = map.movers[i].bounds();
+            let moved = movers.place(i).unwrap_or_default();
+            self.audio.play(&Play {
+                sound,
+                place: Some(Place {
+                    position: (min + max) / 2.0 + moved,
+                    range,
+                }),
+                volume: 1.0,
+                group: Group::Effects,
+                priority: 100,
+                repeat: false,
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl Heard {
+    /// Whether it starts to move, or turns around, and whether it stops.
+    fn follow(&mut self, motion: Motion, tick: u32) -> (bool, bool) {
+        let path = motion.path().filter(|(from, ..)| *from != motion.end());
+        if let Some((_, start, _)) = path
+            && motion.has_started(tick)
+            && !motion.has_arrived(tick)
+            && self.start != Some(start)
+        {
+            self.start = Some(start);
+            self.is_moving = true;
+            return (tick - start <= LATE, false);
+        }
+        let stops = self.is_moving && motion.has_arrived(tick);
+        self.is_moving &= !stops;
+        (false, stops)
+    }
+}
+
+impl FromFile {
+    fn load(audio: &mut dyn Audio, assets: &Assets, name: &str) -> Result<Self, AudioError> {
+        let name = format!("sounds/{name}.wav");
+        let file = Found::new(assets, name, Some(Sound::silence()));
+        let id = create(audio, file.get())?;
+        Ok(Self { file, id })
+    }
+}
+
+fn create(audio: &mut dyn Audio, sound: &Sound) -> Result<SoundId, AudioError> {
+    // So that no file can end the game.
+    const {
+        assert!(Sound::MAX_RATE <= SoundData::MAX_RATE);
+        assert!(Sound::MAX_SAMPLES <= SoundData::MAX_SAMPLES);
+    }
+    audio.create_sound(&SoundData {
+        rate: sound.rate,
+        samples: &sound.samples,
+    })
 }
 
 /// A short, soft tone that begins and ends in silence.
@@ -46,4 +189,36 @@ fn click(rate: u32) -> Vec<i16> {
         (tone * left.powi(3) * 0.3 * f32::from(i16::MAX)) as i16
     });
     samples.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_motion_is_heard_once_even_if_the_time_goes_back() {
+        let away = Motion::still(Vec3::ZERO).towards(100, Vec3::X, 0.1);
+        let mut heard = Heard::default();
+        let mut listen = |motion, ticks: &[u32]| {
+            let news = ticks.iter().map(|tick| heard.follow(motion, *tick));
+            news.collect::<Vec<_>>()
+        };
+        let (none, start, stop) = ((false, false), (true, false), (false, true));
+        let news = listen(away, &[99, 100, 101, 100, 102, 110, 109, 110]);
+        assert_eq!(news, [none, none, start, none, none, stop, none, none]);
+        // It turns around on its way, and then something blocks it.
+        let back = away.towards(105, Vec3::ZERO, 0.1);
+        assert_eq!(listen(back, &[106, 107]), [start, none]);
+        assert_eq!(listen(Motion::still(Vec3::X), &[107, 108]), [stop, none]);
+        // Nor is a jump a movement, as of something that broke.
+        assert_eq!(listen(Motion::gone(), &[109]), [none]);
+    }
+
+    #[test]
+    fn who_joins_hears_only_what_is_new() {
+        let long = Motion::still(Vec3::ZERO).towards(100, Vec3::X * 100.0, 0.1);
+        let mut heard = Heard::default();
+        assert_eq!(heard.follow(long, 101 + LATE), (false, false));
+        assert_eq!(heard.follow(long, 1100), (false, true));
+    }
 }

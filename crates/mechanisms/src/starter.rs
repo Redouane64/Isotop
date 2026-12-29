@@ -24,7 +24,10 @@ pub fn button() -> EntityType {
         let area = reach_of(world, id)?;
         let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
         let used = world.take_press(id)? && world.get(id, "use")?;
-        run(world, id, touched || used)
+        if run(world, id, touched || used)? {
+            world.body_mut(id)?.pressed = Some(world.tick());
+        }
+        Ok(())
     })
 }
 
@@ -40,7 +43,7 @@ pub fn trigger() -> EntityType {
     .logic(|world, id| {
         let (min, max) = (world.get(id, "min")?, world.get(id, "max")?);
         let touched = newly_touched(world, id, Bounds { min, max })?;
-        run(world, id, touched)
+        run(world, id, touched).map(|_| ())
     })
 }
 
@@ -53,7 +56,7 @@ pub fn relay() -> EntityType {
     .activatable()
     .logic(|world, id| {
         let activated = world.take_activation(id)?;
-        run(world, id, activated)
+        run(world, id, activated).map(|_| ())
     })
 }
 
@@ -67,11 +70,14 @@ fn starter(entity_type: EntityType) -> EntityType {
         .state("due", NEVER, "The step at which it activates others")
 }
 
-fn run(world: &mut World, id: EntityId, started: bool) -> Result<(), Error> {
+/// Returns whether it reacted to being started.
+fn run(world: &mut World, id: EntityId, started: bool) -> Result<bool, Error> {
     let now = f64::from(world.tick());
+    let mut reacts = false;
     if started && world.get::<f64>(id, "due")? == NEVER {
         let ready: f64 = world.get(id, "ready")?;
-        if ready != NEVER && now >= ready {
+        reacts = ready != NEVER && now >= ready;
+        if reacts {
             let ready = steps(world, id, "wait")?.map_or(NEVER, |wait| now + f64::from(wait));
             let delay = steps(world, id, "delay")?.unwrap_or(0);
             world.set(id, "ready", ready)?;
@@ -83,5 +89,5 @@ fn run(world: &mut World, id: EntityId, started: bool) -> Result<(), Error> {
         world.set(id, "due", NEVER)?;
         world.activate_linked(id, "target")?;
     }
-    Ok(())
+    Ok(reacts)
 }

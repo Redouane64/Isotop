@@ -300,6 +300,11 @@ impl Session {
         world.map_or_else(Vec::new, |world| world.movers.view(world.left(now)))
     }
 
+    /// The map and what moves in it, for sounds.
+    pub(crate) fn machines(&self) -> Option<(&Map, &Movers)> {
+        self.world.as_ref().map(|w| (&*w.map, &w.movers))
+    }
+
     /// The other players as they should be drawn now.
     pub fn figures(&self, now: Duration) -> Vec<Figure> {
         let Some(world) = &self.world else {
@@ -411,8 +416,7 @@ impl World {
         self.snapshot_tick = snapshot.tick;
         let physics = self.physics.as_mut();
         let places = self.movers.places();
-        self.movers
-            .apply(physics, snapshot.tick, snapshot.command, &snapshot.motions);
+        self.movers.apply(physics, &snapshot);
         self.track(now, &snapshot);
 
         while self

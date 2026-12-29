@@ -59,7 +59,7 @@ pub struct Config {
     pub server: SocketAddr,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
-    /// The materials and textures of maps, and the font.
+    /// The materials and textures of maps, the font and the sounds.
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub audio: Box<dyn Audio>,
@@ -96,17 +96,17 @@ impl Client {
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
         Ok(Self {
+            sounds: Sounds::new(config.audio, &config.assets)?,
+            assets: Arc::new(config.assets),
             session: Session::new(
                 config.transport,
                 config.server,
                 config.physics,
                 config.load_map,
             )?,
-            assets: Arc::new(config.assets),
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
-            sounds: Sounds::new(config.audio)?,
             size: [1; 2],
             ui,
             font,
@@ -265,6 +265,7 @@ impl App for Client {
         if let Some(scene) = &mut self.scene {
             scene.refresh(renderer.as_mut(), &self.assets)?;
         }
+        self.sounds.refresh()?;
         if self.font.refresh() {
             self.ui.set_font(self.font.get().clone());
         }
@@ -272,6 +273,10 @@ impl App for Client {
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => {
                 views::crosshair(&mut self.ui, screen);
+                self.sounds.listen(eye, self.yaw);
+                if let Some((map, movers)) = self.session.machines() {
+                    self.sounds.follow(map, movers)?;
+                }
                 let camera = scene::camera(eye, self.yaw, self.pitch);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
