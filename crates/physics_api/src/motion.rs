@@ -4,6 +4,8 @@
 use crate::MAX_COORDINATE;
 use glam::Vec3;
 
+/// On each axis. Enough to get from one end of the largest map to the other.
+const MAX_PLACE: f32 = 2.0 * MAX_COORDINATE;
 /// Slower than this would take longer than any game.
 const MIN_PER_TICK: f32 = 1e-4;
 /// Faster ones could jump over a player without touching them.
@@ -39,6 +41,11 @@ impl Motion {
             start: 0,
             ticks: 0,
         }
+    }
+
+    /// Where nobody can see or touch it, for shapes whose entity was removed.
+    pub fn gone() -> Self {
+        Self::still(Vec3::splat(-MAX_PLACE))
     }
 
     /// `None` if it takes no time or leads too far away.
@@ -117,12 +124,11 @@ impl Motion {
 
 /// Also turns "not a number" into a place.
 fn in_reach(place: Vec3) -> Vec3 {
-    let limit = 2.0 * MAX_COORDINATE;
     Vec3::from_array(place.to_array().map(|n| {
         if n.is_nan() {
             0.0
         } else {
-            n.clamp(-limit, limit)
+            n.clamp(-MAX_PLACE, MAX_PLACE)
         }
     }))
 }

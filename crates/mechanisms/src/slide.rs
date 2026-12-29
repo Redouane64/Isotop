@@ -3,13 +3,9 @@
 
 //! Doors and lifts: shapes that go to another place, wait there and return.
 
-use crate::{newly_touched, reach_of, steps};
+use crate::{NOTICE, newly_touched, reach_of, seconds_to_steps, steps};
 use physics_api::Motion;
 use world::{EntityId, EntityType, Error, Vec3, World};
-
-/// A lift starts this many seconds after it is called. By then even distant
-/// players know about it, and see it start smoothly.
-const NOTICE: f64 = 0.25;
 
 pub fn door() -> EntityType {
     slider(
@@ -61,7 +57,7 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     let still = body.motion.has_arrived(now);
     // Its way back has been set, but it has not left yet.
     let waits = !still && !body.motion.has_started(now);
-    let soon = now.saturating_add((notice / world.step_length().as_secs_f64()) as u32);
+    let soon = now.saturating_add(seconds_to_steps(world, notice));
 
     let (goes_away, start) = if body.blocked {
         (!away, now)

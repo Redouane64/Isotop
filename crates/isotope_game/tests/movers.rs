@@ -247,6 +247,72 @@ fn a_jump_from_a_lift_lands_on_it() {
     }
 }
 
+fn mechanisms() -> EntityTypes {
+    let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
+    registry.take().unwrap()
+}
+
+#[test]
+fn a_train_is_smooth_around_its_corners() {
+    let map = "spawn at 0 0 0.2
+        box min -1 -1 0 max 1 1 0.2 texture a entity train
+        entity train name train first a speed 4
+        entity trigger min \"-1 -1 0.2\" max \"1 1 1\" target train delay 1 wait -1
+        entity stop name a move \"6 0 0\" next b
+        entity stop name b move \"6 6 2\" next c
+        entity stop name c next a";
+    let mut game = Game::new(far_away(), mechanisms(), map);
+    let mut a = game.session();
+    let mut largest_jump = 0.0f32;
+    let mut furthest = 0.0f32;
+    for tick in 0..1200 {
+        let before = a.eye(game.now);
+        game.step(&mut [(&mut a, STILL)]);
+        let (Some(before), Some(eye)) = (before, a.eye(game.now)) else {
+            continue;
+        };
+        if tick > 60 {
+            largest_jump = largest_jump.max(eye.distance(before));
+            furthest = furthest.max(eye.y);
+            let floor = a.movers(game.now)[0] + Vec3::Z * 0.2;
+            let feet = eye - Vec3::Z * 1.6256;
+            assert!(feet.distance(floor) < 0.02, "{feet} is not at {floor}");
+        }
+    }
+    assert!(furthest > 5.9);
+    // The train covers 0.067 m a tick.
+    println!("largest movement of the view in one tick: {largest_jump} m");
+    assert!(largest_jump < 0.07, "the view jumped by {largest_jump} m");
+}
+
+#[test]
+fn a_floor_that_breaks_lets_players_fall() {
+    let map = "spawn at 0 0 3
+        box min -1 -1 2.8 max 1 1 3 texture a entity glass
+        entity breakable name glass
+        entity relay name later target glass delay 1
+        entity trigger min \"-1 -1 3\" max \"1 1 4\" target later";
+    let mut game = Game::new(far_away(), mechanisms(), map);
+    let mut a = game.session();
+    for _ in 0..60 {
+        game.step(&mut [(&mut a, STILL)]);
+    }
+    let height = |a: &Session| a.player().unwrap().position.z;
+    assert!((height(&a) - 3.0).abs() < 0.01);
+    for _ in 0..120 {
+        game.step(&mut [(&mut a, STILL)]);
+    }
+    assert!(height(&a).abs() < 0.01, "{}", height(&a));
+    // Gone from the picture for those who join later as well.
+    let mut late = game.session();
+    for _ in 0..60 {
+        game.step(&mut [(&mut a, STILL), (&mut late, STILL)]);
+    }
+    for session in [&a, &late] {
+        assert!(session.movers(game.now)[0].length() > 1000.0);
+    }
+}
+
 /// Walks through the engine's own map as a player would.
 struct Walk {
     game: Game,
@@ -256,9 +322,8 @@ struct Walk {
 
 impl Walk {
     fn new() -> Self {
-        let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
         let map = String::from_utf8(content::map("machines").unwrap().into()).unwrap();
-        let game = Game::on(far_away(), registry.take().unwrap(), map);
+        let game = Game::on(far_away(), mechanisms(), map);
         let player = game.session();
         let mut walk = Self {
             game,

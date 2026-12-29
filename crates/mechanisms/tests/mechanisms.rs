@@ -214,6 +214,108 @@ fn a_button_starts_several_things_after_a_delay() {
     assert!(left == 2.0 && right > 1.7, "{left} {right}");
 }
 
+const TRAIN: &str = "box min 0 0 0 max 2 1 0.2 texture a entity train
+    entity train name train first a speed 6
+    entity stop name a move \"3 0 0\" next b wait 1
+    entity stop name b move \"3 0 6\" next c target door
+    entity stop name c next a
+    box min 9 0 0 max 9.2 1 2 texture a entity door
+    entity door name door move \"0 0 2\" speed 10 wait -1";
+
+fn train(world: &World) -> Vec3 {
+    let body = world.body(find(world, "train")).unwrap();
+    body.motion.at(world.tick())
+}
+
+#[test]
+fn a_train_goes_from_stop_to_stop_until_it_is_told_to_stay() {
+    let (a, b) = (Vec3::new(3.0, 0.0, 0.0), Vec3::new(3.0, 0.0, 6.0));
+    let mut world = world(TRAIN);
+    run(&mut world, 3.0);
+    assert_eq!(train(&world), Vec3::ZERO);
+    activate(&mut world, "train");
+    // A quarter of a second until it leaves, and half a second on the way.
+    run(&mut world, 0.8);
+    assert_eq!(train(&world), a);
+    // It waits here for a second, and only for a moment at the others.
+    run(&mut world, 0.9);
+    assert_eq!(train(&world), a);
+    run(&mut world, 1.0);
+    assert!(train(&world) != b && height(&world, "door") == 0.0);
+    run(&mut world, 0.3);
+    assert_eq!((train(&world), height(&world, "door")), (b, 2.0));
+    run(&mut world, 1.0);
+    let between = train(&world);
+    assert!(between.x > 0.0 && between.x < 3.0, "{between}");
+    // Told to stay, it still goes on to the next stop.
+    activate(&mut world, "train");
+    run(&mut world, 30.0);
+    assert_eq!(train(&world), Vec3::ZERO);
+    // And from there to the one after that.
+    activate(&mut world, "train");
+    run(&mut world, 0.8);
+    assert_eq!(train(&world), a);
+    // Told so before it leaves, it does not even leave.
+    activate(&mut world, "train");
+    run(&mut world, 30.0);
+    assert_eq!(train(&world), a);
+}
+
+#[test]
+fn a_train_can_run_by_itself_and_ends_at_a_stop_without_a_next_one() {
+    let map = TRAIN
+        .replace("speed 6", "speed 6 runs true")
+        .replace("next c", "");
+    let mut world = world(&map);
+    run(&mut world, 30.0);
+    assert_eq!(train(&world), Vec3::new(3.0, 0.0, 6.0));
+    // From the last stop it goes to the first again.
+    activate(&mut world, "train");
+    run(&mut world, 1.3);
+    assert_eq!(train(&world), Vec3::new(3.0, 0.0, 0.0));
+}
+
+#[test]
+fn a_blocked_train_tries_again() {
+    let mut world = world(&TRAIN.replace("wait 1", "wait -1"));
+    activate(&mut world, "train");
+    run(&mut world, 0.5);
+    activate(&mut world, "train");
+    for _ in 0..3 {
+        block(&mut world, "train");
+        let there = train(&world);
+        assert!(there.x > 0.0 && there.x < 3.0, "{there}");
+        run(&mut world, 0.2);
+        assert_eq!(train(&world), there);
+        run(&mut world, 0.1);
+        assert!(train(&world).x > there.x);
+    }
+    run(&mut world, 30.0);
+    assert_eq!(train(&world), Vec3::new(3.0, 0.0, 0.0));
+}
+
+#[test]
+fn a_breakable_thing_breaks_once_and_starts_others() {
+    let mut world = world(&format!(
+        "box min 5 0 0 max 6 1 1 texture a entity glass
+        entity breakable name glass target door touch true
+        box min 5 3 0 max 6 4 1 texture a entity crate
+        entity breakable name crate\n{DOOR}"
+    ));
+    let (glass, crate_) = (find(&world, "glass"), find(&world, "crate"));
+    run(&mut world, 1.0);
+    stand(&mut world, [5.5, 3.5, 1.0]);
+    run(&mut world, 1.0);
+    assert!(world.contains(glass) && world.contains(crate_));
+    stand(&mut world, [5.5, 0.5, 1.0]);
+    run(&mut world, 1.1);
+    assert!(!world.contains(glass));
+    assert_eq!(height(&world, "door"), 2.0);
+    activate(&mut world, "crate");
+    world.step();
+    assert!(!world.contains(crate_));
+}
+
 #[test]
 fn numbers_of_a_hostile_map_do_no_harm() {
     let mut world = world(
@@ -221,6 +323,9 @@ fn numbers_of_a_hostile_map_do_no_harm() {
         entity door name door move \"1e38 -1e38 0\" speed -5 wait 1e300
         entity relay name a target \"a b door\" wait 1e300 delay 1e300
         entity relay name b target \"a b door\" wait -1e300 delay -1e300
+        box min 0 0 0 max 1 1 1 texture a entity train
+        entity train name train first s runs true speed 1e300
+        entity stop name s next s target train wait -0
         entity trigger min \"9 9 9\" max \"-9 -9 -9\" target a",
     );
     stand(&mut world, [0.0; 3]);

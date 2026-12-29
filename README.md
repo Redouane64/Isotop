@@ -33,7 +33,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light |
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures |
 | `world` | Every door, enemy, item and player, and the rules for running them |
-| `mechanisms` | [Doors, lifts, buttons and triggers](docs/maps.md#doors-lifts-buttons-and-triggers) |
+| `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |

@@ -52,7 +52,7 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
     entity relay  name both  target "hall cargo"  delay 1.5
     entity sign  text "Up, \"slowly\""
 
-Which types exist, and which properties they have, depends on the modules of the game. The engine brings those [below](#doors-lifts-buttons-and-triggers). There is no `sign`, so that line is only an example.
+Which types exist, and which properties they have, depends on the modules of the game. The engine brings those [below](#doors-lifts-trains-buttons-and-triggers). There is no `sign`, so that line is only an example.
 
 - A value with spaces goes in quotes. In quotes, write `\"` for a quote and `\\` for a backslash; `#` does not start a comment.
 - Numbers are written `1.5`, positions `"1 2 3"`, and yes or no `true` or `false`.
@@ -72,7 +72,7 @@ Which types exist, and which properties they have, depends on the modules of the
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
 - They keep the light of the place where the map puts them, and cast no shadow.
 
-### Doors, lifts, buttons and triggers
+### Doors, lifts, trains, buttons and triggers
 
     entity door    name hall   move "0 0 2.3"  wait 5
     entity lift    name cargo  move "0 0 4"
@@ -81,12 +81,15 @@ Which types exist, and which properties they have, depends on the modules of the
     box min 5 0 0    max 7 2 0.2      texture metal  entity cargo
     box min 2 -0.1 1  max 2.3 0 1.3   texture crate  entity start
 
-A player who walks into this button opens the door and calls the lift. The engine's own map `machines` shows all of these at work.
+A player who walks into this button opens the door and calls the lift. The engine's own map `machines` has all three and a trigger.
 
 | Type | What it does | Needs shapes | Can be activated |
 |---|---|---|---|
 | `door` | Moves away when it is activated, waits, and returns | yes | yes |
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
+| `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
+| `stop` | A place for trains | no | no |
+| `breakable` | Disappears for good when it is activated. Weapons can't break it yet. | yes | yes |
 | `button` | Activates its targets when a player touches it | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
@@ -109,10 +112,24 @@ Properties of `button`, `trigger` and `relay`:
 | `wait` | 1, or 0 for a relay | Seconds until it works again. If negative, it works only once. |
 | `min`, `max` | none | Two corners of the area, only for a `trigger` |
 
+Properties of `train`, `stop` and `breakable`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `first` of a train | none | Name of the stop it goes to first |
+| `speed` of a train | 3 | Metres per second, up to 36 |
+| `runs` of a train | `false` | Whether it starts by itself |
+| `move` of a stop | `"0 0 0"` | How far the stop is from where the map puts the train |
+| `next` of a stop | none | Name of the stop after this one. Without one, the train stays until it is activated, and then goes to its first stop. |
+| `wait` of a stop | 0 | Seconds that the train stays, at least a quarter of a second. If negative, it stays until it is activated. |
+| `target` of a stop | none | Names of what the train activates when it arrives |
+| `target` of a breakable | none | Names of what it activates when it breaks |
+| `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
+
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again.
-- Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around.
-- Doors and lifts pass through walls and through each other, so a door can disappear into the wall.
-- `compile-map` lists targets that don't exist or can't be activated, and doors, lifts and buttons without shapes.
+- Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
+- Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
+- `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
 
 ## Sizes that matter to players

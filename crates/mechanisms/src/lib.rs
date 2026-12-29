@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The parts of a map that move and react: doors, lifts, buttons, trigger areas
-//! and relays. `docs/maps.md` describes them.
+//! The parts of a map that move and react: doors, lifts, trains, buttons,
+//! trigger areas, relays and things that break. `docs/maps.md` describes them.
 //!
 //! They start each other with [`World::activate_linked`]. Whatever is activated
 //! reacts when its own logic runs, once a step, so that things that start each
 //! other in a circle never hold up the game.
 
+mod breakable;
 mod slide;
 mod starter;
+mod train;
 
 use modules::{Info, Module, RegisterError, Registry};
 use physics_api::Bounds;
@@ -35,6 +37,9 @@ impl Module for MechanismsModule {
             starter::button(),
             starter::trigger(),
             starter::relay(),
+            train::train(),
+            train::stop(),
+            breakable::breakable(),
         ] {
             types.register(entity_type)?;
         }
@@ -44,6 +49,10 @@ impl Module for MechanismsModule {
 
 /// How close a player has to come to touch something, in metres.
 const REACH: f32 = 0.05;
+
+/// Lifts and trains start this many seconds after it is decided. By then even
+/// distant players know about it, and see them start smoothly.
+const NOTICE: f64 = 0.25;
 
 /// The space that an entity's shapes take up now, and a little around it.
 fn reach_of(world: &World, id: EntityId) -> Result<Bounds, Error> {
@@ -69,6 +78,9 @@ fn newly_touched(world: &mut World, id: EntityId, area: Bounds) -> Result<bool, 
 /// A property in seconds as a number of steps. `None` if it is negative.
 fn steps(world: &World, id: EntityId, property: &str) -> Result<Option<u32>, Error> {
     let seconds: f64 = world.get(id, property)?;
-    let steps = (seconds / world.step_length().as_secs_f64()).round();
-    Ok((seconds >= 0.0).then_some(steps as u32))
+    Ok((seconds >= 0.0).then(|| seconds_to_steps(world, seconds)))
+}
+
+fn seconds_to_steps(world: &World, seconds: f64) -> u32 {
+    (seconds / world.step_length().as_secs_f64()).round() as u32
 }
