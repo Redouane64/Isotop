@@ -94,7 +94,7 @@ fn feet_do_not_slide() {
             for (a, b) in before.iter().zip(after) {
                 if a.z < 0.003 && b.z < 0.003 {
                     let slid = b.y - a.y - speed * FRAME;
-                    assert!(slid.abs() < 0.02, "{name} at {}: {slid} m", pair[0]);
+                    assert!(slid.abs() < 0.005, "{name} at {}: {slid} m", pair[0]);
                     touching += 1;
                 }
             }
