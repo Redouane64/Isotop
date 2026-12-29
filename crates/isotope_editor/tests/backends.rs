@@ -427,9 +427,11 @@ fn backends_draw_models_between_maps_the_same() {
         let image = renderer.capture().unwrap();
         let percent = difference(&image, &empty);
         assert!(percent > 2.0, "models cover only {percent}%");
-        // The next picture shows nothing of them.
+        // The next picture shows nothing of them. Not every driver draws the
+        // same frame twice without any difference.
         draw(renderer, view, &map).unwrap();
-        assert!(renderer.capture().unwrap().rgba == empty.rgba);
+        let percent = difference(&renderer.capture().unwrap(), &empty);
+        assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
         (backend.name, renderer.info(), image)
     });
     let (_, _, first) = pictures.next().unwrap();
