@@ -129,12 +129,14 @@ fn a_player_reaches_every_area_in_a_circle() {
     game.walk(vec3(-12.9, 6.8, 0.0));
     game.walk(vec3(-7.0, 6.8, 3.2));
     game.walk(vec3(13.0, 6.7, 3.2));
-    // The control room, whose button closes the gate for a while.
+    // The control room, whose button closes the gate and opens it again.
     game.walk(vec3(15.6, 6.2, 3.2));
     assert_eq!(game.moved("gate"), 0.0);
-    game.press(vec3(14.6, 5.35, 4.45));
-    game.stand(3.0);
-    assert!(game.moved("gate") > 3.0);
+    for closed in [true, false] {
+        game.press(vec3(14.6, 5.35, 4.45));
+        game.stand(3.0);
+        assert_eq!(game.moved("gate") > 3.0, closed);
+    }
     // Down and up and down again with the lift, by its button.
     game.walk(vec3(20.6, 7.6, 3.2));
     game.stand(3.0);
@@ -169,11 +171,15 @@ fn a_player_reaches_every_area_in_a_circle() {
     game.walk(vec3(-23.0, -11.2, 0.0));
     game.walk(vec3(-23.0, -4.0, 0.0));
     game.walk(vec3(-16.0, 2.8, 0.0));
-    // The gate is open again, and closes from here as well.
-    assert_eq!(game.moved("gate"), 0.0);
-    game.press(vec3(-14.9, 2.8, 1.3));
-    game.stand(3.0);
-    assert!(game.moved("gate") > 3.0);
+    // The gate works from here as well, also for a player who looks straight
+    // ahead, a little above the button.
+    game.walk(vec3(-15.4, 2.8, 0.0));
+    for (height, closed) in [(1.3, true), (1.63, false), (1.63, true)] {
+        assert_eq!(game.moved("gate") == 0.0, closed);
+        game.press(vec3(-14.9, 2.8, height));
+        game.stand(3.0);
+        assert_eq!(game.moved("gate") > 3.0, closed);
+    }
 }
 
 #[test]

@@ -494,6 +494,42 @@ fn a_button_and_a_door_are_used_from_a_distance() {
 }
 
 #[test]
+fn a_look_beside_a_button_uses_the_closest_one() {
+    // Two buttons on a wall, and a door between them that ignores the key.
+    let map = "spawn at 0 0 0
+        box min 1.5 -3 0 max 1.7 3 3 texture a
+        entity button name left use true touch false target a
+        box min 1.4 0.4 1.5 max 1.5 0.6 1.7 texture a entity left
+        entity button name right use true touch false target b
+        box min 1.4 -0.6 1.5 max 1.5 -0.4 1.7 texture a entity right
+        entity door name between
+        box min 1.4 -0.3 1 max 1.5 0.3 2 texture a entity between
+        entity door name a speed 30 wait -1
+        box min -9 -1 0 max -8 1 1 texture a entity a
+        entity door name b speed 30 wait -1
+        box min -9 2 0 max -8 3 1 texture a entity b";
+    for (yaw, pitch, expected) in [
+        (20.0, 0.0, [true, false]),
+        (3.0, 0.0, [true, false]),
+        (-3.0, 0.0, [false, true]),
+        (-40.0, 20.0, [false, true]),
+        (80.0, 0.0, [false, false]),
+        (180.0, 0.0, [false, false]),
+    ] {
+        let mut game = Game::new(Network::default(), mechanisms(), map);
+        let mut a = game.session();
+        for (use_key, ticks) in [(false, 30), (true, 6), (false, 60)] {
+            for _ in 0..ticks {
+                game.step(&mut [(&mut a, looking(yaw, pitch, use_key))]);
+            }
+        }
+        let open = ["a", "b"].map(|name| game.place(name).z > 0.0);
+        assert_eq!(open, expected, "{yaw} {pitch}");
+        assert_eq!(game.place("between"), Vec3::ZERO);
+    }
+}
+
+#[test]
 fn nothing_is_used_out_of_reach_or_through_a_wall() {
     // Two things to use: 2.1 metres from the eyes, or closer
     // but behind a wall of two shapes that meet.

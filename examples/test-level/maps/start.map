@@ -147,9 +147,9 @@ box min -23.8 -0.3 3.5   max -22.4 0.3 3.6   texture lamp
 light at -17.1 0 3.1  color 255 226 184  brightness 2.6  radius 10
 light at -23.1 0 3.1  color 255 226 184  brightness 2.6  radius 10
 
-# The gate hangs in the wall above, comes down when a button is pressed, and
-# opens again after a while. The west tunnel is the other way out.
-entity door    name gate  move "0 0 -3.05"  speed 1.5  wait 12
+# The gate hangs in the wall above. Each press of a button closes it or opens it
+# again. The west tunnel is the other way out.
+entity door    name gate  move "0 0 -3.05"  speed 1.5  wait -1
 entity button  target gate  name gate-inside  touch false  use true
 box min -14.5 -2 3.05  max -14.3 2 6.05   texture gate tile 2  entity gate
 box min -14.88 2.6 1.1   max -14.8 3 1.5  texture stripes fit
@@ -268,7 +268,7 @@ light at 19 1 5  color 90 220 190  brightness 1  radius 4
 entity breakable  name window  touch true
 box min 14.44 1.9 4.2  max 14.5 4.9 6.1    texture glass tile 2  entity window
 
-# Closes the gate of the bunker, which can be seen from the window.
+# Closes and opens the gate of the bunker, which can be seen from the window.
 entity button  name gate-remote  target gate  touch false  use true
 box min 14.5 5.1 4.2   max 14.58 5.6 4.7    texture stripes fit
 box min 14.58 5.25 4.35  max 14.64 5.45 4.55  texture lamp fit  entity gate-remote

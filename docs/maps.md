@@ -193,6 +193,7 @@ Properties of `train`, `stop` and `breakable`:
 
 Players press E to use the `button`, `door` or `lift` that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
 
+- Players need not aim well. If they look at nothing that can be used, the key takes what says `use true` and is closest to where they look, up to 45 degrees away.
 - It must be within 2 metres of their eyes, which are 1.63 metres above their feet.
 - Shapes in the way hide it, also fences, glass and closed doors. Other players don't.
 - The server decides what a player reaches, so a changed game can't reach further.
