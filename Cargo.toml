@@ -10,6 +10,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+assets = { path = "crates/assets" }
 commands = { path = "crates/commands" }
 content = { path = "crates/content" }
 diagnostics = { path = "crates/diagnostics" }
@@ -32,6 +33,7 @@ project = { path = "crates/project" }
 render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
+texture_png = { path = "crates/texture_png" }
 world = { path = "crates/world" }
 getrandom = { version = "0.3", features = ["std"] }
 glam = "0.30"
@@ -45,6 +47,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 serde_spanned = "1"
+sha2 = "0.11"
 siphasher = "1"
 toml_edit = { version = "0.25", features = ["serde"] }
 tracing = "0.1"

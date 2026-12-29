@@ -66,7 +66,7 @@ pub struct Budget {
 /// setting can raise it.
 pub const HARD_LIMIT: Budget = Budget {
     triangles: 50_000,
-    texture_size: 2048,
+    texture_size: assets::Texture::MAX_SIZE,
     bones: 128,
 };
 

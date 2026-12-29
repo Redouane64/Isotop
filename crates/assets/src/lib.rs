@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Finds and loads content by name, wherever it is kept. `docs/assets.md`
+//! describes it.
+//!
+//! ```
+//! use assets::{Assets, Embedded, Importer, Importers, Texture};
+//!
+//! // A module adds this to the `Importers` in the registry.
+//! let mut importers = Importers::default();
+//! importers.add(Importer::new("gray", 1, &["gray"], |file| {
+//!     let rgba = file.iter().flat_map(|&g| [g, g, g, 255]).collect();
+//!     Ok(Texture { width: file.len() as u32, height: 1, rgba })
+//! }))?;
+//!
+//! // The first source that has a name wins.
+//! let game = Embedded(&[("textures/ramp.gray", &[0, 128, 255])]);
+//! let assets = Assets::new(vec![Box::new(game)], importers, None);
+//!
+//! let ramp = assets.load::<Texture>("textures/ramp.gray");
+//! assert_eq!(ramp.get().width, 3);
+//!
+//! // Never fails: it shows a placeholder and writes to the log instead.
+//! let missing = assets.load::<Texture>("textures/typo.gray");
+//! assert_eq!(missing.get().width, 64);
+//! # Ok::<(), String>(())
+//! ```
+
+mod cache;
+mod engine_file;
+mod importer;
+mod live;
+mod loader;
+mod name;
+mod source;
+mod texture;
+
+pub use cache::Cache;
+pub use importer::{Importer, Importers};
+pub use live::{Assets, Handle};
+pub use name::{Name, is_portable_name};
+pub use source::{Embedded, Folder, Source, Stamp};
+pub use texture::Texture;
+
+use std::fmt;
+
+/// Something the engine uses, such as a texture. Its bytes are what an engine
+/// file holds: quick to read, and the same on every system.
+pub trait Asset: Sized + Send + Sync + 'static {
+    /// Unique name of this kind, of at most 255 bytes.
+    const KIND: &'static str;
+    /// Raised when `encode` changes, so that old engine files are not misread.
+    const FORMAT: u32;
+    /// For the source file and for the engine file.
+    const MAX_FILE_BYTES: usize;
+
+    fn encode(&self) -> Vec<u8>;
+
+    /// The bytes can come from a stranger.
+    fn decode(bytes: &[u8]) -> Result<Self, String>;
+
+    /// Shown instead of one that is missing or broken. Easy to notice.
+    fn placeholder() -> Self;
+}
+
+/// Why an asset can't be had. Whoever asked knows its name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    /// The next source may still have it.
+    Missing,
+    /// The system did not let us read it, perhaps only because another program
+    /// has it open.
+    Unreadable(String),
+    /// Never holds a full path, which could name a person.
+    Other(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Missing => f.write_str("does not exist"),
+            Self::Unreadable(reason) => write!(f, "can't be read: {reason}"),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
