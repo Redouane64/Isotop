@@ -26,6 +26,9 @@ use std::ops::Range;
 const MAX_SPACING: f32 = 2.0;
 /// Points in all lightmaps together.
 const MAX_POINTS: f32 = 3_000_000.0;
+/// The same after faces are cut. Many thin pieces across a face have more points
+/// than the face, because each has a whole rectangle of them.
+const MAX_CUT_POINTS: usize = 4 * MAX_POINTS as usize;
 /// Points in a lightmap, along each side. The piece is a little smaller.
 const MAX_SIDE: f32 = 120.0;
 /// Places around a point whose light is averaged. They reach over half of the
@@ -218,7 +221,7 @@ impl<'a> Solver<'a> {
             sheets: Vec::new(),
         };
         solver.effort.spacing = solver.affordable_spacing()?;
-        solver.cut();
+        solver.cut()?;
         Ok(solver)
     }
 
@@ -318,32 +321,21 @@ impl<'a> Solver<'a> {
         Sheet::new(piece, face, BOUNCE_SPACING, self.visibility)
     }
 
-    fn cut(&mut self) {
-        let spacing = self.effort.spacing;
-        let mut pieces = Vec::new();
-        for Piece {
-            mover,
-            brush,
-            face,
-            corners,
-        } in self.scene.parts()
-        {
-            let normal = self.scene.brushes[brush].faces()[face].plane.normal;
-            let tiles = pieces::tiles(corners, &Frame::new(normal), spacing * MAX_SIDE);
-            pieces.extend(tiles.into_iter().map(|corners| Piece {
-                mover,
-                brush,
-                face,
-                corners,
-            }));
+    /// Cuts the faces into pieces, and puts the points further apart if those have
+    /// too many.
+    fn cut(&mut self) -> Result<(), &'static str> {
+        let parts = self.scene.parts();
+        loop {
+            self.sheets = self.sheets_of(&parts);
+            let points = self.sheets.iter().map(|sheet| sheet.grid.count());
+            if points.sum::<usize>() <= MAX_CUT_POINTS {
+                break;
+            }
+            self.effort.spacing *= SQRT_2;
+            if self.effort.spacing > FAR {
+                return Err(TOO_CROWDED);
+            }
         }
-        pieces::join(&mut pieces);
-        pieces.retain(|piece| piece.corners.len() >= 3);
-        let sheet = |piece: Piece| {
-            let face = self.scene.face(&piece);
-            Sheet::new(piece, face, spacing, self.visibility)
-        };
-        self.sheets = pieces.into_iter().map(sheet).collect();
         let faces = |brush: &&Brush| vec![0..0; brush.faces().len()];
         let mut of_face: Vec<Vec<Range<usize>>> = self.scene.brushes.iter().map(faces).collect();
         for (i, sheet) in self.sheets.iter().enumerate() {
@@ -357,6 +349,24 @@ impl<'a> Solver<'a> {
                 .collect()
         };
         self.of_face = of_face.into_iter().map(find).collect();
+        Ok(())
+    }
+
+    fn sheets_of(&self, parts: &[Piece]) -> Vec<Sheet> {
+        let spacing = self.effort.spacing;
+        let mut pieces = Vec::new();
+        for part in parts {
+            let frame = Frame::new(self.scene.face(part).plane.normal);
+            let tiles = pieces::tiles(part.corners.clone(), &frame, spacing * MAX_SIDE);
+            pieces.extend(tiles.into_iter().map(|corners| Piece { corners, ..*part }));
+        }
+        pieces::join(&mut pieces);
+        pieces.retain(|piece| piece.corners.len() >= 3);
+        let sheet = |piece: Piece| {
+            let face = self.scene.face(&piece);
+            Sheet::new(piece, face, spacing, self.visibility)
+        };
+        pieces.into_iter().map(sheet).collect()
     }
 
     /// The light on every sheet, or `None` where it is covered.
@@ -658,4 +668,31 @@ fn fill(mut points: Vec<Option<Vec3>>, width: usize) -> Option<Lights> {
         next.dedup();
     }
     points.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    /// Low walls cut a huge floor into slivers, and each has a rectangle of
+    /// points around it.
+    #[test]
+    fn slivers_need_no_more_points_than_allowed() {
+        let mut text = String::from(
+            "isotope-map 1\nspawn at 0 0 0\nbox min -900 -900 -1 max 900 900 0 texture a\n",
+        );
+        for i in 0..250 {
+            let x = i as f32 * 3.0 - 375.0;
+            let shape = format!("box min {x} -800 0 max {} 800 0.1", x + 0.05);
+            writeln!(text, "{shape} texture a turn 45").unwrap();
+        }
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        let visibility = Visibility::new(&map, &[]);
+        let solver = Solver::new(&map, &[], Quality::Preview, &visibility).unwrap();
+        let points = solver.sheets.iter().map(|sheet| sheet.grid.count());
+        let points: usize = points.sum();
+        assert!(points <= MAX_CUT_POINTS, "{points}");
+        assert!(solver.sheets.len() > 250);
+    }
 }

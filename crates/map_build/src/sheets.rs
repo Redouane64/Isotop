@@ -213,8 +213,10 @@ pub struct OfFace {
     sheets: Vec<Vec<usize>>,
 }
 
-/// The width of a square in metres.
+/// The width of a square in metres, or that of this many points if it is more.
+/// Otherwise a huge face would have far more squares than points.
 const SQUARE: f32 = 4.0;
+const SQUARE_POINTS: f32 = 8.0;
 
 impl OfFace {
     /// `range` says which of the sheets they are.
@@ -228,10 +230,11 @@ impl OfFace {
         let frame = sheets[range.start].frame;
         let corners = sheets[range.clone()].iter().flat_map(|s| &s.piece.corners);
         let corners: Vec<Vec3> = corners.copied().collect();
-        let all = Grid::new(&corners, &frame, SQUARE);
+        let square = SQUARE.max(sheets[range.start].grid.spacing * SQUARE_POINTS);
+        let all = Grid::new(&corners, &frame, square);
         let mut found = vec![Vec::new(); all.count()];
         for i in range {
-            let part = Grid::new(&sheets[i].piece.corners, &frame, SQUARE);
+            let part = Grid::new(&sheets[i].piece.corners, &frame, square);
             let start = |axis: usize| (part.first[axis] - all.first[axis]) as usize;
             for y in start(1)..start(1) + part.height {
                 for x in start(0)..start(0) + part.width {
@@ -251,10 +254,45 @@ impl OfFace {
             return &self.sheets[0];
         };
         let at = |axis: usize, along: Vec3, size: usize| {
-            let square = (along.dot(place) / SQUARE).floor() as i32 - all.first[axis];
+            let square = (along.dot(place) / all.spacing).floor() as i32 - all.first[axis];
             (square.max(0) as usize).min(size - 1)
         };
         let (x, y) = (at(0, frame.right, all.width), at(1, frame.up, all.height));
         &self.sheets[y * all.width + x]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_face_is_not_divided_into_too_many_squares() {
+        let text = "isotope-map 1\nspawn at 0 0 0\nbox min -999 -999 -1 max 999 999 0 texture a";
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        let visibility = Visibility::new(&map, &[]);
+        let faces = map.brushes[0].faces();
+        let index = faces.iter().position(|f| f.plane.normal == Vec3::Z);
+        let index = index.unwrap();
+        let frame = Frame::new(Vec3::Z);
+        let corners = faces[index].corners().to_vec();
+        let sheets: Vec<Sheet> = crate::pieces::tiles(corners, &frame, 500.0)
+            .into_iter()
+            .map(|corners| Piece {
+                mover: None,
+                brush: 0,
+                face: index,
+                corners,
+            })
+            .map(|piece| Sheet::new(piece, &faces[index], 30.0, &visibility))
+            .collect();
+        let squares = OfFace::new(&sheets, 0..sheets.len());
+        let points: usize = sheets.iter().map(|sheet| sheet.grid.count()).sum();
+        assert!(squares.sheets.len() < points, "{points}");
+        // They still find the right one.
+        for place in [Vec3::ZERO, Vec3::new(-998.0, 998.0, 0.0)] {
+            let near = squares.near(place).iter();
+            assert!(near.clone().any(|i| sheets[*i].outside(place) <= 0.0));
+        }
     }
 }
