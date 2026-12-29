@@ -193,8 +193,11 @@ impl Raster<'_> {
             let screen = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size;
             Vec4::new(screen.x, screen.y, ndc.z, 1.0 / c.clip.w)
         });
-        let edge =
-            |a: Vec4, b: Vec4, x: f32, y: f32| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+        // With `f32`, a gap can open between two triangles that share an edge.
+        let edge = |a: Vec4, b: Vec4, x: f32, y: f32| {
+            let [a, b] = [a, b].map(|p| p.truncate().truncate().as_dvec2());
+            (b - a).perp_dot(Vec2::new(x, y).as_dvec2() - a) as f32
+        };
         // Screen y points down, so counter-clockwise triangles have negative area.
         let area = edge(p[0], p[1], p[2].x, p[2].y);
         if area >= 0.0 {

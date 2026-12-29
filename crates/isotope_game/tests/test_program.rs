@@ -6,6 +6,7 @@
 
 use assets::{Assets, Embedded, Folder, Importer, Importers, Texture};
 use game_client::scene::{Scene, camera};
+use game_client::view::View;
 use isotope_game::{Options, start};
 use map_api::{Entity, Format};
 use modules::{Info, Module, RegisterError, Registry, assemble};
@@ -221,7 +222,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(&[], &[], Duration::ZERO),
+            draws: &scene.draws(None, &[], &[], Duration::ZERO),
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba[0]
@@ -271,7 +272,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
             clear: [0.0; 3],
-            draws: &scene.draws(&[], &[], Duration::ZERO),
+            draws: &scene.draws(None, &[], &[], Duration::ZERO),
         };
         renderer.render(&frame).unwrap();
         let color = renderer.capture().unwrap().rgba[..3].try_into().unwrap();
@@ -315,6 +316,51 @@ fn a_changed_material_appears_while_the_map_is_open() {
     wait_for(|color| color == [0; 3]);
     std::fs::remove_file(&file).unwrap();
     wait_for(is_placeholder);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// What a wall hides is only left out for as long as the wall hides it.
+#[test]
+fn a_wall_that_turns_to_glass_shows_the_room_behind_it() {
+    let folder = std::env::temp_dir().join(format!("isotope-glass-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("materials")).unwrap();
+    let mut registry = modules::assemble(&[&material_toml::MaterialModule]).unwrap();
+    let file = folder.join("materials/wall.toml");
+    std::fs::write(&file, "texture = 'bricks'").unwrap();
+    let source = Folder::open(&folder).unwrap();
+    let mut assets = Assets::new(vec![Box::new(source)], registry.take().unwrap(), None);
+    assets.watch().unwrap();
+
+    let map = "isotope-map 1\nspawn at 2 2 0\nspawn at 7 2 0
+        box min -0.5 -0.5 -0.5 max 9 4.5 0 texture tiles
+        box min -0.5 -0.5 3 max 9 4.5 3.5 texture tiles
+        box min -0.5 -0.5 0 max 0 4.5 3 texture tiles
+        box min 8.5 -0.5 0 max 9 4.5 3 texture tiles
+        box min 0 -0.5 0 max 8.5 0 3 texture tiles
+        box min 0 4 0 max 8.5 4.5 3 texture tiles
+        box min 4 0 0 max 4.5 4 3 texture wall
+        box min 6 1 0 max 7 3 1 texture crate";
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let target = render_api::Target::Offscreen {
+        width: 8,
+        height: 8,
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+    let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+    let view = View::new(&camera(glam::Vec3::new(1.0, 2.0, 1.6), 0.0, 0.0), 1.0);
+    let visible = |scene: &Scene| scene.statistics(&view, &[]).visible_areas;
+    assert_eq!(
+        (visible(&scene), scene.statistics(&view, &[]).areas),
+        (1, 2)
+    );
+    let hidden = scene.draws(Some(&view), &[], &[], Duration::ZERO).len();
+    std::fs::write(&file, "texture = 'bricks'\ntransparency = 'blended'").unwrap();
+    let start = Instant::now();
+    while scene.draws(Some(&view), &[], &[], Duration::ZERO).len() <= hidden {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+        scene.refresh(renderer.as_mut(), &assets).unwrap();
+    }
     std::fs::remove_dir_all(folder).unwrap();
 }
 

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Turns a map into what a renderer draws: triangles, and lightmaps that hold
-//! how much light reaches every spot, shadows included.
+//! how much light reaches every spot, shadows included. It also keeps which
+//! parts can be seen from where.
 //!
 //! Doors and other shapes that move keep the light of the place where the map
 //! puts them. They cast no shadows, because those could not move along.
@@ -13,7 +14,9 @@ pub use file::light;
 
 use glam::{Vec2, Vec3, Vec4};
 use map_api::{Brush, Face, Light, Map};
+use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
+use std::collections::HashMap;
 
 /// Every lightmap is this wide and high, which any graphics card accepts.
 pub const PAGE_SIZE: u32 = 512;
@@ -30,9 +33,12 @@ pub struct Level {
     pub parts: Vec<Part>,
     /// RGBA pictures of `PAGE_SIZE` by `PAGE_SIZE`.
     pub pages: Vec<Vec<u8>>,
+    pub visibility: Visibility,
 }
 
-/// Triangles that share a texture and a lightmap, and move together.
+/// Triangles that share a texture, a lightmap, and all areas that they are in, and
+/// move together. They are not cut where areas meet, so nothing can come apart
+/// there.
 pub struct Part {
     /// Index into `Map::movers`, or `None` for what never moves.
     pub mover: Option<usize>,
@@ -40,6 +46,9 @@ pub struct Part {
     pub texture: usize,
     /// Index into `Level::pages`.
     pub page: usize,
+    /// Areas of `Level::visibility`. None for what moves, because it can be in
+    /// any of them.
+    pub areas: Areas,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
 }
@@ -60,7 +69,9 @@ fn calculate(
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
+        visibility: Visibility::new(map, see_through),
     };
+    let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
     let mut work = 0;
     let movers = map.movers.iter().enumerate();
@@ -104,41 +115,30 @@ fn calculate(
                 level.pages[page][at..at + 3].copy_from_slice(&[c.x as u8, c.y as u8, c.z as u8]);
             }
         }
-        add_face(
-            &mut level.parts,
-            mover,
-            face,
-            &grid,
-            page,
-            Vec2::new(x as f32, y as f32),
-        );
+        let texture = face.paint.texture;
+        let areas = match mover {
+            None => level.visibility.areas_of(face.corners()),
+            Some(_) => Areas::default(),
+        };
+        let key = (mover, texture, page, areas);
+        let part = *parts.entry(key).or_insert_with(|| {
+            level.parts.push(Part {
+                mover,
+                texture,
+                page,
+                areas,
+                vertices: Vec::new(),
+                indices: Vec::new(),
+            });
+            level.parts.len() - 1
+        });
+        let corner = Vec2::new(x as f32, y as f32);
+        add_face(&mut level.parts[part], face, &grid, corner);
     }
     Ok(level)
 }
 
-fn add_face(
-    parts: &mut Vec<Part>,
-    mover: Option<usize>,
-    face: &Face,
-    grid: &Grid,
-    page: usize,
-    corner: Vec2,
-) {
-    let texture = face.paint.texture;
-    let found = parts
-        .iter()
-        .rposition(|p| (p.mover, p.texture, p.page) == (mover, texture, page));
-    let index = found.unwrap_or_else(|| {
-        parts.push(Part {
-            mover,
-            texture,
-            page,
-            vertices: Vec::new(),
-            indices: Vec::new(),
-        });
-        parts.len() - 1
-    });
-    let part = &mut parts[index];
+fn add_face(part: &mut Part, face: &Face, grid: &Grid, corner: Vec2) {
     let first = part.vertices.len() as u32;
     for &position in face.corners() {
         let p: Vec4 = position.extend(1.0);
@@ -191,12 +191,8 @@ struct Shapes<'a> {
 
 impl<'a> Shapes<'a> {
     fn new(map: &'a Map, see_through: &[bool]) -> Self {
-        let is_see_through =
-            |face: &Face| see_through.get(face.paint.texture).copied() == Some(true);
-        let (see_through, solid) = map
-            .brushes
-            .iter()
-            .partition(|brush| brush.faces().iter().any(is_see_through));
+        let is_solid = |brush: &&Brush| map_visibility::hides(brush, see_through);
+        let (solid, see_through) = map.brushes.iter().partition(is_solid);
         Self { solid, see_through }
     }
 }
@@ -318,7 +314,7 @@ impl Grid {
                 for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
                     let point = Vec2::new(x as f32 + dx, y as f32 + dy);
                     let p = pull_inside(self.position(point), face) + normal * 0.01;
-                    if !around.covers.iter().any(|b| contains(b, p)) {
+                    if !around.covers.iter().any(|b| b.contains(p)) {
                         sum += map.ambient + light_at(&around.lights, p, normal);
                         count += 1.0;
                     }
@@ -369,16 +365,6 @@ fn pull_inside(mut p: Vec3, face: &Face) -> Vec3 {
         p += inward * (0.01 - inward.dot(p - a)).max(0.0);
     }
     p
-}
-
-fn contains(brush: &Brush, p: Vec3) -> bool {
-    let (min, max) = brush.bounds();
-    p.cmpge(min).all()
-        && p.cmple(max).all()
-        && brush
-            .faces()
-            .iter()
-            .all(|f| f.plane.normal.dot(p) < f.plane.distance)
 }
 
 fn light_at(lights: &[(&Light, Vec<&Brush>)], p: Vec3, normal: Vec3) -> Vec3 {

@@ -7,8 +7,9 @@ use assets::Assets;
 use commands::{Command, Context, Error, Pictures, Problem};
 use content::Maps;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
-use game_client::scene::{Scene, camera};
+use game_client::scene::{Scene, Statistics, camera};
 use game_client::session::Session;
+use game_client::view::View;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::Vec3;
@@ -123,6 +124,9 @@ struct Compiled {
     triangles: usize,
     /// Pictures that hold the light.
     lightmaps: usize,
+    /// Areas that the map was split into, along its walls. From each of them,
+    /// the game only draws those that may be visible.
+    areas: usize,
     /// Parts of the map that don't work, though the rest does. At most 20
     /// about entities.
     warnings: Vec<Warning>,
@@ -178,6 +182,18 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
             fix,
         });
     }
+    warnings.extend(map_visibility::find_leak(map).map(|leak| {
+        let [x, y, z] = leak.to_array().map(|n| (n * 10.0).round() / 10.0);
+        Warning {
+            file: loaded.file.clone(),
+            line: None,
+            message: format!("the map is open to the outside at {x} {y} {z}"),
+            fix: Some(
+                "close the hole there with a shape, or ignore this if it is meant to be open"
+                    .into(),
+            ),
+        }
+    }));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
         file: loaded.file.clone(),
         line: map.entities[warning.entity].line,
@@ -193,6 +209,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         entities: world.ids().count(),
         triangles: level.parts.iter().map(|p| p.indices.len() / 3).sum(),
         lightmaps: level.pages.len(),
+        areas: level.visibility.areas(),
         warnings,
         map: loaded.file,
     })
@@ -398,6 +415,16 @@ struct Saved {
     renderer: String,
     /// Where the camera was.
     position: [f64; 3],
+    /// Areas that the map was split into, along its walls.
+    areas: usize,
+    /// Areas that may be visible from the camera, in any direction. The others
+    /// are not drawn.
+    visible_areas: usize,
+    /// Triangles of the map.
+    triangles: usize,
+    /// Triangles that were drawn: those in visible areas that may be in the
+    /// picture.
+    drawn_triangles: usize,
 }
 
 fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> {
@@ -423,7 +450,8 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
     };
 
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
-    let (image, renderer) = draw(&renderers, input.renderer, &loaded, frame, input.time)?;
+    let (image, renderer, statistics) =
+        draw(&renderers, input.renderer, &loaded, frame, input.time)?;
     let picture = encode(&image).map_err(Error::failed)?;
     let workspace = context.get::<Workspace>()?;
     workspace.write_new("output", &input.output, &picture)?;
@@ -437,6 +465,10 @@ fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> 
         height: image.height,
         renderer: renderer.into(),
         position: rounded(position),
+        areas: statistics.areas,
+        visible_areas: statistics.visible_areas,
+        triangles: statistics.triangles,
+        drawn_triangles: statistics.drawn_triangles,
     })
 }
 
@@ -446,7 +478,7 @@ fn draw(
     loaded: &Loaded,
     frame: Frame,
     time: f32,
-) -> Result<(Image, &'static str), Error> {
+) -> Result<(Image, &'static str, Statistics), Error> {
     let wanted = match (wanted, project::user_folder()) {
         (None, Some(folder)) => {
             let machine: MachineSettings = project::load(&folder)?;
@@ -476,11 +508,12 @@ fn draw(
     );
     let scene =
         Scene::load(renderer.as_mut(), &loaded.map, &loaded.assets).map_err(Error::failed)?;
-    let draws = &scene.draws(&[], &[], Duration::from_secs_f32(time));
+    let view = View::new(&frame.camera, WIDTH as f32 / HEIGHT as f32);
+    let draws = &scene.draws(Some(&view), &[], &[], Duration::from_secs_f32(time));
     renderer
         .render(&Frame { draws, ..frame })
         .and_then(|()| renderer.capture())
-        .map(|image| (image, info.backend))
+        .map(|image| (image, info.backend, scene.statistics(&view, &[])))
         .map_err(Error::failed)
 }
 

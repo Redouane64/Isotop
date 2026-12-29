@@ -4,10 +4,12 @@
 //! What the player sees: the map, and a stand-in figure for every other player.
 
 use crate::loading::{Contents, Surface};
+use crate::view::View;
 use assets::{Assets, Texture};
 use glam::{Mat4, Vec3};
-use map_api::Map;
+use map_api::{Brush, Map};
 use map_build::Part;
+use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::error::Error;
@@ -17,13 +19,35 @@ pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
     figure: Vec<Draw>,
+    /// `None` once a surface has become transparent that was not when the map was
+    /// opened, because everything behind it may be visible then.
+    visibility: Option<Visibility>,
+    /// The shapes that hide something. An eye inside one would look out through
+    /// the back of it.
+    solid: Vec<Brush>,
 }
 
 struct ShownPart {
     /// Kept because a material that changes can need other meshes.
     part: Part,
+    /// The smallest box around it.
+    bounds: (Vec3, Vec3),
     lightmap: TextureId,
     meshes: Vec<MeshId>,
+}
+
+/// How much of a map is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Statistics {
+    /// The parts that the map was split into, along its walls.
+    pub areas: usize,
+    /// Those that may be visible from where the camera is, in any direction.
+    pub visible_areas: usize,
+    /// Triangles of the map, without other players.
+    pub triangles: usize,
+    /// Those that are drawn, because their area is visible and they may be in the
+    /// picture.
+    pub drawn_triangles: usize,
 }
 
 /// Another player, as shown on screen.
@@ -59,7 +83,11 @@ impl Scene {
 
     /// Hands everything to the renderer.
     pub fn new(renderer: &mut dyn Renderer, contents: Contents) -> Result<Self, RenderError> {
-        let Contents { surfaces, level } = contents;
+        let Contents {
+            surfaces,
+            level,
+            solid,
+        } = contents;
         let mut shown = Vec::new();
         for surface in surfaces {
             let id = create_texture(renderer, surface.texture.get())?;
@@ -81,6 +109,7 @@ impl Scene {
             parts.push(ShownPart {
                 meshes: create_meshes(renderer, &part, transparency(surface))?,
                 lightmap: pages[part.page],
+                bounds: bounds(&part),
                 part,
             });
         }
@@ -93,6 +122,8 @@ impl Scene {
             surfaces: shown,
             parts,
             figure: figure(renderer)?,
+            visibility: Some(level.visibility),
+            solid,
         })
     }
 
@@ -112,6 +143,9 @@ impl Scene {
                     // This frame waits for a picture that nothing else uses.
                     surface.texture = content::texture(assets, new);
                     is_new_texture = true;
+                }
+                if new.is_see_through() && !old.is_see_through() {
+                    self.visibility = None;
                 }
                 if new.transparency != old.transparency {
                     for shown in self.parts.iter_mut().filter(|s| s.part.texture == index) {
@@ -138,12 +172,69 @@ impl Scene {
         surface.material.get().surface.as_deref()
     }
 
+    /// The areas that may be visible from a point, or `None` for everything.
+    fn visible(&self, eye: Vec3) -> Option<&Areas> {
+        let visibility = self.visibility.as_ref()?;
+        let area = visibility.area(eye)?;
+        let is_free = !self.solid.iter().any(|brush| brush.contains(eye));
+        is_free.then(|| visibility.visible(area))
+    }
+
+    /// The parts of the map that have to be drawn, and how far they have moved.
+    fn parts<'a>(
+        &'a self,
+        view: Option<&'a View>,
+        movers: &'a [Vec3],
+    ) -> impl Iterator<Item = (&'a ShownPart, Vec3)> {
+        let visible = view.and_then(|view| self.visible(view.eye));
+        let parts = self.parts.iter().map(|shown| {
+            let place = shown.part.mover.and_then(|mover| movers.get(mover));
+            (shown, place.copied().unwrap_or_default())
+        });
+        parts.filter(move |(shown, place)| {
+            let bounds = (shown.bounds.0 + *place, shown.bounds.1 + *place);
+            view.is_none_or(|view| match shown.part.mover {
+                Some(_) => self.may_show(view, visible, bounds),
+                None => {
+                    visible.is_none_or(|visible| visible.overlaps(&shown.part.areas))
+                        && view.shows(bounds)
+                }
+            })
+        })
+    }
+
+    /// Whether something in a box may be in the picture. `visible` is what
+    /// `visible` returns for the eye.
+    fn may_show(&self, view: &View, visible: Option<&Areas>, bounds: (Vec3, Vec3)) -> bool {
+        let sees = |v: &Visibility| v.sees_box(view.eye, bounds.0, bounds.1);
+        view.shows(bounds) && (visible.is_none() || self.visibility.as_ref().is_none_or(sees))
+    }
+
+    /// How much of the map `draws` returns for a view.
+    pub fn statistics(&self, view: &View, movers: &[Vec3]) -> Statistics {
+        let areas = self.visibility.as_ref().map_or(1, Visibility::areas);
+        let count = |shown: &ShownPart| shown.part.indices.len() / 3;
+        Statistics {
+            areas,
+            visible_areas: self.visible(view.eye).map_or(areas, Areas::count),
+            triangles: self.parts.iter().map(count).sum(),
+            drawn_triangles: self.parts(Some(view), movers).map(|p| count(p.0)).sum(),
+        }
+    }
+
+    /// Without a view, this returns everything, whether it is hidden or not.
     /// `movers` are distances from where the map puts them. They are there if the
     /// list ends early. `time` is how long textures have been scrolling, from any
     /// start.
-    pub fn draws(&self, figures: &[Figure], movers: &[Vec3], time: Duration) -> Vec<Draw> {
+    pub fn draws(
+        &self,
+        view: Option<&View>,
+        figures: &[Figure],
+        movers: &[Vec3],
+        time: Duration,
+    ) -> Vec<Draw> {
         let mut draws = Vec::new();
-        for shown in &self.parts {
+        for (shown, place) in self.parts(view, movers) {
             let (surface, albedo) = &self.surfaces[shown.part.texture];
             let look = surface.material.get();
             // The rest of whole pictures is enough, and stays exact for days.
@@ -156,15 +247,22 @@ impl Scene {
                 uv_scale: 1.0 / look.scale,
                 uv_offset: look.scroll.map(offset),
             };
-            let place = shown.part.mover.and_then(|mover| movers.get(mover));
-            let transform = Mat4::from_translation(place.copied().unwrap_or_default());
+            let transform = Mat4::from_translation(place);
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
                 mesh,
                 material,
                 transform,
             }));
         }
+        let visible = view.and_then(|view| self.visible(view.eye));
         for f in figures {
+            let box_around = (
+                f.position - Vec3::new(0.5, 0.5, 0.0),
+                f.position + Vec3::new(0.5, 0.5, STANDING_HEIGHT),
+            );
+            if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
+                continue;
+            }
             let squash = if f.ducked {
                 DUCKED_HEIGHT / STANDING_HEIGHT
             } else {
@@ -180,6 +278,13 @@ impl Scene {
         }
         draws
     }
+}
+
+fn bounds(part: &Part) -> (Vec3, Vec3) {
+    let corners = part.vertices.iter().map(|v| Vec3::from(v.position));
+    corners.fold((Vec3::MAX, Vec3::MIN), |(min, max), p| {
+        (min.min(p), max.max(p))
+    })
 }
 
 fn transparency(surface: &Surface) -> Transparency {

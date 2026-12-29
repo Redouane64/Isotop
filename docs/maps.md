@@ -47,6 +47,19 @@ Boxes and wedges also take:
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
 
+## Hidden rooms and leaks
+
+The game draws only the parts of a map that can be seen from where the player is. It finds them by itself: it splits the map into areas along its walls, and there is nothing to mark. `compile-map` says how many `areas` there are, and `screenshot` how many of them are visible from its camera.
+
+- Walls that reach from the floor to the ceiling, with doorways and windows in them, split a map well. Several shapes in one line work like a single wall.
+- Doorways that are not in line hide more.
+- Walls at an angle work too. Curved ones made of many shapes are not split along.
+- Shapes with a transparent material hide nothing.
+
+A map can have holes to the outside. `compile-map` warns about one and says where it is, such as `the map is open to the outside at 13.3 3.3 1.3`.
+
+Close the hole with a shape. The game works without that, but a player can fall out, and rooms may see each other through the outside, which costs speed. Ignore the warning if the map is open on purpose, such as a yard without a ceiling. Holes narrower than 0.25 metres may be missed, and wider ones in maps of more than 60,000 cubic metres.
+
 ## Entities
 
     entity relay  name both  target "hall cargo"  delay 1.5
