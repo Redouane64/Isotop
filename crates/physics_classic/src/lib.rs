@@ -373,8 +373,9 @@ impl Step<'_> {
 
     /// Returns where the player touches the ground.
     fn find_ground(&self, player: &mut PlayerState) -> Option<Hit<'_>> {
-        player.on_ground = false;
-        let climbs = player.velocity.z > 0.0 && self.ladder(player).is_some();
+        // Who walks up a ramp beside a ladder also moves up, but from the ground.
+        let was_on_ground = std::mem::take(&mut player.on_ground);
+        let climbs = !was_on_ground && player.velocity.z > 0.0 && self.ladder(player).is_some();
         if climbs || player.velocity.z > LEAVE_GROUND_SPEED {
             return None;
         }
@@ -437,13 +438,16 @@ impl Step<'_> {
         }
     }
 
-    /// The ladder that the player is at.
+    /// The ladder that the player is at. Of several, the one that ends highest, so
+    /// that a ladder can go on where another ends.
     fn ladder(&self, player: &PlayerState) -> Option<&Ladder> {
         let mut bounds = player.bounds();
         // Still holds someone who has climbed to its top.
         bounds.min.z -= 2.0 * GAP;
-        let mut ladders = self.ladders.iter();
-        ladders.find(|ladder| ladder.bounds.overlaps(&bounds))
+        let ladders = self.ladders.iter();
+        ladders
+            .filter(|ladder| ladder.bounds.overlaps(&bounds))
+            .max_by(|a, b| a.bounds.max.z.total_cmp(&b.bounds.max.z))
     }
 
     /// How fast the player moves on a ladder. `None` for someone who stands on
@@ -613,6 +617,9 @@ impl Physics for Classic {
             player.on_ground = false;
             player.velocity = velocity;
             step.slide(player);
+            // Only a trace of the way up, which tells `find_ground` that the player
+            // climbs. More would throw whoever ducks at the top or leaves sideways.
+            player.velocity.z = player.velocity.z.min(NUDGE);
         } else if player.on_ground {
             player.velocity.z = 0.0;
             step.friction(player);
@@ -1145,6 +1152,70 @@ mod tests {
         }
         assert!(player.on_ground && player.position.x > -4.0, "{player:?}");
         assert!(!player.off_ladder);
+    }
+
+    #[test]
+    fn a_ladder_goes_on_where_another_ends() {
+        let low = "ladder min 1.7 -0.5 0 max 2 0.5 2 facing 0";
+        let high = "ladder min 1.7 -0.5 2 max 2 0.5 3 facing 0";
+        for (first, second) in [(low, high), (high, low)] {
+            let ledge = "box min 2 -9 0 max 6 9 3 texture a";
+            let world = world(&format!("{ledge}\n{first}\n{second}"));
+            let player = walk(&world, Vec3::new(1.5, 0.0, 0.0), RUN, 60);
+            assert!(player.on_ground && player.position.z > 2.999, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn nobody_is_thrown_off_a_ladder_upwards() {
+        let world = world(LADDERS);
+        let up = Command {
+            yaw: std::f32::consts::PI,
+            pitch: 0.7,
+            ..RUN
+        };
+        let start = Vec3::new(-5.5, 0.0, 0.0);
+        for ticks in 1..40 {
+            let climbing = walk(&world, start, up, ticks);
+            // Ducking pulls up the legs, as in any other place.
+            let legs = (STANDING_HEIGHT - DUCKED_HEIGHT) / 2.0;
+            let duck = Command { duck: true, ..up };
+            let mut player = climbing;
+            for _ in 0..30 {
+                world.move_player(&mut player, &duck, &[], TICK);
+                assert!(player.position.z < 2.01 + legs, "{ticks}: {player:?}");
+            }
+            // Off at the side, just before it would have moved on.
+            let mut player = climbing;
+            player.position.y = 0.9;
+            let aside = Command {
+                forward: 0,
+                side: 127,
+                ..up
+            };
+            for _ in 0..30 {
+                world.move_player(&mut player, &aside, &[], TICK);
+                let most = climbing.position.z + 0.01;
+                assert!(player.position.z < most, "{ticks}: {player:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ladder_beside_a_ramp_does_not_catch_who_runs_past() {
+        let ramp = "wedge min -1 -3 0 max 2 3 1 texture a rises +y
+            box min 2 -9 0 max 6 9 4 texture a";
+        let run = |ladder: &str| {
+            let world = world(&format!("{ramp}\n{ladder}"));
+            let past = Command {
+                yaw: std::f32::consts::FRAC_PI_2,
+                ..RUN
+            };
+            walk(&world, Vec3::new(1.4, -4.0, 0.0), past, 45)
+        };
+        let player = run("ladder min 1.7 -1 0 max 2 1 4 facing 0");
+        assert!(player.on_ground && player.position.y > 1.0, "{player:?}");
+        assert_eq!(player, run(""));
     }
 
     struct Random(u64);

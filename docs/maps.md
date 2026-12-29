@@ -103,6 +103,8 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 - Jumping pushes players off. They also leave at the sides, and by walking away from it on the ground.
 - Let it end exactly as high as the ledge, so that players walk onto it. If it ends below, they can't get past the edge.
 - It needs something solid behind it, or players climb through. Rungs with gaps are enough if players don't fit between them.
+- A ladder can go on where another ends. Where several touch a player, the one that ends highest counts.
+- Leave 1.5 metres or more between the wall behind it and the one opposite. Someone who jumps off in a narrower shaft may fall to its end, because players only hold on again after they have left the ladder.
 - 0.2 to 0.3 metres is a good depth. Less is easy to miss from above, and more catches players who only pass by.
 - A ladder never moves, also not with an entity.
 
