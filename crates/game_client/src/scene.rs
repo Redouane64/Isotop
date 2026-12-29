@@ -18,7 +18,7 @@ use std::time::Duration;
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
-    figure: Vec<Draw>,
+    figure: Vec<Draw<'static>>,
     /// What is behind everything else: the color of the sky.
     pub background: [f32; 3],
     /// `None` once a surface has become transparent that was not when the map was
@@ -245,7 +245,7 @@ impl Scene {
         figures: &[Figure],
         movers: &[Vec3],
         time: Duration,
-    ) -> Vec<Draw> {
+    ) -> Vec<Draw<'static>> {
         let mut draws = Vec::new();
         for (shown, place) in self.parts(view, movers) {
             let (surface, albedo) = &self.surfaces[shown.part.texture];
@@ -265,6 +265,7 @@ impl Scene {
                 mesh,
                 material,
                 transform,
+                bones: &[],
             }));
         }
         let visible = view.and_then(|view| self.visible(view.eye));
@@ -351,7 +352,7 @@ pub(crate) fn create_texture(
 }
 
 /// Legs, a body, a head and a visor that shows which way it looks.
-fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw>, RenderError> {
+fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw<'static>>, RenderError> {
     let mesh = create_cube(renderer)?;
     let mut parts = Vec::new();
     for (color, middle, size) in [
@@ -366,6 +367,7 @@ fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw>, RenderError> {
                 albedo: shaded(renderer, color)?,
             },
             transform: Mat4::from_translation(middle.into()) * Mat4::from_scale(size.into()),
+            bones: &[],
         });
     }
     Ok(parts)

@@ -3,17 +3,17 @@
 
 //! Every backend must pass these. A new renderer is done when it does.
 
-use assets::{Assets, Name, Source, Stamp};
+use assets::{Assets, Model, Name, Point, Skin, Source, Stamp};
 use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use modules::assemble;
 use render_api::*;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
 use std::io::Write;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const TARGET: Target = Target::Offscreen {
     width: 640,
@@ -264,7 +264,8 @@ fn backends_draw_models_the_same() {
     let mut first: Option<Image> = None;
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
-        let draws = model::draws(renderer.as_mut(), &model).unwrap();
+        let bones = model::still(&model);
+        let draws = model::draws(renderer.as_mut(), &model, &bones).unwrap();
         let camera = model::camera(&model, 2.2, -0.35);
         draw(renderer.as_mut(), camera, &draws).unwrap();
         let picture = renderer.capture().unwrap();
@@ -279,6 +280,219 @@ fn backends_draw_models_the_same() {
             assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
         }
         first.get_or_insert(picture);
+    }
+}
+
+/// A round column of 5,000 triangles that stands on the origin, 2 m high, and
+/// bends all the way up.
+fn column(bones: u8) -> (Model, Vec<Mat4>) {
+    const SIDES: u32 = 20;
+    const RINGS: u32 = 125;
+    let (mut points, mut skins) = (Vec::new(), Vec::new());
+    for ring in 0..=RINGS {
+        let up = ring as f32 / RINGS as f32;
+        // Between the middles of two bones, a point follows both.
+        let along = (up * f32::from(bones) - 0.5).clamp(0.0, f32::from(bones - 1));
+        let first = (along as u8).min(bones - 2);
+        let second = ((along - f32::from(first)) * f32::from(Skin::WHOLE)) as u16;
+        for side in 0..SIDES {
+            let (y, x) = (side as f32 / SIDES as f32 * 2.0 * PI).sin_cos();
+            points.push(Point {
+                position: [x * 0.2, y * 0.2, up * 2.0],
+                normal: [x, y, 0.0],
+                uv: [side as f32 / SIDES as f32 * 4.0, up * 8.0],
+            });
+            skins.push(Skin {
+                bones: [first, first + 1, 0, 0],
+                weights: [Skin::WHOLE - second, second, 0, 0],
+            });
+        }
+    }
+    let triangles = (0..RINGS * SIDES).flat_map(|i| {
+        let next = i / SIDES * SIDES + (i + 1) % SIDES;
+        [[i, next, next + SIDES], [i, next + SIDES, i + SIDES]]
+    });
+    let mesh = assets::Mesh {
+        material: "column".into(),
+        texture: 0,
+        transparency: assets::Transparency::None,
+        points,
+        skins,
+        triangles: triangles.collect(),
+    };
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let file = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let drum = model_gltf::import(file, &registry.take().unwrap()).unwrap();
+    let model = Model {
+        meshes: vec![mesh],
+        textures: drum.textures[..1].to_vec(),
+        skeleton: None,
+    };
+    let length = 2.0 / f32::from(bones);
+    let joint = |bone: u8| {
+        let place = Vec3::Z * f32::from(bone) * length;
+        let turn = Mat4::from_rotation_y(1.5 / f32::from(bones));
+        Mat4::from_translation(place) * turn * Mat4::from_translation(-place)
+    };
+    let bent = (0..bones).scan(Mat4::IDENTITY, |bent, bone| {
+        *bent *= joint(bone);
+        Some(*bent)
+    });
+    (model, bent.collect())
+}
+
+#[test]
+fn backends_bend_models_the_same() {
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let file = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let plant = model_gltf::import(file, &registry.take().unwrap()).unwrap();
+    let skeleton = plant.skeleton.as_ref().unwrap();
+    let sway = skeleton.animations.iter().find(|a| a.name == "sway");
+    let sway = skeleton.matrices(sway, 0.25);
+    let (column, bent) = column(MAX_BONES as u8);
+    // Turning a model must not turn its light, nor stretching it bend that.
+    let turned = Mat4::from_translation(Vec3::new(3.0, -2.0, 1.0))
+        * Mat4::from_scale(Vec3::new(2.0, 0.7, 1.0))
+        * Mat4::from_rotation_z(2.0);
+    let mirrored = turned * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    for (name, model, bones, transform) in [
+        ("plant", &plant, &sway, Mat4::IDENTITY),
+        ("turned plant", &plant, &sway, turned),
+        // Shows its triangles from behind, but the light must stay outside.
+        ("mirrored plant", &plant, &sway, mirrored),
+        ("column", &column, &bent, turned),
+    ] {
+        // The same shape without bones, and its light calculated on the CPU.
+        let mut expected = model.clone();
+        expected.skeleton = None;
+        for mesh in &mut expected.meshes {
+            let points = mesh.bent(bones);
+            mesh.points = points.iter().map(|p| p.moved(&transform)).collect();
+            mesh.skins.clear();
+        }
+        let camera = model::camera(&expected, 2.2, -0.35);
+        let picture = |backend: &str, model: &Model, bones: &[Mat4], transform| {
+            let mut renderer = open(Some(backend)).unwrap();
+            let mut draws = model::draws(renderer.as_mut(), model, bones).unwrap();
+            draws.iter_mut().for_each(|draw| draw.transform = transform);
+            draw(renderer.as_mut(), camera, &draws).unwrap();
+            (renderer.capture().unwrap(), renderer.info().device)
+        };
+        let still = [Mat4::IDENTITY; MAX_BONES];
+        let (reference, _) = picture("soft", &expected, &still[..1], Mat4::IDENTITY);
+        let (unbent, _) = picture("soft", model, &still, transform);
+        let percent = difference(&unbent, &reference);
+        assert!(percent > 2.0, "bones move only {percent}% of the {name}");
+        for backend in backends() {
+            let (image, device) = picture(backend.name, model, bones, transform);
+            let percent = difference(&image, &reference);
+            let report = format!(
+                "{} ({device}): {percent:.3}% differs in the bent {name}\n",
+                backend.name
+            );
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
+            assert!(percent < 0.5, "{report}");
+        }
+    }
+}
+
+/// Nothing of one draw may stay for the next, which has another shader or bones.
+#[test]
+fn backends_draw_models_between_maps_the_same() {
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let file = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let plant = model_gltf::import(file, &registry.take().unwrap()).unwrap();
+    let sway = plant.skeleton.as_ref().unwrap();
+    let sway = sway.matrices(sway.animations.first(), 0.25);
+    let (column, bent) = column(MAX_BONES as u8);
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, 0.0);
+    let mut pictures = backends().map(|backend| {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let scene = load(renderer, PANELS.as_bytes());
+        let map = scene.draws(None, &[], &[], Duration::ZERO);
+        let mut both = [
+            model::draws(renderer, &column, &bent).unwrap(),
+            model::draws(renderer, &plant, &sway).unwrap(),
+        ];
+        for (draws, x) in both.iter_mut().zip([-2.0, 2.0]) {
+            let place = Mat4::from_translation(Vec3::new(x, -2.0, 0.0));
+            draws.iter_mut().for_each(|draw| draw.transform = place);
+        }
+        draw(renderer, view, &map).unwrap();
+        let empty = renderer.capture().unwrap();
+        let [column, plant] = both;
+        let all = [&column, &map[..], &plant].concat();
+        draw(renderer, view, &all).unwrap();
+        let image = renderer.capture().unwrap();
+        let percent = difference(&image, &empty);
+        assert!(percent > 2.0, "models cover only {percent}%");
+        // The next picture shows nothing of them.
+        draw(renderer, view, &map).unwrap();
+        assert!(renderer.capture().unwrap().rgba == empty.rgba);
+        (backend.name, renderer.info(), image)
+    });
+    let (_, _, first) = pictures.next().unwrap();
+    for (name, info, image) in pictures {
+        let percent = difference(&image, &first);
+        assert!(
+            percent < 0.5 || clips_wrongly(&info),
+            "{name} ({}): {percent:.3}% differs",
+            info.device
+        );
+    }
+}
+
+/// Mesa can pretend to be as old as the oldest OpenGL we support. Other drivers
+/// ignore this.
+#[test]
+#[cfg(target_os = "linux")]
+fn models_bend_with_opengl_3_1() {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "backends_bend_models_the_same",
+            "backends_draw_models_between_maps_the_same",
+        ])
+        .env("MESA_GL_VERSION_OVERRIDE", "3.1")
+        .env("MESA_GLSL_VERSION_OVERRIDE", "140")
+        .status();
+    assert!(status.unwrap().success());
+}
+
+/// Not a check, but a measurement: `docs/performance.md` shows how to run it.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_32_characters() {
+    let (model, bones) = column(64);
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let one = model::draws(renderer.as_mut(), &model, &bones).unwrap();
+        let places = (0..32).map(|i| Vec3::new((i / 8) as f32, (i % 8) as f32 - 3.5, 0.0));
+        let draws = places.flat_map(|place| {
+            let transform = Mat4::from_translation(place);
+            one.iter().map(move |&draw| Draw { transform, ..draw })
+        });
+        let draws: Vec<_> = draws.collect();
+        let camera = camera(Vec3::new(-4.5, 0.0, 2.6), 0.0, -0.3);
+        let mut times: Vec<_> = (0..30)
+            .map(|_| {
+                let start = Instant::now();
+                draw(renderer.as_mut(), camera, &draws).unwrap();
+                // Waits until the picture is there.
+                renderer.capture().unwrap();
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "{} ({}): {:.1} ms, the median of {}",
+            backend.name,
+            renderer.info().device,
+            times[times.len() / 2].as_secs_f64() * 1000.0,
+            times.len()
+        );
     }
 }
 
@@ -424,6 +638,74 @@ fn backends_reject_bad_data_and_stale_ids() {
             r.create_mesh(&bad),
             Err(RenderError::InvalidData(_))
         ));
+        let v = ModelVertex {
+            position: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+            bones: [2, 0, 0, 0],
+            weights: [u16::MAX, 0, 0, 0],
+        };
+        let mut model = |bone, index| {
+            r.create_model_mesh(&ModelMeshData {
+                vertices: &[
+                    ModelVertex {
+                        bones: [0, 0, 0, bone],
+                        ..v
+                    },
+                    v,
+                    v,
+                ],
+                indices: &[0, 1, index],
+            })
+        };
+        let last = MAX_BONES as u8 - 1;
+        assert!(matches!(model(0, 3), Err(RenderError::InvalidData(_))));
+        assert!(matches!(
+            model(last + 1, 2),
+            Err(RenderError::InvalidData(_))
+        ));
+        model(last, 2).unwrap();
+        let mesh = model(0, 2).unwrap();
+        let albedo = r.create_texture(&TextureData {
+            width: 1,
+            height: 1,
+            rgba: &[255; 4],
+            wrap: Wrap::Clamp,
+            has_smaller: false,
+        });
+        let albedo = albedo.unwrap();
+        let light = ModelLight {
+            towards: Vec3::Z,
+            shadow: Vec3::ZERO,
+            direct: Vec3::ONE,
+        };
+        let material = Material::Model {
+            albedo,
+            transparency: Transparency::None,
+            light,
+        };
+        let bones = [Mat4::IDENTITY; MAX_BONES + 1];
+        let mut try_draw = |material, bones| {
+            let transform = Mat4::IDENTITY;
+            let one = Draw {
+                mesh,
+                material,
+                transform,
+                bones,
+            };
+            draw(r.as_mut(), inside(), &[one])
+        };
+        // The mesh follows its third bone.
+        try_draw(material, &bones[..3]).unwrap();
+        try_draw(material, &bones[..MAX_BONES]).unwrap();
+        for bad in [
+            try_draw(material, &bones[..2]),
+            try_draw(material, &bones),
+            try_draw(Material::Unlit { albedo }, &bones[..3]),
+        ] {
+            assert!(matches!(bad, Err(RenderError::InvalidData(_))));
+        }
+
         let bad = TextureData {
             width: 2,
             height: 2,
@@ -454,6 +736,15 @@ fn backends_reject_bad_data_and_stale_ids() {
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);
         assert!(matches!(result, Err(RenderError::UnknownMesh(m)) if m == mesh));
+
+        // A map's mesh has no bones, so it can't have a model's material.
+        let wrong = Draw {
+            material,
+            bones: &bones[..1],
+            ..draws[1]
+        };
+        let result = draw(r.as_mut(), inside(), &[wrong]);
+        assert!(matches!(result, Err(RenderError::InvalidData(_))));
     }
 }
 
