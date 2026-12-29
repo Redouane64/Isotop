@@ -98,6 +98,12 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](skeleton.png)
 
+**`player.png`, `player-run.png`**: the default player, `models/player.glb` of the test level, standing and running.
+
+| | |
+|---|---|
+| ![](player.png) | ![](player-run.png) |
+
 ## Renderers
 
 **`renderer-gl.png`, `renderer-soft.png`**: the same view, drawn with OpenGL and on the CPU.

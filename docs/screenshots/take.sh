@@ -83,6 +83,10 @@ shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --
     --output model.png >/dev/null
 "$editor" screenshot-model --folder showcase --model models/plant.glb --renderer gl \
     --animation sway --at 0.25 --output skeleton.png >/dev/null
+"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
+    --animation idle --at 0 --facing 115 --pitch -4 --output player.png >/dev/null
+"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
+    --animation run --at 0.1 --facing 150 --pitch -4 --output player-run.png >/dev/null
 
 for renderer in gl soft; do
     "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \
