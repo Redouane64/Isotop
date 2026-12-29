@@ -273,6 +273,7 @@ impl App for Client {
         let posed;
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => {
+                views::crosshair(&mut self.ui, screen);
                 let camera = scene::camera(eye, self.yaw, self.pitch);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);

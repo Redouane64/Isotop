@@ -7,6 +7,7 @@ mod movers;
 
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
+use glam::Vec3;
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::{MAX_PACKET, Transport};
@@ -30,6 +31,11 @@ const TICKS_PER_SNAPSHOT: u32 = 2;
 const MAX_PACKETS: usize = 2048;
 /// After a pause, the world skips ahead instead of rushing through more ticks.
 const MAX_CATCH_UP: u32 = 10;
+/// How far from the look the use key still finds something: 45 degrees, as in
+/// Half-Life. This is the cosine.
+const USE_AIM: f32 = 0.7;
+/// How many things near the look are checked for walls in front of them.
+const USE_CHOICES: usize = 8;
 /// Commands waiting for their tick. More than this only adds delay.
 const MAX_QUEUE: usize = 16;
 /// Every tick lets a client run one command, and a little more so that clocks
@@ -425,25 +431,56 @@ impl Server {
         }
     }
 
-    /// Uses what the player looks at from where the server has them, until they
-    /// release the key, look away or get out of reach.
+    /// Uses what the player looks at, or nearly, from where the server has them,
+    /// until they release the key, look away or get out of reach.
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
         if !pressed && player.using.is_none() {
             return;
         }
-        let look = command.direction() * USE_REACH;
-        let mover = match command.use_key {
-            true => self.physics.looked_at(player.state.eye(), look),
+        let target = match command.use_key {
+            true => self.find_used(player.state.eye(), command.direction()),
             false => None,
         };
-        let target = mover.and_then(|mover| self.movers.entity(mover));
         if pressed {
             player.using = target.filter(|id| self.world.press(*id).is_ok());
         } else if player.using != target {
             self.release(player.using.take());
         }
+    }
+
+    /// What the use key reaches: what the player looks at, or else what is
+    /// closest to that and says `use true`. Small buttons would otherwise need
+    /// a careful aim.
+    fn find_used(&self, eye: Vec3, direction: Vec3) -> Option<EntityId> {
+        let seen = |to: Vec3| {
+            let mover = self.physics.looked_at(eye, to)?;
+            self.movers.entity(mover)
+        };
+        let says = |id| self.world.get::<bool>(id, "use").ok();
+        let ahead = seen(direction * USE_REACH);
+        if ahead.and_then(says) == Some(true) {
+            return ahead;
+        }
+        let mut near: Vec<(f32, EntityId, Vec3)> = self
+            .movers
+            .places(&self.world)
+            .filter(|(id, _)| says(*id) == Some(true))
+            .filter_map(|(id, bounds)| {
+                let way = closest_to_look(&bounds, eye, direction) - eye;
+                let straight = way.normalize_or_zero().dot(direction);
+                let reached = way.length() <= USE_REACH && straight >= USE_AIM;
+                reached.then_some((straight, id, way))
+            })
+            .collect();
+        near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        near.into_iter()
+            .take(USE_CHOICES)
+            .find(|(_, id, way)| seen(*way) == Some(*id))
+            .map(|(_, id, _)| id)
+            // Types without the property may react in their own way.
+            .or(ahead)
     }
 
     fn release(&mut self, using: Option<EntityId>) {
@@ -491,6 +528,20 @@ impl Server {
             self.send(address, &message);
         }
     }
+}
+
+/// The point of a box that a look passes closest to, or almost, and a little
+/// inside so that another look can hit it.
+fn closest_to_look(bounds: &Bounds, eye: Vec3, direction: Vec3) -> Vec3 {
+    let inside = ((bounds.max - bounds.min) / 4.0).min(Vec3::splat(0.02));
+    let (min, max) = (bounds.min + inside, bounds.max - inside);
+    let mut point = (min + max) / 2.0;
+    // Between the look and the box in turns, which comes closer each time.
+    for _ in 0..8 {
+        let along = (point - eye).dot(direction).clamp(0.0, USE_REACH);
+        point = (eye + direction * along).max(min).min(max);
+    }
+    point
 }
 
 /// Puts the entities of a map in the world, and logs what it skipped. A mistake

@@ -56,6 +56,27 @@ fn the_game_runs_on_other_modules() {
     );
 }
 
+#[test]
+fn a_crosshair_shows_where_the_player_looks() {
+    let mut registry = assemble(MODULES).unwrap();
+    let mut client = start(&mut registry, Options::default(), |_| {}).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    let size = WindowOptions {
+        width: 480,
+        height: 270,
+        ..window()
+    };
+    platform.run(size, &mut client).unwrap();
+    let picture = client.capture().unwrap().unwrap();
+    let is_white = |x: usize, y: usize| picture.rgba[(y * 480 + x) * 4..][..3] == [255; 3];
+    // The arms reach from 4 to 10 pixels away from the middle at (240, 135).
+    for d in 4..10 {
+        assert!(is_white(240 + d, 135) && is_white(239 - d, 135));
+        assert!(is_white(240, 135 + d) && is_white(240, 134 - d));
+    }
+    assert!(!is_white(240, 135));
+}
+
 static STEPS: AtomicU32 = AtomicU32::new(0);
 
 /// Adds an entity type, and a map format that puts one such entity in every map.

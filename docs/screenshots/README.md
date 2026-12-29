@@ -16,6 +16,16 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](players.png)
 
+**`players-walk.png`, `players-crouch.png`**: a player who walks, and one who walks ducked.
+
+| | |
+|---|---|
+| ![](players-walk.png) | ![](players-crouch.png) |
+
+**`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
+
+![](crosshair.png)
+
 **`test-level-yard.png`, `test-level-bunker.png`, `test-level-walkway.png`**: the level in [examples/test-level](../../examples/test-level), where new features are tried. The yard, the gate seen from inside the bunker while it closes, and the view from the walkway.
 
 ![](test-level-yard.png)

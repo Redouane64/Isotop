@@ -22,7 +22,7 @@ use std::time::Duration;
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
-    /// The pictures of the lightmaps, for the light on players.
+    /// The pictures of the lightmaps, for the light on `model`. Empty without it.
     pages: Vec<Vec<u8>>,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
@@ -156,7 +156,10 @@ impl Scene {
         Ok(Self {
             surfaces: shown,
             parts,
-            pages: level.pages,
+            pages: match player {
+                Some(_) => level.pages,
+                None => Vec::new(),
+            },
             figure,
             model: player,
             background: sky,
