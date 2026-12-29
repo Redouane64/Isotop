@@ -66,7 +66,7 @@ fn every_crate_follows_the_dependency_rules() {
     );
     let metadata: Value = serde_json::from_slice(&out.stdout).unwrap();
     let packages = metadata["packages"].as_array().unwrap();
-    assert!(packages.iter().any(|p| p["name"] == "host"));
+    assert!(packages.iter().any(|p| p["name"] == "isotope_editor"));
 
     let problems = problems(&metadata);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
@@ -97,10 +97,10 @@ fn a_forbidden_dependency_is_reported() {
 
 #[test]
 fn a_program_must_not_depend_on_another() {
-    let host = package("host", "program", json!([]));
-    let game = package("game", "program", json!([{ "name": "host" }]));
-    let expected = [r#""game" (program) must not depend on "host" (program)"#];
-    assert_eq!(problems(&json!({ "packages": [game, host] })), expected);
+    let editor = package("editor", "program", json!([]));
+    let game = package("game", "program", json!([{ "name": "editor" }]));
+    let expected = [r#""game" (program) must not depend on "editor" (program)"#];
+    assert_eq!(problems(&json!({ "packages": [game, editor] })), expected);
 }
 
 #[test]

@@ -1,22 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use std::path::PathBuf;
-
 use commands::{Command, Context, Error, Problem};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::values::{Checked, Rule};
-use crate::{FolderName, NewProject, create, open};
-
-/// What the commands work on. The program puts one in the [`Context`].
-pub struct Workspace {
-    /// Commands reach the projects directly inside this folder, and no others.
-    pub folder: PathBuf,
-    /// Names of the modules built into the program.
-    pub modules: Vec<&'static str>,
-}
+use crate::{NewProject, Workspace, create};
 
 /// `create-project` and `check-project`.
 pub fn commands() -> [Command; 2] {
@@ -91,21 +81,18 @@ fn create_project(context: &mut Context, input: Create) -> Result<Created, Error
         author: field("author", &input.author)?,
         license: field("license", &input.license)?,
     };
-    let files = create(&workspace.folder, &new).map_err(Error::failed)?;
+    let files = create(&workspace.folder, &new)?;
     let license = input.license;
     Ok(Created { files, license })
 }
 
 fn check_project(context: &Context, input: Check) -> Result<Summary, Error> {
     let workspace = context.get::<Workspace>()?;
-    let folder: FolderName = field("folder", &input.folder)?;
-    let path = workspace.folder.join(&*folder);
-    if path.is_symlink() {
-        return Err(Error::failed(format!("{}: is a link", &*folder)));
-    }
-    let project = open(&path, &workspace.modules)
-        .and_then(|project| project.read_start_map().map(|_| project.settings))
-        .map_err(Error::failed)?;
+    let project = workspace.open(&input.folder)?;
+    project
+        .read_start_map()
+        .map_err(|error| error.inside(&input.folder))?;
+    let project = project.settings;
     Ok(Summary {
         name: project.name.to_string(),
         version: project.version.to_string(),
@@ -115,7 +102,7 @@ fn check_project(context: &Context, input: Check) -> Result<Summary, Error> {
     })
 }
 
-fn field<R: Rule>(name: &str, text: &str) -> Result<Checked<R>, Error> {
+pub fn field<R: Rule>(name: &str, text: &str) -> Result<Checked<R>, Error> {
     Checked::new(text).ok_or_else(|| Error::InvalidInput {
         problems: vec![Problem {
             field: name.into(),

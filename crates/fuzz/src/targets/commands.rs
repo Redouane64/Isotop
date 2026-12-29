@@ -4,7 +4,7 @@
 //! The input of commands, which editors, scripts and agents send as JSON.
 
 use crate::{Shape, Target};
-use commands::{Call, Command, Commands, Context, Error};
+use commands::{Call, Command, Commands, Context, Error, MAX_BYTES};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -44,7 +44,7 @@ enum Solid {
 
 pub const INPUT: Target = Target {
     name: "command_input",
-    readers: &["commands::Commands::run"],
+    readers: &["commands::Commands::run", "commands::schema::parse"],
     // Spaces between all tokens make each of them a word to damage.
     shape: Shape::Text(&[
         "{",
@@ -91,9 +91,16 @@ fn run(input: &[u8]) -> bool {
     thread_local! {
         static COMMANDS: RefCell<Option<Commands>> = const { RefCell::new(None) };
     }
-    let Ok(input) = serde_json::from_slice(input) else {
-        return false;
+    let text = input;
+    let input = match commands::parse(text) {
+        Ok(input) => input,
+        Err(error) => {
+            assert!(matches!(error, Error::InvalidInput { .. }));
+            assert!(error.to_string().len() < 1000);
+            return false;
+        }
     };
+    assert!(text.len() <= MAX_BYTES);
     COMMANDS.with_borrow_mut(|commands| {
         let commands = commands.get_or_insert_with(|| {
             let echo = |_: &Context, input: Everything| Ok(input);

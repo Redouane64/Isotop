@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The game's own maps and textures, built into every program that needs them.
+//! The maps and textures of a game: the engine's own, built into every program
+//! that needs them, and those of a project.
+
+mod maps;
+
+pub use maps::Maps;
 
 const MAPS: &[(&str, &[u8])] = &[("room", include_bytes!("../maps/room.map"))];
 
-/// The contents of a map file, ready for the `map_text` format.
+/// The contents of one of the engine's own maps, ready for the `map_text` format.
 pub fn map(name: &str) -> Option<&'static [u8]> {
     MAPS.iter().find(|(n, _)| *n == name).map(|(_, file)| *file)
 }

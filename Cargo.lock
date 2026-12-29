@@ -192,6 +192,11 @@ dependencies = [
 [[package]]
 name = "content"
 version = "0.1.0"
+dependencies = [
+ "game_shared",
+ "map_api",
+ "project",
+]
 
 [[package]]
 name = "core-foundation"
@@ -347,6 +352,12 @@ dependencies = [
  "sirocco",
  "zlib-rs",
 ]
+
+[[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "foreign-types"
@@ -595,24 +606,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
-name = "host"
-version = "0.1.0"
-dependencies = [
- "content",
- "diagnostics",
- "game_client",
- "glam",
- "map_api",
- "map_text",
- "modules",
- "png",
- "render_api",
- "render_gl",
- "render_soft",
- "tracing",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -620,6 +613,37 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+]
+
+[[package]]
+name = "isotope_editor"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "content",
+ "diagnostics",
+ "game_client",
+ "game_server",
+ "game_shared",
+ "glam",
+ "map_api",
+ "map_build",
+ "map_text",
+ "modules",
+ "net_api",
+ "net_memory",
+ "physics_api",
+ "physics_classic",
+ "png",
+ "project",
+ "render_api",
+ "render_gl",
+ "render_soft",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tracing",
+ "world",
 ]
 
 [[package]]
@@ -643,6 +667,7 @@ dependencies = [
  "platform_api",
  "platform_test",
  "platform_winit",
+ "project",
  "render_api",
  "render_gl",
  "render_soft",
@@ -666,6 +691,7 @@ dependencies = [
  "net_udp",
  "physics_api",
  "physics_classic",
+ "project",
  "tracing",
  "world",
 ]
@@ -1643,6 +1669,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

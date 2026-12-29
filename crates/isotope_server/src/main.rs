@@ -3,10 +3,13 @@
 
 //! The dedicated server. It has no graphics, no sound and no window.
 
+use content::Maps;
 use modules::Module;
 use net_api::OnlineNetwork;
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Instant;
 
 /// What this program is made of.
@@ -20,12 +23,15 @@ const HELP: &str = "\
 isotope-server [options]
 
   --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
-  --map NAME             the map to play (default room)
+  --project FOLDER       play the game in this folder instead of the built-in one
+  --map NAME             the map to play, such as maps/start.map in a project
+                         (default: the one that opens first)
   --players NUMBER       how many may join (default 16)";
 
 struct Options {
     listen: SocketAddr,
-    map: String,
+    project: Option<PathBuf>,
+    map: Option<String>,
     players: usize,
 }
 
@@ -33,7 +39,8 @@ struct Options {
 fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
     let mut options = Options {
         listen: ([0, 0, 0, 0], game_shared::DEFAULT_PORT).into(),
-        map: "room".into(),
+        project: None,
+        map: None,
         players: 16,
     };
     while let Some(name) = args.next() {
@@ -47,7 +54,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
                 let v = value()?;
                 options.listen = v.parse().map_err(|_| wrong(&v))?;
             }
-            "--map" => options.map = value()?,
+            "--project" => options.project = Some(value()?.into()),
+            "--map" => options.map = Some(value()?),
             "--players" => {
                 let v = value()?;
                 options.players = v.parse().map_err(|_| wrong(&v))?;
@@ -65,19 +73,23 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let OnlineNetwork(network) = registry.take()?;
     // A game may have no entity types.
     let entity_types: world::EntityTypes = registry.take().unwrap_or_default();
-    let file = content::map(&options.map).ok_or_else(|| {
-        let known: Vec<_> = content::map_names().collect();
-        format!("no map {:?}; there is {}", options.map, known.join(", "))
-    })?;
-    let map = (map_format.parse)(file)?;
+    let names = modules::names(MODULES);
+    let maps = Maps {
+        project: options
+            .project
+            .map(|folder| project::open(&folder, &names))
+            .transpose()?,
+    };
+    let map_name = options.map.unwrap_or_else(|| maps.start().into());
+    let (map, map_checksum) = maps.load(map_format, &map_name)?;
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
     tracing::info!(port = transport.address()?.port(), "listening");
     let config = game_server::Config {
         map: &map,
-        map_name: options.map,
-        map_checksum: game_shared::checksum(file),
+        map_name,
+        map_checksum,
         max_players: options.players,
         entity_types,
     };
@@ -89,7 +101,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn start() -> Result<(), Box<dyn Error>> {
     let Some(options) = options(std::env::args().skip(1))? else {
         println!("{HELP}");
         return Ok(());
@@ -98,6 +110,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         program: "isotope-server",
         version: env!("CARGO_PKG_VERSION"),
         directory: "logs".into(),
+        console: "info",
     })?;
     run(options).inspect_err(|error| tracing::error!(%error, "stopped"))
+}
+
+fn main() -> ExitCode {
+    match start() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
 }

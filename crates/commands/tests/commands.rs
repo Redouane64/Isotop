@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use commands::{Call, Command, Commands, Context, Error, Problem, RegisterError};
+use commands::{Call, Command, Commands, Context, Error, MAX_BYTES, Problem, RegisterError, parse};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -200,6 +200,42 @@ fn a_module_adds_commands_that_are_listed_and_run() {
 }
 
 #[test]
+fn text_is_limited_before_it_is_read() {
+    assert_eq!(parse(br#"{ "a": [1] }"#), Ok(json!({ "a": [1] })));
+    let expected = |text: &[u8]| match parse(text) {
+        Err(Error::InvalidInput { problems }) => problems[0].expected.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(expected(b"{"), "JSON");
+    assert_eq!(expected(b"\xff"), "JSON");
+    assert_eq!(expected("[".repeat(100_000).as_bytes()), "JSON");
+    let mut text = vec![b' '; MAX_BYTES];
+    text[0] = b'1';
+    assert_eq!(parse(&text), Ok(json!(1)));
+    text.push(b' ');
+    assert_eq!(expected(&text), "at most 1048576 bytes and 32 levels");
+}
+
+#[test]
+fn a_failure_says_only_what_is_known() {
+    let failed = |error| serde_json::to_value(error).unwrap();
+    assert_eq!(
+        failed(Error::failed("no")),
+        json!({ "error": "failed", "message": "no" })
+    );
+    let error = Error::Failed {
+        message: "no".into(),
+        file: Some("a.map".into()),
+        line: Some(3),
+        fix: Some("yes".into()),
+    };
+    assert_eq!(error.to_string(), "a.map, line 3: no");
+    let all =
+        json!({ "error": "failed", "message": "no", "file": "a.map", "line": 3, "fix": "yes" });
+    assert_eq!(failed(error), all);
+}
+
+#[test]
 fn valid_input_changes_the_state_and_uses_defaults() {
     let (commands, mut context) = setup();
     let input = json!({
@@ -226,8 +262,8 @@ fn wrong_input_names_the_field_and_the_expected_value() {
     assert_eq!(
         problems(json!({ "size": { "width": "x", "depth": 5e9 } })),
         [
-            problem("size.depth", whole, "5000000000.0"),
-            problem("size.width", whole, "\"x\"")
+            problem("size.width", whole, "\"x\""),
+            problem("size.depth", whole, "5000000000.0")
         ]
     );
     assert_eq!(
@@ -238,7 +274,7 @@ fn wrong_input_names_the_field_and_the_expected_value() {
         problems(json!({ "size": { "width": 1, "depth": 1, "height": 1 } })),
         [problem(
             "size.height",
-            "only the fields depth, width",
+            "only the fields width, depth",
             "an unknown field"
         )]
     );
@@ -433,7 +469,7 @@ fn missing_state_is_an_error() {
     };
     let error = commands.run(&mut Context::default(), call).unwrap_err();
     assert!(
-        matches!(&error, Error::Failed { message } if message.contains("Map")),
+        matches!(&error, Error::Failed { message, .. } if message.contains("Map")),
         "{error}"
     );
 }

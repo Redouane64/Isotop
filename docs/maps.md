@@ -11,7 +11,12 @@ A map is a text file. This is a complete one:
     box min -4 -4 -0.5  max 4 4 0  texture tiles     # the floor
     box min 1 -1 0  max 2 0 1  texture crate fit turn 30
 
-See it with `cargo run -p host -- soft room.png my.map`. Add a camera as `x,y,z,yaw,pitch` to look from elsewhere: `cargo run -p host -- soft room.png my.map 0,0,8,0,-89`.
+Save it in the `maps` folder of a [project](projects.md), then [check and see it](commands.md):
+
+    isotope-editor compile-map --folder my-game --map maps/my.map
+    isotope-editor screenshot --folder my-game --map maps/my.map --output my.png
+
+Add `--position '[0, 0, 8]' --pitch -89` to look down from above.
 
 ## Rules
 
@@ -52,7 +57,7 @@ Which types exist, and which properties they have, depends on the modules of the
 - Numbers are written `1.5`, positions `"1 2 3"`, and yes or no `true` or `false`.
 - Every entity can have a `name`. Others refer to it by that name, from any line. If several share it, a reference finds the first.
 - A property that is left out keeps the default of its type.
-- An unknown type, an unknown property or a value of the wrong kind does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line.
+- An unknown type, an unknown property or a value of the wrong kind does not stop the map from loading, because another game may know it. The server skips that part and logs a warning with the line, and `compile-map` lists it.
 - Anything else that is wrong, such as a missing value or the same property twice, is a mistake like any other.
 
 ## Sizes that matter to players

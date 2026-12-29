@@ -100,15 +100,34 @@ impl Rule for FolderNameRule {
     }
 }
 
+/// Bytes in the path of a map. Servers send it to players, in little space.
+pub const MAX_MAP_PATH: usize = 64;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapPathRule;
 pub type MapPath = Checked<MapPathRule>;
 
 impl Rule for MapPathRule {
-    const EXPECTED: &str = "a file in the maps folder, such as \"maps/start.map\"";
+    const EXPECTED: &str =
+        "a file in the maps folder, such as \"maps/start.map\", of at most 64 bytes";
 
     fn allows(text: &str) -> bool {
-        text.len() <= 200 && text.starts_with("maps/") && text.split('/').all(is_portable_name)
+        text.len() <= MAX_MAP_PATH
+            && text.starts_with("maps/")
+            && text.split('/').all(is_portable_name)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewFilePathRule;
+pub type NewFilePath = Checked<NewFilePathRule>;
+
+impl Rule for NewFilePathRule {
+    const EXPECTED: &str = "a path such as \"my-game/picture.png\" that works on every system, \
+        without .. or special characters";
+
+    fn allows(text: &str) -> bool {
+        text.len() <= 200 && text.split('/').all(is_portable_name)
     }
 }
 

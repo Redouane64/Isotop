@@ -20,8 +20,8 @@ use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
 use std::time::Duration;
 
-/// Radians for each step of the mouse, as in Half-Life with sensitivity 3.
-const MOUSE_SPEED: f32 = 3.0 * 0.022 * PI / 180.0;
+/// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
+const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 const RUN: i8 = 127;
@@ -40,6 +40,8 @@ pub struct Config {
     pub load_map: LoadMap,
     pub open_renderer: OpenRenderer,
     pub companion: Option<Companion>,
+    /// On the scale that Half-Life uses, where 3 is usual.
+    pub mouse_sensitivity: f32,
 }
 
 pub struct Client {
@@ -50,6 +52,7 @@ pub struct Client {
     scene: Option<Scene>,
     held: HashSet<Key>,
     looking: bool,
+    mouse_speed: f32,
     yaw: f32,
     pitch: f32,
 }
@@ -69,6 +72,7 @@ impl Client {
             scene: None,
             held: HashSet::new(),
             looking: false,
+            mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             yaw: 0.0,
             pitch: 0.0,
         })
@@ -144,8 +148,8 @@ impl App for Client {
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.
-                    self.yaw = (self.yaw - dx * MOUSE_SPEED).rem_euclid(TAU);
-                    self.pitch = (self.pitch - dy * MOUSE_SPEED).clamp(-MAX_PITCH, MAX_PITCH);
+                    self.yaw = (self.yaw - dx * self.mouse_speed).rem_euclid(TAU);
+                    self.pitch = (self.pitch - dy * self.mouse_speed).clamp(-MAX_PITCH, MAX_PITCH);
                 }
             }
             Event::FocusLost => {

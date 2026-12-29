@@ -18,6 +18,7 @@ fn crashing_child() {
         program: "game",
         version: "1.2.3",
         directory: directory.into(),
+        console: "info",
     };
     let diagnostics = diagnostics::init(config).unwrap();
     diagnostics.set_fact("renderer", "test card");

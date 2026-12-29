@@ -405,9 +405,111 @@ fn a_project_that_is_not_complete_is_refused() {
     run(&temp, "check-project", json!({ "folder": "game" })).unwrap();
 
     fs::write(folder.join("sounds"), "").unwrap();
-    assert_eq!(check(), "sounds: is not a folder");
+    assert_eq!(check(), "game/sounds: is not a folder");
     fs::remove_file(folder.join("isotope.toml")).unwrap();
-    assert_eq!(check(), "isotope.toml: does not exist");
+    assert_eq!(check(), "game/isotope.toml: does not exist");
+}
+
+#[test]
+fn errors_say_how_to_fix_the_mistake() {
+    let temp = Temp::new("fix");
+    let run = |command, input| match run(&temp, command, input) {
+        Err(commands::Error::Failed {
+            file, line, fix, ..
+        }) => (file.unwrap(), line, fix.unwrap_or_default()),
+        other => panic!("{other:?}"),
+    };
+    let check = || run("check-project", json!({ "folder": "game" }));
+    let (file, line, fix) = check();
+    assert_eq!((&*file, line), ("game/isotope.toml", None));
+    assert!(fix.contains("create-project"), "{fix}");
+
+    let settings = game_with(&temp, "0.1.0", "0.1").join("isotope.toml");
+    let (file, line, fix) = check();
+    assert_eq!((&*file, line), ("game/isotope.toml", Some(6)));
+    assert_eq!(fix, "write three numbers such as \"1.0.0\"");
+    let text = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, text.replace("version = \"0.1\"", "")).unwrap();
+    assert_eq!(check().2, "add version: three numbers such as \"1.0.0\"");
+    let text = text.replace("\"0.1\"", "\"0.1.0\"");
+    fs::write(&settings, text.replace("[]", "[\"lifts\"]")).unwrap();
+    assert_eq!(check().2, "remove it, or use one of doors");
+
+    let (file, _, fix) = run(
+        "create-project",
+        json!({ "folder": "game", "author": "Ada" }),
+    );
+    assert_eq!(
+        (&*file, &*fix),
+        ("game", "choose another name for the folder")
+    );
+}
+
+#[test]
+fn any_map_of_a_project_can_be_read_but_nothing_else() {
+    let temp = Temp::new("maps");
+    let folder = game_with(&temp, "[]", "[]");
+    fs::write(folder.join("maps/other.map"), "other").unwrap();
+    let project = open(&folder, &[]).unwrap();
+    assert_eq!(project.read_map("maps/other.map").unwrap(), b"other");
+    let long = format!("maps/{}", "x".repeat(60));
+    for name in [
+        "",
+        "other.map",
+        "isotope.toml",
+        "maps/../isotope.toml",
+        "/etc/passwd",
+        "maps/\u{1b}[2J",
+        &long,
+        "maps/gone.map",
+    ] {
+        let error = project.read_map(name).unwrap_err();
+        assert!(!error.to_string().contains(char::is_control), "{error}");
+    }
+}
+
+#[test]
+fn a_command_writes_only_new_files_in_the_workspace() {
+    let temp = Temp::new("output");
+    let workspace = Workspace {
+        folder: temp.join("projects"),
+        modules: vec![],
+    };
+    fs::create_dir_all(temp.join("projects/game")).unwrap();
+    let write = |path: &str| workspace.write_new("output", path, b"new");
+    write("a.png").unwrap();
+    write("game/a.png").unwrap();
+    assert_eq!(fs::read(temp.join("projects/game/a.png")).unwrap(), b"new");
+
+    fs::write(temp.join("projects/mine.png"), "mine").unwrap();
+    let error = write("mine.png").unwrap_err().to_string();
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(fs::read(temp.join("projects/mine.png")).unwrap(), b"mine");
+    let absolute = temp.join("b.png");
+    for path in [
+        "",
+        "../b.png",
+        "game/../../b.png",
+        "gone/b.png",
+        "game\\b.png",
+        ".git/b.png",
+        "con.png",
+        "game",
+        "a.png/b.png",
+        absolute.to_str().unwrap(),
+    ] {
+        write(path).unwrap_err();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&*temp, temp.join("projects/out")).unwrap();
+        symlink(&absolute, temp.join("projects/link.png")).unwrap();
+        for path in ["out/b.png", "link.png"] {
+            write(path).unwrap_err();
+        }
+    }
+    assert!(!absolute.exists());
 }
 
 #[cfg(unix)]

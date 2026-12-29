@@ -234,12 +234,19 @@ pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
             .map(shown)
             .take(MAX_MESSAGE)
             .collect();
+        let mut fix = message
+            .rsplit_once(", expected ")
+            .map(|(_, expected)| format!("write {expected}"));
         for (name, expected) in S::REQUIRED {
             if message == format!("missing field `{name}`") {
                 message += &format!(", expected {expected}");
+                fix = Some(format!("add {name}: {expected}"));
             }
         }
-        fail(error.span().map(|span| span.start), &message)
+        Error {
+            fix,
+            ..fail(error.span().map(|span| span.start), &message)
+        }
     })
 }
 

@@ -30,7 +30,7 @@ const STILL: Command = Command {
 };
 
 fn load_map() -> LoadMap {
-    isotope_game::load_map(map_text::FORMAT)
+    isotope_game::load_map(map_text::FORMAT, Rc::default())
 }
 
 struct Game {
@@ -45,9 +45,9 @@ impl Game {
         let (server, address) = local_server(
             &network,
             physics_classic::BACKEND,
-            map_text::FORMAT,
             Default::default(),
             "room",
+            load_map()("room").unwrap(),
             max_players,
         )
         .unwrap();
@@ -417,6 +417,14 @@ fn frame_rate_does_not_change_movement() {
 /// Runs the real client on the screenless platform, with a second player who
 /// stands in view or does not join at all.
 fn play(events: Vec<(u32, Event)>, second_player: bool) -> (Client, render_api::Image) {
+    play_with(events, second_player, 3.0)
+}
+
+fn play_with(
+    events: Vec<(u32, Event)>,
+    second_player: bool,
+    mouse_sensitivity: f32,
+) -> (Client, render_api::Image) {
     let mut game = Game::new(Network::default(), 4);
     let transport = Box::new(game.network.endpoint());
     let server = game.address;
@@ -436,6 +444,7 @@ fn play(events: Vec<(u32, Event)>, second_player: bool) -> (Client, render_api::
                 other.update(now, STILL).unwrap();
             }
         })),
+        mouse_sensitivity,
     })
     .unwrap();
     let platform = Scripted {
@@ -478,6 +487,21 @@ fn the_other_player_appears_in_the_picture() {
     assert_eq!(difference(&alone, &again), 0);
     let changed = difference(&alone, &together);
     assert!((20..4000).contains(&changed), "{changed} pixels changed");
+}
+
+#[test]
+fn the_mouse_turns_the_view_as_far_as_the_player_likes() {
+    let click = Event::MouseButton {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    let picture = |dx, sensitivity| {
+        let events = vec![(30, click), (31, Event::MouseMoved { dx, dy: 0.0 })];
+        play_with(events, false, sensitivity).1
+    };
+    let usual = picture(480.0, 3.0);
+    assert_eq!(difference(&usual, &picture(240.0, 6.0)), 0);
+    assert!(difference(&usual, &picture(480.0, 6.0)) > 1000);
 }
 
 #[test]

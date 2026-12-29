@@ -1,0 +1,61 @@
+# Command line
+
+`isotope-editor` does everything the Isotope Editor can do so far. It opens no window and needs no graphics card, so it also works on servers, in scripts and for coding agents.
+
+In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
+
+## From an empty folder to a picture
+
+    isotope-editor create-project --folder my-game --author "Ada Lovelace"
+    isotope-editor check-project --folder my-game
+    isotope-editor compile-map --folder my-game
+    isotope-editor run-game --folder my-game --moves '[{ "seconds": 2, "forward": 1 }]'
+    isotope-editor screenshot --folder my-game --output my-game/start.png
+
+Then play it with `isotope-game --project my-game`.
+
+| Command | What it does |
+|---|---|
+| `create-project` | Creates a project with a map to walk around in |
+| `check-project` | Checks its settings, its folders and that the start map exists |
+| `compile-map` | Builds a map with its light and lists what does not work in it. It writes no file, because the game compiles a map when it opens it. |
+| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each |
+| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch` |
+| `list-commands` | Lists every command of this program, with all inputs and results |
+
+`isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`.
+
+## Input
+
+- Every input is an option after the command: the input `start_map` would be `--start-map VALUE`.
+- Text is taken as it is. Numbers and lists are written as JSON, such as `--position '[0, 0, 8]'`. For yes or no, `--name` alone means yes.
+- `--input JSON` gives all inputs at once, and `--input -` reads that JSON from standard input. This avoids trouble with quotes. It may have up to 1 MiB.
+- `--workspace FOLDER` names the folder that holds your projects. It is the current one unless given. Commands can't read projects or write files anywhere else, neither with `..` nor through a link.
+
+## Output
+
+Without `--json`, results are readable text on standard output, and errors go to standard error.
+
+With `--json`, standard output holds one line of JSON and nothing else: the result, or the error if the exit code is not 0. Warnings of the program itself go to standard error. The full log is in the folder `logs` of the current folder.
+
+| Exit code | Meaning | `error` in JSON |
+|---|---|---|
+| 0 | Done | |
+| 1 | The command failed | `failed` |
+| 2 | The command or its input is wrong | `unknown_command` or `invalid_input` |
+| 3 | The user must confirm first | `needs_confirmation` |
+| 101 | The program crashed. Standard output is empty, and the crash report is in `logs`. | |
+
+    $ isotope-editor compile-map --folder my-game --json
+    {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge or entity"}
+
+Every error has a `message`. `file` (from the workspace), `line` and `fix` are there when they are known. `invalid_input` has `problems` instead: a list with the `field`, what was `expected` and what was `found`.
+
+## Safety
+
+- No command replaces a file. If one exists, choose another name or delete it yourself.
+- A command that can't be undone needs `--confirm`. No command does so far. Coding agents: add it only after the user agreed to that very call.
+
+## Add a command
+
+Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.

@@ -12,19 +12,21 @@ mod commands;
 mod create;
 mod settings;
 mod values;
+mod workspace;
 
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-pub use commands::{Workspace, commands};
+pub use commands::commands;
 pub use create::{NewProject, create};
 pub use settings::{
     Budget, HARD_LIMIT, MachineSettings, ModelBudgets, PlayerSettings, ProjectSettings,
     SettingsFile, load, parse, user_folder,
 };
-pub use values::{FolderName, Line, MapPath, Version};
+pub use values::{FolderName, Line, MAX_MAP_PATH, MapPath, Version};
+pub use workspace::Workspace;
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
@@ -37,6 +39,8 @@ pub struct Error {
     pub file: String,
     pub line: Option<usize>,
     pub message: String,
+    /// What to do about it, if that is known.
+    pub fix: Option<String>,
 }
 
 impl Error {
@@ -45,7 +49,13 @@ impl Error {
             file: file.into(),
             line,
             message: message.into(),
+            fix: None,
         }
+    }
+
+    fn with_fix(mut self, fix: impl Into<String>) -> Self {
+        self.fix = Some(fix.into());
+        self
     }
 }
 
@@ -73,7 +83,8 @@ pub struct Project {
 pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
     let file = ProjectSettings::FILE;
     let folder = folder.canonicalize().map_err(|error| match error.kind() {
-        ErrorKind::NotFound => Error::new(file, None, "the project folder does not exist"),
+        ErrorKind::NotFound => Error::new(file, None, "the project folder does not exist")
+            .with_fix("correct the name of the folder, or make a project with create-project"),
         _ => Error::new(file, None, reason(&error)),
     })?;
     let bytes = read_inside(&folder, file, settings::MAX_BYTES)?;
@@ -93,20 +104,35 @@ pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
         let name: &str = module.get_ref();
         if !modules.contains(&name) {
             let message = format!("this program has no module {name:?}");
-            return Err(at(module.span(), message));
+            let fix = match modules {
+                [] => "remove it".into(),
+                _ => format!("remove it, or use one of {}", modules.join(", ")),
+            };
+            return Err(at(module.span(), message).with_fix(fix));
         }
     }
     let map = &settings.start_map;
-    find_file(&folder, map.get_ref())
-        .map_err(|message| at(map.span(), format!("{:?}: {message}", &**map.get_ref())))?;
+    find_file(&folder, map.get_ref()).map_err(|message| {
+        at(map.span(), format!("{:?}: {message}", &**map.get_ref()))
+            .with_fix("name a map that is in the maps folder")
+    })?;
     Ok(Project { folder, settings })
 }
 
 impl Project {
     /// The contents of the start map, for a map format to read.
     pub fn read_start_map(&self) -> Result<Vec<u8>, Error> {
-        let path = self.settings.start_map.get_ref();
-        read_inside(&self.folder, path, map_api::MAX_FILE_BYTES)
+        self.read_map(self.settings.start_map.get_ref())
+    }
+
+    /// The contents of any of its maps. The name can come from a stranger.
+    pub fn read_map(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let name = MapPath::new(name).ok_or_else(|| {
+            let name: String = name.chars().take(60).collect();
+            Error::new(&name.escape_debug().to_string(), None, "is not a map")
+                .with_fix(format!("name {}", MapPath::EXPECTED))
+        })?;
+        read_inside(&self.folder, &name, map_api::MAX_FILE_BYTES)
     }
 }
 
