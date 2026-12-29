@@ -10,6 +10,7 @@ mod interface;
 mod maps;
 mod models;
 mod packets;
+mod scripts;
 mod settings;
 
 use crate::Target;
@@ -36,6 +37,7 @@ pub static TARGETS: &[Target] = &[
     agents::HTTP,
     agents::MESSAGE,
     settings::SETTINGS,
+    scripts::SCRIPT,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,
