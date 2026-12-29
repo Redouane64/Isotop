@@ -214,6 +214,43 @@ fn a_button_starts_several_things_after_a_delay() {
     assert!(left == 2.0 && right > 1.7, "{left} {right}");
 }
 
+#[test]
+fn maps_choose_whether_touch_or_the_use_key_starts_things() {
+    let button = "box min 5 0 0 max 6 1 1 texture a entity it
+        entity button name it target door";
+    // Whether touch and use open the door.
+    for (properties, by_button, by_door) in [
+        ("", [true, false], [false, false]),
+        ("touch false", [false, false], [false, false]),
+        ("use true", [true, true], [false, true]),
+        ("touch false use true", [false, true], [false, true]),
+        ("touch true", [true, false], [true, false]),
+    ] {
+        let maps = [
+            (
+                format!("{DOOR}\n{button} {properties}"),
+                "it",
+                5.5,
+                by_button,
+            ),
+            (format!("{DOOR} {properties}"), "door", 0.5, by_door),
+        ];
+        for (map, name, x, [by_touch, by_use]) in maps {
+            let mut touched = world(&map);
+            stand(&mut touched, [x, 0.0, 0.0]);
+            run(&mut touched, 0.5);
+            assert_eq!(height(&touched, "door") > 0.0, by_touch, "{map}");
+
+            let mut used = world(&map);
+            let id = find(&used, name);
+            used.press(id).unwrap();
+            used.release(id).unwrap();
+            run(&mut used, 0.5);
+            assert_eq!(height(&used, "door") > 0.0, by_use, "{map}");
+        }
+    }
+}
+
 const TRAIN: &str = "box min 0 0 0 max 2 1 0.2 texture a entity train
     entity train name train first a speed 6
     entity stop name a move \"3 0 0\" next b wait 1

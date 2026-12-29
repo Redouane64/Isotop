@@ -61,6 +61,9 @@ const PARALLEL: f32 = 1e-4;
 /// Speed away from a surface after touching it: more than rounding can add up to
 /// at the edge of the largest map.
 const NUDGE: f32 = 0.004;
+/// Half the thickness of a look, so that it can't slip through the seam between
+/// two shapes.
+const LOOK: f32 = 0.005;
 
 pub struct Classic {
     solids: Vec<Solid>,
@@ -99,12 +102,7 @@ fn sweep<'a>(
     let bounds = player.bounds();
     let half = (bounds.max - bounds.min) / 2.0;
     let from = bounds.min + half;
-    let mut hit = Hit {
-        fraction: 1.0,
-        normal: Vec3::ZERO,
-        solid: None,
-        stuck: false,
-    };
+    let mut hit = Hit::nothing();
     shapes(from, from + by, half, &mut hit);
     if hit.stuck {
         hit.fraction = 0.0;
@@ -119,6 +117,17 @@ struct Hit<'a> {
     solid: Option<&'a Solid>,
     /// The start was already inside something.
     stuck: bool,
+}
+
+impl Hit<'_> {
+    fn nothing() -> Self {
+        Self {
+            fraction: 1.0,
+            normal: Vec3::ZERO,
+            solid: None,
+            stuck: false,
+        }
+    }
 }
 
 impl Solid {
@@ -575,6 +584,23 @@ impl Physics for Classic {
         (0..self.movers.len()).find(|mover| self.rides(player, *mover))
     }
 
+    fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
+        let half = Vec3::splat(LOOK);
+        let mut hit = Hit::nothing();
+        for solid in &self.solids {
+            solid.sweep(from, from + by, half, &mut hit);
+        }
+        let mut seen = None;
+        for (i, mover) in self.movers.iter().enumerate() {
+            let before = hit.fraction;
+            mover.sweep(from, from + by, half, &mut hit);
+            if hit.fraction < before {
+                seen = Some(i);
+            }
+        }
+        seen.filter(|_| !hit.stuck)
+    }
+
     fn check_start(&self, position: Vec3) -> Result<(), BadStart> {
         let step = self.step_among(|_| true);
         let to_the_bottom = Vec3::NEG_Z * 2.0 * MAX_COORDINATE;
@@ -601,6 +627,7 @@ mod tests {
         pitch: 0.0,
         jump: false,
         duck: false,
+        use_key: false,
     };
 
     /// A floor from -10 to 10 with walls, and whatever the test adds.
@@ -933,6 +960,7 @@ mod tests {
                 pitch: 0.0,
                 jump: random >> 33 & 1 == 1,
                 duck: random >> 34 & 3 == 0,
+                use_key: false,
             }
         }
     }
@@ -970,6 +998,37 @@ mod tests {
             ends.push(player);
         }
         ends
+    }
+
+    #[test]
+    fn a_look_finds_the_first_mover_and_never_passes_a_wall() {
+        let mut world = world(
+            "entity near name near
+            entity far name far
+            box min 2 -1 1 max 2.2 1 2 texture a entity near
+            box min 4 -1 1 max 4.2 1 2 texture a entity far
+            box min -4 0 0 max -3 2 5 texture a
+            box min -4 -2 0 max -3 0 5 texture a
+            entity behind name behind
+            box min -6 -2 0 max -5 2 5 texture a entity behind",
+        );
+        let eye = Vec3::new(0.0, 0.0, 1.5);
+        let look = |world: &Classic, x, y| world.looked_at(eye, Vec3::new(x, y, 0.0));
+        assert_eq!(look(&world, 5.0, 0.0), Some(0));
+        assert_eq!(look(&world, 1.9, 0.0), None);
+        assert_eq!(look(&world, 5.0, 5.0), None);
+        // The two halves of the wall meet exactly where the look goes.
+        for y in [0.0, 0.0004, -0.0004, 0.5] {
+            assert_eq!(look(&world, -8.0, y), None, "{y}");
+        }
+        // Movers count where they are now.
+        world.place_mover(0, Vec3::Z * 2.0);
+        assert_eq!(look(&world, 5.0, 0.0), Some(1));
+        world.place_mover(1, Vec3::X * -2.0);
+        assert_eq!(look(&world, 2.1, 0.0), Some(1));
+        // From inside a shape nothing can be seen.
+        world.place_mover(1, Vec3::X * -4.1);
+        assert_eq!(look(&world, 5.0, 0.0), None);
     }
 
     #[test]

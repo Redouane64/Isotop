@@ -30,7 +30,7 @@ use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -279,7 +279,7 @@ impl ToServer {
                             .u8(c.side as u8)
                             .f32(c.yaw)
                             .f32(c.pitch)
-                            .u8(u8::from(c.jump) | u8::from(c.duck) << 1)
+                            .u8(u8::from(c.jump) | u8::from(c.duck) << 1 | u8::from(c.use_key) << 2)
                     })
                     .0
             }
@@ -315,7 +315,7 @@ impl ToServer {
                 for _ in 0..count {
                     let (forward, side) = (r.u8()? as i8, r.u8()? as i8);
                     let (yaw, pitch) = (r.f32()?, r.f32()?);
-                    let flags = r.flags(3)?;
+                    let flags = r.flags(7)?;
                     commands.push(Command {
                         forward,
                         side,
@@ -323,6 +323,7 @@ impl ToServer {
                         pitch,
                         jump: flags & 1 != 0,
                         duck: flags & 2 != 0,
+                        use_key: flags & 4 != 0,
                     });
                 }
                 Self::Input {
@@ -484,6 +485,7 @@ mod tests {
             pitch: -0.25,
             jump: n.is_multiple_of(2),
             duck: n.is_multiple_of(3),
+            use_key: n.is_multiple_of(5),
         }
     }
 

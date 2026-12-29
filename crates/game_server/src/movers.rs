@@ -74,6 +74,12 @@ impl Movers {
         }
     }
 
+    /// The entity with this position in `Map::movers`.
+    pub fn entity(&self, index: usize) -> Option<EntityId> {
+        let mover = self.list.iter().find(|mover| mover.index == index)?;
+        Some(mover.entity)
+    }
+
     /// What to tell every player next.
     pub fn news(&mut self, tick: u32) -> Vec<(u16, Motion)> {
         let count = self.queue.len().min(MAX_MOTIONS);

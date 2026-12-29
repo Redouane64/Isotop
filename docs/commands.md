@@ -40,6 +40,7 @@ Then play it with `isotope-game --project my-game`.
     ]'
 
 - `--output` is the picture after all moves. `--also` adds up to 8 others from the same game, and `after` says how many moves come before each one. 0 is the moment when the player has appeared.
+- A move with `"use": true` presses the use key. `facing` and `pitch` aim at what to use.
 - Without a `position`, a picture shows what the player sees. From a chosen place, the player is in it too.
 - The same command gives the same picture each time.
 - If one picture can't be saved, none is.

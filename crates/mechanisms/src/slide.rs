@@ -39,6 +39,7 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
             "Seconds until it returns. If negative, it stays until it is activated again",
         )
         .property("touch", false, "Players start it by touching it")
+        .property("use", false, "Players start it with the use key")
         .state("away", false, "It is to go to the other place, or to stay")
         .state("touched", false, "A player touches it")
         .needs_shapes()
@@ -50,7 +51,8 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     let now = world.tick();
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
-    let activated = world.take_activation(id)? || touched;
+    let used = world.take_press(id)? && world.get(id, "use")?;
+    let activated = world.take_activation(id)? || touched || used;
     let away: bool = world.get(id, "away")?;
     let wait = steps(world, id, "wait")?;
     let body = *world.body(id)?;

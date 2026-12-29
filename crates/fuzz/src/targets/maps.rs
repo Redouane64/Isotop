@@ -324,6 +324,7 @@ pub const PHYSICS: Target = Target {
                     pitch: 0.0,
                     jump: i % 20 == 0,
                     duck: i % 16 > 12,
+                    use_key: false,
                 };
                 physics.move_player(&mut player, &command, &[], 1.0 / 60.0);
                 for mover in 0..map.movers.len().min(4) {
@@ -331,6 +332,7 @@ pub const PHYSICS: Target = Target {
                     physics.move_mover(mover, to, &mut [&mut player]);
                 }
                 physics.ridden(&player);
+                physics.looked_at(player.eye(), command.direction() * 2.0);
                 assert!(player.position.is_finite() && player.velocity.is_finite());
             }
         }

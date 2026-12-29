@@ -30,6 +30,7 @@ const STILL: Command = Command {
     pitch: 0.0,
     jump: false,
     duck: false,
+    use_key: false,
 };
 
 fn load_map() -> LoadMap {

@@ -13,15 +13,18 @@ const NEVER: f64 = -1.0;
 pub fn button() -> EntityType {
     starter(EntityType::new(
         "button",
-        "Activates others when a player touches it",
+        "Activates others when a player touches or uses it",
     ))
     .property("wait", 1.0, WAIT)
+    .property("touch", true, "Players start it by touching it")
+    .property("use", false, "Players start it with the use key")
     .state("touched", false, "A player touches it")
     .needs_shapes()
     .logic(|world, id| {
         let area = reach_of(world, id)?;
-        let touched = newly_touched(world, id, area)?;
-        run(world, id, touched)
+        let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
+        let used = world.take_press(id)? && world.get(id, "use")?;
+        run(world, id, touched || used)
     })
 }
 

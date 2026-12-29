@@ -36,6 +36,14 @@ showcase --output fence.png --position '[18.5, -4, 4.7]' --facing 140 --pitch -1
 showcase --output water.png --position '[9.8, 3.2, 1.5]' --facing 152 --pitch -14 --time 2
 showcase --output glow.png --position '[23.3, -3.6, 1.9]' --facing 42 --pitch 3
 
+# The button is 1.5 metres from the eyes of the player.
+shot --output use.png --map machines --position '[-4.6, -1.4, 2.1]' --facing 27 --pitch -9 --moves '[
+    { "seconds": 0.42, "forward": 1, "facing": 14 },
+    { "seconds": 0.5, "facing": 17, "pitch": -15 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.75 }
+]'
+
 # Close to the door, which opens by itself.
 showcase --output door-open.png --position '[17.2, -1.9, 1.75]' --facing 22 \
     --moves '[{ "seconds": 2.45, "forward": 1 }, { "seconds": 0.5 }]' \
