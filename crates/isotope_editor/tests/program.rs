@@ -62,7 +62,9 @@ impl Agent {
 
     fn picture(&self, file: &str) -> Vec<u8> {
         let file = BufReader::new(File::open(self.0.join(file)).unwrap());
-        let mut reader = png::Decoder::new(file).read_info().unwrap();
+        let mut decoder = png::Decoder::new(file);
+        decoder.set_transformations(png::Transformations::ALPHA);
+        let mut reader = decoder.read_info().unwrap();
         let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut rgba).unwrap();
         assert_eq!((info.width, info.height), (1280, 720));
@@ -521,6 +523,16 @@ fn a_player_is_seen_from_elsewhere_and_breaks_things() {
         panic!()
     };
     assert!(r > g + 40 && g > b, "{r} {g} {b}");
+}
+
+/// Without mistakes, and nothing in it is skipped.
+#[test]
+fn the_example_project_works() {
+    let agent = Agent::new("example");
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+    let project = ["--workspace", examples, "--folder", "showcase"];
+    let compiled = agent.done(&[&["compile-map"], &project[..]].concat());
+    assert_eq!(compiled["warnings"], json!([]));
 }
 
 #[test]

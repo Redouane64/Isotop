@@ -302,12 +302,16 @@ fn take(
     Ok((png, taken))
 }
 
+/// Without the alpha channel, which says nothing here and takes a tenth of the file.
 fn encode(image: &Image) -> Result<Vec<u8>, png::EncodingError> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_color(png::ColorType::Rgb);
     let mut writer = encoder.write_header()?;
-    writer.write_image_data(&image.rgba)?;
+    let rgb: Vec<u8> = (image.rgba.as_chunks::<4>().0.iter())
+        .flat_map(|&[r, g, b, _]| [r, g, b])
+        .collect();
+    writer.write_image_data(&rgb)?;
     writer.finish()?;
     Ok(bytes)
 }

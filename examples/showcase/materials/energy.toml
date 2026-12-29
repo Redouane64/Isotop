@@ -1,0 +1,4 @@
+# The core of the reactor, which rises all the time.
+texture = "energy"
+glow = 1
+scroll = [0, -0.4]
