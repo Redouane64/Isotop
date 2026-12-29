@@ -6,6 +6,7 @@
 use modules::{Module, Provides, RegisterError, Registry};
 use platform_api::*;
 use render_api::{NativeWindow, Target};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -52,6 +53,7 @@ impl Platform for Winit {
             app,
             window: None,
             modifiers: ModifiersState::empty(),
+            held_before_focus: HashSet::new(),
             started: Instant::now(),
             result: Ok(()),
         };
@@ -116,6 +118,8 @@ struct Runner<'a> {
     app: &'a mut dyn App,
     window: Option<Desktop>,
     modifiers: ModifiersState,
+    /// Keys that were already down when the window got the focus.
+    held_before_focus: HashSet<KeyCode>,
     started: Instant,
     result: Result<(), PlatformError>,
 }
@@ -184,7 +188,11 @@ impl ApplicationHandler for Runner<'_> {
                 width: size.width,
                 height: size.height,
             },
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
@@ -198,8 +206,17 @@ impl ApplicationHandler for Runner<'_> {
                 if event.repeat {
                     return;
                 }
+                // Such a key was meant for another window. On X11, its next
+                // repeat looks like a new press.
+                if pressed && is_synthetic {
+                    self.held_before_focus.insert(code);
+                } else if !pressed {
+                    self.held_before_focus.remove(&code);
+                }
                 if pressed && toggles_fullscreen(self.modifiers, code) {
-                    if let Some(window) = &self.window {
+                    if let Some(window) = &self.window
+                        && !self.held_before_focus.contains(&code)
+                    {
                         window.toggle_fullscreen();
                     }
                     return;
