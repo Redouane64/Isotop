@@ -12,6 +12,10 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](multiplayer.png)
 
+**`players.png`**: three players in the test level, as another one sees them: one climbs a ladder, one jumps, and one runs out of the store.
+
+![](players.png)
+
 **`test-level-yard.png`, `test-level-bunker.png`, `test-level-walkway.png`**: the level in [examples/test-level](../../examples/test-level), where new features are tried. The yard, the gate seen from inside the bunker while it closes, and the view from the walkway.
 
 ![](test-level-yard.png)

@@ -12,7 +12,7 @@ editor=$PWD/target/debug/isotope-editor
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 cp -r examples/showcase examples/test-level "$work"
-target/debug/examples/screenshots examples/showcase "$work"
+target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 
 cd "$work"
 shot() { "$editor" screenshot --renderer gl "$@" >/dev/null; }

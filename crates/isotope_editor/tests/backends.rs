@@ -4,6 +4,7 @@
 //! Every backend must pass these. A new renderer is done when it does.
 
 use assets::{Assets, Model, Name, Point, Skin, Source, Stamp};
+use game_client::gait::Animation;
 use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
 use glam::{Mat4, Vec3};
@@ -78,7 +79,9 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
         position: Vec3::new(-3.0, -3.0, 0.0),
         yaw: 2.5,
         ducked: false,
+        animation: Animation::IDLE,
     };
+    let posed = scene.pose(&[figure], &[]);
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
     draw(
@@ -91,7 +94,7 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     draw(
         renderer,
         camera,
-        &scene.draws(None, &[figure], &[], Duration::ZERO),
+        &scene.draws(None, &posed, &[], Duration::ZERO),
     )
     .unwrap();
     renderer.present().unwrap();
