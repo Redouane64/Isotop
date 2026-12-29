@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use glam::Vec3;
+use map_api::Map;
+use map_visibility::{Visibility, find_leak, reached};
+
+/// Four rooms of 4 metres in a row, with doorways at opposite sides. A straight
+/// line leads through two of them, but not through all three.
+const ROOMS: &str = "isotope-map 1
+spawn at 2 2 0
+box min -0.5 -0.5 -0.5 max 18 4.5 0 texture floor
+box min -0.5 -0.5 3 max 18 4.5 3.5 texture floor
+box min -0.5 -0.5 0 max 0 4.5 3 texture wall
+box min 17.5 -0.5 0 max 18 4.5 3 texture wall
+box min 0 -0.5 0 max 17.5 0 3 texture wall
+box min 0 4 0 max 17.5 4.5 3 texture wall
+box min 4 0 0 max 4.5 3 3 texture wall
+box min 4 3 2 max 4.5 4 3 texture wall
+box min 8.5 1 0 max 9 4 3 texture glass
+box min 8.5 0 2 max 9 1 3 texture wall
+box min 13 0 0 max 13.5 3 3 texture glass
+box min 13 3 2 max 13.5 4 3 texture wall";
+
+const MIDDLES: [Vec3; 4] = [
+    Vec3::new(2.0, 2.0, 1.0),
+    Vec3::new(6.5, 2.0, 1.0),
+    Vec3::new(11.0, 2.0, 1.0),
+    Vec3::new(15.5, 2.0, 1.0),
+];
+
+fn parse(text: &str) -> Map {
+    map_text::parse(text.as_bytes()).unwrap()
+}
+
+/// Which of the rooms see each other.
+fn rooms(visibility: &Visibility) -> [[bool; 4]; 4] {
+    MIDDLES.map(|eye| MIDDLES.map(|p| visibility.sees_box(eye, p - 0.3, p + 0.3)))
+}
+
+const IN_A_ROW: [[bool; 4]; 4] = [
+    [true, true, true, false],
+    [true; 4],
+    [true; 4],
+    [false, true, true, true],
+];
+
+#[test]
+fn rooms_around_corners_are_hidden() {
+    let map = parse(ROOMS);
+    let visibility = Visibility::new(&map, &[]);
+    assert_eq!(visibility.areas(), 4);
+    assert_eq!(rooms(&visibility), IN_A_ROW);
+    let [first, .., last] = MIDDLES.map(|p| visibility.area(p).unwrap());
+    assert!(!visibility.visible(first).has(last));
+    // A box that reaches into a visible room counts, and so does all of it from
+    // outside of the map.
+    let (min, max) = (Vec3::new(12.0, 3.0, 1.0), Vec3::new(16.0, 3.5, 2.0));
+    assert!(visibility.sees_box(MIDDLES[0], min, max));
+    assert!(visibility.sees_box(Vec3::splat(-9.0), MIDDLES[3], MIDDLES[3]));
+    assert_eq!(visibility.area(Vec3::splat(-9.0)), None);
+    // The floor is in all rooms, and a wall between two of them in both.
+    let floor = map.brushes[0].faces().iter().map(|f| f.corners());
+    let most = floor.map(|corners| visibility.areas_of(corners).count());
+    assert_eq!(most.max(), Some(4));
+
+    // Through two walls of glass, the last room is visible.
+    let glass = map.textures.iter().map(|t| t == "glass");
+    let visibility = Visibility::new(&map, &glass.collect::<Vec<_>>());
+    assert_eq!(rooms(&visibility), [[true; 4]; 4]);
+}
+
+#[test]
+fn walls_that_stand_at_an_angle_hide_as_well() {
+    // The same rooms, but every shape is turned around the same point.
+    let turned = ROOMS.lines().map(|line| {
+        let numbers: Vec<f32> = line.split(' ').filter_map(|w| w.parse().ok()).collect();
+        let [a, b, c, d, e, f] = numbers[..] else {
+            return line.to_owned();
+        };
+        let (min, max) = (Vec3::new(a, b, c), Vec3::new(d, e, f));
+        let middle = (min + max) / 2.0;
+        let shift = turn(middle) - middle;
+        let numbers = [min + shift, max + shift].map(|p| format!("{} {} {}", p.x, p.y, p.z));
+        let [min, max] = numbers;
+        format!("box min {min} max {max} texture wall turn 30")
+    });
+    let map = parse(&turned.collect::<Vec<_>>().join("\n"));
+    let visibility = Visibility::new(&map, &[]);
+    let sees = MIDDLES.map(|a| MIDDLES.map(|b| visibility.sees_box(turn(a), turn(b), turn(b))));
+    assert_eq!(sees, IN_A_ROW);
+}
+
+fn turn(p: Vec3) -> Vec3 {
+    glam::Quat::from_rotation_z(30f32.to_radians()) * p
+}
+
+#[test]
+fn a_leak_is_found_where_it_is() {
+    assert_eq!(find_leak(&parse(ROOMS)), None);
+    // A window in the last room, and a missing ceiling.
+    let window = ROOMS.replace(
+        "box min 17.5 -0.5 0 max 18 4.5 3 texture wall",
+        "box min 17.5 -0.5 0 max 18 4.5 1 texture wall
+        box min 17.5 -0.5 1.5 max 18 4.5 3 texture wall
+        box min 17.5 -0.5 1 max 18 3 1.5 texture wall
+        box min 17.5 3.5 1 max 18 4.5 1.5 texture wall",
+    );
+    let hole = Vec3::new(17.75, 3.25, 1.25);
+    let leak = find_leak(&parse(&window)).unwrap();
+    assert!(leak.distance(hole) < 0.6, "{leak}");
+    let open = ROOMS.replace("max 18 4.5 3.5", "max 13 4.5 3.5");
+    let leak = find_leak(&parse(&open)).unwrap();
+    assert!((13.0..18.0).contains(&leak.x) && leak.z > 2.5, "{leak}");
+    // The rooms still hide each other.
+    let visibility = Visibility::new(&parse(&window), &[]);
+    assert!(!rooms(&visibility)[0][3]);
+    // Nothing surrounds a map that is meant to be open.
+    let plain = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture grass";
+    assert_eq!(find_leak(&parse(plain)), None);
+}
+
+#[test]
+fn only_where_spawns_lead_to_matters() {
+    let at = |place: &str| ROOMS.replace("at 2 2 0", place);
+    let [a, b] = [ROOMS.to_owned(), at("at 15 2 0 facing 9")].map(|text| parse(&text));
+    assert!(reached(&a) == reached(&b));
+    let file = |map| Visibility::new(map, &[]).encode();
+    assert!(file(&a) == file(&b));
+    // Without its doorway, the last room is one that nobody gets into.
+    let closed = ROOMS.replace("13 3 2 max", "13 3 0 max");
+    let inside = closed.replace("at 2 2 0", "at 15 2 0");
+    assert!(reached(&parse(&closed)) != reached(&parse(&inside)));
+}
+
+#[test]
+fn damaged_files_are_refused() {
+    let good = Visibility::new(&parse(ROOMS), &[]).encode();
+    let with_rest = [&good[..], b"rest"].concat();
+    let (read, rest) = Visibility::decode(&with_rest).unwrap();
+    assert!(read.encode() == good && rest == b"rest");
+    assert!((0..good.len()).all(|len| Visibility::decode(&good[..len]).is_err()));
+
+    // The box, the number of areas, 3 nodes of 24 bytes, and 4 rows of a byte.
+    assert_eq!(good.len(), 28 + 3 * 24 + 4);
+    let number = |n: f32| n.to_le_bytes();
+    for (at, bytes, why) in [
+        (0, number(f32::NAN), "size"),
+        (0, number(500.0), "size"),
+        (24, 0u32.to_le_bytes(), "areas"),
+        (24, 1025u32.to_le_bytes(), "areas"),
+        (28, number(9.0), "plane"),
+        (40, number(f32::INFINITY), "plane"),
+        // A node that is its own child, one that does not exist, and an area that
+        // has two parents.
+        (44, 0u32.to_le_bytes(), "order"),
+        (44, 8u32.to_le_bytes(), "order"),
+        (44, 9u32.to_le_bytes(), "order"),
+        (92, good[96..100].try_into().unwrap(), "order"),
+        // A fifth area, and one that does not see itself.
+        (100, [0b11111, good[101], good[102], good[103]], "exist"),
+        (100, [0b1110, good[101], good[102], good[103]], "itself"),
+    ] {
+        let mut bad = good.clone();
+        bad[at..at + 4].copy_from_slice(&bytes);
+        let error = Visibility::decode(&bad).unwrap_err();
+        assert!(error.contains(why), "at {at}: {error}");
+    }
+}

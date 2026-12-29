@@ -79,9 +79,14 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     };
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
-    draw(renderer, camera, &scene.draws(&[], Duration::ZERO)).unwrap();
+    draw(renderer, camera, &scene.draws(None, &[], Duration::ZERO)).unwrap();
     renderer.resize(640, 360).unwrap();
-    draw(renderer, camera, &scene.draws(&[figure], Duration::ZERO)).unwrap();
+    draw(
+        renderer,
+        camera,
+        &scene.draws(None, &[figure], Duration::ZERO),
+    )
+    .unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
 }
@@ -178,9 +183,9 @@ fn draw_with(
     let map = (map_text::FORMAT.parse)(map.as_bytes()).unwrap();
     let mut renderer = open(Some(backend)).unwrap();
     let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
-    draw(renderer.as_mut(), camera, &scene.draws(&[], time)).unwrap();
+    draw(renderer.as_mut(), camera, &scene.draws(None, &[], time)).unwrap();
     // A second frame must not see what the first one left.
-    draw(renderer.as_mut(), camera, &scene.draws(&[], time)).unwrap();
+    draw(renderer.as_mut(), camera, &scene.draws(None, &[], time)).unwrap();
     renderer.capture().unwrap()
 }
 
@@ -351,7 +356,7 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(&[], Duration::ZERO);
+        let draws = load(r.as_mut(), YARD).draws(None, &[], Duration::ZERO);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);

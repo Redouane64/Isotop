@@ -7,6 +7,7 @@
 pub mod loading;
 pub mod scene;
 pub mod session;
+pub mod view;
 
 use assets::Assets;
 use glam::Vec3;
@@ -24,6 +25,7 @@ use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use view::View;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
 const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
@@ -63,6 +65,8 @@ pub struct Client {
     scene: Option<Scene>,
     held: HashSet<Key>,
     looking: bool,
+    /// The width of the window divided by its height.
+    aspect: f32,
     mouse_speed: f32,
     yaw: f32,
     pitch: f32,
@@ -86,6 +90,7 @@ impl Client {
             scene: None,
             held: HashSet::new(),
             looking: false,
+            aspect: 1.0,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             yaw: 0.0,
             pitch: 0.0,
@@ -157,7 +162,10 @@ impl Client {
 
 impl App for Client {
     fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
-        let mut renderer = (self.open_renderer)(window.target())?;
+        let target = window.target();
+        let (Target::Window { width, height, .. } | Target::Offscreen { width, height }) = target;
+        self.aspect = width as f32 / height as f32;
+        let mut renderer = (self.open_renderer)(target)?;
         let info = renderer.info();
         tracing::info!(
             renderer = info.backend,
@@ -173,6 +181,7 @@ impl App for Client {
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
         match event {
             Event::Resized { width, height } => {
+                self.aspect = width as f32 / height as f32;
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(width, height)?;
                 }
@@ -223,10 +232,12 @@ impl App for Client {
             scene.refresh(renderer.as_mut(), &self.assets)?;
         }
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
-            (Some(scene), Some(eye)) => (
-                scene::camera(eye, self.yaw, self.pitch),
-                scene.draws(&self.session.figures(now), now),
-            ),
+            (Some(scene), Some(eye)) => {
+                let camera = scene::camera(eye, self.yaw, self.pitch);
+                let view = View::new(&camera, self.aspect);
+                let figures = self.session.figures(now);
+                (camera, scene.draws(Some(&view), &figures, now))
+            }
             _ => {
                 let bar = self.progress_bar.as_ref().zip(self.loading.as_ref());
                 let bar = bar.map(|(bar, loading)| bar.draws(loading.progress()).to_vec());

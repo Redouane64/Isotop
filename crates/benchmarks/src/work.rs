@@ -5,6 +5,7 @@ use crate::map;
 use assets::{Assets, Importers};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
+use game_client::view::View;
 use game_server::{Config, Server};
 use game_shared::protocol::{MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
@@ -56,6 +57,15 @@ pub fn map_light() -> Box<dyn FnMut()> {
     Box::new(move || {
         let level = map_build::build(black_box(&map), &[]).unwrap();
         assert!(!black_box(level).parts.is_empty());
+    })
+}
+
+/// Finds what is visible from where in a map of fifty rooms.
+pub fn map_visibility() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::rooms().as_bytes()).unwrap();
+    Box::new(move || {
+        let visibility = map_visibility::Visibility::new(black_box(&map), &[]);
+        assert!(black_box(visibility).areas() >= 50);
     })
 }
 
@@ -218,11 +228,43 @@ pub fn drawing() -> Box<dyn FnMut()> {
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
-                    draws: &scene.draws(&figures, Duration::ZERO),
+                    draws: &scene.draws(None, &figures, Duration::ZERO),
                 })
                 .unwrap();
         }
         let image = renderer.capture().unwrap();
         assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
+    })
+}
+
+/// Draws fifty rooms from one of them, as the game does.
+pub fn drawing_rooms() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::rooms().as_bytes()).unwrap();
+    let mut renderer = (render_soft::BACKEND.create)(Target::Offscreen {
+        width: 320,
+        height: 180,
+    })
+    .unwrap();
+    let no_files = Assets::new(vec![], Importers::default(), None);
+    let scene = Scene::load(renderer.as_mut(), &map, &no_files).unwrap();
+    let eye = map.spawns[23].position + Vec3::Z * 1.6;
+    Box::new(move || {
+        for turn in 0..16 {
+            let yaw = turn as f32 * std::f32::consts::FRAC_PI_8;
+            let camera = camera(eye, yaw, -0.1);
+            let view = View::new(&camera, 320.0 / 180.0);
+            let statistics = scene.statistics(&view);
+            assert!(statistics.areas >= 50 && statistics.visible_areas <= 25);
+            // The floor and the ceiling of the whole map are single shapes.
+            assert!(statistics.drawn_triangles < statistics.triangles / 4);
+            let draws = &scene.draws(Some(&view), &[], Duration::ZERO);
+            renderer
+                .render(&Frame {
+                    camera,
+                    clear: [0.0; 3],
+                    draws,
+                })
+                .unwrap();
+        }
     })
 }

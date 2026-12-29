@@ -23,7 +23,8 @@ pub const MAX_PROPERTIES: usize = 64;
 pub const MAX_VALUE: usize = 1024;
 /// Furthest any corner may be from the origin, on each axis.
 pub const MAX_COORDINATE: f32 = 1000.0;
-const MAX_FACES: usize = 32;
+/// For each brush.
+pub const MAX_FACES: usize = 32;
 /// Corners closer than this are the same corner.
 const TOLERANCE: f64 = 1e-4;
 
@@ -160,6 +161,14 @@ impl Brush {
     /// The smallest box around the brush.
     pub fn bounds(&self) -> (Vec3, Vec3) {
         (self.min, self.max)
+    }
+
+    /// Whether a point is inside. Points on its surface are not.
+    pub fn contains(&self, p: Vec3) -> bool {
+        let mut faces = self.faces.iter();
+        p.cmpge(self.min).all()
+            && p.cmple(self.max).all()
+            && faces.all(|f| f.plane.normal.dot(p) < f.plane.distance)
     }
 }
 

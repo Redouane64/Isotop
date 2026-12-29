@@ -19,11 +19,13 @@ type Prepare = fn() -> Box<dyn FnMut()>;
 const BENCHMARKS: &[(&str, Prepare)] = &[
     ("map-read", work::map_read),
     ("map-light", work::map_light),
+    ("map-visibility", work::map_visibility),
     ("movement", work::movement),
     ("entities", work::entities),
     ("messages", work::messages),
     ("multiplayer", work::multiplayer),
     ("drawing", work::drawing),
+    ("drawing-rooms", work::drawing_rooms),
 ];
 
 /// Valgrind counts only while this runs, and finds it by its name.

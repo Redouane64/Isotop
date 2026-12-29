@@ -48,3 +48,65 @@ pub fn text() -> String {
     }
     map
 }
+
+/// Fifty rooms in ten columns, with doorways between neighbors that are not in
+/// line. Each has a light, a crate and a spawn.
+pub fn rooms() -> String {
+    const COLUMNS: i32 = 10;
+    const ROWS: i32 = 5;
+    let mut map = String::from("isotope-map 1\nambient 40 40 50\n");
+    let (width, depth) = (COLUMNS * 8, ROWS * 8);
+    let mut add = |min: [f32; 3], max: [f32; 3], texture| {
+        let ([a, b, c], [d, e, f]) = (min, max);
+        writeln!(map, "box min {a} {b} {c} max {d} {e} {f} texture {texture}").unwrap();
+    };
+    let (right, back) = (width as f32 + 0.5, depth as f32 + 0.5);
+    add([0., 0., -0.5], [right, back, 0.], "tiles");
+    add([0., 0., 4.], [right, back, 4.5], "concrete");
+    // A wall for every side of a room, along y or along x.
+    let mut wall = |along_y: bool, across: i32, along: i32, last: i32| {
+        let (at, start) = (across as f32 * 8.0, along as f32 * 8.0);
+        let mut piece = |from: f32, to: f32, low: f32| {
+            let (from, to) = (start + from, start + to);
+            match along_y {
+                true => add([at, from, low], [at + 0.5, to, 4.0], "bricks"),
+                false => add([from, at, low], [to, at + 0.5, 4.0], "bricks"),
+            }
+        };
+        if across == 0 || across == last {
+            return piece(0.0, 8.5, 0.0);
+        }
+        let door = 1.0 + ((across * 3 + along * 5) % 7) as f32 * 0.8;
+        piece(0.0, door, 0.0);
+        piece(door, door + 1.2, 2.2);
+        piece(door + 1.2, 8.5, 0.0);
+    };
+    for x in 0..=COLUMNS {
+        (0..ROWS).for_each(|y| wall(true, x, y, COLUMNS));
+    }
+    for y in 0..=ROWS {
+        (0..COLUMNS).for_each(|x| wall(false, y, x, ROWS));
+    }
+    for room in 0..COLUMNS * ROWS {
+        let (x, y) = (room % COLUMNS * 8, room / COLUMNS * 8);
+        let (left, front) = (x + 4, y + 5);
+        let turn = room * 7 % 90;
+        writeln!(
+            map,
+            "box min {left} {front} 0 max {}.2 {}.2 1.2 texture crate fit turn {turn}",
+            left + 1,
+            front + 1,
+        )
+        .unwrap();
+        writeln!(map, "light at {left} {} 3.5 radius 7", y + 4).unwrap();
+        writeln!(
+            map,
+            "spawn at {} {} 0 facing {}",
+            x + 2,
+            y + 2,
+            room * 40 % 360
+        )
+        .unwrap();
+    }
+    map
+}

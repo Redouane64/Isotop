@@ -8,6 +8,7 @@ use assets::Asset;
 use glam::Vec3;
 use map_api::*;
 use map_build::{Level, Part};
+use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
 use std::time::Duration;
@@ -62,6 +63,21 @@ wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 entity door name hall origin \"1 2 3\" open true
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
+/// Two rooms, a doorway, a window, and a hole to the outside.
+const ROOMS: &str = "isotope-map 1
+spawn at 1 1 0
+box min 0 0 -0.5 max 8.5 4 0 texture floor
+box min 0 0 3 max 8 4 3.5 texture floor
+box min 0 0 0 max 0.5 4 3 texture wall
+box min 8 0 0 max 8.5 4 3 texture wall
+box min 0 0 0 max 8.5 0.5 3 texture wall
+box min 0 3.5 0 max 6 4 3 texture wall
+box min 6 3.5 0 max 8 4 3 texture glass
+box min 4 0 0 max 4.5 2 3 texture wall
+box min 4 2 2 max 4.5 3 3 texture wall
+box min 4 3 0 max 4.5 4 3 texture wall
+wedge min 5 1 0 max 6 2 1 texture ramp rises -y turn 20";
+
 pub const TEXT: Target = Target {
     name: "map_text",
     readers: &["map_text::parse"],
@@ -105,11 +121,82 @@ pub const BUILD: Target = Target {
     },
 };
 
+pub const VISIBILITY: Target = Target {
+    name: "map_visibility",
+    readers: &[
+        "map_visibility::Visibility::new",
+        "map_visibility::find_leak",
+        "map_visibility::reached",
+        "map_visibility::space::Space::new",
+    ],
+    shape: WORDS,
+    seeds: || vec![ROOMS.into(), SMALL.into()],
+    max_len: 64 << 10,
+    max_memory: 64 << 20,
+    max_time: Duration::from_secs(20),
+    run: |input| {
+        let Ok(map) = map_text::parse(input) else {
+            return false;
+        };
+        let see_through: Vec<_> = map.textures.iter().map(|name| name == "glass").collect();
+        let visibility = Visibility::new(&map, &see_through);
+        let file = visibility.encode();
+        let (read, rest) = Visibility::decode(&file).unwrap();
+        assert!(rest.is_empty() && read.encode() == file);
+        map_visibility::reached(&map);
+        assert!(map_visibility::find_leak(&map).is_none_or(Vec3::is_finite));
+
+        // Whoever looks from a spawn along a line sees what it meets first.
+        let solid = map.brushes.iter().filter(|b| hides(b, &see_through));
+        let solid: Vec<&Brush> = solid.collect();
+        let spawns = map.spawns.iter().take(4);
+        for eye in spawns.map(|s| s.position + Vec3::Z) {
+            if solid.iter().any(|b| b.contains(eye)) {
+                continue;
+            }
+            for i in 0..100 {
+                let (up, around) = (i as f32 * 0.02 - 0.99, i as f32 * 2.4);
+                let flat = (1.0 - up * up).sqrt();
+                let direction = Vec3::new(around.cos() * flat, around.sin() * flat, up);
+                let hits = solid.iter().filter_map(|b| hit(b, eye, direction));
+                if let Some(distance) = hits.min_by(f32::total_cmp) {
+                    let place = eye + direction * distance;
+                    let near = 1e-3 + distance * 1e-3;
+                    let is_seen = visibility.sees_box(eye, place - near, place + near);
+                    assert!(is_seen, "{place} is hidden from {eye}");
+                }
+            }
+        }
+        true
+    },
+};
+
+/// How far along a line a brush begins.
+fn hit(brush: &Brush, from: Vec3, direction: Vec3) -> Option<f32> {
+    let (mut enter, mut leave) = (0.0f32, f32::MAX);
+    for face in brush.faces() {
+        let height = face.plane.normal.dot(from) - face.plane.distance;
+        let slope = face.plane.normal.dot(direction);
+        if slope < 0.0 {
+            enter = enter.max(-height / slope);
+        } else if slope > 0.0 {
+            leave = leave.min(-height / slope);
+        } else if height > 0.0 {
+            return None;
+        }
+    }
+    (enter < leave).then_some(enter)
+}
+
 /// The light that a cache keeps, up to the pages. They come last, are 1 MiB each
 /// and can hold anything, so damage to them would find nothing.
 pub const LEVEL: Target = Target {
     name: "level",
-    readers: &["map_build::file::Level::decode"],
+    readers: &[
+        "map_build::file::Level::decode",
+        "map_visibility::file::Visibility::decode",
+        "map_visibility::areas::Areas::decode",
+    ],
     shape: Shape::Packet,
     seeds: || {
         let vertex = |x: f32, y: f32| Vertex {
@@ -117,15 +204,21 @@ pub const LEVEL: Target = Target {
             uv: [2.0 * x, -y],
             light_uv: [x / 4.0, y / 4.0],
         };
-        let part = |texture| Part {
+        let map = map_text::parse(ROOMS.as_bytes()).unwrap();
+        let visibility = Visibility::new(&map, &[]);
+        let part = |texture: usize| Part {
             texture,
             page: 0,
+            areas: (0..visibility.areas())
+                .filter(|a| a % 2 == texture % 2)
+                .collect(),
             vertices: vec![vertex(0., 0.), vertex(4., 0.), vertex(4., 4.)],
             indices: vec![0, 1, 2],
         };
         let level = |parts| Level {
             parts,
             pages: vec![vec![0; PAGE_BYTES]],
+            visibility: visibility.clone(),
         };
         [level(vec![part(0), part(9)]), level(vec![])]
             .map(|level| without_pages(&level.encode()).into())
@@ -155,6 +248,12 @@ fn without_pages(file: &[u8]) -> &[u8] {
 }
 
 fn check_level(level: &Level) {
+    let visibility = &level.visibility;
+    for eye in [Vec3::ZERO, Vec3::ONE, Vec3::new(5.0, 2.0, 1.0)] {
+        let area = visibility.area(eye);
+        assert!(area.is_none_or(|area| visibility.visible(area).has(area)));
+        assert!(visibility.sees_box(eye, eye, eye));
+    }
     assert!(level.pages.iter().all(|p| p.len() == PAGE_BYTES));
     for part in &level.parts {
         assert!(part.page < level.pages.len());
