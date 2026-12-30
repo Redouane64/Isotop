@@ -14,7 +14,10 @@ use std::process::ExitCode;
 const HELP: &str = "\
 isotope-game [options]
 
-  --connect HOST[:PORT]  join a server instead of playing alone
+  --connect HOST[:PORT][#FINGERPRINT]
+                         join a server instead of playing alone. The server shows
+                         the fingerprint of its key when it starts. With it, you
+                         can be sure to reach that server the first time too
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play alone, such as maps/start.map in a project
                          (default: the one that opens first)
@@ -56,12 +59,14 @@ fn options(arguments: Arguments) -> Result<Options, project::Error> {
     let names = modules::names(MODULES);
     let folder = arguments.project.map(PathBuf::from);
     let project = folder.map(|folder| project::open(&folder, &names));
-    let (player, machine) = match project::user_folder() {
-        Some(folder) => (project::load(&folder)?, project::load(&folder)?),
+    let user_folder = project::user_folder();
+    let (player, machine) = match &user_folder {
+        Some(folder) => (project::load(folder)?, project::load(folder)?),
         None => (PlayerSettings::default(), MachineSettings::default()),
     };
     Ok(Options {
         connect: arguments.connect,
+        user_folder,
         maps: Maps {
             project: project.transpose()?,
         },

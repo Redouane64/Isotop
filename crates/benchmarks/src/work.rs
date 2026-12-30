@@ -16,10 +16,14 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
+use net_api::{MAX_PACKET, Transport};
 use net_memory::Network;
+use net_noise::{Guest, Host, ServerKey};
 use physics_api::{Bounds, Command, PlayerState};
 use render_api::{Frame, Material, Overlay, Renderer, Target};
+use std::cell::Cell;
 use std::hint::black_box;
+use std::rc::Rc;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, World};
 
@@ -191,6 +195,58 @@ pub fn messages() -> Box<dyn FnMut()> {
             assert!(read == input);
             let read = ToClient::decode(&black_box(&snapshot).encode()).unwrap();
             assert!(read == snapshot);
+        }
+    })
+}
+
+/// Encrypts and decrypts, on both sides, what a full server and its players
+/// send each other in one second.
+pub fn encryption() -> Box<dyn FnMut()> {
+    const INPUT: [u8; 288] = [1; 288];
+    const SNAPSHOT: [u8; MAX_PACKET] = [2; MAX_PACKET];
+    fn arrived(transport: &mut dyn Transport) -> usize {
+        let mut buffer = [0; MAX_PACKET];
+        let packets = std::iter::from_fn(|| transport.receive(&mut buffer).unwrap());
+        packets.filter(|(size, _)| *size > 0).count()
+    }
+    let network = Network::default();
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    let clock = now.clone();
+    let clock = Box::new(move || clock.get());
+    let mut host = Host::new(Box::new(endpoint), ServerKey::random().unwrap(), clock).unwrap();
+    let players = (0..MAX_PLAYERS).map(|_| {
+        // Faster handshakes would go over the limit.
+        now.set(now.get() + Duration::from_secs(1));
+        let endpoint = network.endpoint();
+        let own = endpoint.address();
+        let server = net_api::Server {
+            address,
+            name: "",
+            fingerprint: None,
+            folder: None,
+        };
+        let mut guest = Guest::new(Box::new(endpoint), server).unwrap();
+        guest.send(address, &INPUT).unwrap();
+        while arrived(&mut host) == 0 {
+            arrived(&mut guest);
+        }
+        (guest, own)
+    });
+    let mut players: Vec<_> = players.collect();
+    Box::new(move || {
+        for tick in 0..TICKS_PER_SECOND {
+            for (guest, _) in &mut players {
+                guest.send(address, &INPUT).unwrap();
+            }
+            assert_eq!(arrived(&mut host), players.len());
+            if tick.is_multiple_of(2) {
+                for (guest, own) in &mut players {
+                    host.send(*own, &SNAPSHOT).unwrap();
+                    assert_eq!(arrived(guest), 1);
+                }
+            }
         }
     })
 }

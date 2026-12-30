@@ -5,16 +5,17 @@
 
 use content::Maps;
 use modules::Module;
-use net_api::OnlineNetwork;
+use net_api::{OnlineNetwork, SecureConnections};
 use std::error::Error;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 /// What this program is made of.
 const MODULES: &[&dyn Module] = &[
     &net_udp::UdpModule,
+    &net_noise::NoiseModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &mechanisms::MechanismsModule,
@@ -29,7 +30,10 @@ isotope-server [options]
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play, such as maps/start.map in a project
                          (default: the one that opens first)
-  --players NUMBER       how many may join (default 16)";
+  --players NUMBER       how many may join (default 16)
+
+The server's key is in server.key, in the folder where it starts. Keep it
+secret, and keep it when you move the server, or players are warned.";
 
 struct Options {
     listen: SocketAddr,
@@ -74,6 +78,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
+    let SecureConnections(secure) = registry.take()?;
     let names = modules::names(MODULES);
     let maps = Maps {
         project: options
@@ -87,6 +92,9 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
+    // Beside the logs, and not in the project, which people share.
+    let (transport, fingerprint) = secure.host(transport, Path::new("."))?;
+    tracing::info!(fingerprint, "players can add # and this to the address");
     tracing::info!(port = transport.address()?.port(), "listening");
     let config = game_server::Config {
         map: &map,

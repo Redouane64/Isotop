@@ -9,11 +9,12 @@ use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
 use map_api::{Format, Map};
 use modules::{Module, Registry};
-use net_api::{LocalNetwork, Network, OnlineNetwork};
+use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections};
 use project::PlayerSettings;
 use render_api::{Info, Renderers};
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::path::PathBuf;
 use std::rc::Rc;
 use world::EntityTypes;
 
@@ -27,6 +28,7 @@ pub const MODULES: &[&dyn Module] = &[
     &platform_winit::WinitModule,
     &audio_mixer::MixerModule,
     &net_udp::UdpModule,
+    &net_noise::NoiseModule,
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
@@ -44,8 +46,11 @@ const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0
 
 #[derive(Default)]
 pub struct Options {
-    /// The server to join. Without one, the player plays alone.
+    /// The server to join, perhaps with `#` and the fingerprint of its key.
+    /// Without one, the player plays alone.
     pub connect: Option<String>,
+    /// Where to remember the keys of servers.
+    pub user_folder: Option<PathBuf>,
     /// The maps of a project, or the built-in ones.
     pub maps: Maps,
     /// The map to play alone, instead of the one that opens first.
@@ -72,14 +77,26 @@ pub fn start(
     }
     let maps = Rc::new(options.maps);
     let mut companion: Option<Companion> = None;
-    let (transport, server) = if let Some(host) = &options.connect {
+    let (transport, server) = if let Some(connect) = &options.connect {
         let OnlineNetwork(network) = registry.take()?;
-        let server = resolve(host)?;
+        let SecureConnections(secure) = registry.take()?;
+        let (host, fingerprint) = match connect.split_once('#') {
+            Some((host, fingerprint)) => (host, Some(fingerprint)),
+            None => (connect.as_str(), None),
+        };
+        let (server, name) = resolve(host)?;
         let any = match server {
             SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
             SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
         };
-        (network.open(SocketAddr::new(any, 0))?, server)
+        let transport = network.open(SocketAddr::new(any, 0))?;
+        let wanted = net_api::Server {
+            address: server,
+            name: &name,
+            fingerprint,
+            folder: options.user_folder.as_deref(),
+        };
+        (secure.join(transport, wanted)?, server)
     } else {
         let LocalNetwork(network) = registry.take()?;
         let (entity_types, _) = maps.entity_types(registry);
@@ -110,14 +127,23 @@ pub fn start(
     Ok(client)
 }
 
-/// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`.
-fn resolve(host: &str) -> Result<SocketAddr, Box<dyn Error>> {
-    let found = match host.to_socket_addrs() {
-        Ok(found) => Ok(found),
-        Err(_) => (host, game_shared::DEFAULT_PORT).to_socket_addrs(),
+/// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also
+/// returns the name with its port, which is the same however it was written.
+fn resolve(host: &str) -> Result<(SocketAddr, String), Box<dyn Error>> {
+    let port = game_shared::DEFAULT_PORT;
+    let (found, name) = match host.to_socket_addrs() {
+        Ok(found) => (Ok(found), host.to_lowercase()),
+        Err(_) => {
+            let name = match host.contains(':') {
+                true => format!("[{host}]:{port}"),
+                false => format!("{host}:{port}"),
+            };
+            ((host, port).to_socket_addrs(), name.to_lowercase())
+        }
     };
     let first = found.ok().and_then(|mut addresses| addresses.next());
-    first.ok_or_else(|| format!("cannot find the server {host:?}").into())
+    let first = first.ok_or_else(|| format!("cannot find the server {host:?}"))?;
+    Ok((first, name))
 }
 
 pub fn load_map(format: Format, physics: physics_api::Backend, maps: Rc<Maps>) -> LoadMap {
