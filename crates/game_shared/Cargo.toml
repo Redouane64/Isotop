@@ -14,3 +14,4 @@ glam.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
 siphasher.workspace = true
+world.workspace = true

@@ -2,15 +2,24 @@
 
 What a script on the server can call. [Scripts](scripts.md) shows how to use them. This list is made from the code: `UPDATE_DOCS=1 cargo test -p game_scripts` writes it.
 
+The examples are in Luau. Each one needs a line with `entity_type` first.
+
 ## activate
 
-`activate(entity)`
+`activate(entity, player?)`
 
 Starts an entity, such as a door. It reacts in this step or the next.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
+| `player` | player, optional | Who is behind it, for the function `user` of that entity |
+
+```luau
+function used(self)
+	activate(find("gate"), user(self))
+end
+```
 
 ## activate_links
 
@@ -22,6 +31,14 @@ Starts every entity that a property made with `links` names.
 | --- | --- | --- |
 | `entity` | entity | Which one |
 | `property` | text | The name of the property |
+
+```luau
+links("target", "What it opens")
+
+function used(self)
+	activate_links(self, "target")
+end
+```
 
 ## create
 
@@ -38,6 +55,14 @@ Adds an entity of any type to the world. It has no shapes, and runs from the nex
 | --- | --- | --- |
 | `entity` | entity | The new one |
 
+```luau
+function activated(self)
+	local relay = create("relay", "helper")
+	set(relay, "target", "gate")
+	activate(relay)
+end
+```
+
 ## entity_type
 
 `entity_type(name, description)`
@@ -48,6 +73,10 @@ Names the type of entity that this script defines. Comes before the other functi
 | --- | --- | --- |
 | `name` | text | What maps call it |
 | `description` | text | What it does |
+
+```luau
+entity_type("lamp", "Shines until someone uses it")
+```
 
 ## exists
 
@@ -63,20 +92,60 @@ Tells whether an entity is still in the world.
 | --- | --- | --- |
 | `exists` | yes or no | False after it was removed |
 
+```luau
+function activated(self)
+	local gate = find("gate")
+	remove(gate)
+	if not exists(gate) then
+		log("the gate is gone")
+	end
+end
+```
+
 ## find
 
-`find(name, number?) -> entity?`
+`find(name) -> entity?`
 
-Finds an entity by its name. Several can have the same one.
+Finds an entity by its name. If several have it, this is the oldest.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `name` | text | The name in the map |
-| `number` | number, optional | Which one, from 1 for the oldest. The oldest unless given |
 
 | Result | Value | Description |
 | --- | --- | --- |
 | `entity` | entity, optional | Nothing if there is none |
+
+```luau
+function activated(self)
+	local gate = find("gate")
+	if gate then
+		activate(gate)
+	end
+end
+```
+
+## find_all
+
+`find_all(name) -> entities`
+
+Finds every entity with a name, the oldest first. At most 1000.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | The name in the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entities` | list of entities | Empty if there are none |
+
+```luau
+function activated(self)
+	for _, gate in find_all("gate") do
+		activate(gate)
+	end
+end
+```
 
 ## get
 
@@ -93,6 +162,41 @@ Reads a property of any entity.
 | --- | --- | --- |
 | `value` | any value, optional | Nothing for an entity that is not set |
 
+```luau
+function activated(self)
+	log(`the gate moves {get(find("gate"), "speed")} metres per second`)
+end
+```
+
+## is_playing
+
+`is_playing(player) -> is_playing`
+
+Tells whether a player is still there. The other functions fail for one who has left.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `is_playing` | yes or no | False for good after they left |
+
+```luau
+local first
+
+function used(self)
+	first = first or user(self)
+end
+
+function tick(self)
+	if first and not is_playing(first) then
+		log("the first visitor has left")
+		first = nil
+	end
+end
+```
+
 ## links
 
 `links(property, description)`
@@ -104,15 +208,29 @@ Adds a property with the names of entities that this one activates.
 | `property` | text | Its name |
 | `description` | text | What it is for |
 
+```luau
+links("target", "What it opens")
+
+function activated(self)
+	log(`it opens {get(self, "target")}`)
+end
+```
+
 ## log
 
 `log(text)`
 
-Writes a line to the log of the server, for whoever makes the game.
+Writes a line to the log of the server, for whoever makes the game. The log also names the file and the line of the script.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `text` | text | What to write |
+
+```luau
+function used(self)
+	log("someone used it")
+end
+```
 
 ## move_to
 
@@ -126,6 +244,12 @@ Moves the shapes of an entity in a straight line. They stop if something is in t
 | `offset` | vector | In metres from where the map puts them |
 | `speed` | number | Metres per second |
 | `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
+
+```luau
+function used(self)
+	move_to(self, vector.create(0, 0, 1.5), 3)
+end
+```
 
 ## name
 
@@ -141,11 +265,25 @@ Tells the name of an entity.
 | --- | --- | --- |
 | `name` | text | Empty if it has none |
 
+```luau
+function activated(self)
+	log(`this is {name(self)}`)
+end
+```
+
 ## needs_shapes
 
 `needs_shapes()`
 
 Says that this type does nothing without shapes in the map, so that a map without them gets a warning.
+
+```luau
+needs_shapes()
+
+function used(self)
+	move_to(self, vector.create(0, 0, 1), 2)
+end
+```
 
 ## offset
 
@@ -161,6 +299,150 @@ Tells how far the shapes of an entity are from where the map puts them.
 | --- | --- | --- |
 | `offset` | vector | In metres |
 
+```luau
+function used(self)
+	-- Half a metre higher each time.
+	move_to(self, offset(self) + vector.create(0, 0, 0.5), 2)
+end
+```
+
+## place
+
+`place(entity) -> place`
+
+Tells where an entity with shapes is in the world.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector | The middle of the box around its shapes, wherever they have moved |
+
+```luau
+function activated(self)
+	local way = place(find("gate")) - place(self)
+	log(`the gate is {vector.magnitude(way) // 1} metres away`)
+end
+```
+
+## play_sound
+
+`play_sound(sound, at, distance?)`
+
+Plays a sound of the project once, for every player near it. All scripts together can start 8 in a step, and more are left out.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `sound` | text | `alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at most 32. Without the file there is silence |
+| `at` | any value | A place in the world, or an entity with shapes, for where it is now |
+| `distance` | number, optional | How many metres away it becomes silent, up to 1000. 22 unless given |
+
+```luau
+function used(self)
+	play_sound("bell", self)
+	-- The whole map hears this one.
+	play_sound("thunder", vector.create(0, 0, 50), 1000)
+end
+```
+
+## player_look
+
+`player_look(player) -> direction`
+
+Tells where a player looks.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `direction` | vector | From their eyes, with a length of 1 |
+
+```luau
+function tick(self)
+	for _, player in players() do
+		local _, eyes = player_place(player)
+		local way = vector.normalize(place(self) - eyes)
+		if vector.dot(player_look(player), way) > 0.95 then
+			log("someone looks here")
+		end
+	end
+end
+```
+
+## player_place
+
+`player_place(player) -> feet, eyes`
+
+Tells where a player is.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `feet` | vector | The middle between their feet |
+| `eyes` | vector | Lower while they duck |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		local feet, eyes = player_place(player)
+		log(`feet at {feet.z // 1}, eyes at {eyes.z // 1}`)
+	end
+end
+```
+
+## player_speed
+
+`player_speed(player) -> speed`
+
+Tells how fast a player moves, and where to.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `speed` | vector | In metres per second. Without that of a lift under them |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and vector.magnitude(player_speed(player)) > 5 then
+		log("someone used it while running")
+	end
+end
+```
+
+## players
+
+`players(near?, distance?) -> players`
+
+Lists everyone who plays, or only those near a place.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `near` | vector, optional | A place in the world. The list then begins with whoever is closest to it |
+| `distance` | number, optional | How close their body has to be to `near`, in metres. Any distance unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `players` | list of players | Empty if there are none |
+
+```luau
+function activated(self)
+	local near = players(place(self), 3)
+	log(`{#near} of {#players()} players are here`)
+end
+```
+
 ## property
 
 `property(property, default?, description)`
@@ -172,6 +454,34 @@ Adds a property that maps can set.
 | `property` | text | Its name |
 | `default` | any value, optional | What it is at first, which also decides its kind. Nothing for an entity |
 | `description` | text | What it is for |
+
+```luau
+property("power", 60, "How bright it is, in watts")
+
+function activated(self)
+	log(`it has {get(self, "power")} watts`)
+end
+```
+
+## push
+
+`push(player, speed)`
+
+Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `speed` | vector | In metres per second |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		push(player, vector.create(0, 0, 8))
+	end
+end
+```
 
 ## random
 
@@ -188,6 +498,16 @@ Picks a random number.
 | --- | --- | --- |
 | `number` | number | Usually not a whole one |
 
+```luau
+function activated(self)
+	set_timer(self, random(0.1, 0.5))
+end
+
+function timer(self)
+	log("nobody knows when")
+end
+```
+
 ## remove
 
 `remove(entity)`
@@ -197,6 +517,12 @@ Takes an entity and its shapes out of the world.
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
+
+```luau
+function used(self)
+	remove(self)
+end
+```
 
 ## set
 
@@ -210,6 +536,12 @@ Changes a property of any entity. It keeps its kind. Only the script of a type c
 | `property` | text | The name of the property |
 | `value` | any value, optional | Nothing for no entity |
 
+```luau
+function activated(self)
+	set(find("gate"), "speed", 5)
+end
+```
+
 ## set_timer
 
 `set_timer(entity, seconds?)`
@@ -220,6 +552,32 @@ Calls the script's function `timer` once, after some time. Each entity has one t
 | --- | --- | --- |
 | `entity` | entity | One of the script's own type |
 | `seconds` | number, optional | How long. Stops the timer unless given |
+
+```luau
+function used(self)
+	set_timer(self, 0.5)
+end
+
+function timer(self)
+	log("half a second is over")
+end
+```
+
+## shatter
+
+`shatter(entity)`
+
+Like `remove`, but players see and hear its shapes break into pieces.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+```luau
+function used(self)
+	shatter(self)
+end
+```
 
 ## state
 
@@ -233,6 +591,14 @@ Adds a property that maps can't set. Everything that an entity has to remember b
 | `default` | any value, optional | What it is at first, which also decides its kind. Nothing for an entity |
 | `description` | text | What it is for |
 
+```luau
+state("uses", 0, "How often players have used it")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+end
+```
+
 ## time
 
 `time() -> seconds`
@@ -242,3 +608,69 @@ Tells how long the world has been running.
 | Result | Value | Description |
 | --- | --- | --- |
 | `seconds` | number | Seconds of the game |
+
+```luau
+state("ready_at", 0, "When it works again")
+
+function used(self)
+	if time() >= get(self, "ready_at") then
+		set(self, "ready_at", time() + 5)
+		log("it works")
+	end
+end
+```
+
+## trace
+
+`trace(from, to) -> place?, surface?, entity?, player?`
+
+Follows a straight line to the first thing it hits: a player, or shapes of the map or an entity. It passes through whatever it starts in, so it can start at `place(self)` or at the eyes of a player.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `from` | vector | Where it starts, at most 1000 metres from the middle of the map |
+| `to` | vector | Where it ends, also at most 1000 metres from there |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector, optional | Where it hits. Nothing if it gets to its end |
+| `surface` | vector, optional | Straight out of the surface, with a length of 1 |
+| `entity` | entity, optional | Whose shapes it hits, if they have one |
+| `player` | player, optional | Whom it hits |
+
+```luau
+function activated(self)
+	local from = place(self)
+	local hit, surface, entity, player = trace(from, from + vector.create(20, 0, 0))
+	if player then
+		log("a player is in the way")
+	elseif entity then
+		log(`{name(entity)} is in the way`)
+	elseif hit then
+		log("the map is in the way")
+	end
+end
+```
+
+## user
+
+`user(entity) -> player?`
+
+Tells which player used, touched or activated an entity last, also through a button or other entities in between.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `player` | player, optional | Nothing if it was no player, or one who has left |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		play_sound("welcome", (player_place(player)))
+	end
+end
+```

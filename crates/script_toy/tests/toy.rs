@@ -30,6 +30,14 @@ const SCRIPTS: Scripts = Scripts {
             let b = echo_entity a
             return b
         end
+        function run_player a
+            let b = echo_player a
+            return b
+        end
+        function run_list a
+            let b = echo_list a
+            return b
+        end
         function run_nothing
             let b = echo
             return b
@@ -38,6 +46,13 @@ const SCRIPTS: Scripts = Scripts {
         function run text number
             let a b = swap text number
             return a b
+        end",
+    turn: "
+        function run a
+            let first = item a 1
+            let second = item a 2
+            let turned = list second first
+            return turned
         end",
     repeat: "
         function run a

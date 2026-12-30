@@ -185,7 +185,9 @@ impl Running {
         let name = place.checked_sub(1).and_then(|i| engine.functions().get(i));
         let name = name.map_or("", |function| function.name);
         let result = match to_engine(inputs, self.room()) {
-            Ok(inputs) => match catch_unwind(AssertUnwindSafe(|| engine.call(name, &inputs))) {
+            Ok(inputs) => match catch_unwind(AssertUnwindSafe(|| {
+                engine.call(name, &inputs, &|| line(lua))
+            })) {
                 Ok(result) => result,
                 Err(panic) => return end(End::Panic(panic)),
             },

@@ -10,6 +10,7 @@
 mod definition;
 mod functions;
 mod scripted;
+mod surroundings;
 mod turns;
 
 pub use functions::{Host, functions};

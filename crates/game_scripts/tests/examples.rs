@@ -1,0 +1,506 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The examples in `docs/script-functions.md`, one for each function. All of them
+//! run here, and the list is written from here.
+
+mod common;
+
+use common::{LONG, log::logged};
+use game_scripts::Times;
+use glam::Vec3;
+use physics_api::PlayerState;
+use std::cell::RefCell;
+use std::fmt::Write;
+use std::rc::Rc;
+use std::time::Duration;
+use world::{EntityId, Player, PlayerId, World};
+
+/// The entity `sample` of the script stands between a player who looks at the
+/// gate and nothing. Another player stands beside them.
+const MAP: &str = "isotope-map 1
+spawn at 0 0 0
+box min -9 -9 -1 max 9 9 0 texture a
+box min 8 -9 0 max 9 9 4 texture a
+entity door name gate speed 2
+box min 3 -1 0 max 3.2 1 2 texture a entity gate";
+const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
+const PLAYER: PlayerId = PlayerId::from_bits(7);
+
+/// The first line of every example but one.
+const FIRST: &str = "entity_type(\"sample\", \"For an example\")\n";
+
+struct Example {
+    function: &'static str,
+    code: &'static str,
+    /// What the map says about the entity.
+    properties: &'static str,
+    /// Whether it did what it should after a second.
+    works: fn(&After) -> bool,
+}
+
+struct After {
+    world: World,
+    log: String,
+    /// The names of what was heard.
+    sounds: Vec<String>,
+    /// How many entities broke into pieces.
+    broken: usize,
+}
+
+impl After {
+    fn find(&self, name: &str) -> EntityId {
+        self.world.find(name).next().unwrap()
+    }
+
+    fn says(&self, text: &str) -> bool {
+        self.log.contains(&format!("text=\"{text}\""))
+    }
+
+    fn offset(&self, name: &str) -> Vec3 {
+        let body = self.world.body(self.find(name)).unwrap();
+        body.motion.at(self.world.tick())
+    }
+}
+
+const fn example(function: &'static str, code: &'static str, works: fn(&After) -> bool) -> Example {
+    Example {
+        function,
+        code,
+        properties: "",
+        works,
+    }
+}
+
+const EXAMPLES: &[Example] = &[
+    example(
+        "activate",
+        r#"function used(self)
+	activate(find("gate"), user(self))
+end"#,
+        |after| {
+            let user = after.world.user(after.find("gate")).unwrap();
+            after.offset("gate").z > 1.0 && user == Some(PLAYER)
+        },
+    ),
+    Example {
+        properties: "target gate",
+        ..example(
+            "activate_links",
+            r#"links("target", "What it opens")
+
+function used(self)
+	activate_links(self, "target")
+end"#,
+            |after| after.offset("gate").z > 1.0,
+        )
+    },
+    example(
+        "create",
+        r#"function activated(self)
+	local relay = create("relay", "helper")
+	set(relay, "target", "gate")
+	activate(relay)
+end"#,
+        |after| after.offset("gate").z > 1.0,
+    ),
+    example(
+        "entity_type",
+        r#"entity_type("lamp", "Shines until someone uses it")"#,
+        |after| after.world.types().get("lamp").is_some(),
+    ),
+    example(
+        "exists",
+        r#"function activated(self)
+	local gate = find("gate")
+	remove(gate)
+	if not exists(gate) then
+		log("the gate is gone")
+	end
+end"#,
+        |after| after.says("the gate is gone"),
+    ),
+    example(
+        "find",
+        r#"function activated(self)
+	local gate = find("gate")
+	if gate then
+		activate(gate)
+	end
+end"#,
+        |after| after.offset("gate").z > 1.0,
+    ),
+    example(
+        "find_all",
+        r#"function activated(self)
+	for _, gate in find_all("gate") do
+		activate(gate)
+	end
+end"#,
+        |after| after.offset("gate").z > 1.0,
+    ),
+    example(
+        "get",
+        r#"function activated(self)
+	log(`the gate moves {get(find("gate"), "speed")} metres per second`)
+end"#,
+        |after| after.says("the gate moves 2 metres per second"),
+    ),
+    example(
+        "is_playing",
+        r#"local first
+
+function used(self)
+	first = first or user(self)
+end
+
+function tick(self)
+	if first and not is_playing(first) then
+		log("the first visitor has left")
+		first = nil
+	end
+end"#,
+        |after| after.says("the first visitor has left"),
+    ),
+    Example {
+        properties: "target gate",
+        ..example(
+            "links",
+            r#"links("target", "What it opens")
+
+function activated(self)
+	log(`it opens {get(self, "target")}`)
+end"#,
+            |after| after.says("it opens gate"),
+        )
+    },
+    example(
+        "log",
+        r#"function used(self)
+	log("someone used it")
+end"#,
+        |after| after.log.contains("line=3 text=\"someone used it\""),
+    ),
+    example(
+        "move_to",
+        r#"function used(self)
+	move_to(self, vector.create(0, 0, 1.5), 3)
+end"#,
+        |after| after.offset("sample") == Vec3::Z * 1.5,
+    ),
+    example(
+        "name",
+        r#"function activated(self)
+	log(`this is {name(self)}`)
+end"#,
+        |after| after.says("this is sample"),
+    ),
+    example(
+        "needs_shapes",
+        r#"needs_shapes()
+
+function used(self)
+	move_to(self, vector.create(0, 0, 1), 2)
+end"#,
+        |after| {
+            after
+                .world
+                .types()
+                .get("sample")
+                .unwrap()
+                .does_need_shapes()
+        },
+    ),
+    example(
+        "offset",
+        r#"function used(self)
+	-- Half a metre higher each time.
+	move_to(self, offset(self) + vector.create(0, 0, 0.5), 2)
+end"#,
+        |after| after.offset("sample") == Vec3::Z * 0.5,
+    ),
+    example(
+        "place",
+        r#"function activated(self)
+	local way = place(find("gate")) - place(self)
+	log(`the gate is {vector.magnitude(way) // 1} metres away`)
+end"#,
+        |after| after.says("the gate is 5 metres away"),
+    ),
+    example(
+        "play_sound",
+        r#"function used(self)
+	play_sound("bell", self)
+	-- The whole map hears this one.
+	play_sound("thunder", vector.create(0, 0, 50), 1000)
+end"#,
+        |after| after.sounds == ["bell", "thunder"],
+    ),
+    example(
+        "player_look",
+        r#"function tick(self)
+	for _, player in players() do
+		local _, eyes = player_place(player)
+		local way = vector.normalize(place(self) - eyes)
+		if vector.dot(player_look(player), way) > 0.95 then
+			log("someone looks here")
+		end
+	end
+end"#,
+        |after| after.says("someone looks here"),
+    ),
+    example(
+        "player_place",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		local feet, eyes = player_place(player)
+		log(`feet at {feet.z // 1}, eyes at {eyes.z // 1}`)
+	end
+end"#,
+        |after| after.says("feet at 0, eyes at 1"),
+    ),
+    example(
+        "player_speed",
+        r#"function used(self)
+	local player = user(self)
+	if player and vector.magnitude(player_speed(player)) > 5 then
+		log("someone used it while running")
+	end
+end"#,
+        |after| after.says("someone used it while running"),
+    ),
+    example(
+        "players",
+        r#"function activated(self)
+	local near = players(place(self), 3)
+	log(`{#near} of {#players()} players are here`)
+end"#,
+        |after| after.says("1 of 2 players are here"),
+    ),
+    Example {
+        properties: "power 100",
+        ..example(
+            "property",
+            r#"property("power", 60, "How bright it is, in watts")
+
+function activated(self)
+	log(`it has {get(self, "power")} watts`)
+end"#,
+            |after| after.says("it has 100 watts"),
+        )
+    },
+    example(
+        "push",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		push(player, vector.create(0, 0, 8))
+	end
+end"#,
+        |after| after.says("pushed [0, 0, 8]"),
+    ),
+    example(
+        "random",
+        r#"function activated(self)
+	set_timer(self, random(0.1, 0.5))
+end
+
+function timer(self)
+	log("nobody knows when")
+end"#,
+        |after| after.says("nobody knows when"),
+    ),
+    example(
+        "remove",
+        r#"function used(self)
+	remove(self)
+end"#,
+        |after| after.world.find("sample").next().is_none(),
+    ),
+    example(
+        "set",
+        r#"function activated(self)
+	set(find("gate"), "speed", 5)
+end"#,
+        |after| after.world.get::<f64>(after.find("gate"), "speed").unwrap() == 5.0,
+    ),
+    example(
+        "set_timer",
+        r#"function used(self)
+	set_timer(self, 0.5)
+end
+
+function timer(self)
+	log("half a second is over")
+end"#,
+        |after| after.says("half a second is over"),
+    ),
+    example(
+        "shatter",
+        r#"function used(self)
+	shatter(self)
+end"#,
+        |after| after.broken == 1 && after.world.find("sample").next().is_none(),
+    ),
+    example(
+        "state",
+        r#"state("uses", 0, "How often players have used it")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+end"#,
+        |after| {
+            after
+                .world
+                .get::<f64>(after.find("sample"), "uses")
+                .unwrap()
+                == 1.0
+        },
+    ),
+    example(
+        "time",
+        r#"state("ready_at", 0, "When it works again")
+
+function used(self)
+	if time() >= get(self, "ready_at") then
+		set(self, "ready_at", time() + 5)
+		log("it works")
+	end
+end"#,
+        |after| {
+            let ready: f64 = after.world.get(after.find("sample"), "ready_at").unwrap();
+            after.says("it works") && ready >= 5.0
+        },
+    ),
+    example(
+        "trace",
+        r#"function activated(self)
+	local from = place(self)
+	local hit, surface, entity, player = trace(from, from + vector.create(20, 0, 0))
+	if player then
+		log("a player is in the way")
+	elseif entity then
+		log(`{name(entity)} is in the way`)
+	elseif hit then
+		log("the map is in the way")
+	end
+end"#,
+        |after| after.says("a player is in the way"),
+    ),
+    example(
+        "user",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		play_sound("welcome", (player_place(player)))
+	end
+end"#,
+        |after| after.sounds == ["welcome"],
+    ),
+];
+
+/// Runs an example for a second. The player who uses it leaves after half of it.
+fn run(example: &Example) -> After {
+    const STEPS: u32 = 60;
+    let source = match example.function {
+        "entity_type" => example.code.to_string(),
+        _ => format!("{FIRST}{}", example.code),
+    };
+    let times = Times {
+        step: LONG,
+        call: LONG,
+    };
+    let (types, errors) = common::types(&[("scripts/example.luau", &source)], times);
+    assert!(errors.is_empty(), "{}: {errors:?}", example.function);
+    let has_sample = types.get("sample").is_some();
+    let mut world = World::new(types, Duration::from_secs(1) / STEPS);
+
+    let mut map = MAP.to_string();
+    if has_sample {
+        let properties = example.properties;
+        write!(map, "\nentity sample name sample {properties}\n{SAMPLE}").unwrap();
+    }
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let warnings = game_server::create_entities(&mut world, &map);
+    assert_eq!(warnings.total, 0, "{}: {warnings:?}", example.function);
+    let physics = (physics_classic::BACKEND.create)(&map);
+    world.set_physics(Rc::new(RefCell::new(physics)));
+
+    let player = |id, x, y, look| {
+        let mut state = PlayerState::at(Vec3::new(x, y, 0.0));
+        state.velocity = Vec3::Y * 6.0;
+        Player::new(id, state, look)
+    };
+    let user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
+    let other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    world.set_players(vec![user, other]);
+    let sample = world.find("sample").next();
+    if let Some(sample) = sample {
+        world.activate(sample).unwrap();
+        world.press(sample, PLAYER).unwrap();
+    }
+    let (mut sounds, mut broken) = (Vec::new(), 0);
+    let log = logged(|| {
+        for step in 0..STEPS {
+            world.step();
+            broken += world.broken().len();
+            sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
+            if step == STEPS / 2 {
+                if let Some(user) = world.player(PLAYER).filter(|user| user.push != Vec3::ZERO) {
+                    let text = format!("pushed {}", user.push);
+                    tracing::info!(text);
+                }
+                world.set_players(vec![other]);
+            }
+        }
+    });
+    // For questions about who used something.
+    world.set_players(vec![user, other]);
+    After {
+        world,
+        log,
+        sounds,
+        broken,
+    }
+}
+
+#[test]
+fn every_example_works() {
+    for example in EXAMPLES {
+        let after = run(example);
+        let function = example.function;
+        assert!((example.works)(&after), "{function}: {}", after.log);
+        assert!(!after.log.contains("WARN"), "{function}: {}", after.log);
+        let calls = format!("{function}(");
+        assert!(example.code.contains(&calls), "{function} is not in it");
+    }
+}
+
+#[test]
+fn the_list_of_functions_is_up_to_date() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/script-functions.md"
+    );
+    let start = "# Functions for scripts\n\n\
+        What a script on the server can call. [Scripts](scripts.md) shows how to use them. This \
+        list is made from the code: `UPDATE_DOCS=1 cargo test -p game_scripts` writes it.\n\n\
+        The examples are in Luau. Each one needs a line with `entity_type` first.\n\n";
+    let example = |function: &str| {
+        let mut examples = EXAMPLES.iter();
+        let found = examples.find(|example| example.function == function);
+        let code = found.unwrap_or_else(|| panic!("`{function}` needs an example"));
+        format!("```luau\n{}\n```\n\n", code.code)
+    };
+    let list = game_scripts::functions().to_markdown(example);
+    let list = start.to_string() + list.trim_end() + "\n";
+    if std::env::var_os("UPDATE_DOCS").is_some() {
+        std::fs::write(path, &list).unwrap();
+    }
+    let written = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert!(
+        written == list,
+        "run UPDATE_DOCS=1 cargo test -p game_scripts"
+    );
+}

@@ -4,6 +4,7 @@
 //! The player's side of the game: input, the connection to a server, and the
 //! picture. It only knows interfaces; the program hands it the modules.
 
+mod ears;
 mod floors;
 pub mod gait;
 mod glide;
@@ -285,6 +286,9 @@ impl App for Client {
                 if let Some((map, movers)) = self.session.machines() {
                     self.sounds.follow(map, movers)?;
                 }
+                for sound in self.session.take_sounds() {
+                    self.sounds.play(&self.assets, &sound)?;
+                }
                 let made_of = |texture| scene.made_of(texture);
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
                     self.sounds.shatter(kind, at)?;
@@ -299,7 +303,8 @@ impl App for Client {
                 (camera, draws)
             }
             _ => {
-                // Whoever still waits for the map sees nothing break.
+                // Whoever still waits for the map hears and sees nothing.
+                self.session.take_sounds();
                 self.session.take_breaks();
                 if let Some(loading) = &self.loading {
                     views::loading(&mut self.ui, screen, loading.progress());

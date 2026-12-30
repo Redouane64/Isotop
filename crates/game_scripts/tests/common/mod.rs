@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+// Not every test reads the log.
+#[allow(dead_code)]
+pub mod log;
+
 use game_scripts::{File, Times, register};
 use modules::assemble;
 use script_luau::LuauModule;

@@ -161,6 +161,11 @@ pub trait Physics {
 
     /// Whether a player can appear with their feet here.
     fn check_start(&self, position: Vec3) -> Result<(), BadStart>;
+
+    /// The first shape that a line from `from` to `from + by` gets to. Unlike
+    /// `looked_at` it passes through the shapes that it starts in. Players are not
+    /// in the way.
+    fn trace(&self, from: Vec3, by: Vec3) -> Option<Contact>;
 }
 
 /// Why nobody can start at a place.

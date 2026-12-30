@@ -12,6 +12,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
+use world::Sound;
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -171,6 +172,16 @@ pub fn to_client() -> Vec<ToClient> {
         ToClient::Refused {
             nonce: 7,
             reason: Refusal::Full,
+        },
+        ToClient::Sounds {
+            session: 5,
+            sounds: (0..3)
+                .map(|number| Played {
+                    tick: 6,
+                    number,
+                    sound: Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
+                })
+                .collect(),
         },
         ToClient::Bye { session: 5 },
     ]

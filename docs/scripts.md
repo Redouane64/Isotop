@@ -40,12 +40,53 @@ A script defines one type. The part outside its functions describes the type, an
 |---|---|
 | `activated(self)` | Something activated it, such as a button. Others can only link to types with this function. |
 | `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off. |
+| `released(self)` | The last player who held the use key let go, turned away or left. It also gets `use`. |
+| `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to` again to go on. |
 | `timer(self)` | The time given to `set_timer` is over |
 | `tick(self)` | At every step of the game, 60 times a second. Leave it out if you can. |
 
 [Functions for scripts](script-functions.md) lists everything that they can call.
 
 **Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
+
+## An alarm
+
+This alarm sounds when a player crosses its beam. Save it as `scripts/alarm.luau`, and a sound as `sounds/alarm.wav`:
+
+```luau
+entity_type("alarm", "Sounds when a player crosses its beam")
+needs_shapes()
+property("beam", vector.create(4, 0, 0), "Where the beam ends, in metres from the middle of its shapes")
+property("pause", 2, "Seconds until it can sound again")
+state("ready_at", 0, "When it can sound again")
+
+function tick(self)
+	if time() < get(self, "ready_at") then
+		return
+	end
+	local from = place(self)
+	local _, _, _, player = trace(from, from + get(self, "beam"))
+	if player then
+		set(self, "ready_at", time() + get(self, "pause"))
+		play_sound("alarm", self)
+	end
+end
+```
+
+In a map, this one guards a way 4 metres wide:
+
+```text
+entity alarm name alarm beam "0 4 0"
+box min 2 -2.2 0.9 max 2.2 -2 1.1 texture metal entity alarm
+```
+
+`trace` returns the place it hits, the direction of the surface, the entity and the player. What is in the way hides the beam behind it, also a closed door.
+
+## Players
+
+Scripts get players from `players`, `trace` and `user`, which tells who used or activated an entity. A player is not an entity: `name(player)` is a mistake, and `player_place(self)` too. Scripts learn nothing about the person or the computer behind a player.
+
+A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because these are gone when a saved game is loaded.
 
 ## Mistakes
 
@@ -62,7 +103,9 @@ A script that can't be loaded is left out, so the map has no entities of its typ
 
 Files, the network, the system, the clock, `print`, `require`, `loadstring` and compiled code are left out.
 
-Positions are Luau's own `vector`. A script can keep an entity, compare it and use it as a key, but not make one. Text for the engine has to be UTF-8.
+Positions are Luau's own `vector`. A script can keep an entity or a player, compare them and use them as keys, but not make one. Text for the engine has to be UTF-8.
+
+Lists, such as the one from `find_all`, are ordinary tables that count from 1. Each is a copy, so changing it changes nothing in the engine. A list for the engine can have 1000 values, without holes or other lists in it.
 
 ## Limits
 
@@ -72,6 +115,8 @@ The server never waits long for scripts:
 - **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again after a rest. Its entities do nothing meanwhile. Each rest is twice as long as the last, up to about a minute, until the script has worked for a minute.
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
+- **Sounds:** 8 new ones in a step for all scripts together. More are left out.
+- **Lines:** `trace` counts like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
 - **The log:** 100 lines a minute for all scripts together.
 
 Some functions have limits of their own, because Luau can't interrupt them:
