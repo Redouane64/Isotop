@@ -18,7 +18,12 @@ A model from a sculpting program easily has 50 times as many triangles as a game
 
     isotope-editor reduce-model --folder my-game --model models/guard-full.glb --output my-game/models/guard.glb
 
-How light depends on what the model is for. The project says that in its [settings](projects.md#model-types), and the [limits of each type](projects.md#model-budgets) there too. The result has the numbers before and after:
+How light depends on what the model is for. Name its type in the project's `isotope.toml` first, or it counts as a small prop and gets at most 1,500 triangles:
+
+    [model_types]
+    "models/guard.glb" = "character"
+
+The settings also describe the [types](projects.md#model-types) and the [limits of each](projects.md#model-budgets). The result has the numbers before and after:
 
     model: my-game/models/guard-full.glb
     output: my-game/models/guard.glb
@@ -36,7 +41,7 @@ How light depends on what the model is for. The project says that in its [settin
 - **Bones and animations:** kept. A model with too many bones is refused, because removing some could break its animations.
 - **Within the limits:** no file is written, because the model can be used as it is.
 
-The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 64 MiB. The new file has only [what is read](#what-is-read), so keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
+The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 64 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
 
 ## Animations
 

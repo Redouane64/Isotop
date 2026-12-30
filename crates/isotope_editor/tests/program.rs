@@ -752,6 +752,7 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     // The file that shows the players is a character.
     let done = agent.done(&reduce("models/full.glb", "game/models/player.glb"));
     assert_eq!(done["model_type"], "character");
+    assert_eq!(done["warning"], Value::Null);
     assert_eq!(done["output"], "game/models/player.glb");
     let limit = json!({ "triangles": 5000, "texture_size": 1024, "bones": 64 });
     assert_eq!(done["limit"], limit);
@@ -924,6 +925,9 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     fs::write(&settings, text).unwrap();
     let reduce = |folder: &str, model: &str, output: &str| json!({ "folder": folder, "model": model, "output": output });
     let (_, reduced) = mcp.call("reduce-model", reduce("game", model, "game/a.glb"));
+    assert_eq!(reduced["model_type"], "small_prop");
+    let warning = reduced["warning"].as_str().unwrap();
+    assert!(warning.contains("[model_types]"), "{warning}");
     assert_eq!(reduced["before"]["textures"][0], json!([512, 256]));
     assert_eq!(reduced["after"]["textures"][0], json!([64, 32]));
 

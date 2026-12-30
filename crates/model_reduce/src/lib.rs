@@ -23,6 +23,10 @@ const BONE_NUMBERS: usize = 15;
 /// as impossible to reduce.
 const MAX_ERROR: f32 = 0.1;
 
+/// The squares of how many triangles meet at each place, together. One round
+/// part may have about 7,000 sides.
+const MAX_CROWDS: u64 = 50_000_000;
+
 /// Leaves out points until at most `triangles` are left. Those that stay keep
 /// their places, normals, places on the texture and weights exactly.
 pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
@@ -30,8 +34,8 @@ pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
     if count <= triangles {
         return Ok(model.clone());
     }
-    let flat = is_flat(model);
-    let whole = Whole::new(model, flat);
+    check_crowds(model)?;
+    let whole = Whole::new(model);
     let mut left = whole.simplified(triangles, SIMPLIFY_PRUNE)?;
     if left.len() > triangles {
         // The edges of the texture and of sharp corners were in the way.
@@ -47,39 +51,63 @@ pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
         ));
     }
     Model::new(
-        whole.meshes(&left, flat),
+        whole.meshes(&left),
         model.textures.clone(),
         model.skeleton.clone(),
     )
 }
 
+/// Refuses what would take minutes or hours: that grows with the square of how
+/// many triangles meet at one place. An ordinary model has about 6 at each.
+fn check_crowds(model: &Model) -> Result<(), Mistake> {
+    let mut places: HashMap<[u32; 3], u64> = HashMap::new();
+    for mesh in &model.meshes {
+        for &corner in mesh.triangles.as_flattened() {
+            let position = mesh.points[corner as usize].position;
+            // 0 and -0 are the same place.
+            *places
+                .entry(position.map(|n| (n + 0.0).to_bits()))
+                .or_default() += 1;
+        }
+    }
+    if places.values().map(|count| count * count).sum::<u64>() <= MAX_CROWDS {
+        return Ok(());
+    }
+    let most = places.values().max().copied().unwrap_or_default();
+    Err(Mistake::with_fix(
+        format!("has too many triangles that meet at the same points, up to {most} at one"),
+        "remove double faces in Blender, or give round parts fewer sides",
+    ))
+}
+
 /// Whether every triangle looks flat. Blender shows new models that way.
-fn is_flat(model: &Model) -> bool {
-    model.meshes.iter().all(|mesh| {
-        let normal = |i: u32| mesh.points[i as usize].normal;
-        let mut triangles = mesh.triangles.iter();
-        triangles.all(|&[a, b, c]| normal(a) == normal(b) && normal(b) == normal(c))
-    })
+fn is_flat(mesh: &Mesh) -> bool {
+    let normal = |i: u32| mesh.points[i as usize].normal;
+    let mut triangles = mesh.triangles.iter();
+    triangles.all(|&[a, b, c]| normal(a) == normal(b) && normal(b) == normal(c))
 }
 
 /// All meshes together, so that no gaps open between them.
 struct Whole<'a> {
     model: &'a Model,
+    /// Whether each mesh looks flat.
+    flat: Vec<bool>,
     /// The mesh and the point in it. Points that are the same are here once.
     points: Vec<(usize, usize)>,
     corners: Vec<u32>,
 }
 
 impl<'a> Whole<'a> {
-    /// Points of a flat model also count as the same with different normals.
-    fn new(model: &'a Model, flat: bool) -> Self {
+    /// Points of a flat mesh also count as the same with different normals.
+    fn new(model: &'a Model) -> Self {
+        let flat: Vec<bool> = model.meshes.iter().map(is_flat).collect();
         let (mut points, mut corners) = (Vec::new(), Vec::new());
         for (index, mesh) in model.meshes.iter().enumerate() {
             let mut known = HashMap::new();
             corners.extend(mesh.triangles.as_flattened().iter().map(|&corner| {
                 let at = corner as usize;
                 let point = &mesh.points[at];
-                let normal = if flat { [0.0; 3] } else { point.normal };
+                let normal = if flat[index] { [0.0; 3] } else { point.normal };
                 let skin = mesh.skins.get(at).map(|skin| (skin.bones, skin.weights));
                 let bits = |n: f32| n.to_bits();
                 let same = (
@@ -96,6 +124,7 @@ impl<'a> Whole<'a> {
         }
         Self {
             model,
+            flat,
             points,
             corners,
         }
@@ -146,7 +175,7 @@ impl<'a> Whole<'a> {
         Ok(left.as_chunks().0.to_vec())
     }
 
-    fn meshes(&self, triangles: &[[u32; 3]], flat: bool) -> Vec<Mesh> {
+    fn meshes(&self, triangles: &[[u32; 3]]) -> Vec<Mesh> {
         let empty = |mesh: &Mesh| Mesh {
             material: mesh.material.clone(),
             points: Vec::new(),
@@ -158,6 +187,7 @@ impl<'a> Whole<'a> {
         let mut known = HashMap::new();
         for corners in triangles {
             let (index, ..) = self.point(corners[0]);
+            let flat = self.flat[index];
             let mesh = &mut meshes[index];
             let first = mesh.points.len();
             let new = corners.map(|corner| {

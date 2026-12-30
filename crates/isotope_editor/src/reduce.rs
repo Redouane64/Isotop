@@ -16,7 +16,8 @@ pub struct ReduceModel {
     folder: String,
     /// The model, such as models/guard-full.glb. It stays as it is.
     model: String,
-    /// The new file, such as my-game/models/guard.glb. Never replaces one.
+    /// The new file, such as my-game/models/guard.glb. Never replaces one. It has
+    /// only what the engine reads, so no normal maps, for example.
     output: String,
 }
 
@@ -36,6 +37,8 @@ pub struct Reduced {
     before: Detail,
     /// The new file, or the same as before without one.
     after: Detail,
+    /// What its author should know, although it works.
+    warning: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -94,6 +97,11 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
     let inside = input.output.strip_prefix(&format!("{}/", input.folder));
     let model_type = inside.and_then(|name| settings.model_type(name));
     let model_type = model_type.or_else(|| settings.model_type(&input.model));
+    let warning = model_type.is_none().then(|| {
+        "the project does not say what this model is for, so it counts as a small_prop. If it is \
+         something else, name its type under [model_types] in isotope.toml"
+            .to_owned()
+    });
     let model_type = model_type.unwrap_or_default();
     let limit = settings.models.of(model_type);
 
@@ -150,6 +158,7 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
         },
         before,
         after,
+        warning,
     })
 }
 

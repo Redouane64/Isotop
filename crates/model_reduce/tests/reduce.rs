@@ -286,6 +286,44 @@ fn a_flat_model_is_reduced_and_stays_flat() {
 }
 
 #[test]
+fn a_flat_material_stays_flat_beside_a_smooth_one() {
+    let mut mixed = ball(100, true);
+    mixed.meshes[0] = ball(100, false).meshes.swap_remove(0);
+    let light = reduce(&mixed, 1000).unwrap();
+    let flat = |mesh: &Mesh| {
+        let normals = |corners: &[u32; 3]| corners.map(|i| mesh.points[i as usize].normal);
+        let same = |[a, b, c]: [[f32; 3]; 3]| a == b && b == c;
+        mesh.triangles.iter().all(|corners| same(normals(corners)))
+    };
+    assert_eq!(
+        light.meshes.iter().map(flat).collect::<Vec<_>>(),
+        [false, true]
+    );
+}
+
+/// They would take hours.
+#[test]
+fn too_many_triangles_at_one_point_are_refused() {
+    let fan = |sides: u32| {
+        let mut fan = ball(4, false);
+        fan.meshes.truncate(1);
+        let point = fan.meshes[0].points[0];
+        let around = (0..=sides).map(|i| {
+            let angle = i as f32 / sides as f32 * std::f32::consts::TAU;
+            [angle.cos(), angle.sin(), 0.0]
+        });
+        let places = std::iter::once([0.0; 3]).chain(around);
+        let points = places.map(|position| Point { position, ..point });
+        fan.meshes[0].points = points.collect();
+        fan.meshes[0].triangles = (1..=sides).map(|i| [0, i, i + 1]).collect();
+        reduce(&fan, 1000)
+    };
+    assert!(fan(5_000).unwrap().triangles() <= 1000);
+    let error = fan(200_000).unwrap_err();
+    assert!(error.message.contains("up to 200000 at one"), "{error}");
+}
+
+#[test]
 fn a_model_that_would_lose_its_shape_is_refused() {
     let error = reduce(&ball(100, false), 3).unwrap_err();
     assert!(
