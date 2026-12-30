@@ -98,9 +98,16 @@ struct Game {
 
 impl Game {
     fn new(map: &str, delay: u64) -> Self {
+        let mut game = Self::joining(map, delay, 0);
+        game.play(1.0, STILL).unwrap();
+        game
+    }
+
+    /// Stops when the player has just joined.
+    fn joining(map: &str, delay: u64, loss_percent: u64) -> Self {
         let map = format!("isotope-map 1\n{map}");
         let load = move || (map_text::parse(map.as_bytes()).unwrap(), 1);
-        let network = Network::with_faults(Duration::from_millis(delay), 0);
+        let network = Network::with_faults(Duration::from_millis(delay), loss_percent);
         let physics = physics_classic::BACKEND;
         let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
         let types = registry.take().unwrap();
@@ -122,7 +129,9 @@ impl Game {
             cable,
             predicted: BTreeMap::new(),
         };
-        game.play(1.0, STILL).unwrap();
+        while game.player.player().is_none() {
+            game.step(STILL).unwrap();
+        }
         game
     }
 
@@ -144,6 +153,17 @@ impl Game {
     fn play(&mut self, seconds: f32, command: Command) -> Result<(), SessionError> {
         let ticks = (seconds * TICKS_PER_SECOND as f32) as u32;
         (0..ticks).try_for_each(|_| self.step(command))
+    }
+
+    /// Time in which the player's program does not run.
+    fn pause(&mut self, seconds: f32) {
+        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+        for _ in 0..(seconds * TICKS_PER_SECOND as f32) as u32 {
+            self.now += tick;
+            self.network.advance(tick);
+            self.server.update(self.now);
+            self.watcher.update(self.now, STILL).unwrap();
+        }
     }
 
     fn place(&self) -> Vec3 {
@@ -218,6 +238,11 @@ fn survive(map: &str, start: Command, command: Command) {
 const FLOOR: &str =
     "box min -200 -200 -1 max 200 200 0 texture a\nspawn at 0 0 0\nspawn at 0 9 0\n";
 
+const LIFT: &str = "spawn at 0 0 0\nspawn at 0 9 0
+    entity train name lift first top speed 2 runs true
+    entity stop name top move \"0 0 90\"
+    box min -200 -200 -1 max 200 200 0 texture a entity lift";
+
 #[test]
 fn a_runner_goes_on_after_an_outage() {
     survive(FLOOR, STILL, RUN);
@@ -230,12 +255,8 @@ fn a_jumping_player_goes_on_after_an_outage() {
 
 #[test]
 fn a_player_on_a_lift_goes_on_after_an_outage() {
-    let lift = "spawn at 0 0 0\nspawn at 0 9 0
-        entity train name lift first top speed 2 runs true
-        entity stop name top move \"0 0 90\"
-        box min -200 -200 -1 max 200 200 0 texture a entity lift";
-    survive(lift, STILL, STILL);
-    survive(lift, STILL, RUN);
+    survive(LIFT, STILL, STILL);
+    survive(LIFT, STILL, RUN);
 }
 
 #[test]
@@ -259,12 +280,95 @@ fn a_longer_outage_ends_with_a_lost_connection() {
 
 #[test]
 fn a_long_delay_is_not_an_outage() {
-    let mut game = Game::new(FLOOR, 400);
-    game.play(4.0, STILL).unwrap();
+    // The first commands after joining are not confirmed for 0.8 seconds.
+    let mut game = Game::joining(FLOOR, 400, 0);
     let from = game.place();
-    for _ in 0..3 * TICKS_PER_SECOND {
-        game.step(RUN).unwrap();
-        assert!(!game.player.is_waiting(game.now));
-    }
+    let run = |game: &mut Game| {
+        for _ in 0..3 * TICKS_PER_SECOND {
+            game.step(RUN).unwrap();
+            assert!(!game.player.is_waiting(game.now), "at {:?}", game.now);
+        }
+    };
+    run(&mut game);
     assert!(game.place().distance(from) > 23.0);
+
+    // Nor are those after an outage.
+    game.cut((true, true));
+    game.play(3.0, RUN).unwrap();
+    assert!(game.player.is_waiting(game.now));
+    game.cut((false, false));
+    // The client first has to learn which of the old commands arrived.
+    game.play(1.0, RUN).unwrap();
+    run(&mut game);
+}
+
+#[test]
+fn several_outages_in_a_row_with_packet_loss() {
+    for cut in DIRECTIONS {
+        let mut game = Game::joining(FLOOR, 50, 10);
+        for seconds in [2.0, 0.5, 8.0, 1.0, 3.0] {
+            game.cut(cut);
+            game.play(seconds, RUN).unwrap();
+            assert!(game.player.is_waiting(game.now), "{cut:?}, {seconds} s");
+            game.cut((false, false));
+            game.play(0.5, RUN).unwrap();
+            assert!(!game.player.is_waiting(game.now), "{cut:?}, {seconds} s");
+        }
+        game.play(2.0, STILL).unwrap();
+        let shown = game.watcher.figures(game.now)[0].position;
+        assert!(shown.distance(game.place()) < 0.001, "{cut:?}");
+    }
+}
+
+#[test]
+fn an_outage_right_after_joining() {
+    for cut in DIRECTIONS {
+        let mut game = Game::joining(FLOOR, 50, 0);
+        let from = game.place();
+        game.cut(cut);
+        game.play(3.0, RUN).unwrap();
+        assert!(game.player.is_waiting(game.now), "{cut:?}");
+        let alone = game.place().distance(from);
+        assert!(alone < 5.0, "ran {alone} m alone: {cut:?}");
+        game.cut((false, false));
+        game.play(2.0, RUN).unwrap();
+        assert!(!game.player.is_waiting(game.now), "{cut:?}");
+        game.play(1.0, STILL).unwrap();
+        let shown = game.watcher.figures(game.now)[0].position;
+        assert!(shown.distance(game.place()) < 0.001, "{cut:?}");
+    }
+}
+
+/// The server goes on, but the player's computer does something else.
+#[test]
+fn a_pause_of_the_program_does_not_confuse_lifts() {
+    let mut game = Game::new(LIFT, 50);
+    game.pause(2.0);
+    // Until the first new command is confirmed, the client can only guess.
+    game.play(0.4, STILL).unwrap();
+    let first = game.cable.borrow().last_command;
+    game.play(1.0, STILL).unwrap();
+    let cable = game.cable.borrow();
+    let mut checked = 0;
+    for (number, server) in cable.confirmed.range(first..) {
+        let apart = game.predicted[number].distance(*server);
+        assert!(apart < 0.034, "{apart} m apart after command {number}");
+        checked += 1;
+    }
+    assert!(checked > 15, "{checked}");
+}
+
+/// As on a laptop that sleeps while its owner plays alone: the server is part of
+/// the program, so it also stops.
+#[test]
+fn a_game_alone_survives_a_long_pause() {
+    // The server's next snapshot comes at once or a tick later.
+    for ticks in 0..2 {
+        let mut game = Game::new(FLOOR, 0);
+        (0..ticks).for_each(|_| game.step(STILL).unwrap());
+        game.now += Duration::from_secs(60);
+        game.play(1.0, RUN).unwrap();
+        assert!(!game.player.is_waiting(game.now));
+        assert_eq!(game.server.player_count(), 2);
+    }
 }

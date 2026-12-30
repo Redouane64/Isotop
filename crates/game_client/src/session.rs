@@ -31,10 +31,15 @@ use std::time::Duration;
 
 const RESEND: Duration = Duration::from_millis(300);
 const TIMEOUT: Duration = Duration::from_secs(10);
-/// When the server confirms nothing for this long, the player stops moving until
-/// it does. A packet only repeats commands for about as long, so the server would
+/// When a confirmation is overdue by this long, the player stops moving until it
+/// arrives. A packet only repeats commands for about as long, so the server would
 /// never hear of most that came later, and the player would jump back.
 const PATIENCE: Duration = Duration::from_millis(300);
+/// A confirmation is never expected to take longer than this.
+const MAX_TRIP: Duration = Duration::from_secs(1);
+/// Without an update for this long, the program was paused. The server then gets
+/// as much time to answer before the connection is lost.
+const PAUSE: Duration = Duration::from_secs(1);
 /// Commands to apply again to every snapshot, whatever the server confirms.
 const MAX_UNCONFIRMED: usize = 2 * TICKS_PER_SECOND as usize;
 /// How far in the past other players are shown, in seconds. It covers one lost
@@ -93,6 +98,9 @@ struct World {
     physics: Box<dyn Physics>,
     /// When the server last confirmed what this player sent.
     confirmed: Duration,
+    /// How long the last confirmed command took to be confirmed.
+    trip: Duration,
+    updated: Duration,
     /// When to repeat the last commands to a silent server.
     next_repeat: Duration,
     /// The last command before the player had to wait, until a later one is
@@ -101,7 +109,7 @@ struct World {
     /// `None` until the first snapshot.
     player: Option<Predicted>,
     /// Sent but not confirmed, oldest first.
-    commands: VecDeque<(u32, Command)>,
+    commands: VecDeque<Sent>,
     last_command: u32,
     next_tick: Duration,
     snapshot_tick: u32,
@@ -109,6 +117,12 @@ struct World {
     clock: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
+}
+
+struct Sent {
+    number: u32,
+    command: Command,
+    at: Duration,
 }
 
 struct Predicted {
@@ -187,6 +201,12 @@ impl Session {
     /// Call every frame, with a clock that starts anywhere.
     pub fn update(&mut self, now: Duration, command: Command) -> Result<(), SessionError> {
         let started = *self.started.get_or_insert(now);
+        if let Some(world) = &mut self.world {
+            if now.saturating_sub(world.updated) > PAUSE {
+                world.confirmed = world.confirmed.max(now.saturating_sub(TIMEOUT - PAUSE));
+            }
+            world.updated = now;
+        }
         self.receive(now)?;
         let Some(world) = &mut self.world else {
             if now.saturating_sub(started) > TIMEOUT {
@@ -283,6 +303,11 @@ impl Session {
                     physics: (self.physics.create)(&map),
                     map: Arc::new(map),
                     confirmed: now,
+                    // Joining takes two trips or more.
+                    trip: now
+                        .saturating_sub(self.started.unwrap_or(now))
+                        .min(MAX_TRIP),
+                    updated: now,
                     next_repeat: now,
                     waited_after: None,
                     player: None,
@@ -403,7 +428,11 @@ impl World {
 
     /// Whether the player has to stand still until the server answers.
     fn is_waiting(&self, now: Duration) -> bool {
-        now.saturating_sub(self.confirmed) > PATIENCE || self.commands.len() >= MAX_UNCONFIRMED
+        // After joining or waiting, nothing can be confirmed until the first new
+        // command has been to the server and back.
+        let expected = self.commands.front().map(|oldest| oldest.at + self.trip);
+        let expected = expected.unwrap_or_default().max(self.confirmed);
+        now.saturating_sub(expected) > PATIENCE || self.commands.len() >= MAX_UNCONFIRMED
     }
 
     /// Moves the player for every tick that is due, and says what to send.
@@ -411,6 +440,7 @@ impl World {
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         if now > self.next_tick + tick * MAX_COMMANDS as u32 {
             self.next_tick = now; // The program was paused.
+            self.waited_after = Some(self.last_command);
         }
         let mut packets = Vec::new();
         while self.next_tick <= now {
@@ -436,7 +466,11 @@ impl World {
                 continue;
             };
             self.last_command += 1;
-            self.commands.push_back((self.last_command, command));
+            self.commands.push_back(Sent {
+                number: self.last_command,
+                command,
+                at: now,
+            });
             let physics = self.physics.as_mut();
             self.movers
                 .advance(physics, self.last_command, &mut player.state);
@@ -470,7 +504,12 @@ impl World {
         ToServer::Input {
             session: self.session,
             last: self.last_command,
-            commands: self.commands.iter().skip(skip).map(|(_, c)| *c).collect(),
+            commands: self
+                .commands
+                .iter()
+                .skip(skip)
+                .map(|sent| sent.command)
+                .collect(),
         }
     }
 
@@ -499,24 +538,21 @@ impl World {
         self.movers.apply(physics, &snapshot);
         self.track(now, &snapshot);
 
-        let oldest = self.commands.front();
-        if oldest.is_none_or(|(number, _)| *number <= snapshot.command) {
+        if self.commands.is_empty() {
             self.confirmed = now;
         }
-        while self
-            .commands
-            .front()
-            .is_some_and(|(number, _)| *number <= snapshot.command)
-        {
-            self.commands.pop_front();
+        let is_confirmed = |sent: &mut Sent| sent.number <= snapshot.command;
+        while let Some(sent) = self.commands.pop_front_if(is_confirmed) {
+            self.confirmed = now;
+            self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
         }
         let mut state = snapshot.you;
         let obstacles = self.obstacles();
-        for (number, command) in &self.commands {
+        for sent in &self.commands {
             let physics = self.physics.as_mut();
-            self.movers.advance(physics, *number, &mut state);
+            self.movers.advance(physics, sent.number, &mut state);
             self.physics
-                .move_player(&mut state, command, &obstacles, TICK_SECONDS);
+                .move_player(&mut state, &sent.command, &obstacles, TICK_SECONDS);
         }
         match &mut self.player {
             Some(player) => {
