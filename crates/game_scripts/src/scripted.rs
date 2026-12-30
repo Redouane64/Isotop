@@ -8,7 +8,7 @@ use crate::{File, Times, failed};
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use world::{EntityId, EntityType, World};
+use world::{EntityId, EntityType, PlayerId, World};
 
 /// A script that reaches a limit rests before it starts again, and twice as long
 /// each time. It is never stopped for good, because the computer may just have
@@ -118,8 +118,9 @@ impl Scripted {
             if !world.contains(id) || !state.turns.has_time() {
                 break;
             }
-            if happened(world, id)? {
-                self.call(function, world, id, &mut state, &mut running)?;
+            if let Some(mut inputs) = happened(world, id)? {
+                inputs.insert(0, Value::Entity(id));
+                self.call(function, &inputs, world, &mut state, &mut running)?;
             }
         }
         Ok(())
@@ -128,8 +129,8 @@ impl Scripted {
     fn call(
         &self,
         function: &str,
+        inputs: &[Value],
         world: &mut World,
-        id: EntityId,
         state: &mut State,
         running: &mut Running,
     ) -> Result<(), world::Error> {
@@ -139,7 +140,7 @@ impl Scripted {
         let start = Instant::now();
         let mut host = Host::running(world, &mut state.log, &self.type_name, &self.file.name);
         let mut engine = self.shared.functions.on(&mut host);
-        let result = script.call(function, &[Value::Entity(id)], &mut engine);
+        let result = script.call(function, inputs, &mut engine);
         drop(engine);
         host.give_back(world, &mut state.log);
         let result = match result {
@@ -184,26 +185,43 @@ impl Scripted {
     }
 }
 
-type Happened = fn(&mut World, EntityId) -> Result<bool, world::Error>;
+/// `None` if it did not happen, or else what the function gets after the entity.
+type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Error>;
 
-/// The functions that a script can define, and when they are called.
-const EVENTS: [(&str, Happened); 6] = [
-    ("activated", |world, id| world.take_activation(id)),
-    ("blocked", |world, id| world.take_blocked(id)),
-    ("used", |world, id| {
-        Ok(world.take_press(id)? && world.get(id, USE)?)
+/// The functions that a script can define, and when they are called. Of several
+/// players who touch something in one step, each gets a step of their own.
+const EVENTS: [(&str, Happened); 11] = [
+    ("started", |world, id| Ok(alone(world.take_start(id)?))),
+    ("changed", |world, id| Ok(alone(world.take_change(id)?))),
+    ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
+    ("activated", |world, id| {
+        Ok(alone(world.take_activation(id)?))
     }),
-    ("released", |world, id| world.take_release(id)),
+    ("blocked", |world, id| Ok(alone(world.take_blocked(id)?))),
+    ("touched", |world, id| Ok(with(world.take_touch(id)?))),
+    ("stepped_on", |world, id| Ok(with(world.take_rider(id)?))),
+    ("used", |world, id| {
+        Ok(alone(world.take_press(id)? && world.get(id, USE)?))
+    }),
+    ("released", |world, id| Ok(alone(world.take_release(id)?))),
     ("timer", |world, id| {
         let due: f64 = world.get(id, TIMER)?;
         let over = due != NEVER && world.steps() as f64 >= due;
         if over {
             world.set(id, TIMER, NEVER)?;
         }
-        Ok(over)
+        Ok(alone(over))
     }),
-    ("tick", |_, _| Ok(true)),
+    ("tick", |_, _| Ok(alone(true))),
 ];
+
+fn alone(happened: bool) -> Option<Vec<Value>> {
+    happened.then(Vec::new)
+}
+
+fn with(player: Option<PlayerId>) -> Option<Vec<Value>> {
+    player.map(|player| vec![Value::Player(player)])
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

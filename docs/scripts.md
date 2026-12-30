@@ -38,12 +38,17 @@ A script defines one type. The part outside its functions describes the type, an
 
 | Function | When |
 |---|---|
+| `started(self)` | The entity is new: this is its first step |
 | `activated(self)` | Something activated it, such as a button. Others can only link to types with this function. |
 | `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off. |
 | `released(self)` | The last player who held the use key let go, turned away or left. It also gets `use`. |
 | `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to` again to go on. |
+| `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
+| `touched(self, player)` | A living player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
+| `stepped_on(self, player)` | A living player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
+| `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
-| `tick(self)` | At every step of the game, 60 times a second. Leave it out if you can. |
+| `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |
 
 [Functions for scripts](script-functions.md) lists everything that they can call.
 

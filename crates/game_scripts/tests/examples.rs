@@ -402,6 +402,24 @@ end"#,
         |after| after.world.find("sample").next().is_none(),
     ),
     example(
+        "riders",
+        r#"-- A plate that a player keeps down by standing on it.
+function stepped_on(self, player)
+	log(`{#riders(self)} on it`)
+	move_to(self, vector.create(0, 0, -0.1), 1)
+	set_timer(self, 0.5)
+end
+
+function timer(self)
+	if #riders(self) > 0 then
+		set_timer(self, 0.5)
+	else
+		move_to(self, vector.zero, 1)
+	end
+end"#,
+        |after| after.says("1 on it"),
+    ),
+    example(
         "set",
         r#"function activated(self)
 	set(find("gate"), "speed", 5)
@@ -566,7 +584,11 @@ fn run(example: &Example) -> After {
         Player::new(id, state, look)
     };
     let user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
-    let other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    let mut other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    if example.function == "riders" {
+        other.state = PlayerState::at(Vec3::new(-2.5, 0.0, 2.0));
+        other.state.on_ground = true;
+    }
     world.set_players(vec![user, other]);
     let sample = world.find("sample").next();
     if let Some(sample) = sample {

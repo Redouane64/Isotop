@@ -695,6 +695,37 @@ function used(self)
 end
 ```
 
+## riders
+
+`riders(entity) -> players`
+
+Lists the players who stand on the shapes of an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `players` | list of players | Empty if there are none |
+
+```luau
+-- A plate that a player keeps down by standing on it.
+function stepped_on(self, player)
+	log(`{#riders(self)} on it`)
+	move_to(self, vector.create(0, 0, -0.1), 1)
+	set_timer(self, 0.5)
+end
+
+function timer(self)
+	if #riders(self) > 0 then
+		set_timer(self, 0.5)
+	else
+		move_to(self, vector.zero, 1)
+	end
+end
+```
+
 ## set
 
 `set(entity, property, value?)`

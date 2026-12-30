@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::noticing::Noticed;
 use crate::{
     Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value, Vitals,
@@ -34,6 +35,9 @@ pub(crate) struct Entity {
     pub(crate) user: Option<PlayerId>,
     /// Something was in the way since its logic asked.
     pub(crate) blocked: bool,
+    /// Another entity changed a property since its logic asked.
+    pub(crate) changed: bool,
+    pub(crate) noticed: Noticed,
 }
 
 #[derive(Default)]
@@ -131,6 +135,8 @@ impl World {
             holders: 0,
             user: None,
             blocked: false,
+            changed: false,
+            noticed: Noticed::default(),
         });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;

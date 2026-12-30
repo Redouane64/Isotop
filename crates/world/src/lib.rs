@@ -45,6 +45,7 @@ mod effect;
 mod error;
 mod links;
 mod map;
+mod noticing;
 mod players;
 mod sound;
 mod trace;

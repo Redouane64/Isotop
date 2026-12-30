@@ -545,6 +545,118 @@ fn a_player_who_left_is_never_taken_for_another() {
     assert_eq!(world.user(id).unwrap(), None);
 }
 
+/// Where the shapes of an entity named `block` are at first.
+const BLOCK: physics_api::Bounds = physics_api::Bounds {
+    min: Vec3::ZERO,
+    max: Vec3::ONE,
+};
+
+#[test]
+fn a_script_hears_of_its_start_and_of_the_end_of_every_way() {
+    let script = "entity_type('block', 'x')
+        state('heard', '', 'x')
+        local function hear(self, what)
+            set(self, 'heard', `{get(self, 'heard')}{what}{offset(self).x} `)
+        end
+        function started(self) hear(self, 's') move_to(self, vector.one, 10) end
+        function arrived(self) hear(self, 'a') end
+        function activated(self) hear(self, '!') move_to(self, vector.zero, 10) end";
+    let mut world = world(&[("block.luau", script)]);
+    world.create_from_map(&[MapEntity {
+        type_name: "block",
+        properties: vec![("name", "block")],
+        body: Some(world::Body::new(0, BLOCK)),
+    }]);
+    let id = world.find("block").next().unwrap();
+    (0..30).for_each(|_| world.step());
+    assert_eq!(world.get::<&str>(id, "heard").unwrap(), "s0 a1 ");
+    // Back, once more to where it is already, and a way that something stops.
+    for stop in [false, false, true] {
+        if stop {
+            world.set(id, "heard", "").unwrap();
+            world.body_mut(id).unwrap().motion = physics_api::Motion::still(Vec3::ONE);
+        }
+        world.activate(id).unwrap();
+        world.step();
+        if stop {
+            world.body_mut(id).unwrap().motion = physics_api::Motion::still(Vec3::X);
+        }
+        (0..30).for_each(|_| world.step());
+    }
+    assert_eq!(world.get::<&str>(id, "heard").unwrap(), "!1 ");
+}
+
+#[test]
+fn a_script_hears_who_touches_it_or_steps_on() {
+    let script = "entity_type('block', 'x')
+        state('heard', '', 'x')
+        local function hear(self, what, player)
+            assert(user(self) == player)
+            set(self, 'heard', `{get(self, 'heard')}{what}{player_place(player).x} `)
+        end
+        function touched(self, player) hear(self, 't', player) end
+        function stepped_on(self, player) hear(self, `{#riders(self)}s`, player) end
+        function activated(self) hide(self) end";
+    let mut world = world(&[("block.luau", script)]);
+    let map = b"isotope-map 1\nspawn at 5 5 0\nbox min -9 -9 -1 max 9 9 0 texture a\nentity block name block\nbox min 0 0 0 max 1 1 1 texture a entity block";
+    let map = map_text::parse(map).unwrap();
+    game_server::create_entities(&mut world, &map);
+    let physics = (physics_classic::BACKEND.create)(&map);
+    world.set_physics(std::rc::Rc::new(std::cell::RefCell::new(physics)));
+    let id = world.find("block").next().unwrap();
+    let mut heard = |players: &[(u64, [f32; 3])], hide: bool| {
+        world.set(id, "heard", "").unwrap();
+        if hide {
+            world.activate(id).unwrap();
+        }
+        for _ in 0..4 {
+            let stand = |(number, at): &(u64, [f32; 3])| {
+                let mut player = player(*number, *at);
+                player.state.on_ground = true;
+                player
+            };
+            world.set_players(players.iter().map(stand).collect());
+            world.step();
+        }
+        world.get::<String>(id, "heard").unwrap()
+    };
+    // Beside it, but too far away, then close, and still there.
+    let (far, beside) = ([-0.5, 0.5, 0.0], [-0.42, 0.5, 0.0]);
+    let (left, right) = ([0.25, 0.5, 1.0], [0.75, 0.5, 1.0]);
+    assert_eq!(heard(&[(1, far)], false), "");
+    assert_eq!(heard(&[(1, beside)], false), "t-0.41999998688697815 ");
+    assert_eq!(heard(&[(1, beside)], false), "");
+    // Two at once, of whom one was near already.
+    assert_eq!(
+        heard(&[(1, left), (2, right)], false),
+        "t0.75 2s0.25 2s0.75 "
+    );
+    assert_eq!(heard(&[(1, right), (2, far)], false), "");
+    assert_eq!(heard(&[(1, right), (2, left)], false), "t0.25 2s0.25 ");
+    assert_eq!(heard(&[], false), "");
+    // Nobody touches what is hidden.
+    assert_eq!(heard(&[(1, left)], true), "");
+}
+
+#[test]
+fn a_script_hears_when_another_changes_its_properties() {
+    let script = "entity_type('lamp', 'x')
+        property('on', false, 'x')
+        state('count', 0, 'x')
+        function changed(self) set(self, 'count', get(self, 'count') + 1) set(self, 'on', true) end";
+    let other = at_every_tick("set(find('lamp'), 'on', false)");
+    let mut world = world(&[("lamp.luau", script), ("test.luau", &other)]);
+    let lamp = world.create("lamp").unwrap();
+    world.set_name(lamp, "lamp").unwrap();
+    (0..5).for_each(|_| world.step());
+    assert_eq!(world.get::<f64>(lamp, "count").unwrap(), 0.0);
+    world.create("test").unwrap();
+    // The first time, nothing is different.
+    world.set(lamp, "on", true).unwrap();
+    (0..5).for_each(|_| world.step());
+    assert_eq!(world.get::<f64>(lamp, "count").unwrap(), 4.0);
+}
+
 #[test]
 fn a_script_hears_that_it_was_blocked_and_released_even_if_it_was_resting() {
     let script = "entity_type('press', 'x')

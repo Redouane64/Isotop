@@ -321,7 +321,12 @@ fn entities(list: &mut List) {
                     host.check_own(*id)?;
                 }
                 let value = to_world(value)?;
+                let by_other = host.world.type_of(*id).map_err(text)?.name() != host.type_name;
+                let changes = host.world.value(*id, property).map_err(text)? != &value;
                 host.world.set(*id, property, value).map_err(text)?;
+                if by_other && changes {
+                    host.world.mark_changed(*id).map_err(text)?;
+                }
                 Ok(vec![])
             }
             _ => unexpected(),

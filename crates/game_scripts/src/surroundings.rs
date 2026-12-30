@@ -45,6 +45,7 @@ impl Host {
 
 pub fn define(list: &mut List) {
     players(list);
+    riders(list);
     space(list);
     screen(list);
 }
@@ -255,6 +256,28 @@ fn players(list: &mut List) {
             [Value::Entity(id)] => {
                 let user = host.world.user(*id).map_err(text)?;
                 Ok(vec![user.map_or(Value::Nothing, Value::Player)])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
+fn riders(list: &mut List) {
+    let input = Parameter::new;
+    list.while_running(
+        "riders",
+        "Lists the players who stand on the shapes of an entity.",
+        vec![input("entity", Kind::Entity, "One with shapes")],
+        vec![input(
+            "players",
+            Kind::List(&Kind::Player),
+            "Empty if there are none",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                host.world.body(*id).map_err(text)?;
+                let riders = host.world.riders(*id).into_iter();
+                Ok(vec![Value::List(riders.map(Value::Player).collect())])
             }
             _ => unexpected(),
         },

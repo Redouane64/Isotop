@@ -211,6 +211,21 @@ end
 function blocked ( self )
 play_sound ( "alarm" , self , 5 )
 end
+function started ( self )
+move_to ( self , vector.zero , 5 )
+end
+function arrived ( self )
+for i , one in find_all ( "a" ) do set ( one , "speed" , i ) end
+end
+function changed ( self )
+log ( "changed" )
+end
+function touched ( self , player )
+push ( player , vector.zero )
+end
+function stepped_on ( self , player )
+if riders ( self ) [ 1 ] == player then log ( "on it" ) end
+end
 function tick ( self )
 set ( self , "target" , "a new" )
 for i , player in players ( place ( self ) , 100 ) do
@@ -256,6 +271,7 @@ pub const ENTITY_TYPE: Target = Target {
         "find_all",
         "players",
         "players()[1]",
+        "riders",
         "player_place",
         "push",
         "user",
