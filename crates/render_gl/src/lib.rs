@@ -102,8 +102,8 @@ vec2 place() {
 
 const MAP_LIGHT: &str = "
 uniform sampler2D u_lightmap;
-uniform float u_glow;
-uniform float u_max_light;
+uniform vec3 u_glow;
+uniform vec3 u_max_light;
 vec3 light() {
     return texture(u_lightmap, v_light).rgb * u_max_light + u_glow;
 }";
@@ -580,9 +580,14 @@ impl Renderer for GlRenderer {
                 let transparency = draw.material.transparency();
                 let mut mvp = view_proj * draw.transform;
                 let (albedo, lightmap, max_light, glow, [x, y], scale) = match draw.material {
-                    Material::Unlit { albedo } => {
-                        (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
-                    }
+                    Material::Unlit { albedo } => (
+                        texture(albedo)?,
+                        self.white,
+                        Vec3::ONE,
+                        Vec3::ZERO,
+                        [0.0; 2],
+                        1.0,
+                    ),
                     Material::Model { albedo, light, .. } => {
                         // The bones include the transform, which the light needs.
                         mvp = view_proj;
@@ -596,19 +601,27 @@ impl Renderer for GlRenderer {
                         ] {
                             gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
                         }
-                        (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
+                        (
+                            texture(albedo)?,
+                            self.white,
+                            Vec3::ONE,
+                            Vec3::ZERO,
+                            [0.0; 2],
+                            1.0,
+                        )
                     }
                     Material::Lightmapped {
                         albedo,
                         lightmap,
                         transparency: _,
+                        tint,
                         glow,
                         uv_scale,
                         uv_offset,
                     } => (
                         texture(albedo)?,
                         texture(lightmap)?,
-                        MAX_LIGHT,
+                        MAX_LIGHT * tint,
                         glow,
                         uv_offset,
                         uv_scale,
@@ -626,8 +639,8 @@ impl Renderer for GlRenderer {
                         (
                             texture(albedo)?,
                             texture(lightmap)?,
-                            MAX_LIGHT,
-                            glow,
+                            Vec3::splat(MAX_LIGHT),
+                            Vec3::splat(glow),
                             uv_offset,
                             uv_scale,
                         )
@@ -644,8 +657,9 @@ impl Renderer for GlRenderer {
                     _ => 0.0,
                 };
                 gl.uniform_1_f32(shader.min_alpha.as_ref(), min_alpha);
-                gl.uniform_1_f32(shader.glow.as_ref(), glow);
-                gl.uniform_1_f32(shader.max_light.as_ref(), max_light);
+                for (uniform, value) in [(&shader.glow, glow), (&shader.max_light, max_light)] {
+                    gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
+                }
                 gl.uniform_3_f32(shader.uv.as_ref(), x, y, scale);
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));

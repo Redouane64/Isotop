@@ -84,7 +84,7 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
         dead: false,
         animations: vec![IDLE],
     };
-    let posed = scene.pose(&[figure], &[]);
+    let posed = scene.pose(&[figure]);
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
     draw(
@@ -549,6 +549,50 @@ fn backends_draw_every_material_setting_the_same() {
             assert!(percent < 0.5, "{report}");
         }
         seen.push((settings, reference));
+    }
+}
+
+/// A door and a player go from a room with a lamp into one without.
+#[test]
+fn what_moves_has_the_light_of_where_it_is() {
+    let map = b"isotope-map 1
+ambient 30 30 30
+light at 0 -6 2.5 radius 9
+spawn at 0 0 0
+entity door name door
+box min -2 -7 0.5 max -1.5 -5 2.5 texture concrete entity door
+box min -4 -9 -0.2 max 4 9 0 texture concrete
+box min -4 -9 3 max 4 9 3.2 texture concrete
+box min -4 -0.1 0 max -1 0.1 3 texture concrete
+box min 1 -0.1 0 max 4 0.1 3 texture concrete";
+    let mut pictures = Vec::new();
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        let mut last = None;
+        let mut brightness = Vec::new();
+        for i in 0..=24 {
+            // The eye goes along, and sees only the door.
+            let way = Vec3::Y * i as f32 * 0.5;
+            let draws = scene.draws(None, &[], &[way], Duration::ZERO);
+            let eye = camera(way + Vec3::new(-0.8, -6.0, 1.5), PI, 0.0);
+            draw(renderer.as_mut(), eye, &draws).unwrap();
+            let image = renderer.capture().unwrap();
+            let sum: u64 = image.rgba.iter().map(|n| u64::from(*n)).sum();
+            brightness.push(sum as f64 / image.rgba.len() as f64);
+            last = Some(image);
+        }
+        let (first, end) = (brightness[0], brightness[24]);
+        // The alpha channel is a quarter of the picture.
+        assert!(first - 64.0 > 2.0 * (end - 64.0), "{brightness:?}");
+        for pair in brightness.windows(2) {
+            assert!((pair[0] - pair[1]).abs() < 0.2 * first, "{brightness:?}");
+        }
+        pictures.push(last.unwrap());
+    }
+    for picture in &pictures[1..] {
+        let percent = difference(picture, &pictures[0]);
+        assert!(percent < 0.5, "{percent}% differs");
     }
 }
 

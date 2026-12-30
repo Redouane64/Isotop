@@ -114,8 +114,6 @@ box min 3.15 -57.607 3.861  max 3.353 -57.404 5.67  texture m0 tile 1.626
 box min 5.588 -62.078 4.064  max 5.791 -61.874 4.47  texture m0 tile 1.626
 box min -0.102 -57.201 3.861  max 0.102 -56.998 4.47  texture m0 tile 1.626
 box min -5.791 -62.078 4.064  max -5.588 -61.874 4.47  texture m0 tile 1.626
-box min -4.242 -48.0565 4.9785  max -4.039 -47.8535 6.6045  texture m50 fit  roll 90
-box min 4.039 -48.0565 4.9785  max 4.242 -47.8535 6.6045  texture m50 fit  roll 90
 box min 7.722 -44.704 13.513  max 9.347 -43.078 13.716  texture m26 tile 0.813 shift 0 0.125
 box min -9.347 -44.704 13.513  max -7.722 -43.078 13.716  texture m26 tile 0.813 shift 0 0.125
 box min -2.438 -57.318 -0.813  max 2.438 -56.49 0  texture m62 tile 1.626 tile-v 3.251 shift 0.5 0.75

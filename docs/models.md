@@ -64,7 +64,7 @@ The game chooses the animation from what a player does: `idle`, `walk`, `run`, `
 
 Each animation fades into the next one within 0.2 seconds. `walk`, `run` and `crouch_walk` keep their steps together meanwhile, so that the feet slide less. For that, all three have to start as the same foot touches the ground, contain one step of each foot, and take as long as in the table.
 
-The light on a player is that of the floor below.
+The light on a player is that of the air around it.
 
 ## Hitboxes
 

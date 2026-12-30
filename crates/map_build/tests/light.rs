@@ -685,3 +685,42 @@ fn waters_that_overlap_have_one_surface() {
         assert!((area - expected).abs() < 1e-3, "{waters:?}: {area}");
     }
 }
+
+/// How bright it is in the air, from all sides together.
+fn air(level: &Level, x: f32, y: f32, z: f32) -> f32 {
+    let cube = level.air.light(Vec3::new(x, y, z));
+    cube.expect("a probe is near").iter().sum::<Vec3>().x / 6.0
+}
+
+#[test]
+fn the_air_is_as_bright_as_what_is_around_it() {
+    for settings in [FULL, PREVIEW] {
+        let level = build(&parse(ROOM), &[], settings).unwrap();
+        for (x, y) in [(1.5, 0.0), (3.0, 2.0), (0.0, 0.0)] {
+            let cube = level.air.light(Vec3::new(x, y, 0.1)).unwrap();
+            let (above, floor) = (cube[4].x, floor(&level, x, y).sqrt());
+            assert!((above - floor).abs() < 0.2, "{x} {y}: {above} {floor}");
+            // Only the floor sends light up, and the shelf hides the lamp in the middle.
+            assert!(cube[5].x < above || x == 0.0, "{cube:?}");
+        }
+        assert!(level.air.light(Vec3::splat(100.0)).is_none());
+        assert!(level.air.light(Vec3::splat(f32::NAN)).is_none());
+    }
+}
+
+#[test]
+fn light_in_the_air_changes_smoothly_through_a_door_and_not_through_walls() {
+    let door = "box min 0 -4 0 max 0.2 1 3 texture a\nbox min 0 2.5 0 max 0.2 4 3 texture a";
+    let rooms = |wall| two_rooms(wall).replace("brightness 100", "brightness 0.5");
+    let level = lit(&rooms(door));
+    let along = (0..=90).map(|i| air(&level, i as f32 * 0.1 - 4.5, 1.75, 1.2));
+    let along: Vec<f32> = along.collect();
+    assert!(along[20] > along[90] * 2.0, "{along:?}");
+    for pair in along.windows(2) {
+        assert!((pair[0] - pair[1]).abs() < 0.15, "{along:?}");
+    }
+    let closed = lit(&rooms("box min 0 -4 0 max 0.2 4 3 texture a"));
+    for x in [0.3, 0.6, 2.0, 4.8] {
+        assert_eq!(air(&closed, x, 1.0, 1.0), 0.0, "{x}");
+    }
+}

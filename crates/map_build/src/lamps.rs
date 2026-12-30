@@ -193,6 +193,11 @@ impl Lamp {
         self.seen.is_none_or(|seen| seen.overlaps(areas))
     }
 
+    /// Whether any light may reach a place, whatever is in between.
+    pub fn reaches(&self, place: Vec3) -> bool {
+        self.middle.distance(place) < self.reach
+    }
+
     /// Whether any light may reach a flat shape in a box. The shape is in the
     /// plane with this normal and distance.
     pub fn may_reach(&self, min: Vec3, max: Vec3, normal: Vec3, distance: f32) -> bool {
