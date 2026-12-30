@@ -43,7 +43,7 @@ impl Motion {
         }
     }
 
-    /// Where nobody can see or touch it, for shapes whose entity was removed.
+    /// Where nobody can see or touch it, for shapes that are hidden or whose entity was removed.
     pub fn gone() -> Self {
         Self::still(Vec3::splat(-MAX_PLACE))
     }

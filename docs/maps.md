@@ -290,6 +290,7 @@ Properties of `train`, `stop` and `breakable`:
 - Each shape breaks into 6 to 36 pieces, more the larger it is. They fall, bounce, stay on floors and on slopes up to 45 degrees, and shrink away after 4 to 7 seconds.
 - The [`surface`](materials.md#settings) of its material decides what the pieces look like: `wood`, `glass`, `metal` or `stone`, and stone for anything else. The engine's own textures have one. `pieces` chooses for all shapes of the entity.
 - There are 256 pieces at most. When more things break, the oldest pieces disappear.
+- What a `breakable` was is gone for good. A script can let something come back whole, with [`shatter`](script-functions.md#shatter) and `show`: `examples/crossfire/scripts/fragile.luau` does.
 - Pieces are only for show. Players walk through them, each sees slightly different ones, and who joins later sees only that the object is gone.
 
 ### The use key

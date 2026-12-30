@@ -422,9 +422,15 @@ end"#,
     example(
         "shatter",
         r#"function used(self)
-	shatter(self)
+	-- Comes back after 20 seconds. `shatter(self)` alone would be for good.
+	shatter(self, true)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
 end"#,
-        |after| after.broken == 1 && after.world.find("sample").next().is_none(),
+        |after| after.broken == 1 && after.is_hidden("sample"),
     ),
     example(
         "state",

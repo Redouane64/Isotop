@@ -159,7 +159,14 @@ impl World {
         Ok(())
     }
 
-    /// What `shatter` removed since the last step began.
+    /// Like `shatter`, but only hides the shapes, so that they can come back.
+    pub fn shatter_and_hide(&mut self, id: EntityId) -> Result<(), Error> {
+        self.body_mut(id)?.hidden = true;
+        self.broken.push(id);
+        Ok(())
+    }
+
+    /// What broke since the last step began.
     pub fn broken(&self) -> &[EntityId] {
         &self.broken
     }

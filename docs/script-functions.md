@@ -757,17 +757,24 @@ end
 
 ## shatter
 
-`shatter(entity)`
+`shatter(entity, comes_back?)`
 
-Like `remove`, but players see and hear its shapes break into pieces.
+Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
+| `comes_back` | yes or no, optional | Hides its shapes as `hide` does, and keeps the entity. No unless given |
 
 ```luau
 function used(self)
-	shatter(self)
+	-- Comes back after 20 seconds. `shatter(self)` alone would be for good.
+	shatter(self, true)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
 end
 ```
 
