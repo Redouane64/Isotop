@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use commands::{Call, Commands, Context};
 use physics_api::{Command, PlayerState};
 use project::{
-    Error, HARD_LIMIT, MachineSettings, ModelType, NewFile, PlayerSettings, ProjectSettings,
-    Workspace, load, open, parse,
+    Error, HARD_LIMIT, MachineSettings, ModelType, NewFile, PlayerSettings, ProjectSettings, Step,
+    Workspace, load, open, parse, revision,
 };
 use serde_json::{Value, json};
 
@@ -768,10 +768,15 @@ fn player_and_machine_settings_have_their_own_files() {
     };
     assert_eq!(load_both(), Default::default());
 
-    fs::write(temp.join("player.toml"), "mouse_sensitivity = 5").unwrap();
+    fs::write(
+        temp.join("player.toml"),
+        "mouse_sensitivity = 5\nuse_hint = false",
+    )
+    .unwrap();
     fs::write(temp.join("machine.toml"), "renderer = \"soft\"").unwrap();
     let (player, machine) = load_both();
-    assert_eq!(player.mouse_sensitivity, 5.0);
+    assert_eq!((player.mouse_sensitivity, player.use_hint), (5.0, false));
+    assert!(PlayerSettings::default().use_hint);
     assert_eq!(machine.renderer.as_deref(), Some("soft"));
 
     for value in ["0", "21", "nan", "inf", "\"fast\""] {
@@ -788,4 +793,68 @@ fn player_and_machine_settings_have_their_own_files() {
     for text in ["renderer = \"soft\"", "mouse_sensitivity = 5"] {
         assert!(error_with(text).message.contains("unknown field"));
     }
+}
+
+#[test]
+fn changes_of_a_map_are_undone_one_by_one() {
+    let temp = Temp::new("steps");
+    let folder = game_with(&temp, "maps/start.map", "maps/start.map");
+    let workspace = Workspace::new(temp.to_path_buf(), Vec::new());
+    let map = "maps/start.map";
+    let text = |i: usize| format!("version {i}").into_bytes();
+    let now = || fs::read(folder.join(map)).unwrap();
+    let change = |to: &[u8]| {
+        let old = revision(&now());
+        workspace.change_map("game", map, &old, to).unwrap();
+    };
+    let step = |step| workspace.step_map("game", map, step);
+    for i in 0..=105 {
+        change(&text(i));
+    }
+    // The same text is no change.
+    change(&text(105));
+    assert_eq!(workspace.map_steps("game", map).unwrap(), (100, 0));
+    for i in (5..105).rev() {
+        assert_eq!(step(Step::Undo).unwrap(), text(i));
+        assert_eq!(now(), text(i));
+    }
+    step(Step::Undo).unwrap_err();
+    assert_eq!(step(Step::Redo).unwrap(), text(6));
+    // What was undone can't be made again after another change.
+    change(b"other");
+    step(Step::Redo).unwrap_err();
+    assert_eq!(step(Step::Undo).unwrap(), text(6));
+
+    let wrong = workspace.change_map("game", map, "0123456789abcdef", b"x");
+    wrong.unwrap_err();
+    assert_eq!(now(), text(6));
+}
+
+#[cfg(unix)]
+#[test]
+fn old_versions_of_maps_cannot_lead_out_of_a_project() {
+    use std::os::unix::fs::symlink;
+    let temp = Temp::new("history-links");
+    let folder = game_with(&temp, "maps/start.map", "maps/start.map");
+    let workspace = Workspace::new(temp.to_path_buf(), Vec::new());
+    let map = "maps/start.map";
+    let outside = temp.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let old = fs::read(folder.join(map)).unwrap();
+    let private = folder.join(".isotope");
+
+    symlink(&outside, &private).unwrap();
+    let changed = workspace.change_map("game", map, &revision(&old), b"new");
+    changed.unwrap_err();
+    assert_eq!(fs::read(folder.join(map)).unwrap(), old);
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+
+    fs::remove_file(&private).unwrap();
+    let secret = temp.join("secret");
+    fs::write(&secret, "secret").unwrap();
+    let undo = private.join("history/maps%2Fstart.map/undo");
+    fs::create_dir_all(&undo).unwrap();
+    symlink(&secret, undo.join(format!("000001-{}", revision(&old)))).unwrap();
+    workspace.step_map("game", map, Step::Undo).unwrap_err();
+    assert_eq!(fs::read(folder.join(map)).unwrap(), old);
 }

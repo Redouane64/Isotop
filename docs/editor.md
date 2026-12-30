@@ -1,0 +1,47 @@
+# The window of the editor
+
+    isotope-editor --edit my-game
+
+This opens the project in the folder `my-game` and shows its start map in 3D. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. In this repository, try:
+
+    cargo run --release -p isotope_editor -- --workspace examples --edit test-level
+
+![The window, after a command put three crates into the map](screenshots/editor.png)
+
+The window follows the file of the map. Whoever changes it, a coding agent, a [command](commands.md#change-a-map) or you in a text editor, the change appears by itself: first in a coarse light, then as the game shows it. If the map has a mistake, the window names the file and the line, and keeps showing the last version that worked.
+
+| To | Do this |
+|---|---|
+| Look around | Hold the right mouse button and move the mouse |
+| Fly, also through walls | Meanwhile, press W A S D, E for up and Q for down. Shift is faster. |
+| See what changed | **Look at the change** moves the camera to the first shape that the last change added or replaced |
+| Take a change back | **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
+| Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
+| Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
+| Open another map | Click it in the list |
+| Look at an entity | Click it in the list. That shows its properties, and moves the camera to it if it has shapes. |
+
+Undo refuses if the map was changed in another way since, such as in a text editor, so that this work is not lost.
+
+The window can't build maps with the mouse yet, or change properties.
+
+## For developers
+
+`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen.
+
+### Why egui
+
+Games draw their menus and HUD with our own crate [`ui`](interface.md). The editor uses [egui](https://github.com/emilk/egui) through `crates/ui_egui`, which draws it with any of our renderers. Nothing else in the engine knows egui.
+
+We built the same small window with both, with a map, a list of its entities and a form for their properties. The code is [in the history](https://github.com/Redouane64/Isotop/tree/2b9e774170987136df0954168ec8f60bbbaf74f1/samples/interface).
+
+| | Our `ui` | egui 0.38 |
+|---|---|---|
+| Drawn by our renderers | Yes | Yes |
+| Lists that scroll, panels that resize, number fields, menus, selecting and copying text | Would have to be written | Included |
+| Screen readers | Would have to be written | It describes the window for them, but we don't pass that on yet |
+| Size of the sample program | 3.7 MB | 7.1 MB, or 6.4 MB without its own fonts |
+| More libraries to trust and update | None | About 45 |
+| Licenses | Ours | All allow what ours does |
+
+An editor is mostly lists, panels and forms, so writing them ourselves would take long and gain nothing. The price is a larger editor; games and servers stay as they are. We leave out egui's own fonts and use ours. Text from right to left has not been tried in egui.

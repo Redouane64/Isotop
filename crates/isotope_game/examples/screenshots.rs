@@ -89,6 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         audio: Box::new(audio_silent::Silent::default()),
         companion: None,
         mouse_sensitivity: 3.0,
+        use_hint: true,
         cameras: Default::default(),
     })?;
     let mut others = Vec::new();

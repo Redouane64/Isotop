@@ -7,6 +7,7 @@ mod abuse;
 mod effects;
 mod movers;
 mod sounds;
+mod texts;
 
 use abuse::{Dropped, Wave};
 use effects::Effects;
@@ -29,6 +30,7 @@ use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Duration;
+use texts::Texts;
 use world::{
     Body, EntityId, EntityTypes, MAX_PUSH, MapEntity, MapWarnings, PlayerId, SharedPhysics, World,
 };
@@ -156,6 +158,7 @@ struct Player {
     inputs: Allowance,
     /// `None` until the first snapshot.
     seen: Option<Seen>,
+    texts: Texts,
 }
 
 /// A player as others see them, since the last snapshot.
@@ -507,6 +510,7 @@ impl Server {
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
             seen: None,
+            texts: Texts::default(),
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -656,6 +660,19 @@ impl Server {
         }
     }
 
+    /// The mover to tell a player about, because it can be used from here.
+    fn usable(&self, player: &Player) -> Option<u16> {
+        let command = Command {
+            yaw: player.yaw,
+            pitch: player.pitch,
+            ..Command::default()
+        };
+        let found = || self.find_used(player.state.eye(), command.direction());
+        let id = player.using.or_else(found)?;
+        let says = self.world.get::<bool>(id, "use").ok()?;
+        says.then(|| self.world.body(id).ok()?.mover.try_into().ok())?
+    }
+
     /// What the use key reaches: what the player looks at, or else what is
     /// closest to that and says `use true`. Small buttons would otherwise need
     /// a careful aim.
@@ -757,8 +774,13 @@ impl Server {
             .collect();
         let motions = self.movers.news(self.tick);
         let presses = self.movers.presses(self.tick, &self.world);
+        let usable: Vec<Option<u16>> = self
+            .players
+            .iter()
+            .map(|p| self.usable(p.as_ref()?))
+            .collect();
         let mut packets = Vec::new();
-        for (id, player) in self.players.iter().enumerate() {
+        for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
@@ -773,6 +795,7 @@ impl Server {
                     others: others.copied().collect(),
                     motions: motions.clone(),
                     presses: presses.clone(),
+                    usable: usable[id],
                 },
             };
             packets.push((player.address, message));
@@ -785,6 +808,14 @@ impl Server {
             if !effects.is_empty() {
                 let session = player.session;
                 packets.push((player.address, ToClient::Effects { session, effects }));
+            }
+            if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
+                let message = ToClient::Texts {
+                    session: player.session,
+                    tick: self.tick,
+                    texts,
+                };
+                packets.push((player.address, message));
             }
         }
         for (address, message) in packets {

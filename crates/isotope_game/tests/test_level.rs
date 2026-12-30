@@ -10,7 +10,7 @@ use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
 use isotope_game::local_server;
 use net_memory::Network;
-use physics_api::Command;
+use physics_api::{Command, Wet};
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
@@ -84,6 +84,48 @@ impl Game {
             });
         }
         panic!("got to {} on the way to {to}", self.at(0));
+    }
+
+    /// The only player looks where they swim, and stops there.
+    fn swim(&mut self, to: Vec3) {
+        for _ in 0..8 * TICKS_PER_SECOND {
+            let way = to - self.at(0);
+            if way.length() < 0.25 {
+                return;
+            }
+            let speed = (way.length() * 60.0).clamp(30.0, 127.0);
+            self.step(|_, _| Command {
+                forward: speed as i8,
+                yaw: way.y.atan2(way.x),
+                pitch: way.z.atan2(way.truncate().length()),
+                ..Default::default()
+            });
+        }
+        panic!("got to {} on the way to {to}", self.at(0));
+    }
+
+    /// Goes on in one direction until out of the water, and on the ground.
+    fn leave(&mut self, yaw: f32, pitch: f32) {
+        for _ in 0..3 * TICKS_PER_SECOND {
+            self.step(|_, _| Command {
+                forward: 127,
+                yaw,
+                pitch,
+                ..Default::default()
+            });
+            let player = self.players[0].player().unwrap();
+            if player.on_ground && player.position.z.abs() < 0.03 {
+                return;
+            }
+        }
+        panic!("is still at {}", self.at(0));
+    }
+
+    /// How the only player is in the water.
+    fn wet(&self) -> Wet {
+        let session = &self.players[0];
+        let wet = session.physics().unwrap().wet(session.player().unwrap());
+        wet.expect("the player is in the water")
     }
 
     /// Looks at a place from where the player is, and presses the use key.
@@ -265,38 +307,48 @@ fn the_window_breaks_and_the_barge_carries() {
 #[test]
 fn whoever_falls_into_the_water_gets_out_again() {
     let mut game = Game::new(1);
-    let volumes = map_text::parse(MAP).unwrap().volumes;
-    let depth = |at: Vec3| map_api::under_water(&volumes, at).map_or(0.0, |found| found.depth);
     game.walk(vec3(-25.0, 3.0, 0.0));
     game.walk(vec3(-17.0, 2.8, 0.0));
     game.walk(vec3(-13.0, 0.0, 0.0));
-    // The eyes are under water on both sides of the ford, but not on it.
-    let eyes = |game: &Game| depth(game.at(0) + Vec3::Z * 1.63);
+    // Sinks to the bottom, which is too deep to breathe, but not on the ford.
     game.walk(vec3(-5.6, -4.5, 0.0));
-    game.walk(vec3(-5.6, -5.8, -2.4));
-    game.stand(0.5);
-    assert!((eyes(&game) - 0.42).abs() < 0.01, "{}", game.at(0));
-    game.walk(vec3(0.0, -5.8, -0.42));
-    assert_eq!(eyes(&game), 0.0);
-    assert!((depth(game.at(0)) - 0.07).abs() < 0.01);
+    game.swim(vec3(-5.6, -5.8, -1.7));
+    game.stand(1.5);
+    assert!((game.wet().eyes - 0.42).abs() < 0.02, "{}", game.at(0));
+    game.swim(vec3(0.0, -5.8, -0.42));
+    assert!(!game.wet().swims && (game.wet().feet - 0.07).abs() < 0.02);
     game.walk(vec3(0.0, -4.0, 0.0));
     game.walk(vec3(0.0, -5.8, -0.42));
-    game.walk(vec3(5.0, -5.8, -2.4));
-    game.walk(vec3(13.0, -5.7, -2.4));
-    assert!(eyes(&game) > 0.4);
-    for _ in 0..2 * TICKS_PER_SECOND {
-        if game.at(0).y > -4.0 {
-            break;
-        }
-        game.step(|_, _| Command {
-            forward: 127,
-            yaw: FRAC_PI_2,
-            pitch: 0.6,
-            ..Default::default()
-        });
+    // By the ladder at the east end.
+    game.swim(vec3(5.0, -5.8, -2.1));
+    game.swim(vec3(13.0, -5.9, -2.1));
+    assert!(game.wet().eyes > 0.0);
+    game.leave(FRAC_PI_2, 0.6);
+    assert!(game.at(0).y > -5.5, "{}", game.at(0));
+    // And over the edge, for someone who swims to it at the surface.
+    game.walk(vec3(8.0, -4.4, 0.0));
+    game.swim(vec3(8.0, -6.6, -1.7));
+    game.leave(FRAC_PI_2, 0.0);
+    assert!(game.at(0).y > -5.5, "{}", game.at(0));
+}
+
+#[test]
+fn a_flooded_tunnel_leads_from_the_channel_to_the_west_tunnel() {
+    let mut game = Game::new(1);
+    game.walk(vec3(-25.0, 3.0, 0.0));
+    game.walk(vec3(-17.0, 2.8, 0.0));
+    game.walk(vec3(-12.9, 0.0, 0.0));
+    game.walk(vec3(-12.9, -4.4, 0.0));
+    game.swim(vec3(-12.9, -6.6, -2.3));
+    for y in [-9.0, -10.5, -11.9] {
+        game.swim(vec3(-12.9, y, -2.25));
+        assert!(game.wet().eyes > 0.2, "{}", game.at(0));
     }
-    let at = game.at(0);
-    assert!(at.y > -4.6 && at.z.abs() < 0.02, "{at}");
+    game.swim(vec3(-12.9, -11.9, -1.75));
+    assert_eq!(game.wet().eyes, 0.0);
+    game.leave(FRAC_PI_2, 0.0);
+    game.walk(vec3(-23.0, -10.8, 0.0));
+    game.walk(vec3(-23.0, -4.0, 0.0));
 }
 
 /// The same numbers every time.

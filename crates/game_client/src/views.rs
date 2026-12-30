@@ -6,6 +6,7 @@
 use glam::{Vec3, vec2};
 use std::time::Duration;
 use ui::{Align, Cross, Rect, TextStyle, Ui};
+use world::{ScreenPlace, ScreenText};
 
 /// How often the numbers change. Faster, nobody could read them.
 const REFRESH: Duration = Duration::from_millis(250);
@@ -35,6 +36,57 @@ pub fn crosshair(ui: &mut Ui, screen: Rect) {
         edge: [0, 0, 0, 160],
     };
     ui.cross(screen, &cross);
+}
+
+/// Shows below the crosshair that the use key reaches something.
+pub fn use_hint(ui: &mut Ui, screen: Rect, is_held: bool) {
+    let middle = (screen.min + screen.max) / 2.0;
+    let area = Rect::new(middle + vec2(-13.0, 22.0), vec2(26.0, 26.0));
+    let (back, letter) = match is_held {
+        true => ([217, 153, 51, 255], [0, 0, 0, 255]),
+        false => ([0, 0, 0, 150], [255; 4]),
+    };
+    ui.fill(area, back);
+    ui.frame(area, 1.0, [255, 255, 255, 200]);
+    let style = TextStyle {
+        size: 16.0,
+        color: letter,
+        align: Align::Center,
+    };
+    let height = ui.measure("E", &style, 26.0).y;
+    let line = area.place(vec2(0.5, 0.5), vec2(26.0, height));
+    ui.text(line, "E", &style);
+}
+
+/// Shows what stays on the screen, such as a score.
+pub fn texts(ui: &mut Ui, screen: Rect, texts: &[(ScreenPlace, ScreenText)]) {
+    let free = screen.shrink(20.0);
+    for (place, text) in texts {
+        let (x, y) = match place {
+            ScreenPlace::TopLeft => (0.0, 0.0),
+            ScreenPlace::Top => (0.5, 0.0),
+            ScreenPlace::TopRight => (1.0, 0.0),
+            ScreenPlace::BottomLeft => (0.0, 1.0),
+            ScreenPlace::Bottom => (0.5, 1.0),
+            ScreenPlace::BottomRight => (1.0, 1.0),
+        };
+        let style = TextStyle {
+            size: 20.0,
+            align: Align::Center,
+            ..Default::default()
+        };
+        let lines = text.as_str().split('\n');
+        let lines: Vec<_> = lines
+            .map(|line| ui::untrusted(line, ScreenText::MAX_BYTES))
+            .collect();
+        let text = lines.join("\n");
+        // Leaves room for the texts beside it.
+        let widest = (free.size().x / 3.0 - 16.0).max(1.0);
+        let size = ui.measure(&text, &style, widest);
+        let area = free.place(vec2(x, y), size);
+        ui.fill(area.shrink(-6.0), [0, 0, 0, 130]);
+        ui.text(area, &text, &style);
+    }
 }
 
 /// Frame times and the player's position. Off until someone asks for it.

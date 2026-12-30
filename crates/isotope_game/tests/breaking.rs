@@ -202,6 +202,34 @@ fn pieces_come_to_rest_on_floors_and_slopes_and_then_disappear() {
 }
 
 #[test]
+fn wood_floats_and_metal_sinks_in_water_that_carries_both() {
+    let map = "entity relay name all target \"wood metal\"
+        entity breakable name wood
+        box min 5 -0.5 0.3 max 6 0.5 1.3 texture crate entity wood
+        entity breakable name metal
+        box min 5 4 2 max 6 5 3 texture metal entity metal
+        water min 3 -9 0 max 12 9 2.5 texture a current 0.5 0 0";
+    let mut game = Game::new(Network::default(), map);
+    game.join(good);
+    game.run(4.5);
+    let (mut floats, mut sinks) = (0, 0);
+    for piece in game.players[0].pieces.iter() {
+        let at = piece.position();
+        match piece.kind() {
+            Kind::Wood => {
+                assert!((at.z - 2.5).abs() < 0.05 && at.x > 5.5, "{at}");
+                floats += 1;
+            }
+            _ => {
+                assert!(at.z < 0.3 && piece.is_at_rest(), "{at}");
+                sinks += 1;
+            }
+        }
+    }
+    assert!(floats > 5 && sinks > 5, "{floats} {sinks}");
+}
+
+#[test]
 fn a_piece_rides_on_what_it_lies_on() {
     let map = "entity relay name all target crate
         entity relay name nothing target lift delay 2
@@ -381,6 +409,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
             }
         })),
         mouse_sensitivity: 1.0,
+        use_hint: true,
         cameras: Default::default(),
     })
     .unwrap();

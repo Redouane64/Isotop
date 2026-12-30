@@ -7,7 +7,7 @@ use physics_api::PlayerState;
 
 /// Refers to someone who plays, from when they join until they leave, and never to
 /// anyone else. It says nothing about who they are or where they play from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(u64);
 
 impl PlayerId {

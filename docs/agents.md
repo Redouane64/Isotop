@@ -22,13 +22,16 @@ Other agents have a settings file, usually with a part like this:
       }
     }
 
-Press Ctrl+C to turn it off. The next time, the address and the secret are new, so connect the agent again. In Claude Code, run `claude mcp remove isotope` first.
+You can also tick **Let agents connect** in [the window of the editor](editor.md). The terminal where you started it then shows the same text, and the window shows every change that an agent makes.
+
+Press Ctrl+C to turn it off, or untick the box. The next time, the address and the secret are new, so connect the agent again. In Claude Code, run `claude mcp remove isotope` first.
 
 With `--json`, the program prints the address and secret as one line of JSON instead: `{"url":"…","secret":"…"}`.
 
 ## What an agent can do
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
+- It can build and change maps: `show-guide`, `list-entity-types` and `list-materials` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
 - Screenshots come back as images, and are also saved in the project.
 - Errors name the file, the line and the fix, as on the command line.
 - Commands run one at a time.

@@ -74,19 +74,25 @@ pub struct Loaded {
     pub registry: Registry,
 }
 
-/// The modules start afresh for each command, so that none sees what another
-/// left behind.
+/// The maps of a project, or the engine's own, and the modules. These start afresh
+/// for each command, so that none sees what another left behind.
+pub fn load_parts(context: &Context, folder: Option<&str>) -> Result<(Maps, Registry), Error> {
+    let registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    Ok((maps_of(context, folder)?, registry))
+}
+
+pub fn maps_of(context: &Context, folder: Option<&str>) -> Result<Maps, Error> {
+    let workspace = context.get::<Workspace>()?;
+    let project = folder.map(|folder| workspace.open(folder)).transpose()?;
+    Ok(Maps { project })
+}
+
 pub fn load(
     context: &Context,
     folder: Option<String>,
     map: Option<String>,
 ) -> Result<Loaded, Error> {
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    let workspace = context.get::<Workspace>()?;
-    let project = folder.as_deref().map(|folder| workspace.open(folder));
-    let maps = Maps {
-        project: project.transpose()?,
-    };
+    let (maps, mut registry) = load_parts(context, folder.as_deref())?;
     let name = map.unwrap_or_else(|| maps.start().into());
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;

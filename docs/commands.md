@@ -1,6 +1,6 @@
 # Command line
 
-`isotope-editor` does everything the Isotope Editor can do so far. It opens no window and needs no graphics card, so it also works on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP.
+`isotope-editor` does everything the Isotope Editor can do. Its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 
@@ -18,6 +18,11 @@ Then play it with `isotope-game --project my-game`.
 |---|---|
 | `create-project` | Creates a project with a map to walk around in |
 | `check-project` | Checks its settings, its folders and that the start map exists |
+| `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
+| `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
+| `undo-map`, `redo-map` | Take back what `edit-map` did, and make it again |
+| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
+| `show-guide` | Shows the guide for `--topic maps`, `materials` or `scripts`, or all `script-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
@@ -27,6 +32,21 @@ Then play it with `isotope-game --project my-game`.
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
 `isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`. `--map machines` is another, with a door, a lift and buttons, and `--map lights` shows sunlight, lamps and spotlights.
+
+## Change a map
+
+    isotope-editor read-map --folder my-game --map maps/start.map --contains light
+    isotope-editor edit-map --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --edits '[
+        { "line": 5, "remove": 1, "insert": ["light at 0 0 2.8  radius 10"] },
+        { "line": 9, "insert": ["box min 1 1 0  max 2 2 1  texture crate"] }
+    ]'
+    isotope-editor undo-map --folder my-game --map maps/start.map
+
+- `read-map` gives the `revision`, which names this version of the map. `edit-map` refuses to work on any other, so nobody overwrites what someone else just changed. It returns the next revision.
+- An edit removes lines from `line` on, puts others there, or both. All numbers are those of the version that was read, also with several edits at once.
+- If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
+- `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
+- The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
 
 ## Pictures of a game that plays
 
@@ -93,7 +113,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- No command replaces a file. If one exists, choose another name or delete it yourself.
+- Only `edit-map`, `undo-map` and `redo-map` replace a file, and they keep the old version. For all others: if one exists, choose another name or delete it yourself.
 - A command that can't be undone needs `--confirm`. No command does so far. Coding agents: add it only after the user agreed to that very call.
 
 ## Add a command

@@ -489,6 +489,33 @@ function used(self)
 end
 ```
 
+## player_water
+
+`player_water(player) -> feet, eyes, liquid?`
+
+Tells how deep a player is in water, slime or lava.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `feet` | number | How many metres the surface is above their feet. 0 for someone who is not in it |
+| `eyes` | number | How many metres it is above their eyes. 0 for someone who can breathe |
+| `liquid` | text, optional | `water`, `slime` or `lava`. Nothing for someone who is not in any |
+
+```luau
+function tick(self)
+	for _, player in players() do
+		local feet, eyes, liquid = player_water(player)
+		if liquid == "slime" and eyes == 0 then
+			log(`{feet} metres deep, and can breathe`)
+		end
+	end
+end
+```
+
 ## players
 
 `players(near?, distance?) -> players`
@@ -740,6 +767,33 @@ Writes a line in the upper middle of the screen. The last 3 are shown. The same 
 function used(self)
 	show_message("The gate opens in 10 seconds", 4)
 	show_message("You pressed the button", 4, user(self))
+end
+```
+
+## show_text
+
+`show_text(place, text?, player?)`
+
+Keeps a text on the screen, such as a score, until it is replaced or taken away. Players who join later see it too.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | text | `top left`, `top`, `top right`, `bottom left`, `bottom` or `bottom right` |
+| `text` | text, optional | At most 150 bytes in 6 lines. Without one, the place is empty again |
+| `player` | player, optional | Who sees it, instead of the text for everyone in this place. Everyone unless given |
+
+```luau
+state("uses", 0, "How often anyone used it")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	show_text("top", `Uses: {get(self, "uses")}`)
+	show_text("bottom", "Press E again", user(self))
+	set_timer(self, 0.2)
+end
+
+function timer(self)
+	show_text("bottom", nil, user(self))
 end
 ```
 

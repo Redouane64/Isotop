@@ -1,0 +1,57 @@
+isotope-map 1
+
+# A race around a building, from flag to flag. The two metal posts by the start
+# are flag 1. scripts/race.luau has the rules, and scripts/flag.luau the posts.
+#
+#      3 ------------------ 2
+#      |   +------------+   |
+#      |   |            |   |
+#      |   +------------+   |
+#      4 ------ 1 --------- +     players run to the right
+
+ambient 24 26 32
+sky color 150 180 225  brightness 1.6
+sun direction -0.4 0.5 -0.8  color 255 230 190  brightness 2.4
+
+spawn at -4 -7.2 0  facing 0
+spawn at -4 -6 0    facing 0
+spawn at -4 -8.4 0  facing 0
+spawn at -5.5 -6.6 0  facing 0
+spawn at -5.5 -7.8 0  facing 0
+spawn at -7 -7.2 0  facing 0
+spawn at -7 -6 0    facing 0
+spawn at -7 -8.4 0  facing 0
+
+# ---- The track, 30 by 20 metres, with a building in the middle ----
+
+box min -15 -10 -0.4  max 15 10 0         texture tiles tile 2
+box min -15.4 -10.4 -0.4  max -15 10.4 4  texture bricks
+box min 15 -10.4 -0.4  max 15.4 10.4 4    texture bricks
+box min -15 -10.4 -0.4  max 15 -10 4      texture bricks
+box min -15 10 -0.4  max 15 10.4 4        texture bricks
+box min -10 -4.5 0  max 10 4.5 4          texture concrete
+
+# ---- Things to jump over and to run around ----
+
+box min 4.5 -10 0  max 5.5 -4.5 0.7       texture crate
+box min -2 6 0  max -1 10 1.2             texture crate
+box min 3 4.5 0  max 4 8.4 1.2            texture crate
+box min -15 -0.5 0  max -10 0.5 0.7       texture crate
+
+# ---- The flags in the order of the race ----
+
+entity race  flags "start north-east north-west south-west"  laps 2  reach 2.6
+
+entity flag  name start
+box min -0.1 -10 0  max 0.1 -9.8 2.6      texture metal  entity start
+box min -0.1 -4.7 0  max 0.1 -4.5 2.6     texture metal  entity start
+box min -0.1 -9.8 2.4  max 0.1 -4.7 2.6   texture metal  entity start
+
+entity flag  name north-east
+box min 12.4 7.1 0  max 12.6 7.3 1.6      texture metal  entity north-east
+
+entity flag  name north-west
+box min -12.6 7.1 0  max -12.4 7.3 1.6    texture metal  entity north-west
+
+entity flag  name south-west
+box min -12.6 -7.3 0  max -12.4 -7.1 1.6  texture metal  entity south-west

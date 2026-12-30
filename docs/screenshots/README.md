@@ -82,6 +82,14 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](use.png)
 
+**`use-hint.png`**: what the player sees who looks at that button: the key that uses it.
+
+![](use-hint.png)
+
+**`flooded-tunnel.png`**: the way for swimmers from the channel of the test level to its west tunnel.
+
+![](flooded-tunnel.png)
+
 **`lift.png`, `lift-up.png`**: a lift that starts when someone steps onto it, and takes them along.
 
 | | |
@@ -174,7 +182,15 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-`cargo test -p isotope_editor --test interface` writes these to `target/tmp`.
+**`editor.png`**: the window of the editor, a few seconds after a command put three crates into the map that it shows.
+
+![](editor.png)
+
+**`game-mode.png`**: texts that a script keeps on the screen, in the example game mode "king of the hill".
+
+![](game-mode.png)
+
+`cargo test -p isotope_editor --test interface` writes the next two to `target/tmp`.
 
 **`text.png`**: text, pictures, lines and boxes drawn by `ui`, at a scale of 200%.
 

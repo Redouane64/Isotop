@@ -35,6 +35,14 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::live::Assets::read", "copies files as they are"),
     (
+        "isotope_editor::window::Editor::check",
+        "leaves the map to content::parse",
+    ),
+    (
+        "isotope_editor::window::look::Look::at",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
         "isotope_editor::reduce::reduce_model",
         "leaves the file to model_gltf::import_source",
     ),
@@ -48,6 +56,31 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::loader::Loader::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
+    (
+        "content::maps::parse",
+        "leaves the map to its format and to physics_api::check_spawns",
+    ),
+    (
+        "isotope_editor::edit::edit_map",
+        "moves whole lines, and leaves the map to content::maps::parse",
+    ),
+    ("isotope_editor::edit::read_map", "copies lines as they are"),
+    (
+        "project::maps::Workspace::change_map",
+        "copies files as they are",
+    ),
+    (
+        "project::maps::Workspace::create_map",
+        "copies files as they are",
+    ),
+    (
+        "project::maps::Workspace::step_map",
+        "copies files as they are",
+    ),
+    (
+        "project::maps::revision",
+        "adds up bytes, whatever they mean",
+    ),
     (
         "content::materials::Found::new",
         "only looks whether there is a file",
@@ -110,10 +143,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_game::local_server",
         "leaves the map to game_server and physics_classic",
-    ),
-    (
-        "mcp::Server::answer_next",
-        "leaves requests to mcp::protocol::read",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),

@@ -46,6 +46,8 @@ net_api.workspace = true
 net_memory.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
+platform_api.workspace = true
+platform_winit.workspace = true
 png.workspace = true
 project.workspace = true
 render_api.workspace = true
@@ -57,8 +59,10 @@ serde.workspace = true
 serde_json.workspace = true
 texture_png.workspace = true
 ui.workspace = true
+ui_egui.workspace = true
 tracing.workspace = true
 world.workspace = true
 
 [dev-dependencies]
+platform_test.workspace = true
 render_soft.workspace = true

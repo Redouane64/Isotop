@@ -93,6 +93,7 @@ impl Client {
                 ToClient::Refused { .. }
                 | ToClient::Sounds { .. }
                 | ToClient::Effects { .. }
+                | ToClient::Texts { .. }
                 | ToClient::Bye { .. } => {}
             }
         }

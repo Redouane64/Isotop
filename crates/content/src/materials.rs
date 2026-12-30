@@ -96,6 +96,11 @@ fn own_surface(texture: &str) -> Option<&'static str> {
     })
 }
 
+/// The names of the engine's own textures.
+pub const OWN_TEXTURES: [&str; 7] = [
+    "bricks", "concrete", "crate", "lamp", "metal", "planks", "tiles",
+];
+
 /// The engine's own textures, which are drawn by code.
 fn own_texture(name: &str) -> Option<Texture> {
     let color: fn(i32, i32) -> [i32; 3] = match name {
@@ -184,4 +189,14 @@ fn grain(x: i32, y: i32, amount: i32) -> i32 {
     let mut n = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
     n = (n ^ (n >> 15)).wrapping_mul(0x2C1B_3C6D);
     ((n >> 16) % (amount as u32 + 1)) as i32 - amount / 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_own_texture_can_be_drawn() {
+        assert!(OWN_TEXTURES.iter().all(|name| own_texture(name).is_some()));
+    }
 }

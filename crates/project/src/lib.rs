@@ -10,6 +10,7 @@
 
 mod commands;
 mod create;
+mod maps;
 mod settings;
 mod values;
 mod workspace;
@@ -23,6 +24,7 @@ use assets::{Folder, Name, Source};
 
 pub use commands::commands;
 pub use create::{NewProject, create};
+pub use maps::{Step, revision};
 pub use settings::{
     Budget, HARD_LIMIT, MachineSettings, ModelBudgets, ModelType, PlayerSettings, ProjectSettings,
     SettingsFile, cache_folder, load, parse, user_folder,
@@ -198,7 +200,7 @@ impl Project {
     /// their names, and what is wrong with the others. Names that start with a
     /// dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
-        let names = match self.script_names() {
+        let names = match self.names_in("scripts", MAX_SCRIPTS) {
             Ok(names) => names,
             Err(message) => return (Vec::new(), vec![Error::new("scripts", None, message)]),
         };
@@ -220,8 +222,10 @@ impl Project {
         (scripts, errors)
     }
 
-    fn script_names(&self) -> Result<Vec<String>, String> {
-        let folder = match resolve(&self.folder, "scripts") {
+    /// Everything directly in one of its folders, such as `textures/brick.png`,
+    /// sorted. Names that start with a dot are left out.
+    pub fn names_in(&self, folder_name: &str, max: usize) -> Result<Vec<String>, String> {
+        let folder = match resolve(&self.folder, folder_name) {
             Ok(folder) => folder,
             Err(Problem::Missing) => return Ok(Vec::new()),
             Err(Problem::Other(message)) => return Err(message),
@@ -232,10 +236,10 @@ impl Project {
             let entry = entry.map_err(|error| reason(&error))?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if !name.starts_with('.') {
-                names.push(format!("scripts/{name}"));
+                names.push(format!("{folder_name}/{name}"));
             }
-            if names.len() > MAX_SCRIPTS {
-                return Err(format!("has more than {MAX_SCRIPTS} files"));
+            if names.len() > max {
+                return Err(format!("has more than {max} files"));
             }
         }
         names.sort();

@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 const HELP: &str = "\
 isotope-editor [options] COMMAND [--INPUT VALUE]...
+isotope-editor [options] --edit PROJECT
 isotope-editor [options] --mcp PROJECT
 
   --workspace FOLDER  the folder that holds your projects (default: this one)
@@ -19,6 +20,8 @@ isotope-editor [options] --mcp PROJECT
                       read that from standard input
   --json              print the result, or the error, as one line of JSON
   --confirm           the user agreed to this very call
+  --edit PROJECT      open a window that shows the maps of the project in this
+                      folder, and every change to them
   --mcp PROJECT       let coding agents on this computer work in the project in
                       this folder, until you stop the program
   --help              explain the command, or list them all
@@ -41,6 +44,11 @@ pub enum Asked {
         project: String,
         workspace: PathBuf,
         json: bool,
+    },
+    /// To open the window with a project.
+    Edit {
+        project: String,
+        workspace: PathBuf,
     },
 }
 
@@ -70,6 +78,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     let mut workspace = None;
     let mut whole_input = None;
     let mut project = None;
+    let mut edited = None;
     let mut fields = Map::new();
     let (mut json, mut confirmed, mut help) = (false, false, false);
     let mut args = args.into_iter();
@@ -111,11 +120,12 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         let repeated = match (name, schema) {
             ("workspace", _) => workspace.replace(PathBuf::from(value)).is_some(),
             ("mcp", None) => project.replace(value).is_some(),
+            ("edit", None) => edited.replace(value).is_some(),
             ("input", _) => whole_input.replace(value).is_some(),
             (_, Some(schema)) => fields.insert(field, read_value(schema, value)).is_some(),
             (_, None) => {
-                let expected = "--workspace, --input, --mcp, --json, --confirm or --help before the name \
-                    of the command, and its input after that";
+                let expected = "--workspace, --input, --edit, --mcp, --json, --confirm or --help before the \
+                    name of the command, and its input after that";
                 return Err(wrong(&format!("--{name}"), expected, "another option"));
             }
         };
@@ -130,6 +140,16 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         }));
     }
     let workspace = workspace.unwrap_or_else(|| ".".into());
+    if let Some(edited) = edited {
+        if command.is_some() || whole_input.is_some() || confirmed || project.is_some() {
+            let expected = "no command, --input, --confirm or --mcp";
+            return Err(wrong("--edit", expected, "one"));
+        }
+        return Ok(Asked::Edit {
+            project: edited,
+            workspace,
+        });
+    }
     if let Some(project) = project {
         // Nobody can agree beforehand to calls that an agent has yet to make.
         if command.is_some() || whole_input.is_some() || confirmed {
@@ -258,7 +278,10 @@ pub fn instructions(project: &str) -> String {
         "These are the commands of the Isotope Editor, for the open project. They reach only its \
          folder, {project}: always give {project} as `folder`, because maps of the engine \
          itself are used without it, and start the names of new files with {project}/. Errors \
-         name the file and line, and how to fix it. No command replaces a file."
+         name the file and line, and how to fix it. To change a map, use read-map, then \
+         edit-map with the revision, then compile-map and screenshot. undo-map takes changes \
+         back. show-guide, list-entity-types and list-materials say what a map can have. No \
+         other command replaces a file."
     )
 }
 

@@ -234,6 +234,7 @@ local hit , surface , entity , other = trace ( place ( self ) , eyes )
 if is_playing ( player ) then push ( player , player_speed ( player ) + player_look ( player ) ) end
 play_sound ( "step-1" , feet )
 flash_screen ( vector.create ( 255 , 0 , 0 ) , 1 , player )
+if player_water ( player ) > 1 then flash_screen ( vector.create ( 0 , 0 , 255 ) , 1 , player ) end
 shake_screen ( feet , 2 , 1 , 30 )
 show_message ( "Run" , 3 , player )
 end

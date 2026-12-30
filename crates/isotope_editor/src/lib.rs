@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The Isotope Editor. So far it has no window, only commands.
+//! The Isotope Editor: commands, and a window that shows maps while they change.
 
+mod blocks;
 pub mod command_line;
+mod edit;
 mod maps;
 mod models;
 mod play;
 mod reduce;
 mod screenshot;
+pub mod serve;
+pub mod window;
 
 use commands::{Command, Commands, Context, RegisterError};
 use modules::{Module, Registry};
@@ -24,6 +28,7 @@ pub const MODULES: &[&dyn Module] = &[
     &render_gl::GlModule,
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
+    &platform_winit::WinitModule,
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
@@ -51,10 +56,12 @@ struct Licenses {
 }
 
 /// Every command of this program: those that modules put in the registry, those
-/// for projects, those for maps, and the one for licenses.
+/// for projects and maps, and the one for licenses.
 pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let mut commands: Commands = registry.take().unwrap_or_default();
-    for command in project::commands().into_iter().chain(maps::commands()) {
+    let own = project::commands().into_iter();
+    let own = own.chain(maps::commands()).chain(edit::commands());
+    for command in own.chain(blocks::commands()) {
         commands.register(command)?;
     }
     commands.register(Command::read_only(

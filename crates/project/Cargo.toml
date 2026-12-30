@@ -16,6 +16,7 @@ map_api.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_spanned.workspace = true
+sha2.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]

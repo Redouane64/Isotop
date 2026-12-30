@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Commands that say what maps can be built from.
+
+use crate::maps::load_parts;
+use assets::Transparency;
+use commands::{Command, Context, Error};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use world::{Role, Value};
+
+/// Files in each of the folders for materials and textures.
+const MAX_FILES: usize = 4096;
+
+pub fn commands() -> [Command; 3] {
+    [
+        Command::read_only(
+            "list-entity-types",
+            "Lists the types of entities that a map can use, such as doors and lifts, with their \
+             properties. Includes those that the scripts of the project define.",
+            list_entity_types,
+        ),
+        Command::read_only(
+            "list-materials",
+            "Lists the names that can follow texture in a map: materials and textures of the \
+             project, and those of the engine.",
+            list_materials,
+        ),
+        Command::read_only(
+            "show-guide",
+            "Explains how to write maps, materials or scripts, or lists all functions that \
+             scripts can call. The texts are long.",
+            |_, input: ShowGuide| {
+                let text = match input.topic {
+                    Topic::Maps => include_str!("../../../docs/maps.md"),
+                    Topic::Materials => include_str!("../../../docs/materials.md"),
+                    Topic::Scripts => include_str!("../../../docs/scripts.md"),
+                    Topic::ScriptFunctions => include_str!("../../../docs/script-functions.md"),
+                };
+                Ok(Guide { text })
+            },
+        ),
+    ]
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ShowGuide {
+    /// What to explain.
+    topic: Topic,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+enum Topic {
+    Maps,
+    Materials,
+    Scripts,
+    ScriptFunctions,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Guide {
+    /// The guide, in Markdown.
+    text: &'static str,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Of {
+    /// Name of the project's folder. Only what the engine has unless given.
+    #[serde(default)]
+    folder: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TypeList {
+    /// Every type, sorted by name. Besides its properties, every entity can have
+    /// a name.
+    types: Vec<Type>,
+    /// Scripts that were left out because of a mistake.
+    mistakes: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Type {
+    /// What follows the word entity in a map.
+    name: String,
+    /// What it does.
+    description: String,
+    /// Whether it does nothing without shapes that name it.
+    needs_shapes: bool,
+    /// Whether others can activate it, by its name.
+    can_be_activated: bool,
+    /// What a map can choose.
+    properties: Vec<Property>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Property {
+    /// Its name.
+    name: String,
+    /// What it means.
+    description: String,
+    /// The kind of value.
+    kind: &'static str,
+    /// The value unless a map gives another, as a map writes it.
+    default: String,
+}
+
+/// As a map writes it.
+fn written(value: &Value) -> String {
+    match value {
+        Value::Bool(value) => value.to_string(),
+        Value::Number(value) => value.to_string(),
+        Value::Text(value) => value.clone(),
+        Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
+        Value::Entity(_) => String::new(),
+    }
+}
+
+fn list_entity_types(context: &Context, input: Of) -> Result<TypeList, Error> {
+    let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
+    let (types, mistakes) = maps.entity_types(&mut registry);
+    let property = |property: &world::Property| Property {
+        name: property.name.clone(),
+        description: property.description.clone(),
+        kind: match property.role {
+            Role::Links => "names of entities, separated by spaces",
+            _ => property.default.kind(),
+        },
+        default: written(&property.default),
+    };
+    let types = types.iter().map(|found| Type {
+        name: found.name().into(),
+        description: found.description().into(),
+        needs_shapes: found.does_need_shapes(),
+        can_be_activated: found.is_activatable(),
+        properties: {
+            let settings = found.properties().iter().filter(|p| p.role != Role::State);
+            settings.map(property).collect()
+        },
+    });
+    Ok(TypeList {
+        types: types.collect(),
+        mistakes: mistakes.iter().map(ToString::to_string).collect(),
+    })
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialList {
+    /// Every name, sorted.
+    materials: Vec<Material>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Material {
+    /// What follows the word texture in a map.
+    name: String,
+    /// The file that it comes from, or nothing if it is the engine's own.
+    file: Option<String>,
+    /// What it is made of, for sounds and pieces, if that is known.
+    surface: Option<String>,
+    /// Whether players can see through it or parts of it.
+    see_through: bool,
+    /// Whether it lights up what is around it.
+    gives_light: bool,
+    /// What is wrong with it.
+    problem: Option<String>,
+}
+
+fn list_materials(context: &Context, input: Of) -> Result<MaterialList, Error> {
+    let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
+    let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
+    names.extend(content::OWN_TEXTURES.map(|name| (name.into(), None)));
+    // A material hides the texture with its name.
+    for (folder, ending) in [("textures", ".png"), ("materials", ".toml")] {
+        let Some(project) = &maps.project else {
+            break;
+        };
+        let files = project.names_in(folder, MAX_FILES).map_err(Error::failed)?;
+        for file in files {
+            let name = file.strip_suffix(ending).and_then(|f| f.split_once('/'));
+            if let Some((_, name)) = name
+                && assets::Material::is_name(name)
+            {
+                names.insert(name.into(), Some(file));
+            }
+        }
+    }
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let assets = assets.map_err(Error::failed)?;
+    let materials = names.into_iter().map(|(name, file)| {
+        let found = content::material(&assets, &name);
+        let material = found.get();
+        Material {
+            surface: material.surface.clone(),
+            see_through: material.transparency != Transparency::None,
+            gives_light: material.light > 0.0,
+            problem: found.problem().map(|(_, error)| error.to_string()),
+            name,
+            file,
+        }
+    });
+    Ok(MaterialList {
+        materials: materials.collect(),
+    })
+}

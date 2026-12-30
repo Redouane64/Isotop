@@ -127,6 +127,7 @@ pub fn start(
         audio,
         companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
+        use_hint: options.player.use_hint,
         cameras,
     })?;
     Ok(client)

@@ -55,12 +55,14 @@ script_toy = { path = "crates/script_toy" }
 sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
+ui_egui = { path = "crates/ui_egui" }
 world = { path = "crates/world" }
 alsa = "0.11"
 base64 = "0.23"
 cgl = "0.3"
 cpal = "0.18"
 getrandom = { version = "0.3", features = ["std"] }
+egui = { version = "0.38.1", default-features = false }
 glam = "0.30"
 glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }

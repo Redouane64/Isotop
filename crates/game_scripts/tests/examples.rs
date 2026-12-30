@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EffectKind, EntityId, Player, PlayerId, World};
+use world::{EffectKind, EntityId, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -22,6 +22,7 @@ const MAP: &str = "isotope-map 1
 spawn at 0 0 0
 box min -9 -9 -1 max 9 9 0 texture a
 box min 8 -9 0 max 9 9 4 texture a
+water min -9 -9 0 max 9 9 0.5 texture a liquid slime
 entity door name gate speed 2
 box min 3 -1 0 max 3.2 1 2 texture a entity gate";
 const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
@@ -293,6 +294,18 @@ end"#,
         |after| after.says("feet at 0, eyes at 1"),
     ),
     example(
+        "player_water",
+        r#"function tick(self)
+	for _, player in players() do
+		local feet, eyes, liquid = player_water(player)
+		if liquid == "slime" and eyes == 0 then
+			log(`{feet} metres deep, and can breathe`)
+		end
+	end
+end"#,
+        |after| after.says("0.5 metres deep, and can breathe"),
+    ),
+    example(
         "player_speed",
         r#"function used(self)
 	local player = user(self)
@@ -502,6 +515,25 @@ end"#,
             let [all, one] =
                 [all, "You pressed the button"].map(|text| EffectKind::Message(text.into()));
             after.effects == [(all, false), (one, true)]
+        },
+    ),
+    example(
+        "show_text",
+        r#"state("uses", 0, "How often anyone used it")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	show_text("top", `Uses: {get(self, "uses")}`)
+	show_text("bottom", "Press E again", user(self))
+	set_timer(self, 0.2)
+end
+
+function timer(self)
+	show_text("bottom", nil, user(self))
+end"#,
+        |after| {
+            let text = ScreenText::new("Uses: 1").unwrap();
+            after.world.written(PLAYER) == [(ScreenPlace::Top, text)]
         },
     ),
 ];

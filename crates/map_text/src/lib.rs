@@ -14,6 +14,9 @@ use modules::{Module, Provides, RegisterError, Registry};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+/// The fastest current of a water, in metres a second. Slower than a swimmer.
+pub const MAX_CURRENT: f32 = 5.0;
+
 pub const FORMAT: Format = Format {
     name: "isotope-map",
     parse,
@@ -488,16 +491,30 @@ fn ladder(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
 
 fn water(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     let (mut min, mut max, mut texture, mut tile) = (None, None, None, DEFAULT_TILE);
+    let (mut liquid, mut drag, mut current) = (Liquid::Water, None, Vec3::ZERO);
     while let Some(name) = words.next() {
         match name {
             "min" => min = Some(words.point("min")?),
             "max" => max = Some(words.point("max")?),
             "texture" => texture = Some(words.word("texture")?),
             "tile" => tile = words.number("tile", 0.01, MAX_COORDINATE)?,
+            "liquid" => {
+                let wanted = words.word("liquid")?;
+                let found = Liquid::ALL.into_iter().find(|l| l.name() == wanted);
+                liquid = found.ok_or("liquid must be water, slime or lava")?;
+            }
+            "drag" => drag = Some(words.number("drag", 0.5, 10.0)?),
+            "current" => {
+                current = words.point("current")?;
+                if current.length() > MAX_CURRENT {
+                    let most = format!("current must be at most {MAX_CURRENT} metres a second");
+                    return Err(most.into());
+                }
+            }
             _ => {
                 return Err(Mistake::new(
                     format!("water has no {name:?}"),
-                    "water has min, max, texture and tile",
+                    "water has min, max, texture, tile, liquid, drag and current",
                 ));
             }
         }
@@ -513,7 +530,13 @@ fn water(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
         u: (right / tile).extend(0.0),
         v: (down / tile).extend(0.0),
     };
-    add_volume(map, (min, max), VolumeKind::Water { paint })
+    let kind = VolumeKind::Water {
+        paint,
+        liquid,
+        drag: drag.unwrap_or(liquid.drag()),
+        current,
+    };
+    add_volume(map, (min, max), kind)
 }
 
 fn add_volume(map: &mut Map, (min, max): (Vec3, Vec3), kind: VolumeKind) -> Result<(), Mistake> {
@@ -968,7 +991,7 @@ mod tests {
         };
         assert_eq!(volume.min, Vec3::new(1.0, 2.0, -3.0));
         assert_eq!(volume.max, Vec3::new(4.0, 6.0, -1.0));
-        let VolumeKind::Water { paint } = volume.kind else {
+        let VolumeKind::Water { paint, .. } = volume.kind else {
             panic!("it is water");
         };
         assert_eq!(map.brushes.len(), 1);
@@ -980,6 +1003,36 @@ mod tests {
                 (paint.texture, place(paint.u), place(paint.v))
             });
             assert!(a.0 == b.0 && (a.1 - b.1).abs() < 1e-5 && (a.2 - b.2).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn water_says_what_it_is_and_how_it_moves() {
+        let kind = |more: &str| {
+            let map = with(&format!("water min 0 0 0 max 1 1 1 texture a {more}"));
+            map.map(|map| match map.volumes[0].kind {
+                VolumeKind::Water {
+                    liquid,
+                    drag,
+                    current,
+                    ..
+                } => (liquid, drag, current),
+                VolumeKind::Ladder { .. } => panic!("it is water"),
+            })
+        };
+        assert_eq!(kind("").unwrap(), (Liquid::Water, 1.0, Vec3::ZERO));
+        assert_eq!(
+            kind("liquid lava").unwrap(),
+            (Liquid::Lava, 3.0, Vec3::ZERO)
+        );
+        let slime = kind("drag 2 current 1 0 -0.5 liquid slime").unwrap();
+        assert_eq!(slime, (Liquid::Slime, 2.0, Vec3::new(1.0, 0.0, -0.5)));
+        for (more, message) in [
+            ("liquid milk", "liquid must be water, slime or lava"),
+            ("drag 0", "drag must be from 0.5 to 10, not 0"),
+            ("current 4 4 0", "current must be at most 5 metres a second"),
+        ] {
+            assert_eq!(kind(more).unwrap_err().message, message);
         }
     }
 

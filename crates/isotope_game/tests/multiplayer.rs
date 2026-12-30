@@ -227,6 +227,68 @@ fn a_climb_is_predicted_on_a_bad_connection() {
     assert!(expected.on_ground && expected.position.z < 0.01);
 }
 
+/// Swims, dives, drifts and climbs out, as the server decides later.
+#[test]
+fn swimming_is_predicted_on_a_bad_connection() {
+    const POOL: &[u8] = b"isotope-map 1
+        spawn at -8 0 0.3
+        box min -9 -9 -4 max 9 9 -3 texture a
+        box min -9 -9 -3 max -6 9 0.3 texture a
+        box min 2 -9 -3 max 9 9 0.3 texture a
+        water min -6 -9 -3 max 2 9 0 texture a current 0 0.6 0";
+    let load = |_: &str| Ok((map_text::parse(POOL).unwrap(), 1));
+    let physics = physics_classic::BACKEND;
+    let network = Network::with_faults(Duration::from_millis(100), 10);
+    let map = load("").unwrap();
+    let (server, address) =
+        local_server(&network, physics, Default::default(), "pool", map, 1).unwrap();
+    let endpoint = Box::new(network.endpoint());
+    let mut session = Session::new(endpoint, address, physics, Box::new(load)).unwrap();
+    let mut game = Game {
+        network,
+        server,
+        address,
+        now: Duration::ZERO,
+    };
+    for _ in 0..120 {
+        game.step(&mut [(&mut session, STILL)]).unwrap();
+    }
+    let look = |forward, pitch| Command {
+        forward,
+        pitch,
+        ..STILL
+    };
+    let rise = Command {
+        jump: true,
+        ..STILL
+    };
+    let parts = [
+        (30, look(127, 0.0)), // Off the edge.
+        (20, look(100, -0.9)),
+        (40, STILL),
+        (90, rise),
+        (90, look(127, 0.0)),
+        (30, STILL),
+    ];
+    // The same without a network in between.
+    let alone = (physics.create)(&load("").unwrap().0);
+    let mut expected = *session.player().unwrap();
+    let mut deepest = 0.0f32;
+    for (ticks, command) in parts {
+        for _ in 0..ticks {
+            game.step(&mut [(&mut session, command)]).unwrap();
+            alone.move_player(&mut expected, &command, &[], TICK_SECONDS);
+            let shown = session.player().unwrap();
+            let apart = shown.position.distance(expected.position);
+            assert!(apart < 0.001, "{shown:?} is not {expected:?}");
+            deepest = deepest.max(alone.wet(shown).map_or(0.0, |wet| wet.eyes));
+        }
+    }
+    assert!(deepest > 0.5 && expected.position.y > 0.5, "{deepest}");
+    assert!(expected.on_ground && (expected.position.z - 0.3).abs() < 0.01);
+    assert!(expected.position.x > 2.0, "{expected:?}");
+}
+
 #[test]
 fn a_full_or_silent_server_gives_a_clear_error() {
     let mut game = Game::new(Network::default(), 1);
@@ -514,6 +576,7 @@ fn play_with(
             }
         })),
         mouse_sensitivity,
+        use_hint: true,
         cameras: Default::default(),
     })
     .unwrap();
@@ -663,6 +726,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             server.update(now);
         })),
         mouse_sensitivity: 3.0,
+        use_hint: true,
         cameras: Default::default(),
     })
     .unwrap()

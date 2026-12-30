@@ -16,7 +16,7 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -108,11 +108,13 @@ impl Server {
         &self.secret
     }
 
-    /// Waits for a request and answers it.
+    /// Waits up to a second for a request, and answers it.
     pub fn answer_next(&self, commands: &Commands, context: &mut Context) {
-        // Only fails if the thread that listens is gone.
-        let Ok(job) = self.jobs.recv() else {
-            return thread::sleep(Duration::from_secs(1));
+        let job = match self.jobs.recv_timeout(Duration::from_secs(1)) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) => return,
+            // The thread that listens is gone.
+            Err(RecvTimeoutError::Disconnected) => return thread::sleep(Duration::from_secs(1)),
         };
         if Instant::now() < job.until {
             let reply = protocol::answer(&job.request, &self.instructions, commands, context);

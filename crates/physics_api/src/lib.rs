@@ -7,7 +7,7 @@
 //! show its own movement at once and rarely has to correct it.
 
 use glam::Vec3;
-use map_api::{MAX_COORDINATE, Map, MapError};
+use map_api::{Liquid, MAX_COORDINATE, Map, MapError};
 
 mod motion;
 pub use motion::Motion;
@@ -111,6 +111,20 @@ pub struct Touched {
     pub ground: Option<usize>,
 }
 
+/// How a player is in water, slime or lava.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wet {
+    /// The volume with the surface, as its position in `Map::volumes`.
+    pub volume: usize,
+    pub liquid: Liquid,
+    /// How far the surface is above the feet, in metres.
+    pub feet: f32,
+    /// How far it is above the eyes. 0 for someone who can breathe.
+    pub eyes: f32,
+    /// Deep enough to swim. Others only wade.
+    pub swims: bool,
+}
+
 /// Where a small box meets a shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contact {
@@ -148,6 +162,9 @@ pub trait Physics {
 
     /// The mover that a player stands on.
     fn ridden(&self, player: &PlayerState) -> Option<usize>;
+
+    /// `None` for a player who is not in water, slime or lava.
+    fn wet(&self, player: &PlayerState) -> Option<Wet>;
 
     /// The first thing in the way of a small box, such as a broken piece, that
     /// goes from `from` to `from + by`. `half` is half its size. Players are not

@@ -29,6 +29,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use world::{ScreenPlace, ScreenText};
 
 const RESEND: Duration = Duration::from_millis(300);
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -122,6 +123,9 @@ struct World {
     movers: Movers,
     sounds: News<world::Sound>,
     effects: News<world::Effect>,
+    usable: Option<usize>,
+    /// What stays on the screen, and the tick from which this is known.
+    texts: (u32, Vec<(ScreenPlace, ScreenText)>),
 }
 
 struct Sent {
@@ -335,6 +339,8 @@ impl Session {
                     movers,
                     sounds: News::default(),
                     effects: News::default(),
+                    usable: None,
+                    texts: Default::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -357,6 +363,16 @@ impl Session {
                         .effects
                         .hear(world.snapshot_tick, tick, number, shown.effect);
                 }
+            }
+            (
+                ToClient::Texts {
+                    session,
+                    tick,
+                    texts,
+                },
+                Some(world),
+            ) if session == world.session && tick >= world.texts.0 => {
+                world.texts = (tick, texts);
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -400,6 +416,17 @@ impl Session {
     pub fn take_effects(&mut self) -> Vec<world::Effect> {
         let world = self.world.as_mut();
         world.map_or_else(Vec::new, |world| world.effects.take())
+    }
+
+    /// The mover that the use key would reach, by its position in `Map::movers`, as
+    /// the server said last.
+    pub fn usable(&self) -> Option<usize> {
+        self.world.as_ref()?.usable
+    }
+
+    /// What logic on the server keeps on the screen of this player.
+    pub fn texts(&self) -> &[(ScreenPlace, ScreenText)] {
+        self.world.as_ref().map_or(&[], |world| &world.texts.1)
     }
 
     /// What broke since the last call, and since this player joined.
@@ -590,6 +617,7 @@ impl World {
             return; // Overtaken by a newer one, or nonsense.
         }
         self.snapshot_tick = snapshot.tick;
+        self.usable = snapshot.usable.map(usize::from);
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();
             self.waited_after = (snapshot.command <= last).then_some(last);

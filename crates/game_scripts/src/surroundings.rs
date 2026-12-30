@@ -7,7 +7,7 @@
 use crate::functions::{Host, List, text, unexpected};
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
-use world::{Effect, EntityId, Player, PlayerId, Sound};
+use world::{Effect, EntityId, Player, PlayerId, ScreenPlace, ScreenText, Sound};
 
 /// How far away a sound is heard unless the script says so, as for doors.
 const SOUND_RANGE: f64 = 22.0;
@@ -116,6 +116,43 @@ fn players(list: &mut List) {
                 let state = &host.player(*id)?.state;
                 let places = [state.position, state.eye()];
                 Ok(places.map(Value::Vector).to_vec())
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "player_water",
+        "Tells how deep a player is in water, slime or lava.",
+        vec![player()],
+        vec![
+            input(
+                "feet",
+                Kind::Number,
+                "How many metres the surface is above their feet. 0 for someone who is not in it",
+            ),
+            input(
+                "eyes",
+                Kind::Number,
+                "How many metres it is above their eyes. 0 for someone who can breathe",
+            ),
+            input(
+                "liquid",
+                Kind::Text,
+                "`water`, `slime` or `lava`. Nothing for someone who is not in any",
+            )
+            .optional(),
+        ],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => {
+                let state = host.player(*id)?.state;
+                Ok(match host.world.wet(&state) {
+                    Some(wet) => vec![
+                        Value::Number(wet.feet.into()),
+                        Value::Number(wet.eyes.into()),
+                        Value::Text(wet.liquid.name().into()),
+                    ],
+                    None => vec![Value::Number(0.0), Value::Number(0.0), Value::Nothing],
+                })
             }
             _ => unexpected(),
         },
@@ -406,16 +443,63 @@ fn screen(list: &mut List) {
             host.show(Effect::message(text, *seconds as f32)?, player)
         },
     );
+    list.while_running(
+        "show_text",
+        "Keeps a text on the screen, such as a score, until it is replaced or taken away. Players \
+         who join later see it too.",
+        vec![
+            input(
+                "place",
+                Kind::Text,
+                "`top left`, `top`, `top right`, `bottom left`, `bottom` or `bottom right`",
+            ),
+            input(
+                "text",
+                Kind::Text,
+                "At most 150 bytes in 6 lines. Without one, the place is empty again",
+            )
+            .optional(),
+            input(
+                "player",
+                Kind::Player,
+                "Who sees it, instead of the text for everyone in this place. Everyone unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Text(name), text, player] = inputs else {
+                return unexpected();
+            };
+            let mut places = ScreenPlace::ALL.into_iter();
+            let place = places.find(|place| place.name() == name);
+            let place = place.ok_or_else(|| {
+                let names = ScreenPlace::ALL.map(|place| format!("`{}`", place.name()));
+                format!("`place` must be one of: {}", names.join(", "))
+            })?;
+            let text = match text {
+                Value::Text(text) if !text.is_empty() => Some(ScreenText::new(text)?),
+                _ => None,
+            };
+            let player = host.shown_to(player)?;
+            host.world.write(place, text, player);
+            Ok(vec![])
+        },
+    );
 }
 
 impl Host {
     /// Shows it to one player, or to everyone for `Nothing`.
     fn show(&mut self, effect: Effect, player: &Value) -> Result<Vec<Value>, String> {
-        let player = match player {
-            Value::Player(id) => Some(self.player(*id)?.id),
-            _ => None,
-        };
+        let player = self.shown_to(player)?;
         self.world.show(effect, player);
         Ok(vec![])
+    }
+
+    fn shown_to(&self, player: &Value) -> Result<Option<PlayerId>, String> {
+        Ok(match player {
+            Value::Player(id) => Some(self.player(*id)?.id),
+            _ => None,
+        })
     }
 }

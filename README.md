@@ -4,7 +4,7 @@ A modular game engine, and a first-person game built with it, inspired by Half-L
 
 ![Six players in a pump station, with a train above the water and an open door to a reactor](docs/screenshots/multiplayer.png)
 
-This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. There is no shooting or visual editor yet.
+This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. There is no shooting yet, and [the editor](docs/editor.md) shows maps but can't build them with the mouse.
 
 | | |
 |---|---|
@@ -15,7 +15,7 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
-`examples/test-level` is a small level with one of everything that works, to try new features in.
+`examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts.
 
 On Linux, building it needs a C and a C++ compiler, `pkg-config` and the headers of ALSA:
 
@@ -45,11 +45,12 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | Crate | Role |
 |---|---|
 | `isotope_game`, `isotope_server` | The game and the dedicated server |
-| `isotope_editor` | The Isotope Editor. So far it is a [command line](docs/commands.md) without a window. |
+| `isotope_editor` | The Isotope Editor: a [command line](docs/commands.md), and a [window](docs/editor.md) that shows maps while they change |
 | `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them, with [limits on abuse](docs/multiplayer-security.md) |
 | `camera_api` | Interface for [cameras](docs/architecture.md#cameras), and what they share: staying out of walls, and aiming. `cameras` follows the player and looks over the shoulder. |
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
+| `ui_egui` | Draws the [window of the editor](docs/editor.md) with egui, only in the editor |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |

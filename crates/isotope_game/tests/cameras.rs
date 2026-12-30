@@ -377,6 +377,7 @@ impl Played {
                 companion.borrow_mut().update(now);
             })),
             mouse_sensitivity: 1.0,
+            use_hint: true,
             cameras,
         });
         let mut played = Self {

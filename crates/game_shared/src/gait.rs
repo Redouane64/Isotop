@@ -79,11 +79,15 @@ impl Steps {
 /// The speed that `climb` was made for, in metres a second, and how long it takes.
 const CLIMBING: f64 = 1.67;
 const CLIMB_SECONDS: f64 = 0.6;
+/// Swimmers move their arms and legs as if they climbed, but get further with it,
+/// in metres a round.
+const SWIM_METRES: f64 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Footing {
     Ground,
     Ladder,
+    Water,
     Air,
 }
 
@@ -93,6 +97,9 @@ impl Footing {
     pub fn find(physics: &dyn Physics, state: &PlayerState, others: &[Bounds]) -> Self {
         if state.on_ground {
             return Self::Ground;
+        }
+        if physics.wet(state).is_some_and(|wet| wet.swims) {
+            return Self::Water;
         }
         let ducked = state.ducked;
         let mut player = PlayerState {
@@ -331,7 +338,8 @@ impl Gait {
         let metres = if footing == Footing::Ladder {
             by.z
         } else {
-            let flat = by.with_z(0.0);
+            let swims = footing == Footing::Water;
+            let flat = if swims { by } else { by.with_z(0.0) };
             // To the side is still forwards.
             let is_back = flat.dot(DVec3::new(cos, sin, 0.0)) < -0.5 * flat.length();
             flat.length() * if is_back { -1.0 } else { 1.0 }
@@ -357,6 +365,7 @@ impl Gait {
         next.animations.play(next.clip(), from);
         let round = match footing {
             Footing::Ladder => Some(CLIMB_SECONDS * CLIMBING),
+            Footing::Water => Some(SWIM_METRES),
             Footing::Ground | Footing::Air => {
                 Steps::metres(next.animations.playback.at((from + to) / 2.0))
             }
@@ -370,7 +379,7 @@ impl Gait {
     fn clip(&self) -> Clip {
         let stands = self.speed() < STILL;
         let name = match (self.footing, self.ducked) {
-            (Footing::Ladder, _) => "climb",
+            (Footing::Ladder | Footing::Water, _) => "climb",
             (Footing::Air, false) => "jump",
             (Footing::Air, true) => "crouch_idle",
             (Footing::Ground, true) if stands => "crouch_idle",
@@ -429,6 +438,7 @@ mod tests {
             (Air, false, Vec3::new(1.0, 0.0, 0.5), "jump", 0.5),
             (Ladder, false, Vec3::Z * 0.835, "climb", 0.5),
             (Ladder, false, Vec3::Z * -0.835, "climb", -0.5),
+            (Water, false, Vec3::new(2.4, 0.0, 3.2), "climb", 0.6),
         ] {
             let shown = moved(footing, ducked, by);
             assert_eq!(shown.clip.name, name);

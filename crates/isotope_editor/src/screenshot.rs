@@ -16,6 +16,7 @@ use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
+use game_client::views;
 use glam::Vec3;
 use hitboxes::Body;
 use physics_api::PlayerState;
@@ -26,9 +27,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
 use ui::{Font, Ui};
+use world::{ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 720;
+pub const OFFSCREEN: Target = Target::Offscreen {
+    width: WIDTH,
+    height: HEIGHT,
+};
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Screenshot {
@@ -178,7 +184,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         }
     }
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
-    let mut renderer = open(&renderers, input.renderer)?;
+    let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
     let settings = input.quality.into();
     let contents = Contents::load(&loaded.map, &loaded.assets, settings, |_| true);
     let contents = contents.map_err(Error::failed)?;
@@ -281,6 +287,9 @@ struct Now {
     /// Of what broke.
     pieces: Pieces,
     effects: Effects,
+    texts: Vec<(ScreenPlace, ScreenText)>,
+    /// Whether the use key is held, if it reaches something.
+    usable: Option<bool>,
     /// By the clock of the effects.
     clock: Duration,
 }
@@ -298,6 +307,8 @@ impl Now {
             figure: None,
             pieces: Pieces::default(),
             effects: Effects::default(),
+            texts: Vec::new(),
+            usable: None,
             clock: Duration::ZERO,
         })
     }
@@ -317,21 +328,24 @@ impl Now {
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
+        self.usable = game.session.usable().map(|_| game.command.use_key);
+        self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(now, self.yaw);
     }
 }
 
-pub fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Renderer>, Error> {
+/// Takes the renderer in machine.toml unless one is wanted.
+pub fn open(
+    renderers: &Renderers,
+    wanted: Option<String>,
+    target: Target,
+) -> Result<Box<dyn Renderer>, Error> {
     let wanted = match (wanted, project::user_folder()) {
         (None, Some(folder)) => {
             let machine: MachineSettings = project::load(&folder)?;
             machine.renderer.map(|name| name.to_string())
         }
         (wanted, _) => wanted,
-    };
-    let target = Target::Offscreen {
-        width: WIDTH,
-        height: HEIGHT,
     };
     let opened = renderers.open(wanted.as_deref(), target);
     let renderer = opened.map_err(|error| {
@@ -378,6 +392,10 @@ fn take(
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
+            if let Some(is_held) = now.usable {
+                views::use_hint(ui, screen, is_held);
+            }
+            views::texts(ui, screen, &now.texts);
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }

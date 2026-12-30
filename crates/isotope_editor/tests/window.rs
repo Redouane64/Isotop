@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Opens the window without a screen, while others change the map.
+
+use commands::{Call, Commands, Context};
+use game_client::loading::Contents;
+use game_client::scene::Scene;
+use isotope_editor::window::Editor;
+use platform_api::{
+    App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
+};
+use platform_test::Scripted;
+use render_api::{
+    Frame, Image, Info, MeshData, MeshId, ModelMeshData, RenderError, Renderer, Renderers, Target,
+    TextureData, TextureId,
+};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const MAP: &str = "isotope-map 1
+ambient 90 90 90
+spawn at 2 2 0  facing 90
+box min 0 0 -0.2  max 8 8 0  texture ground
+box min 0 8 0  max 8 8.2 3  texture wall
+light at 4 4 3  color 255 255 255  brightness 1  radius 12
+entity door  name hall  move \"0 0 2\"
+box min 1 6 0  max 2 6.2 2  texture metal  entity hall
+";
+
+/// Of the part that no panel covers.
+const MIDDLE: [f32; 2] = [760.0, 360.0];
+
+struct Project {
+    workspace: PathBuf,
+    commands: Commands,
+    context: Context,
+}
+
+impl Project {
+    fn new(test: &str) -> Self {
+        let name = format!("isotope-window-{}-{test}", std::process::id());
+        let workspace = std::env::temp_dir().join(name);
+        fs::create_dir(&workspace).unwrap();
+        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        let commands = isotope_editor::commands(&mut registry).unwrap();
+        let context = isotope_editor::context(workspace.clone());
+        let mut project = Self {
+            workspace,
+            commands,
+            context,
+        };
+        project.run(
+            "create-project",
+            json!({ "folder": "game", "author": "Ada" }),
+        );
+        let lines: Vec<_> = MAP.lines().collect();
+        project.run(
+            "create-map",
+            json!({ "folder": "game", "map": "maps/test.map", "lines": lines }),
+        );
+        let settings = project.workspace.join("game/isotope.toml");
+        let text = fs::read_to_string(&settings).unwrap();
+        let text = text.replace("maps/start.map", "maps/test.map");
+        fs::write(settings, text).unwrap();
+        project
+    }
+
+    fn run(&mut self, command: &str, input: Value) -> Value {
+        let call = Call {
+            command,
+            input,
+            confirmed: false,
+        };
+        self.commands.run(&mut self.context, call).unwrap()
+    }
+
+    fn map(&self) -> String {
+        fs::read_to_string(self.workspace.join("game/maps/test.map")).unwrap()
+    }
+
+    /// As an agent would, from outside the window.
+    fn add(&mut self, line: &str) {
+        let map = json!({ "folder": "game", "map": "maps/test.map" });
+        let read = self.run("read-map", map);
+        let end = read["line_count"].as_u64().unwrap() + 1;
+        self.run(
+            "edit-map",
+            json!({
+                "folder": "game", "map": "maps/test.map", "revision": read["revision"],
+                "edits": [{ "line": end, "insert": [line] }],
+            }),
+        );
+    }
+
+    /// Ten frames for each second. `at` runs before each frame.
+    fn open(
+        &mut self,
+        frames: u32,
+        events: Vec<(u32, Event)>,
+        at: impl FnMut(&mut Project, u32, &mut Editor),
+    ) {
+        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        let commands = isotope_editor::commands(&mut registry).unwrap();
+        let workspace = self.workspace.clone();
+        let editor = Editor::open(&mut registry, commands, "game".into(), workspace).unwrap();
+        let mut watched = Watched {
+            editor,
+            frame: 0,
+            project: self,
+            at,
+        };
+        let platform = Scripted {
+            frame_time: Duration::from_millis(100),
+            frames,
+            events,
+            scale: 1.0,
+        };
+        let options = WindowOptions {
+            title: String::new(),
+            width: 1280,
+            height: 720,
+        };
+        Box::new(platform).run(options, &mut watched).unwrap();
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.workspace);
+    }
+}
+
+struct Watched<'a, F> {
+    editor: Editor,
+    frame: u32,
+    project: &'a mut Project,
+    at: F,
+}
+
+impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
+    fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        self.editor.start(window)
+    }
+
+    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.editor.event(window, event)
+    }
+
+    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        if !self.editor.is_loading() {
+            (self.at)(self.project, self.frame, &mut self.editor);
+            self.frame += 1;
+        }
+        self.editor.frame(window, now)
+    }
+
+    fn is_loading(&self) -> bool {
+        self.editor.is_loading()
+    }
+}
+
+fn picture(editor: &mut Editor) -> Image {
+    editor.capture().unwrap().unwrap()
+}
+
+/// Of the part that shows the map: how many pixels differ.
+fn difference(a: &Image, b: &Image) -> usize {
+    let mut count = 0;
+    for y in 60..600 {
+        for x in 300..1280 {
+            let i = (y * a.width as usize + x) * 4;
+            let far = |c: usize| a.rgba[i + c].abs_diff(b.rgba[i + c]) > 12;
+            count += usize::from((0..3).any(far));
+        }
+    }
+    count
+}
+
+fn click(at: u32, x: f32, y: f32, button: MouseButton) -> Vec<(u32, Event)> {
+    let press = |pressed| Event::MouseButton { button, pressed };
+    vec![
+        (at, Event::PointerMoved { x, y }),
+        (at + 1, press(true)),
+        (at + 2, press(false)),
+    ]
+}
+
+fn key(key: Key, pressed: bool) -> Event {
+    Event::Key { key, pressed }
+}
+
+#[test]
+fn a_change_from_outside_appears_and_can_be_taken_back() {
+    let mut project = Project::new("change");
+    // The button at the top left, and then the keys.
+    let mut events = click(30, 30.0, 14.0, MouseButton::Left);
+    events.extend([
+        (50, key(Key::Control, true)),
+        (50, key(Key::Letter('Y'), true)),
+        (51, key(Key::Letter('Y'), false)),
+        (51, key(Key::Control, false)),
+        (70, key(Key::Control, true)),
+        (70, key(Key::Letter('Z'), true)),
+    ]);
+    let mut pictures = Vec::new();
+    project.open(91, events, |project, frame, editor| {
+        if frame == 10 {
+            project.add("box min 3 5 0  max 5 6 2  texture crate");
+        }
+        if [9, 29, 49, 69, 90].contains(&frame) {
+            pictures.push(picture(editor));
+            let has_box = project.map().contains("texture crate");
+            assert_eq!(has_box, [29, 69].contains(&frame), "frame {frame}");
+        }
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/window-{i}.png"));
+        }
+    }
+    let [before, with, without, again, end] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(before, with) > 5000);
+    assert!(difference(before, without) < 200);
+    assert!(difference(with, again) < 200);
+    assert!(difference(before, end) < 200);
+}
+
+#[test]
+fn a_broken_map_leaves_the_last_good_one_in_view() {
+    let mut project = Project::new("broken");
+    let mut pictures = Vec::new();
+    project.open(60, Vec::new(), |project, frame, editor| {
+        let file = project.workspace.join("game/maps/test.map");
+        match frame {
+            9 | 29 | 59 => pictures.push(picture(editor)),
+            10 => fs::write(file, format!("{MAP}bax min 0 0 0\n")).unwrap(),
+            30 => fs::write(file, MAP).unwrap(),
+            _ => {}
+        }
+    });
+    let [before, broken, repaired] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(before, broken) < 200);
+    // The panel at the bottom grows by the message.
+    assert_ne!(before.rgba, broken.rgba);
+    assert_eq!(before.rgba, repaired.rgba);
+}
+
+#[test]
+fn the_right_button_looks_around_and_keys_fly() {
+    let mut project = Project::new("fly");
+    let [x, y] = MIDDLE;
+    let right = |pressed| Event::MouseButton {
+        button: MouseButton::Right,
+        pressed,
+    };
+    let events = vec![
+        // Without the button, neither does anything.
+        (10, Event::MouseMoved { dx: 300.0, dy: 0.0 }),
+        (10, key(Key::Letter('W'), true)),
+        (15, key(Key::Letter('W'), false)),
+        (20, Event::PointerMoved { x, y }),
+        (21, right(true)),
+        (21, Event::MouseMoved { dx: 300.0, dy: 0.0 }),
+        (22, right(false)),
+        (31, right(true)),
+        (31, key(Key::Letter('W'), true)),
+        (35, right(false)),
+        (50, right(true)),
+        (51, right(false)),
+    ];
+    let mut pictures = Vec::new();
+    project.open(60, events, |_, frame, editor| {
+        if [9, 19, 29, 39, 59].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    let [start, same, turned, flown, end] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert_eq!(difference(start, same), 0);
+    assert!(difference(same, turned) > 5000);
+    assert!(difference(turned, flown) > 5000);
+    // The key was released with the mouse, as far as the camera knows.
+    assert_eq!(difference(flown, end), 0);
+}
+
+#[test]
+fn agents_can_only_connect_while_the_box_is_ticked() {
+    let mut project = Project::new("agents");
+    let mut events = click(10, 282.0, 14.0, MouseButton::Left);
+    events.extend(click(30, 282.0, 14.0, MouseButton::Left));
+    events.push((40, Event::PointerMoved { x: 700.0, y: 300.0 }));
+    events.push((5, Event::PointerMoved { x: 700.0, y: 300.0 }));
+    events.push((20, Event::PointerMoved { x: 700.0, y: 300.0 }));
+    let mut pictures = Vec::new();
+    project.open(60, events, |_, frame, editor| {
+        match frame {
+            // It starts in a thread of its own, by the clock of the wall.
+            22 => std::thread::sleep(Duration::from_secs(1)),
+            9 | 29 | 59 => pictures.push(picture(editor)),
+            _ => {}
+        }
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        save(&pictures[1], &format!("{folder}/window-agents.png"));
+    }
+    assert_ne!(pictures[0].rgba, pictures[1].rgba);
+    assert_eq!(pictures[0].rgba, pictures[2].rgba);
+}
+
+/// Counts what is not destroyed yet.
+struct Counting {
+    renderer: Box<dyn Renderer>,
+    meshes: HashSet<MeshId>,
+    textures: HashSet<TextureId>,
+}
+
+impl Renderer for Counting {
+    fn info(&self) -> Info {
+        self.renderer.info()
+    }
+    fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
+        let id = self.renderer.create_mesh(data)?;
+        self.meshes.insert(id);
+        Ok(id)
+    }
+    fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
+        let id = self.renderer.create_model_mesh(data)?;
+        self.meshes.insert(id);
+        Ok(id)
+    }
+    fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
+        let id = self.renderer.create_texture(data)?;
+        self.textures.insert(id);
+        Ok(id)
+    }
+    fn destroy_mesh(&mut self, id: MeshId) {
+        assert!(self.meshes.remove(&id));
+        self.renderer.destroy_mesh(id);
+    }
+    fn destroy_texture(&mut self, id: TextureId) {
+        assert!(self.textures.remove(&id));
+        self.renderer.destroy_texture(id);
+    }
+    fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
+        self.renderer.render(frame)
+    }
+    fn present(&mut self) -> Result<(), RenderError> {
+        self.renderer.present()
+    }
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        self.renderer.resize(width, height)
+    }
+    fn capture(&mut self) -> Result<Image, RenderError> {
+        self.renderer.capture()
+    }
+}
+
+#[test]
+fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let renderers: Renderers = registry.take().unwrap();
+    let target = Target::Offscreen {
+        width: 8,
+        height: 8,
+    };
+    let mut renderer = Counting {
+        renderer: renderers.open(Some("soft"), target).unwrap(),
+        meshes: HashSet::new(),
+        textures: HashSet::new(),
+    };
+    // Crossfire has a sky from a picture and the default player.
+    let examples = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples"));
+    for (folder, map) in [
+        ("test-level", "maps/start.map"),
+        ("crossfire", "maps/start.map"),
+    ] {
+        let names = modules::names(isotope_editor::MODULES);
+        let project = project::open(&examples.join(folder), &names).unwrap();
+        let maps = content::Maps {
+            project: Some(project),
+        };
+        let importers = modules::assemble(isotope_editor::MODULES)
+            .unwrap()
+            .take()
+            .unwrap();
+        let assets = maps.assets(importers).unwrap();
+        let map = map_text::parse(&maps.read(map).unwrap()).unwrap();
+        let settings = map_build::Settings::new(map_build::Quality::Preview);
+        let contents = Contents::load(&map, &assets, settings, |_| true).unwrap();
+        let scene = Scene::new(&mut renderer, contents).unwrap();
+        assert!(renderer.meshes.len() > 5 && renderer.textures.len() > 5);
+        scene.destroy(&mut renderer);
+        assert_eq!((renderer.meshes.len(), renderer.textures.len()), (0, 0));
+    }
+}
+
+fn save(image: &Image, path: &str) {
+    let file = fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(file, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&image.rgba).unwrap();
+}
