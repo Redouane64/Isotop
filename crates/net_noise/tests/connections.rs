@@ -7,7 +7,7 @@
 use net_api::{MAX_DATAGRAM, MAX_PACKET, Server, Transport, Untrusted};
 use net_noise::{Guest, Host, Message, ServerKey};
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -303,10 +303,12 @@ fn a_forged_answer_does_not_stop_the_real_one() {
     player.receive(&cookie).unwrap();
     let start = player.leaving().remove(0);
     let reply = game.answers(player.address, &start).remove(0);
-    let mut forged = reply.clone();
-    *forged.last_mut().unwrap() ^= 1;
-    player.receive(&forged).unwrap();
-    assert!(player.leaving().is_empty());
+    for i in 0..reply.len() {
+        let mut forged = reply.clone();
+        forged[i] ^= 1;
+        player.receive(&forged).unwrap();
+        assert!(player.leaving().is_empty(), "byte {i}");
+    }
     player.receive(&reply).unwrap();
     assert_eq!(player.leaving().len(), 1);
 }
@@ -350,6 +352,91 @@ fn handshakes_are_limited() {
     assert_eq!(count(&mut game, 4), 16);
     let all: usize = (5..20).map(|host| count(&mut game, host)).sum();
     assert_eq!(all, 64 - 16, "all addresses together");
+}
+
+/// One real address repeats handshakes with valid cookies, and others are forged.
+#[test]
+fn a_flood_of_handshakes_changes_nothing_for_others() {
+    let (mut game, mut player) = (game(), player());
+    player.join(&mut game, b"hello").unwrap();
+    let flooder = 3;
+    let mut starts = Vec::new();
+    for port in 1..=32 {
+        let from = address(flooder, port);
+        let mut stranger = Player::new(from, None, None);
+        let hello = stranger.send(b"flood").remove(0);
+        let cookie = game.answers(from, &hello).remove(0);
+        stranger.receive(&cookie).unwrap();
+        starts.push((from, stranger.leaving().remove(0)));
+    }
+    let (mut asked, mut answered, mut replies) = (0, 0, HashSet::new());
+    for round in 0..100u16 {
+        game.wait(SECOND / 100);
+        for (from, start) in &starts {
+            game.wire.deliver(*from, start);
+            asked += start.len();
+        }
+        for i in 0..100 {
+            let id = u64::from(round * 100 + i).to_le_bytes();
+            let hello = Message::Hello { id }.encode();
+            game.wire.deliver(address(4 + i as u8, round), &hello);
+            asked += hello.len();
+        }
+        let news = round.to_le_bytes();
+        let packet = player.send(&news).remove(0);
+        game.wire.deliver(player.address, &packet);
+        assert_eq!(game.receive().0, [news]);
+        for (to, answer) in game.wire.intercept() {
+            assert_ne!(to, player.address);
+            answered += answer.len();
+            if let Some(Message::Reply { .. }) = Message::decode(&answer) {
+                replies.insert(answer);
+            }
+        }
+    }
+    assert!(answered < asked / 4, "{answered} of {asked} bytes");
+    // The burst, and one for the second that passed.
+    assert!((16..=17).contains(&replies.len()), "{}", replies.len());
+    let mut newcomer = Player::new(address(200, 1), None, None);
+    newcomer.join(&mut game, b"hello").unwrap();
+}
+
+/// Someone who sees everything sends with the addresses of both sides.
+#[test]
+fn a_flood_of_forged_packets_does_not_interrupt_a_player() {
+    let (mut game, mut player) = (game(), player());
+    let mut seen = player.join(&mut game, b"hello").unwrap();
+    for round in 0..100u64 {
+        game.wait(SECOND / 100);
+        for i in 0..100 {
+            let counter = [round, round + 1, i, u64::MAX - i][i as usize % 4];
+            let encrypted = &[i as u8; 64];
+            let data = Message::Data { counter, encrypted }.encode();
+            game.wire.deliver(player.address, &data);
+            player.wire.deliver(SERVER, &data);
+        }
+        for old in &seen {
+            game.wire.deliver(player.address, old);
+            player.wire.deliver(SERVER, old);
+        }
+        let news = round.to_le_bytes();
+        let up = player.guest.send(SERVER, &news).map(|()| player.leaving());
+        let up = up.unwrap().remove(0);
+        game.wire.deliver(player.address, &up);
+        assert_eq!(game.receive().0, [news]);
+        // The answer to the old greeting, which the game's limit also covers.
+        for (_, answer) in game.wire.intercept() {
+            assert!(matches!(
+                Message::decode(&answer),
+                Some(Message::Cookie { .. })
+            ));
+        }
+        game.host.send(player.address, &news).unwrap();
+        let down = game.wire.intercept().remove(0).1;
+        assert_eq!(player.receive(&down).unwrap(), [news]);
+        assert!(player.leaving().is_empty());
+        seen.extend([up, down]);
+    }
 }
 
 #[test]
@@ -465,9 +552,47 @@ fn the_servers_key_stays_the_same() {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+    // What a server leaves that stopped before it wrote the key.
+    std::fs::write(&path, "").unwrap();
+    let second = ServerKey::load(&folder.0).unwrap().fingerprint();
+    assert_ne!(second, first);
+    assert_eq!(ServerKey::load(&folder.0).unwrap().fingerprint(), second);
     // A damaged key is not replaced without asking.
     std::fs::write(&path, "12").unwrap();
     let error = ServerKey::load(&folder.0).err().unwrap().to_string();
     assert!(error.contains("damaged"), "{error}");
     assert_eq!(std::fs::read_to_string(path).unwrap(), "12");
+}
+
+#[test]
+fn servers_that_start_together_have_the_same_key() {
+    // Often, because they seldom meet at the worst moment.
+    for _ in 0..50 {
+        let folder = Folder::new("together");
+        let load = || ServerKey::load(&folder.0).unwrap().fingerprint();
+        let fingerprints: HashSet<String> = std::thread::scope(|scope| {
+            let servers: Vec<_> = (0..8).map(|_| scope.spawn(load)).collect();
+            servers.into_iter().map(|s| s.join().unwrap()).collect()
+        });
+        assert_eq!(fingerprints.len(), 1);
+    }
+}
+
+#[test]
+fn huge_files_are_not_read() {
+    let folder = Folder::new("huge");
+    for name in ["server.key", "known-servers"] {
+        let file = std::fs::File::create(folder.0.join(name)).unwrap();
+        file.set_len(1 << 40).unwrap();
+    }
+    let error = ServerKey::load(&folder.0).err().unwrap().to_string();
+    assert!(error.contains("too large"), "{error}");
+    let server = Server {
+        address: SERVER,
+        name: "a",
+        fingerprint: None,
+        folder: Some(&folder.0),
+    };
+    let error = Guest::new(Box::new(Wire::default()), server).err().unwrap();
+    assert!(error.to_string().contains("too large"), "{error}");
 }

@@ -12,12 +12,12 @@ The module `net_noise` wraps the transport of a program (`net_api::Secure`), so 
 
 - **Every packet** has a number and a checksum of 16 bytes, 25 bytes in all. A packet that was changed, forged or repeated is dropped, and so is one that comes 128 packets late. The game's packets have at most 1175 bytes, so that the result fits in 1200.
 - **Taking over a connection** takes its keys. Someone else can't start a new one from the same address either, as long as it was used in the last 20 seconds.
-- **Old traffic stays secret** even if someone records it and gets the server's key later.
+- **Old traffic stays secret** even if someone records it and gets the server's key later. The keys of a connection are not renewed while it lasts; its packet numbers would last for millions of years.
 - **Cost:** on our shared test machine, a packet took 2 to 3 µs on each side and a handshake 0.15 to 0.25 ms on the server. With 32 players that is about 0.5% of one processor core, and 2.3 kB more per second for each player.
 
 ## How players know the server
 
-A server keeps its secret key in `server.key`, in the folder where it was started, and makes one if there is none. Keep the file secret and take it along when the server moves. At every start, the server logs the fingerprint of the key, which is no secret.
+A server keeps its secret key in `server.key`, in the folder where it was started, and makes one if there is none. On Linux and macOS only its owner can read it, and the server warns if others can; on Windows the rights of the folder decide. Keep the file secret and take it along when the server moves. At every start, the server logs the fingerprint of the key, which is no secret.
 
 - **With the fingerprint:** `isotope-game --connect example.org#FINGERPRINT` only joins the server with that key.
 - **Without it:** the first time, the player gets whoever answers. The game remembers the key in `known-servers`, beside the player's settings, and refuses another key at the same address later. It says so, and how to accept the new key if whoever runs the server confirms it. This is how SSH does it.
@@ -72,7 +72,7 @@ A wave of dropped packets gives one event, `dropped packets`, with its length in
 - **Someone between a player and the server,** such as the owner of a shared Wi-Fi, can still stop the traffic, and keep a newcomer from joining. That person also sees who plays where and when, and the size of every packet.
 - **A false server the first time,** without a fingerprint.
 - **Whoever gets `server.key`** can pretend to be that server. There is no way to withdraw a key, other than telling the players.
-- **Mistakes in the library.** Trail of Bits examined `snow`, and [its findings that mattered were repaired](https://1password.com/blog/strengthening-snow-for-the-open-source-community). Nobody outside this project has examined `net_noise`, which decides about cookies, repeated packets and trust.
+- **Mistakes in the library.** Trail of Bits examined `snow`, and [its findings that mattered were repaired](https://1password.com/blog/strengthening-snow-for-the-open-source-community). An [error found later](https://rustsec.org/advisories/RUSTSEC-2026-0626), which let forged answers disturb a handshake, was repaired in 0.10.2, and we use 0.10.3. Nobody outside this project has examined `net_noise`, which decides about cookies, repeated packets and trust.
 - **Computers that can break today's key exchange,** such as large quantum computers. They could also read traffic that was recorded now.
 - **Older versions of the game.** Those from before the encryption get no answer at all, instead of a message about the version.
 - **More traffic than the connection or computer can take.** Only the hosting provider can filter that.

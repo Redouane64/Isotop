@@ -131,11 +131,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("net_noise::channel::Channel::seal", "sends our own packets"),
     ("net_noise::guest::Guest::send", "sends our own packets"),
     ("net_noise::host::Host::send", "sends our own packets"),
+    ("net_noise::keys::ServerKey::create", "reads our own file"),
     (
-        "net_noise::keys::ServerKey::load",
-        "reads our own file, of a fixed size",
+        "net_noise::keys::read",
+        "reads our own files, up to a fixed size",
     ),
-    ("net_noise::keys::read_known", "reads our own file"),
     (
         "net_noise::keys::fingerprint",
         "adds up bytes, whatever they mean",

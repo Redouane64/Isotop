@@ -8,12 +8,14 @@ use net_api::{Server, Untrusted};
 use sha2::{Digest, Sha256};
 use snow::params::DHChoice;
 use snow::resolvers::{CryptoResolver, DefaultResolver};
-use std::fs::{self, OpenOptions};
-use std::io::{self, ErrorKind, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 const KEY_FILE: &str = "server.key";
 const KNOWN_FILE: &str = "known-servers";
+/// Bytes, enough for thousands of known servers.
+const MAX_FILE: u64 = 1 << 20;
 /// Bytes. Finding another key with the same start takes 2^128 attempts.
 const FINGERPRINT_SIZE: usize = 16;
 
@@ -33,21 +35,44 @@ impl ServerKey {
             let message = format!("cannot use the server's key in {}: {e}", path.display());
             io::Error::new(e.kind(), message)
         };
-        match fs::read_to_string(&path) {
-            Ok(text) => Self::parse(&text).ok_or_else(|| {
-                explain(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "it is damaged. Without the file, the server makes a new key, \
-                     and players are warned about that",
-                ))
-            }),
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                let key = Self::random()?;
-                key.save(&path).map_err(explain)?;
-                Ok(key)
-            }
-            Err(e) => Err(explain(e)),
+        let text = match File::open(&path).and_then(read) {
+            Ok(text) if !text.is_empty() => text,
+            // Also if another server is just writing it.
+            _ => Self::create(&path).map_err(explain)?,
+        };
+        #[cfg(unix)]
+        if fs::metadata(&path)
+            .is_ok_and(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o077 != 0)
+        {
+            tracing::warn!("other users of this computer may read server.key, try chmod 600");
         }
+        Self::parse(&text).ok_or_else(|| {
+            explain(io::Error::new(
+                ErrorKind::InvalidData,
+                "it is damaged. Without the file, the server makes a new key, \
+                 and players are warned about that",
+            ))
+        })
+    }
+
+    /// Writes a new key, unless there is one, perhaps from another server that
+    /// starts at the same time. Returns what the file then holds.
+    fn create(path: &Path) -> io::Result<String> {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(path)?;
+        // Not every file system has locks, and the server can do without.
+        let _ = file.lock();
+        let mut text = read(&file)?;
+        if text.is_empty() {
+            text = format!("{}\n", hex(&Self::random()?.0));
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            tracing::info!("made a new key for this server");
+        }
+        Ok(text)
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -63,16 +88,6 @@ impl ServerKey {
             *byte = (high? << 4 | low?) as u8;
         }
         Some(Self(key))
-    }
-
-    fn save(&self, path: &Path) -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(path)?;
-        file.write_all(format!("{}\n", hex(&self.0)).as_bytes())?;
-        file.sync_all()
     }
 
     pub(crate) fn private(&self) -> &[u8] {
@@ -184,9 +199,19 @@ impl Trust {
     }
 }
 
+/// Refuses a file that cannot be one of these, before it fills the memory.
+fn read(file: impl Read) -> io::Result<String> {
+    let mut text = String::new();
+    let size = file.take(MAX_FILE + 1).read_to_string(&mut text)?;
+    match size as u64 > MAX_FILE {
+        true => Err(io::Error::other("it is too large")),
+        false => Ok(text),
+    }
+}
+
 /// Each line has a fingerprint, a space and the name of a server.
 fn read_known(file: &Path) -> io::Result<String> {
-    match fs::read_to_string(file) {
+    match File::open(file).and_then(read) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         result => result.map_err(|e| {
             let message = format!("cannot read the known servers in {}: {e}", file.display());
