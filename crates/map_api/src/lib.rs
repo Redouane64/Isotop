@@ -259,6 +259,8 @@ impl Face {
 /// A solid convex shape. One that exists is always closed and has volume.
 #[derive(Clone, Debug)]
 pub struct Brush {
+    /// Where it is in the file, if the file has lines. One line can make several.
+    pub line: Option<usize>,
     faces: Vec<Face>,
     min: Vec3,
     max: Vec3,
@@ -346,7 +348,12 @@ impl Brush {
         if (max - min).min_element() < 0.001 {
             return Err("too thin");
         }
-        Ok(Self { faces, min, max })
+        Ok(Self {
+            line: None,
+            faces,
+            min,
+            max,
+        })
     }
 
     pub fn faces(&self) -> &[Face] {

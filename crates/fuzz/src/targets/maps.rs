@@ -144,6 +144,7 @@ pub const BUILD: Target = Target {
     name: "map_build",
     readers: &[
         "map_build::build",
+        "map_build::flicker::flickers",
         "map_build::lamps::all",
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
@@ -172,6 +173,12 @@ pub const BUILD: Target = Target {
             return false;
         };
         check_level(&level);
+        let see_through: Vec<_> = surfaces.iter().map(Surface::is_see_through).collect();
+        for flicker in map_build::flickers(&map, &see_through, &level.visibility) {
+            let [a, b] = flicker.brushes;
+            assert!(a < b && b < map.brushes.len());
+            assert!(flicker.place.is_finite() && flicker.area > 0.0);
+        }
         assert!(level.parts.iter().all(|p| p.texture < map.textures.len()));
         let mut movers = level.parts.iter().filter_map(|p| p.mover);
         assert!(movers.all(|mover| mover < map.movers.len()));

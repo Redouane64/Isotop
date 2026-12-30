@@ -56,6 +56,9 @@ pub fn commands() -> [Command; 5] {
     ]
 }
 
+/// Warnings about pairs of shapes that flicker. A last one counts the others.
+const MAX_FLICKERS: usize = 20;
+
 /// A map, wherever it comes from.
 pub struct Loaded {
     /// The name that errors and results use.
@@ -166,7 +169,7 @@ struct Compiled {
     /// the game only draws those that may be visible.
     areas: usize,
     /// Parts of the map that don't work, though the rest does. At most 20
-    /// about entities.
+    /// about entities, and about shapes that flicker.
     warnings: Vec<Warning>,
 }
 
@@ -240,6 +243,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
             ),
         }
     }));
+    warnings.extend(flickers(&loaded.file, map, &contents));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
         file: loaded.file.clone(),
         line: map.entities[warning.entity].line,
@@ -260,6 +264,44 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         warnings,
         map: loaded.file,
     })
+}
+
+/// Says which shapes flicker, the worst first.
+fn flickers(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
+    let found = map_build::flickers(map, &contents.see_through(), &contents.level.visibility);
+    let warning = |line, message| Warning {
+        file: file.into(),
+        line,
+        message,
+        fix: Some("cut one of the shapes back, or move it by 1 cm".into()),
+    };
+    let first = found.iter().take(MAX_FLICKERS).map(|flicker| {
+        let [x, y, z] = rounded(flicker.place);
+        let line = |i: usize| map.brushes[i].line;
+        let shapes = match flicker.brushes.map(line) {
+            [Some(a), Some(b)] if a == b => format!("two parts of the shape on line {a}"),
+            [Some(a), Some(b)] => format!("the shapes on lines {a} and {b}"),
+            _ => "two shapes".into(),
+        };
+        let size = match flicker.area {
+            area if area < 0.1 => format!("{:.0} cm\u{b2}", area * 10_000.0),
+            area => format!("{area:.1} m\u{b2}"),
+        };
+        let message = format!(
+            "{shapes} flicker at {x} {y} {z}: {size} of their faces are in the same place, with \
+             different pictures"
+        );
+        warning(line(flicker.brushes[1]), message)
+    });
+    let mut warnings: Vec<Warning> = first.collect();
+    if found.len() > MAX_FLICKERS {
+        let more = found.len() - MAX_FLICKERS;
+        warnings.push(warning(
+            None,
+            format!("{more} more pairs of shapes flicker"),
+        ));
+    }
+    warnings
 }
 
 /// To the millimetre.

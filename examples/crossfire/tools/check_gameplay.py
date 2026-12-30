@@ -5,8 +5,6 @@ import shutil
 import subprocess
 import tempfile
 
-from build_map import overlaps, subtract
-
 PROJECT = Path(__file__).resolve().parents[1]
 EDITOR = PROJECT.parents[1] / 'target/release/isotope-editor'
 
@@ -45,6 +43,32 @@ function tick(self)
 	end
 end
 '''
+
+
+def overlaps(a, b):
+    return (a[0] < b[3] and a[3] > b[0] and a[1] < b[4] and a[4] > b[1]
+            and a[2] < b[5] and a[5] > b[2])
+
+
+def subtract(box, cover):
+    """The slabs of box outside cover."""
+    if not overlaps(box, cover):
+        return [box]
+    middle = box.copy()
+    pieces = []
+    for axis in range(3):
+        high = axis + 3
+        if middle[axis] < cover[axis]:
+            slab = middle.copy()
+            slab[high] = cover[axis]
+            middle[axis] = cover[axis]
+            pieces.append(slab)
+        if middle[high] > cover[high]:
+            slab = middle.copy()
+            slab[axis] = cover[high]
+            middle[high] = cover[high]
+            pieces.append(slab)
+    return pieces
 
 
 def check_slopes(shapes):
@@ -146,6 +170,11 @@ def check(work):
         material = line.split('texture ')[1].split()[0]
         assert (project / 'materials' / f'{material}.toml').is_file(), material
         assert (project / 'textures' / f'{material}.png').is_file(), material
+    compiled = json.loads(subprocess.check_output(
+        [EDITOR, 'compile-map', '--folder', project.name, '--quality', 'preview', '--json'], cwd=work, text=True,
+    ))
+    flickers = [warning for warning in compiled['warnings'] if 'flicker' in warning['message']]
+    assert not flickers, flickers
     spawns = [line for line in lines if line.startswith('spawn ')]
     world = [line for line in lines if not line.startswith('spawn ')]
 

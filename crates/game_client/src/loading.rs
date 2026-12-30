@@ -5,7 +5,7 @@
 //! the connection, because a server drops a client that stays silent.
 
 use crate::sky::Backdrop;
-use assets::{Assets, Error, Material, Model, Texture};
+use assets::{Assets, Error, Material, Model, Texture, Transparency};
 use content::Found;
 use map_api::{Brush, Map, Volume};
 use map_build::{Level, Quality, Settings};
@@ -83,6 +83,13 @@ impl Contents {
             sky,
             level: level.map_err(|error| error.to_string())?,
         })
+    }
+
+    /// For each of the map's textures, whether anything behind it can be seen.
+    pub fn see_through(&self) -> Vec<bool> {
+        let materials = self.surfaces.iter().map(|surface| surface.material.get());
+        let see_through = materials.map(|m| m.transparency != Transparency::None);
+        see_through.collect()
     }
 
     /// The files of materials and textures that have a problem, and what it is.
