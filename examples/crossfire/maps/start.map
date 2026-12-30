@@ -100,7 +100,7 @@ ladder min 10.973 -38.71 5.69  max 11.786 -38.43 13.818  facing -90  # bunker ea
 ladder min -11.786 -11.176 0  max -10.973 -10.897 4.064  facing -90  # courtyard west
 ladder min 10.973 -11.176 0  max 11.786 -10.897 4.064  facing -90  # courtyard east
 
-# ---- Interior, fixture & room-fill lights ----
+# ---- Light of the buttons. All lamps shine by their materials. ----
 light at 9.347 1.626 5.283  color 255 215 155  brightness 1.6  radius 8  # m81
 light at -9.347 34.138 5.283  color 255 215 155  brightness 1.6  radius 8  # m81
 light at 17.882 24.79 5.69  color 255 215 155  brightness 1.6  radius 8  # m81
@@ -563,8 +563,8 @@ box min -10 -41.9 16.989  max -9.5 -41.4 17.069  texture lamp-green fit
 box min 9.5 -41.9 16.989  max 10 -41.4 17.069  texture lamp-green fit
 box min -2.65 -40.64 6.3  max -2.35 -40.6 6.6  texture m54 fit
 box min 2.35 -40.64 6.3  max 2.65 -40.6 6.6  texture m54 fit
-box min -2.65 -41.9 5.95  max -2.35 -41.859 6.25  texture m54 fit
-box min 2.35 -41.9 5.95  max 2.65 -41.859 6.25  texture m54 fit
+box min -2.65 -42.306 5.95  max -2.35 -42.266 6.25  texture m54 fit
+box min 2.35 -42.306 5.95  max 2.65 -42.266 6.25  texture m54 fit
 box min -5.69 -57.302 -0.813  max -4.877 -56.896 2.42  texture m61 tile 1.219 tile-v 3.251 shift 0.667 0.75
 box min 4.877 -57.302 -0.813  max 5.69 -56.896 2.42  texture m61 tile 1.219 tile-v 3.251 shift 0 0.75
 box min -3.658 -53.457 3.251  max -2.845 -53.426 4.47  texture m72 fit
