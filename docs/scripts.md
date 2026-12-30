@@ -116,6 +116,7 @@ The server never waits long for scripts:
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
+- **Lines:** `trace` counts like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
 - **The log:** 100 lines a minute for all scripts together.
 
 Some functions have limits of their own, because Luau can't interrupt them:

@@ -313,7 +313,7 @@ fn a_door_that_is_held_open_shuts_on_nobody() {
     let script = "entity_type('hatch', 'x')
         state('blocks', 0, 'x')
         function used(self) move_to(self, vector.create(0, 0, 2.2), 4) end
-        function released(self) move_to(self, vector.zero, 4) end
+        function released(self) move_to(self, vector.zero, 1) end
         function blocked(self)
             set(self, 'blocks', get(self, 'blocks') + 1)
             move_to(self, vector.create(0, 0, 2.2), 4)
@@ -327,11 +327,11 @@ fn a_door_that_is_held_open_shuts_on_nobody() {
     game.play(1.0, false);
     game.play(1.5, true);
     game.check_seen(Vec3::Z * 2.2);
-    game.play(1.5, false);
+    game.play(3.0, false);
     game.check_seen(Vec3::ZERO);
     // Now below it when it comes down.
     game.play(1.5, true);
-    game.command(0.27, FORWARD);
+    game.command(0.08, FORWARD);
     game.play(2.0, false);
     let x = game.players[0].player().unwrap().position.x;
     assert!((0.7..1.8).contains(&x), "{x}");
