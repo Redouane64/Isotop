@@ -10,14 +10,14 @@ use glam::Vec3;
 use meshoptimizer::{SIMPLIFY_PERMISSIVE, SIMPLIFY_PRUNE, simplify_with_attributes};
 
 /// How much a change of these counts, compared with one of the shape by the size
-/// of the whole model. Found by trying them on the default player: a higher one
+/// of the whole model. Found by trying them on the default player and a limb: a higher one
 /// keeps that part better and the others worse.
 const NORMALS: f32 = 0.2;
 const UVS: f32 = 1.0;
-const BONES: f32 = 0.5;
+const BONES: f32 = 2.0;
 /// A normal, a place on the texture, and what stands for the bones.
 const NUMBERS: usize = 3 + 2 + BONE_NUMBERS;
-const BONE_NUMBERS: usize = 8;
+const BONE_NUMBERS: usize = 15;
 
 /// How far the shape may move, compared with its size, before the model counts
 /// as impossible to reduce.
@@ -191,7 +191,9 @@ impl<'a> Whole<'a> {
 fn bone_numbers(skin: &Skin) -> [f32; BONE_NUMBERS] {
     let mut numbers = [0.0; BONE_NUMBERS];
     for (bone, weight) in skin.bones.into_iter().zip(skin.weights) {
-        let mix = (u32::from(bone) + 1).wrapping_mul(0x9e37_79b1) >> 16;
+        // A BCH code: the mixes of any two bones differ in at least 5 places.
+        let bits = (0..7).filter(|bit| bone >> bit & 1 == 1);
+        let mix = bits.fold(0, |mix, bit| mix ^ (0b1_1101_0001 << bit));
         let share = f32::from(weight) / f32::from(Skin::WHOLE) / (BONE_NUMBERS as f32).sqrt();
         for (i, number) in numbers.iter_mut().enumerate() {
             *number += if mix >> i & 1 == 1 { share } else { -share };
