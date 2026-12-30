@@ -13,6 +13,8 @@ concurrency:
 env:
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -D warnings
   CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -D warnings
+  # Puts the C++ library that Luau needs into the programs, because a server may lack it.
+  CXXSTDLIB_x86_64_unknown_linux_gnu: dylib:+verbatim=libstdc++.a
 defaults:
   run:
     shell: bash
@@ -43,7 +45,9 @@ jobs:
   linux:
     needs: changes
     if: &changed ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
-    runs-on: ubuntu-24.04
+    # Programs need at least the C library of the system that built them, so this
+    # is the oldest system they run on.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps: &steps
       - uses: actions/checkout@v7
@@ -53,7 +57,10 @@ jobs:
       - run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
-          echo "RUST=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_ENV"
+          RUST=$(rustc --version | cut -d ' ' -f 2)
+          # What one Ubuntu built may not run on an older one.
+          if [ "$RUNNER_OS" = Linux ]; then RUST+=-$ImageOS; fi
+          echo "RUST=$RUST" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v6
         id: cache
         with:
@@ -81,16 +88,13 @@ jobs:
         run: |
           rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin
           .github/clippy-other-systems.sh
-      # Every other step builds with both renderers, which hides code that needs the missing one.
-      - name: Programs compile with a single renderer
+      # Every other step builds with both renderers and scripts, which hides code that needs a missing one.
+      - name: Programs compile with a single renderer and without scripts
         if: runner.os == 'Linux'
         run: |
           for renderer in gl soft; do
-            cargo check --locked -p isotope_editor -p isotope_game --all-targets --no-default-features --features "$renderer"
+            cargo check --locked -p isotope_editor -p isotope_game -p isotope_server --all-targets --no-default-features --features "$renderer"
           done
-      - name: Programs compile with scripts
-        if: runner.os == 'Linux'
-        run: cargo check --locked -p isotope_editor -p isotope_game -p isotope_server --features isotope_editor/luau,isotope_game/luau,isotope_server/luau
       - if: runner.os == 'Linux'
         run: cargo test --workspace --locked
       - if: runner.os == 'Windows'
@@ -109,12 +113,15 @@ jobs:
       - name: Pack the programs
         if: github.event_name == 'push'
         run: |
-          mkdir dist
+          if [ "$RUNNER_OS" = Windows ]; then end=.exe; else end=; fi
+          mkdir programs
+          cp LICENSE crates/ui/fonts/OFL.txt crates/script_luau/licenses/*.txt target/release/isotope-{editor,game,server}$end programs
           if [ "$RUNNER_OS" = Windows ]; then
-            cp LICENSE crates/ui/fonts/OFL.txt target/release/isotope-{editor,game,server}.exe dist
+            mv programs dist
           else
             # The zip file that GitHub makes would lose the permission to run them.
-            tar -czf dist/isotope.tar.gz LICENSE -C crates/ui/fonts OFL.txt -C "$PWD/target/release" isotope-editor isotope-game isotope-server
+            mkdir dist
+            (cd programs && tar -czf ../dist/isotope.tar.gz *)
           fi
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'

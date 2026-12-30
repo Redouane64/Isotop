@@ -2,8 +2,6 @@
 
 Scripts define what entities in a map do, without any Rust. They are text files in the `scripts` folder of a [project](projects.md), written in [Luau](https://luau.org), a small typed language made for games. They run on the server, and players see what they do.
 
-The programs that you can download don't contain Luau yet. [Build them with it](#building-it) to try this.
-
 ## Your first script
 
 This makes a pillar that sinks into the floor when a player uses it, and comes back later. Save it as `scripts/pillar.luau`:
@@ -90,10 +88,9 @@ Two things can still take longer than the time limit:
 
 ## Building it
 
-The Cargo feature `luau` adds scripts to a program, and needs a C++ compiler:
+All programs contain Luau, which needs a C++ compiler to build. The Cargo feature `luau` can be left out:
 
-    cargo run --release -p isotope_game --features luau -- --project my-game
-    cargo run --release -p isotope_server --features luau -- --project my-game
-    cargo run --release -p isotope_editor --features luau -- compile-map --folder my-game
+    cargo run --release -p isotope_game --no-default-features --features gl,soft
+    cargo run --release -p isotope_server --no-default-features
 
-It is off, because on Linux the programs would then need more than a clean system has: the C++ library `libstdc++.so.6`, or version 2.38 of the C library. Setting `CXXSTDLIB_x86_64_unknown_linux_gnu` to `dylib:+verbatim=libstdc++.a` puts the C++ library into the program. But that library, as Ubuntu 24.04 has it, needs `__isoc23_strtoul`, which Ubuntu 22.04 lacks. Building the programs on Ubuntu 22.04 with that setting should solve both, but nobody has tried it.
+On Linux, a program that you build then needs the C++ library `libstdc++.so.6`, which every desktop has but not every server, and a C library at least as new as yours. The programs that you can download need neither: `.github/workflows/ci.yml` builds them on Ubuntu 22.04, with the C++ library inside. To do the same, set `CXXSTDLIB_x86_64_unknown_linux_gnu` to `dylib:+verbatim=libstdc++.a`. On Fedora, that needs the package `libstdc++-static`.

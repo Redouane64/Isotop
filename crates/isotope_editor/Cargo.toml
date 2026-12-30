@@ -14,11 +14,10 @@ name = "isotope-editor"
 path = "src/main.rs"
 
 [features]
-default = ["gl", "soft"]
+default = ["gl", "soft", "luau"]
 gl = ["dep:render_gl"]
 soft = ["dep:render_soft"]
-# Off, because it would make programs for Linux need more than a clean system has.
-# docs/scripts.md explains it.
+# Needs a C++ compiler.
 luau = ["dep:script_luau"]
 
 [dependencies]
