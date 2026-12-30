@@ -378,7 +378,7 @@ fn entities(list: &mut List) {
                     (Value::Number(speed), _) => *speed,
                     (_, Value::Number(_)) => return Err("`delay` needs a `speed`".into()),
                     _ => {
-                        host.world.body_mut(*id).map_err(text)?.motion = Motion::still(*offset);
+                        host.world.body_mut(*id).map_err(text)?.jump(*offset);
                         return Ok(vec![]);
                     }
                 };

@@ -74,7 +74,7 @@ impl World {
     }
 
     fn touching(&self, id: EntityId) -> Vec<PlayerId> {
-        let Some(body) = self.body(id).ok().filter(|body| !body.hidden) else {
+        let Some(body) = self.body(id).ok().filter(|body| body.is_touchable()) else {
             return Vec::new();
         };
         let place = body.motion.at(self.tick());

@@ -63,7 +63,7 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     if world.get(id, "starts_away")? {
         (home, other) = (other, home);
         if !world.get(id, "begun")? {
-            world.body_mut(id)?.motion = Motion::still(home);
+            world.body_mut(id)?.jump(home);
             return world.set(id, "begun", true);
         }
     }
