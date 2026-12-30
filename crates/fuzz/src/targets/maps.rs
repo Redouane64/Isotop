@@ -118,6 +118,7 @@ pub const BUILD: Target = Target {
         "map_build::lamps::all",
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
+        "map_build::solve::Water::all",
     ],
     shape: WORDS,
     seeds: || vec![SMALL.into()],
