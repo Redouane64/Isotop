@@ -63,6 +63,10 @@ impl After {
         let body = self.world.body(self.find(name)).unwrap();
         body.motion.at(self.world.tick())
     }
+
+    fn is_hidden(&self, name: &str) -> bool {
+        self.world.body(self.find(name)).unwrap().hidden
+    }
 }
 
 const fn example(function: &'static str, code: &'static str, works: fn(&After) -> bool) -> Example {
@@ -183,6 +187,18 @@ end"#,
         |after| after.says("98 health, 46 armor"),
     ),
     example(
+        "hide",
+        r#"function used(self)
+	hide(self)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
+end"#,
+        |after| after.is_hidden("sample"),
+    ),
+    example(
         "hurt",
         r#"-- Like hot steam: 20 points for every second in front of it.
 function tick(self)
@@ -198,6 +214,18 @@ function used(self)
 	hurt(user(self), 90)
 end"#,
         |after| after.says("someone got too hot"),
+    ),
+    example(
+        "is_hidden",
+        r#"-- A barrier that is there or not.
+function activated(self)
+	if is_hidden(self) then
+		show(self)
+	else
+		hide(self)
+	end
+end"#,
+        |after| after.is_hidden("sample"),
     ),
     example(
         "is_playing",
@@ -237,9 +265,11 @@ end"#,
     example(
         "move_to",
         r#"function used(self)
-	move_to(self, vector.create(0, 0, 1.5), 3)
+	-- Below the floor at once, and up from there.
+	move_to(self, vector.create(0, 0, -2))
+	move_to(self, vector.zero, 4)
 end"#,
-        |after| after.offset("sample") == Vec3::Z * 1.5,
+        |after| after.offset("sample") == Vec3::ZERO,
     ),
     example(
         "name",
@@ -410,6 +440,15 @@ end"#,
                 .unwrap()
                 == 1.0
         },
+    ),
+    example(
+        "show",
+        r#"-- Two lamps in the same place, one of them lit.
+function activated(self)
+	hide(self)
+	show(find("gate"))
+end"#,
+        |after| after.is_hidden("sample") && !after.is_hidden("gate"),
     ),
     example(
         "time",

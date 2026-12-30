@@ -244,6 +244,7 @@ Properties of `door` and `lift`:
 | `move` | `"0 0 2.5"` for a door, `"0 0 3"` for a lift | How far it goes, and which way |
 | `speed` | 2 | Metres per second, up to 36 |
 | `wait` | 3 | Seconds until it returns. If negative, it stays until it is activated again. |
+| `starts_away` | `false` | Whether it is at the other place at first. It then goes to where the map puts it when it is activated, and returns to the other place. So a door that is open at first still gets the light of a closed one. |
 | `touch` | `false` | Whether players also start it by touching it or stepping on it |
 | `use` | `false` | Whether players also start it with [the use key](#the-use-key) |
 
