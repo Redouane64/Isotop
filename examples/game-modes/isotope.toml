@@ -1,0 +1,12 @@
+# The settings of this project.
+# https://github.com/Redouane64/Isotop/blob/main/docs/projects.md explains them.
+
+format = 1
+name = "Game modes"
+version = "0.1.0"
+author = "The Isotope project"
+license = "MIT"
+
+# The map that opens first.
+start_map = "maps/hill.map"
+modules = []

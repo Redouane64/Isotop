@@ -1,0 +1,49 @@
+isotope-map 1
+
+# King of the hill: whoever stands alone on the metal plate collects seconds.
+# scripts/hill.luau has the rules.
+#
+# A square yard from -12 to 12 on both sides, with the hill in the middle. Steps
+# lead up from the four sides, and crates give cover on the way.
+
+ambient 24 26 32
+sky color 150 180 225  brightness 1.6
+sun direction -0.5 0.35 -0.8  color 255 230 190  brightness 2.4
+
+spawn at -10 -10 0  facing 45
+spawn at 10 10 0    facing -135
+spawn at -10 10 0   facing -45
+spawn at 10 -10 0   facing 135
+spawn at 0 -10.5 0  facing 90
+spawn at 0 10.5 0   facing -90
+spawn at -10.5 0 0  facing 0
+spawn at 10.5 0 0   facing 180
+
+# ---- The yard ----
+
+box min -12 -12 -0.4  max 12 12 0        texture tiles tile 2
+box min -12.4 -12.4 -0.4  max -12 12.4 5  texture bricks
+box min 12 -12.4 -0.4  max 12.4 12.4 5    texture bricks
+box min -12 -12.4 -0.4  max 12 -12 5      texture bricks
+box min -12 12 -0.4  max 12 12.4 5        texture bricks
+
+# ---- The hill: two steps, and the plate that counts ----
+
+box min -4 -4 0  max 4 4 0.4              texture concrete
+box min -3.2 -3.2 0.4  max 3.2 3.2 0.8    texture concrete
+
+entity hill  name hill  goal 30  pause 6
+box min -2.4 -2.4 0.8  max 2.4 2.4 1      texture metal  entity hill
+
+# ---- Cover ----
+
+box min -7.6 -1 0  max -6.4 0.2 1.2       texture crate
+box min -7.4 0.2 0  max -6.4 1.2 1        texture crate
+box min 6.4 -0.2 0  max 7.6 1 1.2         texture crate
+box min 6.4 -1.2 0  max 7.4 -0.2 1        texture crate
+box min -0.2 6.4 0  max 1 7.6 1.2         texture crate
+box min -1 -7.6 0  max 0.2 -6.4 1.2       texture crate
+box min -8 6.6 0  max -5 7 2.4            texture bricks
+box min 5 -7 0  max 8 -6.6 2.4            texture bricks
+box min 6.6 5 0  max 7 8 2.4              texture bricks
+box min -7 -8 0  max -6.6 -5 2.4          texture bricks

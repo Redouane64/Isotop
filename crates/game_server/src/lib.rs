@@ -7,6 +7,7 @@ mod abuse;
 mod effects;
 mod movers;
 mod sounds;
+mod texts;
 
 use abuse::{Dropped, Wave};
 use effects::Effects;
@@ -29,6 +30,7 @@ use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Duration;
+use texts::Texts;
 use world::{
     Body, EntityId, EntityTypes, MAX_PUSH, MapEntity, MapWarnings, PlayerId, SharedPhysics, World,
 };
@@ -156,6 +158,7 @@ struct Player {
     inputs: Allowance,
     /// `None` until the first snapshot.
     seen: Option<Seen>,
+    texts: Texts,
 }
 
 /// A player as others see them, since the last snapshot.
@@ -507,6 +510,7 @@ impl Server {
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
             seen: None,
+            texts: Texts::default(),
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -758,7 +762,7 @@ impl Server {
         let motions = self.movers.news(self.tick);
         let presses = self.movers.presses(self.tick, &self.world);
         let mut packets = Vec::new();
-        for (id, player) in self.players.iter().enumerate() {
+        for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
@@ -785,6 +789,14 @@ impl Server {
             if !effects.is_empty() {
                 let session = player.session;
                 packets.push((player.address, ToClient::Effects { session, effects }));
+            }
+            if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
+                let message = ToClient::Texts {
+                    session: player.session,
+                    tick: self.tick,
+                    texts,
+                };
+                packets.push((player.address, message));
             }
         }
         for (address, message) in packets {

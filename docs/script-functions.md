@@ -743,6 +743,33 @@ function used(self)
 end
 ```
 
+## show_text
+
+`show_text(place, text?, player?)`
+
+Keeps a text on the screen, such as a score, until it is replaced or taken away. Players who join later see it too.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | text | `top left`, `top`, `top right`, `bottom left`, `bottom` or `bottom right` |
+| `text` | text, optional | At most 150 bytes in 6 lines. Without one, the place is empty again |
+| `player` | player, optional | Who sees it, instead of the text for everyone in this place. Everyone unless given |
+
+```luau
+state("uses", 0, "How often anyone used it")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	show_text("top", `Uses: {get(self, "uses")}`)
+	show_text("bottom", "Press E again", user(self))
+	set_timer(self, 0.2)
+end
+
+function timer(self)
+	show_text("bottom", nil, user(self))
+end
+```
+
 ## state
 
 `state(property, default?, description)`

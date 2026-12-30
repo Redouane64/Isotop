@@ -19,7 +19,7 @@ mod shapes;
 mod sky;
 mod sounds;
 pub mod view;
-mod views;
+pub mod views;
 mod water;
 
 use assets::Assets;
@@ -291,6 +291,7 @@ impl App for Client {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
+                views::texts(&mut self.ui, screen, self.session.texts());
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 self.sounds.listen(eye, self.yaw);
                 if let Some((map, movers)) = self.session.machines() {

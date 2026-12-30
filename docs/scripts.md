@@ -95,6 +95,21 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near an explosion. They change neither the aim nor the way anyone walks.
 
+`show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.
+
+## Game modes
+
+A game mode is a script like any other: its entity sits in a map and keeps the rules. [examples/game-modes](../examples/game-modes) has two, each with a map:
+
+| Mode | Script | What it shows |
+|---|---|---|
+| King of the hill | `hill.luau` | Counts seconds for whoever stands alone on a platform, ends rounds and starts new ones |
+| Race | `race.luau`, `flag.luau` | Players pass flags in their order. Keeps the best time |
+
+Play them with `isotope-game --project examples/game-modes --map maps/hill.map`, or `maps/race.map`.
+
+What a mode remembers about players goes in a table of the script with the player as the key, as in both examples, because properties can't keep players. The table is lost when a script [takes too long](#limits) and starts again. Leave out those who have left, with `is_playing`.
+
 ## Mistakes
 
 The log names the file and the line, and `compile-map` lists what it finds without playing:
@@ -125,6 +140,7 @@ The server never waits long for scripts:
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
 - **Effects:** each player gets the last 5 flashes, shakes and messages of the last third of a second, and sees at most 3 flashes in a second.
+- **Texts that stay:** 150 bytes in 6 lines for each of the six places.
 - **Lines:** `trace` counts like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
 - **The log:** 100 lines a minute for all scripts together.
 

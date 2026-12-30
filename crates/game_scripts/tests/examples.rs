@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EffectKind, EntityId, Player, PlayerId, World};
+use world::{EffectKind, EntityId, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -502,6 +502,25 @@ end"#,
             let [all, one] =
                 [all, "You pressed the button"].map(|text| EffectKind::Message(text.into()));
             after.effects == [(all, false), (one, true)]
+        },
+    ),
+    example(
+        "show_text",
+        r#"state("uses", 0, "How often anyone used it")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	show_text("top", `Uses: {get(self, "uses")}`)
+	show_text("bottom", "Press E again", user(self))
+	set_timer(self, 0.2)
+end
+
+function timer(self)
+	show_text("bottom", nil, user(self))
+end"#,
+        |after| {
+            let text = ScreenText::new("Uses: 1").unwrap();
+            after.world.written(PLAYER) == [(ScreenPlace::Top, text)]
         },
     ),
 ];

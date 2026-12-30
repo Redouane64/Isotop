@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::noticing::Noticed;
+use crate::screen::Screens;
 use crate::{
     Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value,
@@ -67,6 +68,7 @@ pub struct World {
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sounds: Vec<Sound>,
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
+    pub(crate) screens: Screens,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -98,6 +100,7 @@ impl World {
             physics: None,
             sounds: Vec::new(),
             effects: Vec::new(),
+            screens: Screens::default(),
             broken: HashSet::new(),
             ridden: None,
             activations: 0,
@@ -360,6 +363,9 @@ impl World {
     /// The program that runs the world tells it this before each step.
     pub fn set_players(&mut self, players: Vec<Player>) {
         self.players = players;
+        let players = &self.players;
+        self.screens
+            .keep(|id| players.iter().any(|player| player.id == id));
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are

@@ -15,6 +15,7 @@
 //! them with a key: see [`World::take_press`] and [`World::take_release`]. Logic
 //! can look around with [`World::trace`] and make itself heard with
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
+//! [`World::write`] leaves a text on their screens, such as a score.
 //!
 //! ```
 //! use std::time::Duration;
@@ -47,6 +48,7 @@ mod links;
 mod map;
 mod noticing;
 mod players;
+mod screen;
 mod sound;
 mod trace;
 mod types;
@@ -61,6 +63,7 @@ pub use glam::Vec3;
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};
 pub use players::{Player, PlayerId};
+pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound};
 pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};

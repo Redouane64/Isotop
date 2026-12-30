@@ -14,7 +14,8 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds and Effects when there are any
+//!            <------------   Snapshot, and Sounds, Effects and Texts when there
+//!                         are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -30,10 +31,10 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{Effect, EffectKind, MAX_SOUNDS, Sound};
+use world::{Effect, EffectKind, MAX_SOUNDS, ScreenPlace, ScreenText, Sound};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 12;
+pub const VERSION: u16 = 13;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -101,6 +102,13 @@ pub enum ToClient {
     Effects {
         session: u64,
         effects: Vec<Shown>,
+    },
+    /// All that stays on the screen of this player now, in the order of
+    /// `ScreenPlace::ALL`. The one with the latest tick counts.
+    Texts {
+        session: u64,
+        tick: u32,
+        texts: Vec<(ScreenPlace, ScreenText)>,
     },
     Bye {
         session: u64,
@@ -370,6 +378,7 @@ const SNAPSHOT: u8 = 131;
 const SERVER_BYE: u8 = 132;
 const SOUNDS: u8 = 133;
 const EFFECTS: u8 = 134;
+const TEXTS: u8 = 135;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -527,6 +536,18 @@ impl ToClient {
                 };
                 effects.iter().fold(w, add).0
             }
+            Self::Texts {
+                session,
+                tick,
+                texts,
+            } => {
+                let w = Writer::new(TEXTS).u64(*session).u32(*tick);
+                let w = w.u8(texts.len() as u8);
+                let add = |w: Writer, (place, text): &(ScreenPlace, ScreenText)| {
+                    w.u8(*place as u8).text(text.as_str())
+                };
+                texts.iter().fold(w, add).0
+            }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
     }
@@ -641,6 +662,28 @@ impl ToClient {
                 }
                 Self::Effects { session, effects }
             }
+            TEXTS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(ScreenPlace::ALL.len())?;
+                let mut texts: Vec<(ScreenPlace, ScreenText)> = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let place = ScreenPlace::ALL.get(usize::from(r.u8()?));
+                    let place = *place.ok_or(Invalid::Malformed)?;
+                    if texts.last().is_some_and(|(last, _)| *last >= place) {
+                        return Err(Invalid::Malformed);
+                    }
+                    let text = r.text(ScreenText::MAX_BYTES)?;
+                    // A server has already removed what is not plain text.
+                    let plain = ScreenText::new(text).ok();
+                    let plain = plain.filter(|plain| plain.as_str() == text);
+                    texts.push((place, plain.ok_or(Invalid::Malformed)?));
+                }
+                Self::Texts {
+                    session,
+                    tick,
+                    texts,
+                }
+            }
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -737,8 +780,23 @@ mod tests {
                 Effect::flash([255, 0, 7], 0.5).unwrap(),
                 Effect::shake(Vec3::new(1.0, -2.0, 3.0), 2.5, 1.5, 40.0).unwrap(),
             ]),
+            texts(&"é".repeat(ScreenText::MAX_BYTES / 2)),
+            ToClient::Texts {
+                session: 1,
+                tick: 9,
+                texts: Vec::new(),
+            },
             ToClient::Bye { session: 3 },
         ]
+    }
+
+    fn texts(text: &str) -> ToClient {
+        let text = |place| (place, ScreenText::new(text).unwrap());
+        ToClient::Texts {
+            session: 1,
+            tick: 9,
+            texts: ScreenPlace::ALL.map(text).to_vec(),
+        }
     }
 
     fn effects(effects: Vec<Effect>) -> ToClient {
@@ -828,6 +886,28 @@ mod tests {
             check(message(), kind + 2, bad, false);
         }
         check(flash(), 5 + 8, &[255], false);
+    }
+
+    #[test]
+    fn texts_that_no_server_can_write_are_refused() {
+        // After the start of a packet, the session and the tick.
+        let count = 5 + 8 + 4;
+        let check = |at: usize, bytes: &[u8], is_good: bool| {
+            let mut packet = texts("a\nb").encode();
+            packet[at..at + bytes.len()].copy_from_slice(bytes);
+            let result = ToClient::decode(&packet);
+            assert_eq!(result.is_ok(), is_good, "{bytes:?} at {at}: {result:?}");
+        };
+        let place = count + 1;
+        let text = place + 2;
+        check(text, b"xyz", true);
+        for bad in [&b"\0"[..], b"\x1b", b"\t", b"\xff", b"   "] {
+            check(text, bad, false);
+        }
+        check(place, &[6], false);
+        // The same place twice, and too many.
+        check(place, &[1], false);
+        check(count, &[7], false);
     }
 
     #[test]

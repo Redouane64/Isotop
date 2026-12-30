@@ -14,6 +14,7 @@ use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
+use game_client::views;
 use glam::Vec3;
 use hitboxes::Body;
 use physics_api::PlayerState;
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
 use ui::{Font, Ui};
+use world::{ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 720;
@@ -253,6 +255,7 @@ struct Now {
     /// Of what broke.
     pieces: Pieces,
     effects: Effects,
+    texts: Vec<(ScreenPlace, ScreenText)>,
     /// By the clock of the effects.
     clock: Duration,
 }
@@ -270,6 +273,7 @@ impl Now {
             figure: None,
             pieces: Pieces::default(),
             effects: Effects::default(),
+            texts: Vec::new(),
             clock: Duration::ZERO,
         })
     }
@@ -280,6 +284,7 @@ impl Now {
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
+        self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(self.yaw);
     }
 }
@@ -334,6 +339,7 @@ fn take(
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
+            views::texts(ui, screen, &now.texts);
             now.effects.draw_messages(ui, screen, now.clock);
             now.effects.camera(position, yaw, pitch, now.clock)
         }
