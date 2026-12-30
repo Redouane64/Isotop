@@ -5,6 +5,7 @@
 //! steerable in the air, sliding along walls, walking up steps and climbing
 //! ladders.
 
+use box_tree::BoxTree;
 use glam::Vec3;
 use map_api::{Brush, MAX_COORDINATE, Map, Plane, VolumeKind};
 use modules::{Module, Provides, RegisterError, Registry};
@@ -70,7 +71,7 @@ const NUDGE: f32 = 0.004;
 const LOOK: f32 = 0.005;
 
 pub struct Classic {
-    solids: Vec<Solid>,
+    fixed: Fixed,
     movers: Vec<Mover>,
     ladders: Vec<Ladder>,
 }
@@ -79,6 +80,33 @@ struct Ladder {
     bounds: Bounds,
     /// Towards what the player climbs.
     facing: Vec3,
+}
+
+/// The shapes that never move.
+struct Fixed {
+    solids: Vec<Solid>,
+    places: BoxTree,
+}
+
+impl Fixed {
+    fn new(solids: Vec<Solid>) -> Self {
+        let places = BoxTree::new(solids.iter().map(|s| (s.bounds.min, s.bounds.max)));
+        Self { solids, places }
+    }
+
+    /// Exactly like `Solid::sweep` with every shape in turn: the others would do
+    /// nothing, and the order decides between shapes that are equally near.
+    fn sweep<'a>(&'a self, from: Vec3, to: Vec3, half: Vec3, hit: &mut Hit<'a>) {
+        for solid in self.near(&reach(from, to, half)) {
+            solid.sweep(from, to, half, hit);
+        }
+    }
+
+    /// In the order of the map.
+    fn near(&self, space: &Bounds) -> impl Iterator<Item = &Solid> {
+        let near = self.places.near(space.min, space.max);
+        near.into_iter().map(|i| &self.solids[i])
+    }
 }
 
 /// The shapes of one entity, and how far they are from where the map puts them.
@@ -102,6 +130,19 @@ struct Solid {
     /// The normal and the texture of each face. Empty for what is not part of
     /// the map.
     faces: Vec<(Vec3, usize)>,
+}
+
+/// The space in which a moving box can touch something.
+fn reach(from: Vec3, to: Vec3, half: Vec3) -> Bounds {
+    let reach = half + GAP;
+    Bounds {
+        min: from.min(to) - reach,
+        max: from.max(to) + reach,
+    }
+}
+
+fn contains(outer: &Bounds, inner: &Bounds) -> bool {
+    inner.min.cmpge(outer.min).all() && inner.max.cmple(outer.max).all()
 }
 
 /// The first thing in the way of a player's box.
@@ -212,10 +253,8 @@ impl Solid {
 
     /// Moves a box of the given half size and keeps the nearest hit.
     fn sweep<'a>(&'a self, from: Vec3, to: Vec3, half: Vec3, hit: &mut Hit<'a>) {
-        let reach = half + GAP;
-        if (from.max(to) + reach).cmplt(self.bounds.min).any()
-            || (from.min(to) - reach).cmpgt(self.bounds.max).any()
-        {
+        let Bounds { min, max } = reach(from, to, half);
+        if max.cmplt(self.bounds.min).any() || min.cmpgt(self.bounds.max).any() {
             return;
         }
         let (mut enter, mut leave) = (f32::MIN, 1.0f32);
@@ -271,7 +310,7 @@ impl Classic {
             }
         };
         Self {
-            solids: solids(&map.brushes),
+            fixed: Fixed::new(solids(&map.brushes)),
             movers: map.movers.iter().map(mover).collect(),
             ladders: map.volumes.iter().map(ladder).collect(),
         }
@@ -281,9 +320,10 @@ impl Classic {
     fn step_among(&self, wanted: impl Fn(usize) -> bool) -> Step<'_> {
         let movers = self.movers.iter().enumerate();
         Step {
-            world: &self.solids,
+            fixed: &self.fixed,
             movers: movers.filter(|(i, _)| wanted(*i)).map(|(_, m)| m).collect(),
             ladders: &self.ladders,
+            near: None,
             others: Vec::new(),
             seconds: 0.0,
         }
@@ -347,9 +387,12 @@ impl Classic {
 
 /// One player's step: the world, and the others who are in the way.
 struct Step<'a> {
-    world: &'a [Solid],
+    fixed: &'a Fixed,
     movers: Vec<&'a Mover>,
     ladders: &'a [Ladder],
+    /// A space with all fixed shapes near it, to search only once for the many
+    /// short ways of one step.
+    near: Option<(Bounds, Vec<&'a Solid>)>,
     others: Vec<Solid>,
     seconds: f32,
 }
@@ -358,7 +401,16 @@ impl Step<'_> {
     /// Sweeps the player's box by `by`.
     fn sweep(&self, player: &PlayerState, by: Vec3) -> Hit<'_> {
         sweep(player, by, |from, to, half, hit| {
-            for solid in self.world.iter().chain(&self.others) {
+            let space = reach(from, to, half);
+            match &self.near {
+                Some((near, solids)) if contains(near, &space) => {
+                    for solid in solids {
+                        solid.sweep(from, to, half, hit);
+                    }
+                }
+                _ => self.fixed.sweep(from, to, half, hit),
+            }
+            for solid in &self.others {
                 solid.sweep(from, to, half, hit);
             }
             for mover in &self.movers {
@@ -572,7 +624,14 @@ impl Physics for Classic {
         seconds: f32,
     ) -> Touched {
         let here = player.bounds();
+        // Enough for nearly every step. Longer ways are searched one by one.
+        let margin = STEP_HEIGHT + GROUND_REACH + player.velocity.abs() * seconds;
+        let near = Bounds {
+            min: here.min - margin,
+            max: here.max + margin,
+        };
         let step = Step {
+            near: Some((near, self.fixed.near(&near).collect())),
             // Players who already overlap must be able to walk apart.
             others: others
                 .iter()
@@ -671,9 +730,7 @@ impl Physics for Classic {
     fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
         let half = Vec3::splat(LOOK);
         let mut hit = Hit::nothing();
-        for solid in &self.solids {
-            solid.sweep(from, from + by, half, &mut hit);
-        }
+        self.fixed.sweep(from, from + by, half, &mut hit);
         let mut seen = None;
         for (i, mover) in self.movers.iter().enumerate() {
             let before = hit.fraction;
@@ -1585,5 +1642,134 @@ mod tests {
             }
         }
         assert!(moved > 100_000 && blocked > 100, "{moved} {blocked}");
+    }
+
+    /// Up to 60 shapes in little space. Most lie on a grid, so many touch each
+    /// other or are equally near. Each has its own texture.
+    fn random_heap(random: &mut Random) -> Map {
+        let mut text = String::from(
+            "isotope-map 1
+            spawn at 0 0 0
+            box min -9 -9 -1 max 9 9 0 texture floor
+            ladder min 1 1 0 max 2 2 4 facing 90\n",
+        );
+        for i in 0..random.next() >> 33 & 63 {
+            let mut number = |low: f32, high: f32| match i % 4 {
+                0 => random.between(low, high),
+                _ => (random.between(low, high) * 2.0).round() / 2.0,
+            };
+            let (x, y, z) = (number(-8.0, 6.0), number(-8.0, 6.0), number(-0.5, 3.0));
+            let [a, b, c] = [x, y, z].map(|low| low + number(0.5, 3.0));
+            let kind =
+                ["box", "box", "wedge rises -y", "box turn 45", "box turn 90"][i as usize % 5];
+            text += &format!("{kind} min {x} {y} {z} max {a} {b} {c} texture t{i}");
+            text += &match i % 9 {
+                8 => format!(" entity m{i}\nentity mover name m{i}\n"),
+                _ => "\n".into(),
+            };
+        }
+        map_text::parse(text.as_bytes()).unwrap()
+    }
+
+    /// The same world, but every search finds every shape.
+    fn without_search(map: &Map) -> Classic {
+        let mut world = Classic::new(map);
+        let everywhere = (Vec3::NEG_INFINITY, Vec3::INFINITY);
+        let count = world.fixed.solids.len();
+        world.fixed.places = BoxTree::new(vec![everywhere; count]);
+        let nowhere = Vec3::splat(1e9);
+        assert!(
+            world
+                .fixed
+                .places
+                .near(nowhere, nowhere)
+                .into_iter()
+                .eq(0..count)
+        );
+        world
+    }
+
+    /// To the last bit, or client and server would move players differently.
+    #[test]
+    fn the_search_changes_nothing() {
+        let bits = |v: Vec3| v.to_array().map(f32::to_bits);
+        let mut random = Random(161);
+        let (mut hits, mut stuck, mut grounds) = (0, 0, 0);
+        for round in 0..300 {
+            let map = random_heap(&mut random);
+            let mut worlds = [Classic::new(&map), without_search(&map)];
+            for mover in 0..map.movers.len() {
+                let to = Vec3::from([(); 3].map(|()| random.between(-2.0, 2.0).round()));
+                worlds
+                    .iter_mut()
+                    .for_each(|world| world.place_mover(mover, to));
+            }
+            for i in 0..200 {
+                let mut place = |most: f32| match i % 2 {
+                    0 => Vec3::from([(); 3].map(|()| random.between(-most, most))),
+                    _ => Vec3::from([(); 3].map(|()| random.between(-most, most).round())),
+                };
+                let (from, by) = (place(9.0), place([0.1, 2.0, 20.0][i % 3]));
+                let found = worlds.each_ref().map(|world| {
+                    let step = world.step_among(|_| true);
+                    let hit = step.sweep(&PlayerState::at(from), by);
+                    let of_map =
+                        |s: &&Solid| world.fixed.solids.iter().position(|o| std::ptr::eq(o, *s));
+                    hits += u32::from(hit.solid.is_some());
+                    stuck += u32::from(hit.stuck);
+                    (
+                        (hit.fraction.to_bits(), bits(hit.normal), hit.stuck),
+                        (hit.solid.is_some(), hit.solid.as_ref().and_then(of_map)),
+                        (world.looked_at(from, by), world.check_start(from)),
+                    )
+                });
+                assert_eq!(found[0], found[1], "round {round}: {from} {by}");
+            }
+
+            let mut start = PlayerState::at(Vec3::new(0.0, 0.0, 4.0));
+            start.velocity = Vec3::from([(); 3].map(|()| random.between(-50.0, 50.0)));
+            let mut players = [start; 2];
+            let mut command = RUN;
+            let other = PlayerState::at(Vec3::new(2.0, 0.0, 0.0)).bounds();
+            for tick in 0..300 {
+                if tick % 20 == 0 {
+                    command = random.command();
+                }
+                let to = Vec3::Z * (tick as f32 * 0.05).sin();
+                let ends = [0, 1].map(|i| {
+                    let (world, player) = (&mut worlds[i], &mut players[i]);
+                    let touched = world.move_player(player, &command, &[other], TICK);
+                    let moved = world.move_mover(0, to, &mut [player]);
+                    grounds += u32::from(touched.ground.is_some());
+                    (
+                        touched,
+                        moved,
+                        world.ridden(player),
+                        bits(player.position),
+                        bits(player.velocity),
+                    )
+                });
+                assert_eq!(ends[0], ends[1], "round {round}, tick {tick}");
+                assert_eq!(players[0], players[1]);
+            }
+        }
+        assert!(
+            hits > 10_000 && stuck > 10_000 && grounds > 10_000,
+            "{hits} {stuck} {grounds}"
+        );
+    }
+
+    #[test]
+    fn a_step_that_is_not_a_number_finds_the_same() {
+        let map = random_heap(&mut Random(2));
+        let found = [Classic::new(&map), without_search(&map)].map(|world| {
+            let mut player = PlayerState::at(Vec3::new(f32::NAN, 0.0, 1.0));
+            player.velocity = Vec3::new(1.0, f32::INFINITY, 0.0);
+            format!(
+                "{:?} {player:?}",
+                world.move_player(&mut player, &RUN, &[], TICK)
+            )
+        });
+        assert_eq!(found[0], found[1]);
     }
 }

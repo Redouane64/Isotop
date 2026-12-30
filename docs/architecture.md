@@ -372,6 +372,7 @@ The server decides everything, as in Half-Life. Clients send only their inputs, 
 - **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
 - **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
+- **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Abusive traffic](multiplayer-security.md) lists the limits and what is not protected yet, above all encryption.
 - **Downloads:** a server can send content and scripts, but never native code.
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.
 - **Limits:** each script has a memory cap and a time limit.

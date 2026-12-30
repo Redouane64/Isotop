@@ -46,7 +46,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 |---|---|
 | `isotope_game`, `isotope_server` | The game and the dedicated server |
 | `isotope_editor` | The Isotope Editor. So far it is a [command line](docs/commands.md) without a window. |
-| `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
+| `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them, with [limits on abuse](docs/multiplayer-security.md) |
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
@@ -55,6 +55,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
+| `box_tree` | Finds the shapes near a place quickly, for physics and the light on players |
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |

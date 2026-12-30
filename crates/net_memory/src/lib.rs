@@ -59,6 +59,33 @@ impl Network {
             index: state.inboxes.len() - 1,
         }
     }
+
+    /// Sends with any sender, also a forged one. Only the port of an address
+    /// says which endpoint it is, so an endpoint can have many addresses.
+    pub fn send_from(&self, from: SocketAddr, to: SocketAddr, packet: &[u8]) {
+        let mut state = self.0.borrow_mut();
+        let state = &mut *state;
+        state.random = state
+            .random
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        if (state.random >> 33) % 100 < state.loss_percent {
+            return;
+        }
+        let due = state.now + state.delay;
+        let inbox = usize::from(to.port())
+            .checked_sub(1)
+            .and_then(|i| state.inboxes.get_mut(i));
+        if let Some(inbox) = inbox
+            && inbox.len() < MAX_WAITING
+        {
+            inbox.push_back(Packet {
+                due,
+                from,
+                bytes: packet.to_vec(),
+            });
+        }
+    }
 }
 
 impl net_api::Network for Network {
@@ -97,28 +124,7 @@ impl Endpoint {
 
 impl Transport for Endpoint {
     fn send(&mut self, to: SocketAddr, packet: &[u8]) -> io::Result<()> {
-        let mut state = self.network.0.borrow_mut();
-        let state = &mut *state;
-        state.random = state
-            .random
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        if (state.random >> 33) % 100 < state.loss_percent {
-            return Ok(());
-        }
-        let due = state.now + state.delay;
-        let inbox = usize::from(to.port())
-            .checked_sub(1)
-            .and_then(|i| state.inboxes.get_mut(i));
-        if let Some(inbox) = inbox
-            && inbox.len() < MAX_WAITING
-        {
-            inbox.push_back(Packet {
-                due,
-                from: self.address(),
-                bytes: packet.to_vec(),
-            });
-        }
+        self.network.send_from(self.address(), to, packet);
         Ok(())
     }
 

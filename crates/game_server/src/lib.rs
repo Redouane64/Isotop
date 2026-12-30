@@ -3,8 +3,10 @@
 
 //! The server decides everything. Clients only say which keys they press.
 
+mod abuse;
 mod movers;
 
+use abuse::{Allowance, Dropped, Limit, Rate, Wave, owner};
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
 use glam::Vec3;
@@ -45,6 +47,48 @@ const MAX_QUEUE: usize = 16;
 const CREDIT_PER_TICK: u32 = 102;
 const COMMAND_COST: u32 = 100;
 const MAX_CREDIT: u32 = 8 * COMMAND_COST;
+/// A real client stops long before it is this many commands ahead, which is 10
+/// seconds.
+const MAX_AHEAD: u32 = 10 * TICKS_PER_SECOND;
+/// Input packets of one player. A real client sends one for every tick.
+const INPUTS: Rate = Rate {
+    burst: 120.0,
+    per_second: 2.0 * TICKS_PER_SECOND as f32,
+};
+/// Answers to greetings, whose address may be forged. A client that waits sends
+/// about 3 per second.
+const GREETINGS: Rate = Rate {
+    burst: 32.0,
+    per_second: 10.0,
+};
+const ALL_GREETINGS: Rate = Rate {
+    burst: 1000.0,
+    per_second: 10_000.0,
+};
+/// Joins from addresses that are confirmed.
+const JOINS: Rate = Rate {
+    burst: 16.0,
+    per_second: 1.0,
+};
+const ALL_JOINS: Rate = Rate {
+    burst: 64.0,
+    per_second: 32.0,
+};
+/// One address may take half of the places, but at least this many, so that
+/// friends behind one router can play together.
+const MIN_PLACES_PER_ADDRESS: usize = 4;
+/// Whoever joins gets snapshots for this long before any input has arrived, so
+/// that the game starts at once. Longer would let a repeated old packet send
+/// someone a stream of them.
+const HEAD_START: Duration = Duration::from_secs(1);
+/// Someone heard from this lately is still playing.
+const ACTIVE: Duration = Duration::from_secs(2);
+/// Dropping more packets than this in one update means a flood. The system only
+/// keeps a few hundred, or a handful of large ones, so for a while the server
+/// then looks more often, or it would lose those of the players.
+const FLOOD: usize = 2;
+const FLOOD_WATCH: Duration = Duration::from_secs(1);
+const FLOOD_WAIT: Duration = Duration::from_millis(1);
 
 pub struct Config<'a> {
     pub map: &'a Map,
@@ -94,6 +138,9 @@ struct Player {
     last_run: u32,
     credit: u32,
     last_heard: Duration,
+    /// Input has arrived.
+    playing: bool,
+    inputs: Allowance,
 }
 
 pub struct Server {
@@ -108,7 +155,11 @@ pub struct Server {
     /// Makes tokens that nobody else can.
     secret: [u8; 16],
     players: Vec<Option<Player>>,
+    greetings: Limit,
+    joins: Limit,
     malformed: u64,
+    wave: Wave,
+    flood_until: Duration,
     tick: u32,
     now: Duration,
     /// When the next tick is due. `None` until the first update.
@@ -152,7 +203,11 @@ impl Server {
             map_checksum: config.map_checksum,
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
+            greetings: Limit::new(GREETINGS, ALL_GREETINGS),
+            joins: Limit::new(JOINS, ALL_JOINS),
             malformed: 0,
+            wave: Wave::default(),
+            flood_until: Duration::ZERO,
             tick: 0,
             now: Duration::ZERO,
             next_tick: None,
@@ -173,11 +228,15 @@ impl Server {
     }
 
     /// Handles what has arrived and runs the ticks that are due. `now` counts
-    /// from any fixed moment. Returns how long until the next tick.
+    /// from any fixed moment. Returns how long to wait before the next call, which
+    /// is until the next tick, or less during a flood.
     pub fn update(&mut self, now: Duration) -> Duration {
         self.now = now;
-        self.receive();
+        if self.receive() > FLOOD {
+            self.flood_until = now + FLOOD_WATCH;
+        }
         self.drop_silent();
+        self.wave.report_if_over(now);
         let mut next = self.next_tick.unwrap_or(now);
         if now > next + TICK * MAX_CATCH_UP {
             tracing::warn!(late = ?(now - next), "the server cannot keep up");
@@ -188,7 +247,10 @@ impl Server {
             next += TICK;
         }
         self.next_tick = Some(next);
-        next - now
+        match now < self.flood_until {
+            true => (next - now).min(FLOOD_WAIT),
+            false => next - now,
+        }
     }
 
     /// Tells everyone that the server is closing.
@@ -196,47 +258,52 @@ impl Server {
         for index in 0..self.players.len() {
             self.remove(index, "server closed");
         }
+        self.wave.report();
     }
 
     fn send(&mut self, to: SocketAddr, message: &ToClient) {
-        if let Err(error) = self.transport.send(to, &message.encode()) {
-            tracing::debug!(%error, "a packet could not be sent");
+        if self.transport.send(to, &message.encode()).is_err() {
+            self.wave.count(Dropped::Unsent, self.now);
         }
     }
 
-    fn receive(&mut self) {
+    /// Returns how many packets it dropped.
+    fn receive(&mut self) -> usize {
         let mut buffer = [0; MAX_PACKET + 1];
+        let mut dropped = 0;
         for _ in 0..MAX_PACKETS {
             let (size, from) = match self.transport.receive(&mut buffer) {
                 Ok(Some(received)) => received,
-                Ok(None) => return,
+                Ok(None) => break,
                 Err(error) => {
                     tracing::warn!(%error, "receiving failed");
-                    return;
+                    break;
                 }
             };
-            match ToServer::decode(&buffer[..size]) {
+            let result = match ToServer::decode(&buffer[..size]) {
                 Ok(message) => self.handle(from, message),
                 Err(Invalid::OtherVersion { nonce }) => {
                     let reason = Refusal::Version;
-                    self.send(from, &ToClient::Refused { nonce, reason });
+                    self.greet(from, &ToClient::Refused { nonce, reason })
                 }
                 Err(Invalid::Malformed) => {
                     self.malformed += 1;
-                    // Ever more rarely, so that a flood does not fill the log.
-                    if self.malformed.is_power_of_two() {
-                        tracing::warn!(total = self.malformed, "dropped malformed packets");
-                    }
+                    Err(Dropped::Malformed)
                 }
+            };
+            if let Err(reason) = result {
+                self.wave.count(reason, self.now);
+                dropped += 1;
             }
         }
+        dropped
     }
 
-    fn handle(&mut self, from: SocketAddr, message: ToServer) {
+    fn handle(&mut self, from: SocketAddr, message: ToServer) -> Result<(), Dropped> {
         match message {
             ToServer::Hello { nonce } => {
                 let token = self.token(from, nonce, self.token_period());
-                self.send(from, &ToClient::Challenge { nonce, token });
+                self.greet(from, &ToClient::Challenge { nonce, token })
             }
             ToServer::Join { nonce, token } => self.join(from, nonce, token),
             ToServer::Input {
@@ -244,28 +311,43 @@ impl Server {
                 last,
                 commands,
             } => {
-                let now = self.now;
-                if let Some(player) = self.find(from, session).map(|i| &mut self.players[i])
-                    && let Some(player) = player
-                {
-                    player.last_heard = now;
-                    player.accept(last, commands);
+                let index = self.find(from, session)?;
+                let Some(player) = &mut self.players[index] else {
+                    return Err(Dropped::Unknown);
+                };
+                if !player.inputs.take(INPUTS, self.now) {
+                    return Err(Dropped::Excessive);
                 }
+                player.accept(last, commands)?;
+                player.last_heard = self.now;
+                player.playing = true;
+                Ok(())
             }
             ToServer::Bye { session } => {
-                if let Some(index) = self.find(from, session) {
-                    self.remove(index, "left");
-                }
+                let index = self.find(from, session)?;
+                self.remove(index, "left");
+                Ok(())
             }
         }
     }
 
+    /// Answers someone whose address may be forged. The limit keeps the server
+    /// from bothering whoever really has that address.
+    fn greet(&mut self, to: SocketAddr, answer: &ToClient) -> Result<(), Dropped> {
+        if !self.greetings.take(to.ip(), self.now) {
+            return Err(Dropped::Excessive);
+        }
+        self.send(to, answer);
+        Ok(())
+    }
+
     /// Both must match: the session cannot be guessed, and the address was checked.
-    fn find(&self, address: SocketAddr, session: u64) -> Option<usize> {
-        self.players.iter().position(|p| {
+    fn find(&self, address: SocketAddr, session: u64) -> Result<usize, Dropped> {
+        let index = self.players.iter().position(|p| {
             p.as_ref()
                 .is_some_and(|p| p.address == address && p.session == session)
-        })
+        });
+        index.ok_or(Dropped::Unknown)
     }
 
     fn token_period(&self) -> u64 {
@@ -279,37 +361,46 @@ impl Server {
         hasher.finish()
     }
 
-    fn join(&mut self, from: SocketAddr, nonce: u64, token: u64) {
+    fn join(&mut self, from: SocketAddr, nonce: u64, token: u64) -> Result<(), Dropped> {
         let period = self.token_period();
         let valid = [Some(period), period.checked_sub(1)]
             .into_iter()
             .flatten()
             .any(|period| self.token(from, nonce, period) == token);
         if !valid {
-            return;
+            return Err(Dropped::Unknown);
         }
-        let same_address = self
-            .players
-            .iter()
-            .position(|p| p.as_ref().is_some_and(|p| p.address == from));
+        let mut players = self.players.iter();
+        let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
+        let same = same_address.and_then(|index| self.players[index].as_ref());
+        let waiting = same.filter(|p| p.nonce == nonce && !p.playing);
+        // Our welcome was lost.
+        let welcome_again = waiting.map(|p| (p.session, p.yaw));
+        let active = |p: &Player| self.now.saturating_sub(p.last_heard) < ACTIVE;
+        if welcome_again.is_none() && same.is_some_and(|p| p.nonce == nonce || active(p)) {
+            return Err(Dropped::Unknown); // An old packet, repeated.
+        }
+        // Only now, so that forged and old packets cannot use up someone's joins.
+        if !self.joins.take(from.ip(), self.now) {
+            return Err(Dropped::Excessive);
+        }
+        if let Some((session, yaw)) = welcome_again {
+            self.welcome(from, nonce, session, yaw);
+            return Ok(());
+        }
         if let Some(index) = same_address {
-            if let Some(player) = &self.players[index]
-                && player.nonce == nonce
-            {
-                // Our welcome was lost.
-                let (session, yaw) = (player.session, player.yaw);
-                return self.welcome(from, nonce, session, yaw);
-            }
             self.remove(index, "joined again");
         }
-        let Some(index) = self.players.iter().position(Option::is_none) else {
+        let free = self.players.iter().position(Option::is_none);
+        let Some(index) = free.filter(|_| !self.has_enough_places(from)) else {
             let reason = Refusal::Full;
-            return self.send(from, &ToClient::Refused { nonce, reason });
+            self.send(from, &ToClient::Refused { nonce, reason });
+            return Ok(());
         };
         let mut session = [0; 8];
         if let Err(error) = getrandom::fill(&mut session) {
             tracing::error!(%error, "the system has no random numbers");
-            return;
+            return Ok(());
         }
         let session = u64::from_le_bytes(session);
         let spawn = self.choose_spawn();
@@ -327,9 +418,22 @@ impl Server {
             last_run: 0,
             credit: 0,
             last_heard: self.now,
+            playing: false,
+            inputs: Allowance::new(INPUTS, self.now),
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
+        Ok(())
+    }
+
+    /// Whether one address, or one customer's part of IPv6, already has as many
+    /// players as it may. Programs on this computer are not limited.
+    fn has_enough_places(&self, address: SocketAddr) -> bool {
+        let owner_of = |address: SocketAddr| owner(address.ip());
+        let players = self.players.iter().flatten();
+        let taken = players.filter(|p| owner_of(p.address) == owner_of(address));
+        let allowed = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        !address.ip().to_canonical().is_loopback() && taken.count() >= allowed
     }
 
     fn welcome(&mut self, to: SocketAddr, nonce: u64, session: u64, yaw: f32) {
@@ -513,6 +617,9 @@ impl Server {
         let mut packets = Vec::new();
         for (id, player) in self.players.iter().enumerate() {
             let Some(player) = player else { continue };
+            if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
+                continue;
+            }
             let others = everyone.iter().filter(|o| usize::from(o.id) != id);
             let message = ToClient::Snapshot {
                 session: player.session,
@@ -582,7 +689,11 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
 
 impl Player {
     /// Takes the commands that have not been seen yet.
-    fn accept(&mut self, last: u32, commands: Vec<Command>) {
+    fn accept(&mut self, last: u32, commands: Vec<Command>) -> Result<(), Dropped> {
+        // Taking such a number would make the player ignore all later commands.
+        if last > self.last_run.saturating_add(MAX_AHEAD) {
+            return Err(Dropped::Impossible);
+        }
         let count = commands.len() as u32;
         for (i, command) in (0..count).zip(commands) {
             let Some(number) = last.checked_sub(count - 1 - i) else {
@@ -593,5 +704,6 @@ impl Player {
                 self.queue.push_back((number, command));
             }
         }
+        Ok(())
     }
 }

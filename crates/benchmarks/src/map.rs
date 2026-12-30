@@ -119,3 +119,37 @@ pub fn rooms() -> String {
     }
     map
 }
+
+/// One open field with `side` times `side` things on it, 4 metres apart.
+pub fn field(side: i32) -> String {
+    let half = side * 2;
+    let mut map = String::from("isotope-map 1\nambient 90 90 100\n");
+    writeln!(
+        map,
+        "box min -{half} -{half} -1 max {half} {half} 0 texture tiles"
+    )
+    .unwrap();
+    for i in 0..side * side {
+        let (x, y) = (i % side * 4 - half + 1, i / side * 4 - half + 1);
+        let (right, back) = (x + 2, y + 2);
+        match i % 3 {
+            0 => writeln!(
+                map,
+                "box min {x} {y} 0 max {right} {back} 1.2 texture crate turn 30"
+            ),
+            1 => writeln!(
+                map,
+                "wedge min {x} {y} 0 max {right} {back} 1 texture metal rises +x"
+            ),
+            _ => writeln!(
+                map,
+                "box min {x} {y} 0 max {right} {back} 0.4 texture planks"
+            ),
+        }
+        .unwrap();
+        if i % (side * side / 32) == 0 {
+            writeln!(map, "spawn at {} {} 0", right + 1, back + 1).unwrap();
+        }
+    }
+    map
+}

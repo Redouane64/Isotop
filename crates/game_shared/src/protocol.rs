@@ -28,6 +28,7 @@
 use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
+use std::f32::consts::FRAC_PI_2;
 
 /// Raise this whenever packets, movement or game rules change.
 pub const VERSION: u16 = 7;
@@ -205,6 +206,23 @@ impl Reader<'_> {
             Err(Invalid::Malformed)
         }
     }
+    /// How fast to walk. The one value that is out of range is -128.
+    fn speed(&mut self) -> Result<i8, Invalid> {
+        let v = self.u8()? as i8;
+        if v == i8::MIN {
+            return Err(Invalid::Malformed);
+        }
+        Ok(v)
+    }
+    /// Nobody can look further up than straight up.
+    fn pitch(&mut self) -> Result<f32, Invalid> {
+        let v = self.f32()?;
+        if v.abs() <= FRAC_PI_2 {
+            Ok(v)
+        } else {
+            Err(Invalid::Malformed)
+        }
+    }
     fn vec3(&mut self) -> Result<Vec3, Invalid> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
     }
@@ -318,8 +336,8 @@ impl ToServer {
                 let count = r.count(MAX_COMMANDS)?;
                 let mut commands = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let (forward, side) = (r.u8()? as i8, r.u8()? as i8);
-                    let (yaw, pitch) = (r.f32()?, r.f32()?);
+                    let (forward, side) = (r.speed()?, r.speed()?);
+                    let (yaw, pitch) = (r.f32()?, r.pitch()?);
                     let flags = r.flags(7)?;
                     commands.push(Command {
                         forward,
@@ -610,6 +628,32 @@ mod tests {
             };
             let result = ToServer::decode(&packet.encode());
             assert_eq!(result, Err(Invalid::Malformed));
+        }
+    }
+
+    #[test]
+    fn commands_that_no_client_can_give_are_refused() {
+        let decode = |command| {
+            let packet = ToServer::Input {
+                session: 1,
+                last: 1,
+                commands: vec![command],
+            };
+            ToServer::decode(&packet.encode())
+        };
+        let good = command(0);
+        for pitch in [FRAC_PI_2, -FRAC_PI_2] {
+            assert!(decode(Command { pitch, ..good }).is_ok());
+        }
+        #[rustfmt::skip]
+        let bad = [
+            Command { forward: -128, ..good },
+            Command { side: -128, ..good },
+            Command { pitch: 1.6, ..good },
+            Command { pitch: -1.6, ..good },
+        ];
+        for command in bad {
+            assert_eq!(decode(command), Err(Invalid::Malformed), "{command:?}");
         }
     }
 

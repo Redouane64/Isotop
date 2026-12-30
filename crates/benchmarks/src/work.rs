@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::map;
-use assets::{Assets, Importers};
+use assets::{Assets, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Texture};
 use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
 use game_client::gait::IDLE;
+use game_client::loading::Contents;
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_client::view::View;
@@ -13,11 +14,11 @@ use game_server::{Config, Server};
 use game_shared::protocol::{MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
-use map_api::Map;
+use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
 use net_memory::Network;
 use physics_api::{Bounds, Command, PlayerState};
-use render_api::{Frame, Overlay, Renderer, Target};
+use render_api::{Frame, Material, Overlay, Renderer, Target};
 use std::hint::black_box;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, World};
@@ -94,6 +95,25 @@ pub fn movement() -> Box<dyn FnMut()> {
                     .map(|other| players[other].bounds())
                     .collect();
                 physics.move_player(&mut players[i], &command(i, tick), &others, TICK_SECONDS);
+            }
+        }
+        assert_ne!(players[0].position, start);
+    })
+}
+
+/// A full server on a map with thousands of shapes, for ten seconds. Players
+/// start far apart, so nearly all the work is about the map.
+pub fn movement_field() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::field(80).as_bytes()).unwrap();
+    let physics = (physics_classic::BACKEND.create)(&map);
+    let spawns = map.spawns.iter().take(MAX_PLAYERS);
+    let mut players: Vec<_> = spawns.map(|s| PlayerState::at(s.position)).collect();
+    assert_eq!(players.len(), MAX_PLAYERS);
+    Box::new(move || {
+        let start = players[0].position;
+        for tick in 0..10 * TICKS_PER_SECOND {
+            for (i, player) in players.iter_mut().enumerate() {
+                physics.move_player(player, &command(i, tick), &[], TICK_SECONDS);
             }
         }
         assert_ne!(players[0].position, start);
@@ -223,6 +243,15 @@ fn load_scene(renderer: &mut dyn Renderer, map: &Map) -> Scene {
     Scene::load(renderer, &map, &no_files).unwrap()
 }
 
+fn standing(spawn: &Spawn) -> Figure {
+    Figure {
+        position: spawn.position,
+        yaw: spawn.yaw,
+        ducked: false,
+        animations: vec![IDLE],
+    }
+}
+
 /// Draws the map and some players on the CPU, from four directions.
 pub fn drawing() -> Box<dyn FnMut()> {
     let map = load_map();
@@ -232,17 +261,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
     })
     .unwrap();
     let scene = load_scene(renderer.as_mut(), &map);
-    let figures: Vec<Figure> = map
-        .spawns
-        .iter()
-        .take(16)
-        .map(|spawn| Figure {
-            position: spawn.position,
-            yaw: spawn.yaw,
-            ducked: false,
-            animations: vec![IDLE],
-        })
-        .collect();
+    let figures: Vec<Figure> = map.spawns.iter().take(16).map(standing).collect();
     let figures = scene.pose(&figures, &[]);
     Box::new(move || {
         for turn in 0..4 {
@@ -292,6 +311,74 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
         }
         let image = renderer.capture().unwrap();
         assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
+    })
+}
+
+/// A single triangle. How long real models take is not measured here.
+fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
+    let point = |position: Vec3| Point {
+        position: position.into(),
+        normal: [0.0, -1.0, 0.0],
+        uv: [0.0; 2],
+    };
+    Ok(Model {
+        meshes: vec![Mesh {
+            material: "skin".into(),
+            texture: 0,
+            transparency: assets::Transparency::None,
+            points: [Vec3::ZERO, Vec3::X, Vec3::Z].map(point).to_vec(),
+            skins: Vec::new(),
+            triangles: vec![[0, 1, 2]],
+        }],
+        textures: vec![Texture {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+            reduced_from: None,
+        }],
+        skeleton: None,
+    })
+}
+
+/// Finds the light on a full server's players for 200 frames, in an open field.
+/// It is smaller, because its light has to be calculated first.
+pub fn poses_field() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::field(16).as_bytes()).unwrap();
+    let mut importers = Importers::default();
+    let importer = Importer::new("simple", 1, &["glb"], simple_model);
+    importers.add(importer).unwrap();
+    let files = Embedded(&[("models/player.glb", b"")]);
+    let assets = Assets::new(vec![Box::new(files)], importers, None);
+    let target = Target::Offscreen {
+        width: 1,
+        height: 1,
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+    let settings = Settings {
+        quality: Quality::Preview,
+        threads: 1,
+    };
+    let contents = Contents::load(&map, &assets, settings, |_| true).unwrap();
+    let scene = Scene::new(renderer.as_mut(), contents).unwrap();
+    let mut figures: Vec<Figure> = map.spawns.iter().take(MAX_PLAYERS).map(standing).collect();
+    assert_eq!(figures.len(), MAX_PLAYERS);
+    Box::new(move || {
+        for frame in 0..200 {
+            for figure in &mut figures {
+                figure.position.y += if frame < 100 { -0.1 } else { 0.1 };
+            }
+            black_box(scene.pose(&figures, &[]));
+        }
+        // The light of the map is even, but not the one of players without a floor.
+        let posed = scene.pose(&figures, &[]);
+        let draws = scene.draws(None, &posed, &[], Duration::ZERO);
+        let lights = draws.iter().filter_map(|draw| match draw.material {
+            Material::Model { light, .. } => Some(light.direct),
+            _ => None,
+        });
+        let lights: Vec<Vec3> = lights.collect();
+        assert_eq!(lights.len(), MAX_PLAYERS);
+        assert!(lights.iter().all(|light| light.z > light.x), "{lights:?}");
     })
 }
 

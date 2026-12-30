@@ -215,6 +215,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "box_tree"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -706,6 +713,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "audio_api",
+ "box_tree",
  "content",
  "game_shared",
  "getrandom 0.3.4",
@@ -1858,6 +1866,7 @@ dependencies = [
 name = "physics_classic"
 version = "0.1.0"
 dependencies = [
+ "box_tree",
  "glam",
  "map_api",
  "map_text",

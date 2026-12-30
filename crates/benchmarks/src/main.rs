@@ -21,11 +21,13 @@ const BENCHMARKS: &[(&str, Prepare)] = &[
     ("map-light", work::map_light),
     ("map-visibility", work::map_visibility),
     ("movement", work::movement),
+    ("movement-field", work::movement_field),
     ("entities", work::entities),
     ("messages", work::messages),
     ("multiplayer", work::multiplayer),
     ("drawing", work::drawing),
     ("drawing-rooms", work::drawing_rooms),
+    ("poses-field", work::poses_field),
     ("sounds", work::sounds),
 ];
 
