@@ -23,11 +23,11 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Commands that wait | 16 for each player | |
 | Packets handled in one update | | 2048 |
 
-- **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place.
+- **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
 - **Memory is fixed.** The first two limits use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
-- **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them.
+- **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
 
 ## What the log says
 

@@ -83,10 +83,10 @@ const MIN_PLACES_PER_ADDRESS: usize = 4;
 const HEAD_START: Duration = Duration::from_secs(1);
 /// Someone heard from this lately is still playing.
 const ACTIVE: Duration = Duration::from_secs(2);
-/// More packets than this in one update mean a flood. The system only keeps a
-/// few hundred, so for a while the server then looks more often, or it would
-/// lose those of the players.
-const FLOOD: usize = 4 * MAX_PLAYERS;
+/// Dropping more packets than this in one update means a flood. The system only
+/// keeps a few hundred, or a handful of large ones, so for a while the server
+/// then looks more often, or it would lose those of the players.
+const FLOOD: usize = 2;
 const FLOOD_WATCH: Duration = Duration::from_secs(1);
 const FLOOD_WAIT: Duration = Duration::from_millis(1);
 
@@ -266,16 +266,17 @@ impl Server {
         }
     }
 
-    /// Returns how many packets it took.
+    /// Returns how many packets it dropped.
     fn receive(&mut self) -> usize {
         let mut buffer = [0; MAX_PACKET + 1];
-        for count in 0..MAX_PACKETS {
+        let mut dropped = 0;
+        for _ in 0..MAX_PACKETS {
             let (size, from) = match self.transport.receive(&mut buffer) {
                 Ok(Some(received)) => received,
-                Ok(None) => return count,
+                Ok(None) => break,
                 Err(error) => {
                     tracing::warn!(%error, "receiving failed");
-                    return count;
+                    break;
                 }
             };
             let result = match ToServer::decode(&buffer[..size]) {
@@ -291,9 +292,10 @@ impl Server {
             };
             if let Err(reason) = result {
                 self.wave.count(reason, self.now);
+                dropped += 1;
             }
         }
-        MAX_PACKETS
+        dropped
     }
 
     fn handle(&mut self, from: SocketAddr, message: ToServer) -> Result<(), Dropped> {

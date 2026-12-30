@@ -223,13 +223,16 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
 fn a_flood_of_greetings_does_not_stop_others_from_joining() {
     let mut game = Game::new(4);
     let attacker = game.client(ATTACKER);
+    let mut answered = 0;
     for i in 0..3 {
         for _ in 0..900 {
             attacker.send(&ToServer::Hello { nonce: 1 });
         }
-        game.player(Ipv4Addr::new(198, 51, 100, i).into());
+        let mut newcomer = game.client(Ipv4Addr::new(198, 51, 100, i).into());
+        answered += u32::from(newcomer.token(&mut game).is_some());
     }
-    assert_eq!(game.server.player_count(), 3);
+    // One of them may share the attacker's place in the table by chance.
+    assert!(answered >= 2, "{answered}");
 }
 
 #[test]
@@ -392,6 +395,7 @@ impl Log {
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
+            .without_time()
             .with_max_level(tracing_subscriber::filter::LevelFilter::DEBUG)
             .with_writer(move || writer.clone())
             .finish();
@@ -410,6 +414,31 @@ impl io::Write for Log {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// Large packets fill the system's queue with only a few.
+#[test]
+fn a_flood_of_few_packets_makes_the_server_look_more_often_for_a_while() {
+    let mut game = Game::new(4);
+    let mut player = game.player(ATTACKER);
+    let mut wait_after = |junk| {
+        for _ in 0..junk {
+            player.send_bytes(&[0xff; MAX_PACKET]);
+        }
+        let input = player.walk();
+        player.send(&input);
+        game.now += TICK;
+        game.server.update(game.now)
+    };
+    let short = Duration::from_millis(1);
+    assert!(wait_after(0) > short);
+    assert!(wait_after(3) <= short);
+    for _ in 0..TICKS_PER_SECOND - 2 {
+        assert!(wait_after(0) <= short);
+    }
+    wait_after(0);
+    wait_after(0);
+    assert!(wait_after(0) > short, "it must rest again");
 }
 
 /// Twelve seconds, because a player is only dropped after ten silent ones. The

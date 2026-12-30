@@ -11,6 +11,8 @@ use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 struct Running(Child);
@@ -87,18 +89,27 @@ fn two_players_meet_on_the_dedicated_server() {
     assert!(met, "the second player never saw the first one walk");
 }
 
-/// `abuse.rs` in `game_server` checks more, but without real sockets.
+/// `abuse.rs` in `game_server` checks more, and with a strict clock, but without
+/// real sockets. How fast this one goes depends on the computer, so it ends when
+/// enough has happened, and only fails if that takes much too long.
 #[test]
 fn a_flood_over_udp_does_not_interrupt_a_player() {
     const PER_SECOND: u32 = 100_000;
-    const LENGTH: Duration = Duration::from_secs(4);
+    /// Four seconds' worth.
+    const JUNK: u32 = 4 * PER_SECOND;
+    /// What the server sends in four seconds.
+    const SNAPSHOTS: u32 = 120;
+    /// Slower than this is not a flood: the system could keep it all for a tick.
+    const DEADLINE: Duration = Duration::from_secs(20);
     let folder = std::env::temp_dir().join(format!("isotope-flood-{}", std::process::id()));
     let (server, address) = start(&folder);
+    let over = Arc::new(AtomicBool::new(false));
+    let stop = over.clone();
     let flood = move || {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let start = Instant::now();
         let mut sent = 0u32;
-        while start.elapsed() < LENGTH {
+        while start.elapsed() < DEADLINE && !(sent >= JUNK && stop.load(Relaxed)) {
             while f64::from(sent) < start.elapsed().as_secs_f64() * f64::from(PER_SECOND) {
                 // Only packets that did not fit in the system's queue fail.
                 let _ = socket.send_to(&[sent as u8; 64], address);
@@ -112,7 +123,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
 
     let mut player = net_udp::Udp::bind(([127, 0, 0, 1], 0).into()).unwrap();
     let (mut token, mut session, mut last) = (None, None, 0);
-    let (mut snapshots, mut confirmed) = (0, 0);
+    let (mut snapshots, mut on_time) = (0, 0);
     while !flood.is_finished() {
         let mut buffer = [0; MAX_PACKET];
         while let Some((size, _)) = player.receive(&mut buffer).unwrap() {
@@ -121,11 +132,13 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                 ToClient::Welcome { session: s, .. } => session = Some(s),
                 ToClient::Snapshot { snapshot, .. } => {
                     snapshots += 1;
-                    confirmed = snapshot.command;
+                    // The commands arrive too, less than half a second late.
+                    on_time += u32::from(snapshot.command > 0 && last - snapshot.command < 30);
                 }
                 other => panic!("{other:?}"),
             }
         }
+        over.store(on_time >= SNAPSHOTS, Relaxed);
         let message = match (session, token) {
             (Some(session), _) => {
                 last += 1;
@@ -145,11 +158,9 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
     let sent = flood.join().unwrap();
     drop(server);
     std::fs::remove_dir_all(folder).unwrap();
-    println!("{sent} junk packets, {snapshots} snapshots, {confirmed} of {last} commands");
-    assert!(sent >= PER_SECOND * 3, "too slow to test this: {sent}");
-    // 30 per second, with much room for a busy computer.
-    assert!(snapshots > 60, "{snapshots}");
-    assert!(last - confirmed < 30, "{confirmed} of {last}");
+    println!("{sent} junk packets, {on_time} of {snapshots} snapshots on time");
+    assert!(sent >= JUNK, "too slow to test this: {sent}");
+    assert!(on_time >= SNAPSHOTS, "{on_time} of {snapshots}");
 }
 
 #[test]
