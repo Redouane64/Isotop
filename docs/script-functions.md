@@ -563,6 +563,22 @@ function timer(self)
 end
 ```
 
+## shatter
+
+`shatter(entity)`
+
+Like `remove`, but players see and hear its shapes break into pieces.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+```luau
+function used(self)
+	shatter(self)
+end
+```
+
 ## state
 
 `state(property, default?, description)`

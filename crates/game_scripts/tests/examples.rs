@@ -44,6 +44,8 @@ struct After {
     log: String,
     /// The names of what was heard.
     sounds: Vec<String>,
+    /// How many entities broke into pieces.
+    broken: usize,
 }
 
 impl After {
@@ -335,6 +337,13 @@ end"#,
         |after| after.says("half a second is over"),
     ),
     example(
+        "shatter",
+        r#"function used(self)
+	shatter(self)
+end"#,
+        |after| after.broken == 1 && after.world.find("sample").next().is_none(),
+    ),
+    example(
         "state",
         r#"state("uses", 0, "How often players have used it")
 
@@ -431,10 +440,11 @@ fn run(example: &Example) -> After {
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }
-    let mut sounds = Vec::new();
+    let (mut sounds, mut broken) = (Vec::new(), 0);
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
+            broken += world.broken().len();
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
             if step == STEPS / 2 {
                 if let Some(user) = world.player(PLAYER).filter(|user| user.push != Vec3::ZERO) {
@@ -447,7 +457,12 @@ fn run(example: &Example) -> After {
     });
     // For questions about who used something.
     world.set_players(vec![user, other]);
-    After { world, log, sounds }
+    After {
+        world,
+        log,
+        sounds,
+        broken,
+    }
 }
 
 #[test]

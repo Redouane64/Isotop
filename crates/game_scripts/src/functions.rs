@@ -513,6 +513,19 @@ fn entities(list: &mut List) {
             _ => unexpected(),
         },
     );
+    list.while_running(
+        "shatter",
+        "Like `remove`, but players see and hear its shapes break into pieces.",
+        vec![entity()],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                host.world.shatter(*id).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
 }
 
 fn engine(list: &mut List) {

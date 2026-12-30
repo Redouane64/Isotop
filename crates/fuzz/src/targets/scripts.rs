@@ -202,7 +202,7 @@ log ( `{ name ( self ) } at { time ( ) }` )
 end
 function timer ( self )
 local other = find ( "new" )
-if other and exists ( other ) then remove ( other ) end
+if other and exists ( other ) then shatter ( other ) end
 activate ( self , user ( self ) )
 end
 function released ( self )
@@ -245,6 +245,7 @@ pub const ENTITY_TYPE: Target = Target {
         ")",
         "create",
         "remove",
+        "shatter",
         "activate",
         "set",
         "get",
