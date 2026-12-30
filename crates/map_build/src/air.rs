@@ -283,6 +283,9 @@ impl Air {
             return Err("has air in an impossible place".into());
         }
         let bits = take(cells.div_ceil(8))?;
+        if (cells..bits.len() * 8).any(|i| bits[i / 8] >> (i % 8) & 1 == 1) {
+            return Err("has air outside of the map".into());
+        }
         let open: Vec<bool> = (0..cells)
             .map(|i| bits[i / 8] >> (i % 8) & 1 == 1)
             .collect();

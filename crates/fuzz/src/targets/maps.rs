@@ -255,6 +255,7 @@ pub const LEVEL: Target = Target {
     name: "level",
     readers: &[
         "map_build::file::Level::decode",
+        "map_build::air::Air::decode",
         "map_visibility::file::Visibility::decode",
         "map_visibility::areas::Areas::decode",
     ],
@@ -278,10 +279,15 @@ pub const LEVEL: Target = Target {
             vertices: vec![vertex(0., 0.), vertex(4., 0.), vertex(4., 4.)],
             indices: vec![0, 1, 2],
         };
+        let block = "isotope-map 1\nspawn at 0 0 2\nbox min 0 0 0 max 2 1 1 texture a";
+        let block = map_text::parse(block.as_bytes()).unwrap();
+        let settings = Settings::new(Quality::Preview);
+        let air = map_build::build(&block, &[], settings).unwrap().air;
         let level = |parts| Level {
             parts,
             pages: vec![vec![0; PAGE_BYTES]],
             visibility: visibility.clone(),
+            air: air.clone(),
         };
         [level(vec![part(0), part(9)]), level(vec![])]
             .map(|level| without_pages(&level.encode()).into())
@@ -316,6 +322,8 @@ fn check_level(level: &Level) {
         let area = visibility.area(eye);
         assert!(area.is_none_or(|area| visibility.visible(area).has(area)));
         assert!(visibility.sees_box(eye, eye, eye));
+        let light = level.air.light(eye).into_iter().flatten();
+        assert!(light.into_iter().all(|side| side.is_finite()));
     }
     assert!(level.pages.iter().all(|p| p.len() == PAGE_BYTES));
     for part in &level.parts {
