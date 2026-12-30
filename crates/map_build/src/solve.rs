@@ -12,6 +12,7 @@
 use crate::lamps::{self, FAR, Lamp};
 use crate::pieces::{self, Frame, Piece};
 use crate::rays::Rays;
+use crate::seams::{self, Seam};
 use crate::sheets::{BOUNCE_SPACING, Grid, LIFT, OfFace, Sheet};
 use crate::surface::Surface;
 use crate::workers::{MAX_WORK, TOO_CROWDED, Workers};
@@ -491,6 +492,10 @@ impl<'a> Solver<'a> {
             })?;
             bounced = self.whole(&coarse, found, |sheet| &sheet.coarse);
         }
+        let seams = self.seams(workers)?;
+        seams::close(&seams, &self.sheets, &mut bounced, |sheet, place| {
+            (&sheet.coarse, sheet.coarse_position(place))
+        });
         let ambient = self.scene.map.ambient;
         let lights = self.sheets.iter().zip(direct).zip(bounced);
         let lights = lights.map(|((sheet, direct), bounced)| {
@@ -499,9 +504,24 @@ impl<'a> Solver<'a> {
                 let bounced = bounced.as_ref().map(|b| sheet.blend(b, i));
                 *light += ambient + bounced.unwrap_or_default();
             }
-            Some(lights)
+            // As in lightmaps, where it is blended.
+            Some(lights.into_iter().map(root).collect())
         });
-        Ok(lights.collect())
+        let mut lights: Vec<Option<Lights>> = lights.collect();
+        seams::close(&seams, &self.sheets, &mut lights, |sheet, place| {
+            (&sheet.grid, sheet.locate(place))
+        });
+        for light in lights.iter_mut().flatten().flatten() {
+            *light *= *light;
+        }
+        Ok(lights)
+    }
+
+    /// Everywhere that two sheets look like one surface.
+    fn seams(&self, workers: &mut Workers) -> Result<Vec<Seam>, &'static str> {
+        let edges = seams::Edges::new(&self.sheets, self.effort.spacing);
+        let found = workers.run(0.0, self.sheets.len(), |i, work| edges.seams(i, work))?;
+        Ok(found.into_iter().flatten().collect())
     }
 
     /// Puts rows together, and fills in the points that are covered.
@@ -533,7 +553,7 @@ impl<'a> Solver<'a> {
         let place = |x: usize| Vec2::new((left + x as i32) as f32, (bottom + y as i32) as f32);
         let ends = [columns.start, columns.end - 1].map(|x| sheet.position(place(x)));
         let (min, max) = pieces::bounds(&ends);
-        let room = sheet.grid.spacing + LIFT;
+        let room = sheet.grid.spacing.max_element() + LIFT;
         *work += self.lamps.len() as u64 / 8;
         let normal = sheet.frame.normal;
         let lamps = self.lamps.iter();
@@ -552,6 +572,7 @@ impl<'a> Solver<'a> {
             let mut spots: Vec<Vec3> = spots.collect();
             spots.retain(|&spot| !self.scene.is_seam(&sheet.piece, spot, work));
             (!spots.is_empty()).then(|| {
+                let normal = sheet.facing(sheet.position(place(x)));
                 let lamps = lamps.iter_mut();
                 lamps
                     .map(|(lamp, last)| self.direct(lamp, last, &spots, normal, work))
@@ -608,10 +629,13 @@ impl<'a> Solver<'a> {
         if !self.is_lit(sheet) {
             return Some(Vec3::ZERO);
         }
-        let Frame { right, up, normal } = sheet.frame;
+        let Frame { right, up, normal } = Frame::new(sheet.facing(place));
+        let plane = sheet.frame.normal;
         let sum: Vec3 = (rays.iter())
             .map(|ray| {
                 let along = right * ray.x + up * ray.y + normal * ray.z;
+                // On a curve, some would go into the flat face. They bounce off it.
+                let along = along - plane * (2.0 * plane.dot(along).min(0.0));
                 let hit = scene.solid.first(spot, along, FAR, work);
                 let distance = hit.as_ref().map_or(FAR, |hit| hit.distance);
                 let place = spot + along * distance;
@@ -717,6 +741,12 @@ fn lit(scene: &Scene, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> 
         }
         lit = next;
     }
+}
+
+/// The square root of each color, or 0 if it is negative.
+pub fn root(light: Vec3) -> Vec3 {
+    let light = light.max(Vec3::ZERO);
+    Vec3::new(light.x.sqrt(), light.y.sqrt(), light.z.sqrt())
 }
 
 /// Points without light take that of the nearest ones that have it. `None` if
