@@ -88,6 +88,10 @@ pub(crate) struct Shapes {
 }
 
 impl Shapes {
+    pub fn meshes(&self) -> Vec<MeshId> {
+        self.meshes.into_iter().flatten().collect()
+    }
+
     pub fn new(renderer: &mut dyn Renderer) -> Result<Self, RenderError> {
         let mut ids = [[MeshId(0); 3]; 4];
         for ((kind, outlines), ids) in Kind::ALL.into_iter().zip(OUTLINES).zip(&mut ids) {

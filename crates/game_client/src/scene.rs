@@ -19,6 +19,7 @@ use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
+use std::collections::HashSet;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,6 +27,8 @@ use std::time::Duration;
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
+    /// The lightmaps.
+    pages: Vec<TextureId>,
     /// The light on all that moves.
     air: Air,
     /// What broken pieces look like.
@@ -162,6 +165,7 @@ impl Scene {
         Ok(Self {
             surfaces: shown,
             parts,
+            pages,
             air: level.air,
             shapes: Shapes::new(renderer)?,
             figure,
@@ -172,6 +176,31 @@ impl Scene {
             solid,
             waters,
         })
+    }
+
+    /// Frees everything that the renderer keeps for it.
+    pub fn destroy(self, renderer: &mut dyn Renderer) {
+        let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
+        let mut meshes = self.shapes.meshes();
+        textures.insert(self.shapes.shard);
+        textures.extend(self.pages);
+        for part in &self.parts {
+            meshes.extend(&part.meshes);
+        }
+        for draw in &self.figure {
+            meshes.push(draw.mesh);
+            if let Material::Unlit { albedo } | Material::Model { albedo, .. } = draw.material {
+                textures.insert(albedo);
+            }
+        }
+        let panorama = self.sky.and_then(|sky| sky.panorama);
+        textures.extend(panorama.map(|panorama| panorama.texture));
+        for mesh in meshes.into_iter().collect::<HashSet<_>>() {
+            renderer.destroy_mesh(mesh);
+        }
+        for texture in textures {
+            renderer.destroy_texture(texture);
+        }
     }
 
     /// Shows the newest version of every material and texture. The light stays

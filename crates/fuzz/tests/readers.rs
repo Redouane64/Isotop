@@ -35,6 +35,14 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::live::Assets::read", "copies files as they are"),
     (
+        "isotope_editor::window::Editor::check",
+        "leaves the map to content::parse",
+    ),
+    (
+        "isotope_editor::window::look::Look::at",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
         "isotope_editor::reduce::reduce_model",
         "leaves the file to model_gltf::import_source",
     ),

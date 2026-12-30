@@ -31,7 +31,7 @@ Isotope ships as three programs. Each is one executable that needs no separate l
 | Game | Engine, game rules, scripts, maps, models, textures and sounds |
 | Dedicated server | Engine core, game rules, scripts and maps, without graphics or audio |
 
-The Isotope Editor has no window yet, only its [command line](commands.md).
+The Isotope Editor has a [window](editor.md) that shows maps and every change to them. Building maps with the mouse is still to come; until then, that is done with its [commands](commands.md), by coding agents or in the text of the map.
 
 Blender is the only outside tool, and only people making models need it. Players need just the game file. Maps and mods they add later are extra data files that the game loads and checks.
 

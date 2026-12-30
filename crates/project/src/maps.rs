@@ -11,6 +11,7 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
@@ -26,6 +27,9 @@ const MAX_DEPTH: usize = 8;
 /// Versions of one map that can be undone, and their bytes together.
 const MAX_STEPS: usize = 100;
 const MAX_KEPT_BYTES: u64 = 64 << 20;
+
+/// The window of the editor and an agent can change maps from two threads.
+static CHANGING: Mutex<()> = Mutex::new(());
 
 /// Tells versions of a file apart. Any change gives another one.
 pub fn revision(bytes: &[u8]) -> String {
@@ -119,6 +123,7 @@ impl Workspace {
         old_revision: &str,
         text: &[u8],
     ) -> Result<(), commands::Error> {
+        let _alone = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
         let old = kept.read()?;
@@ -146,6 +151,7 @@ impl Workspace {
         map: &str,
         step: Step,
     ) -> Result<Vec<u8>, commands::Error> {
+        let _alone = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
         let Some((_, follows, file)) = kept.versions(step).map_err(fail)?.pop() else {

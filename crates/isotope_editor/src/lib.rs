@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The Isotope Editor. So far it has no window, only commands.
+//! The Isotope Editor: commands, and a window that shows maps while they change.
 
 mod blocks;
 pub mod command_line;
@@ -11,6 +11,8 @@ mod models;
 mod play;
 mod reduce;
 mod screenshot;
+pub mod serve;
+pub mod window;
 
 use commands::{Command, Commands, Context, RegisterError};
 use modules::{Module, Registry};
@@ -26,6 +28,7 @@ pub const MODULES: &[&dyn Module] = &[
     &render_gl::GlModule,
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
+    &platform_winit::WinitModule,
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,

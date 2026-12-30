@@ -44,6 +44,7 @@ fn request(args: &[&str]) -> Result<Request, Error> {
         Asked::Run(request) => Ok(request),
         Asked::Help(text) => panic!("{text}"),
         Asked::Serve { project, .. } => panic!("{project}"),
+        Asked::Edit { project, .. } => panic!("{project}"),
     }
 }
 
@@ -205,7 +206,7 @@ fn no_command_has_an_input_with_the_name_of_an_option() {
     let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
     let commands = isotope_editor::commands(&mut registry).unwrap();
     for info in commands.list() {
-        for option in ["workspace", "input", "json", "confirm", "help"] {
+        for option in ["workspace", "input", "json", "confirm", "help", "edit"] {
             let taken = &info.input_schema["properties"][option];
             assert!(taken.is_null(), "{} has an input {option}", info.name);
         }
@@ -230,6 +231,10 @@ fn agents_connect_only_when_asked_and_with_no_calls_confirmed() {
         &["--mcp", "game", "echo"],
         &["--mcp", "game", "--input", "{}"],
         &["--mcp", "game", "--mcp", "other"],
+        &["--edit"],
+        &["--edit", "game", "echo"],
+        &["--edit", "game", "--mcp", "game"],
+        &["--edit", "game", "--edit", "other"],
     ] {
         assert!(
             matches!(ask(args), Err(Error::InvalidInput { .. })),

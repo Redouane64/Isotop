@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The interface of tools, made with egui and drawn by any of our renderers.
+//! `docs/editor.md` says why. Games use the crate `ui`.
+
+use egui::epaint::{ImageData, Primitive};
+use egui::{
+    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, Modifiers, PointerButton,
+    Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2, vec2,
+};
+use platform_api::{Event, Key, MouseButton};
+use render_api::{
+    Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureData, TextureId, Wrap,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+pub use egui;
+
+pub struct Egui {
+    context: egui::Context,
+    /// Of the next frame.
+    events: Vec<egui::Event>,
+    modifiers: Modifiers,
+    /// In pixels.
+    pointer: Pos2,
+    scale: f32,
+    /// The pictures of egui, whole, because renderers can't change part of one.
+    pictures: HashMap<Picture, (ColorImage, Option<TextureId>)>,
+    overlay: Overlay,
+}
+
+impl Default for Egui {
+    fn default() -> Self {
+        let context = egui::Context::default();
+        let mut fonts = FontDefinitions::empty();
+        for (name, file) in ["sans", "arabic"].into_iter().zip(ui::OWN_FONTS) {
+            let data = Arc::new(FontData::from_static(file));
+            fonts.font_data.insert(name.into(), data);
+            for family in [FontFamily::Proportional, FontFamily::Monospace] {
+                fonts.families.entry(family).or_default().push(name.into());
+            }
+        }
+        context.set_fonts(fonts);
+        Self {
+            context,
+            events: Vec::new(),
+            modifiers: Modifiers::NONE,
+            pointer: Pos2::ZERO,
+            scale: 1.0,
+            pictures: HashMap::new(),
+            overlay: Overlay::default(),
+        }
+    }
+}
+
+impl Egui {
+    /// Pass every event that is not for something else, such as looking around.
+    pub fn event(&mut self, event: &Event) {
+        let event = match *event {
+            Event::PointerMoved { x, y } => {
+                self.pointer = pos2(x, y);
+                egui::Event::PointerMoved(self.in_points())
+            }
+            Event::MouseButton { button, pressed } => egui::Event::PointerButton {
+                pos: self.in_points(),
+                button: match button {
+                    MouseButton::Left => PointerButton::Primary,
+                    MouseButton::Right => PointerButton::Secondary,
+                    MouseButton::Middle => PointerButton::Middle,
+                },
+                pressed,
+                modifiers: self.modifiers,
+            },
+            Event::Scrolled { dx, dy } => egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(dx, dy) / self.scale,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: self.modifiers,
+            },
+            Event::Typed(c) if !c.is_control() => egui::Event::Text(c.into()),
+            Event::Key { key, pressed } => {
+                match key {
+                    Key::Shift => self.modifiers.shift = pressed,
+                    Key::Alt => self.modifiers.alt = pressed,
+                    Key::Control => {
+                        self.modifiers.ctrl = pressed;
+                        self.modifiers.command = pressed;
+                    }
+                    _ => {}
+                }
+                let Some(key) = translated(key) else {
+                    let changed = egui::Event::ModifiersChanged(self.modifiers);
+                    return self.events.push(changed);
+                };
+                egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: self.modifiers,
+                }
+            }
+            Event::FocusLost => {
+                self.modifiers = Modifiers::NONE;
+                self.events
+                    .push(egui::Event::ModifiersChanged(self.modifiers));
+                egui::Event::PointerGone
+            }
+            _ => return,
+        };
+        self.events.push(event);
+    }
+
+    fn in_points(&self) -> Pos2 {
+        self.pointer / self.scale
+    }
+
+    /// Draws one frame. `size` is that of the window in pixels, and `scale` how
+    /// many of them a point has. Pass the result on in `render_api::Frame`.
+    pub fn show(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        size: [u32; 2],
+        scale: f32,
+        now: Duration,
+        content: impl FnMut(&mut egui::Ui),
+    ) -> Result<&Overlay, RenderError> {
+        self.scale = scale;
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                vec2(size[0] as f32, size[1] as f32) / scale,
+            )),
+            time: Some(now.as_secs_f64()),
+            events: std::mem::take(&mut self.events),
+            ..Default::default()
+        };
+        let window = input.viewports.entry(ViewportId::ROOT).or_default();
+        window.native_pixels_per_point = Some(scale);
+        let mut output = self.context.run_ui(input, content);
+        let mut changes = std::mem::take(&mut output.textures_delta);
+        self.change_pictures(&mut changes, renderer)?;
+        let shapes = std::mem::take(&mut output.shapes);
+        let primitives = self.context.tessellate(shapes, output.pixels_per_point);
+        self.draw(primitives, output.pixels_per_point);
+        for id in std::mem::take(&mut changes.free) {
+            if let Some((_, Some(shown))) = self.pictures.remove(&id) {
+                renderer.destroy_texture(shown);
+            }
+        }
+        Ok(&self.overlay)
+    }
+
+    fn change_pictures(
+        &mut self,
+        changes: &mut TexturesDelta,
+        renderer: &mut dyn Renderer,
+    ) -> Result<(), RenderError> {
+        for (id, changes) in std::mem::take(&mut changes.set) {
+            for change in changes {
+                let ImageData::Color(part) = change.image;
+                let picture = self.pictures.entry(id);
+                let (image, _) = picture.or_insert_with(|| ((*part).clone(), None));
+                let Some([left, top]) = change.pos else {
+                    *image = (*part).clone();
+                    continue;
+                };
+                let [width, height] = part.resolution();
+                for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+                    image[(left + x, top + y)] = part[(x, y)];
+                }
+            }
+            let Some((image, shown)) = self.pictures.get_mut(&id) else {
+                continue;
+            };
+            let pixels = image.pixels().iter();
+            let rgba: Vec<u8> = pixels.flat_map(|c| c.to_srgba_unmultiplied()).collect();
+            let [width, height] = image.resolution().map(|n| n as u32);
+            let new = renderer.create_texture(&TextureData {
+                width,
+                height,
+                rgba: &rgba,
+                wrap: Wrap::Clamp,
+                has_smaller: false,
+            })?;
+            if let Some(old) = shown.replace(new) {
+                renderer.destroy_texture(old);
+            }
+        }
+        Ok(())
+    }
+
+    fn draw(&mut self, primitives: Vec<ClippedPrimitive>, scale: f32) {
+        let Overlay {
+            vertices,
+            indices,
+            parts,
+        } = &mut self.overlay;
+        vertices.clear();
+        indices.clear();
+        parts.clear();
+        for ClippedPrimitive {
+            clip_rect,
+            primitive,
+        } in primitives
+        {
+            // Nothing here asks egui to call us back while it draws.
+            let Primitive::Mesh(mesh) = primitive else {
+                continue;
+            };
+            let Some((_, Some(texture))) = self.pictures.get(&mesh.texture_id) else {
+                continue;
+            };
+            let (first, start) = (vertices.len() as u32, indices.len() as u32);
+            indices.extend(mesh.indices.iter().map(|i| i + first));
+            let furthest = Overlay::MAX_POSITION;
+            vertices.extend(mesh.vertices.iter().map(|vertex| OverlayVertex {
+                position:
+                    [vertex.pos.x, vertex.pos.y].map(|n| (n * scale).clamp(-furthest, furthest)),
+                uv: [vertex.uv.x, vertex.uv.y],
+                color: vertex.color.to_srgba_unmultiplied(),
+            }));
+            let Rect { min, max } = clip_rect;
+            parts.push(OverlayPart {
+                texture: *texture,
+                clip: [min.x, min.y, max.x, max.y].map(|n| (n * scale).round() as u32),
+                indices: start..indices.len() as u32,
+            });
+        }
+    }
+}
+
+fn translated(key: Key) -> Option<egui::Key> {
+    let name = match key {
+        Key::Letter(c) => c.to_string(),
+        Key::Digit(n) => n.to_string(),
+        Key::Function(n) => format!("F{n}"),
+        Key::Up => "Up".into(),
+        Key::Down => "Down".into(),
+        Key::Left => "Left".into(),
+        Key::Right => "Right".into(),
+        Key::Space => "Space".into(),
+        Key::Tab => "Tab".into(),
+        Key::Enter => "Enter".into(),
+        Key::Backspace => "Backspace".into(),
+        Key::Escape => "Escape".into(),
+        Key::Backquote => "Backtick".into(),
+        Key::Shift | Key::Control | Key::Alt => return None,
+    };
+    egui::Key::from_name(&name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_is_known_to_egui() {
+        let named = [
+            Key::Up,
+            Key::Down,
+            Key::Left,
+            Key::Right,
+            Key::Space,
+            Key::Tab,
+            Key::Enter,
+            Key::Backspace,
+            Key::Escape,
+            Key::Backquote,
+        ];
+        let letters = ('A'..='Z').map(Key::Letter);
+        let digits = (0..=9).map(Key::Digit);
+        let functions = (1..=12).map(Key::Function);
+        for key in letters.chain(digits).chain(functions).chain(named) {
+            assert!(translated(key).is_some(), "{key:?}");
+        }
+    }
+}

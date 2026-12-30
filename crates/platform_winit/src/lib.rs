@@ -11,13 +11,16 @@ use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, WindowId};
 
 #[cfg(target_os = "macos")]
 mod macos;
+
+/// Pixels for each step of a wheel, about three lines of text.
+const LINE: f32 = 50.0;
 
 struct Winit;
 
@@ -244,6 +247,13 @@ impl ApplicationHandler for Runner<'_> {
                 }
                 let (x, y) = (position.x as f32, position.y as f32);
                 Event::PointerMoved { x, y }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x * LINE, y * LINE),
+                    MouseScrollDelta::PixelDelta(by) => (by.x as f32, by.y as f32),
+                };
+                Event::Scrolled { dx, dy }
             }
             WindowEvent::Focused(false) => Event::FocusLost,
             WindowEvent::CloseRequested => Event::CloseRequested,

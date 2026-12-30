@@ -7,14 +7,15 @@ use harfrust::font::{Blob, Format};
 use modules::{Module, Provides, RegisterError, Registry};
 use std::sync::{Arc, LazyLock};
 
-/// The engine's own fonts, in the order in which they are searched for a
-/// character. `fonts/README.md` says where they are from.
+/// The files of the engine's own fonts, in the order in which they are searched
+/// for a character. `fonts/README.md` says where they are from.
+pub const OWN_FONTS: [&[u8]; 2] = [
+    include_bytes!("../fonts/NotoSans.ttf"),
+    include_bytes!("../fonts/NotoSansArabic.ttf"),
+];
+
 static BUILT_IN: LazyLock<[Arc<Font>; 2]> = LazyLock::new(|| {
-    let files: [&'static [u8]; 2] = [
-        include_bytes!("../fonts/NotoSans.ttf"),
-        include_bytes!("../fonts/NotoSansArabic.ttf"),
-    ];
-    files.map(|file| Arc::new(Font::new(file.into()).expect("a built-in font is valid")))
+    OWN_FONTS.map(|file| Arc::new(Font::new(file.into()).expect("a built-in font is valid")))
 });
 
 /// Letters to write with, from a TrueType file.

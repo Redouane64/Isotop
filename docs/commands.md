@@ -1,6 +1,6 @@
 # Command line
 
-`isotope-editor` does everything the Isotope Editor can do so far. It opens no window and needs no graphics card, so it also works on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP.
+`isotope-editor` does everything the Isotope Editor can do. Its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 

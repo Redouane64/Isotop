@@ -5,7 +5,7 @@
 
 use crate::command_line::wrong;
 use crate::maps::rounded;
-use crate::screenshot::{HEIGHT, WIDTH, encode, open};
+use crate::screenshot::{HEIGHT, OFFSCREEN, WIDTH, encode, open};
 use assets::{Asset, Model};
 use commands::{Context, Error, Pictures};
 use content::Maps;
@@ -187,7 +187,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     };
 
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
-    let mut renderer = open(&renderers, input.renderer)?;
+    let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
     let mut draws = draws(renderer.as_mut(), &model, &bones_now).map_err(Error::failed)?;
     let mut hitboxes = Vec::new();
     if input.hitboxes {

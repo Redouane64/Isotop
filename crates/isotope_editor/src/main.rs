@@ -5,8 +5,9 @@
 
 use commands::Error;
 use isotope_editor::command_line::{self, Answer, Asked};
-use mcp::Mcp;
-use project::Workspace;
+use isotope_editor::serve::serve;
+use isotope_editor::window::Editor;
+use platform_api::{Platform, WindowOptions};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -28,35 +29,34 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         args.map_err(|_| command_line::wrong("arguments", "UTF-8 text", "something else"))?;
     let mut registry = modules::assemble(isotope_editor::MODULES).map_err(Error::failed)?;
     let commands = isotope_editor::commands(&mut registry).map_err(Error::failed)?;
-    let (project, workspace, json) = match command_line::parse(args, &commands, io::stdin())? {
-        Asked::Help(text) => return Ok(Answer::text(text)),
+    match command_line::parse(args, &commands, io::stdin())? {
+        Asked::Help(text) => Ok(Answer::text(text)),
         Asked::Run(request) => {
             start_log()?;
             let mut context = isotope_editor::context(request.workspace.clone());
-            return Ok(command_line::run(&commands, &mut context, request));
+            Ok(command_line::run(&commands, &mut context, request))
         }
         Asked::Serve {
             project,
             workspace,
             json,
-        } => (project, workspace, json),
-    };
-    start_log()?;
-    let mut context = isotope_editor::context(workspace);
-    context.get_mut::<Workspace>()?.limit_to(&project)?;
-    let mcp: Mcp = registry.take().map_err(Error::failed)?;
-    let server = mcp.start(command_line::instructions(&project));
-    let server =
-        server.map_err(|error| Error::failed(format!("cannot let agents connect: {error}")))?;
-    // The secret goes to whoever started the program, and nowhere else.
-    let text = command_line::invitation(&project, &server.url(), server.secret(), json);
-    let mut stdout = io::stdout();
-    let written = stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush());
-    written.map_err(|error| Error::failed(format!("cannot show the secret: {error}")))?;
-    loop {
-        server.answer_next(&commands, &mut context);
+        } => {
+            start_log()?;
+            serve(&project, workspace, json, || {}, || true)?;
+            Ok(Answer::text(String::new()))
+        }
+        Asked::Edit { project, workspace } => {
+            start_log()?;
+            let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
+            let mut editor = Editor::open(&mut registry, commands, project, workspace)?;
+            let window = WindowOptions {
+                title: "Isotope Editor".into(),
+                width: 1280,
+                height: 720,
+            };
+            platform.run(window, &mut editor).map_err(Error::failed)?;
+            Ok(Answer::text(String::new()))
+        }
     }
 }
 

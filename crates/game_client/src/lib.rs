@@ -244,6 +244,7 @@ impl App for Client {
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
             Event::MouseButton { .. }
             | Event::PointerMoved { .. }
+            | Event::Scrolled { .. }
             | Event::Typed(_)
             | Event::Controller { .. } => {}
             Event::MouseMoved { dx, dy } => {

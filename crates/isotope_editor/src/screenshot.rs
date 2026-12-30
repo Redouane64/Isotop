@@ -27,6 +27,10 @@ use ui::{Font, Ui};
 
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 720;
+pub const OFFSCREEN: Target = Target::Offscreen {
+    width: WIDTH,
+    height: HEIGHT,
+};
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Screenshot {
@@ -159,7 +163,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
 
     let mut loaded = load(context, input.folder, input.map)?;
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
-    let mut renderer = open(&renderers, input.renderer)?;
+    let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
     let settings = input.quality.into();
     let contents = Contents::load(&loaded.map, &loaded.assets, settings, |_| true);
     let contents = contents.map_err(Error::failed)?;
@@ -280,17 +284,18 @@ impl Now {
     }
 }
 
-pub fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Renderer>, Error> {
+/// Takes the renderer in machine.toml unless one is wanted.
+pub fn open(
+    renderers: &Renderers,
+    wanted: Option<String>,
+    target: Target,
+) -> Result<Box<dyn Renderer>, Error> {
     let wanted = match (wanted, project::user_folder()) {
         (None, Some(folder)) => {
             let machine: MachineSettings = project::load(&folder)?;
             machine.renderer.map(|name| name.to_string())
         }
         (wanted, _) => wanted,
-    };
-    let target = Target::Offscreen {
-        width: WIDTH,
-        height: HEIGHT,
     };
     let opened = renderers.open(wanted.as_deref(), target);
     let renderer = opened.map_err(|error| {

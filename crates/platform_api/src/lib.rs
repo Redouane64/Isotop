@@ -87,6 +87,12 @@ pub enum Event {
         x: f32,
         y: f32,
     },
+    /// The wheel or two fingers, in pixels. What is shown moves right and down if
+    /// they are positive.
+    Scrolled {
+        dx: f32,
+        dy: f32,
+    },
     /// Raw movement, without the system's pointer acceleration where possible.
     /// Positive is right and down.
     MouseMoved {

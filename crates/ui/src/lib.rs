@@ -26,7 +26,7 @@ mod rect;
 mod text;
 mod widgets;
 
-pub use font::{Font, FontModule, import};
+pub use font::{Font, FontModule, OWN_FONTS, import};
 pub use input::Response;
 pub use rect::Rect;
 pub use text::{Align, MAX_CHARS, untrusted};
