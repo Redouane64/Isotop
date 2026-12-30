@@ -12,57 +12,44 @@ property("move", vector.create(0, 0, 3), "Where its other end is, in metres from
 property("speed", 2, "Metres per second")
 property("wait", 1, "Seconds until it starts after someone steps on. Only buttons start it if negative")
 property("away", false, "Whether it is at the other end at first. Later, whether it is there or on its way there")
-state("started", false, "It has gone to its first place")
-state("boarded", false, "Someone is on it")
 
 -- Distant players see a start smoothly if they know about it this many seconds before.
 local NOTICE = 0.25
 
-local function target(self)
-	return if get(self, "away") then get(self, "move") else vector.zero
+local function place_of(self, away)
+	return if away then get(self, "move") else vector.zero
 end
 
+local function is_resting(self)
+	return offset(self) == place_of(self, get(self, "away"))
+end
+
+-- Remembers last what it does: a call that was cut short is repeated.
 local function turn(self, delay)
-	set(self, "away", not get(self, "away"))
+	local away = not get(self, "away")
 	set_timer(self)
-	move_to(self, target(self), get(self, "speed"), delay)
+	move_to(self, place_of(self, away), get(self, "speed"), delay)
+	set(self, "away", away)
 end
 
-local function is_boarded(self)
-	for _, player in players() do
-		local feet = player_place(player)
-		local _, _, below = trace(feet + vector.create(0, 0, 0.1), feet - vector.create(0, 0, 0.2))
-		if below == self then
-			return true
-		end
-	end
-	return false
+function started(self)
+	move_to(self, place_of(self, get(self, "away")))
 end
 
-function tick(self)
-	if not get(self, "started") then
-		set(self, "started", true)
-		move_to(self, target(self))
-		return
-	end
-	local boarded = is_boarded(self)
-	if boarded == get(self, "boarded") then
-		return
-	end
-	set(self, "boarded", boarded)
-	if not boarded then
-		set_timer(self)
-	elseif get(self, "wait") >= 0 and offset(self) == target(self) then
+function stepped_on(self)
+	if get(self, "wait") >= 0 and is_resting(self) then
 		set_timer(self, get(self, "wait"))
 	end
 end
 
 function timer(self)
-	turn(self, 0)
+	if #riders(self) > 0 then
+		turn(self, 0)
+	end
 end
 
 function activated(self)
-	if offset(self) == target(self) then
+	if is_resting(self) then
 		turn(self, NOTICE)
 	end
 end

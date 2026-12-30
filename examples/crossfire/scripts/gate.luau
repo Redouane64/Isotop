@@ -23,7 +23,6 @@ property("open_after", 0, "Seconds until a closed gate opens by itself. Never if
 property("refused", "refused", "The sound when it is locked")
 state("stage", "", "open, closed, opening or closing")
 state("leader", nil, "The leaf that decides for this one")
-state("rests_until", 0, "When it can move by itself again")
 
 -- Seconds until a locked gate that was blocked closes again.
 local RETRY = 1
@@ -41,52 +40,68 @@ local function place_of(leaf, open)
 	return if open then get(leaf, "move") else vector.zero
 end
 
+-- Remembers last what it does: a call that was cut short is repeated.
 local function go(self, open)
-	set(self, "stage", if open then "opening" else "closing")
-	set(self, "rests_until", 0)
+	set_timer(self)
 	each_leaf(self, function(leaf)
 		move_to(leaf, place_of(leaf, open), get(leaf, "speed"))
 	end)
+	set(self, "stage", if open then "opening" else "closing")
+end
+
+-- What it does by itself, now or later.
+local function settle(self)
+	local stage = get(self, "stage")
+	if get(self, "locked") then
+		if stage == "open" or stage == "opening" then
+			go(self, false)
+		end
+	elseif stage == "closed" and get(self, "open_after") > 0 then
+		set_timer(self, get(self, "open_after"))
+	end
 end
 
 local function start(self)
 	local open = get(self, "open")
-	set(self, "stage", if open then "open" else "closed")
 	each_leaf(self, function(leaf)
 		set(leaf, "leader", self)
 		if open then
 			move_to(leaf, place_of(leaf, true))
 		end
 	end)
+	set(self, "stage", if open then "open" else "closed")
+	settle(self)
 end
 
-function tick(self)
-	local leader = get(self, "leader")
-	if leader == nil then
+function started(self)
+	if get(self, "leader") == nil then
 		start(self)
-		return
-	elseif leader ~= self then
-		return
 	end
-	local stage = get(self, "stage")
-	if stage == "opening" or stage == "closing" then
-		local arrived = true
-		each_leaf(self, function(leaf)
-			arrived = arrived and offset(leaf) == place_of(leaf, stage == "opening")
-		end)
-		if arrived then
-			stage = if stage == "opening" then "open" else "closed"
-			set(self, "stage", stage)
-			set(self, "rests_until", if stage == "closed" then time() + get(self, "open_after") else 0)
-		end
+end
+
+function arrived(self)
+	local leader = get(self, "leader")
+	local open = get(leader, "stage") == "opening"
+	local all = true
+	each_leaf(leader, function(leaf)
+		all = all and offset(leaf) == place_of(leaf, open)
+	end)
+	if all then
+		set(leader, "stage", if open then "open" else "closed")
+		settle(leader)
 	end
-	if time() < get(self, "rests_until") then
-		return
-	elseif get(self, "locked") then
-		if stage == "open" or stage == "opening" then
-			go(self, false)
-		end
-	elseif stage == "closed" and get(self, "open_after") > 0 then
+end
+
+function changed(self)
+	if get(self, "leader") == self then
+		settle(self)
+	end
+end
+
+function timer(self)
+	if get(self, "locked") then
+		settle(self)
+	elseif get(self, "stage") == "closed" then
 		go(self, true)
 	end
 end
@@ -106,6 +121,6 @@ function blocked(self)
 	-- Whoever is in the way gets out when it opens. While it opens, it only goes on.
 	go(leader, true)
 	if get(leader, "locked") then
-		set(leader, "rests_until", time() + RETRY)
+		set_timer(leader, RETRY)
 	end
 end
