@@ -589,6 +589,9 @@ mod tests {
                     u: Vec4::X,
                     v: Vec4::Y,
                 },
+                liquid: Liquid::Water,
+                drag: 1.0,
+                current: Vec3::ZERO,
             },
         };
         let ladder = Volume {
