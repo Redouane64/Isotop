@@ -158,6 +158,23 @@ box min 13 0 0 max 13.5 3 3 texture metal
 box min 15 1 0 max 16 2 1 texture crate";
 
 #[test]
+fn the_licenses_of_what_the_program_contains_are_shown() {
+    let agent = Agent::new("licenses");
+    let output = agent.run(&["show-licenses"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    for part in [
+        "Copyright (c) 2026 Redhouane Sobaihi\n",
+        "SIL OPEN FONT LICENSE",
+        "\nmeshopt-pure\n",
+        "Lua.org, PUC-Rio",
+    ] {
+        assert!(text.contains(part), "{part}");
+    }
+    assert_eq!(agent.done(&["show-licenses"])["text"], text);
+}
+
+#[test]
 fn hidden_rooms_are_not_drawn_and_leaks_are_reported() {
     let agent = Agent::new("hidden");
     agent.create_game();
@@ -207,7 +224,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, ladder or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -217,7 +234,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, ladder or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder or entity\n"
     );
 
     // Spawns where nobody could play.
@@ -925,6 +942,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "run-game",
         "screenshot",
         "screenshot-model",
+        "show-licenses",
     ];
     assert_eq!(names, checked);
 

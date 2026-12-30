@@ -8,8 +8,12 @@ use isotope_game::{MODULES, Options, start};
 use platform_api::{Platform, WindowOptions};
 use project::{MachineSettings, PlayerSettings};
 use std::error::Error;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+/// `crates/modules/tests/licenses.rs` writes this file.
+const LICENSES: &str = include_str!("../licenses.txt");
 
 const HELP: &str = "\
 isotope-game [options]
@@ -23,6 +27,7 @@ isotope-game [options]
                          (default: the one that opens first)
   --renderer NAME        use only this renderer (default: the one in machine.toml,
                          or else the first that works)
+  --licenses             show the licenses of everything in this program
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks, E uses what you look at. F3 shows frame times and
@@ -37,8 +42,13 @@ struct Arguments {
     renderer: Option<String>,
 }
 
-/// `None` when only help was asked for.
-fn arguments(mut args: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
+enum Asked {
+    /// Only to print this.
+    Text(&'static str),
+    Play(Arguments),
+}
+
+fn arguments(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
     let mut options = Arguments::default();
     while let Some(name) = args.next() {
         let place = match name.as_str() {
@@ -46,12 +56,13 @@ fn arguments(mut args: impl Iterator<Item = String>) -> Result<Option<Arguments>
             "--project" => &mut options.project,
             "--map" => &mut options.map,
             "--renderer" => &mut options.renderer,
-            "--help" => return Ok(None),
+            "--help" => return Ok(Asked::Text(HELP)),
+            "--licenses" => return Ok(Asked::Text(LICENSES)),
             _ => return Err(format!("unknown option {name:?}\n\n{HELP}")),
         };
         *place = Some(args.next().ok_or(format!("{name} needs a value"))?);
     }
-    Ok(Some(options))
+    Ok(Asked::Play(options))
 }
 
 /// Adds the project, and the settings of the player and this computer.
@@ -97,9 +108,9 @@ fn run(arguments: Arguments, diagnostics: &diagnostics::Diagnostics) -> Result<(
 }
 
 fn play() -> Result<(), Box<dyn Error>> {
-    let Some(arguments) = arguments(std::env::args().skip(1))? else {
-        println!("{HELP}");
-        return Ok(());
+    let arguments = match arguments(std::env::args().skip(1))? {
+        Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
+        Asked::Play(arguments) => arguments,
     };
     let diagnostics = diagnostics::init(diagnostics::Config {
         program: "isotope-game",
