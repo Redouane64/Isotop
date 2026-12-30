@@ -78,6 +78,25 @@ fi
 "$programs/isotope-editor" screenshot --folder my-game --output start.png --renderer soft
 test -s start.png
 start isotope-server "listening port=" "$programs/isotope-server" --listen 127.0.0.1:0
+
+cat >my-game/scripts/greeter.luau <<'END'
+entity_type("greeter", "Says hello when the game starts")
+
+function tick(self)
+	log(`hello from {name(self)}`)
+	remove(self)
+end
+END
+echo "entity greeter name ada" >>my-game/maps/start.map
+compiled=$("$programs/isotope-editor" compile-map --folder my-game --json)
+echo "$compiled"
+# The editor warns about a script that it can't read, and so about its entity.
+if ! grep -q '"warnings": *\[\]' <<<"$compiled"; then
+  echo "::error::isotope-editor did not accept the script"
+  exit 1
+fi
+start isotope-server "hello from ada" "$programs/isotope-server" --project my-game --listen 127.0.0.1:0
+
 if [ "$RUNNER_OS" = Windows ]; then
   # Without a graphics driver, as here, Windows offers only OpenGL 1.1. The game
   # can open its window and ask for more, but not draw.
@@ -89,6 +108,7 @@ if [ "$RUNNER_OS" = Windows ]; then
   fi
 else
   start isotope-game "map ready to draw" "$programs/isotope-game"
+  start isotope-game "hello from ada" "$programs/isotope-game" --project my-game
 fi
 if [ "$RUNNER_OS" = macOS ]; then
   # Command+Q, the Dock and logging out all end a program the way this does,

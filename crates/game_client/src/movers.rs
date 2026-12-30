@@ -71,6 +71,11 @@ impl Movers {
         }
     }
 
+    /// After a wait, in which the ticks went on but not the numbers of commands.
+    pub fn forget_leads(&mut self) {
+        self.leads.clear();
+    }
+
     /// Lets time pass until the server runs this command, and takes the player
     /// along.
     pub fn advance(&mut self, physics: &mut dyn Physics, command: u32, player: &mut PlayerState) {

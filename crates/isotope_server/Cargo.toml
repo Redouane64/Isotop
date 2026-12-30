@@ -14,8 +14,8 @@ name = "isotope-server"
 path = "src/main.rs"
 
 [features]
-# Off, because it would make programs for Linux need more than a clean system has.
-# docs/scripts.md explains it.
+default = ["luau"]
+# Needs a C++ compiler.
 luau = ["dep:script_luau"]
 
 [dependencies]
