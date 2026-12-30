@@ -44,6 +44,7 @@ fn draw(
     let frame = Frame {
         camera: camera(Vec3::ZERO, 0.0, 0.0),
         clear: [0.2; 3],
+        fog: None,
         draws: &[],
         overlay,
     };
