@@ -126,6 +126,12 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 |---|---|
 | ![](player.png) | ![](player-run.png) |
 
+**`reduce-before.png`, `reduce-after.png`**: a model with 48,096 triangles, and what `reduce-model` made of it with the limits of a character, here 5,000 triangles. The model is the default player with small waves on its surface. A model with more than 50,000 triangles can be reduced but not shown.
+
+| | |
+|---|---|
+| ![](reduce-before.png) | ![](reduce-after.png) |
+
 ## Renderers
 
 **`renderer-gl.png`, `renderer-soft.png`**: the same view, drawn with OpenGL and on the CPU.

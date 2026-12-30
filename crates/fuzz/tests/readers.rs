@@ -35,6 +35,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::live::Assets::read", "copies files as they are"),
     (
+        "isotope_editor::reduce::reduce_model",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
         "assets::live::Entry::reload",
         "only looks whether the file can be read",
     ),

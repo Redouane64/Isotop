@@ -12,6 +12,37 @@ A model is a shape from a 3D program, such as a chair, or a person with a skelet
 
 A model has the same size and the same axes as in Blender: one unit is one metre, +Z is up, and its front is -Y. The point where all axes are 0 is its origin. `--facing` and `--pitch` show it from other sides. The result also says how large it is, how many triangles it has and what its materials are called.
 
+## Heavy models
+
+A model from a sculpting program easily has 50 times as many triangles as a game can use. This makes a lighter copy and leaves the model as it is:
+
+    isotope-editor reduce-model --folder my-game --model models/guard-full.glb --output my-game/models/guard.glb
+
+How light depends on what the model is for. Name its type in the project's `isotope.toml` first, or it counts as a small prop and gets at most 1,500 triangles:
+
+    [model_types]
+    "models/guard.glb" = "character"
+
+The settings also describe the [types](projects.md#model-types) and the [limits of each](projects.md#model-budgets). The result has the numbers before and after:
+
+    model: my-game/models/guard-full.glb
+    output: my-game/models/guard.glb
+    model_type: character
+    limit:
+      triangles: 5000
+      texture_size: 1024
+      bones: 64
+    before:
+      triangles: 261856
+    ...
+
+- **Triangles:** points are left out, first where that changes the shape, the light, the texture and the bending least. Those that stay keep their place, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
+- **Textures:** halved until they fit.
+- **Bones and animations:** kept. A model with too many bones is refused, because removing some could break its animations.
+- **Within the limits:** no file is written, because the model can be used as it is.
+
+The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 64 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
+
 ## Animations
 
 The result also names the animations of the model and how long they take. This shows one after half a second:
@@ -74,8 +105,8 @@ Only the front of a triangle is drawn, whatever the file says. If something look
 
 The command says why, and what to do about it.
 
-- More than 50,000 triangles or 64 materials
-- Pictures larger than 2048 x 2048, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
+- More than 50,000 triangles or 64 materials. `reduce-model` makes [heavy models](#heavy-models) lighter.
+- Pictures larger than 2048 x 2048, which `reduce-model` also makes smaller, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
 - Pictures that are not PNG. JPEG is not supported yet.
 - Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
 - More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour
