@@ -86,6 +86,8 @@ shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
 shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
+shot --folder test-level --output water-above.png --position '[-5.6, -4.4, 2]' --facing -28 --pitch -30 --time 2
+shot --folder test-level --output water-below.png --position '[-13.2, -5.5, -1.9]' --facing -14 --pitch 16 --time 2
 # The player presses the button beside the gate.
 shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9, 1.9]' --facing 39 --pitch 0 --moves '[
     { "seconds": 0.4, "forward": 1, "facing": 90 },
@@ -98,6 +100,8 @@ shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
+shot --folder test-level --output hitboxes.png --hitboxes --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
+    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },
@@ -121,6 +125,8 @@ shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --
     --animation idle --at 0 --facing 115 --pitch -4 --output player.png >/dev/null
 "$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
     --animation run --at 0.1 --facing 150 --pitch -4 --output player-run.png >/dev/null
+"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl --hitboxes \
+    --animation run --at 0.1 --facing 150 --pitch -4 --output hitboxes-run.png >/dev/null
 
 # models/player.glb is a character without saying so.
 "$editor" create-project --folder heavy --author "Ada Lovelace" >/dev/null

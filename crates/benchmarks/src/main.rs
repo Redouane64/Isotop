@@ -89,6 +89,7 @@ mod tests {
                 let frame = Frame {
                     camera,
                     clear,
+                    fog: None,
                     draws,
                     overlay: &Default::default(),
                 };

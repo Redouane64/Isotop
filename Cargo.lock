@@ -898,6 +898,7 @@ dependencies = [
  "game_server",
  "game_shared",
  "glam",
+ "hitboxes",
  "map_api",
  "map_build",
  "map_text",
@@ -941,8 +942,10 @@ dependencies = [
  "game_shared",
  "getrandom 0.3.4",
  "glam",
+ "hitboxes",
  "map_api",
  "map_build",
+ "map_text",
  "map_visibility",
  "net_api",
  "physics_api",
@@ -984,6 +987,7 @@ dependencies = [
  "game_shared",
  "getrandom 0.3.4",
  "glam",
+ "hitboxes",
  "map_api",
  "map_text",
  "modules",
@@ -1001,6 +1005,7 @@ dependencies = [
 name = "game_shared"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "glam",
  "net_api",
  "physics_api",
@@ -1167,6 +1172,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
+name = "hitboxes"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "game_shared",
+ "glam",
+ "model_gltf",
+ "modules",
+ "physics_api",
+ "project",
+ "serde",
+ "texture_png",
+ "tracing",
+]
+
+[[package]]
 name = "hkdf"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1232,6 +1253,7 @@ dependencies = [
  "game_server",
  "game_shared",
  "glam",
+ "hitboxes",
  "map_api",
  "map_build",
  "map_text",
@@ -1275,6 +1297,7 @@ dependencies = [
  "game_server",
  "game_shared",
  "glam",
+ "hitboxes",
  "map_api",
  "map_text",
  "material_toml",
@@ -1312,9 +1335,11 @@ dependencies = [
  "game_client",
  "game_server",
  "game_shared",
+ "hitboxes",
  "map_api",
  "map_text",
  "mechanisms",
+ "model_gltf",
  "modules",
  "net_api",
  "net_noise",
@@ -1323,6 +1348,7 @@ dependencies = [
  "physics_classic",
  "project",
  "script_luau",
+ "texture_png",
  "tracing",
 ]
 
@@ -1545,6 +1571,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "game_client",
+ "game_shared",
  "glam",
  "map_api",
  "map_text",

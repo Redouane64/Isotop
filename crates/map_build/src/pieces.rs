@@ -29,7 +29,8 @@ const MAX_CUTS: usize = 2_000_000;
 pub struct Piece {
     /// Index into `Map::movers`, or `None` for what never moves.
     pub mover: Option<usize>,
-    /// Counted through the shapes of the map, and then those of all movers.
+    /// Counted through the shapes of the map, then those of all movers, and then
+    /// the waters.
     pub brush: usize,
     /// Of its brush.
     pub face: usize,
@@ -115,39 +116,52 @@ pub fn open_parts(
         if !touches {
             continue;
         }
-        let inside = |part: &[Vec3]| {
-            let mut left = part.to_vec();
-            for &(normal, distance) in &sides {
-                left = cut(&left, normal, distance).1;
-            }
-            left
-        };
         if open.len() >= MAX_OF_FACE || cuts.0 == 0 {
             break;
         }
         cuts.0 = cuts.0.saturating_sub(sides.len());
-        if area(&inside(face.corners()), normal) < NO_AREA {
+        if area(&inside(face.corners(), &sides), normal) < NO_AREA {
             continue;
         }
-        let mut next = Vec::new();
-        for part in open {
-            cuts.0 = cuts.0.saturating_sub(sides.len());
-            if area(&inside(&part), normal) < NO_AREA {
-                next.push(part);
-                continue;
-            }
-            let mut left = part;
-            for &(side, distance) in &sides {
-                let (outside, inside) = cut(&left, side, distance);
-                if area(&outside, normal) >= NO_AREA {
-                    next.push(outside);
-                }
-                left = inside;
-            }
-        }
-        open = next;
+        open = outside(open, &sides, normal, cuts);
     }
     open
+}
+
+/// What is left of flat parts without what is behind all of the planes.
+pub fn outside(
+    parts: Vec<Vec<Vec3>>,
+    sides: &[(Vec3, f32)],
+    normal: Vec3,
+    cuts: &mut Cuts,
+) -> Vec<Vec<Vec3>> {
+    let mut next = Vec::new();
+    for part in parts {
+        let is_enough = next.len() >= MAX_OF_FACE || cuts.0 == 0;
+        cuts.0 = cuts.0.saturating_sub(sides.len());
+        if is_enough || area(&inside(&part, sides), normal) < NO_AREA {
+            next.push(part);
+            continue;
+        }
+        let mut left = part;
+        for &(side, distance) in sides {
+            let (outside, inside) = cut(&left, side, distance);
+            if area(&outside, normal) >= NO_AREA {
+                next.push(outside);
+            }
+            left = inside;
+        }
+    }
+    next
+}
+
+/// What is behind all of the planes.
+fn inside(part: &[Vec3], sides: &[(Vec3, f32)]) -> Vec<Vec3> {
+    let mut left = part.to_vec();
+    for &(normal, distance) in sides {
+        left = cut(&left, normal, distance).1;
+    }
+    left
 }
 
 /// Cuts a part along lines that are `distance` apart, so that none needs a larger

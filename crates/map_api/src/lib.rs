@@ -28,6 +28,8 @@ pub const MAX_VALUE: usize = 1024;
 pub const MAX_COORDINATE: f32 = 1000.0;
 /// For each brush.
 pub const MAX_FACES: usize = 32;
+/// Water less deep than this is a mistake, in metres.
+pub const MIN_WATER: f32 = 0.01;
 /// Corners closer than this are the same corner.
 const TOLERANCE: f64 = 1e-4;
 
@@ -141,6 +143,62 @@ pub enum VolumeKind {
         /// Where someone looks who climbs it. Level, and 1 long.
         facing: Vec3,
     },
+    /// Nothing solid. Its surface is the upper side of the box.
+    Water {
+        /// Of the surface.
+        paint: Paint,
+    },
+}
+
+impl Volume {
+    /// The space of water as a shape, to light and draw it. `None` for others.
+    pub fn water(&self) -> Option<Brush> {
+        let VolumeKind::Water { paint } = self.kind else {
+            return None;
+        };
+        let sides = [
+            (Vec3::X, self.max.x, self.min.x),
+            (Vec3::Y, self.max.y, self.min.y),
+            (Vec3::Z, self.max.z, self.min.z),
+        ];
+        let sides = sides.map(|(normal, high, low)| {
+            [(normal, high), (-normal, -low)]
+                .map(|(normal, distance)| (Plane { normal, distance }, paint))
+        });
+        Brush::new(sides.as_flattened()).ok()
+    }
+}
+
+/// Where a point is under water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnderWater {
+    /// How far the surface is above the point.
+    pub depth: f32,
+    /// The volume with this surface, as an index into `Map::volumes`.
+    pub volume: usize,
+}
+
+/// `None` for a point that is not under water. `volumes` are those of a map.
+/// Where one ends inside or right below another, the water goes on. Physics, game
+/// rules and views all ask this, so that they never disagree.
+pub fn under_water(volumes: &[Volume], point: Vec3) -> Option<UnderWater> {
+    let mut found: Option<(f32, usize)> = None;
+    loop {
+        let at = point.with_z(found.map_or(point.z, |(top, _)| top));
+        let above = volumes.iter().enumerate().filter(|(_, volume)| {
+            matches!(volume.kind, VolumeKind::Water { .. })
+                && at.cmpge(volume.min).all()
+                && at.cmple(volume.max).all()
+                && at.z < volume.max.z
+        });
+        let above = above.map(|(index, volume)| (volume.max.z, index));
+        let Some(highest) = above.max_by(|a, b| a.0.total_cmp(&b.0)) else {
+            let (top, volume) = found?;
+            let depth = top - point.z;
+            return Some(UnderWater { depth, volume });
+        };
+        found = Some(highest);
+    }
 }
 
 /// The points `p` where `normal.dot(p) == distance`.
@@ -151,7 +209,7 @@ pub struct Plane {
 }
 
 /// How a face is painted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Paint {
     /// Index into `Map::textures`.
     pub texture: usize,
@@ -323,4 +381,49 @@ impl std::error::Error for MapError {}
 pub struct Format {
     pub name: &'static str,
     pub parse: fn(&[u8]) -> Result<Map, MapError>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn water_goes_on_where_another_begins() {
+        let water = |min: [f32; 3], max: [f32; 3]| Volume {
+            min: min.into(),
+            max: max.into(),
+            kind: VolumeKind::Water {
+                paint: Paint {
+                    texture: 0,
+                    u: Vec4::X,
+                    v: Vec4::Y,
+                },
+            },
+        };
+        let ladder = Volume {
+            min: Vec3::splat(-9.0),
+            max: Vec3::splat(9.0),
+            kind: VolumeKind::Ladder { facing: Vec3::X },
+        };
+        let volumes = [
+            ladder,
+            water([0.0, 0.0, 1.0], [2.0, 2.0, 3.0]),
+            water([0.0, 0.0, 0.0], [4.0, 2.0, 1.0]),
+        ];
+        let at = |x, z| {
+            let found = under_water(&volumes, Vec3::new(x, 1.0, z));
+            found.map(|found| (found.depth, found.volume))
+        };
+        assert_eq!(at(1.0, 0.5), Some((2.5, 1)));
+        assert_eq!(at(1.0, 1.0), Some((2.0, 1)));
+        assert_eq!(at(3.0, 0.5), Some((0.5, 2)));
+        // On the surface, above it, below the bottom and beside it.
+        for (x, z) in [(1.0, 3.0), (3.0, 1.0), (1.0, 3.1), (1.0, -0.1), (5.0, 0.5)] {
+            assert_eq!(at(x, z), None, "{x} {z}");
+        }
+        let shape = volumes[1].water().unwrap();
+        assert_eq!(shape.bounds(), (volumes[1].min, volumes[1].max));
+        assert_eq!(shape.faces().len(), 6);
+        assert!(ladder.water().is_none());
+    }
 }

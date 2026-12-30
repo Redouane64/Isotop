@@ -33,6 +33,7 @@ pub static TARGETS: &[Target] = &[
     models::GLTF,
     models::GLTF_DESCRIPTION,
     models::MODEL,
+    models::HITBOXES,
     sounds::WAV,
     sounds::SOUND,
     interface::FONT,

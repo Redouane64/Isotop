@@ -17,6 +17,7 @@ content.workspace = true
 game_shared.workspace = true
 getrandom.workspace = true
 glam.workspace = true
+hitboxes.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_visibility.workspace = true
@@ -27,3 +28,6 @@ render_api.workspace = true
 tracing.workspace = true
 ui.workspace = true
 world.workspace = true
+
+[dev-dependencies]
+map_text.workspace = true

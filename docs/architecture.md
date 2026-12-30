@@ -106,7 +106,8 @@ The game describes what to draw, and the renderer decides how. The interface sit
 - A short, fixed list of materials, such as lightmapped, unlit, model, sprite, water and sky. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
-- One order for blended surfaces, from far to near, which `Frame::in_order` gives to every renderer
+- One order for blended surfaces, from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
+- Fog, which `Frame::fog` describes by its color and distances
 - Each frame: a camera and a list of things to draw
 - A screenshot request, which tests and coding agents use
 
@@ -229,7 +230,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Using things | A use key for buttons, doors, levers and objects | Built for buttons, doors and lifts; [the rest planned](https://github.com/Redouane64/Isotop/issues/115) |
 | Breaking | Crates and glass break into pieces that fall, bounce and fade | [Built](maps.md#things-that-break) for touch and triggers; [hits, strength and items inside planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
-| Getting around | [Ladders](maps.md#ladders), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders built; the rest planned |
+| Getting around | [Ladders](maps.md#ladders), [water](maps.md#water), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders and water built; the rest planned |
 | Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
 | Damage | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | Planned |
 | Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
@@ -284,7 +285,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Layers:** reload with the upper body while the legs keep running.
 - **Aiming:** bend the spine towards the target.
 - **Sharing:** characters with the same skeleton share animations.
-- **Hitboxes:** follow the bones, and the server uses the same poses to judge hits.
+- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. [Weapons](https://github.com/Redouane64/Isotop/issues/38) and [judging shots by what the shooter saw](https://github.com/Redouane64/Isotop/issues/55) are still to come.
 
 Animation is a module like the others. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
@@ -313,7 +314,7 @@ A game can raise or lower its budgets in its [settings](projects.md#model-budget
 
 ### What the test showed
 
-A test leg with an IK rig, a control bone and two animations was converted by Blender 5.3.1. At all 10 frames checked, the shape calculated from the converted file matched Blender’s own shape. The control bone was left out and an attachment point survived. `crates/model_gltf/tests/skeleton.rs` repeats this test with the engine's own code, except for the attachment point.
+A test leg with an IK rig, a control bone and two animations was converted by Blender 5.3.1. At all 10 frames checked, the shape calculated from the converted file matched Blender’s own shape. The control bone was left out and an attachment point survived. `crates/model_gltf/tests/skeleton.rs` repeats this test with the engine's own code, except for the attachment point, which it checks with a small file made by hand.
 
 Markers do not come through Blender’s [standard converter](https://docs.blender.org/manual/en/4.4/addons/import_export/scene_gltf2.html), so our import step reads those itself, along with the cyclic setting. Blender files can also contain scripts, so the import runs with automatic scripts turned off.
 
@@ -394,7 +395,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | In-game console | Live messages and commands while playing | Planned |
 | Performance view | Frame time split by module, memory, and what is being drawn | Planned |
 | Network view | Delay, lost packets and traffic per player | Planned |
-| Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | Planned |
+| Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | [Hitboxes](models.md#hitboxes) built, only in pictures |
 | Session recording | Player input saved so that a bug can be played again | Planned |
 
 - **Scripts and plugins** log through the same system, with their file and line.

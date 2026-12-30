@@ -9,7 +9,9 @@ use crate::model;
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
 use crate::view::View;
-use assets::{Assets, Model, Playing, Texture};
+use crate::water::{self, Waters};
+use assets::{Assets, Model, Texture};
+pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
 use map_build::{PAGE_SIZE, Part, Quality, Settings};
@@ -18,7 +20,6 @@ use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::cmp::Reverse;
 use std::error::Error;
-use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +45,7 @@ pub struct Scene {
     /// The shapes that hide something. An eye inside one would look out through
     /// the back of it.
     solid: Vec<Brush>,
+    waters: Waters,
 }
 
 struct ShownPart {
@@ -67,16 +69,6 @@ pub struct Statistics {
     /// Those that are drawn, because their area is visible and they may be in the
     /// picture.
     pub drawn_triangles: usize,
-}
-
-/// Another player, as shown on screen.
-#[derive(Clone, Debug)]
-pub struct Figure {
-    pub position: Vec3,
-    pub yaw: f32,
-    pub ducked: bool,
-    /// Each covers those before it, while one fades into the next.
-    pub animations: Vec<Playing>,
 }
 
 /// A figure with everything that a renderer needs to know, from `Scene::pose`.
@@ -122,6 +114,7 @@ impl Scene {
             level,
             sky,
             solid,
+            volumes,
             player,
         } = contents;
         let mut shown = Vec::new();
@@ -143,6 +136,8 @@ impl Scene {
             Some(model) => model::draws(renderer, model, &[])?,
             None => figure(renderer)?,
         };
+        let waters = Waters::new(volumes, &level);
+        let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
         for part in level.parts {
             let (surface, _) = &shown[part.texture];
@@ -151,6 +146,8 @@ impl Scene {
                     renderer,
                     &part,
                     transparency(surface.material.get().transparency),
+                    &waters,
+                    &mut cuts,
                 )?,
                 lightmap: pages[part.page],
                 bounds: bounds(&part),
@@ -176,6 +173,7 @@ impl Scene {
             background: sky,
             visibility: Some(level.visibility),
             solid,
+            waters,
         })
     }
 
@@ -186,6 +184,7 @@ impl Scene {
         renderer: &mut dyn Renderer,
         assets: &Assets,
     ) -> Result<(), RenderError> {
+        let mut cuts = water::MAX_CUTS;
         for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
             let old = surface.material.get().clone();
             let mut is_new_texture = false;
@@ -205,6 +204,8 @@ impl Scene {
                             renderer,
                             &shown.part,
                             transparency(surface.material.get().transparency),
+                            &self.waters,
+                            &mut cuts,
                         )?;
                         for old in std::mem::replace(&mut shown.meshes, new) {
                             renderer.destroy_mesh(old);
@@ -234,6 +235,15 @@ impl Scene {
         let area = visibility.area(eye)?;
         let is_free = !self.solid.iter().any(|brush| brush.contains(eye));
         is_free.then(|| visibility.visible(area))
+    }
+
+    /// What an eye sees everything through while it is under water.
+    pub fn fog(&self, eye: Vec3) -> Option<Fog> {
+        let look = |texture: usize| {
+            let (surface, _) = &self.surfaces[texture];
+            (&**surface.material.get(), &**surface.texture.get())
+        };
+        self.waters.fog(eye, look)
     }
 
     /// The parts of the map that have to be drawn, and how far they have moved.
@@ -288,7 +298,7 @@ impl Scene {
         let mut look_at = |index: usize, triangle: &[u32; 3], place: Vec3| {
             let shown = &self.parts[index];
             let look = self.surfaces[shown.part.texture].0.material.get();
-            if look.transparency == assets::Transparency::Blended {
+            if shown.part.water.is_some() || look.transparency == assets::Transparency::Blended {
                 return;
             }
             let corners = triangle.map(|i| &shown.part.vertices[i as usize]);
@@ -366,13 +376,25 @@ impl Scene {
             let look = surface.material.get();
             // The rest of whole pictures is enough, and stays exact for days.
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
-            let material = Material::Lightmapped {
-                albedo: *albedo,
-                lightmap: shown.lightmap,
-                transparency: transparency(surface.material.get().transparency),
-                glow: look.glow,
-                uv_scale: 1.0 / look.scale,
-                uv_offset: look.scroll.map(offset),
+            let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
+            let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));
+            let material = match shown.part.water {
+                Some(_) => Material::Water {
+                    albedo,
+                    lightmap,
+                    glow,
+                    uv_scale,
+                    uv_offset,
+                    wave: water::wave(time),
+                },
+                None => Material::Lightmapped {
+                    albedo,
+                    lightmap,
+                    transparency: transparency(look.transparency),
+                    glow,
+                    uv_scale,
+                    uv_offset,
+                },
             };
             let transform = Mat4::from_translation(place);
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
@@ -385,18 +407,13 @@ impl Scene {
         let visible = view.and_then(|view| self.visible(view.eye));
         for posed in figures {
             let f = &posed.figure;
-            // With room for arms and legs, also in the middle of a jump.
-            let box_around = (
-                f.position - Vec3::new(1.0, 1.0, 0.5),
-                f.position + Vec3::new(1.0, 1.0, STANDING_HEIGHT + 0.5),
-            );
+            let (min, max) = Figure::REACH;
+            let box_around = (f.position + min, f.position + max);
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
             }
             if self.model.is_some() {
-                // The front of a model is -Y, and yaw 0 looks along +X.
-                let place =
-                    Mat4::from_translation(f.position) * Mat4::from_rotation_z(f.yaw + FRAC_PI_2);
+                let place = f.place();
                 draws.extend(self.figure.iter().map(|part| {
                     let mut material = part.material;
                     if let Material::Model { light, .. } = &mut material {
@@ -487,7 +504,7 @@ fn model_light(floor: Vec3) -> ModelLight {
 }
 
 /// The light at a place of a lightmap, as renderers blend it from four pixels.
-fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
+pub(crate) fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
     let size = PAGE_SIZE as usize;
     let at = (uv * PAGE_SIZE as f32 - 0.5).clamp(Vec2::ZERO, Vec2::splat(size as f32 - 1.0));
     let (x, y) = (at.x as usize, at.y as usize);
@@ -516,15 +533,22 @@ pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
 }
 
 /// One mesh, or one for each face if it is blended, because renderers sort
-/// blended meshes by distance.
+/// blended meshes by distance. Water cuts those, because each side of its surface
+/// has another place in that order.
 fn create_meshes(
     renderer: &mut dyn Renderer,
     part: &Part,
     transparency: Transparency,
+    waters: &Waters,
+    cuts: &mut usize,
 ) -> Result<Vec<MeshId>, RenderError> {
     let mut create = |vertices: &[Vertex], indices: &[u32]| {
         renderer.create_mesh(&MeshData { vertices, indices })
     };
+    if part.water.is_some() {
+        let indices = water::both_sides(&part.indices);
+        return Ok(vec![create(&part.vertices, &indices)?]);
+    }
     if transparency != Transparency::Blended {
         return Ok(vec![create(&part.vertices, &part.indices)?]);
     }
@@ -534,10 +558,16 @@ fn create_meshes(
         .as_chunks::<3>()
         .0
         .chunk_by(|a, b| a[0] == b[0]);
+    let faces = faces.flat_map(|triangles| {
+        let corners = triangles.as_flattened().iter();
+        let vertices: Vec<_> = corners.map(|&i| part.vertices[i as usize]).collect();
+        match part.mover {
+            Some(_) => vec![vertices],
+            None => waters.cut(vertices, cuts),
+        }
+    });
     faces
-        .map(|triangles| {
-            let corners = triangles.as_flattened().iter();
-            let vertices: Vec<_> = corners.map(|&i| part.vertices[i as usize]).collect();
+        .map(|vertices| {
             let indices: Vec<_> = (0..vertices.len() as u32).collect();
             create(&vertices, &indices)
         })
@@ -597,33 +627,52 @@ fn shaded(renderer: &mut dyn Renderer, color: [u32; 3]) -> Result<TextureId, Ren
     })
 }
 
+pub(crate) fn single_color(
+    renderer: &mut dyn Renderer,
+    [r, g, b]: [u8; 3],
+) -> Result<TextureId, RenderError> {
+    renderer.create_texture(&TextureData {
+        width: 1,
+        height: 1,
+        rgba: &[r, g, b, 255],
+        wrap: Wrap::Clamp,
+        has_smaller: false,
+    })
+}
+
 /// One metre wide around the origin, each side in the shade for its axis.
 fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    let half = Vec3::splat(0.5);
+    add_box(&mut vertices, &mut indices, -half, half);
+    renderer.create_mesh(&MeshData {
+        vertices: &vertices,
+        indices: &indices,
+    })
+}
+
+/// Each side shows the part of the texture for its axis.
+pub(crate) fn add_box(vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, min: Vec3, max: Vec3) {
     for axis in 0..3 {
-        for sign in [-0.5f32, 0.5] {
+        let (next, last) = ((axis + 1) % 3, (axis + 2) % 3);
+        for is_max in [false, true] {
             let first = vertices.len() as u32;
-            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            for (a, b) in [(min, min), (max, min), (max, max), (min, max)] {
                 let mut position = [0.0; 3];
-                position[axis] = sign;
-                position[(axis + 1) % 3] = a;
-                position[(axis + 2) % 3] = b;
+                position[axis] = if is_max { max[axis] } else { min[axis] };
+                position[next] = a[next];
+                position[last] = b[last];
                 vertices.push(Vertex {
                     position,
                     uv: [(axis as f32 + 0.5) / 3.0, 0.5],
                     light_uv: [0.0; 2],
                 });
             }
-            let order = if sign > 0.0 {
-                [0, 1, 2, 0, 2, 3]
-            } else {
-                [0, 2, 1, 0, 3, 2]
+            let order = match is_max {
+                true => [0, 1, 2, 0, 2, 3],
+                false => [0, 2, 1, 0, 3, 2],
             };
             indices.extend(order.map(|i| first + i));
         }
     }
-    renderer.create_mesh(&MeshData {
-        vertices: &vertices,
-        indices: &indices,
-    })
 }

@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use assets::{Animation, Bone, Mistake, Skeleton, Skin, Track, Transform, Values};
+use assets::{Animation, Attachment, Bone, Mistake, Skeleton, Skin, Track, Transform, Values};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
 use crate::file::{self, EXPORT_AGAIN, Elements, F32, File, Node, Primitive, U8, U16, get};
@@ -20,6 +20,7 @@ const MAX_SETS: usize = 4;
 #[derive(Default)]
 pub struct Rig {
     pub bones: Vec<Bone>,
+    pub attachments: Vec<Attachment>,
     /// Which bone an object in the file is.
     nodes: HashMap<usize, u8>,
     /// Between each bone and its parent, or the world. The file keeps bones where
@@ -78,6 +79,23 @@ impl Rig {
         self.between.push(between);
         self.places.push(place);
         Ok(bone)
+    }
+
+    /// `within` is from the bone that the empty hangs on.
+    pub fn attach(
+        &mut self,
+        index: usize,
+        node: &Node,
+        bone: u8,
+        within: Mat4,
+    ) -> Result<(), Mistake> {
+        Skeleton::check_attachments(self.attachments.len() + 1)?;
+        self.attachments.push(Attachment {
+            name: file::name_or(node.name.as_deref(), "point", index),
+            bone,
+            place: split(within)?,
+        });
+        Ok(())
     }
 
     /// Finds out where bones are, seen from the points of a skin.

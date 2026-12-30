@@ -67,8 +67,12 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build",
     ),
     (
-        "game_client::loading::player_model",
+        "hitboxes::player_model",
         "leaves the file to the importer and to assets::model::Model",
+    ),
+    (
+        "hitboxes::Body::with_file",
+        "leaves the file to hitboxes::Body::change",
     ),
     (
         "game_client::scene::Scene::load",

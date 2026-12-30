@@ -25,14 +25,15 @@
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
 //! every version, so that different versions can tell each other so.
 
+use crate::gait::Stride;
 use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 use world::{MAX_SOUNDS, Sound};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 11;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -124,11 +125,30 @@ pub struct Snapshot {
 pub struct Other {
     pub id: u8,
     pub position: Vec3,
-    pub yaw: f32,
-    pub pitch: f32,
+    pub yaw: Angle,
+    pub pitch: Angle,
     pub ducked: bool,
     /// The mover this player stands on.
     pub riding: Option<u16>,
+    pub stride: Stride,
+}
+
+/// A direction in two bytes, which is exact to 0.003 degrees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Angle(i16);
+
+impl Angle {
+    const PARTS: f32 = 32_768.0 / PI;
+
+    pub fn new(radians: f32) -> Self {
+        // Half a turn to the left is also one to the right.
+        Self((radians * Self::PARTS).round() as i64 as i16)
+    }
+
+    /// From half a turn to the right to half a turn to the left.
+    pub fn radians(self) -> f32 {
+        f32::from(self.0) / Self::PARTS
+    }
 }
 
 /// A sound that logic on the server started. The tick and the number together
@@ -179,6 +199,9 @@ impl Writer {
     fn f32(mut self, v: f32) -> Self {
         self.0.extend(v.to_le_bytes());
         self
+    }
+    fn angle(self, v: Angle) -> Self {
+        self.u16(v.0 as u16)
     }
     fn vec3(self, v: Vec3) -> Self {
         self.f32(v.x).f32(v.y).f32(v.z)
@@ -244,6 +267,9 @@ impl<'a> Reader<'a> {
         } else {
             Err(Invalid::Malformed)
         }
+    }
+    fn angle(&mut self) -> Result<Angle, Invalid> {
+        Ok(Angle(self.u16()? as i16))
     }
     fn vec3(&mut self) -> Result<Vec3, Invalid> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
@@ -424,8 +450,9 @@ impl ToClient {
                 let w = w.u8(snapshot.others.len() as u8);
                 let w = snapshot.others.iter().fold(w, |w, o| {
                     let flags = u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1;
-                    let w = w.u8(o.id).vec3(o.position).f32(o.yaw).f32(o.pitch);
-                    let w = w.u8(flags);
+                    let w = w.u8(o.id).vec3(o.position).angle(o.yaw).angle(o.pitch);
+                    let mut w = w.u8(flags);
+                    w.0.extend(o.stride.to_bytes());
                     match o.riding {
                         Some(mover) => w.u16(mover),
                         None => w,
@@ -489,8 +516,9 @@ impl ToClient {
                 let mut others = Vec::with_capacity(count);
                 for _ in 0..count {
                     let (id, position) = (r.u8()?, r.vec3()?);
-                    let (yaw, pitch) = (r.f32()?, r.f32()?);
+                    let (yaw, pitch) = (r.angle()?, r.angle()?);
                     let flags = r.flags(3)?;
+                    let stride = Stride::from_bytes(r.array()?).ok_or(Invalid::Malformed)?;
                     others.push(Other {
                         id,
                         position,
@@ -498,6 +526,7 @@ impl ToClient {
                         pitch,
                         ducked: flags & 1 != 0,
                         riding: (flags & 2 != 0).then(|| r.u16()).transpose()?,
+                        stride,
                     });
                 }
                 let count = r.count(MAX_MOTIONS)?;
@@ -586,10 +615,11 @@ mod tests {
         let other = |id| Other {
             id,
             position: Vec3::new(1.0, -2.0, 3.0),
-            yaw: 0.5,
-            pitch: 0.1,
+            yaw: Angle::new(0.5),
+            pitch: Angle::new(0.1),
             ducked: id % 2 == 0,
             riding: Some(u16::from(id)),
+            stride: Stride::from_bytes([id % 7, id, 1, 2]).unwrap(),
         };
         let motion = |id: u16| {
             let still = Motion::still(Vec3::new(0.0, -1.5, f32::from(id)));
@@ -643,6 +673,16 @@ mod tests {
             tick: 5,
             number,
             sound: sound.unwrap(),
+        }
+    }
+
+    #[test]
+    fn angles_keep_their_direction() {
+        for radians in [0.0, 1.5, -1.5, 3.1, 100.0, -1e5, PI] {
+            let off = Angle::new(radians).radians() - radians;
+            let off = off - (off / (2.0 * PI)).round() * 2.0 * PI;
+            // Large numbers are not exact themselves.
+            assert!(off.abs() < 1e-4 + radians.abs() * 1e-6, "{radians}: {off}");
         }
     }
 

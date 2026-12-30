@@ -29,6 +29,7 @@ game_client.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
 glam.workspace = true
+hitboxes.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_visibility.workspace = true

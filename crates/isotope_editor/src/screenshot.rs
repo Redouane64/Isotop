@@ -8,10 +8,12 @@ use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move};
 use commands::{Context, Error, Pictures};
 use game_client::loading::Contents;
+use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
 use glam::Vec3;
+use hitboxes::Body;
 use physics_api::PlayerState;
 use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Overlay, Renderer, Renderers, Target};
@@ -43,6 +45,11 @@ pub struct Screenshot {
     #[serde(default)]
     #[schemars(length(max = 8))]
     also: Vec<EarlierShot>,
+    /// Shows where shots would hit the player: red is the head, orange the chest,
+    /// yellow the stomach, green the arms and blue the legs. For pictures that
+    /// the player is in.
+    #[serde(default)]
+    hitboxes: bool,
     /// How many seconds textures have been scrolling when the moves start.
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 3600.0))]
@@ -155,6 +162,15 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let contents = contents.map_err(Error::failed)?;
     let scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
 
+    let outlines = match input.hitboxes {
+        true => {
+            let body = Body::load(&loaded.assets);
+            let outlines = Outlines::new(renderer.as_mut(), &body).map_err(Error::failed)?;
+            Some((body, outlines))
+        }
+        false => None,
+    };
+
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     let mut game = match input.moves.is_empty() {
         true => None,
@@ -169,7 +185,13 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             now.follow(game);
         }
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
-            pictures[i] = Some(take(renderer.as_mut(), &scene, &now, &shots[i].2)?);
+            pictures[i] = Some(take(
+                renderer.as_mut(),
+                &scene,
+                outlines.as_ref(),
+                &now,
+                &shots[i].2,
+            )?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
             game.play(held, |session, time| {
@@ -277,6 +299,7 @@ pub fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Ren
 fn take(
     renderer: &mut dyn Renderer,
     scene: &Scene,
+    outlines: Option<&(Body, Outlines)>,
     now: &Now,
     shot: &Shot,
 ) -> Result<(Vec<u8>, Taken), Error> {
@@ -289,9 +312,13 @@ fn take(
     let posed = scene.pose(figure.as_slice(), &now.movers);
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces, &now.movers));
+    if let (Some((body, outlines)), Some(figure)) = (outlines, &figure) {
+        draws.extend(outlines.draws(&body.places(figure)));
+    }
     let frame = Frame {
         camera,
         clear: scene.background,
+        fog: scene.fog(camera.position),
         draws: &draws,
         overlay: &Overlay::default(),
     };

@@ -7,9 +7,9 @@
 mod maps;
 
 use assets::{Assets, Importers};
-use game_client::gait::IDLE;
 use game_client::scene::{Figure, Scene, camera};
 use game_client::view::View;
+use game_shared::gait::IDLE;
 use glam::Vec3;
 use map_api::Brush;
 use maps::{Chance, KINDS};
@@ -75,6 +75,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                     let frame = Frame {
                         camera,
                         clear,
+                        fog: scene.fog(eye),
                         draws,
                         overlay: &Default::default(),
                     };

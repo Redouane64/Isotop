@@ -8,6 +8,7 @@ use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 use std::collections::HashMap;
+use std::f32::consts::TAU;
 
 mod overlay;
 
@@ -200,6 +201,25 @@ struct Paint<'a> {
     albedo: &'a Texture,
     light: Light<'a>,
     transparency: Transparency,
+    /// Of water.
+    wave: Option<f32>,
+    fog_color: Vec3,
+    /// As `Fog::shares` returns them.
+    fog: [f32; 2],
+}
+
+impl Paint<'_> {
+    /// Where the albedo is read, and how much that changes along the screen.
+    fn place(&self, uv: Vec2, right: Vec2, down: Vec2) -> [Vec2; 3] {
+        let Some(wave) = self.wave else {
+            return [uv, right, down];
+        };
+        let turn = (Vec2::new(uv.y, uv.x) + wave) * TAU;
+        let slope = Vec2::new(turn.x.cos(), turn.y.cos()) * WAVE * TAU;
+        let moved = |along: Vec2| along + slope * Vec2::new(along.y, along.x);
+        let sin = Vec2::new(turn.x.sin(), turn.y.sin());
+        [uv + sin * WAVE, moved(right), moved(down)]
+    }
 }
 
 enum Light<'a> {
@@ -281,7 +301,8 @@ impl Raster<'_> {
                 };
                 let uv = mix(|c| c.uv);
                 let (right, down) = (uv_right - uv * w_right, uv_down - uv * w_down);
-                let color = paint.albedo.sample(uv, right / sum, down / sum);
+                let [uv, right, down] = paint.place(uv, right / sum, down / sum);
+                let color = paint.albedo.sample(uv, right, down);
                 if paint.transparency == Transparency::CutOut && color.w < 0.5 {
                     continue;
                 }
@@ -298,6 +319,9 @@ impl Raster<'_> {
                     }
                 };
                 rgb = (rgb * light).min(Vec3::ONE);
+                // `sum` is 1 / w, and w is the distance along the view.
+                let [near, more] = paint.fog;
+                rgb = rgb.lerp(paint.fog_color, (near + more / sum).min(1.0));
                 let place = &mut self.color[i * 4..i * 4 + 4];
                 if paint.transparency == Transparency::Blended {
                     let behind = Vec3::new(place[0].into(), place[1].into(), place[2].into());
@@ -383,7 +407,7 @@ impl Renderer for Soft {
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
         frame.overlay.validate()?;
-        let clear = pixel(frame.clear.into());
+        let clear = pixel(frame.background().into());
         self.color.as_chunks_mut::<4>().0.fill(clear);
         self.depth.fill(1.0);
 
@@ -398,6 +422,16 @@ impl Renderer for Soft {
             color: &mut self.color,
             depth: &mut self.depth,
         };
+        let paint = |albedo, light, transparency, wave| -> Result<Paint, RenderError> {
+            Ok(Paint {
+                albedo: texture(albedo)?,
+                light,
+                transparency,
+                wave,
+                fog_color: frame.background().into(),
+                fog: Fog::shares(frame.fog),
+            })
+        };
         for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
             let mesh = self
                 .meshes
@@ -406,11 +440,7 @@ impl Renderer for Soft {
             draw.validate(mesh.bones)?;
             let (paint, uv_scale, uv_offset) = match draw.material {
                 Material::Unlit { albedo } => {
-                    let paint = Paint {
-                        albedo: texture(albedo)?,
-                        light: Light::Full,
-                        transparency: Transparency::None,
-                    };
+                    let paint = paint(albedo, Light::Full, Transparency::None, None)?;
                     (paint, 1.0, [0.0; 2])
                 }
                 Material::Lightmapped {
@@ -421,14 +451,22 @@ impl Renderer for Soft {
                     uv_scale,
                     uv_offset,
                 } => {
-                    let paint = Paint {
-                        albedo: texture(albedo)?,
-                        light: Light::Map {
-                            lightmap: texture(lightmap)?,
-                            glow,
-                        },
-                        transparency,
-                    };
+                    let lightmap = texture(lightmap)?;
+                    let light = Light::Map { lightmap, glow };
+                    let paint = paint(albedo, light, transparency, None)?;
+                    (paint, uv_scale, uv_offset)
+                }
+                Material::Water {
+                    albedo,
+                    lightmap,
+                    glow,
+                    uv_scale,
+                    uv_offset,
+                    wave,
+                } => {
+                    let lightmap = texture(lightmap)?;
+                    let light = Light::Map { lightmap, glow };
+                    let paint = paint(albedo, light, Transparency::Blended, Some(wave))?;
                     (paint, uv_scale, uv_offset)
                 }
                 Material::Model {
@@ -436,11 +474,7 @@ impl Renderer for Soft {
                     transparency,
                     light,
                 } => {
-                    let paint = Paint {
-                        albedo: texture(albedo)?,
-                        light: Light::Model(light),
-                        transparency,
-                    };
+                    let paint = paint(albedo, Light::Model(light), transparency, None)?;
                     (paint, 1.0, [0.0; 2])
                 }
             };

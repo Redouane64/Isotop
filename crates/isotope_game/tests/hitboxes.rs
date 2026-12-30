@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Whether the server judges shots by what the players see.
+
+use assets::{Assets, Embedded};
+use game_client::session::Session;
+use game_server::Server;
+use game_shared::{Figure, TICKS_PER_SECOND, tick_time};
+use glam::{Mat4, Vec3, vec3};
+use hitboxes::{Body, BodyPart};
+use isotope_game::{MODULES, local_server};
+use net_memory::Network;
+use physics_api::Command;
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
+
+/// A yard with a ladder and a step.
+const YARD: &[u8] = b"isotope-map 1
+light at 6 0 4 color 255 255 255 brightness 3 radius 9
+spawn at 6 0 0
+spawn at 1 0 0
+box min -300 -300 -1 max 300 300 0 texture a
+box min -4 -300 0 max -3 300 0.3 texture a
+box min 2 6 0 max 9 7 4 texture a
+ladder min 3 5.7 0 max 4 6 4 facing 90";
+
+fn body() -> Body {
+    let player = include_bytes!("../../../examples/test-level/models/player.glb");
+    let files: &'static _ = Box::leak(Box::new([("models/player.glb", &player[..])]));
+    let mut registry = modules::assemble(MODULES).unwrap();
+    let importers = registry.take().unwrap();
+    Body::load(&Assets::new(
+        vec![Box::new(Embedded(files))],
+        importers,
+        None,
+    ))
+}
+
+/// The first player watches the second.
+struct Game {
+    network: Network,
+    server: Server,
+    players: [Session; 2],
+    now: Duration,
+}
+
+impl Game {
+    fn new(network: Network, body: Body) -> Self {
+        let map = || map_text::parse(YARD).unwrap();
+        let physics = physics_classic::BACKEND;
+        let loaded = (map(), 1);
+        let types = Default::default();
+        let (mut server, address) =
+            local_server(&network, physics, types, "yard", loaded, 2).unwrap();
+        server.set_player_body(body);
+        let session = || {
+            let load = move |_: &str| Ok((map(), 1));
+            let transport = Box::new(network.endpoint());
+            Session::new(transport, address, physics, Box::new(load)).unwrap()
+        };
+        let players = [session(), session()];
+        Self {
+            network,
+            server,
+            players,
+            now: Duration::ZERO,
+        }
+    }
+
+    fn tick(&mut self, command: Command) {
+        self.now += TICK;
+        self.network.advance(TICK);
+        self.server.update(self.now);
+        let [viewer, mover] = &mut self.players;
+        viewer.update(self.now, Command::default()).unwrap();
+        mover.update(self.now, command).unwrap();
+    }
+}
+
+/// Runs, turns, ducks, jumps, climbs and stands.
+fn command(second: f32) -> Command {
+    let still = Command {
+        yaw: second * 2.0,
+        ..Command::default()
+    };
+    let run = Command {
+        forward: 127,
+        ..still
+    };
+    match second as u32 % 9 {
+        0 => still,
+        1 | 2 => run,
+        3 => Command { duck: true, ..run },
+        4 => Command { jump: true, ..run },
+        5 => Command {
+            forward: -50,
+            ..run
+        },
+        6 => Command {
+            duck: second.fract() < 0.5,
+            ..still
+        },
+        // Changes every quarter of a second.
+        7 => Command {
+            forward: if ((second * 4.0) as u32).is_multiple_of(2) {
+                127
+            } else {
+                -127
+            },
+            ..run
+        },
+        _ => Command {
+            side: 127,
+            forward: 0,
+            ..run
+        },
+    }
+}
+
+/// The furthest that a corner of a hitbox is from the same corner.
+fn furthest(body: &Body, a: &[Mat4], b: &[Mat4]) -> f32 {
+    let mut furthest = 0.0f32;
+    for ((hitbox, a), b) in body.hitboxes().iter().zip(a).zip(b) {
+        for corner in 0..8 {
+            let at = |axis: usize| [hitbox.min, hitbox.max][corner >> axis & 1][axis];
+            let corner = vec3(at(0), at(1), at(2));
+            let (a, b) = (a.transform_point3(corner), b.transform_point3(corner));
+            furthest = furthest.max(a.distance(b));
+        }
+    }
+    furthest
+}
+
+/// How far apart the hitboxes are for the server and for the player who looks,
+/// at the same time, in metres: at every snapshot for half a minute, sorted.
+fn differences(network: Network) -> Vec<f32> {
+    let body = body();
+    let mut game = Game::new(network, body.clone());
+    // What the server decided, by the tick.
+    let mut decided: BTreeMap<u32, Figure> = BTreeMap::new();
+    let mut found = Vec::new();
+    for tick in 1..=33 * TICKS_PER_SECOND {
+        let seconds = tick as f32 / TICKS_PER_SECOND as f32;
+        game.tick(command(seconds));
+        if let Some((_, mover)) = game.server.figures().nth(1) {
+            decided.insert(tick - tick % 2, mover);
+        }
+        let viewer = &game.players[0];
+        let Some(time) = viewer.view_time(game.now).filter(|_| seconds > 3.0) else {
+            continue;
+        };
+        // The next snapshot tick that this player shows.
+        let shown = (time * f64::from(TICKS_PER_SECOND) / 2.0).ceil() as u32 * 2;
+        let Some(server) = decided.remove(&shown) else {
+            continue;
+        };
+        let wait = Duration::from_secs_f64(tick_time(shown) - time);
+        let client = viewer.figures(game.now + wait).remove(0);
+        let places = [&server, &client].map(|figure| body.places(figure));
+        found.push(furthest(&body, &places[0], &places[1]));
+    }
+    assert!(found.len() > 800, "{}", found.len());
+    found.sort_by(f32::total_cmp);
+    found
+}
+
+#[test]
+fn without_loss_server_and_client_agree() {
+    let found = differences(Network::with_faults(Duration::from_millis(100), 0));
+    let most = found[found.len() - 1];
+    assert!(most < 0.002, "{most} m");
+}
+
+/// Every snapshot that arrives brings both together again. The worst comes from
+/// two lost in a row, while someone who walks back starts to run.
+#[test]
+fn with_loss_only_the_lost_moments_differ() {
+    let found = differences(Network::with_faults(Duration::from_millis(100), 5));
+    let same = found.iter().filter(|away| **away < 0.002).count();
+    let part = |share: f32| found[(found.len() as f32 * share) as usize];
+    // The network loses 5 of 100 packets.
+    assert!(same < found.len(), "nothing was lost");
+    assert!(part(0.93) < 0.002, "{} m", part(0.93));
+    assert!(
+        part(1.0 - f32::EPSILON) < 0.6,
+        "{} m",
+        found[found.len() - 1]
+    );
+}
+
+#[test]
+fn the_server_says_who_was_hit_and_where() {
+    let mut game = Game::new(Network::default(), body());
+    for _ in 0..TICKS_PER_SECOND {
+        game.tick(Command::default());
+    }
+    let ids: Vec<_> = game.server.figures().map(|(id, _)| id).collect();
+    let seen = game.players[0].figures(game.now).remove(0);
+    // At the head that the first player sees, past both.
+    let head = seen.position + Vec3::Z * 1.7;
+    let (from, to) = (head - Vec3::X * 9.0, head + Vec3::X * 9.0);
+    let hit = |except| game.server.trace_players(from, to, except);
+    let first = hit(None).unwrap();
+    assert_eq!((first.player, first.hit.part), (ids[1], BodyPart::Head));
+    assert!(first.hit.place.distance(head) < 0.2);
+    // Then the other one is the first in the way.
+    let next = hit(Some(ids[1])).unwrap();
+    assert_eq!((next.player, next.hit.part), (ids[0], BodyPart::Head));
+    let above = Vec3::Z * 0.5;
+    assert_eq!(
+        game.server.trace_players(from + above, to + above, None),
+        None
+    );
+}

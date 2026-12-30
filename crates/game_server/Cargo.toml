@@ -13,6 +13,7 @@ layer = "rules"
 game_shared.workspace = true
 getrandom.workspace = true
 glam.workspace = true
+hitboxes.workspace = true
 map_api.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
