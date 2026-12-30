@@ -1,6 +1,6 @@
 # Models
 
-A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which Blender and most other programs can write. So far, animations are only shown in pictures: maps can't use models yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
+A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which Blender and most other programs can write. So far, the game only shows [players](#the-players-of-a-game) with them: maps can't use models yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
 
 ## From Blender
 
@@ -24,6 +24,14 @@ The result also names the animations of the model and how long they take. This s
 - Each action becomes an animation with the same name. It starts at its first key, whatever its first frame is.
 - Turn on Data > Armature > Export Deformation Bones Only when you export. Then control bones are left out, and what they do is kept.
 - Keep Animation > Sampling Animations turned on, as it is unless you change it.
+
+## The players of a game
+
+A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture. A new file is used when the map is opened again.
+
+The game chooses the animation from what a player does: `idle`, `walk`, `run`, `crouch_idle`, `crouch_walk`, `jump` or `climb`. It plays them as fast as the player moves, for the speeds in the table below, and backwards for someone who walks backwards. A model without one of them stands as in Blender without an animation.
+
+The light on a player is that of the floor below.
 
 ## The default player
 

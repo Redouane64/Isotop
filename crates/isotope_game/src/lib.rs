@@ -33,6 +33,7 @@ pub const MODULES: &[&dyn Module] = &[
     &material_toml::MaterialModule,
     &texture_png::PngModule,
     &sound_wav::WavModule,
+    &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
 ];

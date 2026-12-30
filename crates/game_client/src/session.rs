@@ -11,6 +11,7 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
+use crate::gait::{Footing, Gait};
 use crate::glide::Glide;
 use crate::movers::Movers;
 use crate::scene::Figure;
@@ -104,6 +105,8 @@ struct Predicted {
     state: PlayerState,
     touched: Touched,
     eye: Glide,
+    /// Before and after the last tick.
+    gaits: [Gait; 2],
 }
 
 /// Where another player was.
@@ -115,6 +118,8 @@ struct Seen {
     player: Other,
     /// The mover under the player, and where that was.
     riding: Option<(usize, Vec3)>,
+    /// How the player got here.
+    gait: Gait,
 }
 
 impl Seen {
@@ -305,6 +310,20 @@ impl Session {
         self.world.as_ref().map(|w| (&*w.map, &w.movers))
     }
 
+    /// This player as others would see them after the last tick. `yaw` is where
+    /// the player looks.
+    pub fn own_figure(&self, yaw: f32) -> Option<Figure> {
+        let world = self.world.as_ref()?;
+        let Predicted { state, gaits, .. } = world.player.as_ref()?;
+        let [before, after] = gaits;
+        Some(Figure {
+            position: state.position,
+            yaw,
+            ducked: state.ducked,
+            animation: after.animation(before, 1.0, tick_time(world.last_command)),
+        })
+    }
+
     /// The other players as they should be drawn now.
     pub fn figures(&self, now: Duration) -> Vec<Figure> {
         let Some(world) = &self.world else {
@@ -319,7 +338,12 @@ impl Session {
     }
 }
 
-/// A player's position at a time, between the two known ones around it. `movers`
+/// When a tick was, in seconds.
+fn tick_time(tick: u32) -> f64 {
+    f64::from(tick) / f64::from(TICKS_PER_SECOND)
+}
+
+/// A player at a time, between the two known ones around it. `movers`
 /// are where the movers are shown.
 fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
     let after = track
@@ -340,7 +364,16 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
         position: shown(a).lerp(shown(b), share),
         yaw: a.player.yaw + turn * share,
         ducked: a.player.ducked,
+        animation: b.gait.animation(&a.gait, share, time),
     })
+}
+
+fn bounds(position: Vec3, ducked: bool) -> Bounds {
+    let player = PlayerState {
+        ducked,
+        ..PlayerState::at(position)
+    };
+    player.bounds()
 }
 
 impl World {
@@ -379,6 +412,22 @@ impl World {
                 self.physics
                     .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
             player.advance_view(&before);
+            let state = &player.state;
+            let footing = match state.on_ground {
+                true => Footing::Ground,
+                false => {
+                    let physics = self.physics.as_ref();
+                    Footing::find(physics, state.position, state.ducked, &obstacles)
+                }
+            };
+            let last = player.gaits[1];
+            let by = state.position - before.position;
+            let times = (
+                tick_time(self.last_command - 1),
+                tick_time(self.last_command),
+            );
+            let next = last.next(footing, state.ducked, by, command.yaw, times);
+            player.gaits = [last, next];
             packets.push(self.input());
         }
         packets
@@ -399,12 +448,7 @@ impl World {
         latest
             .map(|seen| {
                 let carried = seen.carried(|mover| self.movers.place(mover).unwrap_or_default());
-                let ducked = seen.player.ducked;
-                PlayerState {
-                    ducked,
-                    ..PlayerState::at(seen.player.position + carried)
-                }
-                .bounds()
+                bounds(seen.player.position + carried, seen.player.ducked)
             })
             .collect()
     }
@@ -445,6 +489,7 @@ impl World {
                     state,
                     touched: Touched::default(),
                     eye,
+                    gaits: [Gait::new(Footing::Ground, state.ducked, 0.0); 2],
                 });
                 self.movers.show();
             }
@@ -452,7 +497,7 @@ impl World {
     }
 
     fn track(&mut self, now: Duration, snapshot: &Snapshot) {
-        let time = f64::from(snapshot.tick) / f64::from(TICKS_PER_SECOND);
+        let time = tick_time(snapshot.tick);
         let clock = time - now.as_secs_f64();
         if self.player.is_none() || (clock - self.clock).abs() > 0.25 {
             self.clock = clock;
@@ -460,18 +505,43 @@ impl World {
             // Packets arrive unevenly, so follow the average.
             self.clock += (clock - self.clock) * 0.1;
         }
+        let own = snapshot.you.bounds();
         self.others
             .retain(|id, _| snapshot.others.iter().any(|o| o.id == *id));
         for other in &snapshot.others {
+            let riding = other.riding.map(usize::from);
+            let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
+            let footing = match riding {
+                Some(_) => Footing::Ground,
+                None => {
+                    let around = snapshot.others.iter().filter(|o| o.id != other.id);
+                    let around = around.map(|o| bounds(o.position, o.ducked));
+                    let around: Vec<_> = around.chain([own]).collect();
+                    let physics = self.physics.as_ref();
+                    Footing::find(physics, other.position, other.ducked, &around)
+                }
+            };
             let track = self.others.entry(other.id).or_default();
             if track.len() == 32 {
                 track.pop_front();
             }
-            let riding = other.riding.map(usize::from);
+            let gait = match track.back() {
+                Some(last) => {
+                    let carried = match (last.riding, riding) {
+                        (Some((a, from)), Some((b, to))) if a == b => to - from,
+                        _ => Vec3::ZERO,
+                    };
+                    let by = other.position - last.player.position - carried;
+                    let times = (last.time, time);
+                    last.gait.next(footing, other.ducked, by, other.yaw, times)
+                }
+                None => Gait::new(footing, other.ducked, time),
+            };
             track.push_back(Seen {
                 time,
                 player: *other,
-                riding: riding.and_then(|mover| Some((mover, self.movers.place(mover)?))),
+                riding,
+                gait,
             });
         }
     }

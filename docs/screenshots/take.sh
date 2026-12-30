@@ -12,10 +12,10 @@ editor=$PWD/target/debug/isotope-editor
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 cp -r examples/showcase examples/test-level "$work"
-target/debug/examples/screenshots examples/showcase "$work"
+target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
-target/debug/examples/screenshots examples/test-level "$work/crosshair"
+target/debug/examples/screenshots examples/test-level examples/test-level "$work/crosshair"
 mv "$work/crosshair/multiplayer.png" "$work/crosshair.png"
 
 cd "$work"
@@ -79,6 +79,10 @@ shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9
     { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
     { "seconds": 1 }
 ]'
+shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
+    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
+shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
+    --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },

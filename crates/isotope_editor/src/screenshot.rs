@@ -231,11 +231,7 @@ impl Now {
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
-        self.figure = Some(Figure {
-            position: game.player.position,
-            yaw: self.yaw,
-            ducked: game.player.ducked,
-        });
+        self.figure = game.session.own_figure(self.yaw);
     }
 }
 
@@ -283,7 +279,8 @@ fn take(
     let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
     // From the player's own eyes, the figure would hide everything.
     let figure = now.figure.filter(|_| shot.position.is_some());
-    let draws = scene.draws(Some(&view), figure.as_slice(), &now.movers, now.time);
+    let posed = scene.pose(figure.as_slice(), &now.movers);
+    let draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     let frame = Frame {
         camera,
         clear: scene.background,
