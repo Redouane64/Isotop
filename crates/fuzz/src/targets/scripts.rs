@@ -242,7 +242,7 @@ pub const ENTITY_TYPE: Target = Target {
     ]),
     seeds: || vec![TYPE.into()],
     max_len: 64 << 10,
-    // What Luau needs, and all the entities that the script can create.
+    // What the language needs, and all the entities that the script can create.
     max_memory: 256 << 20,
     max_time: Duration::from_secs(10),
     run: run_in_world,

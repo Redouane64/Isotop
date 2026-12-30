@@ -27,8 +27,8 @@ const MAX_MEMORY: usize = 8 << 20;
 /// To load all scripts, before the game starts.
 const LOAD_TIME: Duration = Duration::from_secs(5);
 
-/// A script and its name, such as `scripts/lamp.toy`. The ending of the name
-/// says which language it is in.
+/// A script and its name, which is the path from the project folder. The ending
+/// of the name says which language it is in.
 pub struct File {
     pub name: String,
     pub source: String,

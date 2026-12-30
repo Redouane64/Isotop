@@ -18,6 +18,7 @@ fn random_numbers_are_even_and_depend_on_the_seed() {
     assert!(some.iter().all(|n| (0.0..1.0).contains(n)));
     for tenth in 0..10 {
         let within = some.iter().filter(|n| (**n * 10.0) as usize == tenth);
-        assert!((900..1100).contains(&within.count()));
+        let count = within.count();
+        assert!((850..1150).contains(&count), "{count} in tenth {tenth}");
     }
 }

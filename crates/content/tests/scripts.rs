@@ -29,10 +29,10 @@ fn a_project_defines_types_in_its_folder() {
     let folder = parent.join("game");
     let open = || project::open(&folder, &[]).unwrap();
     let toy: &[&dyn Module] = &[&script_toy::ToyModule];
-    // Without the folder.
+    let scripts = folder.join("scripts");
+    fs::remove_dir(&scripts).unwrap();
     assert!(entity_types(open(), toy).1.is_empty());
 
-    let scripts = folder.join("scripts");
     fs::create_dir(&scripts).unwrap();
     let write = |name: &str, text: &[u8]| fs::write(scripts.join(name), text).unwrap();
     write("bell.toy", b"entity_type \"bell\" \"Rings\"");

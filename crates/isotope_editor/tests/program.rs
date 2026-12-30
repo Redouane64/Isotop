@@ -289,7 +289,6 @@ entity trigger name area min \"0 0 0\" max \"1 1 1\" target \"hall hal area\"";
 fn scripts_that_are_left_out_are_reported() {
     let agent = Agent::new("scripts");
     agent.create_game();
-    fs::create_dir(agent.0.join("game/scripts")).unwrap();
     fs::write(agent.0.join("game/scripts/lamp.unknown"), "").unwrap();
     let compiled = agent.done(&["compile-map", "--folder", "game"]);
     let warning = json!({

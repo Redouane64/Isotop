@@ -53,7 +53,7 @@ A script defines one type. The part outside its functions describes the type, an
 
 The log names the file and the line, and `compile-map` lists what it finds without playing:
 
-    scripts/pillar.luau:9: `set_timer`: `seconds` must be: number, not: text
+    scripts/pillar.luau:10: `set_timer`: `seconds` must be: number, not: text
 
 A script that can't be loaded is left out, so the map has no entities of its type. A mistake later ends only that call. A changed script is read when the game starts again.
 
