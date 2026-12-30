@@ -24,6 +24,7 @@ const BENCHMARKS: &[(&str, Prepare)] = &[
     ("movement-field", work::movement_field),
     ("entities", work::entities),
     ("messages", work::messages),
+    ("encryption", work::encryption),
     ("multiplayer", work::multiplayer),
     ("drawing", work::drawing),
     ("drawing-rooms", work::drawing_rooms),

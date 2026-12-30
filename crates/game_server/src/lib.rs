@@ -6,12 +6,13 @@
 mod abuse;
 mod movers;
 
-use abuse::{Allowance, Dropped, Limit, Rate, Wave, owner};
+use abuse::{Dropped, Wave};
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
 use glam::Vec3;
 use map_api::{Map, Spawn};
 use movers::Movers;
+use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, Physics, PlayerState};
 use siphasher::sip::SipHasher24;

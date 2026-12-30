@@ -30,6 +30,7 @@ model_reduce.workspace = true
 modules.workspace = true
 net_api.workspace = true
 net_memory.workspace = true
+net_noise.workspace = true
 net_udp.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true

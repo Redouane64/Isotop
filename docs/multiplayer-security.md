@@ -1,8 +1,30 @@
-# Abusive traffic
+# Security of multiplayer games
 
-What a server does about forged, repeated and excessive packets, and what it cannot do yet. The code is in `crates/game_server/src/abuse.rs` and `lib.rs`, and the packets are in `game_shared::protocol`.
+How packets between computers are protected, what a server does about forged, repeated and excessive ones, and what it cannot do. Playing alone uses neither a network nor encryption.
+
+## Encryption
+
+The module `net_noise` wraps the transport of a program (`net_api::Secure`), so the game below and the network under it know nothing about it. It is not optional: a game does not join a server without it. All cryptography comes from the [Noise protocol](https://noiseprotocol.org) as the `snow` library implements it: `Noise_NX_25519_ChaChaPoly_BLAKE2s`.
+
+1. The client sends a greeting of 64 bytes. The server answers with a cookie, in 17 bytes, and remembers nothing.
+2. The client sends the cookie back, with the first part of the handshake, in 128 bytes. The cookie proves that it receives packets at its address, for 10 to 20 seconds. Only then does the server calculate anything costly.
+3. The server answers with 105 bytes, which prove that it has its key. From now on everything is encrypted, with keys that exist only for this connection. The game's own greeting comes first, so joining takes four round trips instead of two.
+
+- **Every packet** has a number and a checksum of 16 bytes, 25 bytes in all. A packet that was changed, forged or repeated is dropped, and so is one that comes 128 packets late. The game's packets have at most 1175 bytes, so that the result fits in 1200.
+- **Taking over a connection** takes its keys. Someone else can't start a new one from the same address either, as long as it was used in the last 20 seconds.
+- **Old traffic stays secret** even if someone records it and gets the server's key later. The keys of a connection are not renewed while it lasts; its packet numbers would last for millions of years.
+- **Cost:** on our shared test machine, a packet took 2 to 3 µs on each side and a handshake 0.15 to 0.25 ms on the server. With 32 players that is about 0.5% of one processor core, and 2.3 kB more per second for each player.
+
+## How players know the server
+
+A server keeps its secret key in `server.key`, in the folder where it was started, and makes one if there is none. On Linux and macOS only its owner can read it, and the server warns if others can; on Windows the rights of the folder decide. Keep the file secret and take it along when the server moves. At every start, the server logs the fingerprint of the key, which is no secret.
+
+- **With the fingerprint:** `isotope-game --connect example.org#FINGERPRINT` only joins the server with that key.
+- **Without it:** the first time, the player gets whoever answers. The game remembers the key in `known-servers`, beside the player's settings, and refuses another key at the same address later. It says so, and how to accept the new key if whoever runs the server confirms it. This is how SSH does it.
 
 ## How a player joins
+
+After that, the game confirms the address itself as well, because it does not depend on what carries its packets. The code is in `crates/game_server/src/lib.rs`, and the packets are in `game_shared::protocol`.
 
 1. The client sends a greeting of 64 bytes. The server answers with a token of 21 bytes and remembers nothing about that client.
 2. The client sends the token back. Only someone who receives packets at that address can do so, and only for 10 to 20 seconds.
@@ -15,7 +37,10 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 
 | What | For each address | In total |
 | --- | --- | --- |
+| Cookies | 32 at once, then 10 per second | 1000 at once, then 10,000 per second |
 | Answers to greetings, also from another version | 32 at once, then 10 per second | 1000 at once, then 10,000 per second |
+| Handshakes with a valid cookie | 16 at once, then 1 per second | 64 at once, then 32 per second |
+| Encrypted connections, until 20 seconds of silence | 32 | 1024 |
 | Joins with a valid token | 16 at once, then 1 per second | 64 at once, then 32 per second |
 | Players | Half of the places, but at least 4 | What the server was started with, 32 at most |
 | Input packets | 120 at once, then 120 per second, for each player | |
@@ -24,27 +49,32 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Packets handled in one update | | 2048 |
 
 - **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
-- **Memory is fixed.** The first two limits use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
+- **Memory is fixed.** The limits on cookies, handshakes, greetings and joins use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
 
 ## What the log says
 
-A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Addresses are never logged.
+A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. The server never logs addresses, and nothing logs keys.
 
 ## What this protects against
 
 - Filling the server with players who don't exist, by forging addresses.
 - Using the server to flood someone else: answers to an address that is not confirmed are smaller than the question, and limited.
-- Acting for another player without seeing their traffic.
+- Reading or changing the traffic, or acting for another player, even for someone who sees all of their packets.
+- A false server, for players who have the fingerprint or were on the real one before.
 - Moving faster by sending more commands.
 - Losing players to 100,000 junk packets per second, which the tests try.
 
 ## What it does not protect against
 
-- **Someone who can read the traffic,** such as the owner of a shared Wi-Fi. Packets are neither encrypted nor authenticated, so that person can take over or end a session, or change what is in it. This is the part of [#56](https://github.com/Redouane64/Isotop/issues/56) that is left.
-- **A false server.** The client cannot check whom it talks to.
+- **Someone between a player and the server,** such as the owner of a shared Wi-Fi, can still stop the traffic, and keep a newcomer from joining. That person also sees who plays where and when, and the size of every packet.
+- **A false server the first time,** without a fingerprint.
+- **Whoever gets `server.key`** can pretend to be that server. There is no way to withdraw a key, other than telling the players.
+- **Mistakes in the library.** Trail of Bits examined `snow`, and [its findings that mattered were repaired](https://1password.com/blog/strengthening-snow-for-the-open-source-community). An [error found later](https://rustsec.org/advisories/RUSTSEC-2026-0626), which let forged answers disturb a handshake, was repaired in 0.10.2, and we use 0.10.3. Nobody outside this project has examined `net_noise`, which decides about cookies, repeated packets and trust.
+- **Computers that can break today's key exchange,** such as large quantum computers. They could also read traffic that was recorded now.
+- **Older versions of the game.** Those from before the encryption get no answer at all, instead of a message about the version.
 - **More traffic than the connection or computer can take.** Only the hosting provider can filter that.
 - **Keeping newcomers out.** Someone who forges the address of a newcomer, or very many addresses, can use up the answers to greetings. Players who have joined don't notice.
 - **Many real addresses.** They can take every place. There are no accounts, passwords or bans.

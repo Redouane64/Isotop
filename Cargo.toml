@@ -34,6 +34,7 @@ model_reduce = { path = "crates/model_reduce" }
 modules = { path = "crates/modules" }
 net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
+net_noise = { path = "crates/net_noise" }
 net_udp = { path = "crates/net_udp" }
 physics_api = { path = "crates/physics_api" }
 physics_classic = { path = "crates/physics_classic" }
@@ -78,6 +79,7 @@ serde_path_to_error = "0.1"
 serde_spanned = "1"
 sha2 = "0.11"
 siphasher = "1"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
 toml_edit = { version = "0.25", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }

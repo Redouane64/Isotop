@@ -5,6 +5,7 @@ mod agents;
 mod assets;
 mod commands;
 mod conversations;
+mod encryption;
 mod entities;
 mod interface;
 mod maps;
@@ -45,6 +46,7 @@ pub static TARGETS: &[Target] = &[
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,
+    encryption::NOISE,
     conversations::SERVER,
     conversations::CLIENT,
 ];

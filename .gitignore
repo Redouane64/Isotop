@@ -1,5 +1,6 @@
 target/
 logs/
+server.key
 *.png
 !/docs/screenshots/*.png
 !/examples/*/textures/*.png
