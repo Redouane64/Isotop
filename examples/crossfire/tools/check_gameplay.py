@@ -167,8 +167,8 @@ def check(work):
     check_slopes(shapes)
     for line in shapes:
         material = line.split('texture ')[1].split()[0]
-        assert (project / 'materials' / f'{material}.toml').is_file(), material
-        assert (project / 'textures' / f'{material}.png').is_file(), material
+        texture = (project / 'materials' / f'{material}.toml').read_text().split('texture = "')[1].split('"')[0]
+        assert (project / 'textures' / f'{texture}.png').is_file(), material
     compiled = json.loads(subprocess.check_output(
         [EDITOR, 'compile-map', '--folder', project.name, '--quality', 'preview', '--json'], cwd=work, text=True,
     ))
