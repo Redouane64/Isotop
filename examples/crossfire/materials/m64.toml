@@ -1,0 +1,4 @@
+texture = "m64"
+glow = 1.0
+light = 16.0
+surface = "glass"

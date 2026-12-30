@@ -1,0 +1,5 @@
+This work is based on "Half-life Crossfire" (https://sketchfab.com/3d-models/half-life-crossfire-b7956f47aa8549329fb18aeec055671c)
+by vrchris (https://sketchfab.com/vrchris), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+
+The default player model (models/player.glb) and base mechanism sounds are from
+the Isotope project (MIT license, copyright 2026 Redhouane Sobaihi).

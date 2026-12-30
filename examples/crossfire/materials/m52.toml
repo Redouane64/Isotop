@@ -1,0 +1,4 @@
+texture = "m52"
+glow = 1.0
+light = 18.0
+surface = "glass"
