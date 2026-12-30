@@ -9,6 +9,7 @@
 //!
 //! Light is kept as linear light, where that of two lamps can be added up.
 
+use crate::air::SIDES;
 use crate::lamps::{self, FAR, Lamp};
 use crate::pieces::{self, Frame, Piece};
 use crate::rays::Rays;
@@ -612,27 +613,116 @@ impl<'a> Solver<'a> {
         let sum: Vec3 = (rays.iter())
             .map(|ray| {
                 let along = right * ray.x + up * ray.y + normal * ray.z;
-                let hit = scene.solid.first(spot, along, FAR, work);
-                let distance = hit.as_ref().map_or(FAR, |hit| hit.distance);
-                let place = spot + along * distance;
-                let (color, shine) = scene.through(spot, place, work);
-                let light = match hit {
-                    None if along.z > 0.0 => scene.map.sky,
-                    None => Vec3::ZERO,
-                    Some(hit) => {
-                        let (brush, shape) = scene.solid_brushes[hit.brush];
-                        let facing = shape.faces().iter().enumerate();
-                        let facing = facing.filter(|(_, f)| f.plane.normal.dot(along) < 0.0);
-                        let height = |f: &Face| f.plane.normal.dot(place) - f.plane.distance;
-                        // The face that it went through is the nearest.
-                        let face = facing.max_by(|a, b| height(a.1).total_cmp(&height(b.1)));
-                        face.map_or(Vec3::ZERO, |(face, _)| read(brush, face, place))
-                    }
-                };
-                light * color + shine
+                self.arriving(spot, along, read, work)
             })
             .sum();
         Some(sum / rays.len() as f32)
+    }
+
+    /// The light that comes to a spot from one direction, without that of lamps.
+    fn arriving(
+        &self,
+        spot: Vec3,
+        along: Vec3,
+        read: &dyn Fn(usize, usize, Vec3) -> Vec3,
+        work: &mut u64,
+    ) -> Vec3 {
+        let scene = &self.scene;
+        let hit = scene.solid.first(spot, along, FAR, work);
+        let distance = hit.as_ref().map_or(FAR, |hit| hit.distance);
+        let place = spot + along * distance;
+        let (color, shine) = scene.through(spot, place, work);
+        let light = match hit {
+            None if along.z > 0.0 => scene.map.sky,
+            None => Vec3::ZERO,
+            Some(hit) => {
+                let (brush, shape) = scene.solid_brushes[hit.brush];
+                let facing = shape.faces().iter().enumerate();
+                let facing = facing.filter(|(_, f)| f.plane.normal.dot(along) < 0.0);
+                let height = |f: &Face| f.plane.normal.dot(place) - f.plane.distance;
+                // The face that it went through is the nearest.
+                let face = facing.max_by(|a, b| height(a.1).total_cmp(&height(b.1)));
+                face.map_or(Vec3::ZERO, |(face, _)| read(brush, face, place))
+            }
+        };
+        light * color + shine
+    }
+
+    /// What every sheet sends out, for `around`. `lights` is what `solve` returned.
+    pub fn sent_at_last(&self, lights: &[Option<Lights>]) -> Vec<Lights> {
+        let ambient = self.scene.map.ambient;
+        let sheets = self.sheets.iter().zip(lights);
+        let sent = sheets.map(|(sheet, lights)| {
+            let lights = lights.as_ref();
+            // As between the bounces, the ambient light is not reflected.
+            let lights = lights.map(|l| l.iter().map(|&light| light - ambient).collect());
+            self.sent(sheet, &lights, &None)
+        });
+        sent.collect()
+    }
+
+    pub fn solid(&self) -> &Rays {
+        &self.scene.solid
+    }
+
+    /// The light that arrives in the air, on surfaces that look along each of
+    /// `SIDES`. `rays` go evenly in all directions, and `shadow` ones to each lamp.
+    pub fn around(
+        &self,
+        spot: Vec3,
+        rays: &[Vec3],
+        shadow: usize,
+        sent: &[Lights],
+        work: &mut u64,
+    ) -> [Vec3; 6] {
+        let ambient = self.scene.map.ambient;
+        let areas = self
+            .visibility
+            .area(spot)
+            .map(|area| Areas::from_iter([area]));
+        let is_dark = areas.is_some_and(|areas| self.lit.is_some_and(|lit| !lit.overlaps(&areas)));
+        if is_dark {
+            return [ambient; 6];
+        }
+        let mut cube = [Vec3::ZERO; 6];
+        let mut counts = [0.0; 6];
+        let read = |brush, face, place| self.read(sent, brush, face, place);
+        for &ray in rays {
+            let light = self.arriving(spot, ray, &read, work);
+            for ((sum, count), side) in cube.iter_mut().zip(&mut counts).zip(SIDES) {
+                let share = side.dot(ray).max(0.0);
+                *sum += light * share;
+                *count += share;
+            }
+        }
+        for (sum, count) in cube.iter_mut().zip(counts) {
+            *sum = ambient + *sum / count.max(1.0);
+        }
+        *work += self.lamps.len() as u64 / 8;
+        let lamps = self.lamps.iter().filter(|lamp| lamp.reaches(spot));
+        for lamp in lamps.filter(|lamp| areas.is_none_or(|areas| lamp.is_seen(&areas))) {
+            let count = shadow.min(lamp.count());
+            let mut last = None;
+            for point in 0..count {
+                let sides = SIDES.map(|side| lamp.at(spot, side, point));
+                let Some((_, from)) = sides.iter().flatten().next().copied() else {
+                    continue;
+                };
+                *work += 1;
+                if self
+                    .scene
+                    .solid
+                    .is_blocked_again(spot, from, &mut last, work)
+                {
+                    continue;
+                }
+                let color = self.scene.through(spot, from, work).0 / count as f32;
+                for (sum, side) in cube.iter_mut().zip(sides) {
+                    *sum += side.map_or(Vec3::ZERO, |(light, _)| light * color);
+                }
+            }
+        }
+        cube
     }
 
     /// What a sheet sends out at every point of its coarse grid.

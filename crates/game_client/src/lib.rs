@@ -4,8 +4,8 @@
 //! The player's side of the game: input, the connection to a server, and the
 //! picture. It only knows interfaces; the program hands it the modules.
 
+mod air;
 mod ears;
-mod floors;
 mod glide;
 pub mod loading;
 pub mod model;
@@ -308,9 +308,9 @@ impl App for Client {
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (figures, movers) = (self.session.figures(now), self.session.movers(now));
-                posed = scene.pose(&figures, &movers);
+                posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
-                draws.extend(scene.piece_draws(Some(&view), &self.pieces, &movers));
+                draws.extend(scene.piece_draws(Some(&view), &self.pieces));
                 (camera, draws)
             }
             _ => {

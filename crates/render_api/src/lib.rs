@@ -177,12 +177,14 @@ pub enum Material {
         albedo: TextureId,
     },
     /// The color of the albedo times the light. The light is the lightmap times
-    /// `MAX_LIGHT`, plus `glow`.
+    /// `MAX_LIGHT` and `tint`, plus `glow`.
     Lightmapped {
         albedo: TextureId,
         lightmap: TextureId,
         transparency: Transparency,
-        glow: f32,
+        /// Red, green and blue, as for `glow`.
+        tint: Vec3,
+        glow: Vec3,
         /// The albedo is read at the mesh's `uv` times `uv_scale` plus `uv_offset`.
         uv_scale: f32,
         uv_offset: [f32; 2],
@@ -190,7 +192,7 @@ pub enum Material {
     /// The surface of water, which is level and can be seen from both sides, if the
     /// mesh has triangles for both. The albedo is read at `at + WAVE * sin(TAU *
     /// (at.yx + wave))`, where `at` is the mesh's `uv` times `uv_scale` plus
-    /// `uv_offset`. Its light is as for `Lightmapped`, and it is always blended.
+    /// `uv_offset`. Its light is as for `Lightmapped` without `tint`, and it is always blended.
     Water {
         albedo: TextureId,
         lightmap: TextureId,
@@ -625,7 +627,8 @@ mod tests {
                 albedo: TextureId(1),
                 lightmap: TextureId(1),
                 transparency,
-                glow: 0.0,
+                tint: Vec3::ONE,
+                glow: Vec3::ZERO,
                 uv_scale: 1.0,
                 uv_offset: [0.0; 2],
             },

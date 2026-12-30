@@ -225,7 +225,11 @@ impl Paint<'_> {
 
 enum Light<'a> {
     Full,
-    Map { lightmap: &'a Texture, glow: f32 },
+    Map {
+        lightmap: &'a Texture,
+        tint: Vec3,
+        glow: Vec3,
+    },
     Model(ModelLight),
 }
 
@@ -310,9 +314,13 @@ impl Raster<'_> {
                 let mut rgb = color.truncate();
                 let light = match paint.light {
                     Light::Full => Vec3::ONE,
-                    Light::Map { lightmap, glow } => {
+                    Light::Map {
+                        lightmap,
+                        tint,
+                        glow,
+                    } => {
                         let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
-                        light.truncate() * MAX_LIGHT + glow
+                        light.truncate() * MAX_LIGHT * tint + glow
                     }
                     Light::Model(light) => {
                         let faces = mix(|c| c.light_uv).x;
@@ -451,12 +459,17 @@ impl Renderer for Soft {
                     albedo,
                     lightmap,
                     transparency,
+                    tint,
                     glow,
                     uv_scale,
                     uv_offset,
                 } => {
                     let lightmap = texture(lightmap)?;
-                    let light = Light::Map { lightmap, glow };
+                    let light = Light::Map {
+                        lightmap,
+                        tint,
+                        glow,
+                    };
                     let paint = paint(albedo, light, transparency, None)?;
                     (paint, uv_scale, uv_offset)
                 }
@@ -469,7 +482,11 @@ impl Renderer for Soft {
                     wave,
                 } => {
                     let lightmap = texture(lightmap)?;
-                    let light = Light::Map { lightmap, glow };
+                    let light = Light::Map {
+                        lightmap,
+                        tint: Vec3::ONE,
+                        glow: Vec3::splat(glow),
+                    };
                     let paint = paint(albedo, light, Transparency::Blended, Some(wave))?;
                     (paint, uv_scale, uv_offset)
                 }

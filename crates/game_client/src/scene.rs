@@ -3,7 +3,7 @@
 
 //! What the player sees: the map, and the other players.
 
-use crate::floors::{Floors, shares};
+use crate::air::{self, Lit};
 use crate::loading::{Contents, Surface};
 use crate::model;
 use crate::pieces::{Kind, Pieces};
@@ -15,11 +15,10 @@ use assets::{Assets, Model, Texture};
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
-use map_build::{PAGE_SIZE, Part, Quality, Settings};
+use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
-use std::cmp::Reverse;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,11 +26,8 @@ use std::time::Duration;
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
-    /// The pictures of the lightmaps, for the light on `model` and on broken
-    /// pieces. Empty if there can be neither.
-    pages: Vec<Vec<u8>>,
-    /// Where to look in `parts` for that light. Empty like `pages`.
-    floors: Floors,
+    /// The light on all that moves.
+    air: Air,
     /// What broken pieces look like.
     shapes: Shapes,
     /// What every other player looks like.
@@ -55,6 +51,8 @@ struct ShownPart {
     part: Part,
     /// The smallest box around it.
     bounds: (Vec3, Vec3),
+    /// What the light in the air means for it. `None` if it never moves.
+    lit: Option<Lit>,
     lightmap: TextureId,
     meshes: Vec<MeshId>,
 }
@@ -79,11 +77,6 @@ pub struct Posed {
     bones: Vec<Mat4>,
     light: ModelLight,
 }
-
-/// Where the light on players comes from, everywhere: mostly from above.
-const LIGHT: Vec3 = Vec3::new(0.35, -0.35, 0.87);
-/// The light on players without a floor below.
-const NO_FLOOR_LIGHT: Vec3 = Vec3::splat(0.6);
 
 /// The camera at someone's eyes.
 pub fn camera(eye: Vec3, yaw: f32, pitch: f32) -> Camera {
@@ -141,7 +134,11 @@ impl Scene {
         let waters = Waters::new(volumes, &level);
         let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
+        let movers = air::mover_bounds(&level.parts);
         for part in level.parts {
+            let lit = part
+                .mover
+                .map(|mover| Lit::new(&part, movers[&mover], &level.air, &level.visibility));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
                 meshes: create_meshes(
@@ -153,13 +150,11 @@ impl Scene {
                 )?,
                 lightmap: pages[part.page],
                 bounds: bounds(&part),
+                lit,
                 part,
             });
         }
         let shown_sky = sky.as_ref().map(|sky| sky.show(renderer)).transpose()?;
-        let is_lit = player.is_some() || parts.iter().any(|shown| shown.part.mover.is_some());
-        let lit = parts.iter().filter(|_| is_lit);
-        let floors = Floors::new(lit.map(|shown| &shown.part));
         tracing::info!(
             meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
             lightmaps = pages.len(),
@@ -168,8 +163,7 @@ impl Scene {
         Ok(Self {
             surfaces: shown,
             parts,
-            pages: if is_lit { level.pages } else { Vec::new() },
-            floors,
+            air: level.air,
             shapes: Shapes::new(renderer)?,
             figure,
             model: player,
@@ -301,62 +295,14 @@ impl Scene {
         }
     }
 
-    /// The light on the highest floor below a point, where 1 shows a texture as
-    /// it is.
-    fn light(&self, at: Vec3, movers: &[Vec3]) -> Option<Vec3> {
-        // Of triangles at the same height, the one of the first part counts.
-        let mut found: Option<(f32, Reverse<usize>, Vec3)> = None;
-        // The feet can be a bit inside a step or a ramp.
-        let below = at.z + 0.2;
-        let mut look_at = |index: usize, triangle: &[u32; 3], place: Vec3| {
-            let shown = &self.parts[index];
-            let look = self.surfaces[shown.part.texture].0.material.get();
-            if shown.part.water.is_some() || look.transparency == assets::Transparency::Blended {
-                return;
-            }
-            let corners = triangle.map(|i| &shown.part.vertices[i as usize]);
-            let Some(shares) = shares(corners.map(|c| c.position.into()), at - place) else {
-                return;
-            };
-            let sum = |values: [f32; 3]| Vec3::from(values).dot(shares);
-            let height = sum(corners.map(|c| c.position[2])) + place.z;
-            let order = (height, Reverse(index));
-            if height > below || found.is_some_and(|(height, index, _)| (height, index) >= order) {
-                return;
-            }
-            let uv = [0, 1].map(|axis| sum(corners.map(|c| c.light_uv[axis])));
-            let light = lightmap_at(&self.pages[shown.part.page], uv.into());
-            found = Some((height, Reverse(index), light + look.glow));
-        };
-        for (index, triangle) in self.floors.near(at) {
-            let triangles = self.parts[index].part.indices.as_chunks().0;
-            look_at(index, &triangles[triangle], Vec3::ZERO);
-        }
-        for (index, shown) in self.parts.iter().enumerate() {
-            let Some(mover) = shown.part.mover else {
-                continue;
-            };
-            let place = movers.get(mover).copied().unwrap_or_default();
-            let (at, (min, max)) = (at - place, shown.bounds);
-            if at.x < min.x || at.y < min.y || at.x > max.x || at.y > max.y {
-                continue;
-            }
-            for triangle in shown.part.indices.as_chunks().0 {
-                look_at(index, triangle, place);
-            }
-        }
-        found.map(|(_, _, light)| light)
-    }
-
     /// Moves every figure as its animations say, and finds the light on it.
-    /// `movers` are as in `draws`.
-    pub fn pose(&self, figures: &[Figure], movers: &[Vec3]) -> Vec<Posed> {
+    pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let pose = |figure: &Figure| {
-            let light = match self.model {
-                Some(_) => self.light(figure.position, movers),
-                None => None,
+            let height = match (figure.dead, figure.ducked) {
+                (true, _) => 0.2,
+                (false, true) => DUCKED_HEIGHT / 2.0,
+                (false, false) => STANDING_HEIGHT / 2.0,
             };
-            let light = light.unwrap_or(NO_FLOOR_LIGHT);
             Posed {
                 figure: figure.clone(),
                 bones: self.model.as_ref().map_or_else(Vec::new, |model| {
@@ -366,7 +312,7 @@ impl Scene {
                     let pose = skeleton.mixed_pose(&figure.animations);
                     pose.matrices(skeleton)
                 }),
-                light: model_light(light),
+                light: self.light(figure.position + Vec3::Z * height),
             }
         };
         figures.iter().map(pose).collect()
@@ -390,6 +336,10 @@ impl Scene {
             // The rest of whole pictures is enough, and stays exact for days.
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
             let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
+            let lit = shown.lit.as_ref().filter(|_| place != Vec3::ZERO);
+            let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| {
+                lit.at(place, &self.air, self.visibility.as_ref())
+            });
             let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));
             let material = match shown.part.water {
                 Some(_) => Material::Water {
@@ -404,7 +354,8 @@ impl Scene {
                     albedo,
                     lightmap,
                     transparency: transparency(look.transparency),
-                    glow,
+                    tint,
+                    glow: added + glow,
                     uv_scale,
                     uv_offset,
                 },
@@ -457,14 +408,13 @@ impl Scene {
         draws
     }
 
-    /// The broken pieces, to draw together with `draws`, which describes `view` and
-    /// `movers`.
-    pub fn piece_draws(
-        &self,
-        view: Option<&View>,
-        pieces: &Pieces,
-        movers: &[Vec3],
-    ) -> Vec<Draw<'static>> {
+    /// The light on a model whose middle is at a place.
+    fn light(&self, at: Vec3) -> ModelLight {
+        air::model_light(self.air.light(at, self.visibility.as_ref()))
+    }
+
+    /// The broken pieces, to draw together with `draws`, which describes `view`.
+    pub fn piece_draws(&self, view: Option<&View>, pieces: &Pieces) -> Vec<Draw<'static>> {
         let visible = view.and_then(|view| self.visible(view.eye));
         let mut draws = Vec::new();
         for piece in pieces.iter() {
@@ -476,10 +426,12 @@ impl Scene {
             let Some((surface, albedo)) = self.surfaces.get(piece.texture()) else {
                 continue;
             };
-            let mut light = self.light(at, movers).unwrap_or(NO_FLOOR_LIGHT);
+            let mut light = self.light(at);
             let (albedo, transparency) = match piece.kind() {
                 Kind::Glass => {
-                    light *= tint(surface.texture.get());
+                    let tint = tint(surface.texture.get());
+                    light.shadow *= tint;
+                    light.direct *= tint;
                     (self.shapes.shard, Transparency::Blended)
                 }
                 _ => (*albedo, transparency(surface.material.get().transparency)),
@@ -489,7 +441,7 @@ impl Scene {
                 material: Material::Model {
                     albedo,
                     transparency,
-                    light: model_light(light),
+                    light,
                 },
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
@@ -507,15 +459,6 @@ fn tint(texture: &Texture) -> Vec3 {
     color / color.max_element().max(1.0)
 }
 
-/// The light on something that moves, from the light on the floor below.
-fn model_light(floor: Vec3) -> ModelLight {
-    ModelLight {
-        towards: LIGHT.normalize(),
-        shadow: floor * 0.45,
-        direct: floor * 0.65,
-    }
-}
-
 /// The light at a place of a lightmap, as renderers blend it from four pixels.
 pub(crate) fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
     let size = PAGE_SIZE as usize;
@@ -530,7 +473,7 @@ pub(crate) fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
     row(y).lerp(row(y + 1), at.y.fract()) / 255.0 * MAX_LIGHT
 }
 
-fn bounds(part: &Part) -> (Vec3, Vec3) {
+pub(crate) fn bounds(part: &Part) -> (Vec3, Vec3) {
     let corners = part.vertices.iter().map(|v| Vec3::from(v.position));
     corners.fold((Vec3::MAX, Vec3::MIN), |(min, max), p| {
         (min.min(p), max.max(p))

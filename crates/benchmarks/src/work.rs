@@ -384,7 +384,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
     .unwrap();
     let scene = load_scene(renderer.as_mut(), &map);
     let figures: Vec<Figure> = map.spawns.iter().take(16).map(standing).collect();
-    let figures = scene.pose(&figures, &[]);
+    let figures = scene.pose(&figures);
     Box::new(move || {
         for turn in 0..4 {
             let yaw = turn as f32 * std::f32::consts::FRAC_PI_2;
@@ -493,10 +493,10 @@ pub fn poses_field() -> Box<dyn FnMut()> {
             for figure in &mut figures {
                 figure.position.y += if frame < 100 { -0.1 } else { 0.1 };
             }
-            black_box(scene.pose(&figures, &[]));
+            black_box(scene.pose(&figures));
         }
         // The light of the map is even, but not the one of players without a floor.
-        let posed = scene.pose(&figures, &[]);
+        let posed = scene.pose(&figures);
         let draws = scene.draws(None, &posed, &[], Duration::ZERO);
         let lights = draws.iter().filter_map(|draw| match draw.material {
             Material::Model { light, .. } => Some(light.direct),

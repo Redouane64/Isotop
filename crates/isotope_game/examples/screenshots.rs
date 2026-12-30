@@ -282,7 +282,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         }
     }
     let movers = sessions[0].movers(now);
-    let posed = scene.pose(&sessions[0].figures(now), &movers);
+    let posed = scene.pose(&sessions[0].figures(now));
     renderer.render(&Frame {
         camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),
         clear: [0.0; 3],

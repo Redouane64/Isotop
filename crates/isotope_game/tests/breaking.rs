@@ -326,7 +326,7 @@ fn a_hundred_things_at_once_stay_within_the_limit() {
         pieces.follow(session, game.now + TICK, |_| None);
         moving = moving.max(start.elapsed());
         let start = Instant::now();
-        let draws = scene.piece_draws(None, pieces, &session.movers(game.now));
+        let draws = scene.piece_draws(None, pieces);
         drawing = drawing.max(start.elapsed());
         assert_eq!(draws.len(), pieces.iter().count());
     }

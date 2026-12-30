@@ -78,7 +78,7 @@ impl Studio {
 
     /// From 3 metres to the side of a place.
     fn picture(&mut self, at: Vec3, figures: &[Figure]) -> Image {
-        let posed = self.scene.pose(figures, &[]);
+        let posed = self.scene.pose(figures);
         let draws = self.scene.draws(None, &posed, &[], Duration::ZERO);
         let frame = Frame {
             camera: camera(at + vec3(0.0, -3.0, 1.0), PI / 2.0, 0.0),
