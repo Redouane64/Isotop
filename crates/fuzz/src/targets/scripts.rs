@@ -4,9 +4,11 @@
 //! Scripts of a game or a map, which can come from a stranger.
 
 use crate::{Shape, Target};
+use game_scripts::{File, register};
 use modules::{Module, assemble};
 use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter, Problem, Value};
 use std::time::Duration;
+use world::{Body, EntityTypes, MapEntity, World};
 
 const LIMITS: Limits = Limits {
     time: Duration::from_millis(20),
@@ -124,13 +126,17 @@ pub const SCRIPT: Target = Target {
     run,
 };
 
+fn file_name() -> String {
+    let name = script_luau::LuauModule.info().name;
+    format!("a.{}", name.trim_start_matches("script_"))
+}
+
 fn run(input: &[u8]) -> bool {
     let languages: Languages = assemble(&[&script_luau::LuauModule])
         .unwrap()
         .take()
         .unwrap();
-    let name = script_luau::LuauModule.info().name;
-    let file = format!("a.{}", name.trim_start_matches("script_"));
+    let file = file_name();
 
     let mut functions = Functions::default();
     let value = Parameter::new("value", Kind::Text, "Any text").optional();
@@ -169,4 +175,122 @@ fn run(input: &[u8]) -> bool {
         }
     }
     true
+}
+
+const TYPE: &str = r##"entity_type ( "thing" , "Does everything" )
+needs_shapes ( )
+property ( "speed" , 2 , "Metres per second" )
+property ( "way" , vector.create ( 0 , 0 , 2 ) , "Where it goes" )
+property ( "friend" , nil , "Another one" )
+links ( "target" , "What it starts" )
+state ( "count" , 0 , "How often" )
+function activated ( self )
+set ( self , "count" , get ( self , "count" ) + 1 )
+set ( self , "friend" , create ( "thing" , "new" ) )
+set_timer ( self , random ( 0 , 0.05 ) )
+activate_links ( self , "target" )
+end
+function used ( self )
+move_to ( self , place ( self ) + get ( self , "way" ) , get ( self , "speed" ) , 0.25 )
+log ( `{ name ( self ) } at { time ( ) }` )
+end
+function timer ( self )
+local other = find ( "new" , 1 )
+if other and exists ( other ) then remove ( other ) end
+activate ( self )
+end
+function tick ( self )
+set ( self , "target" , "a new" )
+end
+"##;
+
+pub const ENTITY_TYPE: Target = Target {
+    name: "entity-type",
+    readers: &[],
+    shape: Shape::Text(&[
+        "nil",
+        "self",
+        "1e308",
+        "-1",
+        "0/0",
+        "\"\"",
+        "\"a\"",
+        "\"door\"",
+        "\"thing\"",
+        "\"timer\"",
+        "\"use\"",
+        "\"name\"",
+        "\"count\"",
+        "while true do",
+        "end",
+        "(",
+        ")",
+        "create",
+        "remove",
+        "activate",
+        "set",
+        "get",
+        "find",
+        "set_timer",
+        "move_to",
+        "state",
+        "property",
+        "links",
+        "entity_type",
+        "vector.zero",
+        "string.rep(\"a\",2000)",
+    ]),
+    seeds: || vec![TYPE.into()],
+    max_len: 64 << 10,
+    // What Luau needs, and all the entities that the script can create.
+    max_memory: 256 << 20,
+    max_time: Duration::from_secs(10),
+    run: run_in_world,
+};
+
+fn run_in_world(input: &[u8]) -> bool {
+    let modules: [&dyn Module; 2] = [&script_luau::LuauModule, &mechanisms::MechanismsModule];
+    let mut registry = assemble(&modules).unwrap();
+    let mut types: EntityTypes = registry.take().unwrap();
+    let own = types.iter().count();
+    let file = File {
+        name: file_name(),
+        source: String::from_utf8_lossy(input).into(),
+    };
+    let errors = register(vec![file], registry.take().unwrap(), &mut types);
+    assert_eq!(types.iter().count(), own + 1 - errors.len());
+
+    let names: Vec<String> = types.iter().map(|t| t.name().into()).collect();
+    let mut world = World::new(types, Duration::from_millis(10));
+    let bounds = physics_api::Bounds {
+        min: glam::Vec3::ZERO,
+        max: glam::Vec3::ONE,
+    };
+    let entities = names.iter().enumerate().map(|(i, type_name)| MapEntity {
+        type_name,
+        properties: vec![("name", "a")],
+        body: Some(Body::new(i, bounds)),
+    });
+    world.create_from_map(&entities.collect::<Vec<_>>());
+    for id in world.ids().collect::<Vec<_>>() {
+        world.activate(id).unwrap();
+        world.press(id).unwrap();
+    }
+    for _ in 0..10 {
+        world.step();
+    }
+    for id in world.ids() {
+        for (_, value) in world.values(id).unwrap() {
+            match value {
+                world::Value::Text(text) => assert!(text.len() <= 1024),
+                world::Value::Number(number) => assert!(number.is_finite()),
+                world::Value::Vector(vector) => assert!(vector.is_finite()),
+                _ => {}
+            }
+        }
+        if let Ok(body) = world.body(id) {
+            assert!(body.motion.at(world.tick()).is_finite());
+        }
+    }
+    errors.is_empty()
 }

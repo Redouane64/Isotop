@@ -90,7 +90,7 @@ jobs:
           done
       - name: Programs compile with scripts
         if: runner.os == 'Linux'
-        run: cargo check --locked -p isotope_game -p isotope_server --features isotope_game/luau,isotope_server/luau
+        run: cargo check --locked -p isotope_editor -p isotope_game -p isotope_server --features isotope_editor/luau,isotope_game/luau,isotope_server/luau
       - if: runner.os == 'Linux'
         run: cargo test --workspace --locked
       - if: runner.os == 'Windows'

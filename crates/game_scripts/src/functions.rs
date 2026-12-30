@@ -1,0 +1,577 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What scripts on the server can call.
+
+use crate::definition::{Definition, NEVER, TIMER};
+use physics_api::Motion;
+use script_api::{Function, Functions, Kind, Parameter, Value};
+use std::mem;
+use std::time::Duration;
+use world::{EntityId, EntityTypes, Role, World};
+
+/// Bytes of a text that an entity keeps or the log gets. Together with the
+/// limits for properties and entities, it bounds what scripts can store.
+pub const MAX_TEXT: usize = 1024;
+/// Scripts can't create more when the world has this many.
+const MAX_ENTITIES: usize = 4096;
+/// Lines in the log for all scripts together, in this many steps: about a minute.
+const MAX_LINES: usize = 100;
+const LOG_STEPS: u64 = 3600;
+
+/// What the functions work on: either the definition of a type while a script is
+/// loaded, or the world while it runs.
+pub struct Host {
+    /// Only while a script is loaded.
+    pub(crate) definition: Option<Definition>,
+    /// Empty while a script is loaded.
+    world: World,
+    log: Log,
+    /// The type and the file of the script.
+    type_name: String,
+    file: String,
+}
+
+/// How many lines scripts have written lately.
+#[derive(Default)]
+pub struct Log {
+    period: u64,
+    lines: usize,
+}
+
+impl Host {
+    pub(crate) fn loading() -> Self {
+        Self {
+            definition: Some(Definition::default()),
+            world: no_world(),
+            log: Log::default(),
+            type_name: String::new(),
+            file: String::new(),
+        }
+    }
+
+    /// Takes the world for one call. [`Self::give_back`] returns it.
+    pub(crate) fn running(world: &mut World, log: &mut Log, type_name: &str, file: &str) -> Self {
+        Self {
+            definition: None,
+            world: mem::replace(world, no_world()),
+            log: mem::take(log),
+            type_name: type_name.into(),
+            file: file.into(),
+        }
+    }
+
+    pub(crate) fn give_back(self, world: &mut World, log: &mut Log) {
+        *world = self.world;
+        *log = self.log;
+    }
+
+    /// The logic of other types relies on what it remembers.
+    fn check_own(&self, id: EntityId) -> Result<(), String> {
+        let other = self.world.type_of(id).map_err(text)?.name();
+        match other == self.type_name {
+            true => Ok(()),
+            false => Err(format!("only the script of `{other}` can change this")),
+        }
+    }
+
+    fn write_log(&mut self, text: &str) {
+        let period = self.world.steps() / LOG_STEPS;
+        if period != self.log.period {
+            self.log = Log { period, lines: 0 };
+        }
+        self.log.lines += 1;
+        let script = &self.file;
+        if self.log.lines <= MAX_LINES {
+            tracing::info!(script, text, "a script says");
+        } else if self.log.lines == MAX_LINES + 1 {
+            tracing::warn!(
+                script,
+                "scripts say too much, so the rest of this minute is left out"
+            );
+        }
+    }
+}
+
+fn no_world() -> World {
+    World::new(EntityTypes::default(), Duration::ZERO)
+}
+
+fn text(error: world::Error) -> String {
+    error.to_string()
+}
+
+pub fn short(text: &str) -> Result<(), String> {
+    match text.len() <= MAX_TEXT {
+        true => Ok(()),
+        false => Err(format!("a text can have {MAX_TEXT} bytes")),
+    }
+}
+
+fn to_world(value: &Value) -> Result<world::Value, String> {
+    Ok(match value {
+        Value::Nothing => world::Value::Entity(None),
+        Value::Entity(id) => (*id).into(),
+        Value::Bool(value) => (*value).into(),
+        Value::Number(number) => (*number).into(),
+        Value::Vector(vector) => (*vector).into(),
+        Value::Text(text) => {
+            short(text)?;
+            text.as_str().into()
+        }
+    })
+}
+
+fn to_script(value: &world::Value) -> Value {
+    match value {
+        world::Value::Bool(value) => Value::Bool(*value),
+        world::Value::Number(number) => Value::Number(*number),
+        world::Value::Text(text) => Value::Text(text.clone()),
+        world::Value::Vector(vector) => Value::Vector(*vector),
+        world::Value::Entity(None) => Value::Nothing,
+        world::Value::Entity(Some(id)) => Value::Entity(*id),
+    }
+}
+
+/// `script_api` has checked the inputs, so this only happens if a description
+/// does not fit its logic.
+fn unexpected<T>() -> Result<T, String> {
+    Err("the engine got other inputs than it describes".into())
+}
+
+type Results = Result<Vec<Value>, String>;
+
+/// Everything that a script on the server can call.
+pub fn functions() -> Functions<Host> {
+    let mut list = List(Functions::default());
+    define(&mut list);
+    entities(&mut list);
+    engine(&mut list);
+    list.0
+}
+
+struct List(Functions<Host>);
+
+impl List {
+    fn add(
+        &mut self,
+        name: &'static str,
+        description: &'static str,
+        inputs: Vec<Parameter>,
+        results: Vec<Parameter>,
+        logic: impl Fn(&mut Host, &[Value]) -> Results + Send + Sync + 'static,
+    ) {
+        let function = Function {
+            name,
+            description,
+            inputs,
+            results,
+        };
+        let added = self.0.register(function, logic);
+        added.expect("the functions of the engine are described well");
+    }
+
+    /// Only for the part of a script outside its functions.
+    fn while_loading(
+        &mut self,
+        name: &'static str,
+        description: &'static str,
+        inputs: Vec<Parameter>,
+        logic: impl Fn(&mut Definition, &[Value]) -> Result<(), String> + Send + Sync + 'static,
+    ) {
+        let logic = move |host: &mut Host, inputs: &[Value]| {
+            let definition = host.definition.as_mut();
+            let definition = definition.ok_or("this only works outside every function")?;
+            logic(definition, inputs).map(|()| Vec::new())
+        };
+        self.add(name, description, inputs, Vec::new(), logic);
+    }
+
+    /// Only for the functions of a script.
+    fn while_running(
+        &mut self,
+        name: &'static str,
+        description: &'static str,
+        inputs: Vec<Parameter>,
+        results: Vec<Parameter>,
+        logic: impl Fn(&mut Host, &[Value]) -> Results + Send + Sync + 'static,
+    ) {
+        let logic = move |host: &mut Host, inputs: &[Value]| match host.definition {
+            Some(_) => Err("this only works in a function that the engine calls".into()),
+            None => logic(host, inputs),
+        };
+        self.add(name, description, inputs, results, logic);
+    }
+}
+
+fn define(list: &mut List) {
+    let input = Parameter::new;
+    let property = || input("property", Kind::Text, "Its name");
+    let default = || {
+        let what = "What it is at first, which also decides its kind. Nothing for an entity";
+        input("default", Kind::Any, what).optional()
+    };
+    let about = || input("description", Kind::Text, "What it is for");
+    list.while_loading(
+        "entity_type",
+        "Names the type of entity that this script defines. Comes before the other functions.",
+        vec![
+            input("name", Kind::Text, "What maps call it"),
+            input("description", Kind::Text, "What it does"),
+        ],
+        |definition, inputs| match inputs {
+            [Value::Text(name), Value::Text(about)] => definition.name(name, about),
+            _ => unexpected(),
+        },
+    );
+    list.while_loading(
+        "property",
+        "Adds a property that maps can set.",
+        vec![property(), default(), about()],
+        |definition, inputs| match inputs {
+            [Value::Text(name), default, Value::Text(about)] => {
+                let default = to_world(default)?;
+                definition.check_property(name, &default, about)?;
+                definition.change(|t| t.property(name, default, about))
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_loading(
+        "state",
+        "Adds a property that maps can't set. Everything that an entity has to remember belongs \
+         in one, because variables of the script are lost when it starts again.",
+        vec![property(), default(), about()],
+        |definition, inputs| match inputs {
+            [Value::Text(name), default, Value::Text(about)] => {
+                let default = to_world(default)?;
+                definition.check_property(name, &default, about)?;
+                definition.change(|t| t.state(name, default, about))
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_loading(
+        "links",
+        "Adds a property with the names of entities that this one activates.",
+        vec![property(), about()],
+        |definition, inputs| match inputs {
+            [Value::Text(name), Value::Text(about)] => {
+                definition.check_property(name, &"".into(), about)?;
+                definition.change(|t| t.links(name, about))
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_loading(
+        "needs_shapes",
+        "Says that this type does nothing without shapes in the map, so that a map without them \
+         gets a warning.",
+        vec![],
+        |definition, _| definition.change(|t| t.needs_shapes()),
+    );
+}
+
+fn entities(list: &mut List) {
+    let input = Parameter::new;
+    let entity = || input("entity", Kind::Entity, "Which one");
+    let property = || input("property", Kind::Text, "The name of the property");
+    list.while_running(
+        "get",
+        "Reads a property of any entity.",
+        vec![entity(), property()],
+        vec![input("value", Kind::Any, "Nothing for an entity that is not set").optional()],
+        |host, inputs| match inputs {
+            [Value::Entity(id), Value::Text(property)] => {
+                let value = host.world.value(*id, property).map_err(text)?;
+                Ok(vec![to_script(value)])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "set",
+        "Changes a property of any entity. It keeps its kind. Only the script of a type can \
+         change its state.",
+        vec![
+            entity(),
+            property(),
+            input("value", Kind::Any, "Nothing for no entity").optional(),
+        ],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id), Value::Text(property), value] => {
+                let entity_type = host.world.type_of(*id).map_err(text)?;
+                let mut properties = entity_type.properties().iter();
+                let found = properties.find(|p| p.name == *property);
+                if found.is_some_and(|p| p.role == Role::State) {
+                    host.check_own(*id)?;
+                }
+                let value = to_world(value)?;
+                host.world.set(*id, property, value).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "place",
+        "Tells where the shapes of an entity are now.",
+        vec![entity()],
+        vec![input(
+            "place",
+            Kind::Vector,
+            "In metres from where the map puts them",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let body = host.world.body(*id).map_err(text)?;
+                Ok(vec![Value::Vector(body.motion.at(host.world.tick()))])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "move_to",
+        "Moves the shapes of an entity in a straight line. They stop if something is in the way.",
+        vec![
+            entity(),
+            input(
+                "place",
+                Kind::Vector,
+                "In metres from where the map puts them",
+            ),
+            input("speed", Kind::Number, "Metres per second"),
+            input(
+                "delay",
+                Kind::Number,
+                "Seconds until they start. With 0.25, distant players see even the start smoothly",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| match inputs {
+            [
+                Value::Entity(id),
+                Value::Vector(place),
+                Value::Number(speed),
+                delay,
+            ] => {
+                let delay = match delay {
+                    Value::Number(seconds) => steps(&host.world, *seconds)? as u32,
+                    _ => 0,
+                };
+                let now = host.world.tick();
+                let per_step = speed * host.world.step_length().as_secs_f64();
+                let body = host.world.body_mut(*id).map_err(text)?;
+                let here = Motion::still(body.motion.at(now));
+                body.motion = here.towards(now.saturating_add(delay), *place, per_step as f32);
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "exists",
+        "Tells whether an entity is still in the world.",
+        vec![entity()],
+        vec![input("exists", Kind::Bool, "False after it was removed")],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => Ok(vec![Value::Bool(host.world.contains(*id))]),
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "find",
+        "Finds an entity by its name. Several can have the same one.",
+        vec![
+            input("name", Kind::Text, "The name in the map"),
+            input(
+                "number",
+                Kind::Number,
+                "Which one, from 1 for the oldest. The oldest unless given",
+            )
+            .optional(),
+        ],
+        vec![input("entity", Kind::Entity, "Nothing if there is none").optional()],
+        |host, inputs| {
+            let [Value::Text(name), number] = inputs else {
+                return unexpected();
+            };
+            let before = match number {
+                Value::Number(number) if *number < 1.0 => return Err("they count from 1".into()),
+                Value::Number(number) => *number as usize - 1,
+                _ => 0,
+            };
+            let found = host.world.find(name).nth(before);
+            Ok(vec![found.map_or(Value::Nothing, Value::Entity)])
+        },
+    );
+    list.while_running(
+        "name",
+        "Tells the name of an entity.",
+        vec![entity()],
+        vec![input("name", Kind::Text, "Empty if it has none")],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let name = host.world.name(*id).map_err(text)?;
+                Ok(vec![Value::Text(name.into())])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "activate",
+        "Starts an entity, such as a door. It reacts in this step or the next.",
+        vec![entity()],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let entity_type = host.world.type_of(*id).map_err(text)?;
+                if !entity_type.is_activatable() {
+                    let name = entity_type.name();
+                    return Err(format!("a `{name}` can't be activated"));
+                }
+                host.world.activate(*id).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "activate_links",
+        "Starts every entity that a property made with `links` names.",
+        vec![entity(), property()],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id), Value::Text(property)] => {
+                host.world.activate_linked(*id, property).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "create",
+        "Adds an entity of any type to the world. It has no shapes, and runs from the next step on.",
+        vec![
+            input("type", Kind::Text, "The name of the type"),
+            input("name", Kind::Text, "Its own name, if it needs one").optional(),
+        ],
+        vec![input("entity", Kind::Entity, "The new one")],
+        |host, inputs| {
+            let [Value::Text(type_name), name] = inputs else {
+                return unexpected();
+            };
+            if host.world.count() >= MAX_ENTITIES {
+                return Err(format!("the world has {MAX_ENTITIES} entities already"));
+            }
+            let name = match name {
+                Value::Text(name) => name,
+                _ => "",
+            };
+            short(name)?;
+            let id = host.world.create(type_name).map_err(text)?;
+            host.world.set_name(id, name).map_err(text)?;
+            Ok(vec![Value::Entity(id)])
+        },
+    );
+    list.while_running(
+        "remove",
+        "Takes an entity and its shapes out of the world.",
+        vec![entity()],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                host.world.remove(*id).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
+fn engine(list: &mut List) {
+    let input = Parameter::new;
+    list.while_running(
+        "time",
+        "Tells how long the world has been running.",
+        vec![],
+        vec![input("seconds", Kind::Number, "Seconds of the game")],
+        |host, _| {
+            let seconds = host.world.steps() as f64 * host.world.step_length().as_secs_f64();
+            Ok(vec![Value::Number(seconds)])
+        },
+    );
+    list.while_running(
+        "set_timer",
+        "Calls the script's function `timer` once, after some time. Each entity has one timer, so \
+         this replaces what was set before.",
+        vec![
+            input("entity", Kind::Entity, "One of the script's own type"),
+            input(
+                "seconds",
+                Kind::Number,
+                "How long. Stops the timer unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Entity(id), seconds] = inputs else {
+                return unexpected();
+            };
+            host.check_own(*id)?;
+            let due = match seconds {
+                Value::Number(seconds) => {
+                    host.world.steps() as f64 + steps(&host.world, *seconds)?.max(1.0)
+                }
+                _ => NEVER,
+            };
+            let set = host.world.set(*id, TIMER, due);
+            set.map_err(|_| "the script has no function `timer`")?;
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "random",
+        "Picks a random number.",
+        vec![
+            input("low", Kind::Number, "The smallest it can be"),
+            input("high", Kind::Number, "It stays below this"),
+        ],
+        vec![input("number", Kind::Number, "Usually not a whole one")],
+        |host, inputs| {
+            let [Value::Number(low), Value::Number(high)] = inputs else {
+                return unexpected();
+            };
+            let range = high - low;
+            if range < 0.0 || !range.is_finite() {
+                return Err("`high` must be above `low`, and not too far".into());
+            }
+            Ok(vec![Value::Number(low + range * host.world.random())])
+        },
+    );
+    list.while_running(
+        "log",
+        "Writes a line to the log of the server, for whoever makes the game.",
+        vec![input("text", Kind::Text, "What to write")],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Text(text)] => {
+                short(text)?;
+                host.write_log(text);
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
+/// Seconds as a number of steps, which can be far too large to count to.
+fn steps(world: &World, seconds: f64) -> Result<f64, String> {
+    match seconds >= 0.0 {
+        true => Ok((seconds / world.step_length().as_secs_f64()).round()),
+        false => Err("a time can't be negative".into()),
+    }
+}

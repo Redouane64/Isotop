@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Entity types that scripts define, in whatever language. They run on the
+//! server only. `docs/scripts.md` describes them for people who write scripts.
+//!
+//! Scripts come from strangers. All of them together get a certain time in each
+//! step of the world, and what does not fit waits for a later step.
+
+mod definition;
+mod functions;
+mod scripted;
+mod turns;
+
+pub use functions::{Host, functions};
+
+use script_api::{Error, Languages};
+use scripted::{Scripted, Shared};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use world::EntityTypes;
+
+/// For all scripts together, in bytes. Each gets an equal part, and none more
+/// than [`MAX_MEMORY`].
+const ALL_MEMORY: usize = 128 << 20;
+const MAX_MEMORY: usize = 8 << 20;
+/// To load all scripts, before the game starts.
+const LOAD_TIME: Duration = Duration::from_secs(5);
+
+/// A script and its name, such as `scripts/lamp.toy`. The ending of the name
+/// says which language it is in.
+pub struct File {
+    pub name: String,
+    pub source: String,
+}
+
+/// Adds the entity type that each script defines. A script with a mistake is
+/// left out, and the errors say why.
+pub fn register(files: Vec<File>, languages: Languages, types: &mut EntityTypes) -> Vec<Error> {
+    let memory = (ALL_MEMORY / files.len().max(1)).min(MAX_MEMORY);
+    let shared = Arc::new(Shared::new(languages, memory));
+    let start = Instant::now();
+    let mut errors = Vec::new();
+    for file in files {
+        let left = LOAD_TIME.saturating_sub(start.elapsed());
+        let name = file.name.clone();
+        let added = Scripted::load(shared.clone(), file, left).and_then(|entity_type| {
+            let taken = |error: world::Error| failed(&name, error.to_string());
+            types.register(entity_type).map_err(taken)
+        });
+        errors.extend(added.err());
+    }
+    errors
+}
+
+/// A mistake that belongs to no line.
+fn failed(file: &str, message: String) -> Error {
+    Error {
+        file: file.into(),
+        line: None,
+        problem: script_api::Problem::Failed(message),
+    }
+}

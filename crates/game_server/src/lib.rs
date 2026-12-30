@@ -133,6 +133,7 @@ impl Server {
         let mut secret = [0; 16];
         getrandom::fill(&mut secret).map_err(SetupError::Random)?;
         let mut world = World::new(config.entity_types, TICK);
+        world.seed_random(getrandom::u64().map_err(SetupError::Random)?);
         create_entities(&mut world, config.map);
         tracing::info!(
             map = config.map_name,

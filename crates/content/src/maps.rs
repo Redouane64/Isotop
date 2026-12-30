@@ -3,7 +3,10 @@
 
 use assets::{Assets, Cache, Importers, Source};
 use map_api::{Format, Map, MapError};
+use modules::Registry;
 use project::{Error, Project};
+use script_api::{Languages, MAX_SOURCE_BYTES};
+use world::EntityTypes;
 
 const START: &str = "room";
 
@@ -34,6 +37,38 @@ impl Maps {
             Some(project) => assets.with_texture_size(project.settings.texture_size()),
             None => assets,
         })
+    }
+
+    /// What the entities of a map can be: the types in the registry, and those
+    /// that the scripts of the project define. A script with a mistake is left
+    /// out, which the errors and the log explain.
+    pub fn entity_types(&self, registry: &mut Registry) -> (EntityTypes, Vec<Error>) {
+        // A game may have none of its own.
+        let mut types: EntityTypes = registry.take().unwrap_or_default();
+        let Some(project) = &self.project else {
+            return (types, Vec::new());
+        };
+        let languages: Languages = registry.take().unwrap_or_default();
+        let (scripts, mut errors) = project.read_scripts(MAX_SOURCE_BYTES);
+        let files = scripts.into_iter();
+        let files = files.map(|(name, source)| game_scripts::File { name, source });
+        let mistakes = game_scripts::register(files.collect(), languages, &mut types);
+        errors.extend(mistakes.into_iter().map(|error| Error {
+            message: error.problem.to_string(),
+            file: error.file,
+            line: error.line,
+            fix: None,
+        }));
+        for Error {
+            file,
+            line,
+            message,
+            ..
+        } in &errors
+        {
+            tracing::warn!(script = file, line, error = message, "left out a script");
+        }
+        (types, errors)
     }
 
     /// The name of the map that opens first.

@@ -286,6 +286,22 @@ entity trigger name area min \"0 0 0\" max \"1 1 1\" target \"hall hal area\"";
 }
 
 #[test]
+fn scripts_that_are_left_out_are_reported() {
+    let agent = Agent::new("scripts");
+    agent.create_game();
+    fs::create_dir(agent.0.join("game/scripts")).unwrap();
+    fs::write(agent.0.join("game/scripts/lamp.unknown"), "").unwrap();
+    let compiled = agent.done(&["compile-map", "--folder", "game"]);
+    let warning = json!({
+        "file": "game/scripts/lamp.unknown",
+        "line": null,
+        "message": "no language in this build reads this file",
+        "fix": null,
+    });
+    assert_eq!(compiled["warnings"], json!([warning]));
+}
+
+#[test]
 fn maps_show_the_textures_of_their_project() {
     let agent = Agent::new("textures");
     agent.create_game();

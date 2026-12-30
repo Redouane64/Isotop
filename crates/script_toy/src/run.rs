@@ -5,7 +5,7 @@ use crate::parse::{Function, OUTSIDE, Statement, Word, failed};
 use script_api::{Engine, Fault, Limits, Problem, Program, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How many functions can wait for each other.
 const MAX_DEPTH: usize = 50;
@@ -178,6 +178,14 @@ impl Running {
 }
 
 impl Program for Running {
+    fn defines(&self, function: &str) -> bool {
+        function != OUTSIDE && self.functions.contains_key(function)
+    }
+
+    fn set_time_limit(&mut self, time: Duration) {
+        self.limits.time = time;
+    }
+
     fn call(
         &mut self,
         name: &str,
