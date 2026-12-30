@@ -262,7 +262,6 @@ pub const LEVEL: Target = Target {
     name: "level",
     readers: &[
         "map_build::file::Level::decode",
-        "map_build::air::Air::decode",
         "map_visibility::file::Visibility::decode",
         "map_visibility::areas::Areas::decode",
     ],
