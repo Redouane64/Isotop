@@ -12,11 +12,13 @@ use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
 use isotope_game::local_server;
-use net_memory::Network;
+use net_api::Transport;
+use net_memory::{Endpoint, Network};
 use physics_api::Command;
 use platform_api::{Event, MouseButton, Platform, WindowOptions};
 use platform_test::Scripted;
 use std::f32::consts::FRAC_PI_2;
+use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -83,6 +85,56 @@ impl Audio for Recorder {
     fn set_volume(&mut self, _: Group, _: f32) {}
 }
 
+/// Once connected, loses every third packet, and delivers the others twice and
+/// out of order.
+struct Unreliable {
+    inner: Endpoint,
+    waiting: Vec<(Vec<u8>, SocketAddr)>,
+    received: usize,
+    delivered: usize,
+}
+
+impl Unreliable {
+    fn new(inner: Endpoint) -> Self {
+        Self {
+            inner,
+            waiting: Vec::new(),
+            received: 0,
+            delivered: 0,
+        }
+    }
+}
+
+impl Transport for Unreliable {
+    fn send(&mut self, to: SocketAddr, packet: &[u8]) -> io::Result<()> {
+        self.inner.send(to, packet)
+    }
+    fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>> {
+        while let Some((size, from)) = self.inner.receive(buffer)? {
+            self.received += 1;
+            if self.received <= 10 {
+                return Ok(Some((size, from)));
+            }
+            if !self.received.is_multiple_of(3) {
+                let packet = (buffer[..size].to_vec(), from);
+                self.waiting.extend([packet.clone(), packet]);
+            }
+        }
+        // A few always stay behind, to arrive after newer ones.
+        if self.waiting.len() <= 4 {
+            return Ok(None);
+        }
+        self.delivered += 1;
+        let next = self.delivered * 7 % self.waiting.len();
+        let (packet, from) = self.waiting.remove(next);
+        buffer[..packet.len()].copy_from_slice(&packet);
+        Ok(Some((packet.len(), from)))
+    }
+    fn address(&self) -> io::Result<SocketAddr> {
+        Transport::address(&self.inner)
+    }
+}
+
 /// The server and the players without ears.
 struct Others {
     network: Network,
@@ -144,6 +196,17 @@ fn close_the_gate(at: Vec3, pressing: &mut u32) -> Command {
 /// Plays until the gate is closed. The player who listens is the one who joins
 /// as number `listener`, which decides where they start, and turns left by an angle.
 fn listen(listener: usize, turn: f32, assets: Assets) -> Recording {
+    listen_through(listener, turn, assets, 1, |endpoint| Box::new(endpoint))
+}
+
+/// The same with this many ticks in a frame, and another connection.
+fn listen_through(
+    listener: usize,
+    turn: f32,
+    assets: Assets,
+    ticks: u32,
+    connect: fn(Endpoint) -> Box<dyn Transport>,
+) -> Recording {
     let map = || (map_text::parse(MAP).unwrap(), 1);
     let network = Network::default();
     let physics = physics_classic::BACKEND;
@@ -170,7 +233,7 @@ fn listen(listener: usize, turn: f32, assets: Assets) -> Recording {
     }));
     let mut frame = 0;
     let mut client = Client::new(Config {
-        transport: Box::new(others.network.endpoint()),
+        transport: connect(others.network.endpoint()),
         server: address,
         physics,
         load_map: Box::new(move |_| Ok(map())),
@@ -179,14 +242,13 @@ fn listen(listener: usize, turn: f32, assets: Assets) -> Recording {
         audio: Box::new(Recorder(recording.clone())),
         companion: Some(Box::new(move |now| {
             // Time stands still while the map loads.
-            if now < TICK * frame {
-                return;
+            while now >= TICK * frame {
+                frame += 1;
+                if frame % 10 == 0 && others.players.len() < PRESSER {
+                    others.join();
+                }
+                others.step();
             }
-            frame += 1;
-            if frame % 10 == 0 && others.players.len() < PRESSER {
-                others.join();
-            }
-            others.step();
         })),
         mouse_sensitivity: 1.0,
     })
@@ -197,8 +259,8 @@ fn listen(listener: usize, turn: f32, assets: Assets) -> Recording {
     };
     let dx = -turn.to_degrees() / 0.022;
     let platform = Scripted {
-        frame_time: TICK,
-        frames: 420,
+        frame_time: TICK * ticks,
+        frames: 420 / ticks,
         events: vec![(20, click), (21, Event::MouseMoved { dx, dy: 0.0 })],
         scale: 1.0,
     };
@@ -261,6 +323,27 @@ fn the_gate_is_heard_where_it_is() {
     // It was not because nothing happened.
     let gate = |(length, at): &&(usize, Vec3)| *length == start && at.distance(GATE) < 0.15;
     assert_eq!(far.played.iter().filter(gate).count(), 1);
+}
+
+#[test]
+fn everything_is_heard_once_through_a_bad_connection_and_in_few_frames() {
+    let cache = std::env::temp_dir().join(format!("isotope-bad-{}", std::process::id()));
+    for ticks in [1, 10] {
+        let heard = listen_through(0, 0.0, project(&cache), ticks, |endpoint| {
+            Box::new(Unreliable::new(endpoint))
+        });
+        let [_, start, stop, button] = heard.lengths[..] else {
+            panic!("{:?}", heard.lengths);
+        };
+        let at = |place: Vec3| {
+            let near = heard.played.iter();
+            let near = near.filter(|(_, at)| at.truncate().distance(place.truncate()) < 0.15);
+            near.map(|(length, _)| *length).collect::<Vec<_>>()
+        };
+        assert_eq!(at(BUTTON), [button], "{ticks} ticks in a frame");
+        assert_eq!(at(GATE), [start, stop], "{ticks} ticks in a frame");
+    }
+    std::fs::remove_dir_all(cache).unwrap();
 }
 
 #[test]

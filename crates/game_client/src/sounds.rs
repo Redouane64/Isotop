@@ -22,6 +22,9 @@ const BUTTON_RANGE: f32 = 12.0;
 /// A start that is heard of later than this, in ticks, is no longer news. That
 /// happens to players who join.
 const LATE: u32 = TICKS_PER_SECOND / 2;
+/// A start this soon after another, in ticks, is silent. Without this, a train
+/// would rattle while it tries again and again to pass someone in its way.
+const AGAIN: u32 = TICKS_PER_SECOND / 2;
 
 pub struct Sounds {
     audio: Box<dyn Audio>,
@@ -46,6 +49,8 @@ struct Heard {
     /// The tick at which its last motion started.
     start: Option<u32>,
     is_moving: bool,
+    /// Its last start was silent because of [`AGAIN`].
+    is_retry: bool,
     press: Option<u32>,
 }
 
@@ -147,13 +152,16 @@ impl Heard {
             && !motion.has_arrived(tick)
             && self.start != Some(start)
         {
-            self.start = Some(start);
+            let last = self.start.replace(start);
+            self.is_retry = last.is_some_and(|last| start.abs_diff(last) < AGAIN);
             self.is_moving = true;
-            return (tick - start <= LATE, false);
+            return (tick - start <= LATE && !self.is_retry, false);
         }
         let stops = self.is_moving && motion.has_arrived(tick);
         self.is_moving &= !stops;
-        (false, stops)
+        // One that got away in the end is heard when it arrives.
+        let got_away = || self.start.is_some_and(|last| tick.abs_diff(last) >= AGAIN);
+        (false, stops && (!self.is_retry || got_away()))
     }
 }
 
@@ -197,21 +205,42 @@ mod tests {
 
     #[test]
     fn a_motion_is_heard_once_even_if_the_time_goes_back() {
-        let away = Motion::still(Vec3::ZERO).towards(100, Vec3::X, 0.1);
+        let away = Motion::still(Vec3::ZERO).towards(100, Vec3::X * 5.0, 0.1);
         let mut heard = Heard::default();
         let mut listen = |motion, ticks: &[u32]| {
             let news = ticks.iter().map(|tick| heard.follow(motion, *tick));
             news.collect::<Vec<_>>()
         };
         let (none, start, stop) = ((false, false), (true, false), (false, true));
-        let news = listen(away, &[99, 100, 101, 100, 102, 110, 109, 110]);
+        let news = listen(away, &[99, 100, 101, 100, 102, 150, 149, 150]);
         assert_eq!(news, [none, none, start, none, none, stop, none, none]);
         // It turns around on its way, and then something blocks it.
-        let back = away.towards(105, Vec3::ZERO, 0.1);
-        assert_eq!(listen(back, &[106, 107]), [start, none]);
-        assert_eq!(listen(Motion::still(Vec3::X), &[107, 108]), [stop, none]);
+        let back = away.towards(135, Vec3::ZERO, 0.1);
+        assert_eq!(listen(back, &[136, 137]), [start, none]);
+        assert_eq!(listen(Motion::still(Vec3::X), &[137, 138]), [stop, none]);
         // Nor is a jump a movement, as of something that broke.
-        assert_eq!(listen(Motion::gone(), &[109]), [none]);
+        assert_eq!(listen(Motion::gone(), &[139]), [none]);
+    }
+
+    #[test]
+    fn a_train_that_cannot_pass_does_not_rattle() {
+        let still = Motion::still(Vec3::ZERO);
+        let mut heard = Heard::default();
+        let (mut starts, mut stops) = (0, 0);
+        let mut listen = |motion, tick| {
+            let (start, stop) = heard.follow(motion, tick);
+            starts += u32::from(start);
+            stops += u32::from(stop);
+        };
+        for start in (100..1000).step_by(16) {
+            let attempt = still.towards(start, Vec3::X * 10.0, 0.1);
+            (start..start + 3).for_each(|tick| listen(attempt, tick));
+            (start + 3..start + 16).for_each(|tick| listen(still, tick));
+        }
+        // Then the way is free.
+        let last = still.towards(1000, Vec3::X * 10.0, 0.1);
+        (1000..1200).for_each(|tick| listen(last, tick));
+        assert_eq!((starts, stops), (1, 2));
     }
 
     #[test]

@@ -66,7 +66,8 @@ def button():
         yield sound
 
 
-def save(name, samples):
+def save(name, samples, peak):
+    """`peak` is from 0 to 1."""
     samples = list(samples)
     # Beginning and ending in silence, so that it does not click.
     edge = RATE // 500
@@ -74,7 +75,7 @@ def save(name, samples):
         samples[i] *= i / edge
         samples[-1 - i] *= i / edge
     loudest = max(abs(sample) for sample in samples)
-    numbers = [round(sample / loudest * 0.8 * 32767) for sample in samples]
+    numbers = [round(sample / loudest * peak * 32767) for sample in samples]
     with wave.open(str(Path(__file__).parent / f"{name}.wav"), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
@@ -82,6 +83,7 @@ def save(name, samples):
         file.writeframes(struct.pack(f"<{len(numbers)}h", *numbers))
 
 
-save("move-start", move_start())
-save("move-stop", move_stop())
-save("button", button())
+# The barge is heard every few seconds, so what moves stays in the background.
+save("move-start", move_start(), 0.35)
+save("move-stop", move_stop(), 0.35)
+save("button", button(), 0.8)
