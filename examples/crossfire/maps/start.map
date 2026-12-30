@@ -296,8 +296,10 @@ box min 7.722 -43.485 16.256  max 9.347 -43.078 17.069  texture m44 tile 3.251 s
 box min -12.192 -42.672 13.818  max -11.786 -39.014 17.069  texture m44 tile 3.251 shift 0.5 0.25
 box min -7.722 -44.704 13.005  max -7.315 -43.078 16.256  texture m44 tile 3.251 shift 0.5 0.25
 box min -7.722 -43.078 13.818  max -7.315 -39.421 17.069  texture m44 tile 3.251 shift 0.5 0.25
-box min -5.69 -47.549 4.877  max -4.877 -46.736 5.69  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
-box min 4.877 -47.549 4.877  max 5.69 -46.736 5.69  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
+box min -5.69 -49.174 4.877  max -4.877 -46.736 4.897  texture m48 tile 1.626
+box min -5.69 -49.174 4.897  max -4.877 -46.736 5.69  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
+box min 4.877 -49.174 4.877  max 5.69 -46.736 4.897  texture m48 tile 1.626
+box min 4.877 -49.174 4.897  max 5.69 -46.736 5.69  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
 box min -4.877 -49.174 5.06  max -4.674 -46.736 5.69  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
 box min 4.674 -49.174 5.06  max 4.877 -46.736 5.69  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
 box min -8.534 -45.517 5.06  max -6.096 -45.334 5.283  texture m47 tile 4.877 tile-v 2.845 shift 0 0.857
@@ -383,8 +385,6 @@ box min -2.54 -52.8065 5.588  max -2.337 -52.6035 7.214  texture m50 fit  pitch 
 box min 2.337 -52.8065 5.588  max 2.54 -52.6035 7.214  texture m50 fit  pitch 90
 box min -11.379 -45.11 4.877  max -9.754 -38.202 5.283  texture m51 tile 3.251 shift 0 0.5
 box min 9.754 -45.11 4.877  max 11.379 -38.202 5.283  texture m51 tile 3.251 shift 0 0.5
-box min -5.69 -49.174 5.283  max -4.877 -47.549 5.69  texture m53 tile 3.251 shift 0 0.75
-box min 4.877 -49.174 5.283  max 5.69 -47.549 5.69  texture m53 tile 3.251 shift 0 0.75
 box min -11.379 -60.147 4.47  max -9.754 -55.677 4.877  texture m53 tile 3.251 shift 0 0.5
 box min 9.754 -60.147 4.47  max 11.379 -55.677 4.877  texture m53 tile 3.251 shift 0.5 0.5
 wedge min -6.502 -57.109 4.277  max -5.69 -57.089 4.683  texture m53 tile 3.251 shift 0 0.8145  rises +x roll 90
@@ -644,11 +644,11 @@ hull at 9.44 -38.22 13.4352  at 9.81 -38.22 13.4352  at 9.53 -38.8 13.94  at 9.9
 hull at 9.9 -38.21 13.4273  at 10.3 -38.21 13.4273  at 9.85 -39.05 14.23  at 10.25 -39.194 14.3676  at 9.9 -38.21 13.4823  at 10.3 -38.21 13.4823  at 9.85 -39.05 14.285  at 10.25 -39.194 14.4226  texture m4 tile 7.315 shift 0.95 0.35
 hull at 10.34 -38.26 13.4666  at 10.7 -38.26 13.4666  at 10.42 -39.12 14.46  at 10.78 -39.003 14.3249  at 10.34 -38.26 13.5216  at 10.7 -38.26 13.5216  at 10.42 -39.12 14.515  at 10.78 -39.003 14.3799  texture m4 tile 7.315 shift 0.32 0.58
 # The guns: breech, barrel and muzzle
-cylinder min -9.4825 -38.95 12.4635  max -9.2125 -37.7 12.7335  texture m45 along y  sides 24 tile 0.813
+cylinder min -9.4825 -39.014 12.4635  max -9.2125 -37.7 12.7335  texture m45 along y  sides 24 tile 0.813
 cylinder min -9.4425 -37.7 12.5035  max -9.2525 -35.9 12.6935  texture m45 along y  sides 24 tile 0.813  top 0.8
 cylinder min -9.4675 -35.95 12.4785  max -9.2275 -35.6 12.7185  texture m49 along y  sides 24 tile 0.377
 cylinder min -9.4175 -35.6 12.5285  max -9.2775 -35.59 12.6685  texture m53 along y  sides 24
-cylinder min 9.2125 -38.95 12.4635  max 9.4825 -37.7 12.7335  texture m45 along y  sides 24 tile 0.813
+cylinder min 9.2125 -39.014 12.4635  max 9.4825 -37.7 12.7335  texture m45 along y  sides 24 tile 0.813
 cylinder min 9.2525 -37.7 12.5035  max 9.4425 -35.9 12.6935  texture m45 along y  sides 24 tile 0.813  top 0.8
 cylinder min 9.2275 -35.95 12.4785  max 9.4675 -35.6 12.7185  texture m49 along y  sides 24 tile 0.377
 cylinder min 9.2775 -35.6 12.5285  max 9.4175 -35.59 12.6685  texture m53 along y  sides 24
@@ -668,10 +668,10 @@ cylinder min 10.743 -47.3725 4.847  max 11.203 -46.9125 4.877  texture m0 sides 
 cylinder min 10.773 -47.3425 4.747  max 11.173 -46.9425 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
 cylinder min -11.203 -47.3725 4.847  max -10.743 -46.9125 4.877  texture m0 sides 24 tile 1.626
 cylinder min -11.173 -47.3425 4.747  max -10.773 -46.9425 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
-cylinder min -5.513 -47.3725 4.847  max -5.053 -46.9125 4.877  texture m0 sides 24 tile 1.626
-cylinder min -5.483 -47.3425 4.747  max -5.083 -46.9425 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
-cylinder min 5.053 -47.3725 4.847  max 5.513 -46.9125 4.877  texture m0 sides 24 tile 1.626
-cylinder min 5.083 -47.3425 4.747  max 5.483 -46.9425 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
+cylinder min -5.513 -48.185 4.847  max -5.053 -47.725 4.877  texture m0 sides 24 tile 1.626
+cylinder min -5.483 -48.155 4.747  max -5.083 -47.755 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
+cylinder min 5.053 -48.185 4.847  max 5.513 -47.725 4.877  texture m0 sides 24 tile 1.626
+cylinder min 5.083 -48.155 4.747  max 5.483 -47.755 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
 cylinder min -12.0155 -52.249 4.847  max -11.5555 -51.789 4.877  texture m0 sides 24 tile 1.626
 cylinder min -11.9855 -52.219 4.747  max -11.5855 -51.819 4.847  texture m52 sides 24 fit  pitch 180  top 0.8
 cylinder min 11.5555 -52.249 4.847  max 12.0155 -51.789 4.877  texture m0 sides 24 tile 1.626
