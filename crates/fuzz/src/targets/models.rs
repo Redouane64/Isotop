@@ -9,6 +9,7 @@ use assets::{
     Transform, Values,
 };
 use glam::{Mat4, Quat, Vec3};
+use hitboxes::{Body, MAX_POSITION};
 use modules::Registry;
 use std::time::Duration;
 
@@ -349,6 +350,61 @@ pub const MODEL: Target = Target {
         };
         check(&model);
         assert_eq!(model.encode(), input);
+        true
+    },
+};
+
+/// The text file beside a model.
+pub const HITBOXES: Target = Target {
+    name: "hitboxes",
+    readers: &["hitboxes::Body::change", "hitboxes::file::changed"],
+    shape: Shape::Text(&[
+        "=",
+        "[",
+        "]",
+        ",",
+        "[low]",
+        "[high]",
+        "[\"\\u0000\"]",
+        "part",
+        "min",
+        "max",
+        "skip",
+        "true",
+        "false",
+        "\"stomach\"",
+        "\"tail\"",
+        "nan",
+        "inf",
+        "1e400",
+        "1000.1",
+        "-1000",
+        "9223372036854775808",
+    ]),
+    seeds: || {
+        let all = "[low]\npart = \"legs\"\nmin = [ -0.1 , 0 , -1e-3 ]\nmax = [ 1 , 2 , 3 ]\n\
+                   [high]\nskip = true\n";
+        vec![all.into(), "[high]\npart = \"head\"\n".into()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let found = Body::new(&moving());
+        let mut body = found.clone();
+        if let Err(error) = body.change(input) {
+            assert_eq!(body, found);
+            assert!(!error.message.is_empty() && error.message.chars().count() <= 700);
+            assert!(!error.message.contains(char::is_control));
+            return false;
+        }
+        assert!(body.hitboxes().len() <= 2);
+        for hitbox in body.hitboxes() {
+            assert!(hitbox.bone < 2 && hitbox.min.cmple(hitbox.max).all());
+            let far = hitbox.min.abs().max(hitbox.max.abs());
+            assert!(far.max_element() <= MAX_POSITION);
+        }
+        assert_eq!(body.places_in(None).len(), body.hitboxes().len());
         true
     },
 };

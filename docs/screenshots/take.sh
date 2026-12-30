@@ -96,6 +96,8 @@ shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
+shot --folder test-level --output hitboxes.png --hitboxes --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
+    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },
@@ -119,6 +121,8 @@ shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --
     --animation idle --at 0 --facing 115 --pitch -4 --output player.png >/dev/null
 "$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
     --animation run --at 0.1 --facing 150 --pitch -4 --output player-run.png >/dev/null
+"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl --hitboxes \
+    --animation run --at 0.1 --facing 150 --pitch -4 --output hitboxes-run.png >/dev/null
 
 # models/player.glb is a character without saying so.
 "$editor" create-project --folder heavy --author "Ada Lovelace" >/dev/null

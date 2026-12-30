@@ -39,14 +39,15 @@ impl Outlines {
     }
 
     /// `places` are from the same body.
-    pub fn draws(&self, places: &[Mat4]) -> impl Iterator<Item = Draw<'static>> {
+    pub fn draws(&self, places: &[Mat4]) -> Vec<Draw<'static>> {
         let outlines = self.0.iter().zip(places);
-        outlines.map(|(&(mesh, albedo), place)| Draw {
+        let outlines = outlines.map(|(&(mesh, albedo), place)| Draw {
             mesh,
             material: Material::Unlit { albedo },
             transform: *place,
             bones: &[],
-        })
+        });
+        outlines.collect()
     }
 }
 
