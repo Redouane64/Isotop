@@ -26,37 +26,75 @@ spawn at -16.256 20.32 4.064  facing 0  # west building upper floor
 spawn at 0 -4.877 4.064  facing -90  # courtyard north balcony
 
 # ---- Bunker blast doors & Satellite Operations airstrike button ----
-entity door  name bunker-left   move "3.861 0 0"   speed 2.2  wait 11
-entity door  name bunker-right  move "-3.861 0 0"  speed 2.2  wait 11
-box min -7.925 -41.859 2.438  max -4.267 -41.046 5.69  texture m73 fit  entity bunker-left
-box min -4.267 -41.859 2.438  max -3.861 -41.046 5.69  texture m26 tile 0.813  entity bunker-left
-box min 4.267 -41.859 2.438  max 7.925 -41.046 5.69  texture m73 fit  entity bunker-right
-box min 3.861 -41.859 2.438  max 4.267 -41.046 5.69  texture m26 tile 0.813  entity bunker-right
+# The map shows the leaves closed. The game starts with them open, inside the walls.
+entity gate  name bunker-left   move "-4.08 0 0"  speed 2.2  open true  leaves bunker-right
+entity gate  name bunker-right  move "4.08 0 0"   speed 2.2  open true
+box min -4.064 -41.4525 2.083  max -0.406 -41.046 5.69  texture m73 fit pitch 180  entity bunker-left
+box min -4.064 -41.859 2.083  max -0.406 -41.4525 5.69  texture m73 fit  entity bunker-left
+box min -0.406 -41.859 2.083  max 0 -41.046 5.69  texture m26 tile 0.813  entity bunker-left
+box min 0.406 -41.4525 2.083  max 4.064 -41.046 5.69  texture m73 fit  entity bunker-right
+box min 0.406 -41.859 2.083  max 4.064 -41.4525 5.69  texture m73 fit pitch 180  entity bunker-right
+box min 0 -41.859 2.083  max 0.406 -41.046 5.69  texture m26 tile 0.813  entity bunker-right
+# Walls around the open leaves in the side rooms
+box min -8.25 -42.06 2.642  max -5.283 -40.84 5.283  texture m40 tile 3.251 tile-v 3.658 shift 0.5 0.597
+box min 5.283 -42.06 2.642  max 8.25 -40.84 5.283  texture m40 tile 3.251 tile-v 3.658 shift 0.5 0.597
+entity button  name bunker-btn-in  target bunker-left  touch false  use true
+box min 4.45 -43.25 3.49  max 4.47 -42.75 3.99  texture m26 tile 0.5
+box min 4.42 -43.16 3.58  max 4.45 -42.84 3.9  texture m81 fit  entity bunker-btn-in
+entity button  name bunker-btn-out  target bunker-left  touch false  use true
+box min 4.22 -40.64 3.49  max 4.72 -40.62 3.99  texture m26 tile 0.5
+box min 4.31 -40.62 3.58  max 4.63 -40.59 3.9  texture m81 fit  entity bunker-btn-out
 
-entity airstrike  name nuke-button  doors "bunker-left bunker-right"
-cylinder min -0.229 -56.617 0.076  max 0.229 -56.185 0.533  texture m88 sides 16 roll 90 fit  entity nuke-button
-entity button  name bunker-btn-in   target "bunker-left bunker-right"  touch false  use true  wait 2
-entity button  name bunker-btn-out  target "bunker-left bunker-right"  touch false  use true  wait 2
-box min 4.166 -42.418 3.454  max 4.674 -42.266 3.962  texture m81 fit  entity bunker-btn-in
-box min 4.166 -40.64 3.454  max 4.674 -40.488 3.962  texture m81 fit  entity bunker-btn-out
+entity airstrike  name nuke-button  doors bunker-left
+wedge min -0.24 -56.996 0.015  max 0.24 -56.556 0.255  texture m26 tile 0.48  rises +y
+cylinder min -0.15 -56.946 0.071  max 0.15 -56.646 0.151  texture m88 sides 24 roll 28.61 fit  entity nuke-button
 
-# ---- Four compound lifts (step on or press E on the button) ----
-entity lift    name lift-1  move "0 0 4.47"  speed 2.2  wait 4  touch true
-box min 6.553 0.051 3.658  max 9.703 3.2 4.064  texture m79 tile 1.6256  entity lift-1
-entity button  name lift-1-btn  target lift-1  touch false  use true  wait 2
-box min 9.703 1.422 5.08  max 9.754 1.829 5.486  texture m81 fit  entity lift-1-btn
-entity lift    name lift-2  move "0 0 3.658"  speed 2.2  wait 4  touch true
-box min 16.307 24.435 4.064  max 19.456 27.584 4.47  texture m79 tile 1.6256  entity lift-2
-entity button  name lift-2-btn  target lift-2  touch false  use true  wait 2
-box min 17.678 24.384 5.486  max 18.085 24.435 5.893  texture m81 fit  entity lift-2-btn
-entity lift    name lift-3  move "0 0 4.064"  speed 2.2  wait 4  touch true
-box min -22.708 30.531 3.658  max -19.558 33.68 4.064  texture m79 tile 1.6256  entity lift-3
-entity button  name lift-3-btn  target lift-3  touch false  use true  wait 2
-box min -21.336 33.68 5.08  max -20.93 33.731 5.486  texture m81 fit  entity lift-3-btn
-entity lift    name lift-4  move "0 0 4.064"  speed 2.2  wait 4  touch true
-box min -9.703 32.563 3.658  max -6.553 35.712 4.064  texture m79 tile 1.6256  entity lift-4
-entity button  name lift-4-btn  target lift-4  touch false  use true  wait 2
-box min -9.754 33.934 5.08  max -9.703 34.341 5.486  texture m81 fit  entity lift-4-btn
+# ---- Four compound lifts (step on, or press E on a button) ----
+# The map shows the lifts at the top. The game starts with them at the bottom.
+entity elevator  name lift-1  move "0 0 -4.064"  speed 2.2  away true
+box min 6.522 0.02 7.738  max 9.734 3.231 8.128  texture m79 tile 1.6256  entity lift-1
+cylinder min 7.722 1.22 3.564  max 8.534 2.031 7.738  texture m80 sides 16 tile 0.16 tile-v 30 shift 0 0.3  entity lift-1
+entity button  name lift-1-btn  target lift-1  touch false  use true
+box min 9.76 1.422 5.08  max 9.8 1.829 5.486  texture m81 fit  entity lift-1-btn
+entity button  name lift-1-low  target lift-1  touch false  use true
+box min 5.65 0 5.11  max 6.15 0.02 5.61  texture m26 tile 0.5
+box min 5.74 0.02 5.2  max 6.06 0.05 5.52  texture m81 fit  entity lift-1-low
+entity button  name lift-1-top  target lift-1  touch false  use true
+box min 10.25 0 9.18  max 10.75 0.02 9.68  texture m26 tile 0.5
+box min 10.34 0.02 9.27  max 10.66 0.05 9.59  texture m81 fit  entity lift-1-top
+entity elevator  name lift-2  move "0 0 -3.658"  speed 2.2  away true
+box min 16.276 24.404 7.738  max 19.487 27.615 8.128  texture m79 tile 1.6256  entity lift-2
+cylinder min 17.476 25.604 3.97  max 18.287 26.415 7.738  texture m80 sides 16 tile 0.16 tile-v 30 shift 0 0.3  entity lift-2
+entity button  name lift-2-btn  target lift-2  touch false  use true
+box min 17.678 24.338 5.486  max 18.085 24.378 5.893  texture m81 fit  entity lift-2-btn
+entity button  name lift-2-low  target lift-2  touch false  use true
+box min 19.487 28.15 5.52  max 19.507 28.65 6.02  texture m26 tile 0.5
+box min 19.457 28.24 5.61  max 19.487 28.56 5.93  texture m81 fit  entity lift-2-low
+entity button  name lift-2-top  target lift-2  touch false  use true
+box min 15.25 24.384 9.18  max 15.75 24.404 9.68  texture m26 tile 0.5
+box min 15.34 24.404 9.27  max 15.66 24.434 9.59  texture m81 fit  entity lift-2-top
+entity elevator  name lift-3  move "0 0 -4.064"  speed 2.2  away true
+box min -22.738 30.5 7.738  max -19.527 33.711 8.128  texture m79 tile 1.6256  entity lift-3
+cylinder min -21.538 31.7 3.564  max -20.727 32.511 7.738  texture m80 sides 16 tile 0.16 tile-v 30 shift 0 0.3  entity lift-3
+entity button  name lift-3-btn  target lift-3  touch false  use true
+box min -21.336 33.737 5.08  max -20.93 33.777 5.486  texture m81 fit  entity lift-3-btn
+entity button  name lift-3-low  target lift-3  touch false  use true
+box min -19.05 33.711 5.11  max -18.55 33.731 5.61  texture m26 tile 0.5
+box min -18.96 33.681 5.2  max -18.64 33.711 5.52  texture m81 fit  entity lift-3-low
+entity button  name lift-3-top  target lift-3  touch false  use true
+box min -19.05 33.711 9.18  max -18.55 33.731 9.68  texture m26 tile 0.5
+box min -18.96 33.681 9.27  max -18.64 33.711 9.59  texture m81 fit  entity lift-3-top
+entity elevator  name lift-4  move "0 0 -4.064"  speed 2.2  away true
+box min -9.734 32.532 7.738  max -6.522 35.743 8.128  texture m79 tile 1.6256  entity lift-4
+cylinder min -8.534 33.732 3.564  max -7.722 34.544 7.738  texture m80 sides 16 tile 0.16 tile-v 30 shift 0 0.3  entity lift-4
+entity button  name lift-4-btn  target lift-4  touch false  use true
+box min -9.8 33.934 5.08  max -9.76 34.341 5.486  texture m81 fit  entity lift-4-btn
+entity button  name lift-4-low  target lift-4  touch false  use true
+box min -9.754 36.25 5.11  max -9.734 36.75 5.61  texture m26 tile 0.5
+box min -9.734 36.34 5.2  max -9.704 36.66 5.52  texture m81 fit  entity lift-4-low
+entity button  name lift-4-top  target lift-4  touch false  use true
+box min -10.973 36.25 9.18  max -10.953 36.75 9.68  texture m26 tile 0.5
+box min -10.953 36.34 9.27  max -10.923 36.66 9.59  texture m81 fit  entity lift-4-top
 
 # ---- Ladders (climb facing south toward the wall) ----
 ladder min -11.786 -38.71 5.69  max -10.973 -38.43 13.818  facing -90  # bunker west tower
@@ -771,17 +809,17 @@ box min 5.08 -45.11 2.642  max 5.283 -39.421 5.283  texture m40 tile 3.251 tile-
 box min 4.064 -41.859 2.083  max 4.47 -41.046 3.962  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
 box min 4.064 -42.083 3.454  max 4.247 -41.859 4.674  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.333
 box min 4.064 -41.046 3.454  max 4.247 -40.996 4.674  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.333
-box min 4.064 -41.853 3.962  max 4.201 -41.561 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.333
-box min 4.064 -41.345 3.962  max 4.201 -41.053 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
-box min 4.064 -41.548 4.166  max 4.155 -41.358 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
+box min 4.064 -41.859 3.962  max 4.201 -41.554 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.333
+box min 4.064 -41.351 3.962  max 4.201 -41.046 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
+box min 4.064 -41.554 4.166  max 4.155 -41.351 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
 box min -4.877 -41.548 4.166  max -4.166 -41.358 4.257  texture m40 tile 3.251 tile-v 3.658
 box min 4.166 -41.548 4.166  max 4.877 -41.358 4.257  texture m40 tile 3.251 tile-v 3.658
-box min -4.877 -41.351 3.969  max -4.166 -41.26 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min 4.166 -41.351 3.969  max 4.877 -41.26 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
+box min -4.877 -41.351 3.969  max -4.201 -41.26 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
+box min 4.201 -41.351 3.969  max 4.877 -41.26 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
 box min -4.877 -41.548 3.871  max -4.47 -41.358 3.962  texture m40 tile 3.251 tile-v 3.658
 box min 4.47 -41.548 3.871  max 4.877 -41.358 3.962  texture m40 tile 3.251 tile-v 3.658
-box min -4.877 -41.646 3.969  max -4.166 -41.554 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min 4.166 -41.646 3.969  max 4.877 -41.554 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
+box min -4.877 -41.646 3.969  max -4.201 -41.554 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
+box min 4.201 -41.646 3.969  max 4.877 -41.554 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
 box min 4.115 -41.548 3.969  max 4.166 -41.358 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0.5 0.889
 box min -3.048 -42.266 5.69  max 3.048 -40.64 6.096  texture m40 tile 6.502 tile-v 7.315 shift 0.938 0.556
 box min -4.064 -41.859 5.69  max -3.048 -41.046 6.096  texture m40 tile 6.502 tile-v 7.315 shift 0.938 0.556
@@ -816,9 +854,9 @@ box min -4.968 -41.548 3.969  max -4.877 -41.358 4.159  texture m40 tile 6.502 t
 box min -4.47 -41.859 2.083  max -4.064 -41.046 3.962  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
 box min -4.247 -42.083 3.454  max -4.064 -41.859 4.674  texture m40 tile 6.502 tile-v 7.315 shift 0.313 0.333
 box min -4.247 -41.046 3.454  max -4.064 -40.996 4.674  texture m40 tile 6.502 tile-v 7.315 shift 0.313 0.333
-box min -4.201 -41.853 3.962  max -4.064 -41.561 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.313 0.333
-box min -4.201 -41.345 3.962  max -4.064 -41.053 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
-box min -4.155 -41.548 4.166  max -4.064 -41.358 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
+box min -4.201 -41.859 3.962  max -4.064 -41.554 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.313 0.333
+box min -4.201 -41.351 3.962  max -4.064 -41.046 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
+box min -4.155 -41.554 4.166  max -4.064 -41.351 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
 box min -1.219 -40.634 6.604  max -1.173 -40.554 7.777  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.292
 box min -0.914 -40.634 5.735  max -0.869 -40.554 6.604  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.125
 box min -4.166 -41.548 3.969  max -4.115 -41.358 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0.5 0.889
@@ -1126,8 +1164,7 @@ box min -16.256 -2.438 0.025  max -14.224 -1.626 1.219  texture m36 fit
 box min -2.438 -7.722 8.153  max -2.032 -5.69 9.373  texture m36 fit
 box min -2.845 -7.722 8.153  max -2.438 -6.502 9.373  texture m36 fit
 box min -0.61 -8.128 8.128  max 0.61 -6.909 12.395  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min 6.502 0.813 8.534  max 6.706 2.438 8.738  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 9.754 1.422 5.08  max 9.855 1.829 5.486  texture m26 tile 0.813
+box min 6.298 0.813 8.534  max 6.502 2.438 8.738  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
 box min 8.738 4.902 6.401  max 9.144 5.08 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
 box min 13.614 14.656 3.759  max 14.021 14.834 3.861  texture m6 tile 2.032 tile-v 2.438
 box min -22.733 4.674 6.401  max -22.555 5.08 6.502  texture m6 tile 2.032 tile-v 2.438
@@ -1160,7 +1197,6 @@ box min -11.468 14.3535 4.064  max -11.392 14.4295 4.775  texture m33 tile 0.813
 box min -11.468 15.5415 4.064  max -11.392 15.6175 4.775  texture m33 tile 0.813
 box min -11.468 16.7294 4.064  max -11.392 16.8054 4.775  texture m33 tile 0.813
 box min -11.468 17.9173 4.064  max -11.392 17.9933 4.775  texture m33 tile 0.813
-cylinder min 7.722 1.219 -0.406  max 8.534 2.032 3.658  texture m80 sides 16 tile 0.16 tile-v 0.813
 box min 6.909 10.973 0.813  max 7.097 11.786 2.032  texture m83 tile 0.203 tile-v 0.61 shift 0 0.667
 box min -24.384 4.064 12.471  max -23.978 5.69 12.573  texture m0 tile 1.626 shift 0.375 0.75
 box min -21.133 7.315 12.471  max -20.726 8.941 12.573  texture m0 tile 1.626 shift 0.375 0.75
@@ -1802,8 +1838,8 @@ box min -7.315 -6.365 7.407  max -5.69 -6.28 7.427  texture m25 tile 0.406 tile-
 box min 5.69 -6.28 7.322  max 7.315 -6.274 7.512  texture m25 tile 0.406 tile-v 1.626
 box min 5.69 -6.365 7.407  max 7.315 -6.28 7.427  texture m25 tile 0.406 tile-v 1.626
 box min 11.379 -1.626 4.064  max 14.63 -1.219 4.247  texture m30 tile 0.406 tile-v 1.626
-box min 6.502 3.068 3.658  max 9.754 3.251 4.064  texture m30 tile 0.406 tile-v 1.626
-box min 6.502 0 3.658  max 6.685 3.068 4.064  texture m30 tile 0.406 tile-v 1.626
+box min 6.502 3.239 3.658  max 9.754 3.251 4.064  texture m30 tile 0.406 tile-v 1.626
+box min 6.502 0.012 3.658  max 6.514 3.239 4.064  texture m30 tile 0.406 tile-v 1.626
 box min 8.128 5.126 6.391  max 8.219 5.192 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
 box min 8.128 5.086 6.394  max 8.219 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
 box min -7.315 -6.471 7.427  max -5.69 -6.28 7.518  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.083
@@ -2009,8 +2045,7 @@ wedge min 13.005 14.63 7.722  max 17.882 15.037 8.128  texture m5 tile 3.658 til
 wedge min -16.256 11.379 7.722  max -15.85 16.256 8.128  texture m5 tile 1.626 tile-v 6.502  drops -x
 wedge min 2.032 8.941 2.438  max 4.064 12.192 4.064  texture m9 tile 2.438 shift 0.333 0  rises -y
 wedge min -3.251 12.598 0  max 1.626 14.427 2.438  texture m9 tile 1.626  rises +x
-wedge min 9.754 1.219 4.877  max 10.16 2.032 5.69  texture m26 tile 0.813  rises +x
-wedge min 9.855 1.422 5.08  max 10.058 1.829 5.486  texture m26 tile 0.813  drops -x
+box min 9.8 1.219 4.877  max 10.16 2.032 5.69  texture m26 tile 0.813
 wedge min -6.096 -3.658 0  max -5.893 -3.454 0.203  texture m34 fit  rises -x
 wedge min -6.096 2.845 0  max -5.893 3.048 0.203  texture m34 fit  rises -x
 cylinder min -14.01 5.117 12.306  max -13.626 5.501 12.586  texture m0 tile 1.626  sides 12 roll 90
@@ -2057,9 +2092,6 @@ box min 11.379 35.763 11.379  max 13.005 38.608 12.598  texture m14 tile 1.626
 box min 20.726 36.576 3.251  max 22.352 38.608 3.658  texture m24 tile 3.251
 box min 20.726 32.106 2.032  max 22.352 34.138 2.438  texture m24 tile 3.251
 box min 16.662 32.106 0.813  max 18.288 34.138 1.219  texture m24 tile 3.251
-box min -9.855 33.934 5.08  max -9.754 34.341 5.486  texture m26 tile 0.813
-box min 17.678 24.282 5.486  max 18.085 24.384 5.893  texture m26 tile 0.813 shift 0 0.5
-box min -21.336 33.731 5.08  max -20.93 33.833 5.486  texture m26 tile 0.813
 box min -24.79 19.507 7.01  max -24.587 21.133 7.112  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
 box min -11.468 19.1052 4.064  max -11.392 19.1812 4.775  texture m33 tile 0.813
 box min -11.468 20.2932 4.064  max -11.392 20.3692 4.775  texture m33 tile 0.813
@@ -2135,9 +2167,6 @@ box min 1.524 27.737 8.839  max 1.626 30.886 8.941  texture m33 tile 0.813
 box min 1.537 28.6977 8.128  max 1.613 28.7737 8.839  texture m33 tile 0.813
 box min 1.537 29.7473 8.128  max 1.613 29.8233 8.839  texture m33 tile 0.813
 box min 1.537 30.797 8.128  max 1.613 30.873 8.839  texture m33 tile 0.813
-cylinder min -8.534 33.731 -0.406  max -7.722 34.544 3.658  texture m80 sides 16 tile 0.16 tile-v 0.813
-cylinder min 17.475 25.603 0  max 18.288 26.416 4.064  texture m80 sides 16 tile 0.16 tile-v 0.813
-cylinder min -21.539 31.699 -0.406  max -20.726 32.512 3.658  texture m80 sides 16 tile 0.16 tile-v 0.813
 box min 6.909 30.48 0.813  max 7.097 31.293 2.032  texture m83 tile 0.203 tile-v 0.61 shift 0 0.667
 box min 13.818 20.523 12.471  max 14.224 22.149 12.573  texture m0 tile 1.626 shift 0.375 0.875
 box min 19.507 20.523 12.471  max 19.914 22.149 12.573  texture m0 tile 1.626 shift 0.375 0.875
@@ -2635,17 +2664,17 @@ box min 8.128 28.848 3.842  max 9.754 28.854 4.032  texture m25 tile 0.406 tile-
 box min 8.128 28.763 3.927  max 9.754 28.848 3.947  texture m25 tile 0.406 tile-v 1.626
 box min 19.507 19.107 3.658  max 21.133 19.298 3.749  texture m25 tile 0.406 tile-v 1.626
 box min -21.946 35.16 7.518  max -20.32 35.35 7.61  texture m25 tile 0.406 tile-v 1.626
-box min -9.754 35.58 3.658  max -6.502 35.763 4.064  texture m30 tile 0.406 tile-v 1.626
-box min -9.754 32.512 3.658  max -9.571 35.58 4.064  texture m30 tile 0.406 tile-v 1.626
-box min -6.685 32.512 3.658  max -6.502 35.58 4.064  texture m30 tile 0.406 tile-v 1.626
-box min -22.758 30.48 3.658  max -19.69 30.663 4.064  texture m30 tile 0.406 tile-v 1.626
-box min -19.69 30.48 3.658  max -19.507 33.731 4.064  texture m30 tile 0.406 tile-v 1.626
-box min -22.758 30.663 3.658  max -22.576 33.548 4.064  texture m30 tile 0.406 tile-v 1.626
-box min -22.758 33.548 3.658  max -19.69 33.731 4.064  texture m30 tile 0.406 tile-v 1.626
-box min 19.324 24.384 4.064  max 19.507 27.635 4.47  texture m30 tile 0.406 tile-v 1.626
-box min 16.256 27.452 4.064  max 19.324 27.635 4.47  texture m30 tile 0.406 tile-v 1.626
-box min 16.256 24.384 4.064  max 19.324 24.567 4.47  texture m30 tile 0.406 tile-v 1.626
-box min 16.256 24.567 4.064  max 16.439 27.452 4.47  texture m30 tile 0.406 tile-v 1.626
+box min -9.754 35.751 3.658  max -6.502 35.763 4.064  texture m30 tile 0.406 tile-v 1.626
+box min -9.754 32.524 3.658  max -9.742 35.751 4.064  texture m30 tile 0.406 tile-v 1.626
+box min -6.514 32.524 3.658  max -6.502 35.751 4.064  texture m30 tile 0.406 tile-v 1.626
+box min -22.758 30.48 3.658  max -19.507 30.492 4.064  texture m30 tile 0.406 tile-v 1.626
+box min -19.519 30.492 3.658  max -19.507 33.719 4.064  texture m30 tile 0.406 tile-v 1.626
+box min -22.758 30.492 3.658  max -22.746 33.719 4.064  texture m30 tile 0.406 tile-v 1.626
+box min -22.758 33.719 3.658  max -19.507 33.731 4.064  texture m30 tile 0.406 tile-v 1.626
+box min 19.495 24.396 4.064  max 19.507 27.623 4.47  texture m30 tile 0.406 tile-v 1.626
+box min 16.256 27.623 4.064  max 19.507 27.635 4.47  texture m30 tile 0.406 tile-v 1.626
+box min 16.256 24.384 4.064  max 19.507 24.396 4.47  texture m30 tile 0.406 tile-v 1.626
+box min 16.256 24.396 4.064  max 16.268 27.623 4.47  texture m30 tile 0.406 tile-v 1.626
 box min 19.507 19.101 3.664  max 21.133 19.107 3.854  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
 box min 19.507 19.107 3.749  max 21.133 19.192 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
 box min 19.37 29.982 7.584  max 19.39 30.074 7.605  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
@@ -2735,11 +2764,8 @@ wedge min 6.096 32.512 7.722  max 6.502 35.763 8.128  texture m5 tile 1.626 tile
 wedge min 13.005 19.101 7.722  max 17.882 19.507 8.128  texture m5 tile 3.658 tile-v 9.754 shift 0 0.457  drops +y
 wedge min 1.626 32.512 7.722  max 2.032 35.763 8.128  texture m5 tile 1.626 tile-v 6.502  drops -x
 wedge min -11.379 23.165 0  max -3.251 25.197 4.064  texture m9 tile 1.626  rises -x
-wedge min 17.475 23.978 5.283  max 18.288 24.384 6.096  texture m26 tile 0.813 shift 0 0.5  rises -y
-wedge min -10.16 33.731 4.877  max -9.754 34.544 5.69  texture m26 tile 0.813  rises -x
-wedge min -21.539 33.731 4.877  max -20.726 34.138 5.69  texture m26 tile 0.813  rises +y
-wedge min -10.058 33.934 5.08  max -9.855 34.341 5.486  texture m26 tile 0.813  drops +x
-wedge min 17.678 24.079 5.486  max 18.085 24.282 5.893  texture m26 tile 0.813 shift 0 0.5  drops +y
-wedge min -21.336 33.833 5.08  max -20.93 34.036 5.486  texture m26 tile 0.813  drops -y
+box min 17.475 23.978 5.283  max 18.288 24.338 6.081  texture m26 tile 0.813
+box min -10.16 33.731 4.877  max -9.8 34.544 5.69  texture m26 tile 0.813
+box min -21.539 33.777 4.877  max -20.726 34.138 5.69  texture m26 tile 0.813
 cylinder min -12.003 28.256 12.306  max -11.619 28.64 12.586  texture m0 tile 1.626  sides 12 pitch 90
 cylinder min 1.865 28.256 12.306  max 2.249 28.64 12.586  texture m0 tile 1.626  sides 12 pitch 90
