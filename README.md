@@ -46,7 +46,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 |---|---|
 | `isotope_game`, `isotope_server` | The game and the dedicated server |
 | `isotope_editor` | The Isotope Editor. So far it is a [command line](docs/commands.md) without a window. |
-| `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them |
+| `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them, with [limits on abuse](docs/multiplayer-security.md) |
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
