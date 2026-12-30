@@ -532,15 +532,28 @@ fn entities(list: &mut List) {
     );
     list.while_running(
         "shatter",
-        "Like `remove`, but players see and hear its shapes break into pieces.",
-        vec![entity()],
+        "Like `remove`, but players see and hear its shapes break into pieces. What comes back \
+         later is only hidden, until `show`.",
+        vec![
+            entity(),
+            input(
+                "comes_back",
+                Kind::Bool,
+                "Hides its shapes as `hide` does, and keeps the entity. No unless given",
+            )
+            .optional(),
+        ],
         vec![],
-        |host, inputs| match inputs {
-            [Value::Entity(id)] => {
-                host.world.shatter(*id).map_err(text)?;
-                Ok(vec![])
+        |host, inputs| {
+            let [Value::Entity(id), comes_back] = inputs else {
+                return unexpected();
+            };
+            match comes_back {
+                Value::Bool(true) => host.world.shatter_and_hide(*id),
+                _ => host.world.shatter(*id),
             }
-            _ => unexpected(),
+            .map_err(text)?;
+            Ok(vec![])
         },
     );
 }

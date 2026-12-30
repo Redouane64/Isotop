@@ -58,6 +58,10 @@ impl Movers {
         players: &mut [&mut PlayerState],
     ) {
         for (i, mover) in self.list.iter_mut().enumerate() {
+            // Nobody sees pieces of what was hidden.
+            let breaks =
+                world.broken().contains(&mover.entity) && mover.place != Motion::gone().end();
+            let broken = breaks.then(|| Motion::broken(mover.place, tick));
             let motion = if let Ok(body) = world.body_mut(mover.entity) {
                 let gone = Motion::gone();
                 let to = body.motion.at(tick);
@@ -70,7 +74,14 @@ impl Movers {
                     };
                     mover.place = if is_free { to } else { gone.end() };
                     physics.place_mover(mover.index, mover.place);
-                    if is_free { body.motion } else { gone }
+                    if is_free {
+                        body.motion
+                    } else if mover.motion.broke().is_some() {
+                        // Whoever hears of it late still sees the pieces.
+                        mover.motion
+                    } else {
+                        broken.unwrap_or(gone)
+                    }
                 } else {
                     body.blocked =
                         to != mover.place && !physics.move_mover(mover.index, to, players);
@@ -85,17 +96,10 @@ impl Movers {
                 continue;
             } else {
                 // The entity was removed, and its shapes with it.
-                // Nobody sees pieces of what was hidden.
-                let breaks =
-                    world.broken().contains(&mover.entity) && mover.place != Motion::gone().end();
-                let motion = match breaks {
-                    true => Motion::broken(mover.place, tick),
-                    false => Motion::gone(),
-                };
                 mover.is_gone = true;
                 mover.place = Motion::gone().end();
                 physics.place_mover(mover.index, mover.place);
-                motion
+                broken.unwrap_or(Motion::gone())
             };
             if motion != mover.motion {
                 mover.motion = motion;

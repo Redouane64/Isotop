@@ -2024,3 +2024,183 @@ wedge min 1.626 32.512 7.722  max 2.032 35.763 8.128  texture m31 tile 2.438 til
 wedge min -11.379 23.165 0  max -3.251 25.197 4.064  texture m9 tile 1.626  rises -x
 cylinder min -11.711 28.256 12.306  max -11.327 28.64 12.586  texture m0 tile 1.626  sides 20 pitch 90
 cylinder min 1.574 28.256 12.306  max 1.958 28.64 12.586  texture m0 tile 1.626  sides 20 pitch 90
+
+# ======== Windows, supply crates and sandbags, made by tools/make_props.py ========
+entity fragile  name front-pane-1
+box min 14.73 -1.442 8.778  max 17.07 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-1
+entity fragile  name front-pane-2
+box min 17.07 -1.442 8.778  max 19.41 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-2
+entity fragile  name front-pane-3
+box min -23.471 -1.442 8.778  max -20.42 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-3
+entity fragile  name front-pane-4
+box min -16.969 -1.442 8.778  max -13.918 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-4
+entity fragile  name west-pane-1
+box min -16.367 11.479 8.778  max -16.337 13.818 11.076  texture window-glass tile 1.5  entity west-pane-1
+entity fragile  name west-pane-2
+box min -16.367 13.818 8.778  max -16.337 16.156 11.076  texture window-glass tile 1.5  entity west-pane-2
+entity fragile  name east-pane-1
+box min 13.105 14.518 8.778  max 15.444 14.548 11.076  texture window-glass tile 1.5  entity east-pane-1
+entity fragile  name east-pane-2
+box min 15.444 14.518 8.778  max 17.782 14.548 11.076  texture window-glass tile 1.5  entity east-pane-2
+entity fragile  name rear-west-1  speed 9  holds "rear-west-3"
+box min -16.07 -63.57 0.913  max -15.13 -62.63 1.713  texture crate-boards fit entity rear-west-1 turn 4
+box min -16.1 -63.6 0.813  max -15.1 -62.6 0.913  texture crate-boards tile 1 entity rear-west-1 turn 4
+box min -16.1 -63.6 1.713  max -15.1 -62.6 1.813  texture crate-boards tile 1 entity rear-west-1 turn 4
+box min -16.068 -63.63 0.913  max -15.968 -63.53 1.713  texture crate-beam tile 1 entity rear-west-1 turn 4
+box min -15.17 -63.568 0.913  max -15.07 -63.468 1.713  texture crate-beam tile 1 entity rear-west-1 turn 4
+box min -15.232 -62.67 0.913  max -15.132 -62.57 1.713  texture crate-beam tile 1 entity rear-west-1 turn 4
+box min -16.13 -62.732 0.913  max -16.03 -62.632 1.713  texture crate-beam tile 1 entity rear-west-1 turn 4
+entity fragile  name rear-west-2  speed 9
+box min -16.05 -64.74 0.913  max -15.11 -63.8 1.713  texture crate-boards fit entity rear-west-2 turn -5
+box min -16.08 -64.77 0.813  max -15.08 -63.77 0.913  texture crate-boards tile 1 entity rear-west-2 turn -5
+box min -16.08 -64.77 1.713  max -15.08 -63.77 1.813  texture crate-boards tile 1 entity rear-west-2 turn -5
+box min -16.118 -64.729 0.913  max -16.018 -64.629 1.713  texture crate-beam tile 1 entity rear-west-2 turn -5
+box min -15.221 -64.808 0.913  max -15.121 -64.708 1.713  texture crate-beam tile 1 entity rear-west-2 turn -5
+box min -15.142 -63.911 0.913  max -15.042 -63.811 1.713  texture crate-beam tile 1 entity rear-west-2 turn -5
+box min -16.039 -63.832 0.913  max -15.939 -63.732 1.713  texture crate-beam tile 1 entity rear-west-2 turn -5
+entity fragile  name rear-west-3  speed 9
+box min -15.976 -63.526 1.893  max -15.224 -62.774 2.533  texture crate-boards fit entity rear-west-3 turn 17
+box min -16 -63.55 1.813  max -15.2 -62.75 1.893  texture crate-boards tile 0.8 entity rear-west-3 turn 17
+box min -16 -63.55 2.533  max -15.2 -62.75 2.613  texture crate-boards tile 0.8 entity rear-west-3 turn 17
+box min -15.879 -63.64 1.893  max -15.799 -63.56 2.533  texture crate-beam tile 0.8 entity rear-west-3 turn 17
+box min -15.19 -63.429 1.893  max -15.11 -63.349 2.533  texture crate-beam tile 0.8 entity rear-west-3 turn 17
+box min -15.401 -62.74 1.893  max -15.321 -62.66 2.533  texture crate-beam tile 0.8 entity rear-west-3 turn 17
+box min -16.09 -62.951 1.893  max -16.01 -62.871 2.533  texture crate-beam tile 0.8 entity rear-west-3 turn 17
+entity fragile  name rear-east-1  speed 9  holds "rear-east-3"
+box min 15.13 -63.57 0.913  max 16.07 -62.63 1.713  texture crate-boards fit entity rear-east-1 turn -4
+box min 15.1 -63.6 0.813  max 16.1 -62.6 0.913  texture crate-boards tile 1 entity rear-east-1 turn -4
+box min 15.1 -63.6 1.713  max 16.1 -62.6 1.813  texture crate-boards tile 1 entity rear-east-1 turn -4
+box min 15.07 -63.568 0.913  max 15.17 -63.468 1.713  texture crate-beam tile 1 entity rear-east-1 turn -4
+box min 15.968 -63.63 0.913  max 16.068 -63.53 1.713  texture crate-beam tile 1 entity rear-east-1 turn -4
+box min 16.03 -62.732 0.913  max 16.13 -62.632 1.713  texture crate-beam tile 1 entity rear-east-1 turn -4
+box min 15.132 -62.67 0.913  max 15.232 -62.57 1.713  texture crate-beam tile 1 entity rear-east-1 turn -4
+entity fragile  name rear-east-2  speed 9
+box min 15.11 -64.74 0.913  max 16.05 -63.8 1.713  texture crate-boards fit entity rear-east-2 turn 5
+box min 15.08 -64.77 0.813  max 16.08 -63.77 0.913  texture crate-boards tile 1 entity rear-east-2 turn 5
+box min 15.08 -64.77 1.713  max 16.08 -63.77 1.813  texture crate-boards tile 1 entity rear-east-2 turn 5
+box min 15.121 -64.808 0.913  max 15.221 -64.708 1.713  texture crate-beam tile 1 entity rear-east-2 turn 5
+box min 16.018 -64.729 0.913  max 16.118 -64.629 1.713  texture crate-beam tile 1 entity rear-east-2 turn 5
+box min 15.939 -63.832 0.913  max 16.039 -63.732 1.713  texture crate-beam tile 1 entity rear-east-2 turn 5
+box min 15.042 -63.911 0.913  max 15.142 -63.811 1.713  texture crate-beam tile 1 entity rear-east-2 turn 5
+entity fragile  name rear-east-3  speed 9
+box min 15.224 -63.526 1.893  max 15.976 -62.774 2.533  texture crate-boards fit entity rear-east-3 turn -17
+box min 15.2 -63.55 1.813  max 16 -62.75 1.893  texture crate-boards tile 0.8 entity rear-east-3 turn -17
+box min 15.2 -63.55 2.533  max 16 -62.75 2.613  texture crate-boards tile 0.8 entity rear-east-3 turn -17
+box min 15.11 -63.429 1.893  max 15.19 -63.349 2.533  texture crate-beam tile 0.8 entity rear-east-3 turn -17
+box min 15.799 -63.64 1.893  max 15.879 -63.56 2.533  texture crate-beam tile 0.8 entity rear-east-3 turn -17
+box min 16.01 -62.951 1.893  max 16.09 -62.871 2.533  texture crate-beam tile 0.8 entity rear-east-3 turn -17
+box min 15.321 -62.74 1.893  max 15.401 -62.66 2.533  texture crate-beam tile 0.8 entity rear-east-3 turn -17
+entity fragile  name alley-1  speed 9  holds "alley-3"
+box min -12.617 37.583 4.174  max -11.583 38.617 5.054  texture crate-boards fit entity alley-1
+box min -12.65 37.55 4.064  max -11.55 38.65 4.174  texture crate-boards tile 1.1 entity alley-1
+box min -12.65 37.55 5.054  max -11.55 38.65 5.164  texture crate-boards tile 1.1 entity alley-1
+box min -12.65 37.55 4.174  max -12.54 37.66 5.054  texture crate-beam tile 1.1 entity alley-1
+box min -11.66 37.55 4.174  max -11.55 37.66 5.054  texture crate-beam tile 1.1 entity alley-1
+box min -11.66 38.54 4.174  max -11.55 38.65 5.054  texture crate-beam tile 1.1 entity alley-1
+box min -12.65 38.54 4.174  max -12.54 38.65 5.054  texture crate-beam tile 1.1 entity alley-1
+entity fragile  name alley-2  speed 9
+box min -13.92 37.53 4.164  max -12.98 38.47 4.964  texture crate-boards fit entity alley-2 turn 12
+box min -13.95 37.5 4.064  max -12.95 38.5 4.164  texture crate-boards tile 1 entity alley-2 turn 12
+box min -13.95 37.5 4.964  max -12.95 38.5 5.064  texture crate-boards tile 1 entity alley-2 turn 12
+box min -13.847 37.416 4.164  max -13.747 37.516 4.964  texture crate-beam tile 1 entity alley-2 turn 12
+box min -12.966 37.603 4.164  max -12.866 37.703 4.964  texture crate-beam tile 1 entity alley-2 turn 12
+box min -13.153 38.484 4.164  max -13.053 38.584 4.964  texture crate-beam tile 1 entity alley-2 turn 12
+box min -14.034 38.297 4.164  max -13.934 38.397 4.964  texture crate-beam tile 1 entity alley-2 turn 12
+entity fragile  name alley-3  speed 9
+box min -12.426 37.724 5.244  max -11.674 38.476 5.884  texture crate-boards fit entity alley-3 turn -14
+box min -12.45 37.7 5.164  max -11.65 38.5 5.244  texture crate-boards tile 0.8 entity alley-3 turn -14
+box min -12.45 37.7 5.884  max -11.65 38.5 5.964  texture crate-boards tile 0.8 entity alley-3 turn -14
+box min -12.526 37.798 5.244  max -12.446 37.878 5.884  texture crate-beam tile 0.8 entity alley-3 turn -14
+box min -11.828 37.624 5.244  max -11.748 37.704 5.884  texture crate-beam tile 0.8 entity alley-3 turn -14
+box min -11.654 38.322 5.244  max -11.574 38.402 5.884  texture crate-beam tile 0.8 entity alley-3 turn -14
+box min -12.352 38.496 5.244  max -12.272 38.576 5.884  texture crate-beam tile 0.8 entity alley-3 turn -14
+entity fragile  name store-1  speed 9
+box min 7.083 12.983 4.58  max 8.117 14.017 5.46  texture crate-boards fit entity store-1 turn 7
+box min 7.05 12.95 4.47  max 8.15 14.05 4.58  texture crate-boards tile 1.1 entity store-1 turn 7
+box min 7.05 12.95 5.46  max 8.15 14.05 5.57  texture crate-boards tile 1.1 entity store-1 turn 7
+box min 7.114 12.893 4.58  max 7.224 13.003 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 8.097 13.014 4.58  max 8.207 13.124 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 7.976 13.997 4.58  max 8.086 14.107 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 6.993 13.876 4.58  max 7.103 13.986 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
+entity fragile  name store-2  speed 9
+box min 8.474 13.224 4.55  max 9.226 13.976 5.19  texture crate-boards fit entity store-2 turn -8
+box min 8.45 13.2 4.47  max 9.25 14 4.55  texture crate-boards tile 0.8 entity store-2 turn -8
+box min 8.45 13.2 5.19  max 9.25 14 5.27  texture crate-boards tile 0.8 entity store-2 turn -8
+box min 8.403 13.254 4.55  max 8.483 13.334 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 9.116 13.153 4.55  max 9.196 13.233 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 9.217 13.866 4.55  max 9.297 13.946 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 8.504 13.967 4.55  max 8.584 14.047 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
+entity fragile  name upstairs-1  speed 9
+box min -25.47 28.53 8.228  max -24.53 29.47 9.028  texture crate-boards fit entity upstairs-1 turn -6
+box min -25.5 28.5 8.128  max -24.5 29.5 8.228  texture crate-boards tile 1 entity upstairs-1 turn -6
+box min -25.5 28.5 9.028  max -24.5 29.5 9.128  texture crate-boards tile 1 entity upstairs-1 turn -6
+box min -25.545 28.55 8.228  max -25.445 28.65 9.028  texture crate-beam tile 1 entity upstairs-1 turn -6
+box min -24.65 28.455 8.228  max -24.55 28.555 9.028  texture crate-beam tile 1 entity upstairs-1 turn -6
+box min -24.555 29.35 8.228  max -24.455 29.45 9.028  texture crate-beam tile 1 entity upstairs-1 turn -6
+box min -25.45 29.445 8.228  max -25.35 29.545 9.028  texture crate-beam tile 1 entity upstairs-1 turn -6
+cylinder min 5.835 -8.075 8.115  max 6.39 -7.615 8.425  texture burlap tile 0.6  along x  sides 14   turn -5
+cylinder min 6.389 -8.106 8.115  max 6.529 -7.646 8.425  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -5
+cylinder min 5.696 -8.045 8.115  max 5.836 -7.585 8.425  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 175
+cylinder min 6.62 -8.078 8.101  max 7.175 -7.618 8.411  texture burlap tile 0.6  along x  sides 14   turn -2
+cylinder min 7.175 -8.09 8.101  max 7.315 -7.63 8.411  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -2
+cylinder min 6.48 -8.066 8.101  max 6.62 -7.606 8.411  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 178
+cylinder min 5.835 -8.082 8.354  max 5.997 -7.622 8.664  texture burlap tile 0.6  along x  sides 14   turn 3
+cylinder min 5.997 -8.074 8.354  max 6.137 -7.614 8.664  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 3
+cylinder min 5.695 -8.09 8.354  max 5.835 -7.63 8.664  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 183
+cylinder min 6.228 -8.062 8.36  max 6.782 -7.602 8.67  texture burlap tile 0.6  along x  sides 14   turn -2
+cylinder min 6.782 -8.074 8.36  max 6.922 -7.614 8.67  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -2
+cylinder min 6.088 -8.05 8.36  max 6.228 -7.59 8.67  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 178
+cylinder min 7.013 -8.09 8.36  max 7.175 -7.63 8.67  texture burlap tile 0.6  along x  sides 14   turn 2
+cylinder min 7.175 -8.084 8.36  max 7.315 -7.624 8.67  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 2
+cylinder min 6.873 -8.095 8.36  max 7.013 -7.635 8.67  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 182
+cylinder min 5.835 -8.062 8.605  max 6.39 -7.602 8.915  texture burlap tile 0.6  along x  sides 14   turn -3
+cylinder min 6.39 -8.08 8.605  max 6.53 -7.62 8.915  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -3
+cylinder min 5.695 -8.043 8.605  max 5.835 -7.583 8.915  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 177
+cylinder min 6.62 -8.086 8.611  max 7.175 -7.626 8.921  texture burlap tile 0.6  along x  sides 14   turn 3
+cylinder min 7.175 -8.068 8.611  max 7.315 -7.608 8.921  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 3
+cylinder min 6.48 -8.105 8.611  max 6.62 -7.645 8.921  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 183
+cylinder min 5.835 -8.083 8.861  max 5.997 -7.623 9.171  texture burlap tile 0.6  along x  sides 14  
+cylinder min 5.997 -8.083 8.861  max 6.138 -7.623 9.171  texture burlap tile 0.6  along x  sides 14  top 0.62 
+cylinder min 5.695 -8.083 8.861  max 5.835 -7.623 9.171  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 180
+cylinder min 6.228 -8.068 8.862  max 6.782 -7.608 9.172  texture burlap tile 0.6  along x  sides 14   turn -5
+cylinder min 6.781 -8.098 8.862  max 6.921 -7.638 9.172  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -5
+cylinder min 6.089 -8.038 8.862  max 6.229 -7.578 9.172  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 175
+cylinder min 7.013 -8.068 8.85  max 7.175 -7.608 9.16  texture burlap tile 0.6  along x  sides 14   turn 4
+cylinder min 7.175 -8.057 8.85  max 7.315 -7.597 9.16  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 4
+cylinder min 6.873 -8.078 8.85  max 7.013 -7.618 9.16  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 184
+cylinder min 0.745 -8.085 8.103  max 1.485 -7.625 8.413  texture burlap tile 0.6  along x  sides 14   turn -4
+cylinder min 1.484 -8.116 8.103  max 1.624 -7.656 8.413  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -4
+cylinder min 0.606 -8.054 8.103  max 0.746 -7.594 8.413  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 176
+cylinder min 0.745 -8.082 8.351  max 1 -7.622 8.661  texture burlap tile 0.6  along x  sides 14   turn -4
+cylinder min 1 -8.096 8.351  max 1.14 -7.636 8.661  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -4
+cylinder min 0.605 -8.068 8.351  max 0.745 -7.608 8.661  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 176
+cylinder min 1.23 -8.06 8.351  max 1.485 -7.6 8.661  texture burlap tile 0.6  along x  sides 14   turn 3
+cylinder min 1.485 -8.05 8.351  max 1.625 -7.59 8.661  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 3
+cylinder min 1.09 -8.071 8.351  max 1.23 -7.611 8.661  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 183
+cylinder min 0.745 -8.086 8.61  max 1.485 -7.626 8.92  texture burlap tile 0.6  along x  sides 14   turn -3
+cylinder min 1.484 -8.109 8.61  max 1.624 -7.649 8.92  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -3
+cylinder min 0.606 -8.063 8.61  max 0.746 -7.603 8.92  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 177
+cylinder min 0.745 -8.074 8.853  max 1 -7.614 9.163  texture burlap tile 0.6  along x  sides 14   turn 2
+cylinder min 1 -8.067 8.853  max 1.14 -7.607 9.163  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 2
+cylinder min 0.605 -8.081 8.853  max 0.745 -7.621 9.163  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 182
+cylinder min 1.23 -8.087 8.851  max 1.485 -7.627 9.161  texture burlap tile 0.6  along x  sides 14   turn 5
+cylinder min 1.484 -8.07 8.851  max 1.624 -7.61 9.161  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 5
+cylinder min 1.091 -8.104 8.851  max 1.231 -7.644 9.161  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 185
+cylinder min -1.485 -8.08 8.116  max -0.745 -7.62 8.426  texture burlap tile 0.6  along x  sides 14   turn 1
+cylinder min -0.745 -8.072 8.116  max -0.605 -7.612 8.426  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 1
+cylinder min -1.625 -8.088 8.116  max -1.485 -7.628 8.426  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 181
+cylinder min -1.485 -8.072 8.362  max -1.23 -7.612 8.672  texture burlap tile 0.6  along x  sides 14   turn 2
+cylinder min -1.23 -8.065 8.362  max -1.09 -7.605 8.672  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 2
+cylinder min -1.625 -8.079 8.362  max -1.485 -7.619 8.672  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 182
+cylinder min -1 -8.085 8.366  max -0.745 -7.625 8.676  texture burlap tile 0.6  along x  sides 14   turn 1
+cylinder min -0.745 -8.081 8.366  max -0.605 -7.621 8.676  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 1
+cylinder min -1.14 -8.088 8.366  max -1 -7.628 8.676  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 181
+cylinder min -1.485 -8.076 8.615  max -0.745 -7.616 8.925  texture burlap tile 0.6  along x  sides 14   turn -1
+cylinder min -0.745 -8.083 8.615  max -0.605 -7.623 8.925  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -1
+cylinder min -1.625 -8.068 8.615  max -1.485 -7.608 8.925  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 179
+cylinder min -1.485 -8.081 8.855  max -1.23 -7.621 9.165  texture burlap tile 0.6  along x  sides 14  
+cylinder min -1.23 -8.081 8.855  max -1.09 -7.621 9.165  texture burlap tile 0.6  along x  sides 14  top 0.62 
+cylinder min -1.625 -8.081 8.855  max -1.485 -7.621 9.165  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 180
+cylinder min -1 -8.095 8.854  max -0.745 -7.635 9.164  texture burlap tile 0.6  along x  sides 14   turn -3
+cylinder min -0.745 -8.106 8.854  max -0.605 -7.646 9.164  texture burlap tile 0.6  along x  sides 14  top 0.62  turn -3
+cylinder min -1.14 -8.085 8.854  max -1 -7.625 9.164  texture burlap tile 0.6  along x  sides 14  top 0.62  turn 177

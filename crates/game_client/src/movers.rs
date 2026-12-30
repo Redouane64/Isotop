@@ -47,7 +47,8 @@ struct Mover {
     motion: Motion,
     place: Vec3,
     view: Glide,
-    is_broken: bool,
+    /// The tick at which it broke last.
+    broke: u32,
     /// It was put somewhere else since `correct_view` was called last.
     jumped: bool,
 }
@@ -79,9 +80,9 @@ impl Movers {
             mover.jumped |= is_jump(mover.motion, *motion);
             mover.motion = *motion;
             if let Some((place, broke)) = motion.broke()
-                && !std::mem::replace(&mut mover.is_broken, true)
-                && broke > joined
+                && broke > joined.max(mover.broke)
             {
+                mover.broke = broke;
                 self.breaks.push(Break {
                     mover: index,
                     place,

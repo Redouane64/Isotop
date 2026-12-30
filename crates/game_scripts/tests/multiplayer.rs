@@ -247,6 +247,37 @@ fn everyone_sees_a_thing_break_once_where_it_was() {
 }
 
 #[test]
+fn what_comes_back_can_break_again() {
+    let script = "entity_type('pane', 'x')
+        function used(self) shatter(self, true) set_timer(self, 1) end
+        function timer(self) show(self) end";
+    let map = format!(
+        "{ROOM}
+        entity pane name pane
+        box min 1 -0.5 0 max 1.5 0.5 2 texture glass entity pane"
+    );
+    let mut game = Game::new(("scripts/pane.luau", script), &map);
+    let mut breaks = [0; 3];
+    let mut count = |game: &mut Game| {
+        for (count, player) in breaks.iter_mut().zip(&mut game.players) {
+            *count += player.take_breaks().len();
+        }
+        breaks
+    };
+    game.play(1.0, false);
+    game.play(0.5, true);
+    game.check_seen(Motion::gone().end());
+    assert_eq!(count(&mut game), [1, 1, 0]);
+    game.join();
+    game.play(1.5, false);
+    game.check_seen(Vec3::ZERO);
+    assert_eq!(count(&mut game), [1, 1, 0]);
+    game.play(0.5, true);
+    game.check_seen(Motion::gone().end());
+    assert_eq!(count(&mut game), [2, 2, 1]);
+}
+
+#[test]
 fn the_alarm_sounds_once_for_every_player_when_one_crosses_its_beam() {
     let [script, entity] = tutorial("## An alarm");
     let map = format!("{ROOM}\n{entity}");
