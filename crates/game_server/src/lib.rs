@@ -8,9 +8,11 @@ mod movers;
 mod sounds;
 
 use abuse::{Dropped, Wave};
+use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
+use game_shared::{Figure, TICK_SECONDS, TICKS_PER_SECOND, USE_REACH, tick_time};
 use glam::Vec3;
+use hitboxes::{Body as PlayerBody, Hit};
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
@@ -150,6 +152,26 @@ struct Player {
     /// Input has arrived.
     playing: bool,
     inputs: Allowance,
+    /// `None` until the first snapshot.
+    seen: Option<Seen>,
+}
+
+/// A player as others see them, since the last snapshot.
+#[derive(Clone)]
+struct Seen {
+    position: Vec3,
+    yaw: Angle,
+    ducked: bool,
+    /// The mover under the player, and where that was.
+    riding: Option<(usize, Vec3)>,
+    gait: Gait,
+}
+
+/// What a line hit first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerHit {
+    pub player: PlayerId,
+    pub hit: Hit,
 }
 
 pub struct Server {
@@ -159,6 +181,8 @@ pub struct Server {
     world: World,
     movers: Movers,
     sounds: Sounds,
+    /// What shots at players can hit.
+    body: PlayerBody,
     spawns: Vec<Spawn>,
     next_spawn: usize,
     map_name: String,
@@ -213,6 +237,7 @@ impl Server {
             transport,
             physics: shared,
             world,
+            body: PlayerBody::default(),
             spawns: config.map.spawns.clone(),
             next_spawn: 0,
             map_name: config.map_name,
@@ -229,6 +254,44 @@ impl Server {
             now: Duration::ZERO,
             next_tick: None,
         })
+    }
+
+    /// Says what the players look like. Until then, they are simple figures.
+    pub fn set_player_body(&mut self, body: PlayerBody) {
+        self.body = body;
+    }
+
+    /// Every player as others will see them, at the time of the last snapshot,
+    /// which is less than two ticks ago. Clients know nothing about the ticks in
+    /// between, so this is also what decides about shots.
+    pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
+        let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
+        self.players.iter().flatten().filter_map(move |player| {
+            let seen = player.seen.as_ref()?;
+            let figure = Figure {
+                position: seen.position,
+                yaw: seen.yaw.radians(),
+                ducked: seen.ducked,
+                animations: seen.gait.animations().playing(time),
+            };
+            Some((player.id, figure))
+        })
+    }
+
+    /// The first player on the straight way from `from` to `to`, among
+    /// [`Self::figures`]. Walls are not in the way. `except` is who shoots.
+    pub fn trace_players(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        except: Option<PlayerId>,
+    ) -> Option<PlayerHit> {
+        let others = self.figures().filter(|(id, _)| Some(*id) != except);
+        let hits = others.filter_map(|(player, figure)| {
+            let hit = self.body.trace(&figure, from, to)?;
+            Some(PlayerHit { player, hit })
+        });
+        hits.min_by(|a, b| a.hit.share.total_cmp(&b.hit.share))
     }
 
     pub fn world(&self) -> &World {
@@ -439,6 +502,7 @@ impl Server {
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
+            seen: None,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -627,24 +691,62 @@ impl Server {
         }
     }
 
+    /// Chooses the animation of every player.
+    fn look_at_players(&mut self) {
+        let physics = self.physics.borrow();
+        let time = tick_time(self.tick);
+        let bounds = |p: &Player| p.state.bounds();
+        let all: Vec<_> = self
+            .players
+            .iter()
+            .map(|p| p.as_ref().map(bounds))
+            .collect();
+        for (index, player) in self.players.iter_mut().enumerate() {
+            let Some(player) = player else { continue };
+            let state = &player.state;
+            let others = all.iter().enumerate().filter(|(other, _)| *other != index);
+            let others: Vec<Bounds> = others.filter_map(|(_, bounds)| *bounds).collect();
+            let footing = Footing::find(physics.as_ref(), state, &others);
+            let riding = physics.ridden(state);
+            let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
+            let gait = match &player.seen {
+                Some(last) => {
+                    let carried = match (last.riding, riding) {
+                        (Some((a, from)), Some((b, to))) if a == b => to - from,
+                        _ => Vec3::ZERO,
+                    };
+                    let by = state.position - last.position - carried;
+                    last.gait.next(footing, state.ducked, by, player.yaw, time)
+                }
+                None => Gait::new(footing, state.ducked, time),
+            };
+            player.seen = Some(Seen {
+                position: state.position,
+                yaw: Angle::new(player.yaw),
+                ducked: state.ducked,
+                riding,
+                gait,
+            });
+        }
+    }
+
     fn send_snapshots(&mut self) {
+        self.look_at_players();
         let everyone: Vec<Other> = self
             .players
             .iter()
             .enumerate()
             .filter_map(|(id, p)| {
                 let p = p.as_ref()?;
+                let seen = p.seen.as_ref()?;
                 Some(Other {
                     id: id as u8,
-                    position: p.state.position,
-                    yaw: p.yaw,
-                    pitch: p.pitch,
-                    ducked: p.state.ducked,
-                    riding: self
-                        .physics
-                        .borrow()
-                        .ridden(&p.state)
-                        .map(|mover| mover as u16),
+                    position: seen.position,
+                    yaw: seen.yaw,
+                    pitch: Angle::new(p.pitch),
+                    ducked: seen.ducked,
+                    riding: seen.riding.map(|(mover, _)| mover as u16),
+                    stride: seen.gait.stride(),
                 })
             })
             .collect();

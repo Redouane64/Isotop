@@ -6,11 +6,11 @@
 
 mod ears;
 mod floors;
-pub mod gait;
 mod glide;
 pub mod loading;
 pub mod model;
 pub mod movers;
+pub mod outlines;
 pub mod pieces;
 pub mod scene;
 pub mod session;

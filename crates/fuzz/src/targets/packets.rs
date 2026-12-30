@@ -4,6 +4,7 @@
 //! Single packets.
 
 use crate::{Shape, Target};
+use game_shared::gait::Stride;
 use game_shared::protocol::*;
 use glam::Vec3;
 use net_api::{MAX_PACKET, Transport};
@@ -137,10 +138,11 @@ pub fn to_client() -> Vec<ToClient> {
                 .map(|id| Other {
                     id,
                     position: Vec3::new(f32::from(id), 0.0, 1.0),
-                    yaw: 3.0,
-                    pitch: 0.5,
+                    yaw: Angle::new(3.0),
+                    pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
                     riding: (id % 3 == 0).then_some(0),
+                    stride: Stride::default(),
                 })
                 .collect(),
             motions: (0..others.into())

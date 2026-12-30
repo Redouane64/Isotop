@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use assets::{Mesh, Model, Skeleton, Skin, Texture, Transparency, Values};
+use assets::{Mesh, Model, Skeleton, Skin, Texture, Transform, Transparency, Values};
 use glam::Vec3;
 use serde_json::{Value, json};
 
@@ -18,9 +18,12 @@ pub fn write(model: &Model) -> Vec<u8> {
     // Everything is inside one object, which turns it to the axes of glTF.
     let bones = model.skeleton.as_ref().map_or(&[][..], |s| &s.bones);
     let node_of = |bone: usize| bone + 2;
+    let attachments = model.skeleton.as_ref();
+    let attachments = attachments.map_or(&[][..], |s| &s.attachments);
     let children = |parent: Option<u8>| {
-        let all = bones.iter().enumerate();
-        let own = all.filter(move |(_, bone)| bone.parent == parent);
+        let bones = bones.iter().map(|bone| bone.parent);
+        let all = bones.chain(attachments.iter().map(|a| Some(a.bone)));
+        let own = all.enumerate().filter(move |(_, on)| *on == parent);
         own.map(|(index, _)| node_of(index)).collect::<Vec<_>>()
     };
     let to_gltf = FROM_GLTF.inverse().to_cols_array();
@@ -30,19 +33,14 @@ pub fn write(model: &Model) -> Vec<u8> {
         json!({ "name": "mesh", "mesh": 0 }),
     ];
     for (index, bone) in bones.iter().enumerate() {
-        let rest = &bone.rest;
-        let mut node = json!({
-            "name": bone.name,
-            "translation": rest.position.to_array(),
-            "rotation": rest.rotation.to_array(),
-            "scale": rest.scale.to_array(),
-        });
+        let mut node = node(&bone.name, &bone.rest);
         let children = children(Some(index as u8));
         if !children.is_empty() {
             node["children"] = json!(children);
         }
         nodes.push(node);
     }
+    nodes.extend(attachments.iter().map(|a| node(&a.name, &a.place)));
 
     let meshes = model.meshes.iter().enumerate();
     let primitives: Vec<_> = meshes.map(|(at, mesh)| data.primitive(at, mesh)).collect();
@@ -73,6 +71,15 @@ pub fn write(model: &Model) -> Vec<u8> {
     document["bufferViews"] = data.views.into();
     document["buffers"] = json!([{ "byteLength": data.bytes.len() }]);
     glb(document.to_string().into_bytes(), &data.bytes)
+}
+
+fn node(name: &str, place: &Transform) -> Value {
+    json!({
+        "name": name,
+        "translation": place.position.to_array(),
+        "rotation": place.rotation.to_array(),
+        "scale": place.scale.to_array(),
+    })
 }
 
 fn glb(mut description: Vec<u8>, data: &[u8]) -> Vec<u8> {

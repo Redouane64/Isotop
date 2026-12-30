@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The hitboxes of the default player, `examples/test-level/models/player.glb`.
+
+use assets::{Assets, Clip, Embedded, Importers, Model, Playing};
+use game_shared::Figure;
+use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
+use hitboxes::{Body, BodyPart, Hit, player_model};
+
+const PLAYER: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
+const ANIMATIONS: [&str; 8] = [
+    "idle",
+    "walk",
+    "run",
+    "crouch_idle",
+    "crouch_walk",
+    "jump",
+    "climb",
+    "death",
+];
+
+fn assets(files: &'static [(&'static str, &'static [u8])]) -> Assets {
+    let modules: [&dyn modules::Module; 2] = [&texture_png::PngModule, &model_gltf::GltfModule];
+    let importers: Importers = modules::assemble(&modules).unwrap().take().unwrap();
+    Assets::new(vec![Box::new(Embedded(files))], importers, None)
+}
+
+fn player() -> (std::sync::Arc<Model>, Body) {
+    let assets = assets(&[("models/player.glb", PLAYER)]);
+    (player_model(&assets).unwrap(), Body::load(&assets))
+}
+
+/// Not at the origin, and turned.
+fn figure(name: &'static str, seconds: f32) -> Figure {
+    Figure {
+        position: vec3(5.0, -3.0, 2.0),
+        yaw: 0.7,
+        ducked: name.starts_with("crouch"),
+        animations: vec![Playing {
+            clip: Clip {
+                name,
+                repeats: false,
+            },
+            seconds: seconds.into(),
+            share: 1.0,
+        }],
+    }
+}
+
+/// Every place of the model's surface that a renderer gets as a point, and the
+/// middles of all edges.
+fn surface(model: &Model, figure: &Figure) -> Vec<Vec3> {
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let pose = skeleton.mixed_pose(&figure.animations);
+    let bones = pose.matrices(skeleton);
+    let mut found = Vec::new();
+    for mesh in &model.meshes {
+        let points = mesh.bent(&bones);
+        let at = |i: u32| Vec3::from(points[i as usize].position);
+        for [a, b, c] in &mesh.triangles {
+            let [a, b, c] = [at(*a), at(*b), at(*c)];
+            found.extend([a, b, c, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0]);
+        }
+    }
+    let place = figure.place();
+    found.iter().map(|at| place.transform_point3(*at)).collect()
+}
+
+fn times(model: &Model, name: &str) -> impl Iterator<Item = f32> + use<> {
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let animation = skeleton.animations.iter().find(|a| a.name == name);
+    let length = animation.expect(name).seconds();
+    (0..=(length * 30.0).round() as usize).map(|frame| frame as f32 / 30.0)
+}
+
+/// How far a place is from the nearest hitbox.
+fn outside(at: Vec3, body: &Body, places: &[(Mat4, Mat4)]) -> f32 {
+    let away = body.hitboxes().iter().zip(places);
+    let away = away.map(|(hitbox, (place, back))| {
+        let inside = back.transform_point3(at).clamp(hitbox.min, hitbox.max);
+        place.transform_point3(inside).distance(at)
+    });
+    away.fold(f32::INFINITY, f32::min)
+}
+
+#[test]
+fn hitboxes_cover_the_visible_body_in_every_animation() {
+    let (model, body) = player();
+    for name in ANIMATIONS {
+        let mut furthest = 0.0f32;
+        let mut loose = 0.0f32;
+        for seconds in times(&model, name) {
+            let figure = figure(name, seconds);
+            let places = body.places(&figure);
+            let places: Vec<_> = places.iter().map(|p| (*p, p.inverse())).collect();
+            let surface = surface(&model, &figure);
+            for at in &surface {
+                furthest = furthest.max(outside(*at, &body, &places));
+            }
+            for (hitbox, (place, _)) in body.hitboxes().iter().zip(&places) {
+                for corner in 0..8 {
+                    let side = |axis: usize| [hitbox.min, hitbox.max][corner >> axis & 1][axis];
+                    let corner = place.transform_point3(vec3(side(0), side(1), side(2)));
+                    let near = surface.iter().map(|at| at.distance(corner));
+                    loose = loose.max(near.fold(f32::INFINITY, f32::min));
+                }
+            }
+        }
+        assert!(furthest < 0.01, "{name}: {furthest} m outside");
+        assert!(loose < 0.15, "{name}: a corner is {loose} m from the body");
+    }
+}
+
+/// Straight at the front of a figure, `aside` to its left and this high.
+fn shoot(body: &Body, figure: &Figure, aside: f32, height: f32) -> Option<Hit> {
+    let ahead = Vec2::from_angle(figure.yaw).extend(0.0);
+    let at = figure.position + ahead.cross(Vec3::NEG_Z) * aside + Vec3::Z * height;
+    let hit = body.trace(figure, at + ahead * 20.0, at - ahead * 20.0)?;
+    // On the way, and in front of the middle.
+    let (middle, front) = (
+        (hit.place - at).reject_from(ahead),
+        (hit.place - at).dot(ahead),
+    );
+    assert!(
+        middle.length() < 1e-4 && (-0.3..0.6).contains(&front),
+        "{hit:?}"
+    );
+    assert!((hit.share * 40.0 - (20.0 - front)).abs() < 1e-3);
+    Some(hit)
+}
+
+#[test]
+fn shots_hit_the_part_that_they_seem_to_hit() {
+    let (_, body) = player();
+    let stands = figure("idle", 0.0);
+    let part = |aside, height| shoot(&body, &stands, aside, height).map(|hit| hit.part);
+    assert_eq!(part(0.0, 1.7), Some(BodyPart::Head));
+    assert_eq!(part(0.0, 1.35), Some(BodyPart::Chest));
+    assert_eq!(part(0.0, 1.05), Some(BodyPart::Stomach));
+    for side in [1.0, -1.0] {
+        assert_eq!(part(0.1 * side, 0.4), Some(BodyPart::Legs));
+        assert_eq!(part(0.26 * side, 1.2), Some(BodyPart::Arms));
+        assert_eq!(part(0.3 * side, 1.7), None);
+    }
+    assert_eq!(part(0.0, 1.9), None);
+    // The head of someone who ducks is lower.
+    let ducks = figure("crouch_idle", 0.0);
+    assert_eq!(shoot(&body, &ducks, 0.0, 1.7), None);
+
+    let head = stands.position + Vec3::Z * 1.7;
+    let inside = body.trace(&stands, head, head + Vec3::X).unwrap();
+    assert_eq!((inside.part, inside.share), (BodyPart::Head, 0.0));
+    // It ends before it gets there, or goes the other way.
+    let far = head + Vec3::X * 5.0;
+    assert_eq!(body.trace(&stands, far, far - Vec3::X * 4.0), None);
+    assert_eq!(body.trace(&stands, far, far + Vec3::X * 9.0), None);
+    for bad in [f32::NAN, f32::INFINITY] {
+        assert_eq!(body.trace(&stands, Vec3::splat(bad), head), None);
+        assert_eq!(body.trace(&stands, head, Vec3::splat(bad)), None);
+    }
+}
+
+#[test]
+fn a_box_without_a_size_is_never_hit() {
+    let (model, _) = player();
+    let mut model = Model::clone(&model);
+    for point in model.meshes.iter_mut().flat_map(|mesh| &mut mesh.points) {
+        point.position = point.position.map(|n| n + 10.0);
+    }
+    // Allowed, but the corners of the boxes are no numbers.
+    let huge = Vec3::MAX.extend(0.0);
+    let huge = Mat4::from_cols(huge, -huge, Vec4::ZERO, Vec4::W);
+    for bone in &mut model.skeleton.as_mut().unwrap().bones {
+        bone.to_bone = huge;
+    }
+    let body = Body::new(&model);
+    assert_eq!(shoot(&body, &figure("idle", 0.0), 0.0, 1.7), None);
+}
+
+#[test]
+fn players_without_a_model_can_be_hit_as_well() {
+    let body = Body::load(&assets(&[]));
+    assert_eq!(body, Body::default());
+    let mut simple = figure("idle", 0.0);
+    let part = |figure: &Figure, height| shoot(&body, figure, 0.0, height).map(|hit| hit.part);
+    assert_eq!(part(&simple, 1.6), Some(BodyPart::Head));
+    assert_eq!(part(&simple, 0.5), Some(BodyPart::Legs));
+    simple.ducked = true;
+    assert_eq!(part(&simple, 1.6), None);
+}
+
+#[test]
+fn a_text_file_changes_hitboxes() {
+    let (_, found) = player();
+    let mut body = found.clone();
+    let file = b"[head]\nmin = [-0.1, -0.1, -0.1]\nmax = [0.1, 1.5, 0.1]\n
+        [\"hand.L\"]\nskip = true\n[pelvis]\npart = \"legs\"
+        [\"toe.R\"]\npart = \"legs\"\nmin = [0, 0, 0]\nmax = [0.1, 0.1, 0.1]";
+    body.change(file).unwrap();
+    // One is gone, and one is new.
+    assert_eq!(body.hitboxes().len(), found.hitboxes().len());
+    let large = |hitbox: &&hitboxes::Hitbox| hitbox.max.y == 1.5;
+    let head = body.hitboxes().iter().find(large).unwrap();
+    assert_eq!((head.part, head.min), (BodyPart::Head, Vec3::splat(-0.1)));
+    let stands = figure("idle", 0.0);
+    let part = |body| shoot(body, &stands, 0.0, 0.9).map(|hit| hit.part);
+    assert_eq!(part(&found), Some(BodyPart::Stomach));
+    assert_eq!(part(&body), Some(BodyPart::Legs));
+
+    for (file, expected) in [
+        ("[tail]\nskip = true", "no bone \"tail\""),
+        ("[\"\\u0000\"]\nskip = true", "no bone \"\\0\""),
+        ("[head]", "set part"),
+        ("[head]\nskip = true\npart = \"head\"", "nothing else"),
+        ("[head]\nmin = [0, 0, 0]", "only work together"),
+        ("[head]\nmin = [0, 0, 0]\nmax = [1, 0, 1]", "less than"),
+        ("[head]\nmin = [nan, 0, 0]\nmax = [1, 1, 1]", "1000"),
+        ("[head]\npart = \"tail\"", "tail"),
+        ("[head]\nsize = 1", "size"),
+        ("[\"toe.R\"]\npart = \"legs\"", "no hitbox to change"),
+        ("head", "="),
+    ] {
+        let mut same = found.clone();
+        let error = same.change(file.as_bytes()).unwrap_err();
+        assert!(error.message.contains(expected), "{file}: {error}");
+        assert!(!error.message.contains('\0'));
+        assert_eq!(same, found);
+    }
+}
+
+#[test]
+fn the_file_beside_the_model_is_read() {
+    const NO_HEAD: &[u8] = b"[head]\nskip = true";
+    let hits_head = |files| {
+        let body = Body::load(&assets(files));
+        shoot(&body, &figure("idle", 0.0), 0.0, 1.75).is_some()
+    };
+    assert!(!hits_head(&[
+        ("models/player.glb", PLAYER),
+        ("models/player.hitboxes.toml", NO_HEAD),
+    ]));
+    // A mistake changes nothing.
+    assert!(hits_head(&[
+        ("models/player.glb", PLAYER),
+        ("models/player.hitboxes.toml", b"[head]\nskip = 7"),
+    ]));
+}

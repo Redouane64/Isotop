@@ -132,6 +132,12 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 |---|---|
 | ![](player.png) | ![](player-run.png) |
 
+**`hitboxes.png`, `hitboxes-run.png`**: where shots can hit a player who walks through the test level, and the default player running: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs.
+
+| | |
+|---|---|
+| ![](hitboxes.png) | ![](hitboxes-run.png) |
+
 **`reduce-before.png`, `reduce-after.png`**: a model with 48,096 triangles, and what `reduce-model` made of it with the limits of a character, here 5,000 triangles. The model is the default player with small waves on its surface. A model with more than 50,000 triangles can be reduced but not shown.
 
 | | |

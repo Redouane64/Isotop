@@ -5,14 +5,14 @@ use crate::map;
 use assets::{Assets, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Texture};
 use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
-use game_client::gait::IDLE;
 use game_client::loading::Contents;
 use game_client::pieces::{MAX_PIECES, Pieces};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_client::view::View;
 use game_server::{Config, Server};
-use game_shared::protocol::{MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
+use game_shared::gait::{IDLE, Stride};
+use game_shared::protocol::{Angle, MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::{Map, Spawn};
@@ -181,10 +181,11 @@ pub fn messages() -> Box<dyn FnMut()> {
                 .map(|id| Other {
                     id,
                     position: Vec3::splat(f32::from(id)),
-                    yaw: 1.0,
-                    pitch: 0.5,
+                    yaw: Angle::new(1.0),
+                    pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
                     riding: None,
+                    stride: Stride::default(),
                 })
                 .collect(),
             motions: Vec::new(),

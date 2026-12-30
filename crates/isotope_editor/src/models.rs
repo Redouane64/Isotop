@@ -10,7 +10,9 @@ use assets::{Asset, Model};
 use commands::{Context, Error, Pictures};
 use content::Maps;
 use game_client::model::{BACKGROUND, camera, draws, still};
+use game_client::outlines::Outlines;
 use glam::{Mat4, Vec3};
+use hitboxes::{Body, BodyPart};
 use project::{NewFile, Workspace};
 use render_api::{Frame, Overlay, Renderers};
 use schemars::JsonSchema;
@@ -41,6 +43,10 @@ pub struct ScreenshotModel {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 3600.0))]
     at: Option<f32>,
+    /// Shows where shots would hit a player with this model: red is the head,
+    /// orange the chest, yellow the stomach, green the arms and blue the legs.
+    #[serde(default)]
+    hitboxes: bool,
     /// The only renderer to use, such as soft, which needs no graphics card.
     /// The one in machine.toml unless given, or else the first that works.
     #[serde(default)]
@@ -76,12 +82,51 @@ pub struct Saved {
     bones: usize,
     /// Its animations.
     animations: Vec<Length>,
+    /// The points where something can be attached.
+    attachments: Vec<String>,
+    /// If the picture shows them.
+    hitboxes: Vec<Hitbox>,
     /// The smallest corner of the box around it as shown, in metres.
     min: [f64; 3],
     /// The largest corner of the box around it as shown, in metres.
     max: [f64; 3],
     /// What its author should know, although it works.
     warning: Option<String>,
+}
+
+/// A box that shots can hit, as the file with hitboxes describes it.
+#[derive(Serialize, JsonSchema)]
+struct Hitbox {
+    /// The bone that it follows.
+    bone: Option<String>,
+    /// What part of the body it is.
+    part: Part,
+    /// Its smallest corner, seen from the bone.
+    min: [f64; 3],
+    /// Its largest corner, seen from the bone.
+    max: [f64; 3],
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Part {
+    Head,
+    Chest,
+    Stomach,
+    Arms,
+    Legs,
+}
+
+impl From<BodyPart> for Part {
+    fn from(part: BodyPart) -> Self {
+        match part {
+            BodyPart::Head => Self::Head,
+            BodyPart::Chest => Self::Chest,
+            BodyPart::Stomach => Self::Stomach,
+            BodyPart::Arms => Self::Arms,
+            BodyPart::Legs => Self::Legs,
+        }
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -106,7 +151,8 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         project: Some(project),
     };
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let handle = assets.map_err(Error::failed)?.load::<Model>(&input.model);
+    let assets = assets.map_err(Error::failed)?;
+    let handle = assets.load::<Model>(&input.model);
     let model = handle.get();
     let warning = model.warning().map(|warning| warning.to_string());
     let file = format!("{}/{}", input.folder, input.model);
@@ -142,7 +188,24 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
 
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer)?;
-    let draws = draws(renderer.as_mut(), &model, &bones_now).map_err(Error::failed)?;
+    let mut draws = draws(renderer.as_mut(), &model, &bones_now).map_err(Error::failed)?;
+    let mut hitboxes = Vec::new();
+    if input.hitboxes {
+        let body = Body::with_file(&model, &input.model, &assets);
+        let pose = skeleton.map(|skeleton| {
+            let mut animations = skeleton.animations.iter();
+            let animation = animations.find(|a| Some(&a.name) == input.animation.as_ref());
+            skeleton.pose(animation, input.at.unwrap_or(0.0))
+        });
+        let outlines = Outlines::new(renderer.as_mut(), &body).map_err(Error::failed)?;
+        draws.extend(outlines.draws(&body.places_in(pose.as_ref())));
+        hitboxes.extend(body.hitboxes().iter().map(|hitbox| Hitbox {
+            bone: skeleton.map(|s| s.bones[usize::from(hitbox.bone)].name.clone()),
+            part: hitbox.part.into(),
+            min: rounded(hitbox.min),
+            max: rounded(hitbox.max),
+        }));
+    }
     let frame = Frame {
         camera: camera(&shown, input.facing.to_radians(), input.pitch.to_radians()),
         clear: BACKGROUND,
@@ -174,6 +237,11 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         materials: model.meshes.iter().map(|m| m.material.clone()).collect(),
         bones,
         animations,
+        attachments: skeleton.map_or_else(Vec::new, |skeleton| {
+            let attachments = skeleton.attachments.iter();
+            attachments.map(|a| a.name.clone()).collect()
+        }),
+        hitboxes,
         min,
         max,
         warning,

@@ -16,6 +16,17 @@ pub struct Skeleton {
     /// Each comes after its parent.
     pub bones: Vec<Bone>,
     pub animations: Vec<Animation>,
+    pub attachments: Vec<Attachment>,
+}
+
+/// A point that follows a bone, such as where a hand holds something.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attachment {
+    /// Unique among those of its skeleton.
+    pub name: String,
+    pub bone: u8,
+    /// Where it is, seen from the bone.
+    pub place: Transform,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +89,10 @@ impl Transform {
         scale: Vec3::ONE,
     };
 
+    fn is_allowed(&self) -> bool {
+        self.position.is_finite() && self.scale.is_finite() && is_rotation(self.rotation)
+    }
+
     pub fn matrix(&self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position)
     }
@@ -111,6 +126,7 @@ impl Skeleton {
     /// values a second.
     pub const MAX_KEYS: usize = 500_000;
     pub const MAX_SECONDS: f32 = 3600.0;
+    pub const MAX_ATTACHMENTS: usize = 128;
     const MAX_NAME_BYTES: usize = u8::MAX as usize;
 
     /// With an animation of this skeleton, as it is after that many seconds:
@@ -142,6 +158,17 @@ impl Skeleton {
         }
     }
 
+    /// Importers call this before they make room for more of them.
+    pub fn check_attachments(count: usize) -> Result<(), Mistake> {
+        match count <= Self::MAX_ATTACHMENTS {
+            true => Ok(()),
+            false => Err(Mistake::with_fix(
+                format!("has more than {} attachment points", Self::MAX_ATTACHMENTS),
+                "leave out empties that nothing is attached to",
+            )),
+        }
+    }
+
     /// Importers call this before they make room for the values.
     pub fn check_keys(count: usize) -> Result<(), Mistake> {
         match count <= Self::MAX_KEYS {
@@ -160,13 +187,7 @@ impl Skeleton {
             if bone.parent.is_some_and(|parent| parent as usize >= index) {
                 return Err("has a bone that comes before its parent".into());
             }
-            let Transform {
-                position,
-                rotation,
-                scale,
-            } = bone.rest;
-            let finite = position.is_finite() && scale.is_finite() && bone.to_bone.is_finite();
-            if !finite || !is_rotation(rotation) {
+            if !bone.rest.is_allowed() || !bone.to_bone.is_finite() {
                 return Err("has a bone at a place that is not allowed".into());
             }
         }
@@ -188,11 +209,25 @@ impl Skeleton {
                 }
             }
         }
+        Self::check_attachments(self.attachments.len())?;
+        check_names(
+            "attachment points",
+            self.attachments.iter().map(|a| &a.name),
+        )?;
+        for Attachment { bone, place, .. } in &self.attachments {
+            if usize::from(*bone) >= self.bones.len() {
+                return Err("has an attachment point at a bone that does not exist".into());
+            }
+            if !place.is_allowed() {
+                return Err("has an attachment point at a place that is not allowed".into());
+            }
+        }
         Ok(())
     }
 
-    /// The bones, each with its name, parent, place and matrix, and the
-    /// animations, each with its name and tracks.
+    /// The bones, each with its name, parent, place and matrix, the animations,
+    /// each with its name and tracks, and the attachment points, each with its
+    /// name, bone and place.
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) {
         let name = |bytes: &mut Vec<u8>, name: &str| {
             bytes.push(name.len() as u8);
@@ -201,12 +236,15 @@ impl Skeleton {
         let floats = |bytes: &mut Vec<u8>, numbers: &[f32]| {
             bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
         };
+        let transform = |bytes: &mut Vec<u8>, transform: &Transform| {
+            floats(bytes, &transform.position.to_array());
+            floats(bytes, &transform.rotation.to_array());
+            floats(bytes, &transform.scale.to_array());
+        };
         for bone in &self.bones {
             name(bytes, &bone.name);
             bytes.push(bone.parent.unwrap_or(NO_PARENT));
-            floats(bytes, &bone.rest.position.to_array());
-            floats(bytes, &bone.rest.rotation.to_array());
-            floats(bytes, &bone.rest.scale.to_array());
+            transform(bytes, &bone.rest);
             floats(bytes, &bone.to_bone.to_cols_array());
         }
         bytes.extend((self.animations.len() as u32).to_le_bytes());
@@ -227,6 +265,12 @@ impl Skeleton {
                 }
             }
         }
+        bytes.extend((self.attachments.len() as u32).to_le_bytes());
+        for attachment in &self.attachments {
+            name(bytes, &attachment.name);
+            bytes.push(attachment.bone);
+            transform(bytes, &attachment.place);
+        }
     }
 
     pub(crate) fn decode(bones: usize, rest: &mut Rest) -> Result<Self, String> {
@@ -234,11 +278,7 @@ impl Skeleton {
             Ok(Bone {
                 name: rest.name()?,
                 parent: Some(rest.take(1, 1)?[0]).filter(|&parent| parent != NO_PARENT),
-                rest: Transform {
-                    position: Vec3::from_array(rest.floats(1)?[0]),
-                    rotation: Quat::from_array(rest.floats(1)?[0]),
-                    scale: Vec3::from_array(rest.floats(1)?[0]),
-                },
+                rest: transform(rest)?,
                 to_bone: Mat4::from_cols_array(&rest.floats(1)?[0]),
             })
         });
@@ -283,12 +323,33 @@ impl Skeleton {
             }
             animations.push(Animation { name, tracks });
         }
-        Ok(Self { bones, animations })
+        let count = rest.number()?;
+        Self::check_attachments(count).map_err(|mistake| mistake.message)?;
+        let attachments = (0..count).map(|_| {
+            Ok(Attachment {
+                name: rest.name()?,
+                bone: rest.take(1, 1)?[0],
+                place: transform(rest)?,
+            })
+        });
+        Ok(Self {
+            bones,
+            animations,
+            attachments: attachments.collect::<Result<_, String>>()?,
+        })
     }
 }
 
 /// In an engine file. No bone can have a parent with this number.
 const NO_PARENT: u8 = u8::MAX;
+
+fn transform(rest: &mut Rest) -> Result<Transform, String> {
+    Ok(Transform {
+        position: Vec3::from_array(rest.floats(1)?[0]),
+        rotation: Quat::from_array(rest.floats(1)?[0]),
+        scale: Vec3::from_array(rest.floats(1)?[0]),
+    })
+}
 
 fn vectors(rest: &mut Rest, count: usize) -> Result<Vec<Vec3>, String> {
     let values = rest.floats(count)?.into_iter();
@@ -434,6 +495,14 @@ mod tests {
                 name: "wave".into(),
                 tracks,
             }],
+            attachments: vec![Attachment {
+                name: "hand".into(),
+                bone: 1,
+                place: Transform {
+                    position: Vec3::X,
+                    ..Transform::NONE
+                },
+            }],
         }
     }
 
@@ -443,6 +512,10 @@ mod tests {
         let matrices = skeleton.matrices(skeleton.animations.first(), seconds);
         let hand = matrices[1].transform_point3(Vec3::X * 2.0);
         assert!(hand.distance(expected.into()) < 1e-5, "{hand} at {seconds}");
+        let pose = skeleton.pose(skeleton.animations.first(), seconds);
+        let held = pose.attachment(skeleton, "hand").unwrap().w_axis;
+        assert!(held.truncate().distance(hand) < 1e-5, "{held} at {seconds}");
+        assert_eq!(pose.attachment(skeleton, "foot"), None);
     }
 
     #[test]
@@ -515,7 +588,7 @@ mod tests {
     #[test]
     fn what_makes_no_sense_is_refused() {
         type Damage = fn(&mut Skeleton);
-        let cases: [(Damage, &str); 17] = [
+        let cases: [(Damage, &str); 21] = [
             (|s| s.bones.clear(), "without bones"),
             (
                 |s| s.bones = vec![s.bones[0].clone(); 129],
@@ -547,6 +620,19 @@ mod tests {
             (
                 |s| s.animations[0].tracks.extend_from_within(..),
                 "two ways",
+            ),
+            (
+                |s| s.attachments = vec![s.attachments[0].clone(); 129],
+                "than 128 attachment",
+            ),
+            (
+                |s| s.attachments.extend_from_within(..),
+                "two attachment points",
+            ),
+            (|s| s.attachments[0].bone = 2, "at a bone that does not"),
+            (
+                |s| s.attachments[0].place.position.x = f32::NAN,
+                "attachment point at a place",
             ),
         ];
         let values = || Values::Position(vec![Vec3::ZERO, Vec3::Z]);

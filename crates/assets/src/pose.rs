@@ -36,6 +36,15 @@ impl Pose {
         places
     }
 
+    /// Where an attachment point is in the model. `None` if there is none with
+    /// this name.
+    pub fn attachment(&self, skeleton: &Skeleton, name: &str) -> Option<Mat4> {
+        let mut all = skeleton.attachments.iter();
+        let found = all.find(|attachment| attachment.name == name)?;
+        let bone = *self.places(skeleton).get(usize::from(found.bone))?;
+        Some(bone * found.place.matrix())
+    }
+
     /// How high the lowest bone is.
     pub(crate) fn lowest(&self, skeleton: &Skeleton) -> f32 {
         let heights = self
