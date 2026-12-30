@@ -5,10 +5,30 @@ import shutil
 import subprocess
 import tempfile
 
-from build_map import build
+from build_map import build, overlaps, subtract
 
 PROJECT = Path(__file__).resolve().parents[1]
 EDITOR = PROJECT.parents[1] / 'target/release/isotope-editor'
+
+
+def check_slopes(shapes):
+    """Reject slopes whose entire bounds are filled by static boxes."""
+    boxes, wedges = [], []
+    for line in shapes:
+        words = line.split()
+        if words[0] == 'cylinder' or {'turn', 'pitch', 'roll', 'entity'}.intersection(words):
+            continue
+        bounds = list(map(float, words[2:5] + words[6:9]))
+        if words[0] == 'box':
+            boxes.append(bounds)
+        else:
+            wedges.append((line, bounds))
+    for line, bounds in wedges:
+        remaining = [bounds]
+        for box in boxes:
+            if overlaps(bounds, box):
+                remaining = [piece for part in remaining for piece in subtract(part, box)]
+                assert remaining, f'Buried slope: {line}'
 
 
 def check(work):
@@ -19,6 +39,7 @@ def check(work):
     assert build(lines) == lines, 'Overlapping static box faces'
     shapes = [line for line in lines if line.startswith(('box ', 'wedge ', 'cylinder '))]
     assert len(shapes) == len(set(shapes)), 'Duplicate shape'
+    check_slopes(shapes)
     for line in shapes:
         material = line.split('texture ')[1].split()[0]
         assert (project / 'materials' / f'{material}.toml').is_file(), material
@@ -57,6 +78,19 @@ def check(work):
 
     tunnel = play('spawn at -4.877 -10.65 0 facing 90', [dict(seconds=2.6, forward=1)])
     assert tunnel['after'][0]['position'][1] > 8, tunnel
+
+    # Climb the northeast stairwell in one run, stopping at each corner.
+    moves = []
+    for facing, seconds in [(-90, .55), (0, .55), (90, .58), (180, .45)]:
+        moves.extend([dict(seconds=seconds, facing=facing, forward=1), dict(seconds=.4)])
+    stairs = play('spawn at 17.35 37.5 0', moves)
+    for state, height in zip(stairs['after'][1::2], [1.219, 2.438, 3.658, 4.47], strict=True):
+        assert landing(state, height), stairs
+
+    for y in (6, 13):
+        edge = play(f'spawn at 20 {y} 4.47 facing 0', [dict(seconds=.7, forward=1)])
+        state = edge['after'][0]
+        assert landing(state, 4.47) and 21.9 < state['position'][0] < 22, edge
 
     lifts = [
         (8.128, 1.625, 4.064, 8.534),
