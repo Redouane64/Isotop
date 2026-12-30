@@ -16,6 +16,8 @@ use world::{EntityId, EntityType, PlayerId, World};
 const MAX_DOUBLINGS: u32 = 12;
 /// Steps without reaching a limit after which the next rest is short again.
 const FORGOTTEN_AFTER: u64 = 3600;
+/// How often a call is made that reaches a limit each time.
+const MAX_TRIES: u32 = 3;
 
 /// What all scripts have in common.
 pub struct Shared {
@@ -78,6 +80,17 @@ struct Running {
     stops: u32,
     /// The step in which its last rest ends.
     rests_until: u64,
+    /// Calls that reached a limit and are made again after the rest, at most one
+    /// for each entity.
+    unfinished: Vec<Call>,
+}
+
+struct Call {
+    function: &'static str,
+    entity: EntityId,
+    /// After the entity.
+    inputs: Vec<Value>,
+    tries: u32,
 }
 
 impl Scripted {
@@ -93,6 +106,7 @@ impl Scripted {
                 script: Some(script),
                 stops: 0,
                 rests_until: 0,
+                unfinished: Vec::new(),
             }),
         };
         Ok(entity_type.logic(move |world, id| scripted.run(world, id)))
@@ -109,6 +123,13 @@ impl Scripted {
         if running.script.is_none() {
             self.start_again(world.steps(), &mut state.turns, &mut running);
         }
+        let mut unfinished = running.unfinished.iter();
+        if running.script.is_some()
+            && let Some(place) = unfinished.position(|call| call.entity == id)
+        {
+            let call = running.unfinished.remove(place);
+            self.call(call, world, &mut state, &mut running)?;
+        }
         for (function, happened) in EVENTS {
             let script = running.script.as_ref();
             if !script.is_some_and(|script| script.defines(function)) {
@@ -118,9 +139,14 @@ impl Scripted {
             if !world.contains(id) || !state.turns.has_time() {
                 break;
             }
-            if let Some(mut inputs) = happened(world, id)? {
-                inputs.insert(0, Value::Entity(id));
-                self.call(function, &inputs, world, &mut state, &mut running)?;
+            if let Some(inputs) = happened(world, id)? {
+                let call = Call {
+                    function,
+                    entity: id,
+                    inputs,
+                    tries: 0,
+                };
+                self.call(call, world, &mut state, &mut running)?;
             }
         }
         Ok(())
@@ -128,8 +154,7 @@ impl Scripted {
 
     fn call(
         &self,
-        function: &str,
-        inputs: &[Value],
+        mut call: Call,
         world: &mut World,
         state: &mut State,
         running: &mut Running,
@@ -140,7 +165,9 @@ impl Scripted {
         let start = Instant::now();
         let mut host = Host::running(world, &mut state.log, &self.type_name, &self.file.name);
         let mut engine = self.shared.functions.on(&mut host);
-        let result = script.call(function, inputs, &mut engine);
+        let mut inputs = vec![Value::Entity(call.entity)];
+        inputs.extend(call.inputs.iter().cloned());
+        let result = script.call(call.function, &inputs, &mut engine);
         drop(engine);
         host.give_back(world, &mut state.log);
         let result = match result {
@@ -148,6 +175,14 @@ impl Scripted {
             Err(error) => match error.problem {
                 Problem::TimeLimit | Problem::MemoryLimit => {
                     self.rest(running, &error, world.steps());
+                    call.tries += 1;
+                    // The next step has a `tick` of its own.
+                    if call.tries < MAX_TRIES && call.function != TICK {
+                        running
+                            .unfinished
+                            .retain(|call| world.contains(call.entity));
+                        running.unfinished.push(call);
+                    }
                     Ok(())
                 }
                 // The world logs these, and not every time.
@@ -185,6 +220,8 @@ impl Scripted {
     }
 }
 
+const TICK: &str = "tick";
+
 /// `None` if it did not happen, or else what the function gets after the entity.
 type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Error>;
 
@@ -212,7 +249,7 @@ const EVENTS: [(&str, Happened); 11] = [
         }
         Ok(alone(over))
     }),
-    ("tick", |_, _| Ok(alone(true))),
+    (TICK, |_, _| Ok(alone(true))),
 ];
 
 fn alone(happened: bool) -> Option<Vec<Value>> {

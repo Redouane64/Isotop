@@ -432,10 +432,9 @@ fn many_slow_scripts_share_the_time_of_a_step() {
     let first = ran(&world);
     assert!((1..100).contains(&first), "{first} ran in the first step");
     // Even if only one runs in each step.
-    for _ in 0..101 {
-        world.step();
-    }
+    let log = logged(|| (0..101).for_each(|_| world.step()));
     assert_eq!(ran(&world), 100);
+    assert!(log.contains("the scripts are too slow"), "{log}");
     // Nobody gets more turns than others.
     let steps = steps(&world);
     let most = steps.iter().copied().fold(0.0, f64::max);

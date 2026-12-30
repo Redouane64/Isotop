@@ -19,6 +19,14 @@ const NO_MEMORY: &str = "not enough memory";
 /// Bytes of an error message that are looked at.
 const MAX_MESSAGE: usize = 4000;
 
+/// Luau asks far more often than this whether a script may go on. What takes longer
+/// was a pause that the system gave to other programs, or one long step, and only
+/// counts this much of it.
+const MOST_FOR_A_STEP: Duration = Duration::from_millis(1);
+/// The end comes this long after the time limit, whatever the reason. The longest
+/// step does not count here, because nothing could have ended it anyway.
+const MAX_PAUSES: Duration = Duration::from_millis(40);
+
 pub struct Running {
     lua: Lua,
     limits: Limits,
@@ -32,7 +40,7 @@ pub struct Running {
 
 /// What a call leaves behind for its end.
 struct State {
-    deadline: Instant,
+    clock: Clock,
     /// Bytes in use at which dropped values are freed. Luau by itself waits until
     /// twice as much is in use as before, which can be more than the limit.
     clean_up_at: usize,
@@ -40,6 +48,40 @@ struct State {
     end: Option<End>,
     /// The error that the script did not catch.
     mistake: Option<Fault>,
+}
+
+/// How much of its time a call has used. The time of the thread alone would be
+/// fairer, but Windows only measures it to 16 milliseconds.
+struct Clock {
+    limit: Duration,
+    start: Instant,
+    checked: Instant,
+    /// Without the pauses.
+    worked: Duration,
+    longest: Duration,
+}
+
+impl Clock {
+    fn start(limit: Duration) -> Self {
+        let now = Instant::now();
+        Self {
+            limit,
+            start: now,
+            checked: now,
+            worked: Duration::ZERO,
+            longest: Duration::ZERO,
+        }
+    }
+
+    fn is_over(&mut self) -> bool {
+        let now = Instant::now();
+        let step = now - self.checked;
+        self.checked = now;
+        self.worked += step.min(MOST_FOR_A_STEP);
+        self.longest = self.longest.max(step);
+        let steps = now - self.start - self.longest;
+        self.worked >= self.limit || steps >= self.limit + MAX_PAUSES
+    }
 }
 
 enum End {
@@ -67,7 +109,7 @@ impl Running {
 
     fn new(limits: Limits, engine: &dyn Engine) -> mlua::Result<Self> {
         let state = Arc::new(Mutex::new(State {
-            deadline: Instant::now() + limits.time,
+            clock: Clock::start(limits.time),
             clean_up_at: limits.memory / 2,
             end: None,
             mistake: None,
@@ -91,7 +133,7 @@ impl Running {
         let shared = state.clone();
         lua.set_interrupt(move |lua| {
             let mut state = lock(&shared);
-            if state.end.is_none() && Instant::now() >= state.deadline {
+            if state.end.is_none() && state.clock.is_over() {
                 state.end = Some(End::Limit(Fault {
                     line: line(lua),
                     problem: Problem::TimeLimit,
@@ -230,7 +272,7 @@ impl Program for Running {
         inputs: &[Value],
         engine: &mut dyn Engine,
     ) -> Result<Vec<Value>, Fault> {
-        lock(&self.state).deadline = Instant::now() + self.limits.time;
+        lock(&self.state).clock = Clock::start(self.limits.time);
         // The engine's functions and the library are behind another table.
         let found = self.lua.globals().raw_get(name).map_err(without_line)?;
         let mlua::Value::Function(function) = found else {
