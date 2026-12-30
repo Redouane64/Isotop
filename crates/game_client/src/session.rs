@@ -19,7 +19,7 @@ use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
-use net_api::{MAX_PACKET, Transport};
+use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -55,6 +55,7 @@ pub enum SessionError {
     Refused(Refusal),
     Map(Box<dyn Error>),
     OtherMap(String),
+    Untrusted(Untrusted),
     Lost,
     Closed,
 }
@@ -69,6 +70,7 @@ impl fmt::Display for SessionError {
             }
             Self::Map(e) => write!(f, "cannot load the server's map: {e}"),
             Self::OtherMap(name) => write!(f, "the server has another version of the map {name:?}"),
+            Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Closed => write!(f, "the server closed the connection"),
         }
@@ -257,10 +259,13 @@ impl Session {
             let (size, from) = match self.transport.receive(&mut buffer) {
                 Ok(Some(received)) => received,
                 Ok(None) => break,
-                Err(error) => {
-                    tracing::warn!(%error, "receiving failed");
-                    break;
-                }
+                Err(error) => match error.downcast() {
+                    Ok(untrusted) => return Err(SessionError::Untrusted(untrusted)),
+                    Err(error) => {
+                        tracing::warn!(%error, "receiving failed");
+                        break;
+                    }
+                },
             };
             if from != self.server {
                 continue;

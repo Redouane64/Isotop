@@ -18,8 +18,8 @@
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
-//! cannot read the traffic cannot guess. The traffic is not encrypted, so
-//! someone who can read it could still interfere.
+//! cannot read the traffic cannot guess. Between computers, `net_api::Secure`
+//! also encrypts all of these packets.
 //!
 //! Every packet starts with two fixed bytes, the protocol version and its kind.
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
