@@ -8,7 +8,7 @@
 //! can differ. Each sheet then changes as little as possible, so that both have
 //! the same light along the edge.
 
-use crate::sheets::{Grid, Sheet};
+use crate::sheets::{Coarse, Grid, Sheet};
 use crate::solve::Lights;
 use glam::{IVec3, Vec2, Vec3};
 use std::collections::HashMap;
@@ -169,31 +169,29 @@ impl Place {
     }
 }
 
-/// Changes lights until they agree along the seams. `find` returns a grid of a
-/// sheet, and where on it a place is.
+/// Changes lights until they agree along the seams. They are at these `points`
+/// of a sheet.
 pub fn close(
     seams: &[Seam],
     sheets: &[Sheet],
     lights: &mut [Option<Lights>],
-    find: impl Fn(&Sheet, Vec3) -> (&Grid, Vec2),
+    points: impl Fn(&Sheet) -> Coarse,
 ) {
     let mut places: Vec<[Place; 2]> = Vec::new();
     for seam in seams {
         if places.len() > MAX_PLACES || seam.sheets.iter().any(|&i| lights[i].is_none()) {
             continue;
         }
-        let spacing = seam.sheets.map(|i| {
-            let (grid, _) = find(&sheets[i], seam.from);
-            grid.spacing.max_element()
-        });
+        let spacing = (seam.sheets).map(|i| points(&sheets[i]).grid.spacing.max_element());
         // Between two points, light on a line is a parabola: three places fix it.
         let steps = seam.from.distance(seam.to) / spacing[0].min(spacing[1]) * 2.0;
         let steps = steps.ceil().max(2.0);
         for i in 0..=steps as usize {
             let place = seam.from.lerp(seam.to, i as f32 / steps);
             places.push(seam.sheets.map(|sheet| {
-                let (grid, at) = find(&sheets[sheet], place);
-                Place::new(sheet, grid, at)
+                let points = points(&sheets[sheet]);
+                let at = points.locate(sheets[sheet].place(place));
+                Place::new(sheet, &points.grid, at)
             }));
         }
     }

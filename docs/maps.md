@@ -135,7 +135,7 @@ The light of a map is calculated once, with soft shadows and with the light that
 - **What moves**, such as a door, casts no shadow and lights up nothing.
 - `ambient 255 255 255` shows a map without any shadows.
 
-Points where light is calculated are 12.5 cm apart. In a map that needs more than about 15 seconds of work for one processor core, they are further apart, and shadows get coarser. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
+Points where light is calculated are 12.5 cm apart. In a map that is a lot of work they are further apart, and shadows get coarser: those of lamps first, and those of the sun last. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
 
 ## Ladders
 

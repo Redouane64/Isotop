@@ -188,6 +188,10 @@ impl Lamp {
         });
     }
 
+    pub fn is_sun(&self) -> bool {
+        matches!(self.kind, Kind::Sun)
+    }
+
     /// Whether anything in these areas can see it.
     pub fn is_seen(&self, areas: &Areas) -> bool {
         self.seen.is_none_or(|seen| seen.overlaps(areas))

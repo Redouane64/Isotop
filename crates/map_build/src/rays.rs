@@ -13,6 +13,8 @@ use map_api::{Brush, Plane};
 const GROW: f32 = 5e-4;
 /// Shapes that are looked at together.
 const GROUP: usize = 3;
+/// For more shapes than this, the tree is faster than looking at each.
+const MANY: usize = 24;
 /// From this depth on, groups are halved, so that none can be deeper than
 /// `STACK`.
 const MAX_UNEVEN: usize = 40;
@@ -310,6 +312,14 @@ impl Rays {
 
     /// The shapes whose boxes touch a box, in order.
     pub fn near(&self, min: Vec3, max: Vec3) -> Vec<usize> {
+        let found = self.within(min, max).into_iter();
+        let mut found: Vec<usize> = found.map(|i| self.shapes[i].brush as usize).collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// The same for `Part`: their positions in `shapes`.
+    fn within(&self, min: Vec3, max: Vec3) -> Vec<usize> {
         let mut found = Vec::new();
         let mut waiting = vec![0];
         let touches = |a: Vec3, b: Vec3| a.cmple(max).all() && b.cmpge(min).all();
@@ -324,14 +334,54 @@ impl Rays {
             match node.count as usize {
                 0 => waiting.extend([first, first + 1]),
                 count => {
-                    let shapes = self.shapes[first..first + count].iter();
-                    let near = shapes.filter(|shape| touches(shape.min, shape.max));
-                    found.extend(near.map(|shape| shape.brush as usize));
+                    found.extend((first..first + count).filter(|&i| {
+                        let Shape { min, max, .. } = self.shapes[i];
+                        touches(min, max)
+                    }));
                 }
             }
         }
-        found.sort_unstable();
         found
+    }
+
+    /// What is in a box, to look faster at many short lines in there.
+    pub fn part(&self, min: Vec3, max: Vec3, work: &mut u64) -> Part<'_> {
+        let near = self.within(min, max);
+        *work += 20 + near.len() as u64;
+        Part {
+            rays: self,
+            min,
+            max,
+            near,
+        }
+    }
+}
+
+/// The shapes that touch a box.
+pub struct Part<'a> {
+    rays: &'a Rays,
+    min: Vec3,
+    max: Vec3,
+    near: Vec<usize>,
+}
+
+impl Part<'_> {
+    /// Whether any shape is between two points. It is faster in the box.
+    pub fn is_blocked(&self, from: Vec3, to: Vec3, work: &mut u64) -> bool {
+        let is_in = |p: Vec3| p.cmpge(self.min).all() && p.cmple(self.max).all();
+        if self.near.len() > MANY || !is_in(from) || !is_in(to) {
+            return self.rays.is_blocked(from, to, work);
+        }
+        let line = Line::new(from, to - from);
+        self.near.iter().any(|&i| {
+            *work += 1;
+            let (enter, leave) = self.rays.cross(&line, &self.rays.shapes[i]);
+            enter <= leave && leave >= 0.0 && enter <= 1.0
+        })
+    }
+
+    pub fn has(&self, point: Vec3, work: &mut u64) -> bool {
+        self.is_blocked(point, point, work)
     }
 }
 
@@ -391,6 +441,8 @@ mod tests {
             assert_eq!(again, nearest.is_some());
             let inside = map.brushes.iter().any(|brush| brush.contains(a));
             assert!(rays.has(a, &mut 0) || !inside);
+            let part = rays.part(a.min(b), a.max(b), &mut 0);
+            assert_eq!(part.is_blocked(a, b, &mut 0), nearest.is_some());
             hits += usize::from(nearest.is_some());
         }
         assert!((400..1900).contains(&hits), "{hits}");
