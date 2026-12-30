@@ -14,7 +14,7 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 player=examples/test-level/models/player.glb
 target/debug/examples/heavy_model "$player" 6 "$work/heavy.glb"
-cp -r examples/showcase examples/test-level "$work"
+cp -r examples/crossfire examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
@@ -22,6 +22,8 @@ target/debug/examples/screenshots examples/test-level examples/test-level "$work
 mv "$work/crosshair/multiplayer.png" "$work/crosshair.png"
 
 cd "$work"
+"$editor" screenshot --folder crossfire --renderer soft --output crossfire.png \
+    --also '[{"after":0,"position":[-4.877,-10.65,1.3],"facing":90,"output":"crossfire-vault.png"}]' >/dev/null
 shot() { "$editor" screenshot --renderer gl "$@" >/dev/null; }
 showcase() { shot --folder showcase "$@"; }
 
