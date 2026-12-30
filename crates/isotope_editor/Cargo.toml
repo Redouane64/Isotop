@@ -14,9 +14,11 @@ name = "isotope-editor"
 path = "src/main.rs"
 
 [features]
-default = ["gl", "soft"]
+default = ["gl", "soft", "luau"]
 gl = ["dep:render_gl"]
 soft = ["dep:render_soft"]
+# Needs a C++ compiler.
+luau = ["dep:script_luau"]
 
 [dependencies]
 assets.workspace = true
@@ -46,6 +48,7 @@ render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 schemars.workspace = true
+script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 texture_png.workspace = true

@@ -14,10 +14,10 @@ name = "isotope-game"
 path = "src/main.rs"
 
 [features]
-default = ["gl", "soft"]
+default = ["gl", "soft", "luau"]
 gl = ["dep:render_gl"]
 soft = ["dep:render_soft"]
-# Off until scripts have something to do.
+# Needs a C++ compiler.
 luau = ["dep:script_luau"]
 
 [dependencies]

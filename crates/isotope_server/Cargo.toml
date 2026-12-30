@@ -14,7 +14,8 @@ name = "isotope-server"
 path = "src/main.rs"
 
 [features]
-# Off until scripts have something to do.
+default = ["luau"]
+# Needs a C++ compiler.
 luau = ["dep:script_luau"]
 
 [dependencies]

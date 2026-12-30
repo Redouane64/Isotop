@@ -38,8 +38,9 @@ Two things can still take longer than the time limit:
 
 ## Building it
 
-The Cargo feature `luau` adds scripts to a program, and is off for now:
+All programs contain Luau, which needs a C++ compiler to build. The Cargo feature `luau` can be left out:
 
-    cargo run --release -p isotope_game --features luau
+    cargo run --release -p isotope_game --no-default-features --features gl,soft
+    cargo run --release -p isotope_server --no-default-features
 
-It needs a C++ compiler. On Linux, the program then also needs the C++ library `libstdc++.so.6`, which has to be solved before the feature is on by default.
+On Linux, a program that you build then needs the C++ library `libstdc++.so.6`, which every desktop has but not every server, and a C library at least as new as yours. The programs that you can download need neither: `.github/workflows/ci.yml` builds them on Ubuntu 22.04, with the C++ library inside. To do the same, set `CXXSTDLIB_x86_64_unknown_linux_gnu` to `dylib:+verbatim=libstdc++.a`. On Fedora, that needs the package `libstdc++-static`.
