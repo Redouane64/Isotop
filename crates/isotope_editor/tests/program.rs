@@ -843,10 +843,10 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     agent.create_game();
     let models = agent.0.join("game/models");
     fs::create_dir_all(&models).unwrap();
-    let player = include_bytes!("../../../examples/test-level/models/player.glb");
+    let player = include_bytes!("../../model_reduce/tests/heavier/player.glb");
     let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let importers = importers.take().unwrap();
-    let heavy = heavier::heavier(&model_gltf::import(player, &importers).unwrap(), 14);
+    let heavy = heavier::heavier(&model_gltf::import(player, &importers).unwrap(), 10);
     let heavy = model_gltf::write(&heavy);
     fs::write(models.join("full.glb"), &heavy).unwrap();
     fs::write(models.join("light.glb"), player).unwrap();
@@ -873,7 +873,7 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     let limit = json!({ "triangles": 5000, "texture_size": 1024, "bones": 64 });
     assert_eq!(done["limit"], limit);
     let (before, after) = (&done["before"], &done["after"]);
-    assert_eq!(before["triangles"], 261_856);
+    assert_eq!(before["triangles"], 264_000);
     assert_eq!(before["textures"], json!([[2048, 2048]]));
     assert_eq!(before["bytes"], heavy.len());
     let triangles = after["triangles"].as_u64().unwrap();
