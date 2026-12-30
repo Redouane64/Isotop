@@ -195,10 +195,11 @@ fn sun_and_sky_come_in_through_a_hole() {
 /// A small one is a lamp, and the rays for bounced light find a large one.
 #[test]
 fn shining_surfaces_light_up_others() {
-    let light = |size: f32, height: f32| {
+    let light_after = |buried: usize, size: f32, height: f32| {
+        let buried = "box min -3 -3 -0.5 max -2 -2 -0.2 texture lamp\n".repeat(buried);
         let map = format!(
             "box min -9 -9 -1 max 9 9 0 texture floor
-             box min -{size} -{size} {height} max {size} {size} 9 texture lamp"
+             {buried}box min -{size} -{size} {height} max {size} {size} 9 texture lamp"
         );
         let lamp = Surface {
             color: Vec3::splat(0.2),
@@ -208,10 +209,17 @@ fn shining_surfaces_light_up_others() {
         let level = build(&parse(&map), &[Surface::default(), lamp], FULL).unwrap();
         floor(&level, 0.0, 0.0)
     };
+    let light = |size, height| light_after(0, size, height);
     // From below, one square metre at 3 metres is nearly a point.
     let small = light(0.5, 3.0);
     let expected = 2.0 / (std::f32::consts::PI * 9.0);
     assert!((small / expected - 1.0).abs() < 0.1, "{small} {expected}");
+    // Lamps inside something else take no part, however many there are.
+    let small_again = light_after(200, 0.5, 3.0);
+    assert!(
+        (small_again / small - 1.0).abs() < 0.01,
+        "{small_again} {small}"
+    );
     // 6 by 6 metres, 2 metres up, cover 73.5% of what the floor sees.
     let large = light(3.0, 2.0);
     assert!((large / 1.47 - 1.0).abs() < 0.1, "{large}");

@@ -1,2 +1,4 @@
-texture = "m25"
+texture = "m25-lit"
+glow = 1.0
+light = 480.0
 surface = "metal"

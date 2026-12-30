@@ -1,4 +1,4 @@
 texture = "m54"
 glow = 1.0
-light = 10.0
+light = 240.0
 surface = "glass"

@@ -1,2 +1,4 @@
 texture = "m86"
+glow = 0.35
+light = 0
 surface = "metal"

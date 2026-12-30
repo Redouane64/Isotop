@@ -1,4 +1,4 @@
-texture = "m52"
+texture = "m52-lit"
 glow = 1.0
-light = 18.0
+light = 520.0
 surface = "glass"
