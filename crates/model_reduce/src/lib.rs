@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Makes models lighter. `docs/models.md` describes what is kept.
+
+use std::collections::HashMap;
+
+use assets::{Mesh, Mistake, Model, Point, Skin};
+use glam::Vec3;
+use meshoptimizer::{SIMPLIFY_PERMISSIVE, SIMPLIFY_PRUNE, simplify_with_attributes};
+
+/// How much a change of these counts, compared with one of the shape by the size
+/// of the whole model. Found by trying them on the default player: a higher one
+/// keeps that part better and the others worse.
+const NORMALS: f32 = 0.2;
+const UVS: f32 = 1.0;
+const BONES: f32 = 0.5;
+/// A normal, a place on the texture, and what stands for the bones.
+const NUMBERS: usize = 3 + 2 + BONE_NUMBERS;
+const BONE_NUMBERS: usize = 8;
+
+/// How far the shape may move, compared with its size, before the model counts
+/// as impossible to reduce.
+const MAX_ERROR: f32 = 0.1;
+
+/// Leaves out points until at most `triangles` are left. Those that stay keep
+/// their places, normals, places on the texture and weights exactly.
+pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
+    let count = model.triangles();
+    if count <= triangles {
+        return Ok(model.clone());
+    }
+    let flat = is_flat(model);
+    let whole = Whole::new(model, flat);
+    let mut left = whole.simplified(triangles, SIMPLIFY_PRUNE)?;
+    if left.len() > triangles {
+        // The edges of the texture and of sharp corners were in the way.
+        left = whole.simplified(triangles, SIMPLIFY_PRUNE | SIMPLIFY_PERMISSIVE)?;
+    }
+    if left.is_empty() || left.len() > triangles {
+        return Err(Mistake::with_fix(
+            format!(
+                "has {count} triangles, and can't be reduced to {triangles} without losing its \
+                 shape"
+            ),
+            "remove small and loose parts in Blender, or split it into several models",
+        ));
+    }
+    Model::new(
+        whole.meshes(&left, flat),
+        model.textures.clone(),
+        model.skeleton.clone(),
+    )
+}
+
+/// Whether every triangle looks flat. Blender shows new models that way.
+fn is_flat(model: &Model) -> bool {
+    model.meshes.iter().all(|mesh| {
+        let normal = |i: u32| mesh.points[i as usize].normal;
+        let mut triangles = mesh.triangles.iter();
+        triangles.all(|&[a, b, c]| normal(a) == normal(b) && normal(b) == normal(c))
+    })
+}
+
+/// All meshes together, so that no gaps open between them.
+struct Whole<'a> {
+    model: &'a Model,
+    /// The mesh and the point in it. Points that are the same are here once.
+    points: Vec<(usize, usize)>,
+    corners: Vec<u32>,
+}
+
+impl<'a> Whole<'a> {
+    /// Points of a flat model also count as the same with different normals.
+    fn new(model: &'a Model, flat: bool) -> Self {
+        let (mut points, mut corners) = (Vec::new(), Vec::new());
+        for (index, mesh) in model.meshes.iter().enumerate() {
+            let mut known = HashMap::new();
+            corners.extend(mesh.triangles.as_flattened().iter().map(|&corner| {
+                let at = corner as usize;
+                let point = &mesh.points[at];
+                let normal = if flat { [0.0; 3] } else { point.normal };
+                let skin = mesh.skins.get(at).map(|skin| (skin.bones, skin.weights));
+                let bits = |n: f32| n.to_bits();
+                let same = (
+                    point.position.map(bits),
+                    normal.map(bits),
+                    point.uv.map(bits),
+                    skin,
+                );
+                *known.entry(same).or_insert_with(|| {
+                    points.push((index, at));
+                    points.len() as u32 - 1
+                })
+            }));
+        }
+        Self {
+            model,
+            points,
+            corners,
+        }
+    }
+
+    fn point(&self, index: u32) -> (usize, &'a Point, Option<&'a Skin>) {
+        let (mesh, at) = self.points[index as usize];
+        let from = &self.model.meshes[mesh];
+        (mesh, &from.points[at], from.skins.get(at))
+    }
+
+    /// The corners of the triangles that are left. There can be too many.
+    fn simplified(&self, triangles: usize, options: u32) -> Result<Vec<[u32; 3]>, Mistake> {
+        let points = || (0..self.points.len() as u32).map(|index| self.point(index));
+        // A texture that repeats often must not outweigh everything else.
+        let largest = points().flat_map(|(_, point, _)| point.uv);
+        let largest = largest.fold(1.0, |max: f32, n| max.max(n.abs()));
+        let positions: Vec<f32> = points().flat_map(|(_, point, _)| point.position).collect();
+        let numbers = points().flat_map(|(_, point, skin)| {
+            let [x, y, z] = point.normal;
+            let [u, v] = point.uv.map(|n| n / largest);
+            let bones = skin.map_or([0.0; BONE_NUMBERS], bone_numbers);
+            [x, y, z, u, v].into_iter().chain(bones)
+        });
+        let numbers: Vec<f32> = numbers.collect();
+        let mut weights = [BONES; NUMBERS];
+        weights[..3].fill(NORMALS);
+        weights[3..5].fill(UVS);
+        let mut left = vec![0; self.corners.len()];
+        let count = simplify_with_attributes(
+            &mut left,
+            &self.corners,
+            self.corners.len(),
+            &positions,
+            self.points.len(),
+            size_of::<[f32; 3]>(),
+            &numbers,
+            size_of::<[f32; NUMBERS]>(),
+            &weights,
+            NUMBERS,
+            None,
+            triangles * 3,
+            MAX_ERROR,
+            options,
+            None,
+        );
+        left.truncate(count.map_err(|error| format!("can't be reduced: {error}"))?);
+        Ok(left.as_chunks().0.to_vec())
+    }
+
+    fn meshes(&self, triangles: &[[u32; 3]], flat: bool) -> Vec<Mesh> {
+        let empty = |mesh: &Mesh| Mesh {
+            material: mesh.material.clone(),
+            points: Vec::new(),
+            skins: Vec::new(),
+            triangles: Vec::new(),
+            ..*mesh
+        };
+        let mut meshes: Vec<Mesh> = self.model.meshes.iter().map(empty).collect();
+        let mut known = HashMap::new();
+        for corners in triangles {
+            let (index, ..) = self.point(corners[0]);
+            let mesh = &mut meshes[index];
+            let first = mesh.points.len();
+            let new = corners.map(|corner| {
+                let mut add = || {
+                    let (_, point, skin) = self.point(corner);
+                    mesh.points.push(*point);
+                    mesh.skins.extend(skin);
+                    mesh.points.len() as u32 - 1
+                };
+                match flat {
+                    true => add(),
+                    false => *known.entry((index, corner)).or_insert_with(add),
+                }
+            });
+            if flat {
+                let points = &mut mesh.points[first..];
+                let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(points[i].position));
+                if let Some(normal) = (b - a).cross(c - a).try_normalize() {
+                    points.iter_mut().for_each(|p| p.normal = normal.into());
+                }
+            }
+            mesh.triangles.push(new);
+        }
+        meshes.retain(|mesh| !mesh.triangles.is_empty());
+        meshes
+    }
+}
+
+/// Numbers that differ as much as the weights of two points do. One number for
+/// each bone would be too many. Here each bone has its own mix of -1 and 1.
+fn bone_numbers(skin: &Skin) -> [f32; BONE_NUMBERS] {
+    let mut numbers = [0.0; BONE_NUMBERS];
+    for (bone, weight) in skin.bones.into_iter().zip(skin.weights) {
+        let mix = (u32::from(bone) + 1).wrapping_mul(0x9e37_79b1) >> 16;
+        let share = f32::from(weight) / f32::from(Skin::WHOLE) / (BONE_NUMBERS as f32).sqrt();
+        for (i, number) in numbers.iter_mut().enumerate() {
+            *number += if mix >> i & 1 == 1 { share } else { -share };
+        }
+    }
+    numbers
+}

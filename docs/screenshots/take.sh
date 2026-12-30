@@ -8,9 +8,12 @@
 set -e
 
 cargo build -p isotope_editor -p isotope_game --example screenshots --bin isotope-editor
+cargo build -p model_reduce --example heavy_model
 editor=$PWD/target/debug/isotope-editor
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
+player=examples/test-level/models/player.glb
+target/debug/examples/heavy_model "$player" 6 "$work/heavy.glb"
 cp -r examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
@@ -106,6 +109,16 @@ shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --
     --animation idle --at 0 --facing 115 --pitch -4 --output player.png >/dev/null
 "$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
     --animation run --at 0.1 --facing 150 --pitch -4 --output player-run.png >/dev/null
+
+# models/player.glb is a character without saying so.
+"$editor" create-project --folder heavy --author "Ada Lovelace" >/dev/null
+mkdir -p heavy/models
+mv heavy.glb heavy/models
+"$editor" reduce-model --folder heavy --model models/heavy.glb --output heavy/models/player.glb
+for picture in before:heavy after:player; do
+    "$editor" screenshot-model --folder heavy --model "models/${picture#*:}.glb" --renderer gl \
+        --animation run --at 0.1 --facing 150 --pitch -4 --output "reduce-${picture%:*}.png" >/dev/null
+done
 
 for renderer in gl soft; do
     "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \

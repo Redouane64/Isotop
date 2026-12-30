@@ -129,6 +129,7 @@ fn import(file: &[u8]) -> bool {
             registry.take().unwrap()
         };
     }
+    IMPORTERS.with(|importers| reduce(file, importers));
     match IMPORTERS.with(|importers| model_gltf::import(file, importers)) {
         Ok(model) => {
             check(&model);
@@ -139,6 +140,25 @@ fn import(file: &[u8]) -> bool {
             assert!(!mistake.message.is_empty() && mistake.message.len() < 1000);
             assert!(!mistake.message.contains(char::is_control));
             false
+        }
+    }
+}
+
+/// To a single triangle if that works, and as a new file.
+fn reduce(file: &[u8], importers: &Importers) {
+    let Ok(model) = model_gltf::import_source(file, importers, 1) else {
+        return;
+    };
+    assert!(model.textures.iter().all(|t| (t.width, t.height) == (1, 1)));
+    for triangles in [1, model.triangles() / 2] {
+        let Ok(reduced) = model_reduce::reduce(&model, triangles) else {
+            continue;
+        };
+        check(&reduced);
+        assert!(reduced.triangles() <= triangles);
+        // It can refuse a skeleton that is only just allowed.
+        if let Ok(read) = model_gltf::import(&model_gltf::write(&reduced), importers) {
+            assert_eq!(read.triangles(), reduced.triangles());
         }
     }
 }
@@ -217,6 +237,7 @@ pub const GLTF: Target = Target {
     name: "gltf",
     readers: &[
         "model_gltf::import",
+        "model_gltf::import_source",
         "model_gltf::file::File::read",
         "model_gltf::skeleton::Weights::skin",
     ],

@@ -303,7 +303,7 @@ Each model has a type, and each type has a detail budget. A model over budget is
 Redouane approved these limits. We will check them against a real map.
 
 - **Within budget:** the model is used as it is.
-- **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed.
+- **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed. So far, the command [`reduce-model`](models.md#heavy-models) makes the copy.
 - **Too many bones:** the editor names the problem and asks for a simpler rig, because removing bones automatically could break animations.
 - **Over the hard limit after reduction:** the model is refused with a clear reason. The game applies the same limit to anything a server sends.
 - **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
@@ -323,6 +323,8 @@ Further tests on simple models covered the other kinds and automatic reduction:
 - Cloth did not, but recording it frame by frame worked.
 - A test head of 251,904 triangles was reduced to 5,000, and no checked point moved more than 0.2% of its height. At 1,500 triangles the figure was 0.7%.
 - A reduced leg kept its skeleton and both animations.
+
+`reduce-model` was tried on the default player, split into 261,856 triangles with small waves. With 5,000 triangles left, 99% of the checked points were within 1 mm of the old surface while standing and 5 mm at one moment of each animation, and within 0.012 of their old place on the texture. The triangles are chosen by [meshoptimizer](https://github.com/zeux/meshoptimizer), which is widely used, keeps the edges of textures together and counts what bones do. Its C++ would make the programs need more than a clean system has, so we use a [port to Rust](https://crates.io/crates/meshopt-pure) without unsafe code in the parts that we use. The port is young, so its version is fixed. It chose the same triangles as the C++ version in all 72 cases that we compared.
 
 Fluids have not been tested. Detailed models with thin parts will lose more in reduction than this smooth head did.
 

@@ -26,6 +26,7 @@ material_toml.workspace = true
 mcp.workspace = true
 mechanisms.workspace = true
 model_gltf.workspace = true
+model_reduce.workspace = true
 modules.workspace = true
 net_api.workspace = true
 net_memory.workspace = true

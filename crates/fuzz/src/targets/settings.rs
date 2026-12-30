@@ -31,6 +31,9 @@ triangles = 50_000
 bones = 128
 [models]
 large_object = { triangles = 1 , texture_size = 2048 }
+[model_types]
+"models/guard.glb" = "character"
+"models/town/car.glb" = "large_object"
 "#;
 
 /// So short that every value is damaged often. The `_` in a number lets the
@@ -45,6 +48,8 @@ start_map = "maps/a"
 triangles = 5_000
 texture_size = 1_024
 bones = 6_4
+[model_types]
+"models/a" = "small_prop"
 "#;
 
 pub const SETTINGS: Target = Target {
@@ -61,6 +66,9 @@ pub const SETTINGS: Target = Target {
         "[models]",
         "[models.character]",
         "[models.tree]",
+        "[model_types]",
+        "\"models/../a\"",
+        "\"held_weapon\"",
         "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]",
         "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.",
         "[[[[[[[[[[[[[[[[",

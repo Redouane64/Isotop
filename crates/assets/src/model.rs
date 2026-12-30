@@ -48,6 +48,8 @@ const SKIN_BYTES: usize = 12;
 impl Model {
     /// Hard limits, which no setting can raise.
     pub const MAX_TRIANGLES: usize = 50_000;
+    /// Importers can read a more detailed one, but only to reduce it.
+    pub const MAX_SOURCE_TRIANGLES: usize = 1_000_000;
     pub const MAX_MATERIALS: usize = 64;
     /// Of all textures together, as many as two of the largest have.
     pub const MAX_PIXELS: u64 = 2 * (Texture::MAX_SIZE as u64).pow(2);
@@ -62,8 +64,19 @@ impl Model {
         textures: Vec<Texture>,
         skeleton: Option<Skeleton>,
     ) -> Result<Self, Mistake> {
+        let model = Self::new_source(meshes, textures, skeleton)?;
+        Self::check_triangles(model.triangles())?;
+        Ok(model)
+    }
+
+    /// Checks everything, but allows more triangles than a game can use.
+    pub fn new_source(
+        meshes: Vec<Mesh>,
+        textures: Vec<Texture>,
+        skeleton: Option<Skeleton>,
+    ) -> Result<Self, Mistake> {
         let triangles = meshes.iter().map(|mesh| mesh.triangles.len()).sum();
-        Self::check_triangles(triangles)?;
+        Self::check_source_triangles(triangles)?;
         if meshes.len() > Self::MAX_MATERIALS || textures.len() > Self::MAX_MATERIALS {
             return Err(Mistake::with_fix(
                 format!("has more than {} materials", Self::MAX_MATERIALS),
@@ -87,15 +100,18 @@ impl Model {
 
     /// Importers call this before they make room for the triangles.
     pub fn check_triangles(count: usize) -> Result<(), Mistake> {
-        let max = Self::MAX_TRIANGLES;
-        match count {
-            0 => Err("has no triangles".into()),
-            _ if count > max => Err(Mistake::with_fix(
-                format!("has {count} triangles, but at most {max} are allowed"),
-                "reduce it, in Blender with the modifier Decimate",
-            )),
-            _ => Ok(()),
-        }
+        let fix = "make a lighter one with the command reduce-model";
+        few_triangles(count, Self::MAX_TRIANGLES, fix)
+    }
+
+    /// The same, for a model that is only read to reduce it.
+    pub fn check_source_triangles(count: usize) -> Result<(), Mistake> {
+        let fix = "reduce it, in Blender with the modifier Decimate";
+        few_triangles(count, Self::MAX_SOURCE_TRIANGLES, fix)
+    }
+
+    pub fn triangles(&self) -> usize {
+        self.meshes.iter().map(|mesh| mesh.triangles.len()).sum()
     }
 
     /// Importers call this after each texture, before they read the next.
@@ -124,6 +140,17 @@ impl Model {
             };
             [each(min, f32::min), each(max, f32::max)]
         })
+    }
+}
+
+fn few_triangles(count: usize, max: usize, fix: &str) -> Result<(), Mistake> {
+    match count {
+        0 => Err("has no triangles".into()),
+        _ if count > max => Err(Mistake::with_fix(
+            format!("has {count} triangles, but at most {max} are allowed"),
+            fix,
+        )),
+        _ => Ok(()),
     }
 }
 
