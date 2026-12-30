@@ -57,6 +57,11 @@ const OTHERS: &[(&str, &str, &str)] = &[
         "modules/tests/licenses/rust-standard-library.txt",
         "modules",
     ),
+    (
+        "Wayland protocol files",
+        "modules/tests/licenses/wayland-protocol-files.txt",
+        "platform_winit",
+    ),
 ];
 
 const UPDATE: &str = "UPDATE_DOCS=1 cargo test -p modules --test licenses -- --include-ignored";
