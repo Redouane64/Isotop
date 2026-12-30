@@ -65,7 +65,8 @@ impl Movers {
             let motion = if let Ok(body) = world.body_mut(mover.entity) {
                 let gone = Motion::gone();
                 let to = body.motion.at(tick);
-                let appears = mover.place == gone.end() || body.motion.path().is_none();
+                let jumped = std::mem::take(&mut body.jumped) || body.motion.path().is_none();
+                let appears = mover.place == gone.end() || jumped;
                 body.blocked = false;
                 if body.hidden || (to != mover.place && appears) {
                     let is_free = !body.hidden && {
@@ -74,6 +75,7 @@ impl Movers {
                     };
                     mover.place = if is_free { to } else { gone.end() };
                     physics.place_mover(mover.index, mover.place);
+                    body.is_there = is_free;
                     if is_free {
                         body.motion
                     } else if mover.motion.broke().is_some() {

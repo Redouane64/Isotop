@@ -574,3 +574,55 @@ box min 1 -1 0 max 1.2 1 2 texture a entity first"
     }
     game.check_seen(Vec3::ZERO);
 }
+
+#[test]
+fn a_jump_pushes_nobody_even_if_a_movement_follows_at_once() {
+    let script = "entity_type('wall', 'x')
+        function used(self)
+            move_to(self, vector.create(-1.1, 0, 0))
+            move_to(self, vector.create(-1.1, 0, 3), 4)
+        end";
+    let map = format!(
+        "{ROOM}
+        entity wall name wall
+        box min 1 -1 0 max 1.2 1 2 texture a entity wall"
+    );
+    let mut game = Game::new(("scripts/wall.luau", script), &map);
+    game.play(1.0, false);
+    let place = |game: &Game| game.players[0].player().unwrap().position;
+    let before = place(&game);
+    game.play(1.5, true);
+    // It jumps to where the player stands, and appears once it is above them.
+    game.check_seen(Vec3::new(-1.1, 0.0, 3.0));
+    assert!(place(&game).distance(before) < 0.001, "{}", place(&game));
+}
+
+#[test]
+fn nobody_touches_what_waits_to_appear() {
+    let script = "entity_type('block', 'x')
+        state('touches', 0, 'x')
+        function started(self) hide(self) set_timer(self, 1) end
+        function timer(self) show(self) end
+        function touched(self) set(self, 'touches', get(self, 'touches') + 1) end";
+    let map = format!(
+        "{ROOM}
+        entity block name block
+        box min -0.5 -1 0 max 0.5 1 2 texture a entity block"
+    );
+    let mut game = Game::new(("scripts/block.luau", script), &map);
+    let touches = |game: &Game| {
+        let world = game.server.world();
+        world.get::<f64>(world.find("block").next().unwrap(), "touches")
+    };
+    game.play(2.0, false);
+    game.check_seen(Motion::gone().end());
+    assert_eq!(touches(&game), Ok(0.0));
+    // It appears once the player has left, who then comes back to it.
+    game.command(1.0, FORWARD);
+    game.play(0.5, false);
+    game.check_seen(Vec3::ZERO);
+    let yaw = std::f32::consts::PI;
+    let before = touches(&game).unwrap();
+    game.command(2.0, Command { yaw, ..FORWARD });
+    assert_eq!(touches(&game), Ok(before + 1.0));
+}

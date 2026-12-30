@@ -429,7 +429,12 @@ fn nobody_touches_what_is_hidden() {
     stand(&mut world, [0.1, 0.0, 0.0]);
     world.step();
     assert!(world.contains(pane));
+    // It still waits to appear.
     world.body_mut(pane).unwrap().hidden = false;
+    world.body_mut(pane).unwrap().is_there = false;
+    world.step();
+    assert!(world.contains(pane));
+    world.body_mut(pane).unwrap().is_there = true;
     world.step();
     assert!(!world.contains(pane));
 }
