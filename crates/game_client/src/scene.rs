@@ -134,11 +134,10 @@ impl Scene {
         let waters = Waters::new(volumes, &level);
         let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
-        let movers = air::mover_bounds(&level.parts);
         for part in level.parts {
             let lit = part
                 .mover
-                .map(|mover| Lit::new(&part, movers[&mover], &level.air));
+                .map(|_| Lit::new(&part, &level.pages[part.page], &level.air));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
                 meshes: create_meshes(

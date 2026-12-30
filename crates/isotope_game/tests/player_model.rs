@@ -290,6 +290,33 @@ fn players_are_darker_in_the_dark() {
     }
 }
 
+/// From the wall to the lamp.
+#[test]
+fn the_light_on_a_player_changes_smoothly() {
+    let figure = Game::new().play(0.1, Command::default());
+    let backend = backends().find(|backend| backend.name == "soft").unwrap();
+    let scene = Studio::new(&backend, PERSON).scene;
+    let brightness: Vec<f32> = (0..=200)
+        .map(|i| {
+            let position = vec3(i as f32 * 0.04 - 2.2, 0.0, 0.0);
+            let figure = Figure {
+                position,
+                ..figure.clone()
+            };
+            let posed = scene.pose(&[figure]);
+            let draws = scene.draws(None, &posed, &[], Duration::ZERO);
+            let render_api::Material::Model { light, .. } = draws.last().unwrap().material else {
+                panic!("the player comes last");
+            };
+            (light.shadow + light.direct).element_sum() / 3.0
+        })
+        .collect();
+    assert!(brightness[200] > 1.4 * brightness[0], "{brightness:?}");
+    for pair in brightness.windows(2) {
+        assert!((pair[0] - pair[1]).abs() < 0.05, "{brightness:?}");
+    }
+}
+
 /// Runs, stops, ducks and jumps, and looks 180 times a second.
 #[test]
 fn what_a_player_does_fades_into_the_next() {

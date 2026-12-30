@@ -149,6 +149,7 @@ The crate `map_build` calculates the light of a map once and keeps it in lightma
 1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces of one shape share their corners, so no gaps open between them. Those of two shapes don't yet: along the foot of a wall, a single pixel can show what is behind.
 2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft.
 3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
+4. **Light in the air:** probes 1 metre apart, or further in large maps, keep the light that arrives from six sides near everything solid. Players, broken pieces and moving parts take theirs from the probes around them that no wall separates from the nearest one. A moving part multiplies its lightmap by how much brighter or darker the air is than where the map puts it.
 
 | Choice | Reason |
 | --- | --- |

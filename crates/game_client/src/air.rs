@@ -3,11 +3,10 @@
 
 //! The light on what moves, from the light in the air where it is now.
 
-use crate::scene::bounds;
+use crate::scene::{bounds, lightmap_at};
 use glam::Vec3;
 use map_build::{Air, Cube, Part, SIDES};
 use render_api::ModelLight;
-use std::collections::HashMap;
 
 /// Where the light on models comes from if it is the same on all sides: mostly
 /// from above.
@@ -18,31 +17,21 @@ const UNKNOWN: Cube = [Vec3::splat(0.6); 6];
 /// dark lightmaps have few shades.
 const MAX_TINT: f32 = 2.0;
 
-/// The boxes around whole movers, so that all their parts change together.
-pub(crate) fn mover_bounds(parts: &[Part]) -> HashMap<usize, (Vec3, Vec3)> {
-    let mut all = HashMap::new();
-    for part in parts {
-        if let Some(mover) = part.mover {
-            let (min, max) = bounds(part);
-            let whole = all.entry(mover).or_insert((min, max));
-            *whole = (whole.0.min(min), whole.1.max(max));
-        }
-    }
-    all
-}
+/// How far from a surface the light on it is looked up.
+const OUTSIDE: f32 = 0.4;
 
 /// What decides how the light on a part of a mover changes.
 pub(crate) struct Lit {
-    /// The box around the mover, where the map puts it.
+    /// The box around the part, where the map puts it.
     bounds: (Vec3, Vec3),
     /// How much of the part looks along each of `SIDES`, together 1.
     sides: [f32; 6],
     /// The light there, which the lightmap already has.
-    home: Option<Vec3>,
+    home: Vec3,
 }
 
 impl Lit {
-    pub fn new(part: &Part, bounds: (Vec3, Vec3), air: &Air) -> Self {
+    pub fn new(part: &Part, page: &[u8], air: &Air) -> Self {
         let mut sides = [0.0; 6];
         for triangle in part.indices.as_chunks::<3>().0 {
             let [a, b, c] = triangle.map(|i| Vec3::from(part.vertices[i as usize].position));
@@ -53,37 +42,51 @@ impl Lit {
         }
         let all: f32 = sides.iter().sum();
         let mut lit = Self {
-            bounds,
+            bounds: bounds(part),
             sides: sides.map(|side| if all > 0.0 { side / all } else { 1.0 / 6.0 }),
-            home: None,
+            home: Vec3::ZERO,
         };
-        lit.home = lit.light(Vec3::ZERO, air);
+        let corners = part.vertices.iter();
+        let shown: Vec3 = corners.map(|v| lightmap_at(page, v.light_uv.into())).sum();
+        let shown = shown / part.vertices.len().max(1) as f32;
+        // A door that the map puts inside a wall is much darker than the air there.
+        lit.home = match lit.light(Vec3::ZERO, air) {
+            Some(light) if shown.element_sum() > light.element_sum() / 2.0 => light,
+            _ => shown,
+        };
         lit
     }
 
     /// The light in the air after it moved, on its sides together.
     fn light(&self, moved: Vec3, air: &Air) -> Option<Vec3> {
-        let (min, max) = (self.bounds.0 + moved, self.bounds.1 + moved);
-        let places = (0..8).map(|i| {
-            let part = Vec3::new((i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32);
-            min + (max - min) * (0.25 + part * 0.5)
-        });
-        let (mut sum, mut count) = (Vec3::ZERO, 0.0);
-        for cube in places.filter_map(|place| air.light(place)) {
-            let sides = cube.iter().zip(self.sides);
-            sum += sides.map(|(light, share)| light * share).sum::<Vec3>();
-            count += 1.0;
+        let (min, max) = self.bounds;
+        let (middle, half) = ((min + max) / 2.0 + moved, (max - min) / 2.0);
+        let (mut sum, mut all) = (Vec3::ZERO, 0.0);
+        for (i, (side, share)) in SIDES.into_iter().zip(self.sides).enumerate() {
+            if share == 0.0 {
+                continue;
+            }
+            // Four places in front of that side.
+            let front = middle + side * (half + OUTSIDE);
+            let axis = i / 2;
+            let across = Vec3::AXES[(axis + 1) % 3] * half / 2.0;
+            let along = Vec3::AXES[(axis + 2) % 3] * half / 2.0;
+            let around = [across, -across].map(|across| [across + along, across - along]);
+            for place in around.into_iter().flatten().map(|away| front + away) {
+                if let Some(cube) = air.light(place) {
+                    sum += cube[i] * share;
+                    all += share;
+                }
+            }
         }
-        (count > 0.0).then(|| sum / count)
+        (all > 0.0).then(|| sum / all)
     }
 
     /// What its lightmap has to be multiplied with after it moved, and what comes
     /// on top.
     pub fn at(&self, moved: Vec3, air: &Air) -> (Vec3, Vec3) {
-        match (self.home, self.light(moved, air)) {
-            (Some(home), Some(now)) => change(home, now),
-            _ => (Vec3::ONE, Vec3::ZERO),
-        }
+        let now = self.light(moved, air);
+        now.map_or((Vec3::ONE, Vec3::ZERO), |now| change(self.home, now))
     }
 }
 

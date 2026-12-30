@@ -213,7 +213,7 @@ Which types exist, and which properties they have, depends on the modules of the
 - All shapes that name an entity move together with it. The map puts them where they start.
 - An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
-- They keep the light of the place where the map puts them, and cast no shadow.
+- They are lit by the light of the place where they are, as players are, and cast no shadow. Where the map puts them, they have finer shades.
 
 ### Doors, lifts, trains, buttons and triggers
 
