@@ -58,12 +58,16 @@ impl Steps {
     }
 
     /// How many metres one round of what is playing covers. `None` without steps.
-    fn metres(playing: &[Playing]) -> Option<f64> {
+    fn metres(playing: impl Iterator<Item = Playing>) -> Option<f64> {
         let (mut metres, mut whole) = (0.0, 0.0);
-        for (playing, weight) in playing.iter().zip(Playing::weights(playing)) {
+        for playing in playing {
+            let share = f64::from(playing.share);
+            // It covers this much of those before it.
+            metres *= 1.0 - share;
+            whole *= 1.0 - share;
             if let Some(steps) = Self::find(playing.clip.name) {
-                metres += steps.seconds * steps.speed * f64::from(weight);
-                whole += f64::from(weight);
+                metres += steps.seconds * steps.speed * share;
+                whole += share;
             }
         }
         (whole > 0.0).then_some(metres / whole)
@@ -214,14 +218,9 @@ impl Gait {
         };
         let playing = self.playback.at((from + to) / 2.0);
         // Rounds a second.
-        let rate = Steps::metres(&playing).map_or(0.0, |metres| walking / metres);
+        let rate = Steps::metres(playing).map_or(0.0, |metres| walking / metres);
         self.rounds += rate * (to - from);
-        self.playback
-            .set_speeds(from, |clip| match (clip.name, Steps::find(clip.name)) {
-                (_, Some(steps)) => rate * steps.seconds,
-                ("climb", _) => climbing / CLIMBING,
-                _ => 1.0,
-            });
+        set_speeds(&mut self.playback, from, rate, climbing);
     }
 
     /// What shows how the player moves, and the second where it starts at `time`.
@@ -247,12 +246,27 @@ impl Gait {
         (Clip { name, repeats }, second)
     }
 
-    /// What to show at a time on the way to the known place, or at that place if
-    /// the time is later.
+    /// What to show at a time on the way to the known place. If the time is later,
+    /// the player stands still there, but goes on breathing.
     pub fn playing(&self, time: f64) -> Vec<Playing> {
         let (from, to) = self.times;
-        self.playback.at(time.clamp(from, to))
+        if time <= to {
+            return self.playback.at(time.max(from)).collect();
+        }
+        let mut playback = self.playback.clone();
+        set_speeds(&mut playback, to, 0.0, 0.0);
+        playback.at(time).collect()
     }
+}
+
+/// `rate` is in rounds of the steps a second, and `climbing` in metres a second.
+/// What doesn't depend on how fast the player moves plays at normal speed.
+fn set_speeds(playback: &mut Playback, time: f64, rate: f64, climbing: f64) {
+    playback.set_speeds(time, |clip| match (clip.name, Steps::find(clip.name)) {
+        (_, Some(steps)) => rate * steps.seconds,
+        ("climb", _) => climbing / CLIMBING,
+        _ => 1.0,
+    });
 }
 
 #[cfg(test)]
@@ -325,6 +339,28 @@ mod tests {
         assert_eq!(names([on(Ground, 0.0), on(Air, 0.1)])[1], "jump");
     }
 
+    #[test]
+    fn without_news_feet_stand_still_and_the_rest_goes_on() {
+        // Climbs and then walks, so that both can be seen at once.
+        let climbs = Gait::new(Footing::Ladder, false, 5.0);
+        let by = Vec3::X * 0.1;
+        let walks = climbs.next(Footing::Ground, false, by, 0.0, (5.0, 5.1));
+        let (known, later) = (walks.playing(5.1), walks.playing(5.15));
+        assert_eq!((known.len(), later.len()), (2, 2));
+        for (known, later) in known.iter().zip(&later) {
+            assert_eq!(known.seconds, later.seconds);
+        }
+        assert!(known[1].share < later[1].share);
+        // The fade ends, and nobody walks on the spot.
+        let [walk] = walks.playing(9.0)[..] else {
+            panic!("only one is left");
+        };
+        assert_eq!((walk.clip.name, walk.seconds), ("walk", known[1].seconds));
+
+        let stands = Gait::new(Footing::Ground, false, 5.0);
+        assert_eq!(stands.playing(9.0)[0].seconds, 9.0);
+    }
+
     /// Who walks and then runs has moved as far as the feet have, in every
     /// interval, and both animations are at the same part of a round.
     #[test]
@@ -346,7 +382,7 @@ mod tests {
             };
             let (before, after) = (rounds(from), rounds(to));
             assert!(after.iter().all(|r| (r - after[0]).abs() < 1e-9));
-            let metres = Steps::metres(&last.playing((from + to) / 2.0)).unwrap();
+            let metres = Steps::metres(last.playback.at((from + to) / 2.0)).unwrap();
             let way = (after.last().unwrap() - before.last().unwrap()) * metres;
             assert!((way - f64::from(by.x)).abs() < 1e-6, "{way} in {i}");
             both += usize::from(after.len() > 1 && i > 10);

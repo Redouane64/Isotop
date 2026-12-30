@@ -316,10 +316,15 @@ fn what_a_player_does_fades_into_the_next() {
             for frame in 0..3 {
                 let now = game.now + Duration::from_secs(1) * frame / (3 * TICKS_PER_SECOND);
                 let playing = &game.players[0].figures(now)[0].animations;
-                let weights = Playing::weights(playing);
-                assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-                let names = playing.iter().map(|p| p.clip.name);
-                let shown: Vec<_> = names.zip(weights).collect();
+                let mut shown: Vec<(&str, f32)> = Vec::new();
+                for Playing { clip, share, .. } in playing {
+                    shown
+                        .iter_mut()
+                        .for_each(|(_, weight)| *weight *= 1.0 - share);
+                    shown.push((clip.name, *share));
+                }
+                let whole: f32 = shown.iter().map(|(_, weight)| weight).sum();
+                assert!((whole - 1.0).abs() < 1e-5);
                 // How much of the pose became another animation.
                 let sum = |all: &[(&str, f32)], name: &str| -> f32 {
                     let same = all.iter().filter(|(other, _)| *other == name);

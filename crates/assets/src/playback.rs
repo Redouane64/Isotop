@@ -87,14 +87,13 @@ impl Playback {
 
     /// What can be seen at a time, each covering those before it. The time must
     /// not be before the latest change.
-    pub fn at(&self, time: f64) -> Vec<Playing> {
+    pub fn at(&self, time: f64) -> impl Iterator<Item = Playing> {
         let visible = self.layers[self.first_visible(time)..].iter();
-        let playing = visible.map(|layer| Playing {
+        visible.map(move |layer| Playing {
             clip: layer.clip,
             seconds: layer.second(time),
             share: layer.share(time),
-        });
-        playing.collect()
+        })
     }
 
     /// The last one that covers everything before it.
@@ -128,20 +127,6 @@ impl Playing {
             true => self.seconds.rem_euclid(length) as f32,
             false => self.seconds as f32,
         }
-    }
-
-    /// How much of the whole pose comes from each of these. Together 1.
-    pub fn weights(playing: &[Self]) -> Vec<f32> {
-        let mut left = 1.0;
-        let from_top = playing.iter().enumerate().rev().map(|(i, playing)| {
-            // Below the first one is nothing.
-            let weight = if i == 0 { left } else { left * playing.share };
-            left -= weight;
-            weight
-        });
-        let mut weights: Vec<_> = from_top.collect();
-        weights.reverse();
-        weights
     }
 }
 
@@ -185,7 +170,7 @@ mod tests {
     }
 
     fn shown(playback: &Playback, time: f64) -> Vec<(&'static str, f64, f32)> {
-        let playing = playback.at(time).into_iter();
+        let playing = playback.at(time);
         playing.map(|p| (p.clip.name, p.seconds, p.share)).collect()
     }
 
@@ -205,7 +190,7 @@ mod tests {
         let mut playback = Playback::new(clip("a"), 0.0, 0.0);
         playback.play(clip("b"), 0.0, 8.0, 0.0);
         playback.set_speeds(2.0, |clip| if clip.name == "a" { -1.0 } else { 0.5 });
-        let seconds = |time| playback.at(time).iter().map(|p| p.seconds).collect();
+        let seconds = |time| playback.at(time).map(|p| p.seconds).collect();
         let (at_once, later): (Vec<_>, Vec<_>) = (seconds(2.0), seconds(4.0));
         assert_eq!((at_once, later), (vec![2.0, 2.0], vec![0.0, 3.0]));
     }
@@ -226,17 +211,6 @@ mod tests {
             playback.play(clip("b"), 0.0, 2.0, time.into());
             assert!(playback.layers.len() <= 4);
         }
-    }
-
-    #[test]
-    fn weights_are_what_is_left_by_those_above() {
-        let playing = |share| Playing {
-            clip: clip("a"),
-            seconds: 0.0,
-            share,
-        };
-        let weights = Playing::weights(&[1.0, 0.5, 0.25].map(playing));
-        assert_eq!(weights, [0.375, 0.375, 0.25]);
     }
 
     #[test]

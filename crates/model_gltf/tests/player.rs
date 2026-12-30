@@ -116,6 +116,10 @@ fn bones(model: &Model, playing: &[Playing]) -> Vec<(Quat, Vec3)> {
     bones.collect()
 }
 
+fn bones_at(model: &Model, playback: &Playback, time: f64) -> Vec<(Quat, Vec3)> {
+    bones(model, &playback.at(time).collect::<Vec<_>>())
+}
+
 const FADE: f64 = 0.2;
 
 /// One of the 343 ways to choose three animations of a player.
@@ -162,11 +166,11 @@ fn no_bone_jumps_while_animations_fade() {
                 playback.play(clip, 0.0, FADE, start);
                 single[n] = Playback::new(clip, 0.0, start);
                 // It is not seen before.
-                let begin = bones(&model, &single[n].at(start));
+                let begin = bones_at(&model, &single[n], start);
                 last.as_mut().unwrap().1[n] = begin;
             }
-            let shown = bones(&model, &playback.at(time));
-            let alone = single.each_ref().map(|p| bones(&model, &p.at(time)));
+            let shown = bones_at(&model, &playback, time);
+            let alone = single.each_ref().map(|p| bones_at(&model, p, time));
             if let Some((shown_before, alone_before)) = &last {
                 let moved = distances(&shown, shown_before);
                 let own = [0, 1, 2].map(|n| distances(&alone[n], &alone_before[n]));
@@ -211,7 +215,7 @@ fn the_ground_lifts_players_without_a_jump() {
                 playback.play(third, 0.0, FADE, 0.1);
             }
             let time = f64::from(frame) / 1000.0;
-            let root = bones(&model, &playback.at(time))[0].1.z;
+            let root = bones_at(&model, &playback, time)[0].1.z;
             let moved = (root - last).abs();
             assert!(moved < 0.01, "{:?} at {time}: {moved}", clips(i));
             last = root;
