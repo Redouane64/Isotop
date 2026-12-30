@@ -60,12 +60,16 @@ impl World {
         let (Ok(body), Some(physics)) = (self.body(id), &self.physics) else {
             return Vec::new();
         };
-        let physics = physics.borrow();
+        let look = |player| physics.borrow().ridden(&self.player(player)?.state);
+        let ridden = |player| match &self.ridden {
+            Some(known) => *known
+                .borrow_mut()
+                .entry(player)
+                .or_insert_with(|| look(player)),
+            None => look(player),
+        };
         let mut near = self.touching(id);
-        near.retain(|player| {
-            let player = self.player(*player);
-            player.and_then(|player| physics.ridden(&player.state)) == Some(body.mover)
-        });
+        near.retain(|player| ridden(*player) == Some(body.mover));
         near
     }
 

@@ -60,7 +60,7 @@ impl Movers {
         for (i, mover) in self.list.iter_mut().enumerate() {
             // Nobody sees pieces of what was hidden.
             let breaks =
-                world.broken().contains(&mover.entity) && mover.place != Motion::gone().end();
+                mover.place != Motion::gone().end() && world.broken().contains(&mover.entity);
             let broken = breaks.then(|| Motion::broken(mover.place, tick));
             let motion = if let Ok(body) = world.body_mut(mover.entity) {
                 let gone = Motion::gone();

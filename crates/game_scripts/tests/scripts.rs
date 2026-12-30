@@ -7,7 +7,9 @@ mod common;
 
 use common::{LONG, log::logged};
 use game_scripts::Times;
-use physics_api::PlayerState;
+use physics_api::{BadStart, Bounds, Command, Contact, Physics, PlayerState, Touched};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 use world::{MapEntity, Player, PlayerId, Vec3, World};
 
@@ -714,4 +716,119 @@ fn scripts_cannot_flood_players_with_sounds_or_speed() {
     world.set_players(Vec::new());
     world.step();
     assert_eq!(world.sounds().len(), world::MAX_SOUNDS);
+}
+
+/// Everyone stands on the first mover, and it takes a while to find that out.
+struct SlowPhysics {
+    time: Duration,
+    asked: Rc<Cell<usize>>,
+}
+
+impl Physics for SlowPhysics {
+    fn move_player(&self, _: &mut PlayerState, _: &Command, _: &[Bounds], _: f32) -> Touched {
+        unimplemented!()
+    }
+
+    fn move_mover(&mut self, _: usize, _: Vec3, _: &mut [&mut PlayerState]) -> bool {
+        unimplemented!()
+    }
+
+    fn place_mover(&mut self, _: usize, _: Vec3) {}
+
+    fn ridden(&self, _: &PlayerState) -> Option<usize> {
+        self.asked.set(self.asked.get() + 1);
+        std::thread::sleep(self.time);
+        Some(0)
+    }
+
+    fn sweep(&self, _: Vec3, _: Vec3, _: Vec3) -> Option<Contact> {
+        None
+    }
+
+    fn looked_at(&self, _: Vec3, _: Vec3) -> Option<usize> {
+        None
+    }
+
+    fn check_start(&self, _: Vec3) -> Result<(), BadStart> {
+        Ok(())
+    }
+
+    fn trace(&self, _: Vec3, _: Vec3) -> Option<Contact> {
+        None
+    }
+}
+
+/// Two blocks in the same place, and two players on them. Also how often the
+/// physics was asked what someone stands on.
+fn blocks_with_riders(times: Times, slow: Duration) -> (World, Rc<Cell<usize>>) {
+    let script = "entity_type('block', 'x')
+        needs_shapes()
+        state('steps', 0, 'x')
+        state('riders', 0, 'x')
+        function activated(self) set(self, 'steps', get(self, 'steps') + 1) end
+        function stepped_on(self, player)
+            -- Not in the test of time, where this would count as time of the call.
+            if get(self, 'steps') == 0 then set(self, 'riders', #riders(self)) end
+        end";
+    let mut world = world_with(&[("block.luau", script)], times);
+    let map = b"isotope-map 1\nspawn at 5 5 0\nbox min -9 -9 -1 max 9 9 0 texture a\nentity block name a\nbox min 0 0 0 max 1 1 1 texture a entity a\nentity block name b\nbox min 0 0 0 max 1 1 1 texture a entity b";
+    game_server::create_entities(&mut world, &map_text::parse(map).unwrap());
+    let asked = Rc::new(Cell::new(0));
+    let physics = SlowPhysics {
+        time: slow,
+        asked: asked.clone(),
+    };
+    world.set_physics(Rc::new(RefCell::new(Box::new(physics))));
+    let place = [0.5, 0.5, 1.0];
+    world.set_players(vec![player(1, place), player(2, place)]);
+    (world, asked)
+}
+
+#[test]
+fn what_a_player_stands_on_is_found_out_once_in_a_step() {
+    let (mut world, asked) = blocks_with_riders(NO_HURRY, Duration::ZERO);
+    let [a, b] = ["a", "b"].map(|name| world.find(name).next().unwrap());
+    for step in 1..4 {
+        world.step();
+        assert_eq!(asked.get(), 2 * step);
+    }
+    assert_eq!(world.get::<f64>(a, "riders").unwrap(), 2.0);
+    assert_eq!(world.get::<f64>(b, "riders").unwrap(), 0.0);
+    // Between steps things move, so nothing is remembered.
+    world.riders(a);
+    world.riders(a);
+    assert_eq!(asked.get(), 10);
+}
+
+#[test]
+fn to_find_out_what_happened_counts_as_time_of_the_scripts() {
+    let step = Duration::from_millis(50);
+    let times = Times { step, call: LONG };
+    let (mut world, _) = blocks_with_riders(times, step);
+    let [a, b] = ["a", "b"].map(|name| world.find(name).next().unwrap());
+    for id in [a, b] {
+        world.activate(id).unwrap();
+    }
+    world.step();
+    assert_eq!(world.get::<f64>(b, "steps").unwrap(), 0.0);
+    // It goes first now.
+    world.step();
+    assert_eq!(world.get::<f64>(b, "steps").unwrap(), 1.0);
+}
+
+#[test]
+fn what_breaks_again_and_again_in_a_step_is_listed_once() {
+    let script = "entity_type('pane', 'x')
+        needs_shapes()
+        function tick(self)
+            for _ = 1, 100 do shatter(self, true) show(self) end
+            shatter(self)
+        end";
+    let mut world = world(&[("pane.luau", script)]);
+    let map = b"isotope-map 1\nspawn at 5 5 0\nbox min -9 -9 -1 max 9 9 0 texture a\nentity pane name pane\nbox min 0 0 0 max 1 1 1 texture a entity pane";
+    game_server::create_entities(&mut world, &map_text::parse(map).unwrap());
+    let pane = world.find("pane").next().unwrap();
+    world.step();
+    assert!(world.broken().contains(&pane));
+    assert_eq!(world.broken().len(), 1);
 }

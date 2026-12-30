@@ -139,7 +139,11 @@ impl Scripted {
             if !world.contains(id) || !state.turns.has_time() {
                 break;
             }
-            if let Some(inputs) = happened(world, id)? {
+            // To find out can take long too, such as who stands on it.
+            let start = Instant::now();
+            let inputs = happened(world, id);
+            state.turns.spend(start.elapsed());
+            if let Some(inputs) = inputs? {
                 let call = Call {
                     function,
                     entity: id,

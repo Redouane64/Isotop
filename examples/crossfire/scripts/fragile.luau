@@ -12,7 +12,7 @@ entity_type("fragile", "Breaks when a player runs or falls into it, and is whole
 needs_shapes()
 property("speed", 5, "Metres per second at which a player breaks it")
 property("uses", 3, "How often players have to use it to break it. Never if 0")
-property("return_after", 40, "Seconds until it is whole again. It waits while someone is in its place")
+property("return_after", 40, "Seconds until it is whole again. Never if negative. It waits while someone is in its place")
 property("knock", "knock", "The sound when someone uses it and it holds")
 links("holds", "What breaks with it")
 state("knocks", 0, "How often it was used since it was whole")
@@ -26,9 +26,15 @@ local function smash(self)
 	if is_hidden(self) then
 		return
 	end
+	-- First, so that it also comes back if the script is stopped after this.
+	local after = get(self, "return_after")
+	if after >= 0 then
+		set_timer(self, after)
+	else
+		set_timer(self)
+	end
 	activate_links(self, "holds")
 	shatter(self, true)
-	set_timer(self, get(self, "return_after"))
 end
 
 local function hits(self, player)
@@ -60,7 +66,8 @@ end
 
 function used(self)
 	set(self, "knocks", get(self, "knocks") + 1)
-	if get(self, "knocks") == get(self, "uses") then
+	local uses = get(self, "uses")
+	if uses > 0 and get(self, "knocks") >= uses then
 		smash(self)
 	else
 		play_sound(get(self, "knock"), self)

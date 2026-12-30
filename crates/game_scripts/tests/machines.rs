@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The gates and lifts of `examples/crossfire` get where they should, also if their
-//! script was stopped in the middle.
+//! The gates, lifts and fragile things of `examples/crossfire` do what they should,
+//! also if their script was stopped in the middle.
 
 mod common;
 
@@ -15,6 +15,7 @@ use std::time::Duration;
 use world::{EntityId, Player, PlayerId, SharedPhysics, Vec3, World};
 
 const GATE: &str = include_str!("../../../examples/crossfire/scripts/gate.luau");
+const FRAGILE: &str = include_str!("../../../examples/crossfire/scripts/fragile.luau");
 const LIFT: &str = include_str!("../../../examples/crossfire/scripts/elevator.luau");
 
 const MAP: &str = "isotope-map 1
@@ -199,5 +200,67 @@ fn gates_and_lifts_recover_after_their_script_was_stopped() {
         println!("lift: {function}");
         let log = logged(|| check(GATE, &stuck_once(LIFT, function)));
         assert!(log.contains("a script reached a limit"), "{log}");
+    }
+}
+
+/// A world with one fragile thing.
+fn fragile(script: &str, properties: &str) -> (World, EntityId) {
+    let times = Times {
+        step: common::LONG,
+        ..Times::default()
+    };
+    let (types, errors) = common::types(&[("fragile.luau", script)], times);
+    assert!(errors.is_empty(), "{errors:?}");
+    let map = format!(
+        "isotope-map 1
+spawn at 0 0 0
+box min -9 -9 -1 max 9 9 0 texture a
+entity fragile name pane {properties}
+box min 3 3 0 max 4 4 2 texture a entity pane"
+    );
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let mut world = World::new(types, Duration::from_secs(1) / 60);
+    assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
+    let pane = world.find("pane").next().unwrap();
+    (world, pane)
+}
+
+#[test]
+fn something_fragile_comes_back_even_if_its_script_is_stopped() {
+    let breaks = "\tshatter(self, true)\n";
+    assert!(FRAGILE.contains(breaks));
+    let stuck = format!(
+        "{breaks}if get(self, 'stuck') then set(self, 'stuck', false) while true do end end\n"
+    );
+    let script = FRAGILE.replace(breaks, &stuck);
+    let script = format!("{script}\nstate('stuck', true, 'For the test')");
+    let (mut world, pane) = fragile(&script, "return_after 1");
+    world.activate(pane).unwrap();
+    let log = logged(|| world.step());
+    assert!(log.contains("a script reached a limit"), "{log}");
+    assert!(world.body(pane).unwrap().hidden);
+    (0..120).for_each(|_| world.step());
+    assert!(!world.body(pane).unwrap().hidden);
+}
+
+#[test]
+fn something_fragile_with_a_negative_time_never_comes_back() {
+    let (mut world, pane) = fragile(FRAGILE, "return_after -1");
+    world.activate(pane).unwrap();
+    let log = logged(|| (0..120).for_each(|_| world.step()));
+    assert!(!log.contains("WARN"), "{log}");
+    assert!(world.body(pane).unwrap().hidden);
+}
+
+#[test]
+fn something_fragile_breaks_after_enough_uses() {
+    // How often it was used before, and whether the next use breaks it.
+    for (uses, knocks, breaks) in [(3, 1, false), (3, 2, true), (3, 5, true), (0, -1, false)] {
+        let (mut world, pane) = fragile(FRAGILE, &format!("uses {uses}"));
+        world.set(pane, "knocks", f64::from(knocks)).unwrap();
+        world.press(pane, PlayerId::from_bits(1)).unwrap();
+        world.step();
+        let hidden = world.body(pane).unwrap().hidden;
+        assert_eq!(hidden, breaks, "{uses} {knocks}");
     }
 }
