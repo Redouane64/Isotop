@@ -16,6 +16,8 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](crossfire-gate.png) | ![](crossfire-vault.png) |
 
+**[crossfire-player.png](crossfire-player.png)** shows the default player in Crossfire with the software renderer.
+
 **`showcase.png`**: the hall of the example project, with lamps, evening light through the windows, and a player on the train.
 
 ![](showcase.png)
@@ -150,7 +152,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](hitboxes.png) | ![](hitboxes-run.png) |
 
-**`reduce-before.png`, `reduce-after.png`**: a model with 48,096 triangles, and what `reduce-model` made of it with the limits of a character, here 5,000 triangles. The model is the default player with small waves on its surface. A model with more than 50,000 triangles can be reduced but not shown.
+**`reduce-before.png`, `reduce-after.png`**: a model with 42,240 triangles, and what `reduce-model` made of it with the limits of a character, here 5,000 triangles. The model is a textured test character with small waves on its surface. A model with more than 50,000 triangles can be reduced but not shown.
 
 | | |
 |---|---|

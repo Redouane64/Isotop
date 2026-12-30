@@ -27,7 +27,11 @@ fn assets(files: &'static [(&'static str, &'static [u8])]) -> Assets {
 }
 
 fn player() -> (std::sync::Arc<Model>, Body) {
-    let assets = assets(&[("models/player.glb", PLAYER)]);
+    const BOXES: &[u8] = include_bytes!("../../../examples/test-level/models/player.hitboxes.toml");
+    let assets = assets(&[
+        ("models/player.glb", PLAYER),
+        ("models/player.hitboxes.toml", BOXES),
+    ]);
     (player_model(&assets).unwrap(), Body::load(&assets))
 }
 

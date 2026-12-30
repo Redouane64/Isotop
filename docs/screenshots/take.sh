@@ -12,8 +12,8 @@ cargo build -p model_reduce --example heavy_model
 editor=$PWD/target/debug/isotope-editor
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
-player=examples/test-level/models/player.glb
-target/debug/examples/heavy_model "$player" 6 "$work/heavy.glb"
+player=crates/model_reduce/tests/heavier/player.glb
+target/debug/examples/heavy_model "$player" 4 "$work/heavy.glb"
 cp -r examples/crossfire examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
@@ -28,6 +28,7 @@ crossfire() { shot --folder crossfire "$@"; }
 crossfire --output crossfire.png --position '[0, -10, 14]' --facing -90 --pitch 4 --moves '[{ "seconds": 0.3 }]'
 crossfire --output crossfire-gate.png --position '[0, -36, 4.5]' --facing -90 --pitch 0
 crossfire --output crossfire-vault.png --position '[-4.877, -10.65, 1.3]' --facing 90
+crossfire --output crossfire-player.png --position '[-4.5, -6.2, 5.5]' --facing 153 --pitch -10 --moves '[{ "seconds": 0.3 }]'
 showcase() { shot --folder showcase "$@"; }
 
 shot --output room.png --position '[7.4, -1.6, 2.9]' --facing 168 --pitch -10
