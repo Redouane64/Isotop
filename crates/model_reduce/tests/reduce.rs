@@ -17,7 +17,7 @@ fn importers() -> Importers {
 }
 
 fn player() -> Model {
-    let file = include_bytes!("../../../examples/test-level/models/player.glb");
+    let file = include_bytes!("heavier/player.glb");
     model_gltf::import(file, &importers()).unwrap()
 }
 
@@ -79,8 +79,8 @@ fn most(mut numbers: Vec<f32>) -> f32 {
 
 #[test]
 fn a_quarter_of_a_million_triangles_become_a_usable_character() {
-    let heavy = heavier(&player(), 14);
-    assert_eq!(heavy.triangles(), 1336 * 14 * 14);
+    let heavy = heavier(&player(), 10);
+    assert_eq!(heavy.triangles(), 2640 * 10 * 10);
     let light = reduce(&heavy, 5000).unwrap();
     let count = light.triangles();
     assert!((4500..=5000).contains(&count), "{count}");

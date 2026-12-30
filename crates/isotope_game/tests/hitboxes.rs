@@ -29,7 +29,11 @@ ladder min 3 5.7 0 max 4 6 4 facing 90";
 
 fn body() -> Body {
     let player = include_bytes!("../../../examples/test-level/models/player.glb");
-    let files: &'static _ = Box::leak(Box::new([("models/player.glb", &player[..])]));
+    let boxes = include_bytes!("../../../examples/test-level/models/player.hitboxes.toml");
+    let files: &'static _ = Box::leak(Box::new([
+        ("models/player.glb", &player[..]),
+        ("models/player.hitboxes.toml", &boxes[..]),
+    ]));
     let mut registry = modules::assemble(MODULES).unwrap();
     let importers = registry.take().unwrap();
     Body::load(&Assets::new(

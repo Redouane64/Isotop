@@ -89,7 +89,7 @@ This shows them, and lists their bones and corners:
 
 All bones that the file doesn't name stay as they were found. If the file has a mistake, the log says so and nothing in it counts. The server needs the same files as the players, because it decides what was hit.
 
-The 18 boxes of the default player cover its body in every animation, up to 4 mm. A corner can be 14 cm away from the body. Players without a model have three boxes, for the figure that stands for them.
+The 19 boxes of the default player cover its body in every animation, within 1 cm. A corner can be 15 cm away from the body. Players without a model have three boxes, for the figure that stands for them.
 
 The server and the players agree within 0.1 mm where another player's boxes are at the same time. If packets get lost, players see others move in a straight line between the snapshots that arrived. With a delay of 100 ms and 5% loss, that was more than 2 mm away from what the server knew at 1 of 18 snapshots, mostly by 1 to 5 cm. The worst was 45 cm at a foot, after two snapshots in a row were lost while someone changed from walking back to running. A turn of the mouse in a lost snapshot adds to that.
 
@@ -101,7 +101,7 @@ In code, `Pose::attachment` finds a point by its name. Nothing is attached to th
 
 ## The default player
 
-`examples/test-level/models/player.glb` is a simple person for games that don't have their own yet. It was made for this project, so the [license](../LICENSE) of the engine covers it. It is 1.8 metres tall, with 1,336 triangles, 22 bones and one texture of 512 x 512 pixels.
+Crossfire, Showcase and the test level use the same default player. It stands about 1.8 metres tall and has 1,498 triangles, 22 bones and one 8 × 1 pixel texture that holds the seven suit colors. The engine’s [license](../LICENSE) covers the model.
 
 | Animation | Seconds | Repeats | Made for |
 |---|---|---|---|
@@ -116,7 +116,9 @@ In code, `Pose::attachment` finds a point by its name. Nothing is attached to th
 
 It moves in place: the game moves the player. At another speed, play an animation faster or slower, or the feet slide. In `jump`, the origin is the bottom of the player's box, not the feet.
 
-To change it, open `player.blend` beside it, move the bones `foot_control` and `knee_control` to pose the legs, and export it as described above. `player.py` made both files and makes them again, without changes made by hand.
+Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Save the Blender file and run this from the repository root to export all eight actions and update the model and hitboxes in all three projects.
+
+    blender --background --python-exit-code 1 --python examples/test-level/models/player.py
 
 ## What is read
 
