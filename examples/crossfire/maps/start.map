@@ -201,16 +201,6 @@ light at 1.626 -51.206 5.791  color 255 220 165  brightness 2.1  radius 11.5  # 
 light at 13.818 -41.453 4.572  color 255 220 165  brightness 2.1  radius 11.5  # room-fill-z96
 
 # ======== Bunker: y below -38 ========
-box min 4.064 -41.859 3.962  max 4.201 -41.554 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.333
-box min 4.064 -41.351 3.962  max 4.201 -41.046 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
-box min 4.064 -41.554 4.166  max 4.155 -41.351 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.688 0.333
-box min -4.877 -41.351 3.969  max -4.201 -41.26 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min 4.201 -41.351 3.969  max 4.877 -41.26 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min -4.877 -41.646 3.969  max -4.201 -41.554 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min 4.201 -41.646 3.969  max 4.877 -41.554 4.159  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min -4.201 -41.859 3.962  max -4.064 -41.554 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.313 0.333
-box min -4.201 -41.351 3.962  max -4.064 -41.046 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
-box min -4.155 -41.554 4.166  max -4.064 -41.351 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.312 0.333
 box min -3.353 -57.607 3.861  max -3.15 -57.404 5.385  texture m0 tile 1.626
 box min 3.15 -57.607 3.861  max 3.353 -57.404 5.385  texture m0 tile 1.626
 box min 5.588 -62.078 4.064  max 5.791 -61.874 4.47  texture m0 tile 1.626
@@ -863,7 +853,6 @@ box min -18.288 -33.325 3.658  max 0 -15.037 4.064  texture m42 fit
 box min 0 -33.325 3.658  max 18.288 -15.037 4.064  texture m42 fit
 
 # ======== South compound: y -8 to 18 ========
-box min 6.298 0.813 8.534  max 6.502 2.438 8.738  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
 box min 6.502 3.239 3.658  max 9.754 3.251 4.064  texture m30 tile 0.406 tile-v 1.626
 box min 6.502 0.012 3.658  max 6.514 3.239 4.064  texture m30 tile 0.406 tile-v 1.626
 box min 9.8 1.219 4.877  max 10.16 2.032 5.69  texture m26 tile 0.813
@@ -920,7 +909,6 @@ box min 6.909 10.973 0.813  max 7.097 11.786 2.032  texture m83 tile 0.203 tile-
 box min -24.384 4.064 12.385  max -23.978 5.69 12.598  texture m0 tile 1.626
 box min -21.133 7.315 12.385  max -20.726 8.941 12.598  texture m0 tile 1.626
 box min 13.005 8.128 12.385  max 13.411 9.754 12.598  texture m0 tile 1.626
-box min 16.256 11.379 12.385  max 16.662 13.005 12.598  texture m0 tile 1.626
 box min -19.101 13.005 12.385  max -18.694 14.63 12.598  texture m0 tile 1.626
 box min -22.352 16.256 12.385  max -21.946 17.882 12.598  texture m0 tile 1.626
 box min 1.219 -2.845 4.064  max 1.422 -1.626 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6

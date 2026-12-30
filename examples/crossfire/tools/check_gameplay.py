@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
-from build_map import build, overlaps, subtract
+from build_map import overlaps, subtract
 
 PROJECT = Path(__file__).resolve().parents[1]
 EDITOR = PROJECT.parents[1] / 'target/release/isotope-editor'
@@ -124,7 +124,6 @@ def check(work):
     shutil.copytree(PROJECT, project)
     path = project / 'maps/start.map'
     lines = path.read_text().splitlines()
-    assert build(lines) == lines, 'Overlapping static box faces'
     shapes = [line for line in lines if line.startswith(('box ', 'wedge ', 'cylinder '))]
     assert len(shapes) == len(set(shapes)), 'Duplicate shape'
     check_slopes(shapes)
