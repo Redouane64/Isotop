@@ -31,7 +31,11 @@ use std::time::Duration;
 
 const RESEND: Duration = Duration::from_millis(300);
 const TIMEOUT: Duration = Duration::from_secs(10);
-/// Without news from the server for this many ticks, the player stops moving.
+/// When the server confirms nothing for this long, the player stops moving until
+/// it does. A packet only repeats commands for about as long, so the server would
+/// never hear of most that came later, and the player would jump back.
+const PATIENCE: Duration = Duration::from_millis(300);
+/// Commands to apply again to every snapshot, whatever the server confirms.
 const MAX_UNCONFIRMED: usize = 2 * TICKS_PER_SECOND as usize;
 /// How far in the past other players are shown, in seconds. It covers one lost
 /// snapshot in a row and some unevenness.
@@ -87,7 +91,13 @@ struct World {
     map: Arc<Map>,
     yaw: f32,
     physics: Box<dyn Physics>,
-    last_heard: Duration,
+    /// When the server last confirmed what this player sent.
+    confirmed: Duration,
+    /// When to repeat the last commands to a silent server.
+    next_repeat: Duration,
+    /// The last command before the player had to wait, until a later one is
+    /// confirmed.
+    waited_after: Option<u32>,
     /// `None` until the first snapshot.
     player: Option<Predicted>,
     /// Sent but not confirmed, oldest first.
@@ -169,6 +179,11 @@ impl Session {
         self.world.as_ref()?.player.as_ref()?.touched.ground
     }
 
+    /// Whether the connection is so bad that the player cannot move for now.
+    pub fn is_waiting(&self, now: Duration) -> bool {
+        self.world.as_ref().is_some_and(|w| w.is_waiting(now))
+    }
+
     /// Call every frame, with a clock that starts anywhere.
     pub fn update(&mut self, now: Duration, command: Command) -> Result<(), SessionError> {
         let started = *self.started.get_or_insert(now);
@@ -187,7 +202,7 @@ impl Session {
             }
             return Ok(());
         };
-        if now.saturating_sub(world.last_heard) > TIMEOUT {
+        if now.saturating_sub(world.confirmed) > TIMEOUT {
             return Err(SessionError::Lost);
         }
         let packets = world.run_ticks(now, command);
@@ -267,7 +282,9 @@ impl Session {
                     yaw,
                     physics: (self.physics.create)(&map),
                     map: Arc::new(map),
-                    last_heard: now,
+                    confirmed: now,
+                    next_repeat: now,
+                    waited_after: None,
                     player: None,
                     commands: VecDeque::new(),
                     last_command: 0,
@@ -279,11 +296,14 @@ impl Session {
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
-                world.last_heard = now;
                 world.apply(now, snapshot);
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
-                return Err(SessionError::Closed);
+                return Err(match world.is_waiting(now) {
+                    // It gave up on a player whose packets did not arrive.
+                    true => SessionError::Lost,
+                    false => SessionError::Closed,
+                });
             }
             _ => {}
         }
@@ -381,6 +401,11 @@ impl World {
         left.clamp(0.0, 1.0)
     }
 
+    /// Whether the player has to stand still until the server answers.
+    fn is_waiting(&self, now: Duration) -> bool {
+        now.saturating_sub(self.confirmed) > PATIENCE || self.commands.len() >= MAX_UNCONFIRMED
+    }
+
     /// Moves the player for every tick that is due, and says what to send.
     fn run_ticks(&mut self, now: Duration, command: Command) -> Vec<ToServer> {
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
@@ -390,7 +415,18 @@ impl World {
         let mut packets = Vec::new();
         while self.next_tick <= now {
             self.next_tick += tick;
-            if self.commands.len() >= MAX_UNCONFIRMED {
+            if self.is_waiting(now) {
+                self.waited_after = Some(self.last_command);
+                // The view still catches up with corrections.
+                if let Some(player) = &mut self.player {
+                    let state = player.state;
+                    player.advance_view(&state);
+                    self.movers.advance_view();
+                }
+                if now >= self.next_repeat {
+                    self.next_repeat = now + RESEND;
+                    packets.push(self.input());
+                }
                 continue;
             }
             let obstacles = self.obstacles();
@@ -454,11 +490,19 @@ impl World {
             return; // Overtaken by a newer one, or nonsense.
         }
         self.snapshot_tick = snapshot.tick;
+        if let Some(last) = self.waited_after {
+            self.movers.forget_leads();
+            self.waited_after = (snapshot.command <= last).then_some(last);
+        }
         let physics = self.physics.as_mut();
         let places = self.movers.places();
         self.movers.apply(physics, &snapshot);
         self.track(now, &snapshot);
 
+        let oldest = self.commands.front();
+        if oldest.is_none_or(|(number, _)| *number <= snapshot.command) {
+            self.confirmed = now;
+        }
         while self
             .commands
             .front()

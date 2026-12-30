@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Players whose network stops for a while, in one direction or in both.
+
+use game_client::session::{Session, SessionError};
+use game_server::Server;
+use game_shared::TICKS_PER_SECOND;
+use game_shared::protocol::*;
+use glam::Vec3;
+use isotope_game::local_server;
+use net_api::Transport;
+use net_memory::{Endpoint, Network};
+use physics_api::Command;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::io;
+use std::net::SocketAddr;
+use std::rc::Rc;
+use std::time::Duration;
+
+const STILL: Command = Command {
+    forward: 0,
+    side: 0,
+    yaw: 0.0,
+    pitch: 0.0,
+    jump: false,
+    duck: false,
+    use_key: false,
+};
+const RUN: Command = Command {
+    forward: 127,
+    ..STILL
+};
+/// What stops: packets to the server, and packets from it.
+const DIRECTIONS: [(bool, bool); 3] = [(true, true), (true, false), (false, true)];
+
+/// What a player's cable carries, and which directions are cut.
+#[derive(Default)]
+struct Cable {
+    cut: (bool, bool),
+    /// Input packets that the client sent, also those that got lost.
+    inputs: u32,
+    last_command: u32,
+    /// Where the server had the player after a command, as the client heard it.
+    confirmed: BTreeMap<u32, Vec3>,
+}
+
+struct Plug {
+    endpoint: Endpoint,
+    cable: Rc<RefCell<Cable>>,
+}
+
+impl Transport for Plug {
+    fn send(&mut self, to: SocketAddr, packet: &[u8]) -> io::Result<()> {
+        let mut cable = self.cable.borrow_mut();
+        if let Ok(ToServer::Input { last, .. }) = ToServer::decode(packet) {
+            cable.inputs += 1;
+            cable.last_command = last;
+        }
+        match cable.cut.0 {
+            true => Ok(()),
+            false => self.endpoint.send(to, packet),
+        }
+    }
+
+    fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>> {
+        let mut cable = self.cable.borrow_mut();
+        while let Some((size, from)) = self.endpoint.receive(buffer)? {
+            if cable.cut.1 {
+                continue;
+            }
+            if let Ok(ToClient::Snapshot { snapshot, .. }) = ToClient::decode(&buffer[..size]) {
+                let place = snapshot.you.position;
+                cable.confirmed.entry(snapshot.command).or_insert(place);
+            }
+            return Ok(Some((size, from)));
+        }
+        Ok(None)
+    }
+
+    fn address(&self) -> io::Result<SocketAddr> {
+        Transport::address(&self.endpoint)
+    }
+}
+
+/// A player with a cable that can be cut, and another one who watches.
+struct Game {
+    network: Network,
+    server: Server,
+    now: Duration,
+    cable: Rc<RefCell<Cable>>,
+    player: Session,
+    watcher: Session,
+    /// Where the client had the player right after each command.
+    predicted: BTreeMap<u32, Vec3>,
+}
+
+impl Game {
+    fn new(map: &str, delay: u64) -> Self {
+        let map = format!("isotope-map 1\n{map}");
+        let load = move || (map_text::parse(map.as_bytes()).unwrap(), 1);
+        let network = Network::with_faults(Duration::from_millis(delay), 0);
+        let physics = physics_classic::BACKEND;
+        let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
+        let types = registry.take().unwrap();
+        let (server, address) = local_server(&network, physics, types, "test", load(), 2).unwrap();
+        let session = |transport| {
+            let load = load.clone();
+            Session::new(transport, address, physics, Box::new(move |_| Ok(load()))).unwrap()
+        };
+        let cable = Rc::<RefCell<Cable>>::default();
+        let mut game = Self {
+            player: session(Box::new(Plug {
+                endpoint: network.endpoint(),
+                cable: cable.clone(),
+            })),
+            watcher: session(Box::new(network.endpoint())),
+            network,
+            server,
+            now: Duration::ZERO,
+            cable,
+            predicted: BTreeMap::new(),
+        };
+        game.play(1.0, STILL).unwrap();
+        game
+    }
+
+    fn step(&mut self, command: Command) -> Result<(), SessionError> {
+        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+        self.now += tick;
+        self.network.advance(tick);
+        self.server.update(self.now);
+        // The player joins first, and so gets the first spawn.
+        self.player.update(self.now, command)?;
+        self.watcher.update(self.now, STILL).unwrap();
+        if let Some(player) = self.player.player() {
+            let number = self.cable.borrow().last_command;
+            self.predicted.entry(number).or_insert(player.position);
+        }
+        Ok(())
+    }
+
+    fn play(&mut self, seconds: f32, command: Command) -> Result<(), SessionError> {
+        let ticks = (seconds * TICKS_PER_SECOND as f32) as u32;
+        (0..ticks).try_for_each(|_| self.step(command))
+    }
+
+    fn place(&self) -> Vec3 {
+        self.player.player().unwrap().position
+    }
+
+    fn cut(&self, cut: (bool, bool)) {
+        self.cable.borrow_mut().cut = cut;
+    }
+}
+
+/// Cuts the cable while the player does something, and goes on afterwards.
+fn survive(map: &str, start: Command, command: Command) {
+    // Commands that waited on the server take turns to run two in one tick, and
+    // each time the client is one tick of the lift behind.
+    let close = if map.contains("lift") { 0.034 } else { 0.001 };
+    // A lift goes on without the player's own doing.
+    let own_way = |a: Vec3, b: Vec3| match map.contains("lift") {
+        true => a.with_z(0.0).distance(b.with_z(0.0)),
+        false => a.distance(b),
+    };
+    for cut in DIRECTIONS {
+        for seconds in [1.0, 3.0, 8.0] {
+            let case = format!("{command:?}, cut {cut:?} for {seconds} s");
+            let mut game = Game::new(map, 50);
+            game.play(0.4, start).unwrap();
+            game.play(0.2, command).unwrap();
+
+            let (from, inputs) = (game.place(), game.cable.borrow().inputs);
+            game.cut(cut);
+            game.play(seconds, command).expect(&case);
+            assert!(game.player.is_waiting(game.now), "{case}");
+            let alone = own_way(game.place(), from);
+            let inputs = game.cable.borrow().inputs - inputs;
+            assert!(alone < 4.0, "ran {alone} m alone: {case}");
+            // Even if they all arrive at once, the server takes 120.
+            assert!(inputs < 60, "sent {inputs} packets: {case}");
+
+            game.cut((false, false));
+            let (mut jump, mut seen) = (0.0f32, 0.0f32);
+            for _ in 0..TICKS_PER_SECOND {
+                let own = game.place();
+                let other = game.watcher.figures(game.now)[0].position;
+                game.step(command).expect(&case);
+                jump = jump.max(own_way(game.place(), own));
+                let after = game.watcher.figures(game.now)[0].position;
+                seen = seen.max(own_way(after, other));
+            }
+            println!("{case}: alone {alone} m, {inputs} packets, jumps {jump} m, seen {seen} m");
+            assert!(jump < 2.0, "jumped {jump} m: {case}");
+            assert!(seen < 2.0, "others saw a jump of {seen} m: {case}");
+
+            // From here on, the server agrees with everything the client shows.
+            let first = game.cable.borrow().last_command;
+            game.play(0.5, command).expect(&case);
+            game.play(0.5, STILL).expect(&case);
+            assert!(!game.player.is_waiting(game.now), "{case}");
+            let cable = game.cable.borrow();
+            let mut checked = 0;
+            for (number, server) in cable.confirmed.range(first..) {
+                let client = game.predicted[number];
+                let apart = client.distance(*server);
+                assert!(apart < close, "{client} is not {server}: {case}");
+                checked += 1;
+            }
+            assert!(checked > 20, "{checked} commands confirmed: {case}");
+            assert_eq!(game.server.player_count(), 2, "{case}");
+        }
+    }
+}
+
+const FLOOR: &str =
+    "box min -200 -200 -1 max 200 200 0 texture a\nspawn at 0 0 0\nspawn at 0 9 0\n";
+
+#[test]
+fn a_runner_goes_on_after_an_outage() {
+    survive(FLOOR, STILL, RUN);
+}
+
+#[test]
+fn a_jumping_player_goes_on_after_an_outage() {
+    survive(FLOOR, STILL, Command { jump: true, ..RUN });
+}
+
+#[test]
+fn a_player_on_a_lift_goes_on_after_an_outage() {
+    let lift = "spawn at 0 0 0\nspawn at 0 9 0
+        entity train name lift first top speed 2 runs true
+        entity stop name top move \"0 0 90\"
+        box min -200 -200 -1 max 200 200 0 texture a entity lift";
+    survive(lift, STILL, STILL);
+    survive(lift, STILL, RUN);
+}
+
+#[test]
+fn a_climber_goes_on_after_an_outage() {
+    let ladder = "box min 2 -2 0 max 6 2 90 texture a\nladder min 1.7 -0.5 0 max 2 0.5 90 facing 0";
+    let climb = Command { pitch: 0.5, ..RUN };
+    survive(&format!("{FLOOR}{ladder}"), RUN, climb);
+}
+
+/// The server waits for 10 seconds, and then the player's place is gone.
+#[test]
+fn a_longer_outage_ends_with_a_lost_connection() {
+    for cut in DIRECTIONS {
+        let mut game = Game::new(FLOOR, 50);
+        game.cut(cut);
+        game.play(9.5, RUN).unwrap();
+        let end = game.play(1.0, RUN);
+        assert!(matches!(end, Err(SessionError::Lost)), "{end:?}: {cut:?}");
+    }
+}
+
+#[test]
+fn a_long_delay_is_not_an_outage() {
+    let mut game = Game::new(FLOOR, 400);
+    game.play(4.0, STILL).unwrap();
+    let from = game.place();
+    for _ in 0..3 * TICKS_PER_SECOND {
+        game.step(RUN).unwrap();
+        assert!(!game.player.is_waiting(game.now));
+    }
+    assert!(game.place().distance(from) > 23.0);
+}

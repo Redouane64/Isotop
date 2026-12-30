@@ -370,6 +370,7 @@ The connection through MCP is off until the user turns it on, accepts connection
 The server decides everything, as in Half-Life. Clients send only their inputs, and the server sends back the state of the world. Single-player runs the same server code inside the game, so there is one set of game rules.
 
 - **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
+- **Outages:** when the server confirms nothing for 0.3 seconds, the player stands still, and the client repeats its last commands about 3 times per second. The game goes on by itself when packets arrive again. After 10 seconds, the connection is lost.
 - **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Abusive traffic](multiplayer-security.md) lists the limits and what is not protected yet, above all encryption.
