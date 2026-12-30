@@ -16,6 +16,8 @@ const WAVE_SECONDS: f64 = 6.0;
 /// Of the fog under water.
 const NEAR: f32 = 0.25;
 const END: f32 = 16.0;
+/// Of a whole map. Each makes another mesh.
+pub(crate) const MAX_CUTS: usize = 20_000;
 
 /// All water of a map.
 pub(crate) struct Waters {
@@ -90,22 +92,35 @@ impl Waters {
     }
 
     /// Cuts triangles where they go through a surface, three corners for each.
-    pub fn cut(&self, triangles: Vec<Vertex>) -> Vec<Vec<Vertex>> {
-        let mut pieces = vec![triangles];
-        for &level in &self.levels {
-            let halves = |piece: Vec<Vertex>| {
-                let heights = piece.iter().map(|v| v.position[2] - level);
-                let (low, high) = heights.fold((0.0f32, 0.0f32), |(low, high), height| {
-                    (low.min(height), high.max(height))
-                });
-                if low == 0.0 || high == 0.0 {
-                    return vec![piece];
-                }
-                vec![half(&piece, level, 1.0), half(&piece, level, -1.0)]
-            };
-            pieces = pieces.into_iter().flat_map(halves).collect();
+    /// `cuts` is how many there may still be. Without enough, they stay whole.
+    pub fn cut(&self, triangles: Vec<Vertex>, cuts: &mut usize) -> Vec<Vec<Vertex>> {
+        let heights = || triangles.iter().map(|v| v.position[2]);
+        let (low, high) = (
+            heights().fold(f32::MAX, f32::min),
+            heights().fold(f32::MIN, f32::max),
+        );
+        let levels = self.levels.iter().filter(|&&z| low < z && z < high);
+        let levels: Vec<f32> = levels.copied().collect();
+        let Some(left) = cuts.checked_sub(levels.len()) else {
+            return vec![triangles];
+        };
+        *cuts = left;
+        let half = |shapes: &[Vec<Vertex>], level, side| -> Vec<_> {
+            shapes.iter().map(|s| half(s, level, side)).collect()
+        };
+        let mut above: Vec<_> = triangles.chunks(3).map(<[_]>::to_vec).collect();
+        let mut pieces = Vec::new();
+        for level in levels {
+            pieces.push(half(&above, level, -1.0));
+            above = half(&above, level, 1.0);
         }
-        pieces
+        pieces.push(above);
+        let flat = |shapes: Vec<Vec<Vertex>>| {
+            let shapes = shapes.iter();
+            let triangles = shapes.flat_map(|s| (2..s.len()).flat_map(|i| [s[0], s[i - 1], s[i]]));
+            triangles.collect()
+        };
+        pieces.into_iter().map(flat).collect()
     }
 }
 
@@ -130,28 +145,22 @@ fn samples<'a>(part: &'a Part, level: &'a Level) -> impl Iterator<Item = (Vec3, 
     })
 }
 
-/// The part of triangles above a level, or below it if `side` is -1.
-fn half(triangles: &[Vertex], level: f32, side: f32) -> Vec<Vertex> {
+/// The part of a convex shape above a level, or below it if `side` is -1.
+fn half(shape: &[Vertex], level: f32, side: f32) -> Vec<Vertex> {
     let height = |v: &Vertex| (v.position[2] - level) * side;
     let mut left = Vec::new();
-    for triangle in triangles.as_chunks::<3>().0 {
-        let mut corners = Vec::new();
-        for (i, a) in triangle.iter().enumerate() {
-            let b = &triangle[(i + 1) % 3];
-            if height(a) >= 0.0 {
-                corners.push(*a);
-            }
-            if height(a) * height(b) < 0.0 {
-                // The same for both halves, so that there is no gap between them.
-                let (a, b) = match a.position[2] < b.position[2] {
-                    true => (a, b),
-                    false => (b, a),
-                };
-                corners.push(between(a, b, level));
-            }
+    for (i, a) in shape.iter().enumerate() {
+        let b = &shape[(i + 1) % shape.len()];
+        if height(a) >= 0.0 {
+            left.push(*a);
         }
-        for i in 2..corners.len() {
-            left.extend([corners[0], corners[i - 1], corners[i]]);
+        if height(a) * height(b) < 0.0 {
+            // The same for both halves, so that there is no gap between them.
+            let (a, b) = match a.position[2] < b.position[2] {
+                true => (a, b),
+                false => (b, a),
+            };
+            left.push(between(a, b, level));
         }
     }
     left
@@ -228,7 +237,11 @@ mod tests {
             lights: Vec::new(),
             levels: vec![-1.0, 0.0, 2.0, 5.5, 6.0],
         };
-        let pieces = waters.cut(vec![a, b, c, a, c, d]);
+        let whole = waters.cut(vec![a, b, c, a, c, d], &mut 1);
+        assert_eq!(whole.len(), 1, "that would be 2 cuts");
+        let mut cuts = 5;
+        let pieces = waters.cut(vec![a, b, c, a, c, d], &mut cuts);
+        assert_eq!(cuts, 3);
         assert_eq!(pieces.len(), 3);
         let mut area = 0.0;
         for piece in &pieces {

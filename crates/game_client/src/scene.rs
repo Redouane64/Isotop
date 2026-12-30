@@ -147,6 +147,7 @@ impl Scene {
             None => figure(renderer)?,
         };
         let waters = Waters::new(volumes, &level);
+        let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
         for part in level.parts {
             let (surface, _) = &shown[part.texture];
@@ -156,6 +157,7 @@ impl Scene {
                     &part,
                     transparency(surface.material.get().transparency),
                     &waters,
+                    &mut cuts,
                 )?,
                 lightmap: pages[part.page],
                 bounds: bounds(&part),
@@ -192,6 +194,7 @@ impl Scene {
         renderer: &mut dyn Renderer,
         assets: &Assets,
     ) -> Result<(), RenderError> {
+        let mut cuts = water::MAX_CUTS;
         for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
             let old = surface.material.get().clone();
             let mut is_new_texture = false;
@@ -212,6 +215,7 @@ impl Scene {
                             &shown.part,
                             transparency(surface.material.get().transparency),
                             &self.waters,
+                            &mut cuts,
                         )?;
                         for old in std::mem::replace(&mut shown.meshes, new) {
                             renderer.destroy_mesh(old);
@@ -551,6 +555,7 @@ fn create_meshes(
     part: &Part,
     transparency: Transparency,
     waters: &Waters,
+    cuts: &mut usize,
 ) -> Result<Vec<MeshId>, RenderError> {
     let mut create = |vertices: &[Vertex], indices: &[u32]| {
         renderer.create_mesh(&MeshData { vertices, indices })
@@ -573,7 +578,7 @@ fn create_meshes(
         let vertices: Vec<_> = corners.map(|&i| part.vertices[i as usize]).collect();
         match part.mover {
             Some(_) => vec![vertices],
-            None => waters.cut(vertices),
+            None => waters.cut(vertices, cuts),
         }
     });
     faces
