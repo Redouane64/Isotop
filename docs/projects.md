@@ -51,6 +51,9 @@ Without `--project`, both play the map that is built into them. To join a server
     [models.character]
     triangles = 8000
 
+    [model_types]
+    "models/guard.glb" = "character"
+
 | Setting | Value |
 |---|---|
 | `format` | Always 1. A later version of Isotope that changes this file will raise it. Keep it first, so that an older version can say what is wrong. |
@@ -60,6 +63,7 @@ Without `--project`, both play the map that is built into them. To join a server
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |
+| `model_types` | [What each model is for](#model-types). May be left out. |
 
 ### Model budgets
 
@@ -74,6 +78,10 @@ Each kind of model has a budget. A project can change any of these numbers, up t
 | Hard limit | 50000 | 2048 | 128 |
 
 `texture_size` is the width and height in pixels. The hard limit is part of the engine, and no setting changes it. [Keeping models light](architecture.md#keeping-models-light) explains why.
+
+### Model types
+
+`[model_types]` says which budget a model has: `small_prop`, `character`, `held_weapon` or `large_object`. A model that it does not name is a `small_prop`, except for `models/player.glb`, which is a `character`. [`reduce-model`](models.md#heavy-models) uses the type of the new file, or of the old one if only that is named.
 
 ## Player and machine settings
 

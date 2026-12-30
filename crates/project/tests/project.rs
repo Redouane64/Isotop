@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use commands::{Call, Commands, Context};
 use physics_api::{Command, PlayerState};
 use project::{
-    Error, HARD_LIMIT, MachineSettings, NewFile, PlayerSettings, ProjectSettings, Workspace, load,
-    open, parse,
+    Error, HARD_LIMIT, MachineSettings, ModelType, NewFile, PlayerSettings, ProjectSettings,
+    Workspace, load, open, parse,
 };
 use serde_json::{Value, json};
 
@@ -351,15 +351,79 @@ fn a_project_changes_only_the_budgets_it_names() {
     let changed = parse::<ProjectSettings>(text.as_bytes()).unwrap().models;
     let engine = parse::<ProjectSettings>(VALID.as_bytes()).unwrap().models;
     let numbers = |b: project::Budget| [b.triangles, b.texture_size, b.bones];
-    // The table in docs/architecture.md.
-    assert_eq!(numbers(engine.small_prop), [1_500, 512, 16]);
-    assert_eq!(numbers(engine.character), [5_000, 1024, 64]);
-    assert_eq!(numbers(engine.held_weapon), [5_000, 1024, 64]);
-    assert_eq!(numbers(engine.large_object), [10_000, 1024, 64]);
-    assert_eq!(numbers(HARD_LIMIT), [50_000, 2048, 128]);
     assert_eq!(numbers(changed.character), [50_000, 1024, 0]);
     let others = |m: project::ModelBudgets| [m.small_prop, m.held_weapon, m.large_object];
     assert_eq!(others(changed), others(engine));
+}
+
+/// The numbers in a row of a table, without what separates thousands. Of
+/// "512 × 512", only one.
+fn row(document: &str, start: &str) -> [u32; 3] {
+    let row = document.lines().find(|line| line.starts_with(start));
+    let row = row.unwrap_or_else(|| panic!("no row starts with {start}"));
+    let cells = row[start.len()..].split('|').filter_map(|cell| {
+        let number = cell.split('×').next()?.trim().replace(',', "");
+        number.parse().ok()
+    });
+    cells.collect::<Vec<_>>().try_into().unwrap()
+}
+
+#[test]
+fn the_documents_give_the_limits_of_the_code() {
+    let design = include_str!("../../../docs/architecture.md");
+    let settings = include_str!("../../../docs/projects.md");
+    let budgets = parse::<ProjectSettings>(VALID.as_bytes()).unwrap().models;
+    for (in_design, in_settings, budget) in [
+        ("| Small prop |", "small_prop", budgets.small_prop),
+        ("| Character |", "character", budgets.character),
+        (
+            "| Weapon in the player’s hands |",
+            "held_weapon",
+            budgets.held_weapon,
+        ),
+        (
+            "| Large object or vehicle |",
+            "large_object",
+            budgets.large_object,
+        ),
+        ("| Hard limit for any model |", "", HARD_LIMIT),
+    ] {
+        let limits = [budget.triangles, budget.texture_size, budget.bones];
+        assert_eq!(row(design, in_design), limits, "{in_design}");
+        let in_settings = match in_settings {
+            "" => "| Hard limit |".into(),
+            name => format!("| `[models.{name}]` |"),
+        };
+        assert_eq!(row(settings, &in_settings), limits, "{in_settings}");
+    }
+}
+
+#[test]
+fn a_project_says_what_its_models_are_for() {
+    let types = "[model_types]\n\"models/guard.glb\" = ";
+    let text = format!("{VALID}{types}\"character\"\n\"models/a/car.glb\" = \"large_object\"");
+    let settings = parse::<ProjectSettings>(text.as_bytes()).unwrap();
+    let character = Some(ModelType::Character);
+    assert_eq!(settings.model_type("models/guard.glb"), character);
+    let car = settings.model_type("models/a/car.glb");
+    assert_eq!(car, Some(ModelType::LargeObject));
+    assert_eq!(settings.model_type("models/player.glb"), character);
+    assert_eq!(settings.model_type("models/chair.glb"), None);
+    let budget = settings.models.of(ModelType::LargeObject);
+    assert_eq!(budget, settings.models.large_object);
+
+    let line = VALID.lines().count() + 2;
+    for (text, expected) in [
+        (format!("{types}\"tree\""), "`small_prop`"),
+        (
+            "[model_types]\n\"guard.glb\" = \"character\"".into(),
+            "models/chair.glb",
+        ),
+    ] {
+        let error = parse::<ProjectSettings>(format!("{VALID}{text}").as_bytes()).unwrap_err();
+        assert_eq!(error.line, Some(line), "{error}");
+        assert!(error.message.contains(expected), "{error}");
+    }
 }
 
 #[test]

@@ -24,7 +24,7 @@ use assets::{Folder, Name, Source};
 pub use commands::commands;
 pub use create::{NewProject, create};
 pub use settings::{
-    Budget, HARD_LIMIT, MachineSettings, ModelBudgets, PlayerSettings, ProjectSettings,
+    Budget, HARD_LIMIT, MachineSettings, ModelBudgets, ModelType, PlayerSettings, ProjectSettings,
     SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{Checked, FolderName, Line, MAX_MAP_PATH, MapPath, Rule, Version, number_within};

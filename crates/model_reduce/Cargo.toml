@@ -1,0 +1,20 @@
+[package]
+name = "model_reduce"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "core"
+
+[dependencies]
+assets.workspace = true
+glam.workspace = true
+meshopt-pure.workspace = true
+
+[dev-dependencies]
+model_gltf.workspace = true
+modules.workspace = true
+texture_png.workspace = true

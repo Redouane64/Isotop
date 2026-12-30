@@ -3,6 +3,9 @@
 
 //! Uses the real program as a coding agent would.
 
+#[path = "../../model_reduce/tests/heavier/mod.rs"]
+mod heavier;
+
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -718,6 +721,90 @@ fn a_model_can_be_looked_at() {
     assert!(warning.contains("512 x 256"), "{warning}");
 }
 
+#[test]
+fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
+    let agent = Agent::new("reduce");
+    agent.create_game();
+    let models = agent.0.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let player = include_bytes!("../../../examples/test-level/models/player.glb");
+    let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let importers = importers.take().unwrap();
+    let heavy = heavier::heavier(&model_gltf::import(player, &importers).unwrap(), 14);
+    let heavy = model_gltf::write(&heavy);
+    fs::write(models.join("full.glb"), &heavy).unwrap();
+    fs::write(models.join("light.glb"), player).unwrap();
+    let reduce = |model: &'static str, output: &'static str| {
+        let start = ["reduce-model", "--folder", "game"];
+        [&start[..], &["--model", model, "--output", output]].concat()
+    };
+
+    // Games can't use it as it is.
+    let look = ["screenshot-model", "--folder", "game", "--renderer", "soft"];
+    let look = |model| {
+        let more = ["--model", model, "--output", "game/look.png"];
+        agent.json(&[&look[..], &more].concat())
+    };
+    let (code, error) = look("models/full.glb");
+    assert_eq!(code, 1);
+    assert!(error["fix"].as_str().unwrap().contains("reduce-model"));
+
+    // The file that shows the players is a character.
+    let done = agent.done(&reduce("models/full.glb", "game/models/player.glb"));
+    assert_eq!(done["model_type"], "character");
+    assert_eq!(done["warning"], Value::Null);
+    assert_eq!(done["output"], "game/models/player.glb");
+    let limit = json!({ "triangles": 5000, "texture_size": 1024, "bones": 64 });
+    assert_eq!(done["limit"], limit);
+    let (before, after) = (&done["before"], &done["after"]);
+    assert_eq!(before["triangles"], 261_856);
+    assert_eq!(before["textures"], json!([[2048, 2048]]));
+    assert_eq!(before["bytes"], heavy.len());
+    let triangles = after["triangles"].as_u64().unwrap();
+    assert!((4500..=5000).contains(&triangles), "{done}");
+    assert_eq!(after["textures"], json!([[1024, 1024]]));
+    for same in ["bones", "animations"] {
+        assert_eq!(before[same], after[same]);
+    }
+    let (_, shown) = look("models/player.glb");
+    assert_eq!(shown["triangles"], triangles);
+    assert_eq!(shown["animations"].as_array().unwrap().len(), 8);
+
+    // Any other model is a small prop, with fewer bones. Nothing is written.
+    let (code, error) = agent.json(&reduce("models/full.glb", "game/models/new.glb"));
+    assert_eq!(code, 1);
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("22 bones") && message.contains("at most 16"));
+    assert!(error["fix"].as_str().unwrap().contains("simpler rig"));
+    assert!(!models.join("new.glb").exists());
+
+    // The project can give it another type, and that type other limits.
+    let settings = agent.0.join("game/isotope.toml");
+    let mut text = fs::read_to_string(&settings).unwrap();
+    text += "\n[model_types]\n\"models/full.glb\" = \"held_weapon\"\n\
+        \"models/light.glb\" = \"character\"\n\
+        [models.held_weapon]\ntriangles = 2000\n";
+    fs::write(&settings, text).unwrap();
+    let done = agent.done(&reduce("models/full.glb", "game/models/new.glb"));
+    assert_eq!(done["model_type"], "held_weapon");
+    let triangles = done["after"]["triangles"].as_u64().unwrap();
+    assert!((1800..=2000).contains(&triangles), "{done}");
+
+    // It never replaces a file, not even its own.
+    for output in ["game/models/player.glb", "game/models/full.glb"] {
+        let (code, error) = agent.json(&reduce("models/full.glb", output));
+        assert_eq!(code, 1);
+        assert!(error["message"].as_str().unwrap().contains("exists"));
+    }
+    assert_eq!(fs::read(models.join("full.glb")).unwrap(), heavy);
+
+    // What fits its limits can be used as it is.
+    let done = agent.done(&reduce("models/light.glb", "game/models/lighter.glb"));
+    assert_eq!(done["output"], Value::Null);
+    assert_eq!(done["before"], done["after"]);
+    assert!(!models.join("lighter.glb").exists());
+}
+
 /// The file is as large as its name says, but takes no space on the disk.
 /// Windows would fill it with zeros.
 #[cfg(unix)]
@@ -814,6 +901,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "compile-map",
         "create-project",
         "list-commands",
+        "reduce-model",
         "run-game",
         "screenshot",
         "screenshot-model",
@@ -829,6 +917,19 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     let model = "models/drum.glb";
     let (result, _) = mcp.call("screenshot-model", look("game", model, "game/drum.png"));
     assert_eq!(result["content"][1]["mimeType"], "image/png");
+
+    // Its texture is now too large.
+    let settings = agent.0.join("game/isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let text = format!("{text}\n[models.small_prop]\ntexture_size = 64\n");
+    fs::write(&settings, text).unwrap();
+    let reduce = |folder: &str, model: &str, output: &str| json!({ "folder": folder, "model": model, "output": output });
+    let (_, reduced) = mcp.call("reduce-model", reduce("game", model, "game/a.glb"));
+    assert_eq!(reduced["model_type"], "small_prop");
+    let warning = reduced["warning"].as_str().unwrap();
+    assert!(warning.contains("[model_types]"), "{warning}");
+    assert_eq!(reduced["before"]["textures"][0], json!([512, 256]));
+    assert_eq!(reduced["after"]["textures"][0], json!([64, 32]));
 
     let (result, shot) = mcp.call(
         "screenshot",
@@ -865,6 +966,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             mcp.refused(command, json!({ "folder": folder }));
         }
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
+        mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
     }
     for map in [
         "../other/maps/start.map",
@@ -878,6 +980,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "models/../../other/models/drum.glb",
     ] {
         mcp.refused("screenshot-model", look("game", other, "game/b.png"));
+        mcp.refused("reduce-model", reduce("game", other, "game/b.glb"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
     for output in [
@@ -892,6 +995,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             json!({ "output": output, "renderer": "soft" }),
         );
         mcp.refused("screenshot-model", look("game", model, output));
+        let output = output.replace("png", "glb");
+        mcp.refused("reduce-model", reduce("game", model, &output));
     }
     let also = json!([{ "after": 0, "output": "other/b.png" }]);
     let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });
@@ -929,8 +1034,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             json!({ "output": "game/b.png", "renderer": "soft" }),
         );
     }
-    assert!(!agent.0.join("b.png").exists());
-    assert!(!agent.0.join("other/b.png").exists());
+    for file in ["b.png", "b.glb"] {
+        assert!(!agent.0.join(file).exists());
+        assert!(!agent.0.join("other").join(file).exists());
+    }
 
     for log in fs::read_dir(agent.0.join("logs")).unwrap() {
         let log = fs::read_to_string(log.unwrap().path()).unwrap();

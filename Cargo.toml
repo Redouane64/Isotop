@@ -30,6 +30,7 @@ material_toml = { path = "crates/material_toml" }
 mechanisms = { path = "crates/mechanisms" }
 mcp = { path = "crates/mcp" }
 model_gltf = { path = "crates/model_gltf" }
+model_reduce = { path = "crates/model_reduce" }
 modules = { path = "crates/modules" }
 net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
@@ -64,6 +65,8 @@ httparse = "1"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libm = "0.2"
+# A young port to Rust, so a new version is only taken after a look at it.
+meshopt-pure = { version = "=1.3.0", default-features = false }
 mlua = { version = "0.12", features = ["luau", "send"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"

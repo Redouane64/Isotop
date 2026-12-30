@@ -5,6 +5,7 @@
 
 use crate::models::screenshot_model;
 use crate::play::{TICK, run_game};
+use crate::reduce::reduce_model;
 use crate::screenshot::screenshot;
 use assets::Assets;
 use commands::{Command, Context, Error};
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Instant;
 use world::{EntityTypes, World};
 
-pub fn commands() -> [Command; 4] {
+pub fn commands() -> [Command; 5] {
     [
         Command::read_only(
             "compile-map",
@@ -45,6 +46,12 @@ pub fn commands() -> [Command; 4] {
             "Checks a model and saves a picture of it as a new PNG file, in a simple light. Needs \
              no graphics card.",
             screenshot_model,
+        ),
+        Command::changes_project(
+            "reduce-model",
+            "Makes a lighter copy of a model with too many triangles or too large textures, \
+             within the limits of its type. Never changes the model itself.",
+            reduce_model,
         ),
     ]
 }
