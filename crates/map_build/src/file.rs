@@ -15,7 +15,7 @@ use render_api::Vertex;
 use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, Settings, Surface, calculate};
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 6);
+const RECIPE: (&str, u32) = ("light", 7);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the

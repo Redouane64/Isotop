@@ -224,12 +224,21 @@ pub struct Face {
     pub plane: Plane,
     pub paint: Paint,
     corners: Vec<Vec3>,
+    /// For each corner, where a curved surface faces there. Empty if it is flat.
+    normals: Vec<Vec3>,
 }
 
 impl Face {
     /// Counter-clockwise, seen from outside the brush. At least three.
     pub fn corners(&self) -> &[Vec3] {
         &self.corners
+    }
+
+    /// Where the surface seems to face at each corner, 1 long, so that light runs
+    /// smoothly over the edges of a curve. Empty for a flat face, which faces along
+    /// its plane everywhere.
+    pub fn normals(&self) -> &[Vec3] {
+        &self.normals
     }
 }
 
@@ -269,6 +278,7 @@ impl Brush {
                     },
                     paint: *paint,
                     corners,
+                    normals: Vec::new(),
                 })
             })
             .collect();
@@ -289,6 +299,19 @@ impl Brush {
 
     pub fn faces(&self) -> &[Face] {
         &self.faces
+    }
+
+    /// Makes faces look curved. `normal` gets a face and one of its corners, and
+    /// returns where the curve faces there, or `None` for a face that is flat. A
+    /// direction that points into the face is left out, like one without a length.
+    pub fn curve(&mut self, normal: impl Fn(&Face, Vec3) -> Option<Vec3>) {
+        for face in &mut self.faces {
+            let normals = face.corners.iter().map(|&corner| {
+                let normal = normal(face, corner)?.try_normalize()?;
+                (normal.dot(face.plane.normal) > 0.1).then_some(normal)
+            });
+            face.normals = normals.collect::<Option<_>>().unwrap_or_default();
+        }
     }
 
     /// The smallest box around the brush.
