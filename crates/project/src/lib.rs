@@ -91,6 +91,8 @@ pub struct Project {
     /// Without links, so that other paths can be compared with it.
     folder: PathBuf,
     pub settings: ProjectSettings,
+    /// The name and the line of each camera in the settings.
+    cameras: Option<Vec<(String, usize)>>,
 }
 
 /// Opens the project in `folder`. `modules` are the names of those built into
@@ -126,15 +128,57 @@ pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
             return Err(at(module.span(), message).with_fix(fix));
         }
     }
+    let cameras = match &settings.cameras {
+        Some(cameras) if cameras.get_ref().is_empty() => {
+            return Err(at(cameras.span(), "the game has no camera".into())
+                .with_fix("name one, or remove the setting for first person only"));
+        }
+        Some(cameras) => {
+            let mut named: Vec<(String, usize)> = Vec::new();
+            for camera in cameras.get_ref() {
+                let name = camera.get_ref().to_string();
+                if named.iter().any(|(other, _)| *other == name) {
+                    let message = format!("the camera {name:?} is there twice");
+                    return Err(at(camera.span(), message).with_fix("remove one of them"));
+                }
+                named.push((name, settings::line_at(&bytes, camera.span().start)));
+            }
+            Some(named)
+        }
+        None => None,
+    };
     let map = &settings.start_map;
     find_file(&folder, map.get_ref()).map_err(|message| {
         at(map.span(), format!("{:?}: {message}", &**map.get_ref()))
             .with_fix("name a map that is in the maps folder")
     })?;
-    Ok(Project { folder, settings })
+    Ok(Project {
+        folder,
+        settings,
+        cameras,
+    })
 }
 
 impl Project {
+    /// The cameras that players can choose from, starting with the first, or
+    /// `None` if the settings leave that open. `known` are the names of those that
+    /// the program has. A server has none and never asks.
+    pub fn cameras(&self, known: &[&str]) -> Result<Option<Vec<&str>>, Error> {
+        let Some(cameras) = &self.cameras else {
+            return Ok(None);
+        };
+        for (name, line) in cameras {
+            if !known.contains(&name.as_str()) {
+                let message = format!("this program has no camera {name:?}");
+                let error = Error::new(ProjectSettings::FILE, Some(*line), message);
+                return Err(error.with_fix(format!("use one of {}", known.join(", "))));
+            }
+        }
+        Ok(Some(
+            cameras.iter().map(|(name, _)| name.as_str()).collect(),
+        ))
+    }
+
     /// The contents of the start map, for a map format to read.
     pub fn read_start_map(&self) -> Result<Vec<u8>, Error> {
         self.read_map(self.settings.start_map.get_ref())

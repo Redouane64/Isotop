@@ -30,7 +30,7 @@ The game itself starts in the first room:
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks and E uses what you look at. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses what you look at and V changes the camera. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
 
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game
@@ -47,6 +47,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `isotope_game`, `isotope_server` | The game and the dedicated server |
 | `isotope_editor` | The Isotope Editor: a [command line](docs/commands.md), and a [window](docs/editor.md) that shows maps while they change |
 | `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them, with [limits on abuse](docs/multiplayer-security.md) |
+| `camera_api` | Interface for [cameras](docs/architecture.md#cameras), and what they share: staying out of walls, and aiming. `cameras` follows the player and looks over the shoulder. |
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `ui_egui` | Draws the [window of the editor](docs/editor.md) with egui, only in the editor |

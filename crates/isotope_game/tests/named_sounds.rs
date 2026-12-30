@@ -92,6 +92,7 @@ fn a_sound_by_name_is_played_from_its_file_once() {
         })),
         mouse_sensitivity: 1.0,
         use_hint: true,
+        cameras: Default::default(),
     })
     .unwrap();
     let platform = Scripted {

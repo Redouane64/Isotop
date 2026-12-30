@@ -39,6 +39,7 @@ pub struct ProjectSettings {
     pub start_map: Spanned<MapPath>,
     #[serde(default)]
     pub modules: Vec<Spanned<Line>>,
+    pub(crate) cameras: Option<Spanned<Vec<Spanned<Line>>>>,
     texture_size: Option<Number<1, { HARD_LIMIT.texture_size }>>,
     #[serde(default)]
     pub models: ModelBudgets,

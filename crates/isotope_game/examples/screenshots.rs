@@ -90,6 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         companion: None,
         mouse_sensitivity: 3.0,
         use_hint: true,
+        cameras: Default::default(),
     })?;
     let mut others = Vec::new();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;

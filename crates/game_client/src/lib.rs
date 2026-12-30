@@ -5,6 +5,7 @@
 //! picture. It only knows interfaces; the program hands it the modules.
 
 mod air;
+mod cameras;
 pub mod effects;
 mod glide;
 pub mod loading;
@@ -24,9 +25,11 @@ mod water;
 
 use assets::Assets;
 use audio_api::Audio;
+use camera_api::{Aim, Cameras, Placement, Player};
+use cameras::Chosen;
 use content::Found;
 use effects::Effects;
-use glam::Vec3;
+use glam::{Vec3, vec2};
 use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
@@ -34,7 +37,7 @@ use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
-use scene::Scene;
+use scene::{Figure, Scene};
 use session::Session;
 use sounds::Sounds;
 use std::collections::HashSet;
@@ -47,6 +50,8 @@ use ui::{Font, Ui};
 use view::View;
 use views::DebugView;
 
+pub use views::crosshair;
+
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
 const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 /// Straight up would leave "forward" undefined.
@@ -54,6 +59,8 @@ const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
 const USE_KEY: Key = Key::Letter('E');
+/// Chooses the next camera.
+const CAMERA_KEY: Key = Key::Letter('V');
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -78,6 +85,8 @@ pub struct Config {
     pub mouse_sensitivity: f32,
     /// Shows when something can be used.
     pub use_hint: bool,
+    /// Those that the player can choose from. The game starts with the first.
+    pub cameras: Cameras,
 }
 
 pub struct Client {
@@ -96,6 +105,7 @@ pub struct Client {
     scene: Option<Scene>,
     pieces: Pieces,
     effects: Effects,
+    camera: Chosen,
     held: HashSet<Key>,
     looking: bool,
     mouse_speed: f32,
@@ -130,6 +140,7 @@ impl Client {
             scene: None,
             pieces: Pieces::default(),
             effects: Effects::default(),
+            camera: Chosen::new(&config.cameras),
             held: HashSet::new(),
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
@@ -143,6 +154,16 @@ impl Client {
         &self.session
     }
 
+    /// The name of the camera that the player has chosen.
+    pub fn camera(&self) -> &'static str {
+        self.camera.name()
+    }
+
+    /// Where the camera of the last picture was. `None` before the first one.
+    pub fn placement(&self) -> Option<&Placement> {
+        self.camera.last()
+    }
+
     /// What the player stands on, such as `metal`, for sounds and effects.
     pub fn stands_on(&self) -> Option<&str> {
         let ground = self.session.ground()?;
@@ -154,12 +175,27 @@ impl Client {
         self.renderer.as_mut().map(|r| r.capture())
     }
 
+    /// Places the camera for this moment. Returns the eyes of this player too,
+    /// and how others would see them. `None` until there is something to see.
+    fn see(&mut self, now: Duration) -> Option<(Vec3, Placement, Figure)> {
+        self.scene.as_ref()?;
+        let figure = self.session.own_figure(now, self.yaw)?;
+        let player = Player {
+            feet: figure.position,
+            eye: self.session.eye(now)?,
+            yaw: self.yaw,
+            pitch: self.pitch,
+        };
+        let placement = self.camera.place(&player, self.session.physics()?, now);
+        Some((player.eye, placement, figure))
+    }
+
     fn command(&self) -> Command {
         // Nobody should walk before they can see.
         let held = |key| self.scene.is_some() && self.held.contains(&key);
         let speed = if held(Key::Shift) { WALK } else { RUN };
         let axis = |plus, minus| (i8::from(held(plus)) - i8::from(held(minus))) * speed;
-        Command {
+        let command = Command {
             forward: axis(Key::Letter('W'), Key::Letter('S')),
             side: axis(Key::Letter('D'), Key::Letter('A')),
             yaw: self.yaw,
@@ -167,7 +203,17 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
+        };
+        match self.aim().filter(|_| command.use_key) {
+            Some(aim) => looking(command, aim.yaw, aim.pitch),
+            None => command,
         }
+    }
+
+    /// What is under the crosshair, for a camera that is not at the eyes.
+    fn aim(&self) -> Option<Aim> {
+        let eye = self.session.player()?.eye();
+        self.camera.aim(eye, self.session.physics()?)
     }
 
     /// Starts to prepare the map once it is known, shows how far that is, and
@@ -200,6 +246,21 @@ impl Client {
         } else {
             "Isotope - click to look around"
         });
+    }
+}
+
+/// The same command for a player who looks elsewhere but walks the same way.
+fn looking(command: Command, yaw: f32, pitch: f32) -> Command {
+    let (sin, cos) = (command.yaw - yaw).sin_cos();
+    let way = vec2(command.forward.into(), command.side.into());
+    // Diagonally, both can be at their most. No player gets faster by that.
+    let way = way.clamp_length_max(RUN.into());
+    Command {
+        forward: (way.x * cos + way.y * sin).round() as i8,
+        side: (way.y * cos - way.x * sin).round() as i8,
+        yaw,
+        pitch,
+        ..command
     }
 }
 
@@ -241,6 +302,9 @@ impl App for Client {
                 if is_new && key == USE_KEY && self.scene.is_some() {
                     self.sounds.use_key()?;
                 }
+                if is_new && key == CAMERA_KEY && self.scene.is_some() {
+                    self.camera.next();
+                }
             }
             Event::Key { key, .. } => {
                 self.held.remove(&key);
@@ -278,6 +342,7 @@ impl App for Client {
         }
         self.session.update(now, self.command())?;
         self.load(window)?;
+        let seen = self.see(now);
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
@@ -290,8 +355,8 @@ impl App for Client {
         }
         let screen = self.ui.begin(self.size, window.scale());
         let posed;
-        let (camera, draws) = match (&self.scene, self.session.eye(now)) {
-            (Some(scene), Some(eye)) => {
+        let (camera, draws) = match (&self.scene, seen) {
+            (Some(scene), Some((eye, placement, own_figure))) => {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
@@ -302,6 +367,7 @@ impl App for Client {
                 }
                 views::texts(&mut self.ui, screen, self.session.texts());
                 self.effects.draw_messages(&mut self.ui, screen, now);
+                // The player hears with their own ears, whatever the camera does.
                 self.sounds.listen(eye, self.yaw);
                 if let Some((map, movers)) = self.session.machines() {
                     self.sounds.follow(map, movers)?;
@@ -313,10 +379,11 @@ impl App for Client {
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
                     self.sounds.shatter(kind, at)?;
                 }
-                let camera = self.effects.camera(eye, self.yaw, self.pitch, now);
+                let camera = self.effects.camera(eye, &placement, now);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
-                let (figures, movers) = (self.session.figures(now), self.session.movers(now));
+                let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
+                figures.extend(placement.shows_player.then_some(own_figure));
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));
@@ -357,5 +424,34 @@ impl App for Client {
 impl Drop for Client {
     fn drop(&mut self) {
         self.session.leave();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_looks_elsewhere_walks_the_same_way() {
+        // As the physics does it.
+        let way = |command: &Command| {
+            let (sin, cos) = command.yaw.sin_cos();
+            let forward = vec2(cos, sin) * f32::from(command.forward);
+            let side = vec2(sin, -cos) * f32::from(command.side);
+            ((forward + side) / 127.0).clamp_length_max(1.0)
+        };
+        for (forward, side) in [(127, 0), (0, -127), (127, 127), (-50, 50), (50, 0), (0, 0)] {
+            let command = Command {
+                forward,
+                side,
+                yaw: 1.0,
+                ..Default::default()
+            };
+            for yaw in [-3.0, 0.0, 0.8, 1.0, 1.2, 2.5, 6.0] {
+                let other = looking(command, yaw, 0.5);
+                assert_eq!((other.yaw, other.pitch), (yaw, 0.5));
+                assert!(way(&other).distance(way(&command)) < 0.01, "{other:?}");
+            }
+        }
     }
 }

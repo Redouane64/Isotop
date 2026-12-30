@@ -138,7 +138,11 @@ struct Predicted {
     state: PlayerState,
     touched: Touched,
     eye: Glide,
+    feet: Glide,
     gait: Gait,
+    /// The times of the last two ticks, for the animations. They are the same
+    /// while the player waits for the server.
+    times: (f64, f64),
 }
 
 /// Where another player was.
@@ -436,16 +440,19 @@ impl Session {
         self.world.as_ref().map(|world| world.physics.as_ref())
     }
 
-    /// This player as others would see them after the last tick. `yaw` is where
-    /// the player looks.
-    pub fn own_figure(&self, yaw: f32) -> Option<Figure> {
+    /// This player as others would see them, at this moment between two ticks.
+    /// `yaw` is where the player looks.
+    pub fn own_figure(&self, now: Duration, yaw: f32) -> Option<Figure> {
         let world = self.world.as_ref()?;
-        let Predicted { state, gait, .. } = world.player.as_ref()?;
+        let player = world.player.as_ref()?;
+        let left = world.left(now);
+        let (before, after) = player.times;
+        let time = after + (before - after) * f64::from(left);
         Some(Figure {
-            position: state.position,
+            position: player.feet.at(left),
             yaw,
-            ducked: state.ducked,
-            animations: gait.animations().playing(tick_time(world.last_command)),
+            ducked: player.state.ducked,
+            animations: player.gait.animations().playing(time),
         })
     }
 
@@ -539,6 +546,7 @@ impl World {
                 if let Some(player) = &mut self.player {
                     let state = player.state;
                     player.advance_view(&state);
+                    player.times.0 = player.times.1;
                     self.movers.advance_view();
                 }
                 if now >= self.next_repeat {
@@ -572,6 +580,7 @@ impl World {
             let footing = Footing::find(self.physics.as_ref(), state, &obstacles);
             let by = state.position - before.position;
             let time = tick_time(self.last_command);
+            player.times = (player.times.1, time);
             player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
             packets.push(self.input());
         }
@@ -641,11 +650,14 @@ impl World {
             }
             None => {
                 let eye = Glide::new(Predicted::eye_of(&state));
+                let time = tick_time(self.last_command);
                 self.player = Some(Predicted {
                     state,
                     touched: Touched::default(),
                     eye,
-                    gait: Gait::new(Footing::Ground, state.ducked, tick_time(self.last_command)),
+                    feet: Glide::new(state.position),
+                    gait: Gait::new(Footing::Ground, state.ducked, time),
+                    times: (time, time),
                 });
                 self.movers.show();
             }
@@ -699,12 +711,19 @@ impl Predicted {
             let height = Self::eye_of(before).z;
             self.eye.correct(eye.with_z(height), eye);
         }
+        // Ducking in the air pulls up the feet.
+        if stepped || (before.ducked != after.ducked && climbed > STEP) {
+            let feet = after.position;
+            self.feet.correct(feet.with_z(before.position.z), feet);
+        }
         self.eye.advance(eye);
+        self.feet.advance(after.position);
     }
 
     /// The server disagreed: be there at once, but let the view follow gently.
     fn correct(&mut self, state: PlayerState) {
         let (before, after) = (Self::eye_of(&self.state), Self::eye_of(&state));
+        self.feet.correct(self.state.position, state.position);
         self.state = state;
         if before.distance(after) > 0.001 {
             tracing::debug!(metres = before.distance(after), "position corrected");
