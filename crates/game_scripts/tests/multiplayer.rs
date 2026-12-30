@@ -549,8 +549,12 @@ box min 1 -1 0 max 1.2 1 2 texture a entity barrier"
         ..Command::default()
     };
     let x = |game: &Game| game.players[0].player().unwrap().position.x;
-    while x(&game) < 1.0 {
-        game.command(1.0 / 60.0, walk);
+    let slowly = Command {
+        forward: 40,
+        ..walk
+    };
+    while x(&game) < 0.8 {
+        game.command(1.0 / 60.0, slowly);
     }
     game.play(4.0, false);
     let inside = x(&game);
