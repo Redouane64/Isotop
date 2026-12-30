@@ -83,6 +83,7 @@ impl Studio {
         let frame = Frame {
             camera: camera(at + vec3(0.0, -3.0, 1.0), PI / 2.0, 0.0),
             clear: [0.0; 3],
+            sky: None,
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),

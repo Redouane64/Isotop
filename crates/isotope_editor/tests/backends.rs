@@ -68,6 +68,7 @@ fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(
     renderer.render(&Frame {
         camera,
         clear: [0.0; 3],
+        sky: None,
         fog: None,
         draws,
         overlay: &Overlay::default(),
@@ -229,6 +230,7 @@ fn draw_with(
         let frame = Frame {
             camera,
             clear: [0.0; 3],
+            sky: None,
             fog: scene.fog(camera.position),
             draws: &scene.draws(None, &[], movers, time),
             overlay: &Overlay::default(),
@@ -451,12 +453,13 @@ fn backends_draw_models_between_maps_the_same() {
 /// ignore this.
 #[test]
 #[cfg(target_os = "linux")]
-fn models_and_water_work_with_opengl_3_1() {
+fn models_water_and_sky_work_with_opengl_3_1() {
     let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",
+            "backends_draw_the_sky_the_same_behind_everything",
             "backends_draw_water_the_same_from_above_and_below",
             "glass_and_water_mix_in_the_right_order",
         ])
@@ -679,6 +682,122 @@ fn backends_draw_water_the_same_from_above_and_below() {
     }
 }
 
+/// A sky with everything, whose panorama is red towards the south and the east, and
+/// green elsewhere.
+fn sky(renderer: &mut dyn Renderer) -> Sky {
+    let colors = (0..64 * 32).flat_map(|i| {
+        let (x, y) = (i % 64, i / 64);
+        let alpha = if (x + y) % 16 < 8 { 255 } else { 90 };
+        match (32..48).contains(&x) {
+            true => [200, 40, 10 * (y / 4) as u8, alpha],
+            false => [40, 200, 10 * (y / 4) as u8, alpha],
+        }
+    });
+    let texture = renderer.create_texture(&TextureData {
+        width: 64,
+        height: 32,
+        rgba: &colors.collect::<Vec<u8>>(),
+        wrap: Wrap::Around,
+        has_smaller: false,
+    });
+    Sky {
+        horizon: [0.8, 0.7, 0.6],
+        top: [0.2, 0.4, 0.8],
+        ground: [0.4, 0.6, 0.2],
+        sun: Some(SkySun {
+            towards: Vec3::new(2.0, 3.0, 2.0).normalize(),
+            color: [1.0, 0.9, 0.7],
+        }),
+        panorama: Some(Panorama {
+            texture: texture.unwrap(),
+            height: 0.6,
+        }),
+    }
+}
+
+#[test]
+fn backends_draw_the_sky_the_same_behind_everything() {
+    let overlay = Overlay::default();
+    let frame = |camera, sky, fog| Frame {
+        camera,
+        clear: [0.0; 3],
+        sky: Some(sky),
+        fog,
+        draws: &[],
+        overlay: &overlay,
+    };
+    let sides = [0.0f32, 0.9, 2.2, PI, -1.9, -0.8].map(|yaw| (yaw, 0.2));
+    for (yaw, pitch) in [(0.6, 1.5), (0.6, -1.5)].into_iter().chain(sides) {
+        let camera = camera(Vec3::new(5.0, 9.0, 40.0), yaw, pitch);
+        let mut reference: Option<Image> = None;
+        for backend in backends() {
+            let mut renderer = open(Some(backend.name)).unwrap();
+            let sky = sky(renderer.as_mut());
+            renderer.render(&frame(camera, sky, None)).unwrap();
+            let image = renderer.capture().unwrap();
+            if let Some(reference) = &reference {
+                let percent = difference(reference, &image);
+                let name = backend.name;
+                assert!(percent < 0.5, "{name}: {percent}% differs at {yaw} {pitch}");
+            }
+            reference.get_or_insert(image);
+        }
+    }
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let sky = sky(renderer);
+        let mut middle = |yaw, pitch, sky, fog| {
+            let camera = camera(Vec3::ZERO, yaw, pitch);
+            renderer.render(&frame(camera, sky, fog)).unwrap();
+            let image = renderer.capture().unwrap();
+            <[u8; 3]>::try_from(&image.rgba[(180 * 640 + 320) * 4..][..3]).unwrap()
+        };
+        // To the right of the east is the south.
+        for (yaw, is_red) in [(-0.3, true), (-1.2, true), (0.3, false), (-1.9, false)] {
+            let [red, green, _] = middle(yaw, 0.1, sky, None);
+            assert_eq!(red > green, is_red, "{} at {yaw}", backend.name);
+        }
+        let plain = Sky {
+            panorama: None,
+            ..sky
+        };
+        let up = Vec3::new(2.0, 3.0, 2.0).normalize().z.asin();
+        assert_eq!(middle(3.0f32.atan2(2.0), up, plain, None)[0], 255);
+        assert_eq!(middle(0.0, -1.0, sky, None), [102, 153, 51]);
+        let fog = Fog {
+            color: [0.0, 1.0, 0.0],
+            near: 0.5,
+            end: 9.0,
+        };
+        assert_eq!(middle(0.0, 0.1, sky, Some(fog)), [0, 255, 0]);
+        // A wall hides the sky, and the other way round never.
+        let scene = load(
+            renderer,
+            b"isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
+            sky color 100 150 200\nbox min 3 -3 -3 max 4 3 3 texture crate",
+        );
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        let draw = |renderer: &mut dyn Renderer, sky| {
+            let frame = Frame {
+                draws: &draws,
+                sky,
+                ..frame(camera(Vec3::ZERO, 0.0, 0.0), plain, None)
+            };
+            renderer.render(&frame).unwrap();
+            renderer.capture().unwrap()
+        };
+        let (with, without) = (draw(renderer, scene.sky), draw(renderer, None));
+        let at = |image: &Image, x: usize| image.rgba[(180 * 640 + x) * 4];
+        assert_eq!(at(&with, 320), at(&without, 320));
+        assert!(at(&with, 5) > 90 && at(&without, 5) == 0);
+        // Its picture must exist.
+        renderer.destroy_texture(sky.panorama.unwrap().texture);
+        let result = renderer.render(&frame(inside(), sky, None));
+        assert!(matches!(result, Err(RenderError::UnknownTexture(_))));
+    }
+}
+
 /// Everything shows its own color, so what is in front can be read from the mix.
 #[test]
 fn glass_and_water_mix_in_the_right_order() {
@@ -752,6 +871,7 @@ fn time_of_water() {
                 let frame = Frame {
                     camera,
                     clear: [0.0; 3],
+                    sky: None,
                     fog: scene.fog(camera.position),
                     draws: &draws,
                     overlay: &Overlay::default(),

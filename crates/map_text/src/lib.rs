@@ -395,10 +395,17 @@ fn sky(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
         match name {
             "color" => color = words.color()?,
             "brightness" => brightness = words.brightness()?,
+            "top" => map.backdrop.top = Some(words.color()?),
+            "horizon" => map.backdrop.horizon = Some(words.color()?),
+            "texture" => {
+                let name = words.word("texture")?;
+                check_name("a texture", name)?;
+                map.backdrop.texture = Some(name.into());
+            }
             _ => {
                 return Err(Mistake::new(
                     format!("the sky has no {name:?}"),
-                    "the sky has color and brightness",
+                    "the sky has color, brightness, top, horizon and texture",
                 ));
             }
         }
@@ -1000,7 +1007,7 @@ mod tests {
         let map = with(
             "light at 0 0 3 radius 5 color 255 0 51 brightness 2\n\
              light at 0 0 3 radius 5 toward 0 0 0 cone 120 size 0\n\
-             sky color 51 51 255\nsun direction 0 3 -4 brightness 3\nambient 255 51 0",
+             sky color 51 51 255 top 0 0 51 texture dunes\nsun direction 0 3 -4 brightness 3\nambient 255 51 0",
         )
         .unwrap();
         let is = |a: Vec3, b: [f32; 3]| a.abs_diff_eq(b.into(), 1e-5);
@@ -1012,6 +1019,9 @@ mod tests {
         assert_eq!((spot.size, cone.direction), (0.0, Vec3::NEG_Z));
         assert!((cone.edge - 0.5).abs() < 1e-6 && cone.full > 0.7);
         assert!(is(map.sky, [0.04, 0.04, 1.0]) && is(map.ambient, [1.0, 0.04, 0.0]));
+        assert!(is(map.backdrop.top.unwrap(), [0.0, 0.0, 0.04]));
+        assert!(map.backdrop.horizon.is_none());
+        assert_eq!(map.backdrop.texture.as_deref(), Some("dunes"));
         let sun = map.sun.unwrap();
         assert!(is(sun.direction, [0.0, 0.6, -0.8]) && is(sun.color, [3.0; 3]));
     }

@@ -42,6 +42,8 @@ pub struct Map {
     /// The light from above that comes in wherever the map is open. Every
     /// direction of the sky is equally bright.
     pub sky: Vec3,
+    /// What the sky looks like. It changes no light.
+    pub backdrop: Backdrop,
     pub sun: Option<Sun>,
     /// Texture names, which faces refer to by position.
     pub textures: Vec<String>,
@@ -53,6 +55,16 @@ pub struct Map {
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
     pub volumes: Vec<Volume>,
+}
+
+/// What a player sees of the sky. Whatever is missing follows from `Map::sky`.
+#[derive(Clone, Debug, Default)]
+pub struct Backdrop {
+    /// Linear, like light.
+    pub top: Option<Vec3>,
+    pub horizon: Option<Vec3>,
+    /// The name of a picture that goes around the horizon.
+    pub texture: Option<String>,
 }
 
 /// A lamp. All light in a map is linear, so that light from two lamps can be

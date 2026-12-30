@@ -44,7 +44,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 |---|---|
 | `ambient R G B` | Light that reaches everywhere, also into every shadow. A little is enough, because light bounces. |
 | `light` | A lamp, [described below](#light). `at X Y Z` and `radius` are required. |
-| `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. |
+| `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. `top`, `horizon` and `texture` change only [what it looks like](#sky). |
 | `sun` | Light from one direction, wherever the map is open to it. `direction X Y Z`, the way the light goes, is required. `color` and `brightness` are as for the sky. |
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
@@ -95,6 +95,20 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 - On a vault, rows of bricks run along it, as on the walls below.
 - `fit` puts one copy on each flat side.
 
+## Sky
+
+Players see the sky wherever nothing else is. By itself it has the `color` of its light: paler at the horizon, stronger above. The [sun](#statements) is a disc in its place. All of these are optional:
+
+    sky color 155 182 225  brightness 1.5  top 110 156 214  horizon 236 219 194  texture desert-sky
+
+| Value | Meaning |
+|---|---|
+| `top R G B` | The color straight above |
+| `horizon R G B` | The color at the horizon. A darker shade of it is seen below, where the map has no ground. |
+| `texture NAME` | A picture that goes around the horizon, such as mountains and clouds |
+
+The picture is 360 degrees wide, so its left and right edges must fit together. Its lower edge is the horizon, and its middle is where `facing` is 0. One that is four times as wide as high reaches up to the top. Where it is transparent, the colors and the sun show through, and its upper quarter fades out by itself. `examples/crossfire/tools/make_sky.py` makes one.
+
 ## Light
 
 The light of a map is calculated once, with soft shadows and with the light that surfaces pass on to each other. A red wall makes the floor beside it a little red.
@@ -116,7 +130,7 @@ The light of a map is calculated once, with soft shadows and with the light that
 | `cone` | 60 | Angle of a spotlight in degrees, from edge to edge |
 
 - **Shining surfaces:** the texture `lamp` lights up its surroundings, and so does any [material](materials.md) with `light`. This looks best for lamps that players can see.
-- **Sky and sun** come in through windows and missing ceilings. A closed map gets none. The sky shows as an even color until [it can be drawn](https://github.com/Redouane64/Isotop/issues/20).
+- **Sky and sun** come in through windows and missing ceilings. A closed map gets none.
 - **Glass** colors the light that goes through it, and a fence weakens it.
 - **What moves**, such as a door, casts no shadow and lights up nothing.
 - `ambient 255 255 255` shows a map without any shadows.

@@ -15,6 +15,7 @@ pub mod pieces;
 pub mod scene;
 pub mod session;
 mod shapes;
+mod sky;
 mod sounds;
 pub mod view;
 mod views;
@@ -320,10 +321,8 @@ impl App for Client {
         renderer.render(&Frame {
             camera,
             fog: self.scene.as_ref().and_then(|s| s.fog(camera.position)),
-            clear: self
-                .scene
-                .as_ref()
-                .map_or([0.0; 3], |scene| scene.background),
+            clear: [0.0; 3],
+            sky: self.scene.as_ref().and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
         })?;
