@@ -550,6 +550,54 @@ fn scripted_moves_use_a_button() {
 }
 
 #[test]
+fn a_picture_shows_the_effects_that_the_player_sees() {
+    let agent = Agent::new("effects");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\n\
+        box min 5 -9 0 max 6 9 9 texture tiles\nentity bomb name bomb";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let script = "entity_type('bomb', 'x')\nstate('done', false, 'x')\nfunction tick(self)
+        if time() < 1 or get(self, 'done') then return end
+        set(self, 'done', true)
+        flash_screen(vector.create(255, 0, 0), 1)
+        shake_screen(vector.zero, 5, 4)
+        show_message('The bomb went off', 3)
+    end";
+    fs::create_dir_all(agent.0.join("game/scripts")).unwrap();
+    fs::write(agent.0.join("game/scripts/bomb.luau"), script).unwrap();
+    agent.done(&[
+        "screenshot",
+        "--folder",
+        "game",
+        "--renderer",
+        "soft",
+        "--output",
+        "over.png",
+        "--moves",
+        r#"[{ "seconds": 1.2 }, { "seconds": 1 }, { "seconds": 3 }]"#,
+        "--also",
+        r#"[{ "after": 0, "output": "before.png" },
+            { "after": 1, "output": "flash.png" },
+            { "after": 1, "output": "side.png", "position": [0, -4, 1], "facing": 0 },
+            { "after": 2, "output": "message.png" }]"#,
+    ]);
+    let is_red = |file| {
+        let place = (600 * 1280 + 640) * 4;
+        let [r, g, _] = agent.picture(file)[place..place + 3] else {
+            unreachable!()
+        };
+        r > 200 && g < 100
+    };
+    assert!(is_red("flash.png"));
+    assert!(!is_red("side.png") && !is_red("message.png"));
+    // Everything is over in the end.
+    let before = agent.picture("before.png");
+    assert_ne!(before, agent.picture("message.png"));
+    assert_eq!(before, agent.picture("over.png"));
+}
+
+#[test]
 fn a_player_is_seen_from_elsewhere_and_breaks_things() {
     let agent = Agent::new("breaks");
     agent.create_game();
