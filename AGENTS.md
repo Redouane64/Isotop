@@ -57,7 +57,7 @@ When a finished feature can be seen, add pictures of it:
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
-- After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Add fonts and other files made by others to the same list.
+- After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
 - Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it.
 

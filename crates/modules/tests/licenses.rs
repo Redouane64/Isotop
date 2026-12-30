@@ -62,6 +62,11 @@ const OTHERS: &[(&str, &str, &str)] = &[
         "modules/tests/licenses/wayland-protocol-files.txt",
         "platform_winit",
     ),
+    (
+        "Khronos EGL registry",
+        "modules/tests/licenses/egl-registry.txt",
+        "render_gl",
+    ),
 ];
 
 const UPDATE: &str = "UPDATE_DOCS=1 cargo test -p modules --test licenses -- --include-ignored";

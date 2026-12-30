@@ -86,6 +86,8 @@ They are in `licenses.txt` in the folder of each program's crate. A test finds t
 
     UPDATE_DOCS=1 cargo test -p modules --test licenses -- --include-ignored
 
+If `licenses.txt` has a conflict after a merge, solve those in `Cargo.toml` and `Cargo.lock` first. Then run the same command, which writes the file anew, and don't edit it by hand.
+
 It may download libraries that only other systems need. What isn't a library, such as a font, belongs in the list `OTHERS` in `crates/modules/tests/licenses.rs`.
 
 ## Safety
