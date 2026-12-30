@@ -59,7 +59,7 @@ A new file for a name that had none only appears when the map is opened again. T
 
 `Physics::move_player` returns what the player stands on as a number, the position of the name in `Map::textures`. The physics knows nothing else about materials. `Client::stands_on` and `Scene::made_of` turn the number into the `surface` of the material, and `run-game` shows it after each move. The engine's own textures are `stone`, `wood` or `metal`.
 
-Nothing uses the names yet, so any are allowed.
+`wood`, `glass`, `metal` and `stone` also decide [what something breaks into](maps.md#things-that-break). Any other name is allowed.
 
 ## For programs
 

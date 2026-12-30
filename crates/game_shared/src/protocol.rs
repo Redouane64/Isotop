@@ -31,7 +31,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::FRAC_PI_2;
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 9;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -106,7 +106,7 @@ pub struct Snapshot {
     pub you: PlayerState,
     pub others: Vec<Other>,
     /// How some of the map's movers move, each until a newer one arrives. Movers
-    /// that never left their place are not sent.
+    /// that never left their place are not sent. `Motion::broke` tells what broke.
     pub motions: Vec<(u16, Motion)>,
     /// The movers that were pressed as buttons lately, and how many ticks before
     /// `tick`. Each comes in several snapshots, because packets get lost.

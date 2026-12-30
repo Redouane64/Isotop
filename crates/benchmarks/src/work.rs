@@ -7,6 +7,7 @@ use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
 use game_client::gait::IDLE;
 use game_client::loading::Contents;
+use game_client::pieces::{MAX_PIECES, Pieces};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_client::view::View;
@@ -22,6 +23,7 @@ use net_noise::{Guest, Host, ServerKey};
 use physics_api::{Bounds, Command, PlayerState};
 use render_api::{Frame, Material, Overlay, Renderer, Target};
 use std::cell::Cell;
+use std::fmt::Write;
 use std::hint::black_box;
 use std::rc::Rc;
 use std::time::Duration;
@@ -288,6 +290,65 @@ pub fn multiplayer() -> Box<dyn FnMut()> {
     // Joining loads the map, which is measured elsewhere.
     play(2 * TICKS_PER_SECOND);
     Box::new(move || play(5 * TICKS_PER_SECOND))
+}
+
+/// As many pieces as there can be fall onto a field with thousands of shapes and
+/// come to rest, in three seconds.
+pub fn pieces_field() -> Box<dyn FnMut()> {
+    let mut text = map::field(80);
+    for i in 0..8 {
+        let x = i * 6;
+        writeln!(text, "entity crate name c{i}").unwrap();
+        writeln!(
+            text,
+            "box min {x} 0 3 max {} 2 5 texture crate entity c{i}",
+            x + 2
+        )
+        .unwrap();
+    }
+    let load_map = move || map_text::parse(text.as_bytes()).unwrap();
+    let mut entity_types = EntityTypes::default();
+    let breaks = EntityType::new("crate", "Breaks after a second").needs_shapes();
+    let breaks = breaks.logic(
+        |world, id| match world.steps() / u64::from(TICKS_PER_SECOND) {
+            0 => Ok(()),
+            _ => world.shatter(id),
+        },
+    );
+    entity_types.register(breaks).unwrap();
+    let network = Network::default();
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let config = Config {
+        map: &load_map(),
+        map_name: "field".into(),
+        map_checksum: 1,
+        max_players: 1,
+        entity_types,
+    };
+    let physics = physics_classic::BACKEND;
+    let mut server = Server::new(Box::new(endpoint), physics, config).unwrap();
+    let load_map = Box::new(move |_: &str| Ok((load_map(), 1)));
+    let endpoint = Box::new(network.endpoint());
+    let mut client = Session::new(endpoint, address, physics, load_map).unwrap();
+    let mut pieces = Pieces::default();
+    let mut now = Duration::ZERO;
+    while pieces.iter().count() < MAX_PIECES {
+        now += TICK;
+        network.advance(TICK);
+        server.update(now);
+        client.update(now, Command::default()).unwrap();
+        pieces.follow(&mut client, now, |_| None);
+        assert!(now.as_secs() < 5);
+    }
+    Box::new(move || {
+        for _ in 0..180 {
+            now += Duration::from_secs(1) / 60;
+            pieces.follow(&mut client, now, |_| None);
+        }
+        let resting = pieces.iter().filter(|piece| piece.is_at_rest()).count();
+        assert!(resting > MAX_PIECES / 2, "{resting}");
+    })
 }
 
 /// Gets a map ready to draw. Without lamps, because calculating their light is

@@ -163,7 +163,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
 | `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
-| `breakable` | Disappears for good when it is activated. Weapons can't break it yet. | yes | yes |
+| `breakable` | [Breaks into pieces](#things-that-break) when it is activated. Weapons can't break it yet. | yes | yes |
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
@@ -202,12 +202,25 @@ Properties of `train`, `stop` and `breakable`:
 | `target` of a stop | none | Names of what the train activates when it arrives |
 | `target` of a breakable | none | Names of what it activates when it breaks |
 | `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
+| `pieces` of a breakable | as its materials say | `wood`, `glass`, `metal` or `stone`: what it breaks into, and how that sounds |
 
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
 - Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
 - Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
+
+### Things that break
+
+    entity breakable  name pane  touch true
+    box min 1.5 -3.5 0  max 5.9 -3.46 2.6  texture glass  entity pane
+
+![A stack of crates that has just burst into boards](screenshots/breaking-crate.png)
+
+- Each shape breaks into 6 to 36 pieces, more the larger it is. They fall, bounce, stay on floors and on slopes up to 45 degrees, and shrink away after 4 to 7 seconds.
+- The [`surface`](materials.md#settings) of its material decides what the pieces look like: `wood`, `glass`, `metal` or `stone`, and stone for anything else. The engine's own textures have one. `pieces` chooses for all shapes of the entity.
+- There are 256 pieces at most. When more things break, the oldest pieces disappear.
+- Pieces are only for show. Players walk through them, each sees slightly different ones, and who joins later sees only that the object is gone.
 
 ### The use key
 
