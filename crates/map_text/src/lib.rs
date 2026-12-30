@@ -315,7 +315,10 @@ fn statement(
         "ladder" => ladder(map, words),
         "water" => water(map, words),
         _ if let Some(kind) = shapes::kind(kind) => {
-            let (brushes, entity) = kind.make(map, words)?;
+            let (mut brushes, entity) = kind.make(map, words)?;
+            for brush in &mut brushes {
+                brush.line = Some(line);
+            }
             if map.brushes.len() + parts.len() + brushes.len() > MAX_BRUSHES {
                 return Err("too many shapes".into());
             }

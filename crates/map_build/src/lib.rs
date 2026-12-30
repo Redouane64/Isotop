@@ -15,6 +15,7 @@
 
 mod air;
 mod file;
+mod flicker;
 mod lamps;
 mod pieces;
 mod rays;
@@ -27,6 +28,7 @@ mod workers;
 
 pub use air::{Air, Cube, SIDES};
 pub use file::light;
+pub use flicker::{Flicker, flickers};
 pub use surface::Surface;
 
 use glam::{Vec2, Vec3, Vec4};

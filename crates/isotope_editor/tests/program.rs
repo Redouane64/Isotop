@@ -212,6 +212,37 @@ fn hidden_rooms_are_not_drawn_and_leaks_are_reported() {
 }
 
 #[test]
+fn shapes_that_flicker_are_reported_with_their_lines() {
+    let agent = Agent::new("flicker");
+    agent.create_game();
+    let mut map = String::from(
+        "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a\n\
+         box min 0 0 -0.5 max 3 2 0 texture b\n",
+    );
+    let warnings = |map: &str| {
+        fs::write(agent.0.join("game/maps/start.map"), map).unwrap();
+        let compiled = agent.done(&["compile-map", "--folder", "game", "--quality", "preview"]);
+        let all = compiled["warnings"].as_array().unwrap().clone();
+        let is_flicker = |w: &Value| w["message"].as_str().unwrap().contains("flicker");
+        all.into_iter().filter(is_flicker).collect::<Vec<_>>()
+    };
+    let found = warnings(&map);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["file"], "game/maps/start.map");
+    assert_eq!(found[0]["line"], 4);
+    let message = found[0]["message"].as_str().unwrap();
+    let expected = "the shapes on lines 3 and 4 flicker at 1.5 1 0: 6.0 m\u{b2}";
+    assert!(message.starts_with(expected), "{message}");
+    // Only the worst are listed.
+    for y in 0..24 {
+        map += &format!("box min -5 {y}e-1 -0.5 max -4 {y}.5e-1 0 texture b\n");
+    }
+    let found = warnings(&map);
+    assert_eq!(found.len(), 21);
+    assert_eq!(found[20]["message"], "5 more pairs of shapes flicker");
+}
+
+#[test]
 fn errors_name_the_file_the_line_and_a_fix() {
     let agent = Agent::new("errors");
     agent.create_game();

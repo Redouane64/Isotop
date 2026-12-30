@@ -255,7 +255,8 @@ light at 18.4 -9.4 2  color 255 226 184  brightness 1.8  radius 9
 
 # ---- Store: x 14.5 to 24, y -4.6 to 8, 3 metres high ----
 
-box min 14.5 -5 -0.5   max 24.4 8.4 0       texture floor
+box min 14.5 -4.9 -0.5 max 24.4 8.4 0       texture floor
+box min 17 -5 -0.5     max 24.4 -4.9 0      texture floor
 box min 14.5 -5 -2.4   max 17.4 -4.6 3.5    texture wall    # south, with a doorway
 box min 19.4 -5 0      max 24.4 -4.6 3.5    texture wall
 box min 17.4 -5 2.4    max 19.4 -4.6 3.5    texture wall

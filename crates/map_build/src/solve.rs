@@ -201,7 +201,8 @@ impl<'a> Scene<'a> {
                 Some(_) => vec![face.corners().to_vec()],
                 None => {
                     let (solid, rays) = (&self.solid_brushes, &self.solid);
-                    let open = pieces::open_parts(face, brush, solid, rays, &mut cuts);
+                    let (corners, normal) = (face.corners(), face.plane.normal);
+                    let open = pieces::open_parts(corners, normal, brush, solid, rays, &mut cuts);
                     match self.water(brush) {
                         Some(volume) => self.open_water(volume, open, &mut cuts),
                         None => open,

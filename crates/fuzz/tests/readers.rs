@@ -83,6 +83,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build",
     ),
     (
+        "game_client::sky::Backdrop::for_map",
+        "takes a map that was checked, and leaves its picture to content",
+    ),
+    (
         "game_client::sounds::Sounds::follow",
         "takes a map that was checked, and only looks where its shapes are",
     ),

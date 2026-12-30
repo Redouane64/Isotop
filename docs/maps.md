@@ -190,6 +190,12 @@ A map can have holes to the outside. `compile-map` warns about one and says wher
 
 Close the hole with a shape. The game works without that, but a player can fall out, and rooms may see each other through the outside, which costs speed. Ignore the warning if the map is open on purpose, such as a yard without a ceiling. Holes narrower than 0.25 metres may be missed, and wider ones in maps of more than 60,000 cubic metres.
 
+### Faces that flicker
+
+Where two shapes have a face in the same plane, facing the same way, both are drawn. If they show different pictures there, they flicker when the player moves. `compile-map` warns about it, with the lines of both shapes: `the shapes on lines 258 and 259 flicker at 15.55 -5 -0.25`. Cut one of them back so that they only touch, or move it by 1 cm. The same texture that goes on without a shift is fine, as is what other shapes cover or nobody can see. Shapes that move are not checked.
+
+The 20 largest places are listed, and then how many more there are.
+
 ## Entities
 
     entity relay  name both  target "hall cargo"  delay 1.5
