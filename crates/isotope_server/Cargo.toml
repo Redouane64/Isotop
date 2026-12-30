@@ -13,6 +13,10 @@ layer = "program"
 name = "isotope-server"
 path = "src/main.rs"
 
+[features]
+# Off until scripts have something to do.
+luau = ["dep:script_luau"]
+
 [dependencies]
 content.workspace = true
 diagnostics.workspace = true
@@ -27,6 +31,7 @@ net_udp.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
 project.workspace = true
+script_luau = { workspace = true, optional = true }
 tracing.workspace = true
 world.workspace = true
 

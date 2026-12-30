@@ -5,7 +5,7 @@ use crate::map;
 use assets::{Assets, Importers};
 use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
-use game_client::gait::Animation;
+use game_client::gait::IDLE;
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_client::view::View;
@@ -240,7 +240,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
             position: spawn.position,
             yaw: spawn.yaw,
             ducked: false,
-            animation: Animation::IDLE,
+            animations: vec![IDLE],
         })
         .collect();
     let figures = scene.pose(&figures, &[]);

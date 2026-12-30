@@ -148,7 +148,7 @@ fn play_together(network: Network) {
     }
     for (own, viewer) in [(&a, &b), (&b, &a)] {
         let own = own.player().unwrap().position;
-        let [seen] = viewer.figures(game.now)[..] else {
+        let [ref seen] = viewer.figures(game.now)[..] else {
             panic!("exactly one other player should be visible");
         };
         assert!(seen.position.distance(own) < 0.01, "{seen:?} is at {own}");

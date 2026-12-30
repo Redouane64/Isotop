@@ -3,11 +3,10 @@
 
 //! What the player sees: the map, and the other players.
 
-use crate::gait::Animation;
 use crate::loading::{Contents, Surface};
 use crate::model;
 use crate::view::View;
-use assets::{Assets, Model, Texture};
+use assets::{Assets, Model, Playing, Texture};
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
 use map_build::{PAGE_SIZE, Part, Quality, Settings};
@@ -62,12 +61,13 @@ pub struct Statistics {
 }
 
 /// Another player, as shown on screen.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Figure {
     pub position: Vec3,
     pub yaw: f32,
     pub ducked: bool,
-    pub animation: Animation,
+    /// Each covers those before it, while one fades into the next.
+    pub animations: Vec<Playing>,
 }
 
 /// A figure with everything that a renderer needs to know, from `Scene::pose`.
@@ -300,7 +300,7 @@ impl Scene {
         found.map(|(_, light)| light)
     }
 
-    /// Moves every figure as its animation says, and finds the light on it.
+    /// Moves every figure as its animations say, and finds the light on it.
     /// `movers` are as in `draws`.
     pub fn pose(&self, figures: &[Figure], movers: &[Vec3]) -> Vec<Posed> {
         let pose = |figure: &Figure| {
@@ -310,15 +310,13 @@ impl Scene {
             };
             let light = light.unwrap_or(NO_FLOOR_LIGHT);
             Posed {
-                figure: *figure,
+                figure: figure.clone(),
                 bones: self.model.as_ref().map_or_else(Vec::new, |model| {
                     let Some(skeleton) = &model.skeleton else {
                         return model::still(model);
                     };
-                    let mut animations = skeleton.animations.iter();
-                    let animation = animations.find(|a| a.name == figure.animation.name);
-                    let seconds = animation.map_or(0.0, |a| figure.animation.at(a.seconds()));
-                    skeleton.matrices(animation, seconds)
+                    let pose = skeleton.mixed_pose(&figure.animations);
+                    pose.matrices(skeleton)
                 }),
                 light: ModelLight {
                     towards: LIGHT.normalize(),

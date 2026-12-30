@@ -278,7 +278,7 @@ fn take(
     let camera = camera(position, yaw, shot.pitch.to_radians());
     let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
     // From the player's own eyes, the figure would hide everything.
-    let figure = now.figure.filter(|_| shot.position.is_some());
+    let figure = now.figure.clone().filter(|_| shot.position.is_some());
     let posed = scene.pose(figure.as_slice(), &now.movers);
     let draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     let frame = Frame {

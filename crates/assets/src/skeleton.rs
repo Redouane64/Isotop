@@ -7,8 +7,8 @@ use std::collections::HashSet;
 
 use glam::{Mat4, Quat, Vec3, Vec4};
 
-use crate::Mistake;
 use crate::rest::Rest;
+use crate::{Mistake, Pose};
 
 /// What moves the points of a model.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,23 +113,21 @@ impl Skeleton {
     pub const MAX_SECONDS: f32 = 3600.0;
     const MAX_NAME_BYTES: usize = u8::MAX as usize;
 
-    /// For each bone, what moves the points that follow it. With an animation of
-    /// this skeleton, as it is after that many seconds: before its start and
-    /// after its end, it stands still.
-    pub fn matrices(&self, animation: Option<&Animation>, seconds: f32) -> Vec<Mat4> {
+    /// With an animation of this skeleton, as it is after that many seconds:
+    /// before its start and after its end, it stands still.
+    pub fn pose(&self, animation: Option<&Animation>, seconds: f32) -> Pose {
         let mut pose: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
         for track in animation.iter().flat_map(|animation| &animation.tracks) {
             if let Some(bone) = pose.get_mut(usize::from(track.bone)) {
                 track.apply(seconds, bone);
             }
         }
-        let mut places: Vec<Mat4> = Vec::with_capacity(self.bones.len());
-        for (bone, transform) in self.bones.iter().zip(pose) {
-            let parent = bone.parent.map(|parent| places[usize::from(parent)]);
-            places.push(parent.unwrap_or(Mat4::IDENTITY) * transform.matrix());
-        }
-        let bones = self.bones.iter().zip(places);
-        bones.map(|(bone, place)| place * bone.to_bone).collect()
+        Pose(pose)
+    }
+
+    /// `Pose::matrices` of `pose`, for a single animation.
+    pub fn matrices(&self, animation: Option<&Animation>, seconds: f32) -> Vec<Mat4> {
+        self.pose(animation, seconds).matrices(self)
     }
 
     /// Importers call this before they make room for more bones.
@@ -389,7 +387,7 @@ impl Values {
 /// Turns the short way round, at the same speed all the way. As `Quat::slerp`,
 /// but without the functions of the system, so that the poses of servers and
 /// players differ by no more than rounding.
-fn turn(from: Quat, to: Quat, share: f32) -> Quat {
+pub(crate) fn turn(from: Quat, to: Quat, share: f32) -> Quat {
     let dot = from.dot(to);
     let to = if dot < 0.0 { -to } else { to };
     let angle = libm::acosf(dot.abs().min(1.0));

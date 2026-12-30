@@ -22,6 +22,8 @@ On Linux, building it needs a C compiler, `pkg-config` and the headers of ALSA:
     sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel      # Fedora
     sudo apt-get install gcc pkg-config libasound2-dev          # Debian and Ubuntu
 
+[Luau scripts](docs/scripts.md) also need a C++ compiler, `gcc-c++` or `g++`. No program contains them yet, but the tests of the whole workspace do.
+
 The game itself starts in the first room:
 
     cargo run --release -p isotope_game                          # play alone
@@ -56,7 +58,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
-| `script_api` | Interface for scripting languages, not used by the game yet: `script_checks` tests a language, `script_toy` is one for tests |
+| `script_api` | Interface for scripting languages, not used by the game yet: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |
