@@ -10,9 +10,11 @@ mod play;
 mod reduce;
 mod screenshot;
 
-use commands::{Commands, Context, RegisterError};
+use commands::{Command, Commands, Context, RegisterError};
 use modules::{Module, Registry};
 use project::Workspace;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// What this program is made of. Renderers are in order of preference, and Cargo
@@ -35,13 +37,30 @@ pub const MODULES: &[&dyn Module] = &[
     &script_luau::LuauModule,
 ];
 
+/// `crates/modules/tests/licenses.rs` writes this file.
+const LICENSES: &str = include_str!("../licenses.txt");
+
+#[derive(Deserialize, JsonSchema)]
+struct NoInput {}
+
+#[derive(Serialize, JsonSchema)]
+struct Licenses {
+    /// Each license text, after the names of what it belongs to.
+    text: &'static str,
+}
+
 /// Every command of this program: those that modules put in the registry, those
-/// for projects, and those for maps.
+/// for projects, those for maps, and the one for licenses.
 pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let mut commands: Commands = registry.take().unwrap_or_default();
     for command in project::commands().into_iter().chain(maps::commands()) {
         commands.register(command)?;
     }
+    commands.register(Command::read_only(
+        "show-licenses",
+        "Shows the licenses of this program and of everything it contains. The text is long.",
+        |_, _: NoInput| Ok(Licenses { text: LICENSES }),
+    ))?;
     Ok(commands)
 }
 

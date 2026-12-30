@@ -115,7 +115,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then end=.exe; else end=; fi
           mkdir programs
-          cp LICENSE crates/ui/fonts/OFL.txt crates/script_luau/licenses/*.txt target/release/isotope-{editor,game,server}$end programs
+          cp target/release/isotope-{editor,game,server}$end programs
           if [ "$RUNNER_OS" = Windows ]; then
             mv programs dist
           else
