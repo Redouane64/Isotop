@@ -33,8 +33,10 @@
 //! # Ok::<(), String>(())
 //! ```
 
+mod aim;
 mod arm;
 
+pub use aim::{Aim, aim};
 pub use arm::{Arm, CAMERA_HALF};
 
 use glam::Vec3;

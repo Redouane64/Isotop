@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use camera_api::{CameraMode, CameraType, Cameras, Placement, Player};
+use camera_api::{Aim, CameraMode, CameraType, Cameras, Placement, Player};
+use glam::Vec3;
 use physics_api::Physics;
 use std::time::Duration;
+
+struct Last {
+    at: Duration,
+    placement: Placement,
+    /// It was at the player's eyes and looked where they do.
+    is_at_eyes: bool,
+}
 
 /// The camera that the player has chosen, among those that the game allows.
 pub struct Chosen {
     types: Vec<CameraType>,
     current: usize,
     mode: Box<dyn CameraMode>,
-    /// When it was placed last, and where.
-    last: Option<(Duration, Placement)>,
+    last: Option<Last>,
 }
 
 impl Chosen {
@@ -40,15 +47,28 @@ impl Chosen {
 
     /// Call it for every picture.
     pub fn place(&mut self, player: &Player, physics: &dyn Physics, now: Duration) -> Placement {
-        let since = self.last.map_or(now, |(last, _)| last);
+        let since = self.last.as_ref().map_or(now, |last| last.at);
         let seconds = now.saturating_sub(since).as_secs_f32();
         let placement = self.mode.place(player, physics, seconds);
-        self.last = Some((now, placement));
+        self.last = Some(Last {
+            at: now,
+            placement,
+            is_at_eyes: (placement.position, placement.yaw, placement.pitch)
+                == (player.eye, player.yaw, player.pitch),
+        });
         placement
     }
 
     /// Where the camera of the last picture was.
     pub fn last(&self) -> Option<&Placement> {
-        self.last.as_ref().map(|(_, placement)| placement)
+        self.last.as_ref().map(|last| &last.placement)
+    }
+
+    /// Where a player with their eyes at `eye` has to look to see what was under
+    /// the crosshair in the last picture. `None` if the camera was at their eyes,
+    /// and so they look there already.
+    pub fn aim(&self, eye: Vec3, physics: &dyn Physics) -> Option<Aim> {
+        let last = self.last.as_ref().filter(|last| !last.is_at_eyes)?;
+        Some(camera_api::aim(&last.placement, eye, physics))
     }
 }

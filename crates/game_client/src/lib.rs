@@ -25,11 +25,11 @@ mod water;
 
 use assets::Assets;
 use audio_api::Audio;
-use camera_api::{Cameras, Placement, Player};
+use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use content::Found;
 use effects::Effects;
-use glam::Vec3;
+use glam::{Vec3, vec2};
 use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
@@ -189,7 +189,7 @@ impl Client {
         let held = |key| self.scene.is_some() && self.held.contains(&key);
         let speed = if held(Key::Shift) { WALK } else { RUN };
         let axis = |plus, minus| (i8::from(held(plus)) - i8::from(held(minus))) * speed;
-        Command {
+        let command = Command {
             forward: axis(Key::Letter('W'), Key::Letter('S')),
             side: axis(Key::Letter('D'), Key::Letter('A')),
             yaw: self.yaw,
@@ -197,7 +197,17 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
+        };
+        match self.aim().filter(|_| command.use_key) {
+            Some(aim) => looking(command, aim.yaw, aim.pitch),
+            None => command,
         }
+    }
+
+    /// What is under the crosshair, for a camera that is not at the eyes.
+    fn aim(&self) -> Option<Aim> {
+        let eye = self.session.player()?.eye();
+        self.camera.aim(eye, self.session.physics()?)
     }
 
     /// Starts to prepare the map once it is known, shows how far that is, and
@@ -230,6 +240,21 @@ impl Client {
         } else {
             "Isotope - click to look around"
         });
+    }
+}
+
+/// The same command for a player who looks elsewhere but walks the same way.
+fn looking(command: Command, yaw: f32, pitch: f32) -> Command {
+    let (sin, cos) = (command.yaw - yaw).sin_cos();
+    let way = vec2(command.forward.into(), command.side.into());
+    // Diagonally, both can be at their most. No player gets faster by that.
+    let way = way.clamp_length_max(RUN.into());
+    Command {
+        forward: (way.x * cos + way.y * sin).round() as i8,
+        side: (way.y * cos - way.x * sin).round() as i8,
+        yaw,
+        pitch,
+        ..command
     }
 }
 
@@ -386,5 +411,34 @@ impl App for Client {
 impl Drop for Client {
     fn drop(&mut self) {
         self.session.leave();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_looks_elsewhere_walks_the_same_way() {
+        // As the physics does it.
+        let way = |command: &Command| {
+            let (sin, cos) = command.yaw.sin_cos();
+            let forward = vec2(cos, sin) * f32::from(command.forward);
+            let side = vec2(sin, -cos) * f32::from(command.side);
+            ((forward + side) / 127.0).clamp_length_max(1.0)
+        };
+        for (forward, side) in [(127, 0), (0, -127), (127, 127), (-50, 50), (50, 0), (0, 0)] {
+            let command = Command {
+                forward,
+                side,
+                yaw: 1.0,
+                ..Default::default()
+            };
+            for yaw in [-3.0, 0.0, 0.8, 1.0, 1.2, 2.5, 6.0] {
+                let other = looking(command, yaw, 0.5);
+                assert_eq!((other.yaw, other.pitch), (yaw, 0.5));
+                assert!(way(&other).distance(way(&command)) < 0.01, "{other:?}");
+            }
+        }
     }
 }
