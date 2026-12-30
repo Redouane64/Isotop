@@ -1,2 +1,4 @@
 # Built into the programs, which should print the same on every system.
 crates/*/licenses.txt text eol=lf
+# Tests look for whole lines in them.
+*.luau text eol=lf
