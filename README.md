@@ -59,7 +59,8 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
-| `script_api` | Interface for scripting languages, not used by the game yet: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
+| `game_scripts` | Lets [scripts](docs/scripts.md) define what entities do |
+| `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |
