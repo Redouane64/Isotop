@@ -17,6 +17,7 @@ tracing.workspace = true
 [dev-dependencies]
 assets.workspace = true
 game_client.workspace = true
+game_shared.workspace = true
 map_text.workspace = true
 render_api.workspace = true
 render_soft.workspace = true

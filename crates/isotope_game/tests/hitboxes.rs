@@ -105,7 +105,7 @@ fn command(second: f32) -> Command {
         },
         // Changes every quarter of a second.
         7 => Command {
-            forward: if (second * 4.0) as u32 % 2 == 0 {
+            forward: if ((second * 4.0) as u32).is_multiple_of(2) {
                 127
             } else {
                 -127

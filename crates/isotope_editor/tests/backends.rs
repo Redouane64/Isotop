@@ -4,9 +4,9 @@
 //! Every backend must pass these. A new renderer is done when it does.
 
 use assets::{Assets, Model, Name, Point, Skin, Source, Stamp};
-use game_client::gait::IDLE;
 use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
+use game_shared::gait::IDLE;
 use glam::{Mat4, Vec3};
 use modules::assemble;
 use render_api::*;
