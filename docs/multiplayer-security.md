@@ -7,7 +7,7 @@ What a server does about forged, repeated and excessive packets, and what it can
 1. The client sends a greeting of 64 bytes. The server answers with a token of 21 bytes and remembers nothing about that client.
 2. The client sends the token back. Only someone who receives packets at that address can do so, and only for 10 to 20 seconds.
 3. The server gives the client a place and a random session number, which every later packet must carry, from the same address.
-4. Snapshots start once the first input with that number arrives.
+4. Snapshots start at once, but stop after a second if no input with that number arrives.
 
 The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the address, the client's own random number and the time. The key is random and new at every start.
 

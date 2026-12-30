@@ -77,6 +77,10 @@ const ALL_JOINS: Rate = Rate {
 /// One address may take half of the places, but at least this many, so that
 /// friends behind one router can play together.
 const MIN_PLACES_PER_ADDRESS: usize = 4;
+/// Whoever joins gets snapshots for this long before any input has arrived, so
+/// that the game starts at once. Longer would let a repeated old packet send
+/// someone a stream of them.
+const HEAD_START: Duration = Duration::from_secs(1);
 /// Someone heard from this lately is still playing.
 const ACTIVE: Duration = Duration::from_secs(2);
 /// More packets than this in one update mean a flood. The system only keeps a
@@ -134,8 +138,7 @@ struct Player {
     last_run: u32,
     credit: u32,
     last_heard: Duration,
-    /// Input has arrived. Until then the player gets nothing but the welcome,
-    /// so a repeated old packet cannot start a stream of snapshots.
+    /// Input has arrived.
     playing: bool,
     inputs: Allowance,
 }
@@ -610,9 +613,10 @@ impl Server {
         let presses = self.movers.presses(self.tick, &self.world);
         let mut packets = Vec::new();
         for (id, player) in self.players.iter().enumerate() {
-            let Some(player) = player.as_ref().filter(|p| p.playing) else {
+            let Some(player) = player else { continue };
+            if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
-            };
+            }
             let others = everyone.iter().filter(|o| usize::from(o.id) != id);
             let message = ToClient::Snapshot {
                 session: player.session,
