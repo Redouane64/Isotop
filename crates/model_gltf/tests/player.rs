@@ -116,12 +116,10 @@ fn bones(model: &Model, playing: &[Playing]) -> Vec<(Quat, Vec3)> {
     bones.collect()
 }
 
-/// Every animation fades into every other one, which is interrupted halfway by a
-/// third. From one frame to the next, no bone may turn or move further than the
-/// fastest of the animations does alone, and its part of the way between them.
-#[test]
-fn no_bone_jumps_while_animations_fade() {
-    const FADE: f64 = 0.2;
+const FADE: f64 = 0.2;
+
+/// One of the 343 ways to choose three animations of a player.
+fn clips(i: usize) -> [Clip; 3] {
     const NAMES: [&str; 7] = [
         "idle",
         "walk",
@@ -131,11 +129,18 @@ fn no_bone_jumps_while_animations_fade() {
         "jump",
         "climb",
     ];
-    let model = player();
-    let clip = |i: usize| Clip {
+    [i, i / 7, i / 49].map(|i| Clip {
         name: NAMES[i % 7],
         repeats: NAMES[i % 7] != "jump",
-    };
+    })
+}
+
+/// Every animation fades into every other one, which is interrupted halfway by a
+/// third. From one frame to the next, no bone may turn or move further than the
+/// fastest of the animations does alone, and its part of the way between them.
+#[test]
+fn no_bone_jumps_while_animations_fade() {
+    let model = player();
     let distances = |a: &[(Quat, Vec3)], b: &[(Quat, Vec3)]| -> Vec<[f32; 2]> {
         let pairs = a.iter().zip(b);
         let distances = pairs.map(|(a, b)| [a.0.angle_between(b.0), a.1.distance(b.1)]);
@@ -145,7 +150,7 @@ fn no_bone_jumps_while_animations_fade() {
         .iter()
         .flat_map(|f| (0..343).map(move |i| (f, i)))
     {
-        let clips = [clip(i), clip(i / 7), clip(i / 49)];
+        let clips = clips(i);
         let [first, second, third] = clips;
         let mut playback = Playback::new(first, 0.3, 0.0);
         let mut single = clips.map(|clip| Playback::new(clip, 0.3, 0.0));
@@ -169,16 +174,13 @@ fn no_bone_jumps_while_animations_fade() {
                 // How much shares change in a frame at most: one by up to 1.5 / FADE a
                 // second, and a bit more while two change at once.
                 let change = (2.0 / (FADE * frames)) as f32;
-                for (bone, moved) in moved.iter().enumerate() {
+                // The next test looks at the root.
+                for (bone, moved) in moved.iter().enumerate().skip(1) {
                     for kind in 0..2 {
                         let most = |all: &[Vec<[f32; 2]>; 3]| {
                             all.iter().map(|d| d[bone][kind]).fold(0.0, f32::max)
                         };
-                        let mut allowed = most(&own) + most(&apart) * change + 0.002;
-                        if bone == 0 {
-                            // The hips also move to keep the feet on the ground.
-                            allowed += 2.0 / *frames as f32;
-                        }
+                        let allowed = most(&own) + most(&apart) * change + 0.002;
                         assert!(
                             moved[kind] <= allowed,
                             "{clips:?} at {time}: bone {bone} by {} and not {allowed}",
@@ -190,6 +192,33 @@ fn no_bone_jumps_while_animations_fade() {
             last = Some((shown, alone));
         }
     }
+}
+
+/// No animation moves the root, which only lifts the player to keep the feet on
+/// the ground. That can be fast, as from ducking to running, but never at once: a
+/// thousandth of a second later, it is less than a centimetre away.
+#[test]
+fn the_ground_lifts_players_without_a_jump() {
+    let model = player();
+    let mut highest = 0.0f32;
+    for i in 0..343 {
+        let [first, second, third] = clips(i);
+        let mut playback = Playback::new(first, 0.3, 0.0);
+        playback.play(second, 0.0, FADE, 0.0);
+        let mut last = 0.0;
+        for frame in 0..=300 {
+            if frame == 100 {
+                playback.play(third, 0.0, FADE, 0.1);
+            }
+            let time = f64::from(frame) / 1000.0;
+            let root = bones(&model, &playback.at(time))[0].1.z;
+            let moved = (root - last).abs();
+            assert!(moved < 0.01, "{:?} at {time}: {moved}", clips(i));
+            last = root;
+            highest = highest.max(root);
+        }
+    }
+    assert!(highest > 0.05, "{highest}");
 }
 
 /// How fast what touches the ground slides on average, as a share of the speed of
