@@ -64,6 +64,7 @@ pub fn make(kind: &str, seed: u64) -> Map {
         _ => panic!("there is no such kind"),
     }
     maker.doors();
+    maker.pools();
     map_text::parse(maker.text.as_bytes()).unwrap()
 }
 
@@ -241,6 +242,25 @@ impl Maker {
                 self.text,
                 "entity door name door{i}
                 box min {} {} {} max {} {} {} texture metal entity door{i}",
+                low.x, low.y, low.z, high.x, high.y, high.z
+            )
+            .unwrap();
+        }
+    }
+
+    /// Water around the spawns. Some of it is in walls, or reaches out of the map.
+    fn pools(&mut self) {
+        let map = map_text::parse(self.text.as_bytes()).unwrap();
+        for _ in 0..3 {
+            let spawn = map.spawns[self.chance.next() as usize % map.spawns.len()];
+            let low = self.chance.point(Vec3::new(-9.0, -9.0, -1.0), Vec3::ZERO);
+            let high = self
+                .chance
+                .point(Vec3::splat(0.2), Vec3::new(9.0, 9.0, 2.5));
+            let (low, high) = (spawn.position + low, spawn.position + high);
+            writeln!(
+                self.text,
+                "water min {} {} {} max {} {} {} texture tiles",
                 low.x, low.y, low.z, high.x, high.y, high.z
             )
             .unwrap();

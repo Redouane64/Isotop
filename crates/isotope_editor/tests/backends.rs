@@ -224,19 +224,17 @@ fn draw_with(
     let map = (map_text::FORMAT.parse)(map.as_bytes()).unwrap();
     let mut renderer = open(Some(backend)).unwrap();
     let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
-    draw(
-        renderer.as_mut(),
-        camera,
-        &scene.draws(None, &[], movers, time),
-    )
-    .unwrap();
-    // A second frame must not see what the first one left.
-    draw(
-        renderer.as_mut(),
-        camera,
-        &scene.draws(None, &[], movers, time),
-    )
-    .unwrap();
+    // The second frame must not see what the first one left.
+    for _ in 0..2 {
+        let frame = Frame {
+            camera,
+            clear: [0.0; 3],
+            fog: scene.fog(camera.position),
+            draws: &scene.draws(None, &[], movers, time),
+            overlay: &Overlay::default(),
+        };
+        renderer.render(&frame).unwrap();
+    }
     renderer.capture().unwrap()
 }
 
@@ -453,12 +451,14 @@ fn backends_draw_models_between_maps_the_same() {
 /// ignore this.
 #[test]
 #[cfg(target_os = "linux")]
-fn models_bend_with_opengl_3_1() {
+fn models_and_water_work_with_opengl_3_1() {
     let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",
+            "backends_draw_water_the_same_from_above_and_below",
+            "glass_and_water_mix_in_the_right_order",
         ])
         .env("MESA_GL_VERSION_OVERRIDE", "3.1")
         .env("MESA_GLSL_VERSION_OVERRIDE", "140")
@@ -622,6 +622,151 @@ fn blended_surfaces_mix_from_far_to_near() {
                     "{} {order:?} {middle:?}",
                     backend.name
                 );
+            }
+        }
+    }
+}
+
+/// A pool with a crate in it, and a pane that stands in the water.
+const POOL: &str = "isotope-map 1
+ambient 60 60 70
+light at 0 0 4 brightness 2 radius 14
+spawn at -5 0 0
+box min -4 -4 -3.5 max 6 4 -3 texture tiles
+box min 6 -4 -3.5 max 6.5 4 3 texture bricks
+box min -4 4 -3.5 max 6 4.5 1 texture bricks
+box min 2 -2 -3 max 3.5 -0.5 -1.5 texture crate turn 20
+box min 1 0 -3 max 1.1 3 1.5 texture pane
+water min -4 -4 -3 max 6 4 0 texture water";
+
+#[test]
+fn backends_draw_water_the_same_from_above_and_below() {
+    let water = b"texture = \"rings\"\nscale = 1.5\nscroll = [0.1, 0]\nglow = 0.2".to_vec();
+    let pane = b"texture = \"red\"\ntransparency = \"blended\"".to_vec();
+    let files = [
+        ("materials/water.toml", water),
+        ("materials/pane.toml", pane),
+        ("textures/rings.png", rings(128, 128)),
+        ("textures/red.png", png(1, 1, &[200, 40, 40, 90])),
+    ];
+    let picture = |backend: &str, map: &str, camera, millis| {
+        let time = Duration::from_millis(millis);
+        draw_with(backend, map, &files, camera, (&[], time))
+    };
+    let dry = POOL.replace("water min", "ladder min");
+    let dry = dry.replace("texture water", "facing 0");
+    let above = camera(Vec3::new(-6.0, -3.0, 2.0), 0.5, -0.45);
+    let below = camera(Vec3::new(-3.5, -3.0, -2.0), 0.5, 0.25);
+    for (view, camera) in [("above", above), ("below", below)] {
+        let reference = picture("soft", POOL, camera, 1300);
+        // The water can be seen, and it moves.
+        for (map, millis) in [(dry.as_str(), 1300), (POOL, 2300)] {
+            let other = picture("soft", map, camera, millis);
+            let percent = difference(&reference, &other);
+            assert!(percent > 10.0, "only {percent}% changed {view}");
+        }
+        for backend in backends() {
+            let renderer = open(Some(backend.name)).unwrap();
+            if view == "below" && clips_wrongly(&renderer.info()) {
+                continue;
+            }
+            let image = picture(backend.name, POOL, camera, 1300);
+            let percent = difference(&image, &reference);
+            let report = format!("{}: {percent:.3}% differs {view} water\n", backend.name);
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
+            assert!(percent < 0.5, "{report}");
+        }
+    }
+}
+
+/// Everything shows its own color, so what is in front can be read from the mix.
+#[test]
+fn glass_and_water_mix_in_the_right_order() {
+    let look =
+        |name| format!("texture = \"{name}\"\ntransparency = \"blended\"\nglow = 1\nlight = 0");
+    let files = [
+        ("materials/red.toml", look("red").into_bytes()),
+        ("materials/blue.toml", look("blue").into_bytes()),
+        ("textures/red.png", png(1, 1, &[255, 0, 0, 128])),
+        ("textures/blue.png", png(1, 1, &[0, 0, 255, 128])),
+    ];
+    // The middle of the water is further away than the pane, which reaches through
+    // it.
+    let map = "isotope-map 1\nspawn at 0 0 0\n\
+        water min 0.2 -2 -9 max 30 2 0 texture blue\n\
+        box min 2 -2 -3 max 2.1 2 3.5 texture red";
+    let (red_first, blue_first) = ([128, 0, 64], [64, 0, 128]);
+    for backend in backends() {
+        // The eye is one metre above the water, or below it but beside it, so without
+        // fog. It looks along x, and meets the water after 1 or after 4 metres.
+        for (height, slope, expected) in [
+            (1.0, -1.0f32, blue_first),
+            (1.0, -0.25, red_first),
+            (-1.0, 1.0, blue_first),
+            (-1.0, 0.25, red_first),
+        ] {
+            let camera = camera(Vec3::Z * height, 0.0, slope.atan());
+            let image = draw_with(backend.name, map, &files, camera, (&[], Duration::ZERO));
+            let middle = &image.rgba[(180 * 640 + 320) * 4..][..3];
+            let close = expected
+                .iter()
+                .zip(middle)
+                .all(|(a, b)| b.abs_diff(*a) <= 2);
+            assert!(close, "{} {height} {slope}: {middle:?}", backend.name);
+        }
+    }
+}
+
+/// Not a check, but a measurement: `docs/performance.md` shows how to run it.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_water() {
+    // Water or glass fills most of the picture, once from above and once from below.
+    let glass = POOL.replace(
+        "water min -4 -4 -3 max 6 4 0",
+        "box min -4 -4 -0.1 max 6 4 0",
+    );
+    let dry = POOL.replace("water min", "ladder min");
+    let dry = dry.replace("texture water", "facing 0");
+    let water = b"texture = \"rings\"\ntransparency = \"blended\"".to_vec();
+    let files = [
+        ("materials/water.toml", water),
+        ("textures/rings.png", rings(256, 256)),
+    ];
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        for (name, map) in [
+            ("nothing", &dry),
+            ("glass", &glass),
+            ("water", &POOL.into()),
+        ] {
+            let mut registry = assemble(isotope_editor::MODULES).unwrap();
+            let files = Files(files.iter().cloned().collect());
+            let assets = Assets::new(vec![Box::new(files)], registry.take().unwrap(), None);
+            let map = map_text::parse(map.as_bytes()).unwrap();
+            let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+            let draws = scene.draws(None, &[], &[], Duration::ZERO);
+            for (view, height, pitch) in [("above", 1.0, -0.7), ("below", -2.5, 0.7)] {
+                let camera = camera(Vec3::new(-3.5, 0.0, height), 0.0, pitch);
+                let frame = Frame {
+                    camera,
+                    clear: [0.0; 3],
+                    fog: scene.fog(camera.position),
+                    draws: &draws,
+                    overlay: &Overlay::default(),
+                };
+                let mut times: Vec<_> = (0..30)
+                    .map(|_| {
+                        let start = Instant::now();
+                        renderer.render(&frame).unwrap();
+                        // Waits until the picture is there.
+                        renderer.capture().unwrap();
+                        start.elapsed().as_secs_f64() * 1000.0
+                    })
+                    .collect();
+                times.sort_by(f64::total_cmp);
+                println!("{}: {name} from {view}: {:.1} ms", backend.name, times[15]);
             }
         }
     }

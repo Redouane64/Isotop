@@ -262,6 +262,43 @@ fn the_window_breaks_and_the_barge_carries() {
     assert!(game.is_broken("window"));
 }
 
+#[test]
+fn whoever_falls_into_the_water_gets_out_again() {
+    let mut game = Game::new(1);
+    let volumes = map_text::parse(MAP).unwrap().volumes;
+    let depth = |at: Vec3| map_api::under_water(&volumes, at).map_or(0.0, |found| found.depth);
+    game.walk(vec3(-25.0, 3.0, 0.0));
+    game.walk(vec3(-17.0, 2.8, 0.0));
+    game.walk(vec3(-13.0, 0.0, 0.0));
+    // The eyes are under water on both sides of the ford, but not on it.
+    let eyes = |game: &Game| depth(game.at(0) + Vec3::Z * 1.63);
+    game.walk(vec3(-5.6, -4.5, 0.0));
+    game.walk(vec3(-5.6, -5.8, -2.4));
+    game.stand(0.5);
+    assert!((eyes(&game) - 0.42).abs() < 0.01, "{}", game.at(0));
+    game.walk(vec3(0.0, -5.8, -0.42));
+    assert_eq!(eyes(&game), 0.0);
+    assert!((depth(game.at(0)) - 0.07).abs() < 0.01);
+    game.walk(vec3(0.0, -4.0, 0.0));
+    game.walk(vec3(0.0, -5.8, -0.42));
+    game.walk(vec3(5.0, -5.8, -2.4));
+    game.walk(vec3(13.0, -5.7, -2.4));
+    assert!(eyes(&game) > 0.4);
+    for _ in 0..2 * TICKS_PER_SECOND {
+        if game.at(0).y > -4.0 {
+            break;
+        }
+        game.step(|_, _| Command {
+            forward: 127,
+            yaw: FRAC_PI_2,
+            pitch: 0.6,
+            ..Default::default()
+        });
+    }
+    let at = game.at(0);
+    assert!(at.y > -4.6 && at.z.abs() < 0.02, "{at}");
+}
+
 /// The same numbers every time.
 struct Dice(u32);
 
@@ -307,7 +344,7 @@ fn eight_players_who_wander_never_get_stuck_or_out() {
             for (player, furthest) in furthest.iter_mut().enumerate() {
                 let at = game.at(player);
                 *furthest = furthest.max(at.distance(from[player]));
-                let inside = at.cmpgt(vec3(-26.0, -15.0, -0.36)) & at.cmplt(vec3(24.0, 8.0, 6.5));
+                let inside = at.cmpgt(vec3(-26.0, -15.0, -2.41)) & at.cmplt(vec3(24.0, 8.0, 6.5));
                 assert!(inside.all(), "player {player} is at {at}");
             }
         }
