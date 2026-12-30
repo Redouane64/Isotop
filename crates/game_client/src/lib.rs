@@ -5,6 +5,7 @@
 //! picture. It only knows interfaces; the program hands it the modules.
 
 mod air;
+mod cameras;
 pub mod effects;
 mod glide;
 pub mod loading;
@@ -24,6 +25,8 @@ mod water;
 
 use assets::Assets;
 use audio_api::Audio;
+use camera_api::{Cameras, Placement, Player};
+use cameras::Chosen;
 use content::Found;
 use effects::Effects;
 use glam::Vec3;
@@ -34,7 +37,7 @@ use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
-use scene::Scene;
+use scene::{Figure, Scene};
 use session::Session;
 use sounds::Sounds;
 use std::collections::HashSet;
@@ -54,6 +57,8 @@ const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
 const USE_KEY: Key = Key::Letter('E');
+/// Chooses the next camera.
+const CAMERA_KEY: Key = Key::Letter('V');
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -76,6 +81,8 @@ pub struct Config {
     pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
     pub mouse_sensitivity: f32,
+    /// Those that the player can choose from. The game starts with the first.
+    pub cameras: Cameras,
 }
 
 pub struct Client {
@@ -94,6 +101,7 @@ pub struct Client {
     scene: Option<Scene>,
     pieces: Pieces,
     effects: Effects,
+    camera: Chosen,
     held: HashSet<Key>,
     looking: bool,
     mouse_speed: f32,
@@ -127,6 +135,7 @@ impl Client {
             scene: None,
             pieces: Pieces::default(),
             effects: Effects::default(),
+            camera: Chosen::new(&config.cameras),
             held: HashSet::new(),
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
@@ -139,6 +148,16 @@ impl Client {
         &self.session
     }
 
+    /// The name of the camera that the player has chosen.
+    pub fn camera(&self) -> &'static str {
+        self.camera.name()
+    }
+
+    /// Where the camera of the last picture was. `None` before the first one.
+    pub fn placement(&self) -> Option<&Placement> {
+        self.camera.last()
+    }
+
     /// What the player stands on, such as `metal`, for sounds and effects.
     pub fn stands_on(&self) -> Option<&str> {
         let ground = self.session.ground()?;
@@ -148,6 +167,21 @@ impl Client {
     /// The last picture, for tests and coding agents.
     pub fn capture(&mut self) -> Option<Result<Image, RenderError>> {
         self.renderer.as_mut().map(|r| r.capture())
+    }
+
+    /// Places the camera for this moment. Returns the eyes of this player too,
+    /// and how others would see them. `None` until there is something to see.
+    fn see(&mut self, now: Duration) -> Option<(Vec3, Placement, Figure)> {
+        self.scene.as_ref()?;
+        let figure = self.session.own_figure(now, self.yaw)?;
+        let player = Player {
+            feet: figure.position,
+            eye: self.session.eye(now)?,
+            yaw: self.yaw,
+            pitch: self.pitch,
+        };
+        let placement = self.camera.place(&player, self.session.physics()?, now);
+        Some((player.eye, placement, figure))
     }
 
     fn command(&self) -> Command {
@@ -237,6 +271,9 @@ impl App for Client {
                 if is_new && key == USE_KEY && self.scene.is_some() {
                     self.sounds.use_key()?;
                 }
+                if is_new && key == CAMERA_KEY && self.scene.is_some() {
+                    self.camera.next();
+                }
             }
             Event::Key { key, .. } => {
                 self.held.remove(&key);
@@ -273,6 +310,7 @@ impl App for Client {
         }
         self.session.update(now, self.command())?;
         self.load(window)?;
+        let seen = self.see(now);
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
@@ -285,12 +323,13 @@ impl App for Client {
         }
         let screen = self.ui.begin(self.size, window.scale());
         let posed;
-        let (camera, draws) = match (&self.scene, self.session.eye(now)) {
-            (Some(scene), Some(eye)) => {
+        let (camera, draws) = match (&self.scene, seen) {
+            (Some(scene), Some((eye, placement, own_figure))) => {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
                 self.effects.draw_messages(&mut self.ui, screen, now);
+                // The player hears with their own ears, whatever the camera does.
                 self.sounds.listen(eye, self.yaw);
                 if let Some((map, movers)) = self.session.machines() {
                     self.sounds.follow(map, movers)?;
@@ -302,10 +341,11 @@ impl App for Client {
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
                     self.sounds.shatter(kind, at)?;
                 }
-                let camera = self.effects.camera(eye, self.yaw, self.pitch, now);
+                let camera = self.effects.camera(eye, &placement, now);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
-                let (figures, movers) = (self.session.figures(now), self.session.movers(now));
+                let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
+                figures.extend(placement.shows_player.then_some(own_figure));
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));

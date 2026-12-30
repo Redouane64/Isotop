@@ -6,6 +6,7 @@
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move};
+use camera_api::Placement;
 use commands::{Context, Error, Pictures};
 use content::Found;
 use game_client::effects::Effects;
@@ -276,7 +277,7 @@ impl Now {
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
-        self.figure = game.session.own_figure(self.yaw);
+        self.figure = game.session.own_figure(now, self.yaw);
     }
 }
 
@@ -330,7 +331,13 @@ fn take(
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
             now.effects.draw_messages(ui, screen, now.clock);
-            now.effects.camera(position, yaw, pitch, now.clock)
+            let eyes = Placement {
+                position,
+                yaw,
+                pitch,
+                shows_player: false,
+            };
+            now.effects.camera(position, &eyes, now.clock)
         }
     };
     let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);

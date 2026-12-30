@@ -22,6 +22,8 @@ luau = ["dep:script_luau"]
 
 [dependencies]
 assets.workspace = true
+camera_api.workspace = true
+cameras.workspace = true
 commands.workspace = true
 content.workspace = true
 diagnostics.workspace = true

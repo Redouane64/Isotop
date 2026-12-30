@@ -91,6 +91,7 @@ fn a_sound_by_name_is_played_from_its_file_once() {
             server.update(now);
         })),
         mouse_sensitivity: 1.0,
+        cameras: Default::default(),
     })
     .unwrap();
     let platform = Scripted {

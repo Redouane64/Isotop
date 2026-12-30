@@ -6,6 +6,7 @@
 use crate::MAX_PITCH;
 use crate::scene;
 use crate::session::Session;
+use camera_api::Placement;
 use glam::{Vec2, Vec3, vec2};
 use render_api::Camera;
 use std::collections::VecDeque;
@@ -111,11 +112,12 @@ impl Effects {
         }
     }
 
-    /// The camera at the eyes of a player who looks there.
-    pub fn camera(&self, eye: Vec3, yaw: f32, pitch: f32, now: Duration) -> Camera {
+    /// The camera of a player whose eyes are at `eye`. How much it shakes depends
+    /// on where the player is, and not the camera.
+    pub fn camera(&self, eye: Vec3, at: &Placement, now: Duration) -> Camera {
         let turn = self.turn(eye, now);
-        let pitch = (pitch + turn.y).clamp(-MAX_PITCH, MAX_PITCH);
-        scene::camera(eye, yaw + turn.x, pitch)
+        let pitch = (at.pitch + turn.y).clamp(-MAX_PITCH, MAX_PITCH);
+        scene::camera(at.position, at.yaw + turn.x, pitch)
     }
 
     /// How far the view is turned to the left and up, in radians.
@@ -223,7 +225,14 @@ mod tests {
             effects.start(&Effect::shake(Vec3::ZERO, 10.0, 1.0, 10.0).unwrap(), at(0));
         }
         assert_eq!(effects.shakes.len(), MAX_SHAKES);
-        let camera = effects.camera(Vec3::ZERO, 0.0, MAX_PITCH, at(0));
+        let up = Placement {
+            position: Vec3::ONE,
+            yaw: 0.0,
+            pitch: MAX_PITCH,
+            shows_player: true,
+        };
+        let camera = effects.camera(Vec3::ZERO, &up, at(0));
+        assert_eq!(camera.position, up.position);
         assert!(camera.yaw.abs() < 0.18 && camera.pitch <= MAX_PITCH);
     }
 

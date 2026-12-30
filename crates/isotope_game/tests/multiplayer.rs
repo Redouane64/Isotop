@@ -514,6 +514,7 @@ fn play_with(
             }
         })),
         mouse_sensitivity,
+        cameras: Default::default(),
     })
     .unwrap();
     let platform = Scripted {
@@ -662,6 +663,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             server.update(now);
         })),
         mouse_sensitivity: 3.0,
+        cameras: Default::default(),
     })
     .unwrap()
 }

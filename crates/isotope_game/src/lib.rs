@@ -38,6 +38,7 @@ pub const MODULES: &[&dyn Module] = &[
     &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
+    &cameras::CamerasModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
@@ -124,6 +125,8 @@ pub fn start(
         audio,
         companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
+        // Without a module that adds some, only first person.
+        cameras: registry.take().unwrap_or_default(),
     })?;
     Ok(client)
 }
