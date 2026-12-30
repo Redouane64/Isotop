@@ -66,7 +66,7 @@ impl Steps {
                 whole += f64::from(weight);
             }
         }
-        (whole > 0.0).then(|| metres / whole)
+        (whole > 0.0).then_some(metres / whole)
     }
 }
 
