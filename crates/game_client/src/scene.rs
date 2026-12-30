@@ -3,6 +3,7 @@
 
 //! What the player sees: the map, and the other players.
 
+use crate::floors::{Floors, shares};
 use crate::gait::Animation;
 use crate::loading::{Contents, Surface};
 use crate::model;
@@ -14,6 +15,7 @@ use map_build::{PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
+use std::cmp::Reverse;
 use std::error::Error;
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
@@ -24,6 +26,8 @@ pub struct Scene {
     parts: Vec<ShownPart>,
     /// The pictures of the lightmaps, for the light on `model`. Empty without it.
     pages: Vec<Vec<u8>>,
+    /// Where to look in `parts` for that light. Empty without `model`.
+    floors: Floors,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
@@ -148,6 +152,8 @@ impl Scene {
                 part,
             });
         }
+        let lit = parts.iter().filter(|_| player.is_some());
+        let floors = Floors::new(lit.map(|shown| &shown.part));
         tracing::info!(
             meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
             lightmaps = pages.len(),
@@ -160,6 +166,7 @@ impl Scene {
                 Some(_) => level.pages,
                 None => Vec::new(),
             },
+            floors,
             figure,
             model: player,
             background: sky,
@@ -270,34 +277,48 @@ impl Scene {
     /// The light on the highest floor below a point, where 1 shows a texture as
     /// it is.
     fn light(&self, at: Vec3, movers: &[Vec3]) -> Option<Vec3> {
-        let mut found: Option<(f32, Vec3)> = None;
+        // Of triangles at the same height, the one of the first part counts.
+        let mut found: Option<(f32, Reverse<usize>, Vec3)> = None;
         // The feet can be a bit inside a step or a ramp.
         let below = at.z + 0.2;
-        for (shown, place) in self.parts(None, movers) {
-            let (surface, _) = &self.surfaces[shown.part.texture];
-            let look = surface.material.get();
-            let at = at - place;
-            let (min, max) = shown.bounds;
-            let is_beside = at.x < min.x || at.y < min.y || at.x > max.x || at.y > max.y;
-            if look.transparency == assets::Transparency::Blended || is_beside {
+        let mut look_at = |index: usize, triangle: &[u32; 3], place: Vec3| {
+            let shown = &self.parts[index];
+            let look = self.surfaces[shown.part.texture].0.material.get();
+            if look.transparency == assets::Transparency::Blended {
+                return;
+            }
+            let corners = triangle.map(|i| &shown.part.vertices[i as usize]);
+            let Some(shares) = shares(corners.map(|c| c.position.into()), at - place) else {
+                return;
+            };
+            let sum = |values: [f32; 3]| Vec3::from(values).dot(shares);
+            let height = sum(corners.map(|c| c.position[2])) + place.z;
+            let order = (height, Reverse(index));
+            if height > below || found.is_some_and(|(height, index, _)| (height, index) >= order) {
+                return;
+            }
+            let uv = [0, 1].map(|axis| sum(corners.map(|c| c.light_uv[axis])));
+            let light = lightmap_at(&self.pages[shown.part.page], uv.into());
+            found = Some((height, Reverse(index), light + look.glow));
+        };
+        for (index, triangle) in self.floors.near(at) {
+            let triangles = self.parts[index].part.indices.as_chunks().0;
+            look_at(index, &triangles[triangle], Vec3::ZERO);
+        }
+        for (index, shown) in self.parts.iter().enumerate() {
+            let Some(mover) = shown.part.mover else {
+                continue;
+            };
+            let place = movers.get(mover).copied().unwrap_or_default();
+            let (at, (min, max)) = (at - place, shown.bounds);
+            if at.x < min.x || at.y < min.y || at.x > max.x || at.y > max.y {
                 continue;
             }
-            for triangle in shown.part.indices.as_chunks::<3>().0 {
-                let corners = triangle.map(|i| &shown.part.vertices[i as usize]);
-                let Some(shares) = shares(corners.map(|c| c.position.into()), at) else {
-                    continue;
-                };
-                let sum = |values: [f32; 3]| Vec3::from(values).dot(shares);
-                let height = sum(corners.map(|c| c.position[2])) + place.z;
-                if height > below || found.is_some_and(|(highest, _)| highest >= height) {
-                    continue;
-                }
-                let uv = [0, 1].map(|axis| sum(corners.map(|c| c.light_uv[axis])));
-                let light = lightmap_at(&self.pages[shown.part.page], uv.into());
-                found = Some((height, light + look.glow));
+            for triangle in shown.part.indices.as_chunks().0 {
+                look_at(index, triangle, place);
             }
         }
-        found.map(|(_, light)| light)
+        found.map(|(_, _, light)| light)
     }
 
     /// Moves every figure as its animation says, and finds the light on it.
@@ -407,15 +428,6 @@ impl Scene {
         }
         draws
     }
-}
-
-/// How much a point above or below a triangle that faces up belongs to each
-/// corner. `None` for one beside it.
-fn shares(corners: [Vec3; 3], at: Vec3) -> Option<Vec3> {
-    let [a, b, c] = corners.map(|corner| (corner - at).truncate());
-    let areas = Vec3::new(b.perp_dot(c), c.perp_dot(a), a.perp_dot(b));
-    let whole = areas.element_sum();
-    (whole > 0.0 && areas.min_element() >= 0.0).then(|| areas / whole)
 }
 
 /// The light at a place of a lightmap, as renderers blend it from four pixels.
