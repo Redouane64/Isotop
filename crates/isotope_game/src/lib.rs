@@ -171,3 +171,24 @@ pub fn local_server(
     };
     Ok((Server::new(transport, physics, config)?, address))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::resolve;
+
+    /// Otherwise the key would be new again.
+    #[test]
+    fn a_server_has_one_name_however_it_was_written() {
+        for (written, name) in [
+            ("127.0.0.1", "127.0.0.1:27500"),
+            ("127.0.0.1:27500", "127.0.0.1:27500"),
+            ("127.0.0.1:5", "127.0.0.1:5"),
+            ("::1", "[::1]:27500"),
+            ("[::1]:27500", "[::1]:27500"),
+            ("LocalHost", "localhost:27500"),
+        ] {
+            assert_eq!(resolve(written).unwrap().1, name);
+        }
+        assert!(resolve("").is_err());
+    }
+}

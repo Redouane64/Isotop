@@ -217,8 +217,8 @@ pub fn encryption() -> Box<dyn FnMut()> {
     let clock = Box::new(move || clock.get());
     let mut host = Host::new(Box::new(endpoint), ServerKey::random().unwrap(), clock).unwrap();
     let players = (0..MAX_PLAYERS).map(|_| {
-        // Faster handshakes would go over the limit.
-        now.set(now.get() + Duration::from_secs(1));
+        // Faster would go over the limit, and slower lose the first ones.
+        now.set(now.get() + Duration::from_millis(600));
         let endpoint = network.endpoint();
         let own = endpoint.address();
         let server = net_api::Server {

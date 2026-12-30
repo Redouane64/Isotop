@@ -51,14 +51,16 @@ impl ServerKey {
     }
 
     fn parse(text: &str) -> Option<Self> {
-        let digits = text.trim_end().as_bytes();
+        let (pairs, []) = text.trim_end().as_bytes().as_chunks::<2>() else {
+            return None;
+        };
         let mut key = [0; 32];
-        if digits.len() != 2 * key.len() {
+        if pairs.len() != key.len() {
             return None;
         }
-        for (byte, pair) in key.iter_mut().zip(digits.chunks_exact(2)) {
-            let digit = |d: u8| char::from(d).to_digit(16);
-            *byte = (digit(pair[0])? << 4 | digit(pair[1])?) as u8;
+        for (byte, pair) in key.iter_mut().zip(pairs) {
+            let [high, low] = pair.map(|d| char::from(d).to_digit(16));
+            *byte = (high? << 4 | low?) as u8;
         }
         Some(Self(key))
     }

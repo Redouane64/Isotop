@@ -3,7 +3,7 @@
 
 //! Starts the real server program and joins it over UDP.
 
-use game_client::session::Session;
+use game_client::session::{Session, SessionError};
 use game_shared::protocol::{MAX_COMMANDS, ToClient, ToServer};
 use net_api::{MAX_PACKET, Transport};
 use net_noise::{Guest, ServerKey};
@@ -49,11 +49,15 @@ fn start(folder: &Path) -> (Running, SocketAddr) {
 
 /// A connection of a player who knows the key of the server in this folder.
 fn connect(folder: &Path, address: SocketAddr) -> Box<dyn Transport> {
+    connect_to(&ServerKey::load(folder).unwrap(), address)
+}
+
+fn connect_to(key: &ServerKey, address: SocketAddr) -> Box<dyn Transport> {
     let socket = net_udp::Udp::bind(([127, 0, 0, 1], 0).into()).unwrap();
     let server = net_api::Server {
         address,
         name: "test",
-        fingerprint: Some(&ServerKey::load(folder).unwrap().fingerprint()),
+        fingerprint: Some(&key.fingerprint()),
         folder: None,
     };
     Box::new(Guest::new(Box::new(socket), server).unwrap())
@@ -99,6 +103,29 @@ fn two_players_meet_on_the_dedicated_server() {
     drop(server);
     std::fs::remove_dir_all(folder).unwrap();
     assert!(met, "the second player never saw the first one walk");
+}
+
+#[test]
+fn a_player_does_not_join_a_server_with_another_key() {
+    let folder = std::env::temp_dir().join(format!("isotope-false-{}", std::process::id()));
+    let (server, address) = start(&folder);
+    let mut session = Session::new(
+        connect_to(&ServerKey::random().unwrap(), address),
+        address,
+        physics_classic::BACKEND,
+        Box::new(|_| panic!("it must not get this far")),
+    )
+    .unwrap();
+    let start = Instant::now();
+    let error = loop {
+        if let Err(error) = session.update(start.elapsed(), Input::default()) {
+            break error;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    drop(server);
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(matches!(error, SessionError::Untrusted(_)), "{error}");
 }
 
 /// `abuse.rs` in `game_server` checks more, and with a strict clock, but without
