@@ -582,8 +582,7 @@ fn servers_that_start_together_have_the_same_key() {
 fn huge_files_are_not_read() {
     let folder = Folder::new("huge");
     for name in ["server.key", "known-servers"] {
-        let file = std::fs::File::create(folder.0.join(name)).unwrap();
-        file.set_len(1 << 40).unwrap();
+        std::fs::write(folder.0.join(name), vec![0; 2 << 20]).unwrap();
     }
     let error = ServerKey::load(&folder.0).err().unwrap().to_string();
     assert!(error.contains("too large"), "{error}");
