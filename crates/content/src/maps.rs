@@ -88,20 +88,36 @@ impl Maps {
         physics: physics_api::Backend,
         name: &str,
     ) -> Result<(Map, u64), Error> {
-        let file = match &self.project {
-            Some(project) => project.read_map(name)?,
-            None => built_in(name)?.to_vec(),
-        };
-        let in_file = |error: MapError| Error {
-            file: name.into(),
-            line: error.line,
-            message: error.message,
-            fix: error.fix,
-        };
-        let map = (format.parse)(&file).map_err(in_file)?;
-        physics_api::check_spawns(&map, (physics.create)(&map).as_ref()).map_err(in_file)?;
+        let file = self.read(name)?;
+        let map = parse(format, physics, name, &file)?;
         Ok((map, game_shared::checksum(&file)))
     }
+
+    /// The contents of a map.
+    pub fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
+        match &self.project {
+            Some(project) => project.read_map(name),
+            None => Ok(built_in(name)?.to_vec()),
+        }
+    }
+}
+
+/// Reads the contents of a map and checks its spawns. `name` is for errors.
+pub fn parse(
+    format: Format,
+    physics: physics_api::Backend,
+    name: &str,
+    file: &[u8],
+) -> Result<Map, Error> {
+    let in_file = |error: MapError| Error {
+        file: name.into(),
+        line: error.line,
+        message: error.message,
+        fix: error.fix,
+    };
+    let map = (format.parse)(file).map_err(in_file)?;
+    physics_api::check_spawns(&map, (physics.create)(&map).as_ref()).map_err(in_file)?;
+    Ok(map)
 }
 
 fn built_in(name: &str) -> Result<&'static [u8], Error> {

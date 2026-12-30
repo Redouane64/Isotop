@@ -7,8 +7,8 @@
 mod maps;
 mod materials;
 
-pub use maps::Maps;
-pub use materials::{Found, material, texture};
+pub use maps::{Maps, parse};
+pub use materials::{Found, OWN_TEXTURES, material, texture};
 
 const MAPS: &[(&str, &[u8])] = &[
     ("room", include_bytes!("../maps/room.map")),

@@ -29,6 +29,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 ## What an agent can do
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
+- It can build and change maps: `show-guide`, `list-entity-types` and `list-materials` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
 - Screenshots come back as images, and are also saved in the project.
 - Errors name the file, the line and the fix, as on the command line.
 - Commands run one at a time.

@@ -3,7 +3,9 @@
 
 //! The Isotope Editor. So far it has no window, only commands.
 
+mod blocks;
 pub mod command_line;
+mod edit;
 mod maps;
 mod models;
 mod play;
@@ -50,10 +52,12 @@ struct Licenses {
 }
 
 /// Every command of this program: those that modules put in the registry, those
-/// for projects, those for maps, and the one for licenses.
+/// for projects and maps, and the one for licenses.
 pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let mut commands: Commands = registry.take().unwrap_or_default();
-    for command in project::commands().into_iter().chain(maps::commands()) {
+    let own = project::commands().into_iter();
+    let own = own.chain(maps::commands()).chain(edit::commands());
+    for command in own.chain(blocks::commands()) {
         commands.register(command)?;
     }
     commands.register(Command::read_only(

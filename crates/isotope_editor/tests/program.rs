@@ -937,6 +937,122 @@ fn a_map_larger_than_memory_is_refused() {
     assert!(message.contains("larger than"), "{message}");
 }
 
+const SMALL_MAP: [&str; 4] = [
+    "isotope-map 1",
+    "ambient 255 255 255",
+    "spawn at 0 0 0",
+    "box min -4 -4 -1  max 4 4 0  texture tiles",
+];
+
+#[test]
+fn an_agent_builds_and_changes_a_map() {
+    let agent = Agent::new("edit");
+    agent.create_game();
+    let mcp = Mcp::start(&agent);
+    let done = |command: &str, input: Value| {
+        let (result, value) = mcp.call(command, input);
+        assert_eq!(result["isError"], false, "{command}: {value}");
+        value
+    };
+    let map = "maps/cellar.map";
+    let file = agent.0.join("game").join(map);
+    let input = json!({ "folder": "game", "map": map, "lines": SMALL_MAP });
+    let made = done("create-map", input.clone());
+    assert!(mcp.refused("create-map", input)["message"].is_string());
+    let maps = done("list-maps", json!({ "folder": "game" }));
+    assert_eq!(maps["maps"], json!([map, "maps/start.map"]));
+
+    let first = fs::read_to_string(&file).unwrap();
+    let edit = |revision: &Value, edits: Value| json!({ "folder": "game", "map": map, "revision": revision, "edits": edits });
+    let door = json!([
+        { "line": 5, "insert": [
+            "entity door  name hall  touch true",
+            "box min 1 -1 0  max 1.2 1 2  texture metal  entity hall",
+        ] },
+        { "line": 2, "remove": 1, "insert": ["ambient 90 90 90  # dark"] },
+    ]);
+    let second = done("edit-map", edit(&made["revision"], door.clone()));
+    assert_eq!(second["line_count"], 6);
+    let lines = json!({ "folder": "game", "map": map, "contains": "door" });
+    let lines = done("read-map", lines);
+    assert_eq!(lines["revision"], second["revision"]);
+    let expected = json!([{ "line": 5, "text": "entity door  name hall  touch true" }]);
+    assert_eq!(lines["lines"], expected);
+    let compiled = done(
+        "compile-map",
+        json!({ "folder": "game", "map": map, "quality": "preview" }),
+    );
+    assert_eq!(compiled["entities"], 1);
+
+    // The numbers of an old version, and an edit that breaks the map.
+    let old = mcp.refused("edit-map", edit(&made["revision"], door));
+    assert!(old["fix"].as_str().unwrap().contains("read-map"), "{old}");
+    let kept = fs::read(&file).unwrap();
+    let bad = json!([{ "line": 1, "remove": 0, "insert": [] }]);
+    mcp.refused("edit-map", edit(&second["revision"], bad));
+    let bad = json!([{ "line": 5, "insert": ["bax min 0 0 0"] }]);
+    let error = mcp.refused("edit-map", edit(&second["revision"], bad));
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("nothing was changed"), "{message}");
+    assert!(message.ends_with("in the line: bax min 0 0 0"), "{message}");
+    assert_eq!(fs::read(&file).unwrap(), kept);
+
+    // Undoing outlives the program, and forward and back end where they were.
+    drop(mcp);
+    let step = |command: &str| agent.json(&[command, "--folder", "game", "--map", map]);
+    let (code, undone) = step("undo-map");
+    assert_eq!((code, &undone["can_redo"]), (0, &json!(1)));
+    assert_eq!(fs::read_to_string(&file).unwrap(), first);
+    assert_eq!(step("undo-map").0, 1);
+    assert_eq!(step("redo-map").1["revision"], second["revision"]);
+    assert_eq!(fs::read(&file).unwrap(), kept);
+
+    // What someone else wrote is never lost.
+    let other = String::from_utf8(kept).unwrap() + "# by hand\n";
+    fs::write(&file, &other).unwrap();
+    let (code, error) = step("undo-map");
+    assert_eq!(code, 1);
+    assert!(error["message"].as_str().unwrap().contains("another way"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), other);
+    // Git sees nothing of the old versions.
+    let ignored = fs::read_to_string(agent.0.join("game/.isotope/.gitignore")).unwrap();
+    assert_eq!(ignored, "*\n");
+}
+
+#[test]
+fn agents_learn_what_maps_can_be_built_from() {
+    let agent = Agent::new("blocks");
+    agent.create_game();
+    let script = "entity_type(\"beacon\", \"Blinks\")\n";
+    fs::write(agent.0.join("game/scripts/beacon.luau"), script).unwrap();
+    let material = "texture = \"bricks\"\ntransparency = \"blended\"\n";
+    fs::write(agent.0.join("game/materials/haze.toml"), material).unwrap();
+    fs::write(agent.0.join("game/materials/bad.toml"), "texture = 3").unwrap();
+
+    let types = agent.done(&["list-entity-types", "--folder", "game"]);
+    let types = types["types"].as_array().unwrap();
+    let door = types.iter().find(|t| t["name"] == "door").unwrap();
+    assert_eq!(door["needs_shapes"], true);
+    let moves = door["properties"].as_array().unwrap();
+    let moves = moves.iter().find(|p| p["name"] == "move").unwrap();
+    assert_eq!(moves["default"], "0 0 2.5");
+    assert!(types.iter().any(|t| t["name"] == "beacon"));
+
+    let list = agent.done(&["list-materials", "--folder", "game"]);
+    let list = list["materials"].as_array().unwrap();
+    let named = |name: &str| list.iter().find(|m| m["name"] == name).unwrap();
+    assert_eq!(named("bricks")["surface"], "stone");
+    assert_eq!(named("lamp")["gives_light"], true);
+    assert_eq!(named("haze")["see_through"], true);
+    assert_eq!(named("haze")["file"], "materials/haze.toml");
+    assert!(named("bad")["problem"].is_string());
+
+    let guide = agent.done(&["show-guide", "--topic", "script-functions"]);
+    assert!(guide["text"].as_str().unwrap().contains("## entity_type"));
+    let map = agent.done(&["read-map", "--from", "2", "--to", "3"]);
+    assert_eq!(map["lines"].as_array().unwrap().len(), 2);
+}
+
 /// The program, while it lets agents connect to the project `game`.
 struct Mcp {
     program: Child,
@@ -1015,13 +1131,22 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     let checked = [
         "check-project",
         "compile-map",
+        "create-map",
         "create-project",
+        "edit-map",
         "list-commands",
+        "list-entity-types",
+        "list-maps",
+        "list-materials",
+        "read-map",
+        "redo-map",
         "reduce-model",
         "run-game",
         "screenshot",
         "screenshot-model",
+        "show-guide",
         "show-licenses",
+        "undo-map",
     ];
     assert_eq!(names, checked);
 
@@ -1069,6 +1194,16 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     );
     assert!(error["fix"].is_string());
 
+    let other_map = fs::read(agent.0.join("other/maps/start.map")).unwrap();
+    let revision = project::revision(&other_map);
+    let change = |command: &str, folder: &str, map: &str| match command {
+        "create-map" => json!({ "folder": folder, "map": map, "lines": SMALL_MAP }),
+        "edit-map" => {
+            let edits = json!([{ "line": 2, "insert": ["# mine"] }]);
+            json!({ "folder": folder, "map": map, "revision": revision, "edits": edits })
+        }
+        _ => json!({ "folder": folder, "map": map }),
+    };
     let absolute = agent.0.join("other").to_str().unwrap().to_string();
     for folder in [
         "other",
@@ -1079,8 +1214,19 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "",
         &absolute,
     ] {
-        for command in ["check-project", "compile-map", "run-game"] {
+        for command in [
+            "check-project",
+            "compile-map",
+            "list-entity-types",
+            "list-maps",
+            "list-materials",
+            "read-map",
+            "run-game",
+        ] {
             mcp.refused(command, json!({ "folder": folder }));
+        }
+        for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
+            mcp.refused(command, change(command, folder, "maps/start.map"));
         }
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
@@ -1091,6 +1237,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         &absolute,
     ] {
         mcp.refused("compile-map", json!({ "folder": "game", "map": map }));
+        mcp.refused("read-map", json!({ "folder": "game", "map": map }));
+        for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
+            mcp.refused(command, change(command, "game", map));
+        }
     }
     for other in [
         "../other/models/drum.glb",

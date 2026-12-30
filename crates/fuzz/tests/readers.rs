@@ -49,6 +49,31 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("assets::loader::Loader::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
     (
+        "content::maps::parse",
+        "leaves the map to its format and to physics_api::check_spawns",
+    ),
+    (
+        "isotope_editor::edit::edit_map",
+        "moves whole lines, and leaves the map to content::maps::parse",
+    ),
+    ("isotope_editor::edit::read_map", "copies lines as they are"),
+    (
+        "project::maps::Workspace::change_map",
+        "copies files as they are",
+    ),
+    (
+        "project::maps::Workspace::create_map",
+        "copies files as they are",
+    ),
+    (
+        "project::maps::Workspace::step_map",
+        "copies files as they are",
+    ),
+    (
+        "project::maps::revision",
+        "adds up bytes, whatever they mean",
+    ),
+    (
         "content::materials::Found::new",
         "only looks whether there is a file",
     ),

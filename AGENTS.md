@@ -39,7 +39,7 @@ For a risky change, such as one that depends on the operating system, start the 
     cargo test --workspace
     cargo run -p isotope_editor -- screenshot --output room.png   # then look at the picture
 
-The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. They never replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
+The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. Only the commands that edit maps replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
 
 Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
