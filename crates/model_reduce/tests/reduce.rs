@@ -254,6 +254,7 @@ fn a_straight_limb_can_still_bend() {
     limb.skeleton = Some(Skeleton {
         bones: vec![bone("upper"), bone("lower")],
         animations: Vec::new(),
+        attachments: Vec::new(),
     });
     let light = reduce(&limb, 800).unwrap();
     let bones = [Mat4::IDENTITY, Mat4::from_rotation_x(1.2)];

@@ -9,7 +9,8 @@ use crate::model;
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
 use crate::view::View;
-use assets::{Assets, Model, Playing, Texture};
+use assets::{Assets, Model, Texture};
+pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
 use map_build::{PAGE_SIZE, Part, Quality, Settings};
@@ -18,7 +19,6 @@ use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::cmp::Reverse;
 use std::error::Error;
-use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -67,16 +67,6 @@ pub struct Statistics {
     /// Those that are drawn, because their area is visible and they may be in the
     /// picture.
     pub drawn_triangles: usize,
-}
-
-/// Another player, as shown on screen.
-#[derive(Clone, Debug)]
-pub struct Figure {
-    pub position: Vec3,
-    pub yaw: f32,
-    pub ducked: bool,
-    /// Each covers those before it, while one fades into the next.
-    pub animations: Vec<Playing>,
 }
 
 /// A figure with everything that a renderer needs to know, from `Scene::pose`.
@@ -385,18 +375,13 @@ impl Scene {
         let visible = view.and_then(|view| self.visible(view.eye));
         for posed in figures {
             let f = &posed.figure;
-            // With room for arms and legs, also in the middle of a jump.
-            let box_around = (
-                f.position - Vec3::new(1.0, 1.0, 0.5),
-                f.position + Vec3::new(1.0, 1.0, STANDING_HEIGHT + 0.5),
-            );
+            let (min, max) = Figure::REACH;
+            let box_around = (f.position + min, f.position + max);
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
             }
             if self.model.is_some() {
-                // The front of a model is -Y, and yaw 0 looks along +X.
-                let place =
-                    Mat4::from_translation(f.position) * Mat4::from_rotation_z(f.yaw + FRAC_PI_2);
+                let place = f.place();
                 draws.extend(self.figure.iter().map(|part| {
                     let mut material = part.material;
                     if let Material::Model { light, .. } = &mut material {

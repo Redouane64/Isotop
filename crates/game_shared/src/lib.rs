@@ -3,8 +3,12 @@
 
 //! What the client and the server must agree on.
 
+pub mod gait;
 pub mod protocol;
 
+use assets::Playing;
+use glam::{Mat4, Vec3};
+use std::f32::consts::FRAC_PI_2;
 use std::hash::Hasher;
 
 /// The server moves the world this many times a second, and a client sends one
@@ -14,6 +18,33 @@ pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 /// How far from their eyes players can use things, in metres.
 pub const USE_REACH: f32 = 2.0;
 pub const DEFAULT_PORT: u16 = 27500;
+
+/// When a tick was, in seconds.
+pub fn tick_time(tick: u32) -> f64 {
+    f64::from(tick) / f64::from(TICKS_PER_SECOND)
+}
+
+/// Another player at one moment, as shown on screen and as shots find them.
+#[derive(Clone, Debug)]
+pub struct Figure {
+    pub position: Vec3,
+    pub yaw: f32,
+    pub ducked: bool,
+    /// Each covers those before it, while one fades into the next.
+    pub animations: Vec<Playing>,
+}
+
+impl Figure {
+    /// Arms and legs stay within this, seen from `position`, also in the middle
+    /// of a jump.
+    pub const REACH: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -0.5), Vec3::new(1.0, 1.0, 2.3));
+
+    /// Where the model of the player is.
+    pub fn place(&self) -> Mat4 {
+        // The front of a model is -Y, and yaw 0 looks along +X.
+        Mat4::from_translation(self.position) * Mat4::from_rotation_z(self.yaw + FRAC_PI_2)
+    }
+}
 
 /// Tells two versions of a map apart. It protects from mistakes, not attacks.
 /// Both kinds of line ends count as the same, because Git converts them.

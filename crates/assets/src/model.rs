@@ -247,7 +247,7 @@ impl Point {
 
 impl Asset for Model {
     const KIND: &'static str = "model";
-    const FORMAT: u32 = 2;
+    const FORMAT: u32 = 3;
     /// Enough for the largest one with its textures and animations.
     const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -403,7 +403,7 @@ fn few(rest: &mut Rest) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Animation, Bone, Track, Transform, Values};
+    use crate::{Animation, Attachment, Bone, Track, Transform, Values};
     use glam::Quat;
 
     /// The placeholder, whose upper half follows a second bone, one metre up.
@@ -439,6 +439,11 @@ mod tests {
                     track(Values::Position(vec![Vec3::Z]), &[0.5], true),
                     track(Values::Scale(vec![Vec3::ONE]), &[0.5], true),
                 ],
+            }],
+            attachments: vec![Attachment {
+                name: "hat".into(),
+                bone: 1,
+                place: Transform::NONE,
             }],
         });
         let points = model.meshes[0].points.iter();

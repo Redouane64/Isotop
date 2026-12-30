@@ -32,7 +32,7 @@ impl Module for GltfModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::with_others("gltf", 2, &["glb"], import);
+        let importer = Importer::with_others("gltf", 3, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -117,6 +117,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         false => Some(Skeleton {
             animations: rig.animations(&file)?,
             bones: rig.bones,
+            attachments: rig.attachments,
         }),
     };
     let meshes = builder.meshes.into_values().collect();
@@ -172,6 +173,12 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
                 bone,
                 matrix,
             });
+        } else if !joints.contains(&index)
+            && node.camera.is_none()
+            && node.extensions.is_empty()
+            && let Some(bone) = bone
+        {
+            rig.attach(index, node, bone, within)?;
         }
         let children = node.children.iter();
         left.extend(children.map(|&child| (child, matrix, bone, within)));

@@ -1001,6 +1001,7 @@ dependencies = [
 name = "game_shared"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "glam",
  "net_api",
  "physics_api",

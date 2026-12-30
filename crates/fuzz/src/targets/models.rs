@@ -5,7 +5,8 @@
 
 use crate::{Shape, Target};
 use assets::{
-    Animation, Asset, Bone, Importers, Model, Skeleton, Skin, Texture, Track, Transform, Values,
+    Animation, Asset, Attachment, Bone, Importers, Model, Skeleton, Skin, Texture, Track,
+    Transform, Values,
 };
 use glam::{Mat4, Quat, Vec3};
 use modules::Registry;
@@ -28,8 +29,9 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
 { "mesh" : 1 , "matrix" : [ 1 , 0 , 0 , 0 , 0 , 1 , 0 , 0 , 0 , 0 , 1 , 0 , 5 , 0 , 0 , 1 ] } ,
 { "children" : [ 4 ] , "rotation" : [ 1 , 0 , 0 , 1 ] , "scale" : [ 2 , 2 , 2 ] } ,
 { "name" : "low" , "children" : [ 5 ] } ,
-{ "name" : "high" , "translation" : [ 0 , 1 , 0 ] } ,
-{ "mesh" : 2 , "skin" : 0 } ] ,
+{ "name" : "high" , "translation" : [ 0 , 1 , 0 ] , "children" : [ 7 ] } ,
+{ "mesh" : 2 , "skin" : 0 } ,
+{ "name" : "hand" , "translation" : [ 0 , 1 , 0 ] , "rotation" : [ 1 , 0 , 0 , 1 ] } ] ,
 "skins" : [ { "joints" : [ 4 , 5 ] , "inverseBindMatrices" : 6 } ] ,
 "animations" : [ { "name" : "walk" , "channels" : [
 { "sampler" : 0 , "target" : { "node" : 5 , "path" : "rotation" } } ,
@@ -191,7 +193,11 @@ fn check(model: &Model) {
     poses.extend(skeleton.animations.iter().take(4).map(end));
     for (animation, end) in poses {
         for seconds in [-1.0, end / 3.0, end, f32::NAN] {
-            let bones = skeleton.matrices(animation.as_ref(), seconds);
+            let pose = skeleton.pose(animation.as_ref(), seconds);
+            for attachment in &skeleton.attachments {
+                assert!(pose.attachment(skeleton, &attachment.name).is_some());
+            }
+            let bones = pose.matrices(skeleton);
             for mesh in &model.meshes {
                 assert_eq!(mesh.bent(&bones).len(), mesh.points.len());
             }
@@ -225,6 +231,11 @@ fn moving() -> Model {
         animations: vec![Animation {
             name: "walk".into(),
             tracks,
+        }],
+        attachments: vec![Attachment {
+            name: "hand".into(),
+            bone: 1,
+            place: Transform::NONE,
         }],
     });
     for mesh in &mut model.meshes {

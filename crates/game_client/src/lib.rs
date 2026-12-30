@@ -6,7 +6,6 @@
 
 mod ears;
 mod floors;
-pub mod gait;
 mod glide;
 pub mod loading;
 pub mod model;

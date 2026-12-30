@@ -3,7 +3,7 @@
 
 //! The container, and the numbers in it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use assets::Mistake;
 use serde::Deserialize;
@@ -60,6 +60,10 @@ pub struct Node {
     pub children: Vec<usize>,
     pub mesh: Option<usize>,
     pub skin: Option<usize>,
+    pub camera: Option<usize>,
+    /// Such as a light.
+    #[serde(default)]
+    pub extensions: BTreeMap<String, IgnoredAny>,
     pub matrix: Option<[f32; 16]>,
     pub translation: Option<[f32; 3]>,
     pub rotation: Option<[f32; 4]>,

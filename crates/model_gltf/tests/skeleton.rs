@@ -271,6 +271,46 @@ fn what_is_around_bones_moves_them_too() {
     assert_corners(&model.unwrap(), 1.0, corners);
 }
 
+/// An empty in Blender, here inside another one that hangs on a bone.
+#[test]
+fn empties_on_bones_become_attachment_points() {
+    let build = |empties: Value| {
+        rigged(|description, _| {
+            let nodes = description["nodes"].as_array_mut().unwrap();
+            nodes.extend(empties.as_array().unwrap().iter().cloned());
+            nodes[1]["children"] = json!([3]);
+        })
+    };
+    let holder = json!({ "name": "holder", "translation": [0, 1, 0], "children": [4] });
+    let hand = json!({ "name": "hand", "translation": [0, 0.5, 0], "rotation": [1, 0, 0, 0] });
+    let model = build(json!([holder, hand])).unwrap();
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let found = skeleton.attachments.iter();
+    let found: Vec<_> = found.map(|a| (a.name.as_str(), a.bone)).collect();
+    assert_eq!(found, [("holder", 1), ("hand", 1)]);
+    // As in `a_triangle_follows_its_bones`: 1.5 m along a bone that has turned
+    // and is 2 m high.
+    let written = model_gltf::write(&model);
+    let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let again = model_gltf::import(&written, &modules.take().unwrap()).unwrap();
+    for skeleton in [skeleton, again.skeleton.as_ref().unwrap()] {
+        let pose = skeleton.pose(skeleton.animations.first(), 1.0);
+        let place = pose.attachment(skeleton, "hand").unwrap();
+        let at = place.w_axis.truncate();
+        assert!(at.distance(Vec3::new(-1.5, 0.0, 2.0)) < 1e-5, "{at}");
+    }
+    let camera = json!([{ "name": "eye", "camera": 0 }]);
+    let model = build(camera).unwrap();
+    assert!(model.skeleton.unwrap().attachments.is_empty());
+
+    let twice = json!([{ "name": "hand", "children": [4] }, { "name": "hand" }]);
+    let flat = json!([{ "scale": [1, 0, 1] }]);
+    for (empties, expected) in [(twice, "two attachment points"), (flat, "slanted")] {
+        let error = build(empties).unwrap_err();
+        assert!(error.message.contains(expected), "{error}");
+    }
+}
+
 #[test]
 fn broken_skeletons_are_refused_with_a_reason() {
     let part = "/meshes/0/primitives/0/attributes";
