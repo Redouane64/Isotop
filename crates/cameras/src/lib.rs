@@ -4,14 +4,14 @@
 //! Cameras that show the player from outside. The view through the player's own
 //! eyes is `camera_api::FIRST_PERSON`.
 
-use camera_api::{Axes, CameraMode, CameraType, Cameras, Placement, Player};
+use camera_api::{Arm, Axes, CameraMode, CameraType, Cameras, Placement, Player};
 use modules::{Info, Module, Provides, RegisterError, Registry};
 use physics_api::Physics;
 
 /// Behind the player, and high enough to see over the head.
 pub const FOLLOW: CameraType = CameraType {
     name: "follow",
-    create: || Box::new(Follow),
+    create: || Box::<Follow>::default(),
 };
 
 pub struct CamerasModule;
@@ -36,12 +36,19 @@ impl Module for CamerasModule {
 const ABOVE: f32 = 0.45;
 const BEHIND: f32 = 3.0;
 
-struct Follow;
+#[derive(Default)]
+struct Follow {
+    up: Arm,
+    back: Arm,
+}
 
 impl CameraMode for Follow {
-    fn place(&mut self, player: &Player, _: &dyn Physics, _: f32) -> Placement {
+    fn place(&mut self, player: &Player, physics: &dyn Physics, seconds: f32) -> Placement {
         let axes = Axes::new(player.yaw, player.pitch);
-        let position = player.eye + axes.up * ABOVE - axes.forward * BEHIND;
+        let above = axes.up * ABOVE;
+        let above = self.up.reach(physics, player.eye, above, seconds);
+        let behind = axes.forward * -BEHIND;
+        let position = self.back.reach(physics, above, behind, seconds);
         Placement {
             position,
             yaw: player.yaw,

@@ -33,6 +33,10 @@
 //! # Ok::<(), String>(())
 //! ```
 
+mod arm;
+
+pub use arm::{Arm, CAMERA_HALF};
+
 use glam::Vec3;
 use physics_api::Physics;
 
