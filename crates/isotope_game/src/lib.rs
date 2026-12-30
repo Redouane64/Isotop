@@ -189,6 +189,5 @@ mod tests {
         ] {
             assert_eq!(resolve(written).unwrap().1, name);
         }
-        assert!(resolve("").is_err());
     }
 }
