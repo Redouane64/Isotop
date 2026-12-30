@@ -18,7 +18,7 @@ use crate::workers::{MAX_WORK, TOO_CROWDED, Workers};
 use crate::{Quality, spread};
 use assets::Transparency;
 use glam::{Vec2, Vec3};
-use map_api::{Brush, Face, Map};
+use map_api::{Brush, Face, Map, Volume};
 use map_visibility::{Areas, Visibility};
 use std::f32::consts::SQRT_2;
 use std::ops::Range;
@@ -199,7 +199,11 @@ impl<'a> Scene<'a> {
                 Some(_) => vec![face.corners().to_vec()],
                 None => {
                     let (solid, rays) = (&self.solid_brushes, &self.solid);
-                    pieces::open_parts(face, brush, solid, rays, &mut cuts)
+                    let open = pieces::open_parts(face, brush, solid, rays, &mut cuts);
+                    match self.water(brush) {
+                        Some(volume) => self.open_water(volume, open, &mut cuts),
+                        None => open,
+                    }
                 }
             };
             pieces.extend(parts.into_iter().map(|corners| Piece {
@@ -212,12 +216,36 @@ impl<'a> Scene<'a> {
         pieces
     }
 
+    /// The parts of the surface of water that no other water continues above. Of
+    /// two at the same height, the first one has the surface.
+    fn open_water(
+        &self,
+        volume: usize,
+        mut parts: Vec<Vec<Vec3>>,
+        cuts: &mut pieces::Cuts,
+    ) -> Vec<Vec<Vec3>> {
+        let top = self.map.volumes[volume].max.z;
+        for water in self.waters {
+            let Volume { min, max, .. } = self.map.volumes[water.volume];
+            let is_first = max.z == top && water.volume < volume;
+            if min.z <= top && (max.z > top || is_first) {
+                let sides = [
+                    (Vec3::X, max.x),
+                    (Vec3::NEG_X, -min.x),
+                    (Vec3::Y, max.y),
+                    (Vec3::NEG_Y, -min.y),
+                ];
+                parts = pieces::outside(parts, &sides, Vec3::Z, cuts);
+            }
+        }
+        parts
+    }
+
     /// Whether a spot on a see-through shape is in another one of the same kind,
-    /// so that both look like one. Any water continues any other.
+    /// so that both look like one.
     fn is_seam(&self, piece: &Piece, spot: Vec3, work: &mut u64) -> bool {
         let texture = self.face(piece).paint.texture;
-        let is_water = self.water(piece.brush).is_some();
-        if !is_water && !self.surface(texture).is_see_through() {
+        if self.water(piece.brush).is_some() || !self.surface(texture).is_see_through() {
             return false;
         }
         let near = self.panes.near(spot, spot);
@@ -225,11 +253,9 @@ impl<'a> Scene<'a> {
         near.into_iter().any(|pane| {
             let (index, brush) = self.pane_brushes[pane];
             let mut faces = brush.faces().iter();
-            let is_same = match self.water(index) {
-                Some(_) => is_water,
-                None => !is_water && faces.all(|f| f.paint.texture == texture),
-            };
-            is_same && brush.contains(spot)
+            self.water(index).is_none()
+                && brush.contains(spot)
+                && faces.all(|f| f.paint.texture == texture)
         })
     }
 }

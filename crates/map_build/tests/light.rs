@@ -531,3 +531,44 @@ fn light_reaches_the_bottom_of_water_and_takes_its_color() {
     let above = light_at(&wet, Vec3::new(1.0, 1.0, 1.0), up).unwrap();
     assert!(above.min_element() > 0.0);
 }
+
+#[test]
+fn waters_that_overlap_have_one_surface() {
+    let area = |waters: &[&str]| {
+        let waters = waters
+            .iter()
+            .map(|water| format!("\nwater {water} texture w"));
+        let map = parse(&(ROOM.to_owned() + &waters.collect::<String>()));
+        let level = build(&map, &[], PREVIEW).unwrap();
+        let parts = level.parts.iter().filter(|part| part.water.is_some());
+        let triangles = parts.flat_map(|part| {
+            part.indices.as_chunks::<3>().0.iter().map(|triangle| {
+                let place = |i: u32| Vec3::from(part.vertices[i as usize].position);
+                let [a, b, c] = triangle.map(place);
+                (b - a).cross(c - a).length() / 2.0
+            })
+        });
+        triangles.sum::<f32>()
+    };
+    let wide = "min -1.07 -1 0 max 1.11 1 0.5";
+    for (waters, expected) in [
+        (&[wide][..], 4.36),
+        // Twice the same, and an L of two that share a corner.
+        (&[wide, wide], 4.36),
+        (
+            &[
+                "min -1.07 -1 0 max 1.11 0.13 0.5",
+                "min -1.07 -1 0 max 0.29 1 0.5",
+            ],
+            3.6466,
+        ),
+        // A higher one that stands in it, or on it.
+        (&[wide, "min 0.13 0.21 0 max 1.11 1 0.8"], 4.36),
+        (&[wide, "min 0.13 0.21 0.5 max 1.11 1 0.8"], 4.36),
+        // One further up has its own surface.
+        (&[wide, "min 0.11 0 0.6 max 1.11 1 0.8"], 5.36),
+    ] {
+        let area = area(waters);
+        assert!((area - expected).abs() < 1e-3, "{waters:?}: {area}");
+    }
+}

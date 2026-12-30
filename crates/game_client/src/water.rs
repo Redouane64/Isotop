@@ -7,7 +7,7 @@ use crate::scene::lightmap_at;
 use assets::{Material, Texture};
 use glam::{Vec2, Vec3};
 use map_api::{Volume, VolumeKind, under_water};
-use map_build::Level;
+use map_build::{Level, Part};
 use render_api::{Fog, Vertex};
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ const END: f32 = 16.0;
 /// All water of a map.
 pub(crate) struct Waters {
     volumes: Vec<Volume>,
-    /// For each volume, the average light on its surface.
+    /// For each volume, the average light on its surface, or in it if it has none.
     lights: Vec<Vec3>,
     /// The heights of the surfaces, each once.
     levels: Vec<f32>,
@@ -31,17 +31,26 @@ impl Waters {
         let mut sums = vec![(Vec3::ZERO, 0.0); volumes.len()];
         for part in &level.parts {
             let Some(water) = part.water else { continue };
-            let page = &level.pages[part.page];
-            for triangle in part.indices.as_chunks::<3>().0 {
-                let corners = triangle.map(|i| &part.vertices[i as usize]);
-                let [a, b, c] = corners.map(|v| Vec3::from(v.position));
-                let area = (b - a).cross(c - a).length();
-                let middle = corners.map(|v| Vec2::from(v.light_uv)).iter().sum::<Vec2>() / 3.0;
-                // Between its middle and each corner.
-                for corner in corners {
-                    let place = middle.lerp(corner.light_uv.into(), 0.5);
-                    sums[water].0 += lightmap_at(page, place) * area;
-                    sums[water].1 += area;
+            for (_, light, area) in samples(part, level) {
+                sums[water].0 += light * area;
+                sums[water].1 += area;
+            }
+        }
+        // Water up to the ceiling shows no surface, so what is in it counts.
+        let full = |&i: &usize| sums[i].1 == 0.0 && volumes[i].water().is_some();
+        let full: Vec<usize> = (0..volumes.len()).filter(full).collect();
+        let still = |part: &&Part| part.water.is_none() && part.mover.is_none();
+        for part in level.parts.iter().filter(still) {
+            if full.is_empty() {
+                break;
+            }
+            for (place, light, area) in samples(part, level) {
+                for &i in &full {
+                    let Volume { min, max, .. } = volumes[i];
+                    if place.cmpge(min).all() && place.cmple(max).all() {
+                        sums[i].0 += light * area;
+                        sums[i].1 += area;
+                    }
                 }
             }
         }
@@ -100,6 +109,27 @@ impl Waters {
     }
 }
 
+/// Places on the triangles of a part, with the light there and the area each
+/// stands for.
+fn samples<'a>(part: &'a Part, level: &'a Level) -> impl Iterator<Item = (Vec3, Vec3, f32)> + 'a {
+    let page = &level.pages[part.page];
+    part.indices.as_chunks::<3>().0.iter().flat_map(|triangle| {
+        let corners = triangle.map(|i| {
+            let vertex = &part.vertices[i as usize];
+            (Vec3::from(vertex.position), Vec2::from(vertex.light_uv))
+        });
+        let [a, b, c] = corners.map(|(place, _)| place);
+        let area = (b - a).cross(c - a).length();
+        let middle = (a + b + c) / 3.0;
+        let middle_uv = corners.iter().map(|(_, uv)| uv).sum::<Vec2>() / 3.0;
+        // Between its middle and each corner.
+        corners.map(|(corner, uv)| {
+            let light = lightmap_at(page, middle_uv.lerp(uv, 0.5));
+            (middle.lerp(corner, 0.5), light, area)
+        })
+    })
+}
+
 /// The part of triangles above a level, or below it if `side` is -1.
 fn half(triangles: &[Vertex], level: f32, side: f32) -> Vec<Vertex> {
     let height = |v: &Vertex| (v.position[2] - level) * side;
@@ -155,6 +185,34 @@ pub(crate) fn wave(time: Duration) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use map_build::{Quality, Settings};
+
+    #[test]
+    fn fog_is_as_bright_as_the_light_on_the_surface_or_in_full_water() {
+        let map = |water: &str| {
+            let text = format!(
+                "isotope-map 1\nspawn at 0 0 0\nambient 40 40 40\nlight at 0 0 2 radius 9
+                 box min -4 -4 -1 max 4 4 0 texture wall
+                 box min -4 -4 3 max 4 4 4 texture wall
+                 water min -3 -3 0 max 3 3 {water} texture wall"
+            );
+            map_text::parse(text.as_bytes()).unwrap()
+        };
+        let texture = Texture::new(1, 1, vec![255; 4]).unwrap();
+        for (height, eye, is_wet) in [("1", 0.5, true), ("3", 0.5, true), ("1", 1.0, false)] {
+            let map = map(height);
+            let settings = Settings {
+                quality: Quality::Preview,
+                threads: 1,
+            };
+            let level = map_build::build(&map, &[], settings).unwrap();
+            let waters = Waters::new(map.volumes, &level);
+            let material = Material::plain("wall");
+            let fog = waters.fog(Vec3::Z * eye, |_| (&material, &texture));
+            assert_eq!(fog.is_some(), is_wet, "{height} {eye}");
+            assert!(fog.is_none_or(|fog| fog.color[0] > 0.2), "{fog:?}");
+        }
+    }
 
     #[test]
     fn a_cut_leaves_nothing_out() {

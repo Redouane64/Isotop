@@ -943,6 +943,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_build",
+ "map_text",
  "map_visibility",
  "net_api",
  "physics_api",

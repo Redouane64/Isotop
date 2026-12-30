@@ -27,3 +27,6 @@ render_api.workspace = true
 tracing.workspace = true
 ui.workspace = true
 world.workspace = true
+
+[dev-dependencies]
+map_text.workspace = true
