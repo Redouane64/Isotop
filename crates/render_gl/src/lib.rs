@@ -32,10 +32,12 @@ uniform mat4 u_mvp;
 uniform vec3 u_uv; // Offset and scale.
 out vec2 v_uv;
 out vec2 v_light;
+out float v_distance;
 void main() {
     v_uv = a_uv * u_uv.z + u_uv.xy;
     v_light = a_light_uv;
     gl_Position = u_mvp * vec4(a_position, 1.0);
+    v_distance = gl_Position.w;
 }";
 
 /// `u_bones` has room for `MAX_BONES`. It is a uniform block, because OpenGL may
@@ -51,6 +53,7 @@ uniform mat4 u_mvp;
 uniform vec3 u_towards;
 out vec2 v_uv;
 out vec2 v_light;
+out float v_distance;
 void main() {
     mat4 by = u_bones[a_bones.x] * a_weights.x + u_bones[a_bones.y] * a_weights.y
         + u_bones[a_bones.z] * a_weights.z + u_bones[a_bones.w] * a_weights.w;
@@ -63,23 +66,38 @@ void main() {
     v_uv = a_uv;
     v_light = vec2((dot(normal, u_towards) + 1.0) / 2.0, 0.0);
     gl_Position = u_mvp * (by * vec4(a_position, 1.0));
+    v_distance = gl_Position.w;
 }";
 
 const FRAGMENT: &str = "
 in vec2 v_uv;
 in vec2 v_light;
+in float v_distance;
 uniform sampler2D u_albedo;
 uniform float u_min_alpha;
+uniform vec3 u_fog_color;
+uniform vec2 u_fog; // The share at the camera, and for each metre.
 out vec4 o_color;
+vec2 place();
 vec3 light();
 void main() {
-    vec4 color = texture(u_albedo, v_uv);
+    vec4 color = texture(u_albedo, place());
     if (color.a < u_min_alpha) discard;
     // Blending needs a color that a screen can show.
-    o_color = vec4(min(color.rgb * light(), 1.0), color.a);
+    vec3 lit = min(color.rgb * light(), 1.0);
+    o_color = vec4(mix(lit, u_fog_color, min(u_fog.x + v_distance * u_fog.y, 1.0)), color.a);
 }";
 
-/// These follow `FRAGMENT`.
+/// Each program has one of these and one of the lights after `FRAGMENT`.
+const STILL: &str = "
+vec2 place() { return v_uv; }";
+const WAVES: &str = "
+uniform float u_wave;
+uniform float u_wave_size;
+vec2 place() {
+    return v_uv + sin((v_uv.yx + u_wave) * 6.2831853) * u_wave_size;
+}";
+
 const MAP_LIGHT: &str = "
 uniform sampler2D u_lightmap;
 uniform float u_glow;
@@ -145,6 +163,10 @@ struct Shader {
     towards: Option<glow::UniformLocation>,
     shadow: Option<glow::UniformLocation>,
     direct: Option<glow::UniformLocation>,
+    fog_color: Option<glow::UniformLocation>,
+    fog: Option<glow::UniformLocation>,
+    wave: Option<glow::UniformLocation>,
+    wave_size: Option<glow::UniformLocation>,
 }
 
 impl Shader {
@@ -160,6 +182,10 @@ impl Shader {
             towards: uniform("u_towards"),
             shadow: uniform("u_shadow"),
             direct: uniform("u_direct"),
+            fog_color: uniform("u_fog_color"),
+            fog: uniform("u_fog"),
+            wave: uniform("u_wave"),
+            wave_size: uniform("u_wave_size"),
             program,
         }
     }
@@ -173,6 +199,7 @@ pub struct GlRenderer {
     color: glow::Renderbuffer,
     depth: glow::Renderbuffer,
     map_shader: Shader,
+    water_shader: Shader,
     model_shader: Shader,
     /// The bones of the model that is being drawn.
     bones: glow::Buffer,
@@ -289,11 +316,14 @@ impl GlRenderer {
         };
         let attributes = ["a_position", "a_uv", "a_light_uv"];
         let textures = ["u_albedo", "u_lightmap"];
-        let fragment = format!("{FRAGMENT}{MAP_LIGHT}");
-        let program = build_program(&gl, header, [VERTEX, &fragment], &attributes, &textures)?;
-        let map_shader = Shader::new(&gl, program);
+        let map_shader = |place| {
+            let fragment = format!("{FRAGMENT}{place}{MAP_LIGHT}");
+            let program = build_program(&gl, header, [VERTEX, &fragment], &attributes, &textures)?;
+            Ok(Shader::new(&gl, program))
+        };
+        let (map_shader, water_shader) = (map_shader(STILL)?, map_shader(WAVES)?);
         let attributes = ["a_position", "a_normal", "a_uv", "a_bones", "a_weights"];
-        let sources = [MODEL_VERTEX, &format!("{FRAGMENT}{MODEL_LIGHT}")];
+        let sources = [MODEL_VERTEX, &format!("{FRAGMENT}{STILL}{MODEL_LIGHT}")];
         let program = build_program(&gl, header, sources, &attributes, &["u_albedo"])?;
         let model_shader = Shader::new(&gl, program);
         let overlay = OverlayPainter::new(&gl, header)?;
@@ -323,6 +353,7 @@ impl GlRenderer {
                 color,
                 depth,
                 map_shader,
+                water_shader,
                 model_shader,
                 bones,
                 overlay,
@@ -503,7 +534,7 @@ impl Renderer for GlRenderer {
                 .copied()
                 .ok_or(RenderError::UnknownTexture(id))
         };
-        let [r, g, b] = frame.clear;
+        let [r, g, b] = frame.background();
         // SAFETY: all objects come from this renderer's own tables.
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
@@ -517,15 +548,22 @@ impl Renderer for GlRenderer {
             // The picture itself is never see-through, so its alpha stays 1.
             gl.color_mask(true, true, true, false);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            for shader in [&self.map_shader, &self.water_shader, &self.model_shader] {
+                gl.use_program(Some(shader.program));
+                gl.uniform_3_f32(shader.fog_color.as_ref(), r, g, b);
+                let [near, more] = Fog::shares(frame.fog);
+                gl.uniform_2_f32(shader.fog.as_ref(), near, more);
+            }
             for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
                 let mesh = self
                     .meshes
                     .get(&draw.mesh)
                     .ok_or(RenderError::UnknownMesh(draw.mesh))?;
                 draw.validate(mesh.bones)?;
-                let shader = match mesh.bones {
-                    0 => &self.map_shader,
-                    _ => &self.model_shader,
+                let shader = match draw.material {
+                    Material::Unlit { .. } | Material::Lightmapped { .. } => &self.map_shader,
+                    Material::Water { .. } => &self.water_shader,
+                    Material::Model { .. } => &self.model_shader,
                 };
                 gl.use_program(Some(shader.program));
                 let transparency = draw.material.transparency();
@@ -564,6 +602,25 @@ impl Renderer for GlRenderer {
                         uv_offset,
                         uv_scale,
                     ),
+                    Material::Water {
+                        albedo,
+                        lightmap,
+                        glow,
+                        uv_scale,
+                        uv_offset,
+                        wave,
+                    } => {
+                        gl.uniform_1_f32(shader.wave.as_ref(), wave);
+                        gl.uniform_1_f32(shader.wave_size.as_ref(), WAVE);
+                        (
+                            texture(albedo)?,
+                            texture(lightmap)?,
+                            MAX_LIGHT,
+                            glow,
+                            uv_offset,
+                            uv_scale,
+                        )
+                    }
                 };
                 let is_blended = transparency == Transparency::Blended;
                 match is_blended {
@@ -693,6 +750,7 @@ impl Drop for GlRenderer {
             self.gl.delete_texture(self.white);
             self.overlay.delete(&self.gl);
             self.gl.delete_program(self.map_shader.program);
+            self.gl.delete_program(self.water_shader.program);
             self.gl.delete_program(self.model_shader.program);
             self.gl.delete_buffer(self.bones);
             self.gl.delete_framebuffer(self.framebuffer);

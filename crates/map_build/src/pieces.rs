@@ -29,7 +29,8 @@ const MAX_CUTS: usize = 2_000_000;
 pub struct Piece {
     /// Index into `Map::movers`, or `None` for what never moves.
     pub mover: Option<usize>,
-    /// Counted through the shapes of the map, and then those of all movers.
+    /// Counted through the shapes of the map, then those of all movers, and then
+    /// the waters.
     pub brush: usize,
     /// Of its brush.
     pub face: usize,

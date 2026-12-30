@@ -89,6 +89,7 @@ mod tests {
             }
             parts.push(Part {
                 mover: (i % 4 == 3).then_some(0),
+                water: None,
                 texture: 0,
                 page: 0,
                 areas: Default::default(),

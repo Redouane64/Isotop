@@ -30,7 +30,7 @@ use map_api::{Face, Map};
 use map_visibility::{Areas, Visibility};
 use render_api::{MAX_LIGHT, Vertex};
 use sheets::Sheet;
-use solve::{Lights, Solver};
+use solve::{Lights, Solver, Water};
 use std::collections::HashMap;
 use std::time::Instant;
 use workers::Workers;
@@ -54,6 +54,9 @@ pub struct Level {
 pub struct Part {
     /// Index into `Map::movers`, or `None` for what never moves.
     pub mover: Option<usize>,
+    /// Index into `Map::volumes` if it is the surface of water. Its triangles face
+    /// up, but it can be seen from below as well.
+    pub water: Option<usize>,
     /// Index into `Map::textures`.
     pub texture: usize,
     /// Index into `Level::pages`.
@@ -113,7 +116,8 @@ fn calculate(
     let start = Instant::now();
     let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
     let visibility = Visibility::new(map, &see_through);
-    let solver = Solver::new(map, surfaces, settings.quality, &visibility)?;
+    let waters = Water::all(map);
+    let solver = Solver::new(map, &waters, surfaces, settings.quality, &visibility)?;
     let mut workers = Workers {
         threads: settings.threads,
         on_progress: &mut |share| on_progress(VIEW_SHARE + share * (1.0 - VIEW_SHARE)),
@@ -202,10 +206,12 @@ fn assemble(
             None => level.visibility.areas_of(&sheet.piece.corners),
             Some(_) => Areas::default(),
         };
-        let key = (mover, texture, page, areas);
+        let water = solver.water(sheet);
+        let key = (mover, water, texture, page, areas);
         let part = *parts.entry(key).or_insert_with(|| {
             level.parts.push(Part {
                 mover,
+                water,
                 texture,
                 page,
                 areas,

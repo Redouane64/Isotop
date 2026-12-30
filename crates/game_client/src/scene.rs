@@ -9,6 +9,7 @@ use crate::model;
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
 use crate::view::View;
+use crate::water::{self, Waters};
 use assets::{Assets, Model, Playing, Texture};
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
@@ -44,6 +45,7 @@ pub struct Scene {
     /// The shapes that hide something. An eye inside one would look out through
     /// the back of it.
     solid: Vec<Brush>,
+    waters: Waters,
 }
 
 struct ShownPart {
@@ -122,6 +124,7 @@ impl Scene {
             level,
             sky,
             solid,
+            volumes,
             player,
         } = contents;
         let mut shown = Vec::new();
@@ -143,6 +146,7 @@ impl Scene {
             Some(model) => model::draws(renderer, model, &[])?,
             None => figure(renderer)?,
         };
+        let waters = Waters::new(volumes, &level);
         let mut parts = Vec::new();
         for part in level.parts {
             let (surface, _) = &shown[part.texture];
@@ -151,6 +155,7 @@ impl Scene {
                     renderer,
                     &part,
                     transparency(surface.material.get().transparency),
+                    &waters,
                 )?,
                 lightmap: pages[part.page],
                 bounds: bounds(&part),
@@ -176,6 +181,7 @@ impl Scene {
             background: sky,
             visibility: Some(level.visibility),
             solid,
+            waters,
         })
     }
 
@@ -205,6 +211,7 @@ impl Scene {
                             renderer,
                             &shown.part,
                             transparency(surface.material.get().transparency),
+                            &self.waters,
                         )?;
                         for old in std::mem::replace(&mut shown.meshes, new) {
                             renderer.destroy_mesh(old);
@@ -234,6 +241,15 @@ impl Scene {
         let area = visibility.area(eye)?;
         let is_free = !self.solid.iter().any(|brush| brush.contains(eye));
         is_free.then(|| visibility.visible(area))
+    }
+
+    /// What an eye sees everything through while it is under water.
+    pub fn fog(&self, eye: Vec3) -> Option<Fog> {
+        let look = |texture: usize| {
+            let (surface, _) = &self.surfaces[texture];
+            (&**surface.material.get(), &**surface.texture.get())
+        };
+        self.waters.fog(eye, look)
     }
 
     /// The parts of the map that have to be drawn, and how far they have moved.
@@ -288,7 +304,7 @@ impl Scene {
         let mut look_at = |index: usize, triangle: &[u32; 3], place: Vec3| {
             let shown = &self.parts[index];
             let look = self.surfaces[shown.part.texture].0.material.get();
-            if look.transparency == assets::Transparency::Blended {
+            if shown.part.water.is_some() || look.transparency == assets::Transparency::Blended {
                 return;
             }
             let corners = triangle.map(|i| &shown.part.vertices[i as usize]);
@@ -366,13 +382,25 @@ impl Scene {
             let look = surface.material.get();
             // The rest of whole pictures is enough, and stays exact for days.
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
-            let material = Material::Lightmapped {
-                albedo: *albedo,
-                lightmap: shown.lightmap,
-                transparency: transparency(surface.material.get().transparency),
-                glow: look.glow,
-                uv_scale: 1.0 / look.scale,
-                uv_offset: look.scroll.map(offset),
+            let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
+            let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));
+            let material = match shown.part.water {
+                Some(_) => Material::Water {
+                    albedo,
+                    lightmap,
+                    glow,
+                    uv_scale,
+                    uv_offset,
+                    wave: water::wave(time),
+                },
+                None => Material::Lightmapped {
+                    albedo,
+                    lightmap,
+                    transparency: transparency(look.transparency),
+                    glow,
+                    uv_scale,
+                    uv_offset,
+                },
             };
             let transform = Mat4::from_translation(place);
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
@@ -487,7 +515,7 @@ fn model_light(floor: Vec3) -> ModelLight {
 }
 
 /// The light at a place of a lightmap, as renderers blend it from four pixels.
-fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
+pub(crate) fn lightmap_at(page: &[u8], uv: Vec2) -> Vec3 {
     let size = PAGE_SIZE as usize;
     let at = (uv * PAGE_SIZE as f32 - 0.5).clamp(Vec2::ZERO, Vec2::splat(size as f32 - 1.0));
     let (x, y) = (at.x as usize, at.y as usize);
@@ -516,15 +544,21 @@ pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
 }
 
 /// One mesh, or one for each face if it is blended, because renderers sort
-/// blended meshes by distance.
+/// blended meshes by distance. Water cuts those, because each side of its surface
+/// has another place in that order.
 fn create_meshes(
     renderer: &mut dyn Renderer,
     part: &Part,
     transparency: Transparency,
+    waters: &Waters,
 ) -> Result<Vec<MeshId>, RenderError> {
     let mut create = |vertices: &[Vertex], indices: &[u32]| {
         renderer.create_mesh(&MeshData { vertices, indices })
     };
+    if part.water.is_some() {
+        let indices = water::both_sides(&part.indices);
+        return Ok(vec![create(&part.vertices, &indices)?]);
+    }
     if transparency != Transparency::Blended {
         return Ok(vec![create(&part.vertices, &part.indices)?]);
     }
@@ -534,10 +568,16 @@ fn create_meshes(
         .as_chunks::<3>()
         .0
         .chunk_by(|a, b| a[0] == b[0]);
+    let faces = faces.flat_map(|triangles| {
+        let corners = triangles.as_flattened().iter();
+        let vertices: Vec<_> = corners.map(|&i| part.vertices[i as usize]).collect();
+        match part.mover {
+            Some(_) => vec![vertices],
+            None => waters.cut(vertices),
+        }
+    });
     faces
-        .map(|triangles| {
-            let corners = triangles.as_flattened().iter();
-            let vertices: Vec<_> = corners.map(|&i| part.vertices[i as usize]).collect();
+        .map(|vertices| {
             let indices: Vec<_> = (0..vertices.len() as u32).collect();
             create(&vertices, &indices)
         })

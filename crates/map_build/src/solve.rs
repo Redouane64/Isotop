@@ -16,6 +16,7 @@ use crate::sheets::{BOUNCE_SPACING, Grid, LIFT, OfFace, Sheet};
 use crate::surface::Surface;
 use crate::workers::{MAX_WORK, TOO_CROWDED, Workers};
 use crate::{Quality, spread};
+use assets::Transparency;
 use glam::{Vec2, Vec3};
 use map_api::{Brush, Face, Map};
 use map_visibility::{Areas, Visibility};
@@ -74,8 +75,9 @@ impl Effort {
 pub struct Scene<'a> {
     map: &'a Map,
     surfaces: &'a [Surface],
-    /// Those that never move, and then those of movers.
+    /// Those that never move, then those of movers, and then the waters.
     brushes: Vec<&'a Brush>,
+    waters: &'a [Water],
     /// Those that stop light, and their positions in `brushes`.
     solid: Rays,
     solid_brushes: Vec<(usize, &'a Brush)>,
@@ -86,32 +88,78 @@ pub struct Scene<'a> {
     pane_colors: Vec<(Vec3, Vec3)>,
 }
 
+/// The space of water. Light passes through it as through a pane, and only its
+/// upper side is a surface.
+pub struct Water {
+    /// Index into `Map::volumes`.
+    volume: usize,
+    shape: Brush,
+}
+
+impl Water {
+    pub fn all(map: &Map) -> Vec<Self> {
+        let volumes = map.volumes.iter().enumerate();
+        volumes
+            .filter_map(|(volume, v)| {
+                let shape = v.water()?;
+                Some(Self { volume, shape })
+            })
+            .collect()
+    }
+}
+
 impl<'a> Scene<'a> {
-    pub fn new(map: &'a Map, surfaces: &'a [Surface]) -> Self {
-        let brushes: Vec<&Brush> = map.brushes.iter().collect();
+    pub fn new(map: &'a Map, waters: &'a [Water], surfaces: &'a [Surface]) -> Self {
+        let mut brushes: Vec<&Brush> = map.brushes.iter().collect();
         let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
-        let (solid_brushes, panes): (Vec<_>, Vec<_>) = (brushes.iter().copied().enumerate())
+        let (solid_brushes, mut panes): (Vec<_>, Vec<_>) = (brushes.iter().copied().enumerate())
             .partition(|(_, brush)| map_visibility::hides(brush, &see_through));
+        let movers = map.movers.iter().flat_map(|mover| &mover.brushes);
+        brushes.extend(movers);
+        let first_water = brushes.len();
+        brushes.extend(waters.iter().map(|water| &water.shape));
+        panes.extend(brushes.iter().copied().enumerate().skip(first_water));
         let mut scene = Self {
             map,
             surfaces,
             brushes,
+            waters,
             solid: Rays::new(solid_brushes.iter().map(|(_, b)| *b)),
             solid_brushes,
             panes: Rays::new(panes.iter().map(|(_, b)| *b)),
             pane_brushes: panes,
             pane_colors: Vec::new(),
         };
-        let panes = scene.pane_brushes.iter().map(|(_, brush)| {
+        let panes = scene.pane_brushes.iter().map(|&(index, brush)| {
+            if scene.water(index).is_some() {
+                // See-through as far as its picture is, whatever its material says.
+                let look = Surface {
+                    transparency: Transparency::Blended,
+                    ..scene.surface(brush.faces()[0].paint.texture)
+                };
+                return (look.lets_through(), look.shine());
+            }
             let faces = brush.faces().iter();
             let mut looks = faces.map(|face| scene.surface(face.paint.texture));
             let look = looks.find(Surface::is_see_through).unwrap_or_default();
             (look.lets_through(), look.shine())
         });
         scene.pane_colors = panes.collect();
-        let movers = map.movers.iter().flat_map(|mover| &mover.brushes);
-        scene.brushes.extend(movers);
         scene
+    }
+
+    /// Which volume of the map a shape is, if it is water.
+    pub fn water(&self, brush: usize) -> Option<usize> {
+        let first = self.brushes.len() - self.waters.len();
+        Some(self.waters[brush.checked_sub(first)?].volume)
+    }
+
+    /// Every face that can be seen, with its shape and its position there.
+    fn faces(&self) -> impl Iterator<Item = (usize, usize, &'a Face)> {
+        let brushes = self.brushes.iter().enumerate();
+        let faces = brushes.flat_map(|(i, &b)| b.faces().iter().enumerate().map(move |f| (i, f)));
+        let faces = faces.map(|(i, (j, face))| (i, j, face));
+        faces.filter(|(i, _, face)| self.water(*i).is_none() || face.plane.normal.z > 0.5)
     }
 
     fn surface(&self, texture: usize) -> Surface {
@@ -142,40 +190,46 @@ impl<'a> Scene<'a> {
         let still = self.map.brushes.iter().map(|_| None);
         let movers = self.map.movers.iter().enumerate();
         let movers = movers.flat_map(|(i, mover)| mover.brushes.iter().map(move |_| Some(i)));
-        for (brush, mover) in still.chain(movers).enumerate() {
-            for (i, face) in self.brushes[brush].faces().iter().enumerate() {
-                let parts = match mover {
-                    // What covers a door now may not when it has opened.
-                    Some(_) => vec![face.corners().to_vec()],
-                    None => {
-                        let (solid, rays) = (&self.solid_brushes, &self.solid);
-                        pieces::open_parts(face, brush, solid, rays, &mut cuts)
-                    }
-                };
-                pieces.extend(parts.into_iter().map(|corners| Piece {
-                    mover,
-                    brush,
-                    face: i,
-                    corners,
-                }));
-            }
+        let waters = self.waters.iter().map(|_| None);
+        let movers: Vec<Option<usize>> = still.chain(movers).chain(waters).collect();
+        for (brush, i, face) in self.faces() {
+            let mover = movers[brush];
+            let parts = match mover {
+                // What covers a door now may not when it has opened.
+                Some(_) => vec![face.corners().to_vec()],
+                None => {
+                    let (solid, rays) = (&self.solid_brushes, &self.solid);
+                    pieces::open_parts(face, brush, solid, rays, &mut cuts)
+                }
+            };
+            pieces.extend(parts.into_iter().map(|corners| Piece {
+                mover,
+                brush,
+                face: i,
+                corners,
+            }));
         }
         pieces
     }
 
     /// Whether a spot on a see-through shape is in another one of the same kind,
-    /// so that both look like one.
+    /// so that both look like one. Any water continues any other.
     fn is_seam(&self, piece: &Piece, spot: Vec3, work: &mut u64) -> bool {
         let texture = self.face(piece).paint.texture;
-        if !self.surface(texture).is_see_through() {
+        let is_water = self.water(piece.brush).is_some();
+        if !is_water && !self.surface(texture).is_see_through() {
             return false;
         }
         let near = self.panes.near(spot, spot);
         *work += near.len() as u64;
         near.into_iter().any(|pane| {
-            let (_, brush) = self.pane_brushes[pane];
+            let (index, brush) = self.pane_brushes[pane];
             let mut faces = brush.faces().iter();
-            brush.contains(spot) && faces.all(|f| f.paint.texture == texture)
+            let is_same = match self.water(index) {
+                Some(_) => is_water,
+                None => !is_water && faces.all(|f| f.paint.texture == texture),
+            };
+            is_same && brush.contains(spot)
         })
     }
 }
@@ -201,11 +255,12 @@ impl<'a> Solver<'a> {
     /// Fails if the map is too much work, which takes at most about a second.
     pub fn new(
         map: &'a Map,
+        waters: &'a [Water],
         surfaces: &'a [Surface],
         quality: Quality,
         visibility: &'a Visibility,
     ) -> Result<Self, &'static str> {
-        let mut scene = Scene::new(map, surfaces);
+        let mut scene = Scene::new(map, waters, surfaces);
         let (mut lamps, shining) = lamps::all(map, &scene.solid, &|texture| scene.surface(texture));
         for ((brush, _), (_, shine)) in scene.pane_brushes.iter().zip(&mut scene.pane_colors) {
             // A small one is a lamp already.
@@ -233,6 +288,11 @@ impl<'a> Solver<'a> {
         self.scene.face(&sheet.piece)
     }
 
+    /// Which volume of the map a sheet is the surface of, if it is water.
+    pub fn water(&self, sheet: &Sheet) -> Option<usize> {
+        self.scene.water(sheet.piece.brush)
+    }
+
     /// Whether any light can get to a sheet, on whatever way. Outside of a closed
     /// map, none can.
     fn is_lit(&self, sheet: &Sheet) -> bool {
@@ -246,10 +306,7 @@ impl<'a> Solver<'a> {
     /// Tries a few places of the map to find out how much work it is, and puts
     /// the points as close together as that allows.
     fn affordable_spacing(&self) -> Result<f32, &'static str> {
-        let faces = || {
-            let brushes = self.scene.brushes.iter().enumerate();
-            brushes.flat_map(|(i, b)| b.faces().iter().enumerate().map(move |(j, f)| (i, j, f)))
-        };
+        let faces = || self.scene.faces();
         let area = |face: &Face| pieces::area(face.corners(), face.plane.normal);
         let total: f32 = faces().map(|(_, _, face)| area(face)).sum();
         let mut samples = Vec::new();
@@ -621,7 +678,8 @@ fn lit(scene: &Scene, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> 
     for lamp in lamps {
         lit = lit.or(&lamp.seen?);
     }
-    let faces = map.brushes.iter().flat_map(|brush| brush.faces());
+    let waters = scene.waters.iter().map(|water| &water.shape);
+    let faces = map.brushes.iter().chain(waters).flat_map(Brush::faces);
     for face in faces.filter(|face| scene.surface(face.paint.texture).shine() != Vec3::ZERO) {
         lit = lit.or(&visibility.areas_of(face.corners()));
     }
@@ -693,7 +751,7 @@ mod tests {
         }
         let map = map_text::parse(text.as_bytes()).unwrap();
         let visibility = Visibility::new(&map, &[]);
-        let solver = Solver::new(&map, &[], Quality::Preview, &visibility).unwrap();
+        let solver = Solver::new(&map, &[], &[], Quality::Preview, &visibility).unwrap();
         let points = solver.sheets.iter().map(|sheet| sheet.grid.count());
         let points: usize = points.sum();
         assert!(points <= MAX_CUT_POINTS, "{points}");

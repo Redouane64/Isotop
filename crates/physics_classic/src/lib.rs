@@ -301,18 +301,20 @@ impl Classic {
             solids: solids(&mover.brushes),
             place: Vec3::ZERO,
         };
-        let ladder = |volume: &map_api::Volume| {
-            let VolumeKind::Ladder { facing } = volume.kind;
-            let (min, max) = (volume.min, volume.max);
-            Ladder {
-                bounds: Bounds { min, max },
+        let ladder = |volume: &map_api::Volume| match volume.kind {
+            VolumeKind::Ladder { facing } => Some(Ladder {
+                bounds: Bounds {
+                    min: volume.min,
+                    max: volume.max,
+                },
                 facing,
-            }
+            }),
+            VolumeKind::Water { .. } => None,
         };
         Self {
             fixed: Fixed::new(solids(&map.brushes)),
             movers: map.movers.iter().map(mover).collect(),
-            ladders: map.volumes.iter().map(ladder).collect(),
+            ladders: map.volumes.iter().filter_map(ladder).collect(),
         }
     }
 

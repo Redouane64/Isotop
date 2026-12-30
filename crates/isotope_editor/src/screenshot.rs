@@ -292,6 +292,7 @@ fn take(
     let frame = Frame {
         camera,
         clear: scene.background,
+        fog: scene.fog(camera.position),
         draws: &draws,
         overlay: &Overlay::default(),
     };

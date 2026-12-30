@@ -75,6 +75,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                     let frame = Frame {
                         camera,
                         clear,
+                        fog: None,
                         draws,
                         overlay: &Default::default(),
                     };

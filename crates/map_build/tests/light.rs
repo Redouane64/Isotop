@@ -420,7 +420,7 @@ fn light_is_the_same_on_every_computer() {
         .fold(0xcbf29ce484222325, |sum: u64, byte| {
             (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    assert_eq!(checksum, 0x8e24391e717a66a4, "{checksum:#x}");
+    assert_eq!(checksum, 0xb15e67c3c64a5a84, "{checksum:#x}");
 }
 
 /// The slowest case for a refusal: every line passes through all shapes.
@@ -496,4 +496,38 @@ fn panes_that_touch_have_no_seam() {
     assert_eq!([0, 1].map(|t| area(&[], t)), [10.0, 8.0]);
     let clear = [Surface::default(), glass];
     assert_eq!([0, 1].map(|t| area(&clear, t)), [12.0, 8.0]);
+}
+
+#[test]
+fn light_reaches_the_bottom_of_water_and_takes_its_color() {
+    let level = |water: &str| {
+        let map = parse(&format!("{ROOM}{water}"));
+        let mut surfaces = vec![Surface::default(); map.textures.len()];
+        if let Some(index) = map.textures.iter().position(|name| name == "water") {
+            surfaces[index].color = Vec3::new(0.1, 0.5, 1.0);
+            surfaces[index].alpha = 0.5;
+        }
+        build(&map, &surfaces, PREVIEW).unwrap()
+    };
+    let up = Vec3::Z;
+    let place = Vec3::new(1.0, 1.0, 0.0);
+    let dry = level("");
+    // The one inside the other one shows no surface of its own.
+    let wet = level(
+        "\nwater min -1.5 -1.5 0 max 1.5 1.5 0.5 texture water\
+         \nwater min -1.5 -1.5 0.3 max 1.5 1.5 1 texture water",
+    );
+    let share = light_at(&wet, place, up).unwrap() / light_at(&dry, place, up).unwrap();
+    assert!(share.x > 0.15 && share.x < share.y && share.y < share.z && share.z < 1.05);
+
+    assert!(dry.parts.iter().all(|part| part.water.is_none()));
+    let surfaces = wet.parts.iter().filter(|part| part.water.is_some());
+    let surfaces: Vec<_> = surfaces.collect();
+    assert!(!surfaces.is_empty());
+    for part in surfaces {
+        assert_eq!(part.water, Some(1));
+        assert!(part.vertices.iter().all(|v| v.position[2] == 1.0));
+    }
+    let above = light_at(&wet, Vec3::new(1.0, 1.0, 1.0), up).unwrap();
+    assert!(above.min_element() > 0.0);
 }

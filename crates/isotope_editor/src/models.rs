@@ -146,6 +146,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     let frame = Frame {
         camera: camera(&shown, input.facing.to_radians(), input.pitch.to_radians()),
         clear: BACKGROUND,
+        fog: None,
         draws: &draws,
         overlay: &Overlay::default(),
     };
