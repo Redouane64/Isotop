@@ -1389,6 +1389,26 @@ mod tests {
     }
 
     #[test]
+    fn a_small_box_meets_what_is_first_in_its_way() {
+        let mut world = world(
+            "entity door name door
+            box min 2 -1 0 max 3 1 2 texture a entity door",
+        );
+        let half = Vec3::splat(0.1);
+        let at = Vec3::new(0.0, 0.0, 1.0);
+        let sweep = |world: &Classic, from, by| world.sweep(from, by, half);
+        assert_eq!(sweep(&world, at, Vec3::X), None);
+        let door = sweep(&world, at, Vec3::X * 4.0).unwrap();
+        assert!((door.share * 4.0 - 1.9).abs() < 0.01);
+        assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
+        let floor = sweep(&world, at, Vec3::NEG_Z * 2.0).unwrap();
+        assert_eq!((floor.normal, floor.mover), (Vec3::Z, None));
+        world.place_mover(0, Vec3::X * -2.5);
+        let stuck = sweep(&world, at, Vec3::X).unwrap();
+        assert_eq!((stuck.share, stuck.normal), (0.0, Vec3::ZERO));
+    }
+
+    #[test]
     fn a_start_needs_room_and_a_floor() {
         let world = world("box min 2 -1 0 max 4 1 1 texture a");
         let beside = 2.0 - PLAYER_WIDTH / 2.0;

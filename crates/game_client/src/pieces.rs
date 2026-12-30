@@ -16,7 +16,7 @@ use std::time::Duration;
 /// When there are more, the oldest disappear.
 pub const MAX_PIECES: usize = 256;
 /// From one shape of the map.
-const PER_SHAPE: (f32, f32) = (6.0, 24.0);
+const PER_SHAPE: (f32, f32) = (6.0, 36.0);
 /// For each square metre of a shape's largest side.
 const PER_AREA: f32 = 12.0;
 /// In metres. Smaller or larger ones look like nothing that broke.

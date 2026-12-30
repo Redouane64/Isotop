@@ -6,7 +6,7 @@
 use crate::floors::{Floors, shares};
 use crate::loading::{Contents, Surface};
 use crate::model;
-use crate::pieces::Pieces;
+use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
 use crate::view::View;
 use assets::{Assets, Model, Playing, Texture};
@@ -446,12 +446,19 @@ impl Scene {
             let Some((surface, albedo)) = self.surfaces.get(piece.texture()) else {
                 continue;
             };
-            let light = self.light(at, movers).unwrap_or(NO_FLOOR_LIGHT);
+            let mut light = self.light(at, movers).unwrap_or(NO_FLOOR_LIGHT);
+            let (albedo, transparency) = match piece.kind() {
+                Kind::Glass => {
+                    light *= tint(surface.texture.get());
+                    (self.shapes.shard, Transparency::Blended)
+                }
+                _ => (*albedo, transparency(surface.material.get().transparency)),
+            };
             draws.push(Draw {
                 mesh: self.shapes.mesh(piece),
                 material: Material::Model {
-                    albedo: *albedo,
-                    transparency: transparency(surface.material.get().transparency),
+                    albedo,
+                    transparency,
                     light: model_light(light),
                 },
                 transform: piece.transform(),
@@ -460,6 +467,14 @@ impl Scene {
         }
         draws
     }
+}
+
+/// What color a texture has on the whole, as bright as possible.
+fn tint(texture: &Texture) -> Vec3 {
+    // Its smallest version is a single pixel.
+    let last = texture.rgba.last_chunk::<4>().copied().unwrap_or([255; 4]);
+    let color = Vec3::new(last[0].into(), last[1].into(), last[2].into());
+    color / color.max_element().max(1.0)
 }
 
 /// The light on something that moves, from the light on the floor below.

@@ -227,7 +227,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | --- | --- | --- |
 | Moving parts | Doors, lifts, trains, buttons, triggers, delays | Built |
 | Using things | A use key for buttons, doors, levers and objects | Built for buttons, doors and lifts; [the rest planned](https://github.com/Redouane64/Isotop/issues/115) |
-| Breaking | Crates and glass break into pieces that fall, bounce and fade | Triggers can break objects; [pieces and hits planned](https://github.com/Redouane64/Isotop/issues/116) |
+| Breaking | Crates and glass break into pieces that fall, bounce and fade | [Built](maps.md#things-that-break) for touch and triggers; [hits, strength and items inside planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
 | Getting around | [Ladders](maps.md#ladders), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders built; the rest planned |
 | Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
@@ -237,7 +237,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
 
-Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
+Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
 
 ## Models and animation from Blender
 

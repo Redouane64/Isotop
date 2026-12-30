@@ -61,12 +61,22 @@ showcase --output lift-up.png --position '[10.6, -1.2, 1.9]' --facing -38 --pitc
     { "after": 2, "output": "lift.png", "position": [10.6, -1.2, 1.9], "facing": -38, "pitch": 2 }
 ]'
 
-# Through the pane.
+# Into the pane.
 showcase --output glass-broken.png --position '[3.5, 0.4, 1.75]' --facing -88 --pitch -3 --moves '[
     { "seconds": 0.2, "forward": 1 },
-    { "seconds": 0.72, "forward": 1, "facing": -90 }
+    { "seconds": 0.5, "forward": 1, "facing": -90 },
+    { "seconds": 0.25, "forward": 0.5 }
 ]' --also '[
     { "after": 0, "output": "glass.png", "position": [3.5, 0.4, 1.75], "facing": -88, "pitch": -3 }
+]'
+
+# From the bunker through the tunnel into the crates.
+shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6]' --facing -22 --pitch -14 --moves '[
+    { "seconds": 0.62, "forward": 1, "facing": -63 },
+    { "seconds": 0.87, "forward": 1, "facing": -90 },
+    { "seconds": 2.4, "forward": 1, "facing": 0 },
+    { "seconds": 0.62, "forward": 1, "facing": 10 },
+    { "seconds": 0.1 }
 ]'
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1

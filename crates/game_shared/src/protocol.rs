@@ -106,7 +106,7 @@ pub struct Snapshot {
     pub you: PlayerState,
     pub others: Vec<Other>,
     /// How some of the map's movers move, each until a newer one arrives. Movers
-    /// that never left their place are not sent.
+    /// that never left their place are not sent. `Motion::broke` tells what broke.
     pub motions: Vec<(u16, Motion)>,
     /// The movers that were pressed as buttons lately, and how many ticks before
     /// `tick`. Each comes in several snapshots, because packets get lost.
