@@ -90,6 +90,8 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `hurt`, `heal` and `charge` change the health and armor of a player, and `health` reads them. Whoever dies stays a player, with a health of 0, and returns at a spawn: with the key to jump or use after 2 seconds, or by themselves after 5. Until then, `trace` passes over them and triggers ignore them.
 
+`show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near an explosion. They change neither the aim nor the way anyone walks.
+
 A deep fall hurts without any script: from about 5 metres on, and 17 metres are deadly. Armor doesn't help then.
 
 ## Mistakes
@@ -120,6 +122,7 @@ The server never waits long for scripts:
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
+- **Effects:** each player gets the last 5 flashes, shakes and messages of the last third of a second, and sees at most 3 flashes in a second.
 - **Lines:** `trace` counts like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
 - **The log:** 100 lines a minute for all scripts together.
 

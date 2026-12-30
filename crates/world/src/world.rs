@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::{
-    Body, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId, SharedPhysics,
-    Sound, Value, Vitals,
+    Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
+    SharedPhysics, Sound, Value, Vitals,
 };
 use glam::Vec3;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -57,6 +57,7 @@ pub struct World {
     players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sounds: Vec<Sound>,
+    pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     /// What broke during the last step.
     broken: Vec<EntityId>,
     /// What links have started during this step.
@@ -84,6 +85,7 @@ impl World {
             players: Vec::new(),
             physics: None,
             sounds: Vec::new(),
+            effects: Vec::new(),
             broken: Vec::new(),
             activations: 0,
             failures: 0,
@@ -289,6 +291,7 @@ impl World {
     pub fn step(&mut self) {
         self.activations = 0;
         self.sounds.clear();
+        self.effects.clear();
         self.broken.clear();
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();

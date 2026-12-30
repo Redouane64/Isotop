@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use world::{MAX_SOUNDS, World};
 
 /// Ticks for which packets repeat that something can be heard.
-const REPEATED: u32 = 20;
+pub const REPEATED: u32 = 20;
 
 /// What entities have let players hear lately, newest first.
 #[derive(Default)]

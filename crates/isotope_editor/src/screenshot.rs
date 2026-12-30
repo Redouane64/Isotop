@@ -7,6 +7,8 @@ use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move};
 use commands::{Context, Error, Pictures};
+use content::Found;
+use game_client::effects::Effects;
 use game_client::loading::Contents;
 use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
@@ -16,11 +18,12 @@ use glam::Vec3;
 use hitboxes::Body;
 use physics_api::PlayerState;
 use project::{MachineSettings, NewFile, Workspace};
-use render_api::{Frame, Image, Overlay, Renderer, Renderers, Target};
+use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
+use ui::{Font, Ui};
 
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 720;
@@ -171,6 +174,11 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         false => None,
     };
 
+    let mut ui = Ui::new();
+    let own_font = (*Font::built_in()).clone();
+    let font = Found::new(&loaded.assets, Font::NAME.into(), Some(own_font));
+    ui.set_font(font.get().clone());
+
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     let mut game = match input.moves.is_empty() {
         true => None,
@@ -187,6 +195,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
             pictures[i] = Some(take(
                 renderer.as_mut(),
+                &mut ui,
                 &scene,
                 outlines.as_ref(),
                 &now,
@@ -195,6 +204,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
             game.play(held, |session, time| {
+                now.effects.follow(session, time);
                 now.pieces
                     .follow(session, time, |texture| scene.made_of(texture));
             })?;
@@ -238,6 +248,9 @@ struct Now {
     figure: Option<Figure>,
     /// Of what broke.
     pieces: Pieces,
+    effects: Effects,
+    /// By the clock of the effects.
+    clock: Duration,
 }
 
 impl Now {
@@ -252,11 +265,14 @@ impl Now {
             movers: Vec::new(),
             figure: None,
             pieces: Pieces::default(),
+            effects: Effects::default(),
+            clock: Duration::ZERO,
         })
     }
 
     fn follow(&mut self, game: &Game) {
         let now = game.end_of_tick();
+        self.clock = now;
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
@@ -298,6 +314,7 @@ pub fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Ren
 /// Returns a PNG file, and what is in it.
 fn take(
     renderer: &mut dyn Renderer,
+    ui: &mut Ui,
     scene: &Scene,
     outlines: Option<&(Body, Outlines)>,
     now: &Now,
@@ -305,7 +322,17 @@ fn take(
 ) -> Result<(Vec<u8>, Taken), Error> {
     let position = shot.position.map_or(now.eye, Vec3::from);
     let yaw = shot.facing.map_or(now.yaw, f32::to_radians);
-    let camera = camera(position, yaw, shot.pitch.to_radians());
+    let pitch = shot.pitch.to_radians();
+    let screen = ui.begin([WIDTH, HEIGHT], 1.0);
+    // Only the player sees the effects.
+    let camera = match shot.position {
+        Some(_) => camera(position, yaw, pitch),
+        None => {
+            now.effects.draw_flash(ui, screen, now.clock);
+            now.effects.draw_messages(ui, screen, now.clock);
+            now.effects.camera(position, yaw, pitch, now.clock)
+        }
+    };
     let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
     // From the player's own eyes, the figure would hide everything.
     let figure = now.figure.clone().filter(|_| shot.position.is_some());
@@ -315,13 +342,14 @@ fn take(
     if let (Some((body, outlines)), Some(figure)) = (outlines, &figure) {
         draws.extend(outlines.draws(&body.places(figure)));
     }
+    let overlay = ui.finish(renderer).map_err(Error::failed)?;
     let frame = Frame {
         camera,
         clear: [0.0; 3],
         sky: scene.sky,
         fog: scene.fog(camera.position),
         draws: &draws,
-        overlay: &Overlay::default(),
+        overlay,
     };
     let image = renderer.render(&frame).and_then(|()| renderer.capture());
     let png = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;

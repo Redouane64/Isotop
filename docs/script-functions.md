@@ -171,6 +171,26 @@ function activated(self)
 end
 ```
 
+## flash_screen
+
+`flash_screen(color, seconds, player?)`
+
+Fills the view with a color, which then fades out. No player sees more than 3 flashes in a second, because that is dangerous for some.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `color` | vector | Red, green and blue from 0 to 255, as in maps |
+| `seconds` | number | How long it takes to fade out, up to 60 |
+| `player` | player, optional | Who sees it. Everyone unless given |
+
+```luau
+function used(self)
+	-- White for everyone, and red for whoever used it.
+	flash_screen(vector.create(255, 255, 255), 2)
+	flash_screen(vector.create(255, 0, 0), 0.5, user(self))
+end
+```
+
 ## get
 
 `get(entity, property) -> value?`
@@ -666,6 +686,27 @@ function timer(self)
 end
 ```
 
+## shake_screen
+
+`shake_screen(place, strength, seconds, distance?)`
+
+Shakes the view of players near a place, less with the distance and the time. Where they aim and walk stays the same.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | vector | Where in the world it is strongest |
+| `strength` | number | How far the view turns there, in degrees, up to 10. 1 is a lot already |
+| `seconds` | number | How long it takes to calm down, up to 60 |
+| `distance` | number, optional | How many metres away nothing shakes, up to 1000. 22 unless given |
+
+```luau
+function used(self)
+	-- Felt up to 40 metres away.
+	shake_screen(place(self), 2, 1.5, 40)
+	play_sound("explosion", self, 60)
+end
+```
+
 ## shatter
 
 `shatter(entity)`
@@ -679,6 +720,25 @@ Like `remove`, but players see and hear its shapes break into pieces.
 ```luau
 function used(self)
 	shatter(self)
+end
+```
+
+## show_message
+
+`show_message(text, seconds, player?)`
+
+Writes a line in the upper middle of the screen. The last 3 are shown. The same text again only stays longer.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | At most 200 bytes. Control characters are left out |
+| `seconds` | number | How long it stays, up to 60 |
+| `player` | player, optional | Who sees it. Everyone unless given |
+
+```luau
+function used(self)
+	show_message("The gate opens in 10 seconds", 4)
+	show_message("You pressed the button", 4, user(self))
 end
 ```
 

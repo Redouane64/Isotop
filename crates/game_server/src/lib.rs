@@ -4,11 +4,13 @@
 //! The server decides everything. Clients only say which keys they press.
 
 mod abuse;
+mod effects;
 mod life;
 mod movers;
 mod sounds;
 
 use abuse::{Dropped, Wave};
+use effects::Effects;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
 use game_shared::{Figure, TICK_SECONDS, TICKS_PER_SECOND, USE_REACH, obeyed, tick_time};
@@ -187,6 +189,7 @@ pub struct Server {
     world: World,
     movers: Movers,
     sounds: Sounds,
+    effects: Effects,
     /// What shots at players can hit.
     body: PlayerBody,
     spawns: Vec<Spawn>,
@@ -240,6 +243,7 @@ impl Server {
         Ok(Self {
             movers: Movers::new(&world),
             sounds: Sounds::default(),
+            effects: Effects::default(),
             transport,
             physics: shared,
             world,
@@ -617,6 +621,7 @@ impl Server {
         self.world.set_players(players.collect());
         self.world.step();
         self.sounds.step(self.tick, &self.world);
+        self.effects.step(self.tick, &self.world);
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -826,6 +831,11 @@ impl Server {
             if !sounds.is_empty() {
                 let session = player.session;
                 packets.push((player.address, ToClient::Sounds { session, sounds }));
+            }
+            let effects = self.effects.shown_to(player.id);
+            if !effects.is_empty() {
+                let session = player.session;
+                packets.push((player.address, ToClient::Effects { session, effects }));
             }
         }
         for (address, message) in packets {

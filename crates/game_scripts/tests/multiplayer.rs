@@ -14,7 +14,7 @@ use net_api::Network as _;
 use physics_api::Command;
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::World;
+use world::{EffectKind, World};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
@@ -295,6 +295,59 @@ fn only_players_near_a_sound_hear_it_and_who_joins_later_does_not() {
     game.join();
     game.play(1.5, true);
     assert_eq!(game.heard()[2], [""; 0]);
+}
+
+#[test]
+fn effects_reach_whom_they_are_for_once_and_never_change_where_one_aims() {
+    let script = "entity_type('bomb', 'x')
+        function used(self)
+            show_message('for all', 5)
+            show_message('for one', 5, user(self))
+            shake_screen(place(self), 10, 3, 50)
+            flash_screen(vector.create(255, 0, 0), 1)
+        end";
+    let map = format!(
+        "{ROOM}
+        entity bomb name bomb
+        box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity bomb"
+    );
+    let mut game = Game::new(("scripts/bomb.luau", script), &map);
+    game.play(1.0, false);
+    let before = *game.players[0].player().unwrap();
+    game.play(1.5, true);
+    game.join();
+    game.play(1.5, true);
+    let shown = game.players.iter_mut().map(|player| {
+        let effects = player.take_effects();
+        let count = |text: &str| {
+            let text = EffectKind::Message(text.into());
+            effects.iter().filter(|e| *e.kind() == text).count()
+        };
+        [effects.len(), count("for all"), count("for one")]
+    });
+    let shown: Vec<_> = shown.collect();
+    // Who joins later has missed them.
+    assert_eq!(shown, [[4, 1, 1], [3, 1, 0], [0, 0, 0]]);
+    let after = game.players[0].player().unwrap();
+    assert_eq!(
+        (before.position, before.velocity),
+        (after.position, after.velocity)
+    );
+}
+
+#[test]
+fn a_flood_of_effects_stays_small() {
+    let script = "entity_type('spam', 'x')
+        function activated(self) end
+        function tick(self)
+            for i = 1, 100 do show_message(`{i} {time()}`, 5) end
+        end";
+    let map = format!("{ROOM}\nentity spam name spam");
+    let mut game = Game::new(("scripts/spam.luau", script), &map);
+    game.play(2.0, false);
+    let count = game.players[0].take_effects().len();
+    assert!((1..=32).contains(&count), "{count}");
+    assert!(game.server.world().effects().len() <= 64);
 }
 
 #[test]
