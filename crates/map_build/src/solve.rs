@@ -332,7 +332,8 @@ impl<'a> Solver<'a> {
         visibility: &'a Visibility,
     ) -> Result<Self, &'static str> {
         let mut scene = Scene::new(map, waters, surfaces);
-        let (mut lamps, shining) = lamps::all(map, &scene.solid, &|texture| scene.surface(texture));
+        let (mut lamps, shining) =
+            lamps::all(map, &scene.solid, &|texture| scene.surface(texture))?;
         for ((brush, _), (_, shine)) in scene.pane_brushes.iter().zip(&mut scene.pane_colors) {
             // A small one is a lamp already.
             if shining.iter().any(|(lamp, _)| lamp == brush) {

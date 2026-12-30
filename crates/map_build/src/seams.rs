@@ -25,8 +25,9 @@ const MAX_OTHERS: usize = 64;
 /// them disturbs those next to it a little.
 const MAX_ROUNDS: usize = 256;
 const MAX_CORRECTIONS: usize = 64_000_000;
-/// Places after which the remaining seams stay as they are.
-const MAX_PLACES: usize = 4_000_000;
+/// Pairs of places after which the remaining seams stay as they are. They take
+/// 64 MB. The largest example needs 260,000.
+const MAX_PLACES: usize = 2_000_000;
 /// Less than anyone can see.
 const ENOUGH: f32 = 2e-3;
 
@@ -124,11 +125,13 @@ impl<'a> Edges<'a> {
     }
 }
 
-/// A place between four points of a sheet.
+/// A place between four points of a sheet. There are many, so it is small.
 struct Place {
-    sheet: usize,
-    points: [usize; 4],
-    shares: [f32; 4],
+    sheet: u32,
+    /// The first of the points.
+    start: u32,
+    /// How far it is from there to the next points.
+    part: Vec2,
 }
 
 impl Place {
@@ -139,30 +142,43 @@ impl Place {
         // Every grid has at least two points in each direction.
         let first = at.floor().min(last - 1.0);
         let (part, start) = (at - first, first.y as usize * grid.width + first.x as usize);
-        let rest = 1.0 - part;
         Self {
-            sheet,
-            points: [start, start + 1, start + grid.width, start + grid.width + 1],
-            shares: [
-                rest.x * rest.y,
-                part.x * rest.y,
-                rest.x * part.y,
-                part.x * part.y,
-            ],
+            sheet: sheet as u32,
+            start: start as u32,
+            part,
         }
     }
 
-    fn light(&self, lights: &[Option<Lights>]) -> Vec3 {
-        let Some(lights) = &lights[self.sheet] else {
-            return Vec3::ZERO;
-        };
-        let points = self.points.iter().zip(self.shares);
-        points.map(|(&i, share)| lights[i] * share).sum()
+    /// The four points in a grid of this width.
+    fn points(&self, width: usize) -> [usize; 4] {
+        let start = self.start as usize;
+        [start, start + 1, start + width, start + width + 1]
     }
 
-    fn add(&self, lights: &mut [Option<Lights>], light: Vec3) {
-        if let Some(lights) = &mut lights[self.sheet] {
-            for (&i, share) in self.points.iter().zip(self.shares) {
+    /// How much each of them counts.
+    fn shares(&self) -> [f32; 4] {
+        let (part, rest) = (self.part, 1.0 - self.part);
+        [
+            rest.x * rest.y,
+            part.x * rest.y,
+            rest.x * part.y,
+            part.x * part.y,
+        ]
+    }
+
+    fn light(&self, lights: &[Option<Lights>], widths: &[usize]) -> Vec3 {
+        let sheet = self.sheet as usize;
+        let Some(lights) = &lights[sheet] else {
+            return Vec3::ZERO;
+        };
+        let points = self.points(widths[sheet]).into_iter().zip(self.shares());
+        points.map(|(i, share)| lights[i] * share).sum()
+    }
+
+    fn add(&self, lights: &mut [Option<Lights>], widths: &[usize], light: Vec3) {
+        let sheet = self.sheet as usize;
+        if let Some(lights) = &mut lights[sheet] {
+            for (i, share) in self.points(widths[sheet]).into_iter().zip(self.shares()) {
                 lights[i] += light * share;
             }
         }
@@ -177,15 +193,26 @@ pub fn close(
     lights: &mut [Option<Lights>],
     points: impl Fn(&Sheet) -> Coarse,
 ) {
-    let mut places: Vec<[Place; 2]> = Vec::new();
-    for seam in seams {
-        if places.len() > MAX_PLACES || seam.sheets.iter().any(|&i| lights[i].is_none()) {
-            continue;
-        }
+    let widths: Vec<usize> = sheets.iter().map(|s| points(s).grid.width).collect();
+    let steps = |seam: &Seam| {
         let spacing = (seam.sheets).map(|i| points(&sheets[i]).grid.spacing.max_element());
         // Between two points, light on a line is a parabola: three places fix it.
         let steps = seam.from.distance(seam.to) / spacing[0].min(spacing[1]) * 2.0;
-        let steps = steps.ceil().max(2.0);
+        steps.ceil().max(2.0)
+    };
+    let mut count = 0;
+    let is_used = |seam: &&Seam| {
+        let is_lit = seam.sheets.iter().all(|&i| lights[i].is_some());
+        if is_lit {
+            count += steps(seam) as usize + 1;
+        }
+        is_lit && count <= MAX_PLACES
+    };
+    let seams: Vec<&Seam> = seams.iter().filter(is_used).collect();
+    // A list that grows would need more memory for a moment.
+    let mut places: Vec<[Place; 2]> = Vec::with_capacity(count.min(MAX_PLACES));
+    for seam in seams {
+        let steps = steps(seam);
         for i in 0..=steps as usize {
             let place = seam.from.lerp(seam.to, i as f32 / steps);
             places.push(seam.sheets.map(|sheet| {
@@ -199,17 +226,18 @@ pub fn close(
     for _ in 0..rounds {
         let mut worst = 0.0f32;
         for [a, b] in &places {
-            let difference = b.light(lights) - a.light(lights);
+            let difference = b.light(lights, &widths) - a.light(lights, &widths);
             let most = difference.abs().max_element();
             if most == 0.0 {
                 continue; // So that darkness stays exactly dark.
             }
             worst = worst.max(most);
-            let squares = a.shares.iter().chain(&b.shares).map(|share| share * share);
+            let squares = a.shares().into_iter().chain(b.shares());
+            let squares = squares.map(|share| share * share);
             // The smallest change of the points that makes both the same.
             let change = difference / squares.sum::<f32>();
-            a.add(lights, change);
-            b.add(lights, -change);
+            a.add(lights, &widths, change);
+            b.add(lights, &widths, -change);
         }
         if worst < ENOUGH {
             break;
@@ -217,5 +245,15 @@ pub fn close(
     }
     for light in lights.iter_mut().flatten().flatten() {
         *light = light.max(Vec3::ZERO);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_take_little_memory() {
+        assert!(MAX_PLACES * size_of::<[Place; 2]>() <= 64_000_000);
     }
 }
