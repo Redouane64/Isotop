@@ -58,13 +58,46 @@ The result also names the animations of the model and how long they take. This s
 
 ## The players of a game
 
-A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture. A new file is used when the map is opened again.
+A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture, and shots can miss. A new file is used when the map is opened again.
 
 The game chooses the animation from what a player does: `idle`, `walk`, `run`, `crouch_idle`, `crouch_walk`, `jump` or `climb`. It plays them as fast as the player moves, for the speeds in the table below, and backwards for someone who walks backwards. A model without one of them stands as in Blender without an animation.
 
 Each animation fades into the next one within 0.2 seconds. `walk`, `run` and `crouch_walk` keep their steps together meanwhile, so that the feet slide less. For that, all three have to start as the same foot touches the ground, contain one step of each foot, and take as long as in the table.
 
 The light on a player is that of the floor below.
+
+## Hitboxes
+
+Shots hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on.
+
+This shows them, and lists their bones and corners:
+
+    isotope-editor screenshot-model --folder my-game --model models/player.glb --hitboxes --output my-game/hitboxes.png
+
+`screenshot --hitboxes` shows them on the player in a map. To change some, write a file with the name of the model beside it, such as `models/player.hitboxes.toml`:
+
+    [head]
+    part = "head"
+    min = [-0.08, 0, -0.1]      # Two corners in metres, seen from the bone.
+    max = [0.08, 0.24, 0.13]
+
+    ["hand.L"]                  # Names with a dot need quotes.
+    skip = true                 # No box.
+
+    [pelvis]
+    part = "legs"               # The box stays as it was found.
+
+All bones that the file doesn't name stay as they were found. If the file has a mistake, the log says so and nothing in it counts. The server needs the same files as the players, because it decides what was hit.
+
+The 18 boxes of the default player cover its body in every animation, up to 4 mm. A corner can be 14 cm away from the body. Players without a model have three boxes, for the figure that stands for them.
+
+The server and the players agree within 0.1 mm where another player's boxes are at the same time. If packets get lost, players see others move in a straight line between the snapshots that arrived. With a delay of 100 ms and 5% loss, that was more than 2 mm away from what the server knew at 1 of 18 snapshots, mostly by 1 to 5 cm. The worst was 45 cm at a foot, after two snapshots in a row were lost while someone changed from walking back to running. A turn of the mouse in a lost snapshot adds to that.
+
+## Attachment points
+
+An attachment point is a place that follows a bone, such as where a hand holds a weapon. In Blender, add an empty, and make it the child of a bone: select the armature, choose the bone in Pose Mode, and use Object > Parent > Bone. Its name becomes the name of the point, and it keeps its direction and size. `screenshot-model` lists the points of a model. A model can have 128, all with different names.
+
+In code, `Pose::attachment` finds a point by its name. Nothing is attached to them in the game yet.
 
 ## The default player
 
@@ -95,6 +128,7 @@ To change it, open `player.blend` beside it, move the bones `foot_control` and `
 | Skeleton | Bones with their names, parents and resting places |
 | Weights | The four bones that each point follows most, with weights that make up a whole |
 | Animations | Position, rotation and scale of bones, which change in a straight line or in steps |
+| Empties on bones | [Attachment points](#attachment-points) |
 | Alpha mode | None, cut out or blended, as in [materials](materials.md) |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
 | Cameras, lights, vertex colors, other pictures and settings of materials | Ignored |
@@ -110,7 +144,7 @@ The command says why, and what to do about it.
 - Pictures that are not PNG. JPEG is not supported yet.
 - Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
 - More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour
-- Two bones or two animations with the same name
+- Two bones, two animations or two attachment points with the same name
 - A skeleton that is stretched, mirrored or slanted. Apply its scale in Blender. The same scale in all directions is fine.
 - Curves between keys (`CUBICSPLINE`), which Blender only writes without Sampling Animations
 - Shape keys, and animations of anything else than bones. They are not left out silently, because the model would look wrong.

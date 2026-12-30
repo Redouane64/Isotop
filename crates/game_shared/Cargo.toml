@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+assets.workspace = true
 glam.workspace = true
 net_api.workspace = true
 physics_api.workspace = true

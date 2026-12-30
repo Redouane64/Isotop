@@ -53,7 +53,7 @@ pub use model::{Mesh, Model, Point};
 pub use name::{Name, is_portable_name};
 pub use playback::{Clip, Playback, Playing};
 pub use pose::Pose;
-pub use skeleton::{Animation, Bone, Skeleton, Skin, Track, Transform, Values};
+pub use skeleton::{Animation, Attachment, Bone, Skeleton, Skin, Track, Transform, Values};
 pub use sound::Sound;
 pub use source::{Embedded, Folder, Source, Stamp};
 pub use texture::Texture;

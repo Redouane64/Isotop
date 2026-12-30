@@ -23,9 +23,11 @@ content.workspace = true
 diagnostics.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
+hitboxes.workspace = true
 map_api.workspace = true
 map_text.workspace = true
 mechanisms.workspace = true
+model_gltf.workspace = true
 modules.workspace = true
 net_api.workspace = true
 net_noise.workspace = true
@@ -34,6 +36,7 @@ physics_api.workspace = true
 physics_classic.workspace = true
 project.workspace = true
 script_luau = { workspace = true, optional = true }
+texture_png.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

@@ -5,9 +5,13 @@
 
 use crate::{Shape, Target};
 use assets::{
-    Animation, Asset, Bone, Importers, Model, Skeleton, Skin, Texture, Track, Transform, Values,
+    Animation, Asset, Attachment, Bone, Importers, Model, Skeleton, Skin, Texture, Track,
+    Transform, Values,
 };
+use game_shared::Figure;
+use game_shared::gait::IDLE;
 use glam::{Mat4, Quat, Vec3};
+use hitboxes::{Body, MAX_POSITION};
 use modules::Registry;
 use std::time::Duration;
 
@@ -28,8 +32,9 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
 { "mesh" : 1 , "matrix" : [ 1 , 0 , 0 , 0 , 0 , 1 , 0 , 0 , 0 , 0 , 1 , 0 , 5 , 0 , 0 , 1 ] } ,
 { "children" : [ 4 ] , "rotation" : [ 1 , 0 , 0 , 1 ] , "scale" : [ 2 , 2 , 2 ] } ,
 { "name" : "low" , "children" : [ 5 ] } ,
-{ "name" : "high" , "translation" : [ 0 , 1 , 0 ] } ,
-{ "mesh" : 2 , "skin" : 0 } ] ,
+{ "name" : "high" , "translation" : [ 0 , 1 , 0 ] , "children" : [ 7 ] } ,
+{ "mesh" : 2 , "skin" : 0 } ,
+{ "name" : "hand" , "translation" : [ 0 , 1 , 0 ] , "rotation" : [ 1 , 0 , 0 , 1 ] } ] ,
 "skins" : [ { "joints" : [ 4 , 5 ] , "inverseBindMatrices" : 6 } ] ,
 "animations" : [ { "name" : "walk" , "channels" : [
 { "sampler" : 0 , "target" : { "node" : 5 , "path" : "rotation" } } ,
@@ -182,6 +187,7 @@ fn check(model: &Model) {
             assert!((length - 1.0).abs() < 0.02);
         }
     }
+    check_hitboxes(model);
     let Some(skeleton) = &model.skeleton else {
         return;
     };
@@ -191,7 +197,11 @@ fn check(model: &Model) {
     poses.extend(skeleton.animations.iter().take(4).map(end));
     for (animation, end) in poses {
         for seconds in [-1.0, end / 3.0, end, f32::NAN] {
-            let bones = skeleton.matrices(animation.as_ref(), seconds);
+            let pose = skeleton.pose(animation.as_ref(), seconds);
+            for attachment in &skeleton.attachments {
+                assert!(pose.attachment(skeleton, &attachment.name).is_some());
+            }
+            let bones = pose.matrices(skeleton);
             for mesh in &model.meshes {
                 assert_eq!(mesh.bent(&bones).len(), mesh.points.len());
             }
@@ -225,6 +235,11 @@ fn moving() -> Model {
         animations: vec![Animation {
             name: "walk".into(),
             tracks,
+        }],
+        attachments: vec![Attachment {
+            name: "hand".into(),
+            bone: 1,
+            place: Transform::NONE,
         }],
     });
     for mesh in &mut model.meshes {
@@ -338,6 +353,80 @@ pub const MODEL: Target = Target {
         };
         check(&model);
         assert_eq!(model.encode(), input);
+        true
+    },
+};
+
+/// Servers find the hitboxes of any model that they can read.
+fn check_hitboxes(model: &Model) {
+    let body = Body::new(model);
+    let bones = model.skeleton.as_ref().map_or(1, |s| s.bones.len());
+    assert!((1..=bones).contains(&body.hitboxes().len()));
+    let figure = Figure {
+        position: Vec3::ZERO,
+        yaw: 1.0,
+        ducked: false,
+        animations: vec![IDLE],
+    };
+    let (from, to) = (Vec3::new(-9.0, 0.1, 1.0), Vec3::new(9.0, 0.1, 1.0));
+    for (from, to) in [(from, to), (Vec3::Z, Vec3::Z), (from * 1e30, to * 1e30)] {
+        if let Some(hit) = body.trace(&figure, from, to) {
+            assert!((0.0..=1.0).contains(&hit.share) && hit.place.is_finite());
+        }
+    }
+}
+
+/// The text file beside a model.
+pub const HITBOXES: Target = Target {
+    name: "hitboxes",
+    readers: &["hitboxes::Body::change", "hitboxes::file::changed"],
+    shape: Shape::Text(&[
+        "=",
+        "[",
+        "]",
+        ",",
+        "[low]",
+        "[high]",
+        "[\"\\u0000\"]",
+        "part",
+        "min",
+        "max",
+        "skip",
+        "true",
+        "false",
+        "\"stomach\"",
+        "\"tail\"",
+        "nan",
+        "inf",
+        "1e400",
+        "1000.1",
+        "-1000",
+        "9223372036854775808",
+    ]),
+    seeds: || {
+        let all = "[low]\npart = \"legs\"\nmin = [ -0.1 , 0 , -1e-3 ]\nmax = [ 1 , 2 , 3 ]\n\
+                   [high]\nskip = true\n";
+        vec![all.into(), "[high]\npart = \"head\"\n".into()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let found = Body::new(&moving());
+        let mut body = found.clone();
+        if let Err(error) = body.change(input) {
+            assert_eq!(body, found);
+            assert!(!error.message.is_empty() && error.message.chars().count() <= 700);
+            assert!(!error.message.contains(char::is_control));
+            return false;
+        }
+        assert!(body.hitboxes().len() <= 2);
+        for hitbox in body.hitboxes() {
+            assert!(hitbox.bone < 2 && hitbox.min.cmple(hitbox.max).all());
+            let far = hitbox.min.abs().max(hitbox.max.abs());
+            assert!(far.max_element() <= MAX_POSITION);
+        }
+        assert_eq!(body.places_in(None).len(), body.hitboxes().len());
         true
     },
 };

@@ -9,7 +9,8 @@ use crate::model;
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
 use crate::view::View;
-use assets::{Assets, Model, Playing, Texture};
+use assets::{Assets, Model, Texture};
+pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
 use map_build::{PAGE_SIZE, Part, Quality, Settings};
@@ -18,7 +19,6 @@ use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
 use std::cmp::Reverse;
 use std::error::Error;
-use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -67,16 +67,6 @@ pub struct Statistics {
     /// Those that are drawn, because their area is visible and they may be in the
     /// picture.
     pub drawn_triangles: usize,
-}
-
-/// Another player, as shown on screen.
-#[derive(Clone, Debug)]
-pub struct Figure {
-    pub position: Vec3,
-    pub yaw: f32,
-    pub ducked: bool,
-    /// Each covers those before it, while one fades into the next.
-    pub animations: Vec<Playing>,
 }
 
 /// A figure with everything that a renderer needs to know, from `Scene::pose`.
@@ -385,18 +375,13 @@ impl Scene {
         let visible = view.and_then(|view| self.visible(view.eye));
         for posed in figures {
             let f = &posed.figure;
-            // With room for arms and legs, also in the middle of a jump.
-            let box_around = (
-                f.position - Vec3::new(1.0, 1.0, 0.5),
-                f.position + Vec3::new(1.0, 1.0, STANDING_HEIGHT + 0.5),
-            );
+            let (min, max) = Figure::REACH;
+            let box_around = (f.position + min, f.position + max);
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
             }
             if self.model.is_some() {
-                // The front of a model is -Y, and yaw 0 looks along +X.
-                let place =
-                    Mat4::from_translation(f.position) * Mat4::from_rotation_z(f.yaw + FRAC_PI_2);
+                let place = f.place();
                 draws.extend(self.figure.iter().map(|part| {
                     let mut material = part.material;
                     if let Material::Model { light, .. } = &mut material {
@@ -597,33 +582,52 @@ fn shaded(renderer: &mut dyn Renderer, color: [u32; 3]) -> Result<TextureId, Ren
     })
 }
 
+pub(crate) fn single_color(
+    renderer: &mut dyn Renderer,
+    [r, g, b]: [u8; 3],
+) -> Result<TextureId, RenderError> {
+    renderer.create_texture(&TextureData {
+        width: 1,
+        height: 1,
+        rgba: &[r, g, b, 255],
+        wrap: Wrap::Clamp,
+        has_smaller: false,
+    })
+}
+
 /// One metre wide around the origin, each side in the shade for its axis.
 fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    let half = Vec3::splat(0.5);
+    add_box(&mut vertices, &mut indices, -half, half);
+    renderer.create_mesh(&MeshData {
+        vertices: &vertices,
+        indices: &indices,
+    })
+}
+
+/// Each side shows the part of the texture for its axis.
+pub(crate) fn add_box(vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, min: Vec3, max: Vec3) {
     for axis in 0..3 {
-        for sign in [-0.5f32, 0.5] {
+        let (next, last) = ((axis + 1) % 3, (axis + 2) % 3);
+        for is_max in [false, true] {
             let first = vertices.len() as u32;
-            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            for (a, b) in [(min, min), (max, min), (max, max), (min, max)] {
                 let mut position = [0.0; 3];
-                position[axis] = sign;
-                position[(axis + 1) % 3] = a;
-                position[(axis + 2) % 3] = b;
+                position[axis] = if is_max { max[axis] } else { min[axis] };
+                position[next] = a[next];
+                position[last] = b[last];
                 vertices.push(Vertex {
                     position,
                     uv: [(axis as f32 + 0.5) / 3.0, 0.5],
                     light_uv: [0.0; 2],
                 });
             }
-            let order = if sign > 0.0 {
-                [0, 1, 2, 0, 2, 3]
-            } else {
-                [0, 2, 1, 0, 3, 2]
+            let order = match is_max {
+                true => [0, 1, 2, 0, 2, 3],
+                false => [0, 2, 1, 0, 3, 2],
             };
             indices.extend(order.map(|i| first + i));
         }
     }
-    renderer.create_mesh(&MeshData {
-        vertices: &vertices,
-        indices: &indices,
-    })
 }

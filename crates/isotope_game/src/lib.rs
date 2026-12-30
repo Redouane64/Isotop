@@ -104,6 +104,7 @@ pub fn start(
         let loaded = maps.load(map_format, physics, map)?;
         let (mut local, address) =
             local_server(network.as_ref(), physics, entity_types, map, loaded, 1)?;
+        local.set_player_body(hitboxes::Body::load(&assets));
         companion = Some(Box::new(move |now| {
             local.update(now);
         }));

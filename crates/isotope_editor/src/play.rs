@@ -8,6 +8,7 @@ use commands::{Context, Error};
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
+use hitboxes::Body;
 use net_api::LocalNetwork;
 use physics_api::{Command, PlayerState};
 use schemars::JsonSchema;
@@ -150,6 +151,7 @@ impl Game {
             entity_types: std::mem::take(&mut loaded.entity_types),
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
+        server.set_player_body(Body::load(&loaded.assets));
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));

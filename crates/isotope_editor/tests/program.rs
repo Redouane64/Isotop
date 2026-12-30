@@ -706,6 +706,26 @@ fn a_model_can_be_looked_at() {
     let swayed = agent.done(&sway.concat());
     assert!(height(&swayed) < height(&saved) - 0.1, "{swayed}");
     assert!(agent.picture("game/still.png") != agent.picture("game/sway.png"));
+
+    // Without `hitboxes`, there are none in the result.
+    assert_eq!(swayed["hitboxes"], json!([]));
+    let boxes = args("models/plant.glb", "game/boxes.png");
+    let boxes = agent.done(&[&boxes[..], &["--hitboxes"]].concat());
+    let named = |bone: &str| {
+        let mut all = boxes["hitboxes"].as_array().unwrap().iter();
+        all.any(|hitbox| hitbox["bone"] == bone)
+    };
+    assert!(named("stem.2"), "{boxes}");
+    assert!(agent.picture("game/still.png") != agent.picture("game/boxes.png"));
+    fs::write(
+        models.join("plant.hitboxes.toml"),
+        "[\"stem.2\"]\nskip = true",
+    )
+    .unwrap();
+    let fewer = args("models/plant.glb", "game/fewer.png");
+    let fewer = agent.done(&[&fewer[..], &["--hitboxes"]].concat());
+    let count = |saved: &Value| saved["hitboxes"].as_array().unwrap().len();
+    assert_eq!(count(&fewer), count(&boxes) - 1);
     for (more, input, expected) in [
         (["--animation", "run"], "animation", "grow, sway"),
         (["--at", "1"], "at", "an animation"),
