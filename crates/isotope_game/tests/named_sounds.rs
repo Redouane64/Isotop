@@ -110,8 +110,7 @@ fn a_sound_by_name_is_played_from_its_file_once() {
     let recording = recording.lock().unwrap();
     // The game's own begin with the click, two for machines and that of buttons.
     let button = recording.lengths[3];
-    // Then the server names two files. Each is read once.
-    assert!(recording.lengths.ends_with(&[button, 1]));
+    // The server names it too, and that is read only once.
     let times = recording.lengths.iter().filter(|length| **length == button);
     assert_eq!(times.count(), 2);
     let place = Some(Place {

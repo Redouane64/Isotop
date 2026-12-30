@@ -264,7 +264,7 @@ fn a_caught_error_shows_nothing_of_the_engine() {
     };
     assert_eq!(caught("refuse()"), "string script:3: `refuse`: not today");
     assert_eq!(
-        caught("echo(print)"),
+        caught("echo(error)"),
         "string script:3: `echo`: the engine takes no function"
     );
     let many = "echo(table.unpack(table.create(300, 'a')))";

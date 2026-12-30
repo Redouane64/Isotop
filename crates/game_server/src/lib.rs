@@ -24,7 +24,9 @@ use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{Body, EntityId, EntityTypes, MapEntity, MapWarnings, PlayerId, SharedPhysics, World};
+use world::{
+    Body, EntityId, EntityTypes, MAX_PUSH, MapEntity, MapWarnings, PlayerId, SharedPhysics, World,
+};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -514,7 +516,11 @@ impl Server {
         self.sounds.step(self.tick, &self.world);
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
-                player.state.velocity += known.push;
+                // The physics limits it too, but only when the player's commands
+                // arrive, and a client refuses numbers that are far too high.
+                let most = Vec3::splat(MAX_PUSH);
+                let velocity = player.state.velocity + known.push;
+                player.state.velocity = velocity.clamp(-most, most);
             }
         }
         let players = self.players.iter_mut().flatten();

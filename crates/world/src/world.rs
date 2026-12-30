@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 pub const MAX_ENTITIES: usize = 65_536;
 
 /// On each axis, in metres per second. More than any physics lets a player move.
-const MAX_PUSH: f32 = 1000.0;
+pub const MAX_PUSH: f32 = 1000.0;
 
 pub(crate) struct Entity {
     type_index: usize,

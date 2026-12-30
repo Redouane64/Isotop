@@ -62,4 +62,4 @@ pub use sound::{MAX_SOUNDS, Sound};
 pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
-pub use world::{MAX_ENTITIES, World};
+pub use world::{MAX_ENTITIES, MAX_PUSH, World};
