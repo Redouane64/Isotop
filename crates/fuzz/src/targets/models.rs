@@ -8,6 +8,8 @@ use assets::{
     Animation, Asset, Attachment, Bone, Importers, Model, Skeleton, Skin, Texture, Track,
     Transform, Values,
 };
+use game_shared::Figure;
+use game_shared::gait::IDLE;
 use glam::{Mat4, Quat, Vec3};
 use hitboxes::{Body, MAX_POSITION};
 use modules::Registry;
@@ -185,6 +187,7 @@ fn check(model: &Model) {
             assert!((length - 1.0).abs() < 0.02);
         }
     }
+    check_hitboxes(model);
     let Some(skeleton) = &model.skeleton else {
         return;
     };
@@ -353,6 +356,25 @@ pub const MODEL: Target = Target {
         true
     },
 };
+
+/// Servers find the hitboxes of any model that they can read.
+fn check_hitboxes(model: &Model) {
+    let body = Body::new(model);
+    let bones = model.skeleton.as_ref().map_or(1, |s| s.bones.len());
+    assert!((1..=bones).contains(&body.hitboxes().len()));
+    let figure = Figure {
+        position: Vec3::ZERO,
+        yaw: 1.0,
+        ducked: false,
+        animations: vec![IDLE],
+    };
+    let (from, to) = (Vec3::new(-9.0, 0.1, 1.0), Vec3::new(9.0, 0.1, 1.0));
+    for (from, to) in [(from, to), (Vec3::Z, Vec3::Z), (from * 1e30, to * 1e30)] {
+        if let Some(hit) = body.trace(&figure, from, to) {
+            assert!((0.0..=1.0).contains(&hit.share) && hit.place.is_finite());
+        }
+    }
+}
 
 /// The text file beside a model.
 pub const HITBOXES: Target = Target {

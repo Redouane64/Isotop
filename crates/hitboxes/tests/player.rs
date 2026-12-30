@@ -5,7 +5,7 @@
 
 use assets::{Assets, Clip, Embedded, Importers, Model, Playing};
 use game_shared::Figure;
-use glam::{Mat4, Vec2, Vec3, vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
 use hitboxes::{Body, BodyPart, Hit, player_model};
 
 const PLAYER: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
@@ -159,6 +159,23 @@ fn shots_hit_the_part_that_they_seem_to_hit() {
         assert_eq!(body.trace(&stands, Vec3::splat(bad), head), None);
         assert_eq!(body.trace(&stands, head, Vec3::splat(bad)), None);
     }
+}
+
+#[test]
+fn a_box_without_a_size_is_never_hit() {
+    let (model, _) = player();
+    let mut model = Model::clone(&model);
+    for point in model.meshes.iter_mut().flat_map(|mesh| &mut mesh.points) {
+        point.position = point.position.map(|n| n + 10.0);
+    }
+    // Allowed, but the corners of the boxes are no numbers.
+    let huge = Vec3::MAX.extend(0.0);
+    let huge = Mat4::from_cols(huge, -huge, Vec4::ZERO, Vec4::W);
+    for bone in &mut model.skeleton.as_mut().unwrap().bones {
+        bone.to_bone = huge;
+    }
+    let body = Body::new(&model);
+    assert_eq!(shoot(&body, &figure("idle", 0.0), 0.0, 1.7), None);
 }
 
 #[test]

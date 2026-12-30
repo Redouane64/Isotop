@@ -182,9 +182,10 @@ impl Body {
 }
 
 /// The share of a way after which it gets into a box, which is 0 if it starts
-/// inside. `None` if it stays outside, or if a number is none.
+/// inside. `None` if it stays outside, or if a number is none, which a model with
+/// huge numbers can cause.
 fn enters(from: Vec3, way: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
-    if !from.is_finite() || !way.is_finite() {
+    if !from.is_finite() || !way.is_finite() || !min.cmple(max).all() {
         return None;
     }
     let (mut first, mut last) = (0.0f32, 1.0f32);
