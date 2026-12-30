@@ -128,6 +128,10 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
         count(&mut bytes, brush.faces().len());
         for face in brush.faces() {
             let Face { plane, paint, .. } = face;
+            count(&mut bytes, face.normals().len());
+            for normal in face.normals() {
+                numbers(&mut bytes, &normal.to_array());
+            }
             numbers(&mut bytes, &plane.normal.to_array());
             numbers(&mut bytes, &[plane.distance]);
             count(&mut bytes, paint.texture);
@@ -409,6 +413,16 @@ mod tests {
             assert!(open(ROOM, &folder) == (level.clone(), true));
         }
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_round_shape_is_not_a_sharp_one() {
+        let key = |end: &str| {
+            let text = format!("{ROOM}\ncylinder min 2 0 0 max 3 1 1 texture crate {end}");
+            let map = map_text::parse(text.as_bytes()).unwrap();
+            source(&map, &[], SETTINGS)
+        };
+        assert!(key("smooth") == key("") && key("sharp") != key(""));
     }
 
     #[test]

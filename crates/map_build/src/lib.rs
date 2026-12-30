@@ -16,6 +16,7 @@ mod file;
 mod lamps;
 mod pieces;
 mod rays;
+mod seams;
 mod sheets;
 mod solve;
 mod spread;
@@ -281,8 +282,7 @@ impl Picture {
 /// Lightmaps hold the square root of linear light. That is close to what screens
 /// expect, so multiplying it with a picture gives nearly what light does.
 fn pixel(light: Vec3) -> [u8; 4] {
-    let light = light.max(Vec3::ZERO);
-    let root = Vec3::new(light.x.sqrt(), light.y.sqrt(), light.z.sqrt()) / MAX_LIGHT;
+    let root = solve::root(light) / MAX_LIGHT;
     // Light that is too strong keeps its color.
     let c = (root / root.max_element().max(1.0) * 255.0).round();
     [c.x as u8, c.y as u8, c.z as u8, 255]

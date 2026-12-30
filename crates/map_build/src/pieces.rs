@@ -10,7 +10,7 @@
 //! small ones, because many of them can make a wall.
 
 use crate::rays::Rays;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use map_api::{Brush, Face};
 use std::ops::Range;
 
@@ -60,6 +60,11 @@ impl Frame {
             up: normal.cross(right),
             normal,
         }
+    }
+
+    /// How far a place is along the plane, to the right and up.
+    pub fn flat(&self, place: Vec3) -> Vec2 {
+        Vec2::new(self.right.dot(place), self.up.dot(place))
     }
 }
 
