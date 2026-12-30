@@ -817,30 +817,31 @@ box min -18.288 -33.325 3.658  max 0 -15.037 4.064  texture m42 fit
 box min 0 -33.325 3.658  max 18.288 -15.037 4.064  texture m42 fit
 
 # ======== South compound: y -8 to 18 ========
-box min -7.3155 -4.47 11.369  max -5.69 -4.064 12.192  texture m0 tile 1.626
-box min -8.941 -4.47 11.369  max -7.3155 -4.064 12.192  texture m0 tile 1.626
-box min 0 -4.47 11.369  max 1.626 -4.064 12.192  texture m0 tile 1.626
-box min -1.626 -4.47 11.369  max 0 -4.064 12.192  texture m0 tile 1.626
-box min 5.69 -4.47 11.369  max 7.3155 -4.064 12.192  texture m0 tile 1.626
-box min 7.3155 -4.47 11.369  max 8.941 -4.064 12.192  texture m0 tile 1.626
-box min -7.315 1.219 9.119  max -6.909 2.845 9.322  texture m0 tile 1.626
-box min -2.845 1.219 9.119  max -2.438 2.845 9.322  texture m0 tile 1.626
-box min -23.571 12.192 7.493  max -23.165 13.818 7.696  texture m0 tile 1.626 shift 0.5 0
-box min -18.694 12.192 7.493  max -18.288 13.818 7.696  texture m0 tile 1.626 shift 0.5 0
+box min -7.3155 -4.47 11.369  max -5.69 -4.064 12.395  texture m0 tile 1.626
+box min -8.941 -4.47 11.369  max -7.3155 -4.064 12.395  texture m0 tile 1.626
+box min 0 -4.47 11.369  max 1.626 -4.064 12.395  texture m0 tile 1.626
+box min -1.626 -4.47 11.369  max 0 -4.064 12.395  texture m0 tile 1.626
+box min 5.69 -4.47 11.369  max 7.3155 -4.064 12.395  texture m0 tile 1.626
+box min 7.3155 -4.47 11.369  max 8.941 -4.064 12.395  texture m0 tile 1.626
+box min -7.315 1.219 9.133  max -6.909 2.845 9.347  texture m0 tile 1.626
+box min -2.845 1.219 9.133  max -2.438 2.845 9.347  texture m0 tile 1.626
+box min -23.571 12.192 7.508  max -23.165 13.818 7.722  texture m0 tile 1.626
+box min -18.694 12.192 7.508  max -18.288 13.818 7.722  texture m0 tile 1.626
 box min -19.507 -8.128 0  max -17.882 -6.502 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -16.256 -2.438 0.025  max -14.224 -1.626 1.219  texture m36 fit
 box min -2.438 -7.722 8.153  max -2.032 -5.69 9.373  texture m36 fit
 box min -2.845 -7.722 8.153  max -2.438 -6.502 9.373  texture m36 fit
 box min -0.61 -8.128 8.128  max 0.61 -6.909 12.395  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min 6.502 0.813 8.534  max 6.706 2.438 8.738  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
+box min 6.3 1.5235 7.8235  max 6.42 1.7275 9.4485  texture m25 fit roll 90
 box min 9.754 1.422 5.08  max 9.855 1.829 5.486  texture m26 tile 0.813
-box min 8.738 4.902 6.401  max 9.144 5.08 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 13.614 14.656 3.759  max 14.021 14.834 3.861  texture m6 tile 2.032 tile-v 2.438
-box min -22.733 4.674 6.401  max -22.555 5.08 6.502  texture m6 tile 2.032 tile-v 2.438
-box min 14.427 6.299 6.401  max 14.605 6.706 6.502  texture m6 tile 2.032 tile-v 2.438
-box min -23.774 -1.829 3.556  max -23.368 -1.651 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0 0.156
-box min -19.507 -6.299 3.454  max -17.882 -6.096 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.5 0.167
-box min -18.085 4.902 6.401  max -17.678 5.08 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
+box min 8.738 4.877 6.389  max 9.144 5.08 6.482  texture m6 fit
+box min 13.614 14.63 3.759  max 14.021 14.834 3.84  texture m6 fit
+box min -22.758 4.674 6.389  max -22.555 5.08 6.482  texture m6 fit
+box min 14.427 6.299 6.389  max 14.63 6.706 6.482  texture m6 fit
+box min -23.774 -1.829 3.544  max -23.368 -1.626 3.638  texture m6 fit
+box min -19.507 -6.299 3.474  max -17.882 -6.096 3.658  texture m6 fit
+box min -18.776 -6.97 3.454  max -18.613 -5.425 3.474  texture m25 fit turn 90
+box min -18.085 4.877 6.389  max -17.678 5.08 6.482  texture m6 fit
 box min 11.379 9.754 8.941  max 11.567 10.566 10.16  texture m71 tile 1.626 tile-v 0.813
 box min -21.539 6.502 8.941  max -20.726 6.69 10.16  texture m71 tile 1.626 tile-v 0.813
 box min -11.481 7.214 4.775  max 1.626 7.315 4.877  texture m33 tile 0.813
@@ -866,38 +867,14 @@ box min -11.468 14.3535 4.064  max -11.392 14.4295 4.775  texture m33 tile 0.813
 box min -11.468 15.5415 4.064  max -11.392 15.6175 4.775  texture m33 tile 0.813
 box min -11.468 16.7294 4.064  max -11.392 16.8054 4.775  texture m33 tile 0.813
 box min -11.468 17.9173 4.064  max -11.392 17.9933 4.775  texture m33 tile 0.813
-cylinder min 7.722 1.219 -0.406  max 8.534 2.032 3.658  texture m80 sides 16 tile 0.16 tile-v 0.813
+cylinder min 7.722 1.219 -0.406  max 8.534 2.032 3.6  texture m80 sides 16 tile 0.16 tile-v 0.813
 box min 6.909 10.973 0.813  max 7.097 11.786 2.032  texture m83 tile 0.203 tile-v 0.61 shift 0 0.667
-box min -24.384 4.064 12.471  max -23.978 5.69 12.573  texture m0 tile 1.626 shift 0.375 0.75
-box min -21.133 7.315 12.471  max -20.726 8.941 12.573  texture m0 tile 1.626 shift 0.375 0.75
-box min 13.005 8.128 12.471  max 13.411 9.754 12.573  texture m0 tile 1.626 shift 0.375 0.875
-box min 16.256 11.379 12.471  max 16.662 13.005 12.573  texture m0 tile 1.626 shift 0.375 0.875
-box min -19.101 13.005 12.471  max -18.694 14.63 12.573  texture m0 tile 1.626 shift 0.375 0.25
-box min -22.352 16.256 12.471  max -21.946 17.882 12.573  texture m0 tile 1.626 shift 0.375 0.25
-box min 16.571 11.379 12.376  max 16.662 13.005 12.471  texture m0 tile 1.626 shift 0.25 0
-box min 13.32 8.128 12.376  max 13.411 9.754 12.471  texture m0 tile 1.626 shift 0.25 0
-box min 16.347 11.379 12.376  max 16.571 11.471 12.471  texture m0 tile 1.626 shift 0.25 0
-box min 16.256 11.379 12.376  max 16.347 13.005 12.471  texture m0 tile 1.626 shift 0.75 0
-box min 16.347 12.913 12.376  max 16.571 13.005 12.471  texture m0 tile 1.626 shift 0.75 0
-box min 13.005 8.128 12.376  max 13.096 9.754 12.471  texture m0 tile 1.626 shift 0.75 0
-box min 13.096 9.662 12.376  max 13.32 9.754 12.471  texture m0 tile 1.626 shift 0.75 0
-box min 13.096 8.128 12.376  max 13.32 8.219 12.471  texture m0 tile 1.626 shift 0.25 0
-box min -19.009 14.539 12.376  max -18.786 14.63 12.471  texture m0 tile 1.626 shift 0.75 0
-box min -18.786 13.005 12.376  max -18.694 14.63 12.471  texture m0 tile 1.626 shift 0.875 0
-box min -19.009 13.005 12.376  max -18.786 13.096 12.471  texture m0 tile 1.626 shift 0.25 0
-box min -19.101 13.005 12.376  max -19.009 14.63 12.471  texture m0 tile 1.626 shift 0.125 0
-box min -22.352 16.256 12.376  max -22.261 17.882 12.471  texture m0 tile 1.626 shift 0.125 0
-box min -22.261 16.256 12.376  max -22.037 16.347 12.471  texture m0 tile 1.626 shift 0.25 0
-box min -22.261 17.79 12.376  max -22.037 17.882 12.471  texture m0 tile 1.626 shift 0.75 0
-box min -22.037 16.256 12.376  max -21.946 17.882 12.471  texture m0 tile 1.626 shift 0.875 0
-box min -21.133 7.315 12.376  max -21.041 8.941 12.471  texture m0 tile 1.626 shift 0.625 0
-box min -21.041 8.849 12.376  max -20.818 8.941 12.471  texture m0 tile 1.626 shift 0.75 0
-box min -20.818 7.315 12.376  max -20.726 8.941 12.471  texture m0 tile 1.626 shift 0.375 0
-box min -21.041 7.315 12.376  max -20.818 7.407 12.471  texture m0 tile 1.626 shift 0.25 0
-box min -24.293 5.598 12.376  max -24.069 5.69 12.471  texture m0 tile 1.626 shift 0.75 0
-box min -24.384 4.064 12.376  max -24.293 5.69 12.471  texture m0 tile 1.626 shift 0.625 0
-box min -24.293 4.064 12.376  max -24.069 4.155 12.471  texture m0 tile 1.626 shift 0.25 0
-box min -24.069 4.064 12.376  max -23.978 5.69 12.471  texture m0 tile 1.626 shift 0.375 0
+box min -24.384 4.064 12.385  max -23.978 5.69 12.598  texture m0 tile 1.626
+box min -21.133 7.315 12.385  max -20.726 8.941 12.598  texture m0 tile 1.626
+box min 13.005 8.128 12.385  max 13.411 9.754 12.598  texture m0 tile 1.626
+box min 16.256 11.379 12.385  max 16.662 13.005 12.598  texture m0 tile 1.626
+box min -19.101 13.005 12.385  max -18.694 14.63 12.598  texture m0 tile 1.626
+box min -22.352 16.256 12.385  max -21.946 17.882 12.598  texture m0 tile 1.626
 box min 1.219 -2.845 4.064  max 1.422 -1.626 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -10.973 -1.626 4.064  max 1.219 -1.219 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min 4.877 -1.626 4.064  max 10.973 -1.219 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
@@ -943,8 +920,6 @@ box min -1.626 -6.909 4.064  max 1.626 -6.502 7.722  texture m1 tile 3.251 tile-
 box min 4.877 -6.909 4.064  max 10.973 -6.502 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0.5 0.6
 box min -4.877 -7.904 4.064  max -1.626 -7.722 4.47  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min 1.626 -7.904 4.064  max 4.877 -7.722 4.47  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
-box min -4.877 -7.813 6.482  max -1.626 -7.722 6.496  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
-box min 1.626 -7.813 6.482  max 4.877 -7.722 6.496  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -5.283 -7.722 4.064  max -4.877 -6.909 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min 15.037 3.251 -0.406  max 22.352 14.224 0  texture m10 tile 3.251 tile-v 4.064
 box min 6.909 8.534 -0.406  max 15.037 14.224 0  texture m10 tile 3.251 tile-v 4.064
@@ -967,91 +942,31 @@ box min -19.507 -1.626 0.025  max -16.256 -1.219 4.064  texture m12 tile 4.877 s
 box min -14.224 -1.626 0.025  max -12.598 -1.219 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -16.256 -1.626 1.219  max -14.224 -1.219 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -12.598 -1.626 1.245  max -11.379 -1.219 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 10.973 4.694 1.626  max 11.196 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 10.566 4.694 1.829  max 10.973 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 10.16 4.694 2.032  max 10.566 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 9.754 4.694 2.235  max 10.16 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.324 4.694 2.438  max -19.101 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 9.347 4.694 2.438  max 9.754 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.101 4.694 2.642  max -18.694 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 8.941 4.694 2.642  max 9.347 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -18.694 4.694 2.845  max -18.288 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 8.534 4.694 2.845  max 8.941 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -18.288 4.694 3.048  max -17.882 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 8.128 4.694 3.048  max 8.534 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -17.882 4.694 3.251  max -17.475 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 7.722 4.694 3.251  max 8.128 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -17.475 4.694 3.454  max -17.069 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 7.315 4.694 3.454  max 7.722 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -17.069 4.694 3.658  max -16.662 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 6.909 4.694 3.658  max 7.315 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min 6.909 4.694 1.626  max 11.196 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min -19.324 4.694 2.438  max -16.662 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -16.662 4.785 3.867  max -16.256 4.877 4.058  texture m12 tile 4.877 shift 0 0.854
 box min 6.502 4.785 3.867  max 6.909 4.877 4.058  texture m12 tile 4.877 shift 0 0.854
 box min 14.63 -1.219 0  max 15.037 2.438 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 14.63 2.438 0.203  max 14.813 2.845 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 14.63 2.845 0.406  max 14.813 3.251 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 14.63 3.251 0.61  max 14.813 3.658 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 14.63 3.658 0.813  max 14.813 4.064 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 14.63 4.064 1.016  max 14.813 4.47 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 14.63 4.47 1.219  max 14.813 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min 14.63 2.438 0.203  max 14.813 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
 box min 14.63 4.877 1.422  max 14.834 8.128 4.064  texture m12 tile 4.877 shift 0 0.854
 box min 11.379 8.128 1.422  max 14.63 8.331 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 10.973 8.128 1.626  max 11.379 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 10.566 8.128 1.829  max 10.973 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 10.16 8.128 2.032  max 10.566 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
+box min 6.909 8.128 1.626  max 11.379 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -22.758 8.128 2.235  max -19.507 8.534 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 9.754 8.128 2.235  max 10.16 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 8.128 2.438  max -19.101 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 9.347 8.128 2.438  max 9.754 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.101 8.128 2.642  max -18.694 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 8.941 8.128 2.642  max 9.347 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -18.694 8.128 2.845  max -18.288 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 8.534 8.128 2.845  max 8.941 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -18.288 8.128 3.048  max -17.882 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 8.128 8.128 3.048  max 8.534 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -17.882 8.128 3.251  max -17.475 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 7.722 8.128 3.251  max 8.128 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -17.475 8.128 3.454  max -17.069 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 7.315 8.128 3.454  max 7.722 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -17.069 8.128 3.658  max -16.662 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 6.909 8.128 3.658  max 7.315 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
+box min -19.507 8.128 2.438  max -16.662 8.311 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -16.662 8.128 3.867  max -16.256 8.219 4.058  texture m12 tile 4.877 shift 0 0.854
 box min 6.502 8.128 3.867  max 6.909 8.219 4.058  texture m12 tile 4.877 shift 0 0.854
 box min 4.064 8.941 2.438  max 4.47 14.63 3.658  texture m12 tile 4.877 shift 0 0.854
 box min 10.973 -7.722 0  max 11.379 2.438 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 11.196 2.438 0.203  max 11.379 2.845 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 11.196 2.845 0.406  max 11.379 3.251 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 11.196 3.251 0.61  max 11.379 3.658 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 11.196 3.658 0.813  max 11.379 4.064 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 11.196 4.064 1.016  max 11.379 4.47 4.064  texture m12 tile 4.877 shift 0 0.854
-box min 11.196 4.47 1.219  max 11.379 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min 11.196 2.438 0.203  max 11.379 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -11.379 -7.722 0  max -11.367 -1.626 0.025  texture m12 tile 4.877 shift 0 0.854
 box min -11.379 -7.722 0.025  max -10.973 -5.69 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -11.379 -5.69 1.245  max -10.973 -1.626 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -23.165 -1.219 0  max -22.758 0.813 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 0.813 0.203  max -22.758 1.219 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 1.219 0.406  max -22.758 1.626 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 1.626 0.61  max -22.758 2.032 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 2.032 0.813  max -22.758 2.438 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 2.438 1.016  max -22.758 2.845 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 2.845 1.219  max -22.758 3.251 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 3.251 1.422  max -22.758 3.658 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 3.658 1.626  max -22.758 4.064 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 4.064 1.829  max -22.758 4.47 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -22.941 4.47 2.032  max -22.758 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min -22.941 0.813 0.203  max -22.758 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -23.165 4.877 2.235  max -22.758 8.128 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -19.507 -1.219 0  max -19.101 0.813 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -19.507 -1.626 0  max -19.101 -1.219 0.025  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 0.813 0.203  max -19.324 1.219 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 1.219 0.406  max -19.324 1.626 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 1.626 0.61  max -19.324 2.032 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 2.032 0.813  max -19.324 2.438 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 2.438 1.016  max -19.324 2.845 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 2.845 1.219  max -19.324 3.251 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 3.251 1.422  max -19.324 3.658 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 3.658 1.626  max -19.324 4.064 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 4.064 1.829  max -19.324 4.47 4.064  texture m12 tile 4.877 shift 0 0.854
-box min -19.507 4.47 2.032  max -19.324 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min -19.507 0.813 0.203  max -19.324 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -11.379 -8.128 0  max -7.315 -7.722 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -2.438 -8.128 0  max 11.379 -7.722 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -7.315 -8.128 2.845  max -2.438 -7.722 4.064  texture m12 tile 4.877 shift 0 0.854
@@ -1130,23 +1045,23 @@ box min 4.877 0 3.658  max 6.502 3.251 4.064  texture m17 tile 1.626
 box min -9.754 3.251 3.658  max -1.626 4.47 4.064  texture m17 tile 1.626
 box min -8.128 4.47 3.881  max -1.626 4.877 4.064  texture m17 tile 1.626
 box min -22.758 -1.219 7.722  max -19.507 4.336 7.925  texture m17 tile 1.626
-box min -24.994 4.674 12.355  max -23.368 5.08 12.385  texture m18 fit turn 90
-box min -21.7425 7.9245 12.355  max -20.1165 8.3315 12.385  texture m18 fit turn 90
-box min 12.395 8.738 12.355  max 14.021 9.144 12.385  texture m18 fit turn 90
-box min 15.646 11.989 12.355  max 17.272 12.395 12.385  texture m18 fit turn 90
-box min -19.71 13.614 12.355  max -18.085 14.021 12.385  texture m18 fit turn 90
-box min -22.962 16.866 12.355  max -21.336 17.272 12.385  texture m18 fit turn 90
-box min -24.181 12.802 7.478  max -22.555 13.208 7.508  texture m18 fit turn 90
-box min -19.304 12.802 7.478  max -17.678 13.208 7.508  texture m18 fit turn 90
-box min 9.5505 1.4225 5.674  max 10.3635 1.8285 5.705  texture m18 fit turn 90
-box min -7.925 1.829 9.103  max -6.299 2.235 9.134  texture m18 fit turn 90
-box min -3.4545 1.8285 9.103  max -1.8285 2.2355 9.134  texture m18 fit turn 90
-box min -8.941 -4.47 11.339  max -7.3155 -4.064 11.369  texture m18 fit
-box min -7.3155 -4.47 11.339  max -5.69 -4.064 11.369  texture m18 fit
-box min -1.626 -4.47 11.339  max 0 -4.064 11.369  texture m18 fit
-box min 0 -4.47 11.339  max 1.626 -4.064 11.369  texture m18 fit
-box min 5.69 -4.47 11.339  max 7.3155 -4.064 11.369  texture m18 fit
-box min 7.3155 -4.47 11.339  max 8.941 -4.064 11.369  texture m18 fit
+box min -24.974 4.694 12.355  max -23.388 5.06 12.385  texture m18 fit turn 90
+box min -21.7225 7.9445 12.355  max -20.1365 8.3115 12.385  texture m18 fit turn 90
+box min 12.415 8.758 12.355  max 14.001 9.124 12.385  texture m18 fit turn 90
+box min 15.666 12.009 12.355  max 17.252 12.375 12.385  texture m18 fit turn 90
+box min -19.69 13.634 12.355  max -18.105 14.001 12.385  texture m18 fit turn 90
+box min -22.942 16.886 12.355  max -21.356 17.252 12.385  texture m18 fit turn 90
+box min -24.161 12.822 7.478  max -22.575 13.188 7.508  texture m18 fit turn 90
+box min -19.284 12.822 7.478  max -17.698 13.188 7.508  texture m18 fit turn 90
+box min 9.6005 1.4725 5.67  max 10.3135 1.7785 5.69  texture m18 fit turn 90
+box min -7.905 1.849 9.103  max -6.319 2.215 9.133  texture m18 fit turn 90
+box min -3.4345 1.8485 9.103  max -1.8485 2.2155 9.133  texture m18 fit turn 90
+box min -8.921 -4.45 11.339  max -7.3355 -4.084 11.369  texture m18 fit
+box min -7.2955 -4.45 11.339  max -5.71 -4.084 11.369  texture m18 fit
+box min -1.606 -4.45 11.339  max -0.02 -4.084 11.369  texture m18 fit
+box min 0.02 -4.45 11.339  max 1.606 -4.084 11.369  texture m18 fit
+box min 5.71 -4.45 11.339  max 7.2955 -4.084 11.369  texture m18 fit
+box min 7.3355 -4.45 11.339  max 8.921 -4.084 11.369  texture m18 fit
 box min -25.603 0 12.598  max -13.005 3.251 12.802  texture m19 tile 3.251
 box min 6.502 0 12.598  max 22.352 3.251 12.802  texture m19 tile 3.251
 box min -25.603 3.251 12.598  max -22.758 9.754 12.802  texture m19 tile 3.251
@@ -1185,19 +1100,24 @@ box min -26.01 4.877 12.802  max -16.256 17.882 13.005  texture m2 tile 6.502
 box min 6.909 4.877 12.598  max 11.379 14.63 13.005  texture m2 tile 6.502
 box min 6.502 4.877 12.598  max 6.909 8.128 13.005  texture m2 tile 6.502
 box min -16.662 11.379 8.331  max -15.85 16.256 8.738  texture m2 tile 4.877
+box min -16.256 11.379 8.128  max -15.85 16.256 8.331  texture m2 tile 4.877
 box min 13.005 14.224 8.331  max 17.882 15.037 8.738  texture m2 tile 4.877
+box min 13.005 14.63 8.128  max 17.882 15.037 8.331  texture m2 tile 4.877
 box min -10.16 -8.128 7.925  max -0.61 -1.626 8.128  texture m2 tile 6.502
 box min 0.61 -8.128 7.925  max 10.16 -1.626 8.128  texture m2 tile 6.502
 box min -11.379 -6.909 7.925  max -10.16 -1.626 8.128  texture m2 tile 6.502
 box min -0.61 -6.909 7.925  max 0.61 -1.626 8.128  texture m2 tile 6.502
 box min 10.16 -6.909 7.925  max 11.379 -1.626 8.128  texture m2 tile 6.502
-box min -22.758 -1.219 4.267  max -19.507 0 4.47  texture m2 tile 3.251
-box min 4.877 -7.945 4.47  max 5.06 -7.722 4.877  texture m20 tile 0.406 tile-v 2.438 shift 0 0.333
-box min -4.877 -7.925 6.299  max -1.626 -7.722 6.482  texture m20 tile 0.406 tile-v 1.626
-box min 1.626 -7.925 6.299  max 4.877 -7.722 6.482  texture m20 tile 0.406 tile-v 1.626
-box min -4.877 -7.945 4.288  max -1.626 -7.904 4.47  texture m20 tile 0.406 tile-v 1.626
-box min 1.626 -7.945 4.288  max 4.877 -7.904 4.47  texture m20 tile 0.406 tile-v 1.626
-box min -5.06 -7.945 4.47  max -4.877 -7.722 4.877  texture m20 tile 0.406 tile-v 2.438 shift 0 0.333
+box min 4.877 -7.945 4.47  max 5.06 -7.722 4.877  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min 4.777 -7.935 4.47  max 4.877 -7.722 6.299  texture m20 fit
+box min 1.626 -7.935 4.47  max 1.726 -7.722 6.299  texture m20 fit
+box min -3.353 -7.925 4.775  max -3.15 -7.722 8.026  texture m20 fit pitch 90
+box min 3.15 -7.925 4.775  max 3.353 -7.722 8.026  texture m20 fit pitch 90
+box min -3.3425 -7.945 2.7535  max -3.1605 -7.904 6.0045  texture m20 fit pitch 90
+box min 3.1605 -7.945 2.7535  max 3.3425 -7.904 6.0045  texture m20 fit pitch 90
+box min -5.06 -7.945 4.47  max -4.877 -7.722 4.877  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min -4.877 -7.935 4.47  max -4.777 -7.722 6.299  texture m20 fit
+box min -1.726 -7.935 4.47  max -1.626 -7.722 6.299  texture m20 fit
 box min 6.909 4.877 3.454  max 7.315 8.128 3.475  texture m23 tile 3.251 tile-v 0.406
 box min 6.502 4.877 3.658  max 6.909 8.128 3.678  texture m23 tile 3.251 tile-v 0.406 shift 0.125 0.5
 box min 7.315 4.877 3.251  max 7.722 8.128 3.272  texture m23 tile 3.251 tile-v 0.406 shift 0.125 0.5
@@ -1284,15 +1204,20 @@ box min -2.845 12.192 0  max 1.626 12.598 1.626  texture m3 tile 9.754 tile-v 4.
 box min 0 12.192 1.626  max 1.626 12.598 2.438  texture m3 tile 9.754 tile-v 4.064
 box min -11.786 7.315 0  max -11.379 18.694 4.064  texture m3 tile 9.754 tile-v 4.064
 box min -6.909 7.315 0  max -6.502 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
+wedge min -7.316 6.096 1.219  max -6.909 8.941 1.626  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0.143  drops +x  roll 90
+wedge min -2.845 6.096 1.219  max -2.438 8.941 1.626  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0.143  drops -x  roll 90
 box min -6.502 7.315 1.626  max -6.096 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
 box min -3.251 7.315 0  max -2.845 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
 box min -3.658 7.315 1.626  max -3.251 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
-box min -5.69 7.539 2.642  max -4.064 7.722 2.662  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
-box min -7.315 7.315 2.662  max -6.909 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.333 0.714
-box min -6.096 7.315 2.662  max -3.658 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.333 0.714
-box min -2.845 7.315 2.662  max -2.438 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.333 0.714
-box min -6.502 -8.534 0  max -6.096 7.722 1.626  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -6.096 7.315 2.642  max -3.658 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
+box min -6.502 -8.534 0  max -6.096 7.722 0.1  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -6.502 -8.534 0.3  max -6.096 7.722 1.626  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -6.502 -8.128 1.626  max -6.096 7.315 1.937  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -6.502 -8.534 0.1  max -6.096 -3.708 0.3  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -6.502 -3.404 0.1  max -6.096 2.794 0.3  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -6.502 3.098 0.1  max -6.096 7.722 0.3  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
 box min -3.658 -8.534 0  max -3.251 7.722 1.626  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
+box min -3.658 -8.128 1.626  max -3.251 7.315 1.937  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
 box min -5.69 -8.128 2.438  max -4.064 7.722 2.642  texture m33 tile 1.626 shift 0.5 0.75
 box min -12.598 -5.69 0.025  max -12.192 -1.626 1.245  texture m35 fit
 box min 1.626 -8.128 8.153  max 3.658 -7.722 10.592  texture m35 fit
@@ -1370,7 +1295,6 @@ box min 11.379 14.427 7.722  max 13.005 14.63 12.802  texture m5 tile 3.658 tile
 box min 17.882 14.224 7.722  max 22.555 14.63 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 22.555 14.224 7.722  max 22.758 14.63 9.754  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 13.005 14.427 11.176  max 17.882 14.63 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min 13.005 14.63 8.128  max 17.882 15.037 8.331  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -26.01 -1.626 8.128  max 22.758 -1.422 8.738  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -25.806 -1.626 8.738  max -23.571 -1.219 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -26.01 -1.626 8.738  max -25.806 -1.219 9.754  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
@@ -1408,16 +1332,13 @@ box min -16.459 8.128 4.064  max -16.256 17.882 7.722  texture m5 tile 3.658 til
 box min -16.459 4.877 7.722  max -16.256 11.379 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -16.459 16.256 7.722  max -16.256 17.678 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -16.459 11.379 11.176  max -16.256 16.256 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min -16.256 11.379 8.128  max -15.85 16.256 8.331  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -23.571 17.678 4.064  max -16.459 17.882 6.909  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -19.507 17.678 6.909  max -16.459 17.882 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -16.459 17.678 7.722  max -16.256 17.882 12.802  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -19.507 0 4.064  max -19.324 4.674 4.47  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min -19.507 -1.219 4.47  max -19.101 0 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min -19.507 4.336 4.47  max -19.101 4.674 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min -19.507 -1.219 4.47  max -19.101 4.674 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -22.941 0 4.064  max -22.758 8.128 4.47  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min -23.165 -1.219 4.47  max -22.758 0 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min -23.165 4.336 4.47  max -22.758 8.128 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min -23.165 -1.219 4.47  max -22.758 8.128 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -0.61 -8.128 4.47  max 0.61 -7.722 8.128  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 0.61 -8.128 4.47  max 1.626 -7.722 7.925  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -1.626 -8.128 4.47  max -0.61 -7.722 7.925  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
@@ -1464,238 +1385,51 @@ box min 15.037 14.224 0  max 22.352 14.427 4.064  texture m13 tile 8.128 tile-v 
 box min 13.005 14.224 3.251  max 15.037 14.427 4.064  texture m13 tile 8.128 tile-v 4.064 shift 0 0.6
 box min 6.909 8.331 0  max 15.037 8.534 4.064  texture m13 tile 8.128 tile-v 4.064 shift 0 0.6
 box min -25.603 17.475 3.881  max -23.571 17.882 4.064  texture m21 tile 0.406 tile-v 2.438
-box min -7.315 -6.471 7.315  max -5.69 -6.28 7.407  texture m25 tile 0.406 tile-v 1.626
-box min -0.813 -6.471 7.315  max 0.813 -6.28 7.407  texture m25 tile 0.406 tile-v 1.626
-box min 5.69 -6.471 7.315  max 7.315 -6.28 7.407  texture m25 tile 0.406 tile-v 1.626
-box min 17.882 3.461 3.835  max 19.507 3.651 3.927  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 9.754 8.744 3.835  max 11.379 8.849 3.927  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 9.754 8.849 3.835  max 11.379 8.934 3.842  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 9.754 13.824 3.835  max 11.379 13.929 3.927  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 9.754 13.929 3.835  max 11.379 14.014 3.842  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 17.882 13.824 3.835  max 19.507 13.929 3.927  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 17.882 13.929 3.835  max 19.507 14.014 3.842  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 13.005 14.84 3.658  max 14.63 14.945 3.749  texture m25 tile 0.406 tile-v 1.626
-box min 13.005 14.945 3.658  max 14.63 15.03 3.664  texture m25 tile 0.406 tile-v 1.626
-box min -19.507 0.117 12.192  max -17.882 0.137 12.283  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min -19.507 0.032 12.192  max -17.882 0.117 12.198  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min -19.507 0.137 12.192  max -17.882 0.222 12.198  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 12.192 0.117 12.192  max 13.818 0.137 12.283  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 12.192 0.032 12.192  max 13.818 0.117 12.198  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 12.192 0.137 12.192  max 13.818 0.222 12.198  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 22.215 4.064 12.192  max 22.235 5.69 12.283  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 22.13 4.064 12.192  max 22.215 5.69 12.198  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 22.235 4.064 12.192  max 22.32 5.69 12.198  texture m25 tile 0.406 tile-v 1.626 shift 0.375 0.5
-box min 22.123 4.064 12.198  max 22.215 5.69 12.389  texture m25 tile 0.406 tile-v 1.626
-box min -19.507 0.137 12.198  max -17.882 0.229 12.389  texture m25 tile 0.406 tile-v 1.626
-box min 12.192 0.137 12.198  max 13.818 0.229 12.389  texture m25 tile 0.406 tile-v 1.626
-box min 9.754 13.818 3.842  max 11.379 13.824 4.032  texture m25 tile 0.406 tile-v 1.626
-box min 9.754 13.824 3.927  max 11.379 13.909 3.947  texture m25 tile 0.406 tile-v 1.626
-box min 17.882 13.818 3.842  max 19.507 13.824 4.032  texture m25 tile 0.406 tile-v 1.626
-box min 17.882 13.824 3.927  max 19.507 13.909 3.947  texture m25 tile 0.406 tile-v 1.626
-box min 17.882 3.651 3.842  max 19.507 3.658 4.032  texture m25 tile 0.406 tile-v 1.626
-box min 17.882 3.566 3.927  max 19.507 3.651 4.032  texture m25 tile 0.406 tile-v 1.626
-box min 9.754 8.849 3.842  max 11.379 8.941 4.032  texture m25 tile 0.406 tile-v 1.626
-box min -22.549 4.064 6.299  max -22.358 5.69 6.391  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min -18.694 5.086 6.299  max -17.069 5.277 6.391  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 8.128 5.086 6.299  max 9.754 5.277 6.391  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 14.23 5.69 6.299  max 14.421 7.315 6.391  texture m25 tile 0.406 tile-v 1.626 shift 0.5 0.5
-box min 11.589 -3.251 3.454  max 11.779 -1.626 3.546  texture m25 tile 0.406 tile-v 1.626 shift 0.438 0
-box min -24.384 -2.026 3.454  max -22.758 -1.835 3.546  texture m25 tile 0.406 tile-v 1.626 shift 0.438 0
-box min -14.63 -2.026 3.454  max -13.005 -1.835 3.546  texture m25 tile 0.406 tile-v 1.626 shift 0.438 0
-box min 17.882 -2.026 3.454  max 19.507 -1.835 3.546  texture m25 tile 0.406 tile-v 1.626 shift 0.438 0
-box min -7.315 -6.28 7.322  max -5.69 -6.274 7.512  texture m25 tile 0.406 tile-v 1.626
-box min -7.315 -6.365 7.407  max -5.69 -6.28 7.427  texture m25 tile 0.406 tile-v 1.626
-box min 5.69 -6.28 7.322  max 7.315 -6.274 7.512  texture m25 tile 0.406 tile-v 1.626
-box min 5.69 -6.365 7.407  max 7.315 -6.28 7.427  texture m25 tile 0.406 tile-v 1.626
+box min -7.315 -6.502 7.335  max -5.6895 -6.274 7.518  texture m6 fit
+box min -6.5838 -7.1483 7.315  max -6.4207 -5.6028 7.335  texture m25 fit turn 90
+box min -0.813 -6.502 7.335  max 0.8125 -6.274 7.518  texture m6 fit
+box min -0.0818 -7.1483 7.315  max 0.0813 -5.6028 7.335  texture m25 fit turn 90
+box min 5.69 -6.502 7.335  max 7.3155 -6.274 7.518  texture m6 fit
+box min 6.4213 -7.1483 7.315  max 6.5843 -5.6028 7.335  texture m25 fit turn 90
+box min 17.882 3.454 3.855  max 19.507 3.658 4.064  texture m6 fit
+box min 18.6125 2.7835 3.835  max 18.7765 4.3285 3.855  texture m25 fit turn 90
+box min 9.754 8.738 3.855  max 11.379 8.941 4.064  texture m6 fit
+box min 10.485 8.067 3.835  max 10.648 9.612 3.855  texture m25 fit turn 90
+box min 9.754 13.818 3.855  max 11.379 14.021 4.064  texture m6 fit
+box min 10.485 13.147 3.835  max 10.648 14.692 3.855  texture m25 fit turn 90
+box min 17.882 13.818 3.855  max 19.507 14.021 4.064  texture m6 fit
+box min 18.613 13.147 3.835  max 18.776 14.692 3.855  texture m25 fit turn 90
+box min 13.005 14.834 3.678  max 14.63 15.037 3.861  texture m6 fit
+box min 13.736 14.163 3.658  max 13.899 15.708 3.678  texture m25 fit turn 90
+box min -19.507 0 12.212  max -17.881 0.229 12.395  texture m6 fit
+box min -18.776 -0.646 12.192  max -18.612 0.9 12.212  texture m25 fit turn 90
+box min 12.192 0 12.212  max 13.818 0.229 12.395  texture m6 fit
+box min 12.923 -0.646 12.192  max 13.087 0.9 12.212  texture m25 fit turn 90
+box min 22.123 4.064 12.212  max 22.352 5.69 12.395  texture m6 fit
+box min 22.143 4.104 12.192  max 22.307 5.65 12.212  texture m25 fit
+box min -22.555 4.064 6.319  max -22.352 5.69 6.502  texture m6 fit
+box min -22.535 4.104 6.299  max -22.372 5.65 6.319  texture m25 fit
+box min -18.694 5.08 6.319  max -17.069 5.283 6.502  texture m6 fit
+box min -17.963 4.409 6.299  max -17.8 5.954 6.319  texture m25 fit turn 90
+box min 8.128 5.08 6.319  max 9.754 5.283 6.502  texture m6 fit
+box min 8.8595 4.4085 6.299  max 9.0225 5.9545 6.319  texture m25 fit turn 90
+box min 14.224 5.69 6.319  max 14.427 7.315 6.502  texture m6 fit
+box min 14.244 5.73 6.299  max 14.407 7.275 6.319  texture m25 fit
+box min 11.582 -3.251 3.474  max 11.786 -1.626 3.658  texture m6 fit
+box min 11.602 -3.211 3.454  max 11.766 -1.666 3.474  texture m25 fit
+box min -24.384 -2.032 3.474  max -22.758 -1.829 3.658  texture m6 fit
+box min -23.6525 -2.7035 3.454  max -23.4895 -1.1575 3.474  texture m25 fit turn 90
+box min -14.63 -2.032 3.474  max -13.005 -1.829 3.658  texture m6 fit
+box min -13.899 -2.703 3.454  max -13.736 -1.158 3.474  texture m25 fit turn 90
+box min 17.882 -2.032 3.474  max 19.507 -1.829 3.658  texture m6 fit
+box min 18.613 -2.703 3.454  max 18.776 -1.158 3.474  texture m25 fit turn 90
 box min 11.379 -1.626 4.064  max 14.63 -1.219 4.247  texture m30 tile 0.406 tile-v 1.626
 box min 6.502 3.068 3.658  max 9.754 3.251 4.064  texture m30 tile 0.406 tile-v 1.626
 box min 6.502 0 3.658  max 6.685 3.068 4.064  texture m30 tile 0.406 tile-v 1.626
-box min 8.128 5.126 6.391  max 8.219 5.192 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min 8.128 5.086 6.394  max 8.219 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min -7.315 -6.471 7.427  max -5.69 -6.28 7.518  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.083
-box min -0.813 -6.471 7.427  max 0.813 -6.28 7.518  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.083
-box min 5.69 -6.471 7.427  max 7.315 -6.28 7.518  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.083
-box min 17.882 3.461 3.947  max 19.507 3.566 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 17.882 3.566 4.032  max 19.507 3.651 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 9.754 8.744 3.947  max 11.379 8.849 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 9.754 8.849 4.032  max 11.379 8.934 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 9.754 13.824 3.947  max 11.379 13.929 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.167
-box min 9.754 13.929 4.032  max 11.379 14.014 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.167
-box min 17.882 13.824 3.947  max 19.507 13.929 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 17.882 13.929 4.032  max 19.507 14.014 4.039  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 9.662 5.126 6.391  max 9.754 5.192 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 9.662 5.086 6.394  max 9.754 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 13.005 14.84 3.769  max 14.63 14.945 3.861  texture m6 tile 2.032 tile-v 2.438 shift 0 0.083
-box min 13.005 14.945 3.854  max 14.63 15.03 3.861  texture m6 tile 2.032 tile-v 2.438 shift 0 0.083
-box min 13.005 14.879 3.749  max 13.096 14.945 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min 13.005 14.84 3.753  max 13.096 14.879 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min 13.005 14.945 3.664  max 14.63 15.037 3.854  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.539 14.879 3.749  max 14.63 14.945 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 14.539 14.84 3.753  max 14.63 14.879 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 13.005 14.834 3.664  max 14.63 14.84 3.753  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 13.005 14.84 3.749  max 14.63 14.879 3.753  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 13.005 14.834 3.766  max 13.614 14.84 3.854  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 13.096 14.84 3.766  max 13.614 14.879 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.021 14.834 3.766  max 14.63 14.84 3.854  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.021 14.84 3.766  max 14.539 14.879 3.769  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 11.628 -1.717 3.546  max 11.694 -1.626 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.688 0.167
-box min 11.589 -1.717 3.55  max 11.628 -1.626 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.688 0.167
-box min -22.509 4.064 6.391  max -22.443 4.155 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min -22.549 4.064 6.394  max -22.509 4.155 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 22.215 4.064 12.283  max 22.235 4.155 12.304  texture m6 tile 2.032 tile-v 2.438 shift 0.287 0.333
-box min -22.509 5.598 6.391  max -22.443 5.69 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min -22.549 5.598 6.394  max -22.509 5.69 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min 22.215 5.598 12.283  max 22.235 5.69 12.304  texture m6 tile 2.032 tile-v 2.438 shift 0.713 0.333
-box min -19.507 0.117 12.304  max -17.882 0.137 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min -19.507 0.032 12.389  max -17.882 0.117 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min -19.507 0.137 12.389  max -17.882 0.222 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min 12.192 0.117 12.304  max 13.818 0.137 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.094
-box min 12.192 0.032 12.389  max 13.818 0.117 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.094
-box min 12.192 0.137 12.389  max 13.818 0.222 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.094
-box min 22.215 4.064 12.304  max 22.235 5.69 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.094
-box min 22.13 4.064 12.389  max 22.215 5.69 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.094
-box min 22.235 4.064 12.389  max 22.32 5.69 12.395  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.094
-box min 22.235 4.064 12.198  max 22.327 5.69 12.389  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min 12.192 0.117 12.283  max 12.283 0.137 12.304  texture m6 tile 2.032 tile-v 2.438 shift 0.712 0.333
-box min 13.726 0.117 12.283  max 13.818 0.137 12.304  texture m6 tile 2.032 tile-v 2.438 shift 0.288 0.333
-box min -19.507 0.025 12.198  max -17.882 0.117 12.389  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.333
-box min 12.192 0.025 12.198  max 13.818 0.117 12.389  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min 19.416 -1.941 3.546  max 19.507 -1.875 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.313 0.167
-box min 19.416 -1.875 3.55  max 19.507 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.313 0.167
-box min 19.416 3.546 3.927  max 19.507 3.566 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.3 0.333
-box min 19.416 13.909 3.927  max 19.507 13.929 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.3 0.333
-box min 17.882 -1.941 3.546  max 17.973 -1.875 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.687 0.167
-box min 17.882 -1.875 3.55  max 17.973 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.687 0.167
-box min 17.882 3.546 3.927  max 17.973 3.566 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min 17.882 13.909 3.927  max 17.973 13.929 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min 9.754 13.929 3.842  max 11.379 14.021 4.032  texture m6 tile 2.032 tile-v 2.438 shift 0.6 0.333
-box min 17.882 13.929 3.842  max 19.507 14.021 4.032  texture m6 tile 2.032 tile-v 2.438 shift 0.6 0.333
-box min 17.882 3.454 3.842  max 19.507 3.461 4.032  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 17.882 3.461 3.927  max 19.507 3.546 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 9.754 8.829 3.927  max 9.845 8.849 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min 9.754 13.909 3.927  max 9.845 13.929 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.333
-box min 11.288 8.829 3.927  max 11.379 8.849 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.3 0.333
-box min 11.288 13.909 3.927  max 11.379 13.929 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min 9.754 8.738 3.842  max 11.379 8.744 4.032  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 9.754 8.744 3.927  max 11.379 8.829 3.947  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 14.224 5.69 6.306  max 14.23 7.315 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.23 5.69 6.391  max 14.315 7.315 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.315 5.69 6.391  max 14.381 5.781 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 14.381 5.69 6.394  max 14.421 5.781 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min 14.315 7.224 6.391  max 14.381 7.315 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min 14.381 7.224 6.394  max 14.421 7.315 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min -22.549 4.064 6.411  max -22.358 5.69 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0 0.083
-box min -18.694 5.086 6.411  max -17.069 5.277 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.083
-box min 8.128 5.086 6.411  max 9.754 5.277 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0 0.083
-box min 14.23 5.69 6.411  max 14.421 7.315 6.502  texture m6 tile 2.032 tile-v 2.438 shift 0 0.083
-box min 14.421 5.69 6.306  max 14.427 7.315 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.381 5.69 6.391  max 14.421 7.315 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.421 5.69 6.407  max 14.427 6.299 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.381 5.781 6.407  max 14.421 6.299 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.421 6.706 6.407  max 14.427 7.315 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 14.381 6.706 6.407  max 14.421 7.224 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -18.694 5.277 6.306  max -17.069 5.283 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0.6 0.333
-box min -18.694 5.192 6.391  max -17.069 5.277 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.6 0.333
-box min 8.128 5.277 6.306  max 9.754 5.283 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 8.128 5.192 6.391  max 9.754 5.277 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -18.694 5.08 6.306  max -17.069 5.086 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min -18.694 5.086 6.391  max -17.069 5.126 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 8.128 5.08 6.306  max 9.754 5.086 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 8.128 5.086 6.391  max 9.754 5.126 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -18.694 5.08 6.407  max -18.085 5.086 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min -18.603 5.086 6.407  max -18.085 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min -17.678 5.08 6.407  max -17.069 5.086 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min -17.678 5.086 6.407  max -17.16 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 8.128 5.08 6.407  max 8.738 5.086 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 8.219 5.086 6.407  max 8.738 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 9.144 5.08 6.407  max 9.754 5.086 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min 9.144 5.086 6.407  max 9.662 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -24.384 -2.032 3.461  max -22.758 -2.026 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -24.384 -2.026 3.546  max -22.758 -1.941 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -14.63 -2.032 3.461  max -13.005 -2.026 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min -14.63 -2.026 3.546  max -13.005 -1.941 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min 17.882 -2.032 3.461  max 19.507 -2.026 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min 17.882 -2.026 3.546  max 19.507 -1.941 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min -18.898 -6.471 3.607  max -18.491 -6.306 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.6 0.333
-box min 11.589 -3.251 3.566  max 11.779 -1.626 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.24
-box min 11.411 -2.642 3.607  max 11.576 -2.235 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.156
-box min -24.384 -2.026 3.566  max -22.758 -1.835 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0 0.24
-box min -14.63 -2.026 3.566  max -13.005 -1.835 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.24
-box min 17.882 -2.026 3.566  max 19.507 -1.835 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.24
-box min -14.021 -1.822 3.607  max -13.614 -1.657 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.156
-box min 18.491 -1.822 3.607  max 18.898 -1.657 3.658  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.156
-box min -24.384 -1.835 3.461  max -22.758 -1.829 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -24.384 -1.875 3.546  max -22.758 -1.835 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -14.63 -1.835 3.461  max -13.005 -1.829 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -14.63 -1.875 3.546  max -13.005 -1.835 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 17.882 -1.835 3.461  max 19.507 -1.829 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 17.882 -1.875 3.546  max 19.507 -1.835 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -24.384 -1.835 3.562  max -23.774 -1.829 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -24.293 -1.875 3.562  max -23.774 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -23.368 -1.835 3.562  max -22.758 -1.829 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -23.368 -1.875 3.562  max -22.85 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0 0.167
-box min -14.63 -1.835 3.562  max -14.021 -1.829 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -14.539 -1.875 3.562  max -14.021 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -13.614 -1.835 3.562  max -13.005 -1.829 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -13.614 -1.875 3.562  max -13.096 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 17.882 -1.835 3.562  max 18.491 -1.829 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 17.973 -1.875 3.562  max 18.491 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 18.898 -1.835 3.562  max 19.507 -1.829 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 18.898 -1.875 3.562  max 19.416 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -18.898 -6.471 3.556  max -18.491 -6.306 3.607  texture m6 tile 2.032 tile-v 2.438 shift 0.4 0.333
-box min 11.411 -2.642 3.556  max 11.576 -2.235 3.607  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.156
-box min -14.021 -1.822 3.556  max -13.614 -1.657 3.607  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.156
-box min 18.491 -1.822 3.556  max 18.898 -1.657 3.607  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.156
-box min -14.021 -1.657 3.562  max -13.614 -1.651 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 18.491 -1.657 3.562  max 18.898 -1.651 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.779 -3.251 3.461  max 11.786 -1.626 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min 11.694 -3.251 3.546  max 11.779 -1.626 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.167
-box min 11.628 -3.251 3.546  max 11.694 -3.16 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.312 0.167
-box min 11.589 -3.251 3.55  max 11.628 -3.16 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.312 0.167
-box min 11.582 -3.251 3.461  max 11.589 -1.626 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.589 -3.251 3.546  max 11.628 -1.626 3.55  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.582 -3.251 3.562  max 11.589 -2.642 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.589 -3.16 3.562  max 11.628 -2.642 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.582 -2.235 3.562  max 11.589 -1.626 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.589 -2.235 3.562  max 11.628 -1.717 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min 11.405 -2.642 3.562  max 11.411 -2.235 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.167
-box min -14.63 -1.941 3.546  max -14.539 -1.875 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.687 0.167
-box min -14.63 -1.875 3.55  max -14.539 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.687 0.167
-box min -13.096 -1.941 3.546  max -13.005 -1.875 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.313 0.167
-box min -13.096 -1.875 3.55  max -13.005 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.313 0.167
-box min -19.507 0.117 12.283  max -19.416 0.137 12.304  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min -17.973 0.117 12.283  max -17.882 0.137 12.304  texture m6 tile 2.032 tile-v 2.438 shift 0.2 0.333
-box min -17.16 5.126 6.391  max -17.069 5.192 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min -17.16 5.086 6.394  max -17.069 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.9 0.333
-box min -18.694 5.126 6.391  max -18.603 5.192 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min -18.694 5.086 6.394  max -18.603 5.126 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0.1 0.333
-box min -22.358 4.064 6.306  max -22.352 5.69 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.443 4.064 6.391  max -22.358 5.69 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.555 4.064 6.306  max -22.549 5.69 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.549 4.064 6.391  max -22.509 5.69 6.394  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.555 4.064 6.407  max -22.549 4.674 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.549 4.155 6.407  max -22.509 4.674 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.555 5.08 6.407  max -22.549 5.69 6.496  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.549 5.08 6.407  max -22.509 5.598 6.411  texture m6 tile 2.032 tile-v 2.438 shift 0 0.333
-box min -22.85 -1.941 3.546  max -22.758 -1.875 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.313 0.167
-box min -22.85 -1.875 3.55  max -22.758 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.313 0.167
-box min -24.384 -1.941 3.546  max -24.293 -1.875 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.687 0.167
-box min -24.384 -1.875 3.55  max -24.293 -1.835 3.566  texture m6 tile 2.032 tile-v 2.438 shift 0.687 0.167
-box min 5.69 -6.386 7.407  max 5.781 -6.365 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min 7.224 -6.386 7.407  max 7.315 -6.365 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.3 0.333
-box min -18.898 -6.477 3.562  max -18.491 -6.471 3.651  texture m6 tile 2.032 tile-v 2.438 shift 0.6 0.167
-box min -7.315 -6.477 7.322  max -5.69 -6.471 7.512  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min -7.315 -6.471 7.407  max -5.69 -6.386 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min -0.813 -6.477 7.322  max 0.813 -6.471 7.512  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min -0.813 -6.471 7.407  max 0.813 -6.386 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min 5.69 -6.477 7.322  max 7.315 -6.471 7.512  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min 5.69 -6.471 7.407  max 7.315 -6.386 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.8 0.333
-box min 0.721 -6.386 7.407  max 0.813 -6.365 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.3 0.333
-box min -0.813 -6.28 7.322  max 0.813 -6.274 7.512  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min -0.813 -6.365 7.407  max 0.813 -6.28 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min -5.781 -6.386 7.407  max -5.69 -6.365 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.3 0.333
-box min -0.813 -6.386 7.407  max -0.721 -6.365 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
-box min -7.315 -6.386 7.407  max -7.224 -6.365 7.427  texture m6 tile 2.032 tile-v 2.438 shift 0.7 0.333
+box min -18.898 -6.502 3.544  max -18.491 -6.299 3.638  texture m6 fit
+box min 11.379 -2.642 3.544  max 11.582 -2.235 3.638  texture m6 fit
+box min -14.021 -1.829 3.544  max -13.614 -1.626 3.638  texture m6 fit
+box min 18.491 -1.829 3.544  max 18.898 -1.626 3.638  texture m6 fit
 box min 11.567 9.754 8.941  max 11.598 10.566 10.16  texture m72 fit
 box min -21.539 6.69 8.941  max -20.726 6.721 10.16  texture m72 fit
 box min 7.097 10.973 0.813  max 7.127 11.786 2.032  texture m84 fit
@@ -1708,36 +1442,33 @@ wedge min 1.626 -7.722 6.502  max 4.877 -6.502 7.722  texture m19 tile 3.251  dr
 wedge min -4.877 -7.722 6.502  max -1.626 -6.502 7.722  texture m19 tile 3.251  drops -y
 wedge min 11.379 -8.128 4.877  max 22.758 -1.626 8.128  texture m2 tile 3.251  rises +y
 wedge min -26.01 -8.128 4.877  max -11.379 -1.626 8.128  texture m2 tile 3.251  rises +y
-wedge min -22.758 0 4.47  max -19.507 4.335 7.722  texture m2 tile 3.251  rises +y
-box min -3.019 7.302 0  max -2.444 7.556 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  turn 135
-box min -7.31 7.302 0  max -6.735 7.556 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0  turn -135
-wedge min 13.005 14.63 7.722  max 17.882 15.037 8.128  texture m5 tile 3.658 tile-v 9.754 shift 0 0.043  drops -y
-wedge min -16.256 11.379 7.722  max -15.85 16.256 8.128  texture m5 tile 1.626 tile-v 6.502  drops -x
+wedge min 13.005 14.63 7.722  max 17.882 15.037 8.128  texture m2 tile 4.877  drops -y
+wedge min -16.256 11.379 7.722  max -15.85 16.256 8.128  texture m2 tile 4.877  drops -x
 wedge min 2.032 8.941 2.438  max 4.064 12.192 4.064  texture m9 tile 2.438 shift 0.333 0  rises -y
 wedge min -3.251 12.598 0  max 1.626 14.427 2.438  texture m9 tile 1.626  rises +x
 wedge min 9.754 1.219 4.877  max 10.16 2.032 5.69  texture m26 tile 0.813  rises +x
 wedge min 9.855 1.422 5.08  max 10.058 1.829 5.486  texture m26 tile 0.813  drops -x
-wedge min -6.096 -3.658 0  max -5.893 -3.454 0.203  texture m34 fit  rises -x
-wedge min -6.096 2.845 0  max -5.893 3.048 0.203  texture m34 fit  rises -x
+box min -6.26 -3.708 0.1  max -6.12 -3.404 0.3  texture m34 fit
+box min -6.26 2.794 0.1  max -6.12 3.098 0.3  texture m34 fit
 cylinder min -14.01 5.117 12.306  max -13.626 5.501 12.586  texture m0 tile 1.626  sides 12 roll 90
 cylinder min 3.872 5.117 12.306  max 4.256 5.501 12.586  texture m0 tile 1.626  sides 12 roll 90
 box min -11.379 7.315 -0.406  max 1.626 22.758 0  texture m27 tile 1.626
-box min -6.096 7.315 2.438  max -5.69 7.722 2.662  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
-box min -4.064 7.315 2.438  max -3.658 7.722 2.662  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
-wedge min -5.845 -8.534 2.376  max -5.690 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  drops -x
+box min -6.096 7.315 2.438  max -5.69 7.722 2.642  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
+box min -4.064 7.315 2.438  max -3.658 7.722 2.642  texture m32 tile 4.877 tile-v 2.845 shift 0.667 0
+box min -5.8073 -8.128 2.3505  max -5.7493 7.315 2.5174  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  pitch 68.1986
+wedge min -5.845 -8.534 2.376  max -5.69 -8.128 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0.2  drops -x
+wedge min -5.845 7.315 2.376  max -5.69 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0.77  drops -x
 wedge min -5.977 -8.534 2.200  max -5.845 7.722 2.376  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  drops -x
 box min -5.977 -8.534 2.376  max -5.845 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
-wedge min -6.065 -8.534 1.937  max -5.977 7.722 2.200  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  drops -x
-box min -6.065 -8.534 2.200  max -5.977 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
-wedge min -6.096 -8.534 1.626  max -6.065 7.722 1.937  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  drops -x
-box min -6.096 -8.534 1.937  max -6.065 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
-wedge min -4.064 -8.534 2.376  max -3.909 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  drops +x
+wedge min -6.096 -8.534 1.937  max -5.977 7.722 2.200  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  drops -x
+box min -6.096 -8.534 2.200  max -5.977 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0
+box min -4.0047 -8.128 2.3505  max -3.9467 7.315 2.5174  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  pitch -68.1986
+wedge min -4.064 -8.534 2.376  max -3.909 -8.128 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0.2  drops +x
+wedge min -4.064 7.315 2.376  max -3.909 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0.77  drops +x
 wedge min -3.909 -8.534 2.200  max -3.777 7.722 2.376  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  drops +x
 box min -3.909 -8.534 2.376  max -3.777 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
-wedge min -3.777 -8.534 1.937  max -3.689 7.722 2.200  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  drops +x
-box min -3.777 -8.534 2.200  max -3.689 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
-wedge min -3.689 -8.534 1.626  max -3.658 7.722 1.937  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  drops +x
-box min -3.689 -8.534 1.937  max -3.658 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
+wedge min -3.777 -8.534 1.937  max -3.658 7.722 2.200  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  drops +x
+box min -3.777 -8.534 2.200  max -3.658 7.722 2.438  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
 
 # ======== North compound: y above 18 ========
 box min 20.927 26.187 7.519  max 21.333 27.813 7.722  texture m0 tile 1.626
