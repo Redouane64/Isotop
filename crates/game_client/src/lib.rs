@@ -50,6 +50,8 @@ use ui::{Font, Ui};
 use view::View;
 use views::DebugView;
 
+pub use views::crosshair;
+
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
 const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 /// Straight up would leave "forward" undefined.

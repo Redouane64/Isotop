@@ -162,6 +162,27 @@ impl Cameras {
         Ok(())
     }
 
+    /// Only those with these names, in this order.
+    pub fn only(&self, names: &[&str]) -> Result<Self, String> {
+        let find = |name: &&str| match self.get(name) {
+            Some(camera) => Ok(*camera),
+            None => Err(format!("there is no camera {name:?}")),
+        };
+        let found: Vec<_> = names.iter().map(find).collect::<Result<_, _>>()?;
+        match found.is_empty() {
+            true => Err("there has to be a camera".into()),
+            false => Ok(Self(found)),
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&CameraType> {
+        self.iter().find(|camera| camera.name == name)
+    }
+
+    pub fn names(&self) -> Vec<&'static str> {
+        self.iter().map(|camera| camera.name).collect()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &CameraType> {
         self.0.iter()
     }

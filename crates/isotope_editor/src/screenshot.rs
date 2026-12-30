@@ -6,9 +6,10 @@
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move};
-use camera_api::Placement;
+use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
 use content::Found;
+use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::loading::Contents;
 use game_client::outlines::Outlines;
@@ -95,6 +96,11 @@ struct Shot {
     #[serde(default)]
     #[schemars(range(min = -89.0, max = 89.0))]
     pitch: f32,
+    /// The camera to see the player with, instead of a position: first_person,
+    /// follow or shoulder. Then `facing` and `pitch` are where the player looks,
+    /// and the picture has a crosshair.
+    #[serde(default)]
+    camera: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -159,6 +165,18 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
 
     let mut loaded = load(context, input.folder, input.map)?;
+    let cameras: Cameras = loaded.registry.take().unwrap_or_default();
+    for (field, _, shot) in &shots {
+        let field = field.replace("output", "camera");
+        let Some(name) = &shot.camera else { continue };
+        if cameras.get(name).is_none() {
+            let expected = cameras.names().join(" or ");
+            return Err(wrong(&field, &expected, name));
+        }
+        if shot.position.is_some() {
+            return Err(wrong(&field, "a camera or a position", "both"));
+        }
+    }
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer)?;
     let settings = input.quality.into();
@@ -181,9 +199,11 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     ui.set_font(font.get().clone());
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
-    let mut game = match input.moves.is_empty() {
-        true => None,
-        false => Some(Game::start(&mut loaded)?),
+    // A camera of the game needs a player to look at.
+    let has_player = !input.moves.is_empty() || shots.iter().any(|s| s.2.camera.is_some());
+    let mut game = match has_player {
+        true => Some(Game::start(&mut loaded)?),
+        false => None,
     };
     let mut order: Vec<usize> = (0..shots.len()).collect();
     order.sort_by_key(|&i| shots[i].1);
@@ -194,13 +214,24 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             now.follow(game);
         }
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
+            let shot = &shots[i].2;
+            let camera = shot.camera.as_ref().and_then(|name| cameras.get(name));
+            let physics = game.as_ref().and_then(|game| game.session.physics());
+            let placement = match (camera, physics) {
+                (Some(camera), Some(physics)) => {
+                    let player = now.player(shot);
+                    Some((camera.create)().place(&player, physics, 0.0))
+                }
+                _ => None,
+            };
             pictures[i] = Some(take(
                 renderer.as_mut(),
                 &mut ui,
                 &scene,
                 outlines.as_ref(),
                 &now,
-                &shots[i].2,
+                shot,
+                placement,
             )?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
@@ -271,6 +302,15 @@ impl Now {
         })
     }
 
+    fn player(&self, shot: &Shot) -> Player {
+        Player {
+            feet: self.figure.as_ref().map_or(self.eye, |f| f.position),
+            eye: self.eye,
+            yaw: shot.facing.map_or(self.yaw, f32::to_radians),
+            pitch: shot.pitch.to_radians(),
+        }
+    }
+
     fn follow(&mut self, game: &Game) {
         let now = game.end_of_tick();
         self.clock = now;
@@ -312,7 +352,8 @@ pub fn open(renderers: &Renderers, wanted: Option<String>) -> Result<Box<dyn Ren
     Ok(renderer)
 }
 
-/// Returns a PNG file, and what is in it.
+/// Returns a PNG file, and what is in it. `placement` is that of a camera of the
+/// game.
 fn take(
     renderer: &mut dyn Renderer,
     ui: &mut Ui,
@@ -320,29 +361,35 @@ fn take(
     outlines: Option<&(Body, Outlines)>,
     now: &Now,
     shot: &Shot,
+    placement: Option<Placement>,
 ) -> Result<(Vec<u8>, Taken), Error> {
-    let position = shot.position.map_or(now.eye, Vec3::from);
-    let yaw = shot.facing.map_or(now.yaw, f32::to_radians);
-    let pitch = shot.pitch.to_radians();
+    let Player { yaw, pitch, .. } = now.player(shot);
+    let placement = placement.unwrap_or(Placement {
+        position: shot.position.map_or(now.eye, Vec3::from),
+        yaw,
+        pitch,
+        // From the player's own eyes, the figure would hide everything.
+        shows_player: shot.position.is_some(),
+    });
+    let position = placement.position;
     let screen = ui.begin([WIDTH, HEIGHT], 1.0);
     // Only the player sees the effects.
     let camera = match shot.position {
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
+            if shot.camera.is_some() {
+                crosshair(ui, screen);
+            }
             now.effects.draw_messages(ui, screen, now.clock);
-            let eyes = Placement {
-                position,
-                yaw,
-                pitch,
-                shows_player: false,
-            };
-            now.effects.camera(position, &eyes, now.clock)
+            now.effects.camera(now.eye, &placement, now.clock)
         }
     };
     let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
-    // From the player's own eyes, the figure would hide everything.
-    let figure = now.figure.clone().filter(|_| shot.position.is_some());
+    let mut figure = now.figure.clone().filter(|_| placement.shows_player);
+    if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
+        figure.yaw = yaw;
+    }
     let posed = scene.pose(figure.as_slice());
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
