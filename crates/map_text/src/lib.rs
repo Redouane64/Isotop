@@ -4,7 +4,7 @@
 //! Isotope's own map format: text that people and coding agents can write, and
 //! that Git can compare. `docs/maps.md` describes it.
 
-use glam::{Vec3, Vec4};
+use glam::{Vec2, Vec3, Vec4};
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
 use std::collections::HashMap;
@@ -710,7 +710,6 @@ fn solid(
                 .collect()
         }
         ShapeKind::Cylinder => {
-            let (rx, ry) = (size.x / 2.0, size.y / 2.0);
             let mut sides = Vec::with_capacity(sides_count + 2);
             for normal in [Vec3::Z, Vec3::NEG_Z] {
                 let distance = normal.dot(middle) + size.z / 2.0;
@@ -725,26 +724,33 @@ fn solid(
                     middle,
                 ));
             }
-            let half_step = std::f32::consts::PI / sides_count as f32;
-            let tan_half = libm::tanf(half_step);
+            // Fit the polygon itself to the box. Odd-sided polygons need
+            // centering too, as their left and right extremes differ.
+            let mut rim = Vec::with_capacity(sides_count + 1);
             for k in 0..sides_count {
-                let angle = (k as f32 + 0.5) * 2.0 * half_step;
+                let angle = std::f32::consts::TAU * k as f32 / sides_count as f32;
                 let (sin, cos) = libm::sincosf(angle);
-                let normal = Vec3::new(cos / rx, sin / ry, 0.0).normalize();
-                let on_rim = Vec3::new(rx * cos, ry * sin, 0.0);
-                let distance = normal.dot(middle + on_rim);
-                let right = Vec3::new(-normal.y, normal.x, 0.0);
-                let down = Vec3::NEG_Z;
-                let tangent_len = Vec3::new(-rx * sin, ry * cos, 0.0).length();
-                let extent_u = (2.0 * tangent_len * tan_half).max(1e-4);
+                rim.push(Vec2::new(cos, sin));
+            }
+            let low = rim.iter().copied().fold(Vec2::MAX, Vec2::min);
+            let high = rim.iter().copied().fold(Vec2::MIN, Vec2::max);
+            for point in &mut rim {
+                *point = ((*point - low) / (high - low) - 0.5) * size.truncate();
+            }
+            rim.push(rim[0]);
+            for edge in rim.windows(2) {
+                let along = (edge[1] - edge[0]).extend(0.0);
+                let right = along.try_normalize().ok_or("cylinder side is too short")?;
+                let normal = right.cross(Vec3::Z);
+                let center = middle + ((edge[0] + edge[1]) * 0.5).extend(0.0);
                 sides.push(make_side(
                     normal,
-                    distance,
+                    normal.dot(center),
                     right,
-                    down,
-                    extent_u,
+                    Vec3::NEG_Z,
+                    along.length(),
                     size.z,
-                    middle + on_rim,
+                    center,
                 ));
             }
             sides
@@ -869,6 +875,33 @@ mod tests {
         }
         let err = with("wedge min 0 0 0 max 1 1 1 texture a rises +x drops -x").unwrap_err();
         assert_eq!(err.message, "a wedge cannot have both rises and drops");
+    }
+
+    #[test]
+    fn cylinders_fit_the_box_and_the_paint_fits_each_side() {
+        for sides in MIN_SIDES..=MAX_SIDES {
+            let map = with(&format!(
+                "cylinder min -3 2 0 max 1 4 3 texture a sides {sides} fit"
+            ))
+            .unwrap();
+            let brush = &map.brushes[0];
+            let (min, max) = brush.bounds();
+            assert!(
+                min.abs_diff_eq(Vec3::new(-3.0, 2.0, 0.0), 1e-4),
+                "{sides}: {min}"
+            );
+            assert!(
+                max.abs_diff_eq(Vec3::new(1.0, 4.0, 3.0), 1e-4),
+                "{sides}: {max}"
+            );
+            assert_eq!(brush.faces().len(), sides + 2);
+            for face in &brush.faces()[2..] {
+                for corner in face.corners() {
+                    let u = face.paint.u.dot(corner.extend(1.0));
+                    assert!(u.abs() < 1e-4 || (u - 1.0).abs() < 1e-4, "{sides}: {u}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -49,7 +49,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` (ramp) or `drops` (arch or vaulted ceiling) to `+x`, `-x`, `+y` or `-y`. |
-| `cylinder` | Like a box, with curved sides along Z. `sides N` sets how many flat sides it has, from 3 to 30 (12 unless given). |
+| `cylinder` | A polygon extruded along Z. Before rotation its outermost corners reach each side of the box given by `min` and `max`. `sides N` sets how many flat sides it has, from 3 to 30 (12 unless given). |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
