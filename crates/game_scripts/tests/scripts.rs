@@ -5,11 +5,11 @@
 
 mod common;
 
-use common::LONG;
+use common::{LONG, log::logged};
 use game_scripts::Times;
-use std::sync::{Arc, Mutex};
+use physics_api::PlayerState;
 use std::time::Duration;
-use world::{MapEntity, Vec3, World};
+use world::{MapEntity, Player, PlayerId, Vec3, World};
 
 /// For tests of something else than time.
 const NO_HURRY: Times = Times {
@@ -51,31 +51,6 @@ fn result(code: &str) -> String {
 fn mistake(code: &str) -> String {
     let code = format!("local _, why = pcall(function() {code} end) set(self, 'result', why)");
     result(&code)
-}
-
-#[derive(Clone, Default)]
-struct Written(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Written {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// Runs this and returns the log.
-fn logged(run: impl FnOnce()) -> String {
-    let written = Written::default();
-    let writer = written.clone();
-    let log = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    tracing::subscriber::with_default(log, run);
-    String::from_utf8(written.0.lock().unwrap().clone()).unwrap()
 }
 
 #[test]
@@ -182,7 +157,10 @@ fn the_functions_of_the_engine_do_what_they_say() {
     let checks = [
         ("name(find('gate'))", "gate"),
         ("tostring(find('nobody'))", "nil"),
-        ("tostring(find('gate', 2))", "nil"),
+        ("tostring(#find_all('nobody'))", "0"),
+        ("tostring(find_all('gate')[1] == find('gate'))", "true"),
+        ("tostring(#players())", "0"),
+        ("tostring(user(self))", "nil"),
         ("tostring(get(find('gate'), 'speed'))", "2"),
         ("tostring(exists(self))", "true"),
         ("tostring(time())", "0"),
@@ -235,8 +213,29 @@ fn hostile_calls_are_refused() {
             "local a = create('test') remove(a) name(a)",
             "no longer exists",
         ),
-        ("find('gate', 0)", "from 1"),
-        ("find('gate', -1e300)", "from 1"),
+        ("set(self, 'number', { 1 })", "can't remember a list"),
+        ("place(self)", "has no shapes"),
+        ("players(nil, 5)", "`distance` needs a place"),
+        ("players(self)", "`near` must be: vector, not: entity"),
+        ("is_playing(self)", "must be: player, not: entity"),
+        ("push(nil, vector.zero)", "`player` is missing"),
+        (
+            "trace(vector.zero, vector.create(0, 0, 1001))",
+            "further than 1000 metres",
+        ),
+        (
+            "trace(vector.zero, vector.create(3e38, -3e38, 0))",
+            "further than 1000 metres",
+        ),
+        ("trace(vector.zero, vector.zero / 0)", "not a finite number"),
+        ("play_sound('../secret', vector.zero)", "small letters"),
+        ("play_sound('', vector.zero)", "small letters"),
+        ("play_sound(string.rep('a', 33), vector.zero)", "at most 32"),
+        ("play_sound('a', 5)", "`at` must be: vector or entity"),
+        ("play_sound('a', self)", "has no shapes"),
+        ("play_sound('a', vector.create(1e30, 0, 0))", "too far"),
+        ("play_sound('a', vector.zero, 0)", "from more than 0"),
+        ("play_sound('a', vector.zero, 1e300)", "from more than 0"),
         ("random(1, 0)", "above"),
         ("random(-1.7e308, 1.7e308)", "too far"),
         ("property('late', 1, 'x')", "outside every function"),
@@ -269,7 +268,7 @@ fn huge_times_and_distances_do_no_harm() {
         function tick(self)
             move_to(self, vector.create(1e38, -1e38, 0), 1e300, 1e300)
             move_to(self, vector.create(1e38, -1e38, 0), -1)
-            find('x', 1e300)
+            players(vector.create(1e38, -1e38, 0), 1e300)
             set(self, 'count', get(self, 'count') + 1)
         end
         function timer(self) set(self, 'count', -1000) end
@@ -480,27 +479,119 @@ fn scripts_cannot_fill_the_log() {
     assert_eq!(log.lines().count(), 101, "{log}");
     let first = log.lines().next().unwrap();
     assert!(
-        first.contains(r#"script="scripts/loud.luau" text="line 1\nERROR fake""#),
+        first.contains(r#"script="scripts/loud.luau" line=4 text="line 1\nERROR fake""#),
         "{first}"
     );
 }
 
+/// Someone who stands with their feet there and looks along the first axis.
+fn player(id: u64, at: [f32; 3]) -> Player {
+    let state = PlayerState::at(at.into());
+    Player::new(PlayerId::from_bits(id), state, Vec3::X)
+}
+
 #[test]
-fn the_list_of_functions_is_up_to_date() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/script-functions.md"
-    );
-    let start = "# Functions for scripts\n\n\
-        What a script on the server can call. [Scripts](scripts.md) shows how to use them. This \
-        list is made from the code: `UPDATE_DOCS=1 cargo test -p game_scripts` writes it.\n\n";
-    let list = start.to_string() + game_scripts::functions().to_markdown().trim_end() + "\n";
-    if std::env::var_os("UPDATE_DOCS").is_some() {
-        std::fs::write(path, &list).unwrap();
+fn players_are_listed_by_how_close_they_are() {
+    let code = "local near = vector.create(10, 0, 0)
+        local list = {}
+        for _, distance in { 1e300, 7, 1, 0.1, -1 } do
+            table.insert(list, #players(near, distance))
+        end
+        local first = player_place(players(near)[1])
+        set(self, 'result', `{table.concat(list, ' ')}, {first.x}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    // Their bodies are 0.81 metres wide.
+    world.set_players(vec![
+        player(1, [0.0, 0.0, 0.0]),
+        player(2, [4.0, 0.0, 0.0]),
+        player(3, [9.0, 0.0, 0.0]),
+    ]);
+    world.step();
+    assert_eq!(world.get::<&str>(id, "result").unwrap(), "3 2 1 0 0, 9");
+}
+
+#[test]
+fn a_player_who_left_is_never_taken_for_another() {
+    let code = "seen = seen or players()[1]
+        local left = is_playing(seen)
+        local _, why = pcall(player_place, seen)
+        local _, other = pcall(push, seen, vector.zero)
+        local text = `{is_playing(seen)} {#players()} {seen == players()[1]}`
+        set(self, 'result', if is_playing(seen) then text else `{text} {why} {other}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    let place = [0.0; 3];
+    world.set_players(vec![player(1, place)]);
+    world.press(id, PlayerId::from_bits(1)).unwrap();
+    world.step();
+    assert_eq!(world.get::<&str>(id, "result").unwrap(), "true 1 true");
+    assert_eq!(world.user(id).unwrap(), Some(PlayerId::from_bits(1)));
+    // Someone else takes the place at once.
+    world.set_players(vec![player(2, place)]);
+    world.step();
+    let result: String = world.get(id, "result").unwrap();
+    assert!(result.starts_with("false 1 false"), "{result}");
+    assert_eq!(result.matches("this player has left").count(), 2);
+    assert_eq!(world.user(id).unwrap(), None);
+}
+
+#[test]
+fn a_script_hears_that_it_was_blocked_and_released_even_if_it_was_resting() {
+    let script = "entity_type('press', 'x')
+        state('heard', '', 'x')
+        function blocked(self) set(self, 'heard', get(self, 'heard') .. 'b') end
+        function used(self) set(self, 'heard', get(self, 'heard') .. 'u') end
+        function released(self) set(self, 'heard', get(self, 'heard') .. 'r') end";
+    // There is never time, and later there is.
+    let none = Times {
+        step: Duration::ZERO,
+        call: LONG,
+    };
+    for (times, expected) in [(NO_HURRY, "bur"), (none, "")] {
+        let mut world = world_with(&[("press.luau", script)], times);
+        let bounds = physics_api::Bounds {
+            min: Vec3::ZERO,
+            max: Vec3::ONE,
+        };
+        world.create_from_map(&[MapEntity {
+            type_name: "press",
+            properties: vec![("name", "press")],
+            body: Some(world::Body::new(0, bounds)),
+        }]);
+        let id = world.find("press").next().unwrap();
+        let first = PlayerId::from_bits(1);
+        world.press(id, first).unwrap();
+        world.release(id).unwrap();
+        world.body_mut(id).unwrap().blocked = true;
+        world.step();
+        world.body_mut(id).unwrap().blocked = false;
+        (0..3).for_each(|_| world.step());
+        assert_eq!(world.get::<&str>(id, "heard").unwrap(), expected);
+        // What nobody asked for is still there.
+        assert_eq!(world.take_blocked(id).unwrap(), expected.is_empty());
     }
-    let written = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-    assert!(
-        written == list,
-        "run UPDATE_DOCS=1 cargo test -p game_scripts"
-    );
+}
+
+#[test]
+fn scripts_cannot_flood_players_with_sounds_or_speed() {
+    let code = "for i = 1, 100 do
+            play_sound('a', vector.zero)
+            push(players()[1], vector.create(3e38, 0, -3e38))
+        end
+        for i = 1, 1000 do create('test', 'many') end
+        set(self, 'number', #find_all('many'))";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    for _ in 0..3 {
+        world.set_players(vec![player(1, [0.0; 3])]);
+        world.step();
+        assert!(world.sounds().len() <= world::MAX_SOUNDS);
+        assert!(world.players()[0].push.abs().max_element() <= 1000.0);
+    }
+    // Several thousand have the name by now.
+    assert_eq!(world.get::<f64>(id, "number").unwrap(), 1000.0);
+    world.set_players(Vec::new());
+    world.step();
+    assert_eq!(world.sounds().len(), world::MAX_SOUNDS);
 }

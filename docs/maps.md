@@ -221,7 +221,7 @@ Players press E to use the `button`, `door` or `lift` that they look at, if it s
 
 ### Sounds
 
-Everything that moves is heard when it starts and stops, and so is a `button` that reacts, if the project has [the files for it](assets.md#sounds). A map can't choose other sounds yet.
+Everything that moves is heard when it starts and stops, and so is a `button` that reacts, if the project has [the files for it](assets.md#sounds). A map can't choose other sounds, but [scripts](scripts.md#an-alarm) can.
 
 ## Sizes that matter to players
 

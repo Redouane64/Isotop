@@ -77,18 +77,35 @@ impl Game {
 
     /// The first player holds the use key or not, and the others do nothing.
     fn play(&mut self, seconds: f32, use_key: bool) {
+        self.command(
+            seconds,
+            Command {
+                use_key,
+                ..Command::default()
+            },
+        );
+    }
+
+    /// The first player does this, and the others do nothing.
+    fn command(&mut self, seconds: f32, first: Command) {
         for _ in 0..(seconds * 60.0) as u32 {
             self.now += TICK;
             self.network.advance(TICK);
             self.server.update(self.now);
             for (i, player) in self.players.iter_mut().enumerate() {
-                let command = Command {
-                    use_key: use_key && i == 0,
-                    ..Command::default()
-                };
+                let command = if i == 0 { first } else { Command::default() };
                 player.update(self.now, command).unwrap();
             }
         }
+    }
+
+    /// The names of what each player heard since the last call.
+    fn heard(&mut self) -> Vec<Vec<String>> {
+        let names = |player: &mut Session| {
+            let sounds = player.take_sounds();
+            sounds.iter().map(|sound| sound.name().into()).collect()
+        };
+        self.players.iter_mut().map(names).collect()
     }
 
     /// Whether every player sees the shapes of the first entity here.
@@ -137,10 +154,10 @@ fn a_type_in_the_language_for_tests_works_for_every_player() {
     assert!(world.get::<f64>(switch, "used_at").unwrap() > 0.5);
 }
 
-/// The blocks of code in `docs/scripts.md` below this heading.
-fn tutorial() -> [String; 2] {
+/// The first blocks of code in `docs/scripts.md` below this heading.
+fn tutorial(heading: &str) -> [String; 2] {
     let text = include_str!("../../../docs/scripts.md").replace("\r\n", "\n");
-    let (_, text) = text.split_once("## Your first script").unwrap();
+    let (_, text) = text.split_once(heading).unwrap();
     let block = |start: &str| {
         let (_, rest) = text.split_once(start).unwrap();
         rest.split_once("```").unwrap().0.to_string()
@@ -150,7 +167,7 @@ fn tutorial() -> [String; 2] {
 
 #[test]
 fn the_tutorial_works_for_every_player() {
-    let [script, entity] = tutorial();
+    let [script, entity] = tutorial("## Your first script");
     let map = format!("{ROOM}\n{entity}");
     let mut game = Game::new(("scripts/pillar.luau", &script), &map);
     game.play(1.0, false);
@@ -192,4 +209,134 @@ fn a_player_who_joins_later_sees_the_same() {
         assert_eq!(game.players.len(), 3);
         game.check_seen(seen);
     }
+}
+
+const FORWARD: Command = Command {
+    forward: 127,
+    side: 0,
+    yaw: 0.0,
+    pitch: 0.0,
+    jump: false,
+    duck: false,
+    use_key: false,
+};
+
+#[test]
+fn the_alarm_sounds_once_for_every_player_when_one_crosses_its_beam() {
+    let [script, entity] = tutorial("## An alarm");
+    let map = format!("{ROOM}\n{entity}");
+    let mut game = Game::new(("scripts/alarm.luau", &script), &map);
+    game.play(1.0, false);
+    assert_eq!(game.heard(), [[""; 0]; 2]);
+    // To the other side of the beam, which is 2.1 metres ahead.
+    game.command(1.0, FORWARD);
+    game.play(0.5, false);
+    assert!(game.players[0].player().unwrap().position.x > 3.0);
+    assert_eq!(game.heard(), [["alarm"]; 2]);
+    game.play(3.0, false);
+    assert_eq!(game.heard(), [[""; 0]; 2]);
+    // And back again.
+    let yaw = std::f32::consts::PI;
+    game.command(1.0, Command { yaw, ..FORWARD });
+    game.play(0.5, false);
+    assert_eq!(game.heard(), [["alarm"]; 2]);
+}
+
+#[test]
+fn only_players_near_a_sound_hear_it_and_who_joins_later_does_not() {
+    let script = "entity_type('bell', 'x')
+        function used(self)
+            play_sound('near', player_place(user(self)), 2.5)
+            play_sound('far', self, 100)
+        end";
+    // The second player is 3 metres from the first.
+    let map = format!(
+        "{ROOM}
+        entity bell name bell
+        box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity bell"
+    );
+    let mut game = Game::new(("scripts/bell.luau", script), &map);
+    game.play(1.0, false);
+    game.play(1.5, true);
+    let [first, second] = &game.heard()[..] else {
+        panic!("two play");
+    };
+    let mut first = first.clone();
+    first.sort();
+    assert_eq!(
+        (&first[..], &second[..]),
+        (&["far".into(), "near".into()][..], &["far".into()][..])
+    );
+    game.join();
+    game.play(1.5, true);
+    assert_eq!(game.heard()[2], [""; 0]);
+}
+
+#[test]
+fn a_push_moves_a_player_the_same_way_on_both_sides() {
+    let script = "entity_type('fan', 'x')
+        state('landed', vector.zero, 'x')
+        function used(self)
+            push(user(self), vector.create(-3, 0, 8))
+            set_timer(self, 3)
+        end
+        function timer(self)
+            set(self, 'landed', (player_place(user(self))))
+        end";
+    let map = format!(
+        "{ROOM}
+        entity fan name fan
+        box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity fan"
+    );
+    let mut game = Game::new(("scripts/fan.luau", script), &map);
+    game.play(1.0, false);
+    let mut top = 0.0f32;
+    for _ in 0..60 {
+        game.play(1.0 / 60.0, true);
+        top = top.max(game.players[0].player().unwrap().position.z);
+    }
+    // As high as 8 metres per second go, less the time until the player knew.
+    assert!((0.8..1.7).contains(&top), "{top}");
+    game.play(4.0, false);
+    let world = game.server.world();
+    let fan = world.find("fan").next().unwrap();
+    let landed: Vec3 = world.get(fan, "landed").unwrap();
+    assert!(landed.x < -1.5 && landed.z.abs() < 0.01, "{landed}");
+    let seen = game.players[0].player().unwrap().position;
+    assert!(seen.distance(landed) < 0.01, "{seen}, not {landed}");
+    // The other one stood still.
+    assert!(game.players[1].player().unwrap().position.x.abs() < 0.01);
+}
+
+#[test]
+fn a_door_that_is_held_open_shuts_on_nobody() {
+    let script = "entity_type('hatch', 'x')
+        state('blocks', 0, 'x')
+        function used(self) move_to(self, vector.create(0, 0, 2.2), 4) end
+        function released(self) move_to(self, vector.zero, 4) end
+        function blocked(self)
+            set(self, 'blocks', get(self, 'blocks') + 1)
+            move_to(self, vector.create(0, 0, 2.2), 4)
+        end";
+    let map = format!(
+        "{ROOM}
+        entity hatch name hatch
+        box min 1 -1 0 max 1.5 1 2 texture metal entity hatch"
+    );
+    let mut game = Game::new(("scripts/hatch.luau", script), &map);
+    game.play(1.0, false);
+    game.play(1.5, true);
+    game.check_seen(Vec3::Z * 2.2);
+    game.play(1.5, false);
+    game.check_seen(Vec3::ZERO);
+    // Now below it when it comes down.
+    game.play(1.5, true);
+    game.command(0.27, FORWARD);
+    game.play(2.0, false);
+    let x = game.players[0].player().unwrap().position.x;
+    assert!((0.7..1.8).contains(&x), "{x}");
+    let world = game.server.world();
+    let hatch = world.find("hatch").next().unwrap();
+    assert_eq!(world.get::<f64>(hatch, "blocks").unwrap(), 1.0);
+    game.check_seen(Vec3::Z * 2.2);
 }

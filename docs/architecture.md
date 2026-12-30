@@ -185,7 +185,7 @@ Tests look along millions of lines in random maps, and compare pictures with and
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
 
-The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test language implement it. `crates/game_scripts` lets scripts define entity types. Sounds, effects, the HUD and whole game modes [come next](https://github.com/Redouane64/Isotop/issues/37).
+The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test language implement it. `crates/game_scripts` lets scripts define entity types, look around, reach players and play sounds. Effects, the HUD and whole game modes [come next](https://github.com/Redouane64/Isotop/issues/37).
 
 **What the interface covers**
 
@@ -196,7 +196,7 @@ The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test languag
 **What keeps the engine independent of Luau**
 
 - **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
-- **Plain data only:** scripts and the engine exchange numbers, text, positions and entity ids, never Luau objects.
+- **Plain data only:** scripts and the engine exchange numbers, text, positions, ids of entities and players, and lists of these, never Luau objects.
 - **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script.
 - **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
 
