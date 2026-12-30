@@ -94,6 +94,8 @@ box min -26.41 -45.8 9.754  max -26.01 39.41 20.7  texture open-sky  # on the we
 box min 22.758 -45.8 9.754  max 23.16 39.41 20.7  texture open-sky  # on the east fence
 box min -26.01 39.014 9.754  max 22.758 39.41 20.7  texture open-sky  # on the north fence
 box min -26.01 -45.8 9.754  max 22.758 -45.517 20.7  texture open-sky  # behind the bunker
+box min -26.01 -45.517 9.754  max -16.256 -41.453 20.7  texture open-sky  # on the southwest corner
+box min 16.256 -45.517 9.754  max 22.758 -41.453 20.7  texture open-sky  # on the southeast corner
 
 # ---- Ladders (climb facing south toward the wall) ----
 ladder min -11.786 -38.71 5.69  max -10.973 -38.43 13.818  facing -90  # bunker west tower
