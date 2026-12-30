@@ -8,7 +8,7 @@ use crate::movers::Break;
 use crate::session::Session;
 use glam::{Mat4, Quat, Vec3};
 use map_api::{Brush, Map};
-use physics_api::{Motion, Physics};
+use physics_api::{Contact, Motion, Physics};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -34,6 +34,8 @@ const REST_SPEED: f32 = 0.5;
 /// The part of the speed along a surface that is left after touching it.
 const FLOOR_GRIP: f32 = 0.6;
 const WALL_GRIP: f32 = 0.9;
+/// In metres. A lift that rose into a piece by less than this takes it along.
+const LIFTED: f32 = 0.15;
 /// How fast a piece lies down flat on the floor.
 const LIE_DOWN: f32 = 14.0;
 
@@ -183,20 +185,30 @@ impl Piece {
         let mut left = seconds;
         for _ in 0..3 {
             let by = self.velocity * left;
-            let Some(contact) = physics.sweep(self.position, by, half) else {
+            let Some(mut contact) = physics.sweep(self.position, by, half) else {
                 self.position += by;
                 return;
             };
-            let normal = contact.normal;
-            if normal == Vec3::ZERO {
-                // Something closed on it, so it can't be seen for long.
-                self.left = self.left.min(SHRINKS);
-                self.velocity = Vec3::ZERO;
-                return;
+            if contact.normal == Vec3::ZERO {
+                let up = Vec3::Z * LIFTED;
+                let floor = physics.sweep(self.position + up, -up, half);
+                let Some(floor) = floor.filter(|floor| floor.normal.z >= LEVEL) else {
+                    // Something closed on it, so it can't be seen for long.
+                    self.left = self.left.min(SHRINKS);
+                    self.velocity = Vec3::ZERO;
+                    return;
+                };
+                self.position += up * (1.0 - floor.share);
+                contact = Contact {
+                    share: 0.0,
+                    ..floor
+                };
             }
+            let normal = contact.normal;
             self.position += by * contact.share;
             left *= 1.0 - contact.share;
-            let into = normal * self.velocity.dot(normal);
+            // Not away from it, as when a lift is faster than the piece.
+            let into = normal * self.velocity.dot(normal).min(0.0);
             let along = self.velocity - into;
             let is_level = normal.z >= LEVEL;
             let grip = if is_level { FLOOR_GRIP } else { WALL_GRIP };
@@ -262,8 +274,10 @@ impl Pieces {
         let wanted = wanted_kind(map, mover.entity);
         let mut dice = Dice::new(broken.mover);
         let mut first = None;
-        // A shape makes at least one, so more shapes could add nothing.
-        for brush in mover.brushes.iter().take(MAX_PIECES) {
+        // More shapes than this would only replace each other's pieces.
+        let most = MAX_PIECES / PER_SHAPE.0 as usize;
+        let every = mover.brushes.len().div_ceil(most).max(1);
+        for brush in mover.brushes.iter().step_by(every) {
             let texture = brush.faces()[0].paint.texture;
             let own = || Kind::named(made_of(texture)?);
             // Most of what says nothing about itself is a wall.

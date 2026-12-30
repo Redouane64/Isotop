@@ -226,6 +226,24 @@ fn a_piece_rides_on_what_it_lies_on() {
 }
 
 #[test]
+fn a_rising_lift_takes_the_pieces_along() {
+    let map = "entity relay name all target \"crate lift\"
+        entity breakable name crate
+        box min 4 -0.6 0.2 max 5.2 0.6 1.4 texture crate entity crate
+        entity lift name lift move \"0 0 6\" wait -1
+        box min 1.5 -4 0 max 9 4 0.2 texture metal entity lift";
+    let mut game = Game::new(Network::default(), map);
+    game.join(good);
+    game.run(1.5);
+    let all = game.count(0);
+    assert!(all > 10);
+    game.run(3.0);
+    let pieces = game.players[0].pieces.iter();
+    let risen = pieces.filter(|piece| (6.2..6.4).contains(&piece.position().z));
+    assert!(risen.count() * 10 > all * 8);
+}
+
+#[test]
 fn the_map_or_the_material_decides_what_the_pieces_are() {
     let mut map = String::from("entity relay name all target \"a b c d e\"\n");
     let things = [

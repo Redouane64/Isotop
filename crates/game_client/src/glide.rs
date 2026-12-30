@@ -46,6 +46,20 @@ impl Glide {
 
     /// Between two ticks, with this share of the way left.
     pub fn at(&self, left: f32) -> Vec3 {
-        self.now.lerp(self.before, left)
+        // Exact for what stands still, unlike `lerp`: some places have a meaning.
+        self.now + (self.before - self.now) * left
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use physics_api::Motion;
+
+    #[test]
+    fn what_stands_still_is_exactly_there() {
+        let gone = Motion::gone().end();
+        let glide = Glide::new(gone);
+        assert!((0..1000).all(|i| glide.at(i as f32 / 1000.0) == gone));
     }
 }

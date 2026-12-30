@@ -26,6 +26,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | `entities` | Run the logic of 2,000 entities |
 | `messages` | Write and read what a full server and its players send each other |
 | `multiplayer` | A server and 8 clients play together on a bad connection |
+| `pieces-field` | 256 broken pieces fall onto a field with 6,401 shapes and come to rest |
 | `drawing` | Draw a map and 16 players with the CPU renderer |
 | `drawing-rooms` | Draw the visible part of a map with 50 rooms |
 | `poses-field` | Find the light on 32 players in a smaller field with 257 shapes |
