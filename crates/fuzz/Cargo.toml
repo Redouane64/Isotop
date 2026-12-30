@@ -14,6 +14,7 @@ assets.workspace = true
 commands.workspace = true
 content.workspace = true
 game_client.workspace = true
+game_scripts.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
 glam.workspace = true

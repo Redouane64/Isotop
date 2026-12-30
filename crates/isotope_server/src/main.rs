@@ -74,8 +74,6 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
-    // A game may have no entity types.
-    let entity_types: world::EntityTypes = registry.take().unwrap_or_default();
     let names = modules::names(MODULES);
     let maps = Maps {
         project: options
@@ -85,6 +83,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     };
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
+    let (entity_types, _) = maps.entity_types(&mut registry);
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;

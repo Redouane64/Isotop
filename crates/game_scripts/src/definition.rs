@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+use crate::functions::short;
+use world::{EntityType, Value};
+
+const MAX_NAME: usize = 64;
+const MAX_PROPERTIES: usize = 32;
+/// Maps decide with this property whether the use key works.
+pub const USE: &str = "use";
+/// The step in which the function `timer` runs, or [`NEVER`].
+pub const TIMER: &str = "timer";
+pub const NEVER: f64 = -1.0;
+
+/// The entity type of a script, while the script is loaded.
+#[derive(Default)]
+pub struct Definition(Option<EntityType>);
+
+impl Definition {
+    pub fn name(&mut self, name: &str, description: &str) -> Result<(), String> {
+        if self.0.is_some() {
+            return Err("a script defines one entity type, and this one has its own".into());
+        }
+        check(name)?;
+        short(description)?;
+        self.0 = Some(EntityType::new(name, description));
+        Ok(())
+    }
+
+    /// Changes the type, which must have a name by now.
+    pub fn change(&mut self, change: impl FnOnce(EntityType) -> EntityType) -> Result<(), String> {
+        let named = self.0.take();
+        self.0 = Some(change(named.ok_or("call `entity_type` first")?));
+        Ok(())
+    }
+
+    /// Whether the type can get this property too.
+    pub fn check_property(
+        &self,
+        name: &str,
+        default: &Value,
+        description: &str,
+    ) -> Result<(), String> {
+        check(name)?;
+        short(description)?;
+        if let Value::Text(text) = default {
+            short(text)?;
+        }
+        if ["name", USE, TIMER].contains(&name) {
+            return Err(format!("the engine has a property `{name}` of its own"));
+        }
+        let properties = self.0.as_ref().map_or(&[][..], EntityType::properties);
+        if properties.iter().any(|property| property.name == name) {
+            return Err(format!("there already is a property `{name}`"));
+        }
+        if properties.len() == MAX_PROPERTIES {
+            return Err(format!("an entity can have {MAX_PROPERTIES} properties"));
+        }
+        Ok(())
+    }
+
+    /// The type, with what belongs to the functions that the script `defines`.
+    pub fn finish(self, defines: impl Fn(&str) -> bool) -> Result<EntityType, String> {
+        let missing = "the script does not call `entity_type`, so it defines nothing";
+        let mut entity_type = self.0.ok_or(missing)?;
+        if defines("activated") {
+            entity_type = entity_type.activatable();
+        }
+        if defines("used") {
+            entity_type = entity_type.property(USE, true, "Players start it with the use key");
+        }
+        if defines("timer") {
+            entity_type = entity_type.state(TIMER, NEVER, "The step in which its timer runs out");
+        }
+        Ok(entity_type)
+    }
+}
+
+/// Names in maps can't have spaces, and any language has to be able to write them.
+fn check(name: &str) -> Result<(), String> {
+    let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+    let starts = name.starts_with(|c: char| c.is_ascii_lowercase());
+    match starts && name.len() <= MAX_NAME && name.chars().all(valid) {
+        true => Ok(()),
+        false => Err(format!(
+            "a name needs small letters, digits and `_`, at most {MAX_NAME}, and a letter first"
+        )),
+    }
+}

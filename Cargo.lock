@@ -347,11 +347,16 @@ name = "content"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "game_scripts",
  "game_shared",
  "map_api",
+ "modules",
  "physics_api",
  "project",
+ "script_api",
+ "script_toy",
  "tracing",
+ "world",
 ]
 
 [[package]]
@@ -668,6 +673,7 @@ dependencies = [
  "commands",
  "content",
  "game_client",
+ "game_scripts",
  "game_server",
  "game_shared",
  "glam",
@@ -721,6 +727,29 @@ dependencies = [
  "render_api",
  "tracing",
  "ui",
+]
+
+[[package]]
+name = "game_scripts"
+version = "0.1.0"
+dependencies = [
+ "game_client",
+ "game_server",
+ "glam",
+ "map_text",
+ "mechanisms",
+ "modules",
+ "net_api",
+ "net_memory",
+ "physics_api",
+ "physics_classic",
+ "project",
+ "script_api",
+ "script_luau",
+ "script_toy",
+ "tracing",
+ "tracing-subscriber",
+ "world",
 ]
 
 [[package]]
@@ -1014,7 +1043,6 @@ dependencies = [
  "project",
  "script_luau",
  "tracing",
- "world",
 ]
 
 [[package]]

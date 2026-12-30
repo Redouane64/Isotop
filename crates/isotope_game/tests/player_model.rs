@@ -255,7 +255,10 @@ fn a_model_without_the_animation_or_a_broken_one_is_no_problem() {
         let boxes = Studio::new(&backend, &[]).picture(at, std::slice::from_ref(&figure));
         const BROKEN: Files = &[("models/player.glb", b"glTF")];
         let shown = Studio::new(&backend, BROKEN).picture(at, std::slice::from_ref(&figure));
-        assert!(shown.rgba == boxes.rgba, "{}", backend.name);
+        assert!(difference(&nobody, &boxes) > 0.02, "{}", backend.name);
+        // Not every driver draws the same frame twice without any difference.
+        let share = difference(&shown, &boxes);
+        assert!(share < 0.005, "{}: {share} differs", backend.name);
     }
 }
 

@@ -34,7 +34,6 @@ physics_classic.workspace = true
 project.workspace = true
 script_luau = { workspace = true, optional = true }
 tracing.workspace = true
-world.workspace = true
 
 [dev-dependencies]
 game_client.workspace = true
