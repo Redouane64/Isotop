@@ -11,7 +11,7 @@ use game_scripts::Times;
 use game_server::{Config, Server};
 use glam::Vec3;
 use net_api::Network as _;
-use physics_api::Command;
+use physics_api::{Command, Motion};
 use std::net::SocketAddr;
 use std::time::Duration;
 use world::World;
@@ -496,4 +496,125 @@ fn only_a_deep_fall_hurts_and_armor_does_not_help() {
         assert!(left.contains(&health), "{height} m: {health}");
         assert_eq!(armor, 100);
     }
+}
+
+const BARRIER: (&str, &str) = (
+    "scripts/barrier.luau",
+    r#"entity_type("barrier", "Hides and shows itself when used, or by itself")
+needs_shapes()
+property("shown_after", 0, "Seconds until it is shown again")
+state("uses", 0, "")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	hide(self)
+	set_timer(self, get(self, "shown_after"))
+end
+
+function timer(self)
+	show(self)
+end"#,
+);
+
+#[test]
+fn what_is_hidden_is_gone_for_everyone_until_it_is_shown() {
+    let map = format!(
+        "{ROOM}
+entity barrier name barrier shown_after 4
+box min 1 -1 0 max 1.2 1 2 texture a entity barrier"
+    );
+    let mut game = Game::new(BARRIER, &map);
+    let gone = Motion::gone().end();
+    game.play(1.0, false);
+    game.check_seen(Vec3::ZERO);
+    game.play(0.5, true);
+    game.check_seen(gone);
+    // Whoever joins now never sees it, and the key does not find it.
+    game.join();
+    for _ in 0..30 {
+        game.play(1.0 / 60.0, true);
+        let late = &game.players[2];
+        assert!(late.player().is_none() || late.movers(game.now) == [gone]);
+    }
+    game.play(0.5, false);
+    game.play(0.5, true);
+    let uses = |game: &Game| {
+        let world = game.server.world();
+        world.get::<f64>(world.find("barrier").next().unwrap(), "uses")
+    };
+    assert_eq!(uses(&game), Ok(1.0));
+    // Nothing is in the way, until it stands around the player who walks there.
+    let walk = Command {
+        forward: 100,
+        ..Command::default()
+    };
+    let x = |game: &Game| game.players[0].player().unwrap().position.x;
+    while x(&game) < 1.0 {
+        game.command(1.0 / 60.0, walk);
+    }
+    game.play(4.0, false);
+    let inside = x(&game);
+    assert!((0.8..1.5).contains(&inside), "{inside}");
+    game.check_seen(gone);
+    // Once the player has left, it stops them.
+    game.command(1.0, walk);
+    game.check_seen(Vec3::ZERO);
+    assert!(x(&game) > 2.0);
+    let back = Command {
+        yaw: std::f32::consts::PI,
+        ..walk
+    };
+    game.command(2.0, back);
+    assert!((x(&game) - 1.6064).abs() < 0.01, "{}", x(&game));
+}
+
+#[test]
+fn a_jump_is_never_seen_as_a_movement() {
+    let script = r#"entity_type("jumper", "Goes somewhere else at once")
+needs_shapes()
+state("begun", false, "")
+
+function tick(self)
+	if not get(self, "begun") then
+		set(self, "begun", true)
+		move_to(self, vector.create(0, 0, 1.5))
+	end
+end
+
+function used(self)
+	move_to(self, vector.zero)
+end"#;
+    // More than fit in one snapshot.
+    let mut map = format!(
+        "{ROOM}
+entity jumper name first
+box min 1 -1 0 max 1.2 1 2 texture a entity first"
+    );
+    for i in 0..30 {
+        map += &format!(
+            "\nentity jumper name j{i}\nbox min {i} 5 0 max {i}.9 6 1 texture a entity j{i}"
+        );
+    }
+    let mut game = Game::new(("scripts/jumper.luau", script), &map);
+    let far = Vec3::Z * 1.5;
+    let check = |game: &Game| {
+        for player in &game.players {
+            for seen in player.movers(game.now) {
+                assert!(seen == Vec3::ZERO || seen == far, "{seen}");
+            }
+        }
+    };
+    for tick in 0..240 {
+        if tick == 100 {
+            game.join();
+        }
+        game.play(1.0 / 60.0, false);
+        check(&game);
+    }
+    game.check_seen(far);
+    for _ in 0..120 {
+        game.play(1.0 / 60.0, true);
+        check(&game);
+    }
+    game.check_seen(Vec3::ZERO);
 }

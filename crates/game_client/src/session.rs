@@ -155,10 +155,13 @@ struct Seen {
 }
 
 impl Seen {
-    /// How far the mover has taken the player since, if it still exists.
+    /// How far the mover has taken the player since, unless it was or is hidden.
     fn carried(&self, place: impl Fn(usize) -> Vec3) -> Vec3 {
+        let gone = Motion::gone().end();
         match self.riding {
-            Some((mover, before)) if place(mover) != Motion::gone().end() => place(mover) - before,
+            Some((mover, before)) if before != gone && place(mover) != gone => {
+                place(mover) - before
+            }
             _ => Vec3::ZERO,
         }
     }

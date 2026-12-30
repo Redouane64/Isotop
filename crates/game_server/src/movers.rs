@@ -25,7 +25,9 @@ struct Mover {
     /// Position in `Map::movers`.
     index: usize,
     motion: Motion,
+    /// `Motion::gone` while it is hidden.
     place: Vec3,
+    /// Its entity was removed.
     is_gone: bool,
 }
 
@@ -57,19 +59,36 @@ impl Movers {
     ) {
         for (i, mover) in self.list.iter_mut().enumerate() {
             let motion = if let Ok(body) = world.body_mut(mover.entity) {
+                let gone = Motion::gone();
                 let to = body.motion.at(tick);
-                body.blocked = to != mover.place && !physics.move_mover(mover.index, to, players);
-                if body.blocked {
-                    body.motion = Motion::still(mover.place);
+                let appears = mover.place == gone.end() || body.motion.path().is_none();
+                body.blocked = false;
+                if body.hidden || (to != mover.place && appears) {
+                    let is_free = !body.hidden && {
+                        physics.place_mover(mover.index, to);
+                        !is_anyone_inside(&body.bounds, to, physics, players)
+                    };
+                    mover.place = if is_free { to } else { gone.end() };
+                    physics.place_mover(mover.index, mover.place);
+                    if is_free { body.motion } else { gone }
                 } else {
-                    mover.place = to;
+                    body.blocked =
+                        to != mover.place && !physics.move_mover(mover.index, to, players);
+                    if body.blocked {
+                        body.motion = Motion::still(mover.place);
+                    } else {
+                        mover.place = to;
+                    }
+                    body.motion
                 }
-                body.motion
             } else if mover.is_gone {
                 continue;
             } else {
                 // The entity was removed, and its shapes with it.
-                let motion = match world.broken().contains(&mover.entity) {
+                // Nobody sees pieces of what was hidden.
+                let breaks =
+                    world.broken().contains(&mover.entity) && mover.place != Motion::gone().end();
+                let motion = match breaks {
                     true => Motion::broken(mover.place, tick),
                     false => Motion::gone(),
                 };
@@ -132,4 +151,27 @@ impl Movers {
         presses.truncate(MAX_PRESSES);
         presses
     }
+}
+
+/// Whether shapes with this box around them, which have just been put at `place`,
+/// would trap a player.
+fn is_anyone_inside(
+    shapes: &Bounds,
+    place: Vec3,
+    physics: &dyn Physics,
+    players: &[&mut PlayerState],
+) -> bool {
+    let near = Bounds {
+        min: shapes.min + place,
+        max: shapes.max + place,
+    };
+    players.iter().any(|player| {
+        let body = player.bounds();
+        if !near.overlaps(&body) {
+            return false;
+        }
+        let (middle, half) = ((body.min + body.max) / 2.0, (body.max - body.min) / 2.0);
+        let contact = physics.sweep(middle, Vec3::ZERO, half);
+        contact.is_some_and(|contact| contact.normal == Vec3::ZERO)
+    })
 }

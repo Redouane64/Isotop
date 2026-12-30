@@ -55,7 +55,7 @@ local function start(self)
 	each_leaf(self, function(leaf)
 		set(leaf, "leader", self)
 		if open then
-			move_to(leaf, place_of(leaf, true), 100000)
+			move_to(leaf, place_of(leaf, true))
 		end
 	end)
 end

@@ -48,6 +48,8 @@ struct Mover {
     place: Vec3,
     view: Glide,
     is_broken: bool,
+    /// It was put somewhere else since `correct_view` was called last.
+    jumped: bool,
 }
 
 impl Movers {
@@ -74,6 +76,7 @@ impl Movers {
             let Some(mover) = self.list.get_mut(index) else {
                 continue;
             };
+            mover.jumped |= is_jump(mover.motion, *motion);
             mover.motion = *motion;
             if let Some((place, broke)) = motion.broke()
                 && !std::mem::replace(&mut mover.is_broken, true)
@@ -140,10 +143,15 @@ impl Movers {
         }
     }
 
-    /// Lets the view glide from these places to the corrected ones.
+    /// Lets the view glide from these places to the corrected ones, unless something
+    /// jumped there.
     pub fn correct_view(&mut self, before: &[Vec3]) {
         for (mover, before) in self.list.iter_mut().zip(before) {
-            mover.view.correct(*before, mover.place);
+            if std::mem::take(&mut mover.jumped) {
+                mover.view = Glide::new(mover.place);
+            } else {
+                mover.view.correct(*before, mover.place);
+            }
         }
     }
 
@@ -173,5 +181,35 @@ impl Movers {
     pub fn view(&self, left: f32) -> Vec<Vec3> {
         let views = self.list.iter().map(|mover| mover.view.at(left));
         views.collect()
+    }
+}
+
+/// Whether a mover was put somewhere at once. What only stopped early, because
+/// someone was in the way, is still on its line.
+fn is_jump(before: Motion, after: Motion) -> bool {
+    let (from, to) = (before.path().map(|(from, ..)| from), before.end());
+    let (from, place) = (from.unwrap_or(to), after.end());
+    let way = to - from;
+    let share = (place - from).dot(way) / way.length_squared().max(f32::MIN_POSITIVE);
+    let nearest = from + way * share.clamp(0.0, 1.0);
+    after.path().is_none() && place.distance(nearest) > 0.01
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_leaves_its_line_jumps() {
+        let still = Motion::still(Vec3::X);
+        let away = still.towards(50, Vec3::X * 3.0, 0.1);
+        let two = Motion::still(Vec3::X * 2.0);
+        assert!(is_jump(still, two) && is_jump(still, Motion::gone()));
+        assert!(is_jump(away, Motion::still(Vec3::ZERO)));
+        assert!(is_jump(away, Motion::still(Vec3::X * 4.0)));
+        for after in [two, still, Motion::still(Vec3::X * 3.0), away] {
+            assert!(!is_jump(away, after), "{after:?}");
+        }
+        assert!(!is_jump(still, away) && !is_jump(still, still));
     }
 }

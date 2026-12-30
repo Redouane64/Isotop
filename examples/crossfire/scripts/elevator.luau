@@ -42,7 +42,7 @@ end
 function tick(self)
 	if not get(self, "started") then
 		set(self, "started", true)
-		move_to(self, target(self), 100000)
+		move_to(self, target(self))
 		return
 	end
 	local boarded = is_boarded(self)

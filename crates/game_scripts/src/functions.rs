@@ -157,6 +157,7 @@ pub fn functions() -> Functions<Host> {
     let mut list = List(Functions::default());
     define(&mut list);
     entities(&mut list);
+    hiding(&mut list);
     engine(&mut list);
     surroundings::define(&mut list);
     list.0
@@ -341,7 +342,10 @@ fn entities(list: &mut List) {
     );
     list.while_running(
         "move_to",
-        "Moves the shapes of an entity in a straight line. They stop if something is in the way.",
+        "Moves the shapes of an entity in a straight line. They stop if something is in the way. \
+         Without a speed they are there at the end of this step, without a sound and without \
+         pushing or carrying anyone. If a player is in that place, they stay hidden until it is \
+         free.",
         vec![
             entity(),
             input(
@@ -349,7 +353,12 @@ fn entities(list: &mut List) {
                 Kind::Vector,
                 "In metres from where the map puts them",
             ),
-            input("speed", Kind::Number, "Metres per second"),
+            input(
+                "speed",
+                Kind::Number,
+                "Metres per second. At once unless given",
+            )
+            .optional(),
             input(
                 "delay",
                 Kind::Number,
@@ -359,12 +368,15 @@ fn entities(list: &mut List) {
         ],
         vec![],
         |host, inputs| match inputs {
-            [
-                Value::Entity(id),
-                Value::Vector(offset),
-                Value::Number(speed),
-                delay,
-            ] => {
+            [Value::Entity(id), Value::Vector(offset), speed, delay] => {
+                let speed = match (speed, delay) {
+                    (Value::Number(speed), _) => *speed,
+                    (_, Value::Number(_)) => return Err("`delay` needs a `speed`".into()),
+                    _ => {
+                        host.world.body_mut(*id).map_err(text)?.motion = Motion::still(*offset);
+                        return Ok(vec![]);
+                    }
+                };
                 let delay = match delay {
                     Value::Number(seconds) => steps(&host.world, *seconds)? as u32,
                     _ => 0,
@@ -526,6 +538,53 @@ fn entities(list: &mut List) {
             _ => unexpected(),
         },
     );
+}
+
+fn hiding(list: &mut List) {
+    let input = Parameter::new;
+    let entity = || input("entity", Kind::Entity, "One with shapes");
+    list.while_running(
+        "hide",
+        "Hides the shapes of an entity from the end of this step on. Players can't see, touch or \
+         use them, and `trace` passes through. The entity itself goes on, and can still be \
+         activated and moved.",
+        vec![entity()],
+        vec![],
+        |host, inputs| set_hidden(host, inputs, true),
+    );
+    list.while_running(
+        "show",
+        "Shows the shapes of an entity again after `hide`. While a player is in their place they \
+         stay away, so that nobody is trapped in them.",
+        vec![entity()],
+        vec![],
+        |host, inputs| set_hidden(host, inputs, false),
+    );
+    list.while_running(
+        "is_hidden",
+        "Tells whether a script has hidden an entity.",
+        vec![entity()],
+        vec![input(
+            "hidden",
+            Kind::Bool,
+            "False from `show` on, even while a player is still in the way",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let body = host.world.body(*id).map_err(text)?;
+                Ok(vec![Value::Bool(body.hidden)])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
+fn set_hidden(host: &mut Host, inputs: &[Value], hidden: bool) -> Results {
+    let [Value::Entity(id)] = inputs else {
+        return unexpected();
+    };
+    host.world.body_mut(*id).map_err(text)?.hidden = hidden;
+    Ok(vec![])
 }
 
 fn engine(list: &mut List) {

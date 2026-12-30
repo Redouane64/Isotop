@@ -244,6 +244,27 @@ function used(self)
 end
 ```
 
+## hide
+
+`hide(entity)`
+
+Hides the shapes of an entity from the end of this step on. Players can't see, touch or use them, and `trace` passes through. The entity itself goes on, and can still be activated and moved.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+```luau
+function used(self)
+	hide(self)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
+end
+```
+
 ## hurt
 
 `hurt(player, amount)`
@@ -268,6 +289,31 @@ end
 
 function used(self)
 	hurt(user(self), 90)
+end
+```
+
+## is_hidden
+
+`is_hidden(entity) -> hidden`
+
+Tells whether a script has hidden an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `hidden` | yes or no | False from `show` on, even while a player is still in the way |
+
+```luau
+-- A barrier that is there or not.
+function activated(self)
+	if is_hidden(self) then
+		show(self)
+	else
+		hide(self)
+	end
 end
 ```
 
@@ -337,20 +383,22 @@ end
 
 ## move_to
 
-`move_to(entity, offset, speed, delay?)`
+`move_to(entity, offset, speed?, delay?)`
 
-Moves the shapes of an entity in a straight line. They stop if something is in the way.
+Moves the shapes of an entity in a straight line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
 | `offset` | vector | In metres from where the map puts them |
-| `speed` | number | Metres per second |
+| `speed` | number, optional | Metres per second. At once unless given |
 | `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
 
 ```luau
 function used(self)
-	move_to(self, vector.create(0, 0, 1.5), 3)
+	-- Below the floor at once, and up from there.
+	move_to(self, vector.create(0, 0, -2))
+	move_to(self, vector.zero, 4)
 end
 ```
 
@@ -679,6 +727,24 @@ Like `remove`, but players see and hear its shapes break into pieces.
 ```luau
 function used(self)
 	shatter(self)
+end
+```
+
+## show
+
+`show(entity)`
+
+Shows the shapes of an entity again after `hide`. While a player is in their place they stay away, so that nobody is trapped in them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+```luau
+-- Two lamps in the same place, one of them lit.
+function activated(self)
+	hide(self)
+	show(find("gate"))
 end
 ```
 
