@@ -12,6 +12,7 @@ use game_server::{Config, Server};
 use glam::Vec3;
 use net_api::Network as _;
 use physics_api::Command;
+use std::net::SocketAddr;
 use std::time::Duration;
 use world::World;
 
@@ -20,20 +21,22 @@ const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 struct Game {
     network: net_memory::Network,
     server: Server,
-    players: [Session; 2],
+    address: SocketAddr,
+    players: Vec<Session>,
+    map: String,
     now: Duration,
 }
 
 impl Game {
     /// Two players on a slow network that loses packets.
-    fn new(script: (&str, &str), map: &str) -> Self {
+    fn new(script: (&str, &str), text: &str) -> Self {
         let times = Times {
             step: LONG,
             call: LONG,
         };
         let (entity_types, errors) = common::types(&[script], times);
         assert!(errors.is_empty(), "{errors:?}");
-        let map = map_text::parse(map.as_bytes()).unwrap();
+        let map = map_text::parse(text.as_bytes()).unwrap();
         let mut checked = World::new(common::types(&[script], times).0, TICK);
         let warnings = game_server::create_entities(&mut checked, &map);
         assert_eq!(warnings.total, 0, "{warnings:?}");
@@ -45,42 +48,50 @@ impl Game {
             map: &map,
             map_name: "test".into(),
             map_checksum: 1,
-            max_players: 2,
+            max_players: 3,
             entity_types,
         };
         let physics = physics_classic::BACKEND;
         let server = Server::new(transport, physics, config).unwrap();
-        let players = [(); 2].map(|()| {
-            let map = map.clone();
-            let load_map = move |_: &str| Ok((map.clone(), 1));
-            let transport = Box::new(network.endpoint());
-            Session::new(transport, address, physics, Box::new(load_map)).unwrap()
-        });
-        Self {
+        let mut game = Self {
             network,
             server,
-            players,
+            address,
+            players: Vec::new(),
+            map: text.into(),
             now: Duration::ZERO,
-        }
+        };
+        game.join();
+        game.join();
+        game
     }
 
-    /// The first player holds the use key or not, and the second does nothing.
+    fn join(&mut self) {
+        let map = map_text::parse(self.map.as_bytes()).unwrap();
+        let load_map = move |_: &str| Ok((map.clone(), 1));
+        let transport = Box::new(self.network.endpoint());
+        let physics = physics_classic::BACKEND;
+        let session = Session::new(transport, self.address, physics, Box::new(load_map));
+        self.players.push(session.unwrap());
+    }
+
+    /// The first player holds the use key or not, and the others do nothing.
     fn play(&mut self, seconds: f32, use_key: bool) {
         for _ in 0..(seconds * 60.0) as u32 {
             self.now += TICK;
             self.network.advance(TICK);
             self.server.update(self.now);
-            let commands = [use_key, false].map(|use_key| Command {
-                use_key,
-                ..Command::default()
-            });
-            for (player, command) in self.players.iter_mut().zip(commands) {
+            for (i, player) in self.players.iter_mut().enumerate() {
+                let command = Command {
+                    use_key: use_key && i == 0,
+                    ..Command::default()
+                };
                 player.update(self.now, command).unwrap();
             }
         }
     }
 
-    /// Whether both players see the shapes of the first entity here.
+    /// Whether every player sees the shapes of the first entity here.
     fn check_seen(&self, expected: Vec3) {
         for player in &self.players {
             let seen = player.movers(self.now)[0];
@@ -157,4 +168,28 @@ fn the_tutorial_works_for_every_player() {
     game.play(4.0, true);
     game.check_seen(Vec3::ZERO);
     assert_eq!(uses(&game), 1.0);
+}
+
+#[test]
+fn a_player_who_joins_later_sees_the_same() {
+    let script = "entity_type('wall', 'x')
+        property('goes', false, 'Whether it is removed')
+        function used(self)
+            if get(self, 'goes') then remove(self) else move_to(self, vector.create(0, 0, -1), 4) end
+        end";
+    for (goes, seen) in [(false, -Vec3::Z), (true, Vec3::splat(-2000.0))] {
+        let map = format!(
+            "{ROOM}
+            entity wall name wall goes {goes}
+            box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity wall"
+        );
+        let mut game = Game::new(("scripts/wall.luau", script), &map);
+        game.play(1.0, false);
+        game.play(1.5, true);
+        game.check_seen(seen);
+        game.join();
+        game.play(1.5, false);
+        assert_eq!(game.players.len(), 3);
+        game.check_seen(seen);
+    }
 }

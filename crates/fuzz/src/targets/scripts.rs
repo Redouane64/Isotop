@@ -191,7 +191,7 @@ set_timer ( self , random ( 0 , 0.05 ) )
 activate_links ( self , "target" )
 end
 function used ( self )
-move_to ( self , place ( self ) + get ( self , "way" ) , get ( self , "speed" ) , 0.25 )
+move_to ( self , offset ( self ) + get ( self , "way" ) , get ( self , "speed" ) , 0.25 )
 log ( `{ name ( self ) } at { time ( ) }` )
 end
 function timer ( self )

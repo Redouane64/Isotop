@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use world::{EntityId, EntityType, World};
 
-/// A script that reaches a limit starts again, because the computer may just have
-/// been busy. After this many times, each within [`FORGOTTEN_AFTER`] of the last,
-/// it does not.
-const MAX_STOPS: u32 = 10;
-/// In steps of the world: about a minute.
+/// A script that reaches a limit rests before it starts again, and twice as long
+/// each time. It is never stopped for good, because the computer may just have
+/// been busy. This many doublings make 4096 steps, about a minute.
+const MAX_DOUBLINGS: u32 = 12;
+/// Steps without reaching a limit after which the next rest is short again.
 const FORGOTTEN_AFTER: u64 = 3600;
 
 /// What all scripts have in common.
@@ -72,11 +72,12 @@ pub struct Scripted {
 }
 
 struct Running {
-    /// `None` after it was stopped for good.
+    /// `None` while it rests.
     script: Option<Script>,
-    /// How often it reached a limit lately, and in which step it last did.
+    /// How often it reached a limit lately.
     stops: u32,
-    stopped_at: u64,
+    /// The step in which its last rest ends.
+    rests_until: u64,
 }
 
 impl Scripted {
@@ -91,7 +92,7 @@ impl Scripted {
             running: Mutex::new(Running {
                 script: Some(script),
                 stops: 0,
-                stopped_at: 0,
+                rests_until: 0,
             }),
         };
         Ok(entity_type.logic(move |world, id| scripted.run(world, id)))
@@ -104,6 +105,9 @@ impl Scripted {
         let mut running = lock(&self.running);
         if !state.turns.next(world.steps()) {
             return Ok(());
+        }
+        if running.script.is_none() {
+            self.start_again(world.steps(), &mut state.turns, &mut running);
         }
         for (function, happened) in EVENTS {
             let script = running.script.as_ref();
@@ -142,7 +146,7 @@ impl Scripted {
             Ok(_) => Ok(()),
             Err(error) => match error.problem {
                 Problem::TimeLimit | Problem::MemoryLimit => {
-                    self.restart(running, &error, world.steps());
+                    self.rest(running, &error, world.steps());
                     Ok(())
                 }
                 // The world logs these, and not every time.
@@ -153,25 +157,30 @@ impl Scripted {
         result
     }
 
-    /// After the script reached a limit. It loses nothing, because the entities
-    /// keep their state in properties.
-    fn restart(&self, running: &mut Running, error: &Error, step: u64) {
-        let forgotten = step - running.stopped_at > FORGOTTEN_AFTER;
+    /// After the script reached a limit. Its entities keep their state, and what
+    /// happens to them meanwhile waits.
+    fn rest(&self, running: &mut Running, error: &Error, step: u64) {
+        let forgotten = step > running.rests_until + FORGOTTEN_AFTER;
         running.stops = if forgotten { 1 } else { running.stops + 1 };
-        running.stopped_at = step;
+        running.rests_until = step + (1 << running.stops.min(MAX_DOUBLINGS));
         running.script = None;
-        let entity_type = &self.type_name;
-        if running.stops == MAX_STOPS {
-            tracing::error!(%error, entity_type, "a script reached its limits too often, so its entities do nothing from now on");
+        // Ever more rarely, so that it does not fill the log.
+        if running.stops.is_power_of_two() {
+            let (entity_type, times) = (&self.type_name, running.stops);
+            tracing::warn!(%error, entity_type, times, "a script reached a limit and rests for a while");
+        }
+    }
+
+    fn start_again(&self, step: u64, turns: &mut Turns, running: &mut Running) {
+        if step < running.rests_until {
             return;
         }
-        tracing::warn!(%error, entity_type, "a script reached a limit and starts again");
+        let start = Instant::now();
         match self.shared.load(&self.file, self.shared.call_time) {
             Ok((script, _)) => running.script = Some(script),
-            Err(error) => {
-                tracing::error!(%error, entity_type, "a script can't start again, so its entities do nothing from now on");
-            }
+            Err(error) => self.rest(running, &error, step),
         }
+        turns.spend(start.elapsed());
     }
 }
 

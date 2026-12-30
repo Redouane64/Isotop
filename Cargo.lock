@@ -743,6 +743,7 @@ dependencies = [
  "net_memory",
  "physics_api",
  "physics_classic",
+ "project",
  "script_api",
  "script_luau",
  "script_toy",

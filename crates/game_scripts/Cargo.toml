@@ -25,6 +25,7 @@ modules.workspace = true
 net_api.workspace = true
 net_memory.workspace = true
 physics_classic.workspace = true
+project.workspace = true
 script_luau.workspace = true
 script_toy.workspace = true
 tracing-subscriber.workspace = true

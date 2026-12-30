@@ -66,6 +66,6 @@ fn a_project_defines_types_in_its_folder() {
     let (types, errors) = entity_types(open(), toy);
     assert_eq!(types.iter().count(), 0);
     let errors: Vec<_> = errors.iter().map(Error::to_string).collect();
-    assert_eq!(errors, ["scripts: has more than 256 files"]);
+    assert_eq!(errors, ["scripts: has more than 128 files"]);
     fs::remove_dir_all(parent).unwrap();
 }

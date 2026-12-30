@@ -41,8 +41,9 @@ pub const FOLDERS: [&str; 6] = [
     "scripts",
 ];
 
-/// Files in the folder for scripts.
-pub const MAX_SCRIPTS: usize = 256;
+/// Files in the folder for scripts. They share their memory, and each needs some
+/// before it does anything.
+pub const MAX_SCRIPTS: usize = 128;
 
 /// Something wrong with a file, in words for whoever wrote it.
 #[derive(Clone, Debug, PartialEq)]

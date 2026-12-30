@@ -315,14 +315,10 @@ fn entities(list: &mut List) {
         },
     );
     list.while_running(
-        "place",
-        "Tells where the shapes of an entity are now.",
+        "offset",
+        "Tells how far the shapes of an entity are from where the map puts them.",
         vec![entity()],
-        vec![input(
-            "place",
-            Kind::Vector,
-            "In metres from where the map puts them",
-        )],
+        vec![input("offset", Kind::Vector, "In metres")],
         |host, inputs| match inputs {
             [Value::Entity(id)] => {
                 let body = host.world.body(*id).map_err(text)?;
@@ -337,7 +333,7 @@ fn entities(list: &mut List) {
         vec![
             entity(),
             input(
-                "place",
+                "offset",
                 Kind::Vector,
                 "In metres from where the map puts them",
             ),
@@ -353,7 +349,7 @@ fn entities(list: &mut List) {
         |host, inputs| match inputs {
             [
                 Value::Entity(id),
-                Value::Vector(place),
+                Value::Vector(offset),
                 Value::Number(speed),
                 delay,
             ] => {
@@ -365,7 +361,7 @@ fn entities(list: &mut List) {
                 let per_step = speed * host.world.step_length().as_secs_f64();
                 let body = host.world.body_mut(*id).map_err(text)?;
                 let here = Motion::still(body.motion.at(now));
-                body.motion = here.towards(now.saturating_add(delay), *place, per_step as f32);
+                body.motion = here.towards(now.saturating_add(delay), *offset, per_step as f32);
                 Ok(vec![])
             }
             _ => unexpected(),
@@ -571,7 +567,9 @@ fn engine(list: &mut List) {
 /// Seconds as a number of steps, which can be far too large to count to.
 fn steps(world: &World, seconds: f64) -> Result<f64, String> {
     match seconds >= 0.0 {
-        true => Ok((seconds / world.step_length().as_secs_f64()).round()),
+        true => Ok((seconds / world.step_length().as_secs_f64())
+            .round()
+            .min(f64::MAX)),
         false => Err("a time can't be negative".into()),
     }
 }

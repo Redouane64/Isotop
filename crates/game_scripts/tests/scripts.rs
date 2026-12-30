@@ -9,7 +9,7 @@ use common::LONG;
 use game_scripts::Times;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use world::{EntityId, MapEntity, Vec3, World};
+use world::{MapEntity, Vec3, World};
 
 /// For tests of something else than time.
 const NO_HURRY: Times = Times {
@@ -228,7 +228,7 @@ fn hostile_calls_are_refused() {
         ("set_timer(self, 1)", "no function `timer`"),
         ("activate(self)", "a `test` can't be activated"),
         ("activate_links(self, 'number')", "holds a number"),
-        ("place(self)", "has no shapes"),
+        ("offset(self)", "has no shapes"),
         ("move_to(self, vector.zero, 1)", "has no shapes"),
         ("create('dragon')", "no entity type"),
         (
@@ -264,6 +264,7 @@ fn scripts_cannot_fill_the_world() {
 #[test]
 fn huge_times_and_distances_do_no_harm() {
     let script = "entity_type('far', 'x')
+        state('set', false, 'x')
         state('count', 0, 'x')
         function tick(self)
             move_to(self, vector.create(1e38, -1e38, 0), 1e300, 1e300)
@@ -272,7 +273,11 @@ fn huge_times_and_distances_do_no_harm() {
             set(self, 'count', get(self, 'count') + 1)
         end
         function timer(self) set(self, 'count', -1000) end
-        function activated(self) set_timer(self, 1e300) end";
+        function activated(self)
+            set_timer(self, 1e300)
+            set_timer(self, 1.7e308)
+            set(self, 'set', true)
+        end";
     let mut world = world(&[("far.luau", script)]);
     let bounds = physics_api::Bounds {
         min: Vec3::ZERO,
@@ -290,6 +295,7 @@ fn huge_times_and_distances_do_no_harm() {
         world.step();
     }
     assert_eq!(world.get::<f64>(id, "count").unwrap(), 5.0);
+    assert!(world.get::<bool>(id, "set").unwrap());
 }
 
 #[test]
@@ -342,52 +348,46 @@ fn a_mistake_ends_only_that_call_and_names_the_line() {
     );
 }
 
-/// Whether an entity of the type `test` still counts.
-fn counts(world: &mut World, id: EntityId) -> bool {
-    let before: f64 = world.get(id, "number").unwrap();
-    for _ in 0..20 {
-        world.step();
-    }
-    world.get::<f64>(id, "number").unwrap() > before
-}
-
 #[test]
-fn a_script_over_its_limits_is_stopped_and_the_others_go_on() {
+fn a_script_over_its_limits_rests_and_the_others_go_on() {
     let endless = "while true do end";
     let huge = "string.rep('a', 1e8)";
     for (code, reason, call) in [
-        (endless, "it took too long", Duration::from_millis(30)),
+        (endless, "it took too long", Duration::from_millis(50)),
         (huge, "it used too much memory", LONG),
     ] {
         let bad = format!(
-            "entity_type('bad', 'x')
-            state('starts', 0, 'x')
+            "entity_type('test', 'x')
+            state('number', 0, 'x') state('works', false, 'x')
             function tick(self)
-                set(self, 'starts', get(self, 'starts') + 1)
-                {code}
+                set(self, 'number', get(self, 'number') + 1)
+                if not get(self, 'works') then {code} end
             end"
         );
         let good = at_every_tick("set(self, 'number', get(self, 'number') + 1)");
+        let good = good.replace("'test'", "'good'");
         let mut world = world_with(
             &[("scripts/bad.luau", &bad), ("scripts/good.luau", &good)],
             Times { step: LONG, call },
         );
-        let bad = world.create("bad").unwrap();
-        let good = world.create("test").unwrap();
-        let log = logged(|| {
-            for _ in 0..20 {
-                world.step();
-            }
-        });
-        // It started again nine times, with what its entity remembered.
-        assert_eq!(world.get::<f64>(bad, "starts").unwrap(), 10.0);
+        let bad = world.create("test").unwrap();
+        let good = world.create("good").unwrap();
+        let log = logged(|| (0..20_000).for_each(|_| world.step()));
+        // After 2, 4, 8 steps and so on, up to 4096. Fewer if the computer is so
+        // busy that starting takes too long as well.
+        let starts: f64 = world.get(bad, "number").unwrap();
+        assert!((3.0..=15.0).contains(&starts), "{starts}");
         assert!(
             log.contains(&format!("scripts/bad.luau:5: stopped, because {reason}")),
             "{log}"
         );
-        assert_eq!(log.matches("starts again").count(), 9, "{log}");
-        assert_eq!(log.matches("do nothing from now on").count(), 1, "{log}");
-        assert!(counts(&mut world, good));
+        assert!(log.lines().count() <= 5, "{log}");
+        assert_eq!(world.get::<f64>(good, "number").unwrap(), 20_000.0);
+
+        // It is not stopped for good, and remembers what it did.
+        world.set(bad, "works", true).unwrap();
+        (0..10_000).for_each(|_| world.step());
+        assert!(world.get::<f64>(bad, "number").unwrap() > starts + 1000.0);
     }
 }
 
@@ -432,6 +432,30 @@ fn many_slow_scripts_share_the_time_of_a_step() {
     let steps = steps(&world);
     let most = steps.iter().copied().fold(0.0, f64::max);
     assert!(steps.iter().all(|steps| steps + 1.0 >= most), "{steps:?}");
+}
+
+#[test]
+fn a_project_full_of_scripts_has_memory_for_each() {
+    let code = "local t = {} for i = 1, 5000 do t[i] = i end set(self, 'number', #t)";
+    let source = at_every_tick(code);
+    let name = |i| format!("test{i}");
+    let scripts: Vec<_> = (0..project::MAX_SCRIPTS)
+        .map(|i| {
+            (
+                format!("{i}.luau"),
+                source.replace("'test'", &format!("'{}'", name(i))),
+            )
+        })
+        .collect();
+    let scripts: Vec<_> = scripts.iter().map(|(a, b)| (&**a, &**b)).collect();
+    let mut world = world(&scripts);
+    let ids: Vec<_> = (0..scripts.len())
+        .map(|i| world.create(&name(i)).unwrap())
+        .collect();
+    world.step();
+    for id in ids {
+        assert_eq!(world.get::<f64>(id, "number").unwrap(), 5000.0);
+    }
 }
 
 #[test]

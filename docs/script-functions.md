@@ -116,14 +116,14 @@ Writes a line to the log of the server, for whoever makes the game.
 
 ## move_to
 
-`move_to(entity, place, speed, delay?)`
+`move_to(entity, offset, speed, delay?)`
 
 Moves the shapes of an entity in a straight line. They stop if something is in the way.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
-| `place` | vector | In metres from where the map puts them |
+| `offset` | vector | In metres from where the map puts them |
 | `speed` | number | Metres per second |
 | `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
 
@@ -147,11 +147,11 @@ Tells the name of an entity.
 
 Says that this type does nothing without shapes in the map, so that a map without them gets a warning.
 
-## place
+## offset
 
-`place(entity) -> place`
+`offset(entity) -> offset`
 
-Tells where the shapes of an entity are now.
+Tells how far the shapes of an entity are from where the map puts them.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ Tells where the shapes of an entity are now.
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `place` | vector | In metres from where the map puts them |
+| `offset` | vector | In metres |
 
 ## property
 
