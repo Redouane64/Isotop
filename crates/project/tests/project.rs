@@ -443,6 +443,50 @@ fn a_program_without_a_needed_module_says_so() {
 }
 
 #[test]
+fn a_project_names_the_cameras_that_players_can_choose() {
+    let known = ["first_person", "follow", "shoulder"];
+    let opened = |setting: &str| {
+        let temp = Temp::new("cameras");
+        let folder = game_with(&temp, "modules = []", &format!("modules = []\n{setting}"));
+        let text = fs::read_to_string(folder.join("isotope.toml")).unwrap();
+        let first = 1 + text.lines().position(|l| l == "modules = []").unwrap();
+        let project = open(&folder, &[]).map_err(|e| (e.line.map(|l| l - first), e.to_string()))?;
+        match project.cameras(&known) {
+            Ok(names) => {
+                Ok(names.map(|names| names.into_iter().map(String::from).collect::<Vec<_>>()))
+            }
+            Err(error) => Err((error.line.map(|l| l - first), error.to_string())),
+        }
+    };
+    assert_eq!(opened(""), Ok(None));
+    for names in [
+        vec!["first_person"],
+        vec!["follow"],
+        vec!["shoulder", "follow"],
+        vec!["first_person", "follow", "shoulder"],
+    ] {
+        let setting = format!("cameras = {names:?}");
+        let names = names.into_iter().map(String::from).collect();
+        assert_eq!(opened(&setting), Ok(Some(names)));
+    }
+    for (setting, line, expected) in [
+        ("cameras = []", 1, "the game has no camera"),
+        (
+            "cameras = [\n\"follow\",\n\"follow\"]",
+            3,
+            "\"follow\" is there twice",
+        ),
+        ("cameras = [\n\"folow\"]", 2, "no camera \"folow\""),
+        ("cameras = \"follow\"", 1, "expected a sequence"),
+        ("cameras = [1]", 1, "expected one line"),
+    ] {
+        let (at, message) = opened(setting).unwrap_err();
+        assert_eq!(at, Some(line), "{message}");
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[test]
 fn a_project_that_is_not_complete_is_refused() {
     let temp = Temp::new("incomplete");
     let check = || {

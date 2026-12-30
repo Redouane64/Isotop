@@ -129,6 +129,19 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
         &["--position", "[0, 0, 3.5]", "--pitch", "-89"],
     );
     assert!(first != above, "the camera did not move");
+    let eyes = shot("eyes.png", &["--camera", "first_person"]);
+    let follow = shot("follow.png", &["--camera", "follow"]);
+    let shoulder = shot("shoulder.png", &["--camera", "shoulder"]);
+    assert!(eyes != follow && follow != shoulder);
+    for more in [
+        &["--camera", "from_above"][..],
+        &["--camera", "follow", "--position", "[0, 0, 3]"],
+    ] {
+        let args = ["screenshot", "--folder", "game", "--output", "no.png"];
+        let (code, error) = agent.json(&[&args[..], more].concat());
+        assert_ne!(code, 0);
+        assert!(error.to_string().contains("camera"), "{error}");
+    }
 
     // The picture shows the map as it is now.
     let map = agent.0.join("game/maps/start.map");
