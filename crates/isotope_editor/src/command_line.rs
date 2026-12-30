@@ -240,6 +240,10 @@ pub fn run(commands: &Commands, context: &mut Context, request: Request) -> Answ
         Ok(result) if request.json => Answer::text(format!("{result}\n")),
         // Schemas are JSON, so people get the same facts as tables.
         Ok(_) if request.command == "list-commands" => Answer::text(commands.to_markdown()),
+        // Its lines matter, and it comes from the program itself.
+        Ok(result) if request.command == "show-licenses" => {
+            Answer::text(result["text"].as_str().unwrap_or_default().into())
+        }
         Ok(result) => {
             let mut text = String::new();
             write_value(&result, 0, &mut text);

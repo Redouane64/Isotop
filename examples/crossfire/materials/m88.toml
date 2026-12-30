@@ -1,0 +1,4 @@
+texture = "m88"
+glow = 0.7
+light = 4.0
+surface = "metal"

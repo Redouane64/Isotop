@@ -23,6 +23,7 @@ Then play it with `isotope-game --project my-game`.
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at` |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
+| `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
 `isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`. `--map machines` is another, with a door, a lift and buttons, and `--map lights` shows sunlight, lamps and spotlights.
@@ -72,6 +73,22 @@ With `--json`, standard output holds one line of JSON and nothing else: the resu
     {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge, ladder or entity"}
 
 Every error has a `message`. `file` (from the workspace), `line` and `fix` are there when they are known. `invalid_input` has `problems` instead: a list with the `field`, what was `expected` and what was `found`.
+
+## Licenses
+
+Each program contains the license texts of the libraries, fonts and other parts in it, and prints them:
+
+    isotope-editor show-licenses
+    isotope-game --licenses
+    isotope-server --licenses
+
+They are in `licenses.txt` in the folder of each program's crate. A test finds the libraries for Windows, Linux and macOS, and collects their texts. It fails when a file is out of date, or when a library has a license that doesn't fit ours. After a change to the libraries, run this and commit the files:
+
+    UPDATE_DOCS=1 cargo test -p modules --test licenses -- --include-ignored
+
+If `licenses.txt` has a conflict after a merge, solve those in `Cargo.toml` and `Cargo.lock` first. Then run the same command, which writes the file anew, and don't edit it by hand.
+
+It may download libraries that only other systems need. What isn't a library, such as a font, belongs in the list `OTHERS` in `crates/modules/tests/licenses.rs`.
 
 ## Safety
 

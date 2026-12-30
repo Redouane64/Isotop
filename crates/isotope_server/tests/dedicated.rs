@@ -236,3 +236,16 @@ fn a_mistake_in_a_project_is_explained() {
     }
     std::fs::remove_dir_all(parent).unwrap();
 }
+
+#[test]
+fn the_licenses_of_what_the_program_contains_are_shown() {
+    let output = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
+        .arg("--licenses")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    for part in ["curve25519-dalek", "Lua.org, PUC-Rio"] {
+        assert!(text.contains(part), "{part}");
+    }
+}

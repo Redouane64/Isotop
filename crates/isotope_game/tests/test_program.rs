@@ -471,3 +471,20 @@ fn a_wall_that_turns_to_glass_shows_the_room_behind_it() {
 fn the_name_of_every_map_fits_in_a_packet() {
     const { assert!(project::MAX_MAP_PATH <= game_shared::protocol::MAX_NAME) }
 }
+
+#[test]
+fn the_licenses_of_what_the_program_contains_are_shown() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_isotope-game"))
+        .arg("--licenses")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    for part in [
+        "SIL OPEN FONT LICENSE",
+        "curve25519-dalek",
+        "Lua.org, PUC-Rio",
+    ] {
+        assert!(text.contains(part), "{part}");
+    }
+}

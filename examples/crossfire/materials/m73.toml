@@ -1,0 +1,4 @@
+texture = "m73"
+glow = 0.28
+light = 0
+surface = "metal"
