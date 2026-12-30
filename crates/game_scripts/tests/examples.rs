@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EntityId, Player, PlayerId, World};
+use world::{EffectKind, EntityId, Player, PlayerId, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -44,6 +44,8 @@ struct After {
     log: String,
     /// The names of what was heard.
     sounds: Vec<String>,
+    /// What was shown, and whether only to the player who uses the entity.
+    effects: Vec<(EffectKind, bool)>,
     /// How many entities broke into pieces.
     broken: usize,
 }
@@ -60,6 +62,10 @@ impl After {
     fn offset(&self, name: &str) -> Vec3 {
         let body = self.world.body(self.find(name)).unwrap();
         body.motion.at(self.world.tick())
+    }
+
+    fn is_hidden(&self, name: &str) -> bool {
+        self.world.body(self.find(name)).unwrap().hidden
     }
 }
 
@@ -147,6 +153,30 @@ end"#,
         |after| after.says("the gate moves 2 metres per second"),
     ),
     example(
+        "hide",
+        r#"function used(self)
+	hide(self)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
+end"#,
+        |after| after.is_hidden("sample"),
+    ),
+    example(
+        "is_hidden",
+        r#"-- A barrier that is there or not.
+function activated(self)
+	if is_hidden(self) then
+		show(self)
+	else
+		hide(self)
+	end
+end"#,
+        |after| after.is_hidden("sample"),
+    ),
+    example(
         "is_playing",
         r#"local first
 
@@ -184,9 +214,11 @@ end"#,
     example(
         "move_to",
         r#"function used(self)
-	move_to(self, vector.create(0, 0, 1.5), 3)
+	-- Below the floor at once, and up from there.
+	move_to(self, vector.create(0, 0, -2))
+	move_to(self, vector.zero, 4)
 end"#,
-        |after| after.offset("sample") == Vec3::Z * 1.5,
+        |after| after.offset("sample") == Vec3::ZERO,
     ),
     example(
         "name",
@@ -319,6 +351,24 @@ end"#,
         |after| after.world.find("sample").next().is_none(),
     ),
     example(
+        "riders",
+        r#"-- A plate that a player keeps down by standing on it.
+function stepped_on(self, player)
+	log(`{#riders(self)} on it`)
+	move_to(self, vector.create(0, 0, -0.1), 1)
+	set_timer(self, 0.5)
+end
+
+function timer(self)
+	if #riders(self) > 0 then
+		set_timer(self, 0.5)
+	else
+		move_to(self, vector.zero, 1)
+	end
+end"#,
+        |after| after.says("1 on it"),
+    ),
+    example(
         "set",
         r#"function activated(self)
 	set(find("gate"), "speed", 5)
@@ -339,9 +389,15 @@ end"#,
     example(
         "shatter",
         r#"function used(self)
-	shatter(self)
+	-- Comes back after 20 seconds. `shatter(self)` alone would be for good.
+	shatter(self, true)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
 end"#,
-        |after| after.broken == 1 && after.world.find("sample").next().is_none(),
+        |after| after.broken == 1 && after.is_hidden("sample"),
     ),
     example(
         "state",
@@ -357,6 +413,15 @@ end"#,
                 .unwrap()
                 == 1.0
         },
+    ),
+    example(
+        "show",
+        r#"-- Two lamps in the same place, one of them lit.
+function activated(self)
+	hide(self)
+	show(find("gate"))
+end"#,
+        |after| after.is_hidden("sample") && !after.is_hidden("gate"),
     ),
     example(
         "time",
@@ -398,6 +463,47 @@ end"#,
 end"#,
         |after| after.sounds == ["welcome"],
     ),
+    example(
+        "flash_screen",
+        r#"function used(self)
+	-- White for everyone, and red for whoever used it.
+	flash_screen(vector.create(255, 255, 255), 2)
+	flash_screen(vector.create(255, 0, 0), 0.5, user(self))
+end"#,
+        |after| {
+            let [white, red] = [[255; 3], [255, 0, 0]].map(EffectKind::Flash);
+            after.effects == [(white, false), (red, true)]
+        },
+    ),
+    example(
+        "shake_screen",
+        r#"function used(self)
+	-- Felt up to 40 metres away.
+	shake_screen(place(self), 2, 1.5, 40)
+	play_sound("explosion", self, 60)
+end"#,
+        |after| {
+            let shake = EffectKind::Shake {
+                place: Vec3::new(-2.5, 0.0, 1.0),
+                strength: 2.0,
+                range: 40.0,
+            };
+            after.effects == [(shake, false)]
+        },
+    ),
+    example(
+        "show_message",
+        r#"function used(self)
+	show_message("The gate opens in 10 seconds", 4)
+	show_message("You pressed the button", 4, user(self))
+end"#,
+        |after| {
+            let all = "The gate opens in 10 seconds";
+            let [all, one] =
+                [all, "You pressed the button"].map(|text| EffectKind::Message(text.into()));
+            after.effects == [(all, false), (one, true)]
+        },
+    ),
 ];
 
 /// Runs an example for a second. The player who uses it leaves after half of it.
@@ -433,19 +539,27 @@ fn run(example: &Example) -> After {
         Player::new(id, state, look)
     };
     let user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
-    let other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    let mut other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    if example.function == "riders" {
+        other.state = PlayerState::at(Vec3::new(-2.5, 0.0, 2.0));
+        other.state.on_ground = true;
+    }
     world.set_players(vec![user, other]);
     let sample = world.find("sample").next();
     if let Some(sample) = sample {
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }
-    let (mut sounds, mut broken) = (Vec::new(), 0);
+    let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
             broken += world.broken().len();
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
+            for (effect, player) in world.effects() {
+                let is_theirs = *player == Some(PLAYER);
+                effects.push((effect.kind().clone(), is_theirs));
+            }
             if step == STEPS / 2 {
                 if let Some(user) = world.player(PLAYER).filter(|user| user.push != Vec3::ZERO) {
                     let text = format!("pushed {}", user.push);
@@ -461,6 +575,7 @@ fn run(example: &Example) -> After {
         world,
         log,
         sounds,
+        effects,
         broken,
     }
 }

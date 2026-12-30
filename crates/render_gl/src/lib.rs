@@ -11,6 +11,7 @@ use glam::{Mat4, Vec3};
 use glow::HasContext;
 use overlay::OverlayPainter;
 use render_api::*;
+use sky::SkyPainter;
 use std::collections::HashMap;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,6 +20,7 @@ mod context;
 #[cfg_attr(target_os = "macos", path = "offscreen_macos.rs")]
 mod offscreen;
 mod overlay;
+mod sky;
 #[cfg(not(target_arch = "wasm32"))]
 mod window;
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,8 +102,8 @@ vec2 place() {
 
 const MAP_LIGHT: &str = "
 uniform sampler2D u_lightmap;
-uniform float u_glow;
-uniform float u_max_light;
+uniform vec3 u_glow;
+uniform vec3 u_max_light;
 vec3 light() {
     return texture(u_lightmap, v_light).rgb * u_max_light + u_glow;
 }";
@@ -204,6 +206,7 @@ pub struct GlRenderer {
     /// The bones of the model that is being drawn.
     bones: glow::Buffer,
     overlay: OverlayPainter,
+    sky: SkyPainter,
     /// Bound as the lightmap of unlit materials, so one shader serves both.
     white: glow::Texture,
     meshes: HashMap<MeshId, Mesh>,
@@ -257,10 +260,12 @@ fn build_program(
 }
 
 fn upload_texture(gl: &glow::Context, data: &TextureData) -> Result<glow::Texture, RenderError> {
-    let wrap = match data.wrap {
-        Wrap::Repeat => glow::REPEAT,
-        Wrap::Clamp => glow::CLAMP_TO_EDGE,
-    } as i32;
+    let (repeat, clamp) = (glow::REPEAT as i32, glow::CLAMP_TO_EDGE as i32);
+    let (across, down) = match data.wrap {
+        Wrap::Repeat => (repeat, repeat),
+        Wrap::Clamp => (clamp, clamp),
+        Wrap::Around => (repeat, clamp),
+    };
     // SAFETY: callers validated the data, so every version has all its bytes.
     unsafe {
         let texture = gl.create_texture().map_err(device)?;
@@ -288,8 +293,8 @@ fn upload_texture(gl: &glow::Context, data: &TextureData) -> Result<glow::Textur
             (glow::TEXTURE_MAX_LEVEL, last),
             (glow::TEXTURE_MIN_FILTER, shrink),
             (glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32),
-            (glow::TEXTURE_WRAP_S, wrap),
-            (glow::TEXTURE_WRAP_T, wrap),
+            (glow::TEXTURE_WRAP_S, across),
+            (glow::TEXTURE_WRAP_T, down),
         ] {
             gl.tex_parameter_i32(glow::TEXTURE_2D, key, value);
         }
@@ -327,6 +332,7 @@ impl GlRenderer {
         let program = build_program(&gl, header, sources, &attributes, &["u_albedo"])?;
         let model_shader = Shader::new(&gl, program);
         let overlay = OverlayPainter::new(&gl, header)?;
+        let sky = SkyPainter::new(&gl, header)?;
         let white = TextureData {
             width: 1,
             height: 1,
@@ -357,6 +363,7 @@ impl GlRenderer {
                 model_shader,
                 bones,
                 overlay,
+                sky,
                 white,
                 meshes: HashMap::new(),
                 textures: HashMap::new(),
@@ -548,6 +555,10 @@ impl Renderer for GlRenderer {
             // The picture itself is never see-through, so its alpha stays 1.
             gl.color_mask(true, true, true, false);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            if let Some(sky) = frame.visible_sky() {
+                let panorama = sky.panorama.map(|p| texture(p.texture)).transpose()?;
+                self.sky.draw(gl, sky, cam.rays(aspect), panorama);
+            }
             for shader in [&self.map_shader, &self.water_shader, &self.model_shader] {
                 gl.use_program(Some(shader.program));
                 gl.uniform_3_f32(shader.fog_color.as_ref(), r, g, b);
@@ -569,9 +580,14 @@ impl Renderer for GlRenderer {
                 let transparency = draw.material.transparency();
                 let mut mvp = view_proj * draw.transform;
                 let (albedo, lightmap, max_light, glow, [x, y], scale) = match draw.material {
-                    Material::Unlit { albedo } => {
-                        (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
-                    }
+                    Material::Unlit { albedo } => (
+                        texture(albedo)?,
+                        self.white,
+                        Vec3::ONE,
+                        Vec3::ZERO,
+                        [0.0; 2],
+                        1.0,
+                    ),
                     Material::Model { albedo, light, .. } => {
                         // The bones include the transform, which the light needs.
                         mvp = view_proj;
@@ -585,19 +601,27 @@ impl Renderer for GlRenderer {
                         ] {
                             gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
                         }
-                        (texture(albedo)?, self.white, 1.0, 0.0, [0.0; 2], 1.0)
+                        (
+                            texture(albedo)?,
+                            self.white,
+                            Vec3::ONE,
+                            Vec3::ZERO,
+                            [0.0; 2],
+                            1.0,
+                        )
                     }
                     Material::Lightmapped {
                         albedo,
                         lightmap,
                         transparency: _,
+                        tint,
                         glow,
                         uv_scale,
                         uv_offset,
                     } => (
                         texture(albedo)?,
                         texture(lightmap)?,
-                        MAX_LIGHT,
+                        MAX_LIGHT * tint,
                         glow,
                         uv_offset,
                         uv_scale,
@@ -615,8 +639,8 @@ impl Renderer for GlRenderer {
                         (
                             texture(albedo)?,
                             texture(lightmap)?,
-                            MAX_LIGHT,
-                            glow,
+                            Vec3::splat(MAX_LIGHT),
+                            Vec3::splat(glow),
                             uv_offset,
                             uv_scale,
                         )
@@ -633,8 +657,9 @@ impl Renderer for GlRenderer {
                     _ => 0.0,
                 };
                 gl.uniform_1_f32(shader.min_alpha.as_ref(), min_alpha);
-                gl.uniform_1_f32(shader.glow.as_ref(), glow);
-                gl.uniform_1_f32(shader.max_light.as_ref(), max_light);
+                for (uniform, value) in [(&shader.glow, glow), (&shader.max_light, max_light)] {
+                    gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
+                }
                 gl.uniform_3_f32(shader.uv.as_ref(), x, y, scale);
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));
@@ -749,6 +774,7 @@ impl Drop for GlRenderer {
                 .for_each(|t| self.gl.delete_texture(*t));
             self.gl.delete_texture(self.white);
             self.overlay.delete(&self.gl);
+            self.sky.delete(&self.gl);
             self.gl.delete_program(self.map_shader.program);
             self.gl.delete_program(self.water_shader.program);
             self.gl.delete_program(self.model_shader.program);

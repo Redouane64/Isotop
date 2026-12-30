@@ -195,10 +195,11 @@ fn sun_and_sky_come_in_through_a_hole() {
 /// A small one is a lamp, and the rays for bounced light find a large one.
 #[test]
 fn shining_surfaces_light_up_others() {
-    let light = |size: f32, height: f32| {
+    let light_after = |buried: usize, size: f32, height: f32| {
+        let buried = "box min -3 -3 -0.5 max -2 -2 -0.2 texture lamp\n".repeat(buried);
         let map = format!(
             "box min -9 -9 -1 max 9 9 0 texture floor
-             box min -{size} -{size} {height} max {size} {size} 9 texture lamp"
+             {buried}box min -{size} -{size} {height} max {size} {size} 9 texture lamp"
         );
         let lamp = Surface {
             color: Vec3::splat(0.2),
@@ -208,10 +209,17 @@ fn shining_surfaces_light_up_others() {
         let level = build(&parse(&map), &[Surface::default(), lamp], FULL).unwrap();
         floor(&level, 0.0, 0.0)
     };
+    let light = |size, height| light_after(0, size, height);
     // From below, one square metre at 3 metres is nearly a point.
     let small = light(0.5, 3.0);
     let expected = 2.0 / (std::f32::consts::PI * 9.0);
     assert!((small / expected - 1.0).abs() < 0.1, "{small} {expected}");
+    // Lamps inside something else take no part, however many there are.
+    let small_again = light_after(200, 0.5, 3.0);
+    assert!(
+        (small_again / small - 1.0).abs() < 0.01,
+        "{small_again} {small}"
+    );
     // 6 by 6 metres, 2 metres up, cover 73.5% of what the floor sees.
     let large = light(3.0, 2.0);
     assert!((large / 1.47 - 1.0).abs() < 0.1, "{large}");
@@ -379,6 +387,111 @@ fn light_has_no_seams_where_faces_are_cut() {
     }
 }
 
+/// Counted in the steps that a lightmap has.
+fn step_between(level: &Level, places: [(Vec3, Vec3); 2]) -> f32 {
+    let [a, b] = places.map(|(place, normal)| {
+        let light = light_at(level, place, normal).unwrap_or_else(|| panic!("{place} {normal}"));
+        light.map(f32::sqrt)
+    });
+    (a - b).abs().max_element() * 255.0 / MAX_LIGHT
+}
+
+/// What leans over one part of a wall keeps light away from the points above it,
+/// which count for the parts below as well.
+#[test]
+fn walls_of_several_shapes_in_one_plane_have_no_seams() {
+    let map = "light at 3 0.4 1.5 radius 12 brightness 3 size 0.3
+        sky color 120 140 200
+        box min -5 -4 -0.2 max 6 4 0 texture a
+        box min -0.4 -3 0 max 0 -1 1.13 texture a
+        box min -0.4 -1 0 max 0 3 0.87 texture a
+        box min -0.4 -1 0.87 max 0 3 1.13 texture a
+        box min -0.4 -1 1.13 max 0.5 3 1.3 texture a
+        box min 0 -0.9 0 max 0.4 -0.3 0.6 texture a turn 11";
+    // The points are 2 metres apart then.
+    let large = format!("{map}\nbox min -300 -300 -9 max 300 300 -8 texture a");
+    for (map, settings) in [(map, FULL), (map, PREVIEW), (&large, PREVIEW)] {
+        let level = build(&parse(map), &[], settings).unwrap();
+        for i in 0..100 {
+            let along = i as f32 * 0.01;
+            for (place, across) in [
+                (Vec3::new(0.0, along * 2.9, 0.87), Vec3::Z),
+                (Vec3::new(0.0, -1.0, along * 1.1), Vec3::Y),
+            ] {
+                let sides = [-0.002, 0.002].map(|side| (place + across * side, Vec3::X));
+                let step = step_between(&level, sides);
+                assert!(step < 2.0, "{place}: {step}");
+            }
+        }
+    }
+}
+
+#[test]
+fn light_runs_smoothly_around_curves() {
+    let steps = |shape: &str| {
+        let map = parse(&format!(
+            "light at 4 1 1.5 radius 20 brightness 2 size 0.2
+             sky color 120 140 200
+             box min -5 -5 -0.2 max 5 5 0 texture a
+             {shape}"
+        ));
+        let level = build(&map, &[], FULL).unwrap();
+        // From one side to the next, over the edges that stand.
+        let mut steps = Vec::new();
+        for face in map.brushes.iter().flat_map(|b| b.faces()) {
+            let corners = face.corners().iter().copied();
+            let next = corners.clone().cycle().skip(1);
+            for (a, b) in corners.zip(next).filter(|(a, b)| a.z < b.z) {
+                let others = map.brushes.iter().flat_map(|b| b.faces());
+                let mut others = others.filter(|f| {
+                    let turn = f.plane.normal.dot(face.plane.normal);
+                    let has = |p: Vec3| f.corners().iter().any(|c| c.distance(p) < 1e-4);
+                    (0.8..0.9999).contains(&turn) && has(a) && has(b)
+                });
+                let Some(other) = others.next() else {
+                    continue;
+                };
+                for part in [0.1, 0.35, 0.5, 0.77] {
+                    let place = a.lerp(b, part);
+                    let sides = [face, other].map(|f| (place, f.plane.normal));
+                    steps.push(step_between(&level, sides));
+                }
+            }
+        }
+        assert!(steps.len() > 16, "{}", steps.len());
+        steps.into_iter().fold(0.0, f32::max)
+    };
+    let pillar = "cylinder min -1 -1 0 max 1 1 2 texture a sides 16";
+    for round in [
+        pillar,
+        "arch min -1 -1 0 max 1 1 2 texture a from -90 to 90 thickness 0.3 sides 8",
+        "sphere min -1 -1 0.3 max 1 1 2.3 texture a sides 16",
+    ] {
+        let step = steps(round);
+        assert!(step < 2.0, "{round}: {step}");
+    }
+    assert!(steps(&format!("{pillar} sharp")) > 10.0);
+}
+
+/// Also in the middle of a side, light arrives as on the curve.
+#[test]
+fn curves_get_the_light_of_where_they_seem_to_face() {
+    let level = lit("sun direction -1 0 0 color 255 255 255 brightness 1
+        cylinder min -1 -1 0 max 1 1 1 texture a sides 8");
+    // The side from 0 to 45 degrees.
+    let at = |degrees: f32| Vec2::from_angle(degrees.to_radians());
+    let normal = at(22.5).extend(0.0);
+    let (from, to) = (at(0.0).extend(0.5), at(45.0).extend(0.5));
+    for part in [0.25, 0.5, 0.75] {
+        let light = light_at(&level, from.lerp(to, part), normal).unwrap().x;
+        let expected = at(45.0 * part).x;
+        assert!(
+            (light - expected).abs() < 0.03,
+            "{part}: {light} {expected}"
+        );
+    }
+}
+
 #[test]
 fn threads_change_nothing_and_progress_does_not_either() {
     let map = parse(&two_rooms("box min 0 -2 0 max 0.2 4 3 texture a turn 9"));
@@ -420,7 +533,7 @@ fn light_is_the_same_on_every_computer() {
         .fold(0xcbf29ce484222325, |sum: u64, byte| {
             (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    assert_eq!(checksum, 0xb15e67c3c64a5a84, "{checksum:#x}");
+    assert_eq!(checksum, 0x01108f4d8fcad917, "{checksum:#x}");
 }
 
 /// The slowest case for a refusal: every line passes through all shapes.
@@ -570,5 +683,44 @@ fn waters_that_overlap_have_one_surface() {
     ] {
         let area = area(waters);
         assert!((area - expected).abs() < 1e-3, "{waters:?}: {area}");
+    }
+}
+
+/// How bright it is in the air, from all sides together.
+fn air(level: &Level, x: f32, y: f32, z: f32) -> f32 {
+    let cube = level.air.light(Vec3::new(x, y, z));
+    cube.expect("a probe is near").iter().sum::<Vec3>().x / 6.0
+}
+
+#[test]
+fn the_air_is_as_bright_as_what_is_around_it() {
+    for settings in [FULL, PREVIEW] {
+        let level = build(&parse(ROOM), &[], settings).unwrap();
+        for (x, y) in [(1.5, 0.0), (3.0, 2.0), (0.0, 0.0)] {
+            let cube = level.air.light(Vec3::new(x, y, 0.1)).unwrap();
+            let (above, floor) = (cube[4].x, floor(&level, x, y).sqrt());
+            assert!((above - floor).abs() < 0.2, "{x} {y}: {above} {floor}");
+            // Only the floor sends light up, and the shelf hides the lamp in the middle.
+            assert!(cube[5].x < above || x == 0.0, "{cube:?}");
+        }
+        assert!(level.air.light(Vec3::splat(100.0)).is_none());
+        assert!(level.air.light(Vec3::splat(f32::NAN)).is_none());
+    }
+}
+
+#[test]
+fn light_in_the_air_changes_smoothly_through_a_door_and_not_through_walls() {
+    let door = "box min 0 -4 0 max 0.2 1 3 texture a\nbox min 0 2.5 0 max 0.2 4 3 texture a";
+    let rooms = |wall| two_rooms(wall).replace("brightness 100", "brightness 0.5");
+    let level = lit(&rooms(door));
+    let along = (0..=90).map(|i| air(&level, i as f32 * 0.1 - 4.5, 1.75, 1.2));
+    let along: Vec<f32> = along.collect();
+    assert!(along[20] > along[90] * 2.0, "{along:?}");
+    for pair in along.windows(2) {
+        assert!((pair[0] - pair[1]).abs() < 0.15, "{along:?}");
+    }
+    let closed = lit(&rooms("box min 0 -4 0 max 0.2 4 3 texture a"));
+    for x in [0.3, 0.6, 2.0, 4.8] {
+        assert_eq!(air(&closed, x, 1.0, 1.0), 0.0, "{x}");
     }
 }

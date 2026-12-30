@@ -59,6 +59,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
+        "game_client::air::Lit::new",
+        "takes a level that Level::decode checked",
+    ),
+    (
         "game_client::loading::Contents::load",
         "leaves the map to map_build",
     ),
@@ -77,6 +81,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "game_client::scene::Scene::load",
         "leaves the map to map_build",
+    ),
+    (
+        "game_client::sky::Backdrop::for_map",
+        "takes a map that was checked, and leaves its picture to content",
     ),
     (
         "game_client::sounds::Sounds::follow",

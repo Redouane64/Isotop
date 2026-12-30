@@ -62,7 +62,8 @@ pub trait Program: Send {
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// For loading, and for each call. It includes what the engine's functions
-    /// take, though nothing interrupts those.
+    /// take, though nothing interrupts those. A language may leave out pauses that
+    /// the system made, as long as it stops a script soon in any case.
     pub time: Duration,
     /// Bytes for everything the script has and remembers. The values it gives to
     /// the engine in one call count too, because each of them is a copy.

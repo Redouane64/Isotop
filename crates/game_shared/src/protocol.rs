@@ -14,7 +14,7 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds when there are any
+//!            <------------   Snapshot, and Sounds and Effects when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -30,10 +30,10 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{MAX_SOUNDS, Sound};
+use world::{Effect, EffectKind, MAX_SOUNDS, Sound};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 11;
+pub const VERSION: u16 = 12;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -45,6 +45,8 @@ pub const MAX_NAME: usize = 64;
 pub const MAX_MOTIONS: usize = 10;
 /// Pressed buttons in one snapshot, for the same reason.
 pub const MAX_PRESSES: usize = 4;
+/// Effects in one packet. More messages of the greatest length would not fit.
+pub const MAX_EFFECTS: usize = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -93,6 +95,12 @@ pub enum ToClient {
     Sounds {
         session: u64,
         sounds: Vec<Played>,
+    },
+    /// What this player sees besides the world, each in several packets too. At
+    /// most [`MAX_EFFECTS`], which began in this order.
+    Effects {
+        session: u64,
+        effects: Vec<Shown>,
     },
     Bye {
         session: u64,
@@ -160,6 +168,15 @@ pub struct Played {
     pub sound: Sound,
 }
 
+/// An effect that logic on the server showed. Its number says as much as that of a
+/// sound, and counts for itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub tick: u32,
+    pub number: u8,
+    pub effect: Effect,
+}
+
 /// Why a packet was not understood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
@@ -211,6 +228,18 @@ impl Writer {
         self.0.push(text.len() as u8);
         self.0.extend(text.as_bytes());
         self
+    }
+    fn effect(self, effect: &Effect) -> Self {
+        let w = self.f32(effect.seconds());
+        match effect.kind() {
+            EffectKind::Flash([r, g, b]) => w.u8(0).u8(*r).u8(*g).u8(*b),
+            EffectKind::Shake {
+                place,
+                strength,
+                range,
+            } => w.u8(1).vec3(*place).f32(*strength).f32(*range),
+            EffectKind::Message(text) => w.u8(2).text(text),
+        }
     }
     fn motion(self, motion: Motion) -> Self {
         let w = self.vec3(motion.end());
@@ -274,6 +303,22 @@ impl<'a> Reader<'a> {
     fn vec3(&mut self) -> Result<Vec3, Invalid> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
     }
+    fn effect(&mut self) -> Result<Effect, Invalid> {
+        let seconds = self.f32()?;
+        let effect = match self.u8()? {
+            0 => Effect::flash(self.array()?, seconds),
+            1 => Effect::shake(self.vec3()?, self.f32()?, seconds, self.f32()?),
+            2 => {
+                let text = self.text(Effect::MAX_TEXT)?;
+                // A server has already removed what is not plain text.
+                let is_plain = |effect: &Effect| *effect.kind() == EffectKind::Message(text.into());
+                let effect = Effect::message(text, seconds);
+                return effect.ok().filter(is_plain).ok_or(Invalid::Malformed);
+            }
+            _ => return Err(Invalid::Malformed),
+        };
+        effect.map_err(|_| Invalid::Malformed)
+    }
     fn motion(&mut self) -> Result<Motion, Invalid> {
         let to = self.vec3()?;
         let motion = if self.flags(1)? != 0 {
@@ -324,6 +369,7 @@ const WELCOME: u8 = 130;
 const SNAPSHOT: u8 = 131;
 const SERVER_BYE: u8 = 132;
 const SOUNDS: u8 = 133;
+const EFFECTS: u8 = 134;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -474,6 +520,13 @@ impl ToClient {
                 };
                 sounds.iter().fold(w, add).0
             }
+            Self::Effects { session, effects } => {
+                let w = Writer::new(EFFECTS).u64(*session).u8(effects.len() as u8);
+                let add = |w: Writer, shown: &Shown| {
+                    w.u32(shown.tick).u8(shown.number).effect(&shown.effect)
+                };
+                effects.iter().fold(w, add).0
+            }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
     }
@@ -575,6 +628,19 @@ impl ToClient {
                 }
                 Self::Sounds { session, sounds }
             }
+            EFFECTS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_EFFECTS)?;
+                let mut effects = Vec::with_capacity(count);
+                for _ in 0..count {
+                    effects.push(Shown {
+                        tick: r.u32()?,
+                        number: r.u8()?,
+                        effect: r.effect()?,
+                    });
+                }
+                Self::Effects { session, effects }
+            }
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -662,8 +728,29 @@ mod tests {
                 session: 1,
                 sounds: (0..MAX_SOUNDS as u8).map(played).collect(),
             },
+            effects(vec![
+                Effect::message(&"é".repeat(Effect::MAX_TEXT / 2), 60.0)
+                    .unwrap();
+                MAX_EFFECTS
+            ]),
+            effects(vec![
+                Effect::flash([255, 0, 7], 0.5).unwrap(),
+                Effect::shake(Vec3::new(1.0, -2.0, 3.0), 2.5, 1.5, 40.0).unwrap(),
+            ]),
             ToClient::Bye { session: 3 },
         ]
+    }
+
+    fn effects(effects: Vec<Effect>) -> ToClient {
+        let shown = effects.into_iter().zip(0..).map(|(effect, number)| Shown {
+            tick: 5,
+            number,
+            effect,
+        });
+        ToClient::Effects {
+            session: 1,
+            effects: shown.collect(),
+        }
     }
 
     fn played(number: u8) -> Played {
@@ -711,6 +798,36 @@ mod tests {
             assert_eq!(packet, Err(Invalid::Malformed), "{bad}");
         }
         assert_eq!(with(5 + 8, &[255]), Err(Invalid::Malformed));
+    }
+
+    #[test]
+    fn effects_that_no_server_can_show_are_refused() {
+        // After the start of a packet, the session, the count, the tick and the
+        // number come the seconds and the kind.
+        let seconds = 5 + 8 + 1 + 4 + 1;
+        let kind = seconds + 4;
+        let check = |effect: Effect, at: usize, bytes: &[u8], is_good: bool| {
+            let mut packet = effects(vec![effect]).encode();
+            packet[at..at + bytes.len()].copy_from_slice(bytes);
+            let result = ToClient::decode(&packet);
+            assert_eq!(result.is_ok(), is_good, "{bytes:?} at {at}: {result:?}");
+        };
+        let flash = || Effect::flash([1, 2, 3], 1.0).unwrap();
+        let shake = || Effect::shake(Vec3::X, 1.0, 1.0, 1.0).unwrap();
+        let message = || Effect::message("abc", 1.0).unwrap();
+        check(flash(), seconds, &2f32.to_le_bytes(), true);
+        for bad in [0.0f32, -1.0, f32::NAN, 61.0] {
+            check(flash(), seconds, &bad.to_le_bytes(), false);
+            for at in [kind + 1 + 12, kind + 1 + 16] {
+                check(shake(), at, &(bad * 100.0).to_le_bytes(), false);
+            }
+        }
+        check(flash(), kind, &[3], false);
+        check(message(), kind + 2, b"x\"y", true);
+        for bad in [&b"\n"[..], b"\0", b"\x1b", b"\xff", b"   "] {
+            check(message(), kind + 2, bad, false);
+        }
+        check(flash(), 5 + 8, &[255], false);
     }
 
     #[test]

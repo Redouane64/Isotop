@@ -11,9 +11,9 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
-use crate::ears::Ears;
 use crate::glide::Glide;
 use crate::movers::{Break, Movers};
+use crate::news::News;
 use crate::scene::Figure;
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
@@ -120,7 +120,8 @@ struct World {
     clock: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
-    ears: Ears,
+    sounds: News<world::Sound>,
+    effects: News<world::Effect>,
 }
 
 struct Sent {
@@ -150,10 +151,13 @@ struct Seen {
 }
 
 impl Seen {
-    /// How far the mover has taken the player since, if it still exists.
+    /// How far the mover has taken the player since, unless it was or is hidden.
     fn carried(&self, place: impl Fn(usize) -> Vec3) -> Vec3 {
+        let gone = Motion::gone().end();
         match self.riding {
-            Some((mover, before)) if place(mover) != Motion::gone().end() => place(mover) - before,
+            Some((mover, before)) if before != gone && place(mover) != gone => {
+                place(mover) - before
+            }
             _ => Vec3::ZERO,
         }
     }
@@ -325,14 +329,30 @@ impl Session {
                     clock: 0.0,
                     others: BTreeMap::new(),
                     movers,
-                    ears: Ears::default(),
+                    sounds: News::default(),
+                    effects: News::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
                 world.apply(now, snapshot);
             }
             (ToClient::Sounds { session, sounds }, Some(world)) if session == world.session => {
-                world.ears.hear(world.snapshot_tick, sounds);
+                for Played {
+                    tick,
+                    number,
+                    sound,
+                } in sounds
+                {
+                    world.sounds.hear(world.snapshot_tick, tick, number, sound);
+                }
+            }
+            (ToClient::Effects { session, effects }, Some(world)) if session == world.session => {
+                for shown in effects {
+                    let (tick, number) = (shown.tick, shown.number);
+                    world
+                        .effects
+                        .hear(world.snapshot_tick, tick, number, shown.effect);
+                }
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -369,7 +389,13 @@ impl Session {
     /// follows from the movers.
     pub fn take_sounds(&mut self) -> Vec<world::Sound> {
         let world = self.world.as_mut();
-        world.map_or_else(Vec::new, |world| world.ears.take())
+        world.map_or_else(Vec::new, |world| world.sounds.take())
+    }
+
+    /// What the server showed this player since the last call.
+    pub fn take_effects(&mut self) -> Vec<world::Effect> {
+        let world = self.world.as_mut();
+        world.map_or_else(Vec::new, |world| world.effects.take())
     }
 
     /// What broke since the last call, and since this player joined.

@@ -103,10 +103,11 @@ The game describes what to draw, and the renderer decides how. The interface sit
 **What crosses the interface**
 
 - Meshes, textures and lightmaps, handed over once and then referred to by id
-- A short, fixed list of materials, such as lightmapped, unlit, model, sprite, water and sky. A [material file](materials.md) sets their transparency, glow, scale and movement.
+- A short, fixed list of materials, such as lightmapped, unlit, model, sprite and water. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
 - One order for blended surfaces, from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
+- The sky, which `Frame::sky` describes by its colors, the sun and a picture around the horizon
 - Fog, which `Frame::fog` describes by its color and distances
 - Each frame: a camera and a list of things to draw
 - A screenshot request, which tests and coding agents use
@@ -146,8 +147,10 @@ The cost of this design is that a new visual effect must be written once for eac
 The crate `map_build` calculates the light of a map once and keeps it in lightmaps, so it costs nearly nothing while playing. Lightmaps go through the renderer interface as plain pictures.
 
 1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces of one shape share their corners, so no gaps open between them. Those of two shapes don't yet: along the foot of a wall, a single pixel can show what is behind.
-2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft.
-3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
+2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft. Points for the sun, for other lamps and for bounced light have their own distances, because sunlight costs little and has the sharpest shadows. For other lamps, 16 rays from a block of 4 by 4 points come first: a lamp that is hidden from all of them, or in view of all, needs no rays from each point.
+3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart, which neighbouring pieces share. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
+4. **Seams:** where pieces look like one surface, in one plane or around a curve, their light is changed as little as possible until both sides of the edge agree. On a curve, light arrives as if the surface faced where its smooth normals point, but rays start above the flat face, so nothing leaks.
+5. **Light in the air:** probes 1 metre apart, or further in large maps, keep the light that arrives from six sides near everything solid. Players, broken pieces and moving parts take theirs from the probes around them that no wall separates from the nearest one. A moving part multiplies its lightmap by how much brighter or darker the air is than where the map puts it.
 
 | Choice | Reason |
 | --- | --- |

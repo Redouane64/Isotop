@@ -211,6 +211,37 @@ fn hidden_rooms_are_not_drawn_and_leaks_are_reported() {
 }
 
 #[test]
+fn shapes_that_flicker_are_reported_with_their_lines() {
+    let agent = Agent::new("flicker");
+    agent.create_game();
+    let mut map = String::from(
+        "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a\n\
+         box min 0 0 -0.5 max 3 2 0 texture b\n",
+    );
+    let warnings = |map: &str| {
+        fs::write(agent.0.join("game/maps/start.map"), map).unwrap();
+        let compiled = agent.done(&["compile-map", "--folder", "game", "--quality", "preview"]);
+        let all = compiled["warnings"].as_array().unwrap().clone();
+        let is_flicker = |w: &Value| w["message"].as_str().unwrap().contains("flicker");
+        all.into_iter().filter(is_flicker).collect::<Vec<_>>()
+    };
+    let found = warnings(&map);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["file"], "game/maps/start.map");
+    assert_eq!(found[0]["line"], 4);
+    let message = found[0]["message"].as_str().unwrap();
+    let expected = "the shapes on lines 3 and 4 flicker at 1.5 1 0: 6.0 m\u{b2}";
+    assert!(message.starts_with(expected), "{message}");
+    // Only the worst are listed.
+    for y in 0..24 {
+        map += &format!("box min -5 {y}e-1 -0.5 max -4 {y}.5e-1 0 texture b\n");
+    }
+    let found = warnings(&map);
+    assert_eq!(found.len(), 21);
+    assert_eq!(found[20]["message"], "5 more pairs of shapes flicker");
+}
+
+#[test]
 fn errors_name_the_file_the_line_and_a_fix() {
     let agent = Agent::new("errors");
     agent.create_game();
@@ -224,7 +255,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder, water or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -234,7 +265,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder, water or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity\n"
     );
 
     // Spawns where nobody could play.
@@ -546,6 +577,54 @@ fn scripted_moves_use_a_button() {
     };
     assert!(end(false) < 0.0);
     assert!(end(true) > 1.0);
+}
+
+#[test]
+fn a_picture_shows_the_effects_that_the_player_sees() {
+    let agent = Agent::new("effects");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\n\
+        box min 5 -9 0 max 6 9 9 texture tiles\nentity bomb name bomb";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let script = "entity_type('bomb', 'x')\nstate('done', false, 'x')\nfunction tick(self)
+        if time() < 1 or get(self, 'done') then return end
+        set(self, 'done', true)
+        flash_screen(vector.create(255, 0, 0), 1)
+        shake_screen(vector.zero, 5, 4)
+        show_message('The bomb went off', 3)
+    end";
+    fs::create_dir_all(agent.0.join("game/scripts")).unwrap();
+    fs::write(agent.0.join("game/scripts/bomb.luau"), script).unwrap();
+    agent.done(&[
+        "screenshot",
+        "--folder",
+        "game",
+        "--renderer",
+        "soft",
+        "--output",
+        "over.png",
+        "--moves",
+        r#"[{ "seconds": 1.2 }, { "seconds": 1 }, { "seconds": 3 }]"#,
+        "--also",
+        r#"[{ "after": 0, "output": "before.png" },
+            { "after": 1, "output": "flash.png" },
+            { "after": 1, "output": "side.png", "position": [0, -4, 1], "facing": 0 },
+            { "after": 2, "output": "message.png" }]"#,
+    ]);
+    let is_red = |file| {
+        let place = (600 * 1280 + 640) * 4;
+        let [r, g, _] = agent.picture(file)[place..place + 3] else {
+            unreachable!()
+        };
+        r > 200 && g < 100
+    };
+    assert!(is_red("flash.png"));
+    assert!(!is_red("side.png") && !is_red("message.png"));
+    // Everything is over in the end.
+    let before = agent.picture("before.png");
+    assert_ne!(before, agent.picture("message.png"));
+    assert_eq!(before, agent.picture("over.png"));
 }
 
 #[test]

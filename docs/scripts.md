@@ -38,12 +38,17 @@ A script defines one type. The part outside its functions describes the type, an
 
 | Function | When |
 |---|---|
+| `started(self)` | The entity is new: this is its first step |
 | `activated(self)` | Something activated it, such as a button. Others can only link to types with this function. |
 | `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off. |
 | `released(self)` | The last player who held the use key let go, turned away or left. It also gets `use`. |
 | `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to` again to go on. |
+| `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
+| `touched(self, player)` | A player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
+| `stepped_on(self, player)` | A player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
+| `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
-| `tick(self)` | At every step of the game, 60 times a second. Leave it out if you can. |
+| `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |
 
 [Functions for scripts](script-functions.md) lists everything that they can call.
 
@@ -88,6 +93,8 @@ Scripts get players from `players`, `trace` and `user`, which tells who used or 
 
 A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because these are gone when a saved game is loaded.
 
+`show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near an explosion. They change neither the aim nor the way anyone walks.
+
 ## Mistakes
 
 The log names the file and the line, and `compile-map` lists what it finds without playing:
@@ -112,10 +119,12 @@ Lists, such as the one from `find_all`, are ordinary tables that count from 1. E
 The server never waits long for scripts:
 
 - **Time:** all scripts together get 4 of the 16.7 milliseconds of a step. When they are over, the other entities wait for the next step and go first there. So slow scripts run less often, but don't slow the game.
-- **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again after a rest. Its entities do nothing meanwhile. Each rest is twice as long as the last, up to about a minute, until the script has worked for a minute.
+- **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again after a rest. Its entities do nothing meanwhile. Each rest is twice as long as the last, up to about a minute, until the script has worked for a minute. When the computer is busy with other programs, that is not the script's fault: a pause counts as 1 millisecond at most. But after 50 milliseconds, without the longest pause, the call ends in any case.
+- **After the rest**, the call that was stopped is made again, twice at most, but not `tick`. What else happened meanwhile, such as a press, is told then. So a door doesn't stay half open. A call can be stopped anywhere, so let functions change what the entity remembers last, after `move_to` and `set_timer`.
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
+- **Effects:** each player gets the last 5 flashes, shakes and messages of the last third of a second, and sees at most 3 flashes in a second.
 - **Lines:** `trace` counts like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
 - **The log:** 100 lines a minute for all scripts together.
 

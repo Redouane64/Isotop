@@ -112,6 +112,8 @@ fn middle(positions: impl Iterator<Item = [f32; 3]> + Clone) -> Vec3 {
 pub enum Wrap {
     Repeat,
     Clamp,
+    /// Repeats sideways, and ends at the top and the bottom.
+    Around,
 }
 
 /// RGBA, 8 bits per channel. Backends blend the four nearest pixels.
@@ -175,12 +177,14 @@ pub enum Material {
         albedo: TextureId,
     },
     /// The color of the albedo times the light. The light is the lightmap times
-    /// `MAX_LIGHT`, plus `glow`.
+    /// `MAX_LIGHT` and `tint`, plus `glow`.
     Lightmapped {
         albedo: TextureId,
         lightmap: TextureId,
         transparency: Transparency,
-        glow: f32,
+        /// Red, green and blue, as for `glow`.
+        tint: Vec3,
+        glow: Vec3,
         /// The albedo is read at the mesh's `uv` times `uv_scale` plus `uv_offset`.
         uv_scale: f32,
         uv_offset: [f32; 2],
@@ -188,7 +192,7 @@ pub enum Material {
     /// The surface of water, which is level and can be seen from both sides, if the
     /// mesh has triangles for both. The albedo is read at `at + WAVE * sin(TAU *
     /// (at.yx + wave))`, where `at` is the mesh's `uv` times `uv_scale` plus
-    /// `uv_offset`. Its light is as for `Lightmapped`, and it is always blended.
+    /// `uv_offset`. Its light is as for `Lightmapped` without `tint`, and it is always blended.
     Water {
         albedo: TextureId,
         lightmap: TextureId,
@@ -287,6 +291,67 @@ impl Camera {
         let (sp, cp) = self.pitch.sin_cos();
         Mat4::look_to_rh(self.position, Vec3::new(cy * cp, sy * cp, sp), Vec3::Z)
     }
+
+    /// The ways to look for the middle of a picture, and how they change from there
+    /// to its right and to its upper edge. They are not 1 long.
+    pub fn rays(&self, aspect: f32) -> [Vec3; 3] {
+        let view = self.view();
+        let up = (self.fov_y / 2.0).tan();
+        let right = view.row(0).truncate() * up * aspect;
+        [-view.row(2).truncate(), right, view.row(1).truncate() * up]
+    }
+}
+
+/// What is infinitely far away in every direction. Everything else is drawn in
+/// front of it, and fog hides it. For a way to look `way`, 1 long:
+///
+/// 1. The color goes from `horizon` to `top`, by `1 - (1 - way.z)²`.
+/// 2. The sun is added, at most up to white.
+/// 3. The panorama is blended with it.
+/// 4. Below the horizon, all that goes over to `ground`: smoothly, until `way.z`
+///    is `-Sky::HAZE`. Until there, it is as right at the horizon.
+///
+/// "Smoothly" is `t² * (3 - 2t)`, where `t` goes from 0 to 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Sky {
+    pub horizon: [f32; 3],
+    pub top: [f32; 3],
+    pub ground: [f32; 3],
+    pub sun: Option<SkySun>,
+    pub panorama: Option<Panorama>,
+}
+
+/// With `far`, the distance between `way` and `towards`, its color counts once
+/// inside `DISC` and smoothly fades until `EDGE`. The glow around it adds
+/// `GLOW_SHARE * (1 - far / GLOW)⁴`.
+#[derive(Clone, Copy, Debug)]
+pub struct SkySun {
+    /// 1 long.
+    pub towards: Vec3,
+    pub color: [f32; 3],
+}
+
+/// A picture that goes once around the horizon, with its lower edge on it and its
+/// middle where `yaw` is 0. Its largest version is read everywhere, so it needs
+/// no smaller ones. Its alpha says how much it hides, and in its upper quarter it
+/// also fades out evenly.
+#[derive(Clone, Copy, Debug)]
+pub struct Panorama {
+    /// Wraps `Around`.
+    pub texture: TextureId,
+    /// How far up it reaches, in radians: at most a quarter turn.
+    pub height: f32,
+}
+
+impl Sky {
+    pub const HAZE: f32 = 0.15;
+}
+
+impl SkySun {
+    pub const DISC: f32 = 0.022;
+    pub const EDGE: f32 = 0.03;
+    pub const GLOW: f32 = 0.7;
+    pub const GLOW_SHARE: f32 = 0.5;
 }
 
 /// Hides everything behind its color, more with the distance along the way the
@@ -312,8 +377,10 @@ impl Fog {
 
 pub struct Frame<'a> {
     pub camera: Camera,
-    /// What is seen where nothing is drawn. With fog, that is its color instead.
+    /// What is seen where nothing is drawn, without a sky. With fog, that is its
+    /// color instead.
     pub clear: [f32; 3],
+    pub sky: Option<Sky>,
     pub fog: Option<Fog>,
     pub draws: &'a [Draw<'a>],
     pub overlay: &'a Overlay,
@@ -384,7 +451,12 @@ impl<'a> Frame<'a> {
         self.fog.map_or(self.clear, |fog| fog.color)
     }
 
-    /// The order in which every backend draws: first what is not blended, as
+    /// The sky, unless fog hides it.
+    pub fn visible_sky(&self) -> Option<&Sky> {
+        self.sky.as_ref().filter(|_| self.fog.is_none())
+    }
+
+    /// The order in which every backend draws, after the sky: first what is not blended, as
     /// listed. Then what is, from the furthest to the nearest. What counts is
     /// the distance from the camera to the `middle` of the mesh, wherever its
     /// bones move it, and equally far ones stay as listed. So a blended mesh
@@ -555,7 +627,8 @@ mod tests {
                 albedo: TextureId(1),
                 lightmap: TextureId(1),
                 transparency,
-                glow: 0.0,
+                tint: Vec3::ONE,
+                glow: Vec3::ZERO,
                 uv_scale: 1.0,
                 uv_offset: [0.0; 2],
             },
@@ -580,6 +653,7 @@ mod tests {
                 far: 10.0,
             },
             clear: [0.0; 3],
+            sky: None,
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
@@ -636,6 +710,7 @@ mod tests {
                     far: 10.0,
                 },
                 clear: [0.0; 3],
+                sky: None,
                 fog: None,
                 draws: &draws,
                 overlay: &Overlay::default(),

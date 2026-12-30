@@ -4,7 +4,8 @@
 //! Prepares a map on a thread of its own. Meanwhile frames go on, and with them
 //! the connection, because a server drops a client that stays silent.
 
-use assets::{Assets, Error, Material, Model, Texture};
+use crate::sky::Backdrop;
+use assets::{Assets, Error, Material, Model, Texture, Transparency};
 use content::Found;
 use map_api::{Brush, Map, Volume};
 use map_build::{Level, Quality, Settings};
@@ -24,8 +25,7 @@ pub struct Contents {
     /// In the order of `Map::textures`.
     pub(crate) surfaces: Vec<Surface>,
     pub level: Level,
-    /// The color of the sky, as a screen shows it.
-    pub(crate) sky: [f32; 3],
+    pub(crate) sky: Option<Backdrop>,
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
     pub(crate) volumes: Vec<Volume>,
@@ -61,6 +61,11 @@ impl Contents {
                 return Err("the map is no longer needed".into());
             }
         }
+        let sky = Backdrop::for_map(map, assets);
+        bytes += sky.as_ref().map_or(0, Backdrop::bytes);
+        if bytes > MAX_TEXTURE_BYTES {
+            return Err(TOO_MANY_TEXTURES.into());
+        }
         let looks = surfaces.iter();
         let looks = looks.map(|s| map_build::Surface::new(s.material.get(), s.texture.get()));
         let looks: Vec<_> = looks.collect();
@@ -75,16 +80,24 @@ impl Contents {
             volumes: map.volumes.clone(),
             surfaces,
             player: hitboxes::player_model(assets),
-            sky: map.sky.to_array().map(|light| light.sqrt().min(1.0)),
+            sky,
             level: level.map_err(|error| error.to_string())?,
         })
+    }
+
+    /// For each of the map's textures, whether anything behind it can be seen.
+    pub fn see_through(&self) -> Vec<bool> {
+        let materials = self.surfaces.iter().map(|surface| surface.material.get());
+        let see_through = materials.map(|m| m.transparency != Transparency::None);
+        see_through.collect()
     }
 
     /// The files of materials and textures that have a problem, and what it is.
     /// No file comes twice.
     pub fn problems(&self) -> Vec<(&str, Error)> {
         let mut problems: Vec<(&str, Error)> = Vec::new();
-        for surface in &self.surfaces {
+        let sky = self.sky.iter().flat_map(|sky| &sky.panorama);
+        for surface in self.surfaces.iter().chain(sky) {
             let both = [surface.material.problem(), surface.texture.problem()];
             for (file, error) in both.into_iter().flatten() {
                 if problems.iter().all(|(other, _)| *other != file) {

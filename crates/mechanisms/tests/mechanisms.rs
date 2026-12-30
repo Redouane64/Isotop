@@ -391,3 +391,50 @@ fn a_train_waits_at_a_stop_even_if_the_next_is_in_the_same_place() {
     run(&mut world, 2.0);
     assert_eq!(train(&world), Vec3::new(3.0, 0.0, 0.0));
 }
+
+#[test]
+fn a_door_that_starts_away_closes_and_opens_again() {
+    let mut world = world(
+        "entity door name door starts_away true speed 5 wait 1
+        box min 5 0 0 max 6 1 2 texture a entity door
+        entity door name gate starts_away true speed 5 wait -1
+        box min 5 5 0 max 6 6 2 texture a entity gate",
+    );
+    world.step();
+    assert_eq!(
+        world.body(find(&world, "door")).unwrap().motion.path(),
+        None
+    );
+    for _ in 0..2 {
+        run(&mut world, 3.0);
+        assert_eq!([height(&world, "door"), height(&world, "gate")], [2.5; 2]);
+        activate(&mut world, "door");
+        activate(&mut world, "gate");
+        run(&mut world, 1.0);
+        assert_eq!([height(&world, "door"), height(&world, "gate")], [0.0; 2]);
+        run(&mut world, 3.0);
+        assert_eq!([height(&world, "door"), height(&world, "gate")], [2.5, 0.0]);
+        activate(&mut world, "gate");
+    }
+}
+
+#[test]
+fn nobody_touches_what_is_hidden() {
+    let mut world = world(
+        "entity breakable name pane touch true
+        box min 0.5 -1 0 max 1 1 2 texture a entity pane",
+    );
+    let pane = find(&world, "pane");
+    world.body_mut(pane).unwrap().hidden = true;
+    stand(&mut world, [0.1, 0.0, 0.0]);
+    world.step();
+    assert!(world.contains(pane));
+    // It still waits to appear.
+    world.body_mut(pane).unwrap().hidden = false;
+    world.body_mut(pane).unwrap().is_there = false;
+    world.step();
+    assert!(world.contains(pane));
+    world.body_mut(pane).unwrap().is_there = true;
+    world.step();
+    assert!(!world.contains(pane));
+}

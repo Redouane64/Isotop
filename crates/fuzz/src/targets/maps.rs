@@ -17,7 +17,20 @@ const WORDS: Shape = Shape::Text(&[
     "box",
     "wedge",
     "cylinder",
+    "arch",
+    "sphere",
+    "hull",
+    "along",
+    "from",
+    "to",
+    "thickness",
     "sides",
+    "top",
+    "wrap",
+    "smooth",
+    "sharp",
+    "x",
+    "z",
     "ladder",
     "water",
     "light",
@@ -48,6 +61,8 @@ const WORDS: Shape = Shape::Text(&[
     "cone",
     "sky",
     "sun",
+    "top",
+    "horizon",
     "direction",
     "facing",
     "crate",
@@ -69,7 +84,7 @@ const SMALL: &str = "isotope-map 1
 ambient 10 20 30
 light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
 light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
-sky color 100 150 255 brightness 0.5
+sky color 100 150 255 brightness 0.5 top 60 90 200 horizon 200 210 230 texture dunes
 sun direction 1 2 -3 color 255 255 200 brightness 2
 spawn at 0 0 0 facing 90
 spawn at 2 2 1
@@ -78,6 +93,10 @@ box min 1 -1 0 max 2 0 1 texture crate fit turn 30
 wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5 shift 0.25 0
 wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
 cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
+cylinder min 2 1 2 max 3 2 3 texture crate along x sides 5 top 0 wrap 2 smooth
+arch min -2 2 0 max 0 4 1 texture ramp along y from 0 to 180 thickness 0.2 sides 3 fit
+sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall
@@ -109,7 +128,8 @@ pub const TEXT: Target = Target {
     seeds,
     // Some are too long.
     max_len: map_api::MAX_FILE_BYTES + 100,
-    max_memory: 64 << 20,
+    // The most shapes with the most sides take 66 MB.
+    max_memory: 96 << 20,
     max_time: Duration::from_secs(10),
     run: |input| {
         let Ok(map) = map_text::parse(input) else {
@@ -124,6 +144,7 @@ pub const BUILD: Target = Target {
     name: "map_build",
     readers: &[
         "map_build::build",
+        "map_build::flicker::flickers",
         "map_build::lamps::all",
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
@@ -152,6 +173,12 @@ pub const BUILD: Target = Target {
             return false;
         };
         check_level(&level);
+        let see_through: Vec<_> = surfaces.iter().map(Surface::is_see_through).collect();
+        for flicker in map_build::flickers(&map, &see_through, &level.visibility) {
+            let [a, b] = flicker.brushes;
+            assert!(a < b && b < map.brushes.len());
+            assert!(flicker.place.is_finite() && flicker.area > 0.0);
+        }
         assert!(level.parts.iter().all(|p| p.texture < map.textures.len()));
         let mut movers = level.parts.iter().filter_map(|p| p.mover);
         assert!(movers.all(|mover| mover < map.movers.len()));
@@ -258,10 +285,15 @@ pub const LEVEL: Target = Target {
             vertices: vec![vertex(0., 0.), vertex(4., 0.), vertex(4., 4.)],
             indices: vec![0, 1, 2],
         };
+        let block = "isotope-map 1\nspawn at 0 0 2\nbox min 0 0 0 max 2 1 1 texture a";
+        let block = map_text::parse(block.as_bytes()).unwrap();
+        let settings = Settings::new(Quality::Preview);
+        let air = map_build::build(&block, &[], settings).unwrap().air;
         let level = |parts| Level {
             parts,
             pages: vec![vec![0; PAGE_BYTES]],
             visibility: visibility.clone(),
+            air: air.clone(),
         };
         [level(vec![part(0), part(9)]), level(vec![])]
             .map(|level| without_pages(&level.encode()).into())
@@ -296,6 +328,8 @@ fn check_level(level: &Level) {
         let area = visibility.area(eye);
         assert!(area.is_none_or(|area| visibility.visible(area).has(area)));
         assert!(visibility.sees_box(eye, eye, eye));
+        let light = level.air.light(eye).into_iter().flatten();
+        assert!(light.into_iter().all(|side| side.is_finite()));
     }
     assert!(level.pages.iter().all(|p| p.len() == PAGE_BYTES));
     for part in &level.parts {

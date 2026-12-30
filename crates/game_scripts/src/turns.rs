@@ -3,6 +3,12 @@
 
 use std::time::Duration;
 
+/// Steps in a second, and in how many of them entities have to wait before it is
+/// worth a line in the log. A computer that pauses the game now and then is no
+/// reason for one.
+const SECOND: u64 = 60;
+const OFTEN: u32 = 15;
+
 /// Decides which entities may run their script. The world asks for each of them
 /// once a step, always in the same order. When the time is up, the rest waits,
 /// and goes first in the next step. So each gets a turn, however slow others are.
@@ -17,8 +23,10 @@ pub struct Turns {
     skip: usize,
     /// The number of entities before the first one that has to wait.
     waiting: Option<usize>,
-    /// Steps in which some had to wait.
-    crowded: u64,
+    /// Steps of this second in which some had to wait.
+    crowded: u32,
+    /// Seconds in which that happened often.
+    slow_seconds: u64,
 }
 
 impl Turns {
@@ -31,6 +39,7 @@ impl Turns {
             skip: 0,
             waiting: None,
             crowded: 0,
+            slow_seconds: 0,
         }
     }
 
@@ -40,7 +49,11 @@ impl Turns {
             *self = Self {
                 step,
                 skip: self.waiting.unwrap_or(0),
-                crowded: self.crowded,
+                crowded: match step / SECOND == self.step / SECOND {
+                    true => self.crowded,
+                    false => 0,
+                },
+                slow_seconds: self.slow_seconds,
                 ..Self::new(self.limit)
             };
         }
@@ -55,10 +68,11 @@ impl Turns {
         if !has_time && self.waiting.is_none() {
             self.waiting = Some(self.asked - 1);
             self.crowded += 1;
+            self.slow_seconds += u64::from(self.crowded == OFTEN);
             // Ever more rarely, so that it does not fill the log.
-            if self.crowded.is_power_of_two() {
-                let times = self.crowded;
-                tracing::warn!(times, "the scripts are too slow, so they run less often");
+            if self.crowded == OFTEN && self.slow_seconds.is_power_of_two() {
+                let seconds = self.slow_seconds;
+                tracing::warn!(seconds, "the scripts are too slow, so they run less often");
             }
         }
         has_time

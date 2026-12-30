@@ -4,9 +4,14 @@
 //! Isotope's own map format: text that people and coding agents can write, and
 //! that Git can compare. `docs/maps.md` describes it.
 
-use glam::{Vec3, Vec4};
+mod curves;
+mod hull;
+mod shapes;
+
+use glam::Vec3;
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 pub const FORMAT: Format = Format {
@@ -44,12 +49,12 @@ const MAX_MESSAGE: usize = 200;
 /// What is wrong with a line.
 struct Mistake {
     message: String,
-    fix: Option<&'static str>,
+    fix: Option<Cow<'static, str>>,
 }
 
 impl Mistake {
-    fn new(message: String, fix: &'static str) -> Self {
-        let fix = Some(fix);
+    fn new(message: String, fix: impl Into<Cow<'static, str>>) -> Self {
+        let fix = Some(fix.into());
         Self { message, fix }
     }
 
@@ -58,7 +63,7 @@ impl Mistake {
             line: Some(line),
             // It repeats words from the file, which can be megabytes long.
             message: self.message.chars().take(MAX_MESSAGE).collect(),
-            fix: self.fix.map(String::from),
+            fix: self.fix.map(Cow::into_owned),
         }
     }
 }
@@ -309,29 +314,27 @@ fn statement(
         "entity" => entity(map, line, words),
         "ladder" => ladder(map, words),
         "water" => water(map, words),
-        "box" | "wedge" | "cylinder" => {
-            let shape = match kind {
-                "box" => ShapeKind::Box,
-                "wedge" => ShapeKind::Wedge,
-                _ => ShapeKind::Cylinder,
-            };
-            let (brush, entity) = solid(map, shape, words)?;
-            if map.brushes.len() + parts.len() == MAX_BRUSHES {
+        _ if let Some(kind) = shapes::kind(kind) => {
+            let (mut brushes, entity) = kind.make(map, words)?;
+            for brush in &mut brushes {
+                brush.line = Some(line);
+            }
+            if map.brushes.len() + parts.len() + brushes.len() > MAX_BRUSHES {
                 return Err("too many shapes".into());
             }
             match entity {
-                Some(entity) => parts.push(EntityPart {
+                Some(entity) => parts.extend(brushes.into_iter().map(|brush| EntityPart {
                     line,
-                    entity,
+                    entity: entity.clone(),
                     brush,
-                }),
-                None => map.brushes.push(brush),
+                })),
+                None => map.brushes.extend(brushes),
             }
             Ok(())
         }
         _ => Err(Mistake::new(
             format!("unknown statement {kind:?}"),
-            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder, water or entity",
+            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity",
         )),
     }
 }
@@ -395,10 +398,17 @@ fn sky(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
         match name {
             "color" => color = words.color()?,
             "brightness" => brightness = words.brightness()?,
+            "top" => map.backdrop.top = Some(words.color()?),
+            "horizon" => map.backdrop.horizon = Some(words.color()?),
+            "texture" => {
+                let name = words.word("texture")?;
+                check_name("a texture", name)?;
+                map.backdrop.texture = Some(name.into());
+            }
             _ => {
                 return Err(Mistake::new(
                     format!("the sky has no {name:?}"),
-                    "the sky has color and brightness",
+                    "the sky has color, brightness, top, horizon and texture",
                 ));
             }
         }
@@ -552,243 +562,6 @@ fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> 
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ShapeKind {
-    Box,
-    Wedge,
-    Cylinder,
-}
-
-const DEFAULT_SIDES: usize = 12;
-const MIN_SIDES: usize = 3;
-const MAX_SIDES: usize = MAX_FACES - 2;
-
-fn axis_direction(words: &mut Words, what: &str) -> Result<Vec3, String> {
-    match words.word(what)? {
-        "+x" => Ok(Vec3::X),
-        "-x" => Ok(Vec3::NEG_X),
-        "+y" => Ok(Vec3::Y),
-        "-y" => Ok(Vec3::NEG_Y),
-        other => Err(format!("{what} must be +x, -x, +y or -y, not {other:?}")),
-    }
-}
-
-/// Returns the shape, and the name of the entity it belongs to, if any.
-fn solid(
-    map: &mut Map,
-    kind: ShapeKind,
-    words: &mut Words,
-) -> Result<(Brush, Option<String>), Mistake> {
-    let (mut min, mut max, mut texture) = (None, None, None);
-    let (mut rises, mut drops, mut sides_count) = (None, None, DEFAULT_SIDES);
-    let mut entity = None;
-    let (mut fit, mut tile, mut tile_v) = (false, DEFAULT_TILE, None);
-    let (mut shift_u, mut shift_v) = (0.0f32, 0.0f32);
-    let (mut turn, mut pitch, mut roll) = (0.0f32, 0.0f32, 0.0f32);
-    while let Some(name) = words.next() {
-        match name {
-            "min" => min = Some(words.point("min")?),
-            "max" => max = Some(words.point("max")?),
-            "texture" => texture = Some(words.word("texture")?),
-            "tile" => {
-                tile = words.number("tile", 0.01, MAX_COORDINATE)?;
-                fit = false;
-            }
-            "tile-v" => {
-                tile_v = Some(words.number("tile-v", 0.01, MAX_COORDINATE)?);
-                fit = false;
-            }
-            "fit" => {
-                fit = true;
-                tile_v = None;
-            }
-            "shift" => {
-                shift_u = words.number("shift", -MAX_COORDINATE, MAX_COORDINATE)?;
-                shift_v = words.number("shift", -MAX_COORDINATE, MAX_COORDINATE)?;
-            }
-            "entity" => entity = Some(words.text("the name of the entity")?),
-            "turn" => turn = words.number("turn", -360.0, 360.0)?,
-            "pitch" => pitch = words.number("pitch", -360.0, 360.0)?,
-            "roll" => roll = words.number("roll", -360.0, 360.0)?,
-            "rises" if kind == ShapeKind::Wedge => {
-                rises = Some(axis_direction(words, "rises")?);
-            }
-            "drops" if kind == ShapeKind::Wedge => {
-                drops = Some(axis_direction(words, "drops")?);
-            }
-            "sides" if kind == ShapeKind::Cylinder => {
-                let word = words.word("sides")?;
-                match word.parse::<usize>() {
-                    Ok(n) if (MIN_SIDES..=MAX_SIDES).contains(&n) => sides_count = n,
-                    Ok(_) => {
-                        return Err(format!(
-                            "sides must be from {MIN_SIDES} to {MAX_SIDES}, not {word}"
-                        )
-                        .into());
-                    }
-                    Err(_) => {
-                        return Err(format!("sides must be a whole number, not {word:?}").into());
-                    }
-                }
-            }
-            _ => {
-                return Err(Mistake::new(
-                    format!("this shape has no {name:?}"),
-                    match kind {
-                        ShapeKind::Box => {
-                            "a box has min, max, texture, tile, tile-v, fit, shift, turn, pitch, roll and entity"
-                        }
-                        ShapeKind::Wedge => {
-                            "a wedge has min, max, texture, rises or drops, tile, tile-v, fit, shift, turn, pitch, roll and entity"
-                        }
-                        ShapeKind::Cylinder => {
-                            "a cylinder has min, max, texture, sides, tile, tile-v, fit, shift, turn, pitch, roll and entity"
-                        }
-                    },
-                ));
-            }
-        }
-    }
-    let (min, max) = corners(min, max)?;
-    let texture = texture_index(map, need(texture, "texture")?)?;
-    let size = max - min;
-    let middle = (min + max) / 2.0;
-
-    // `f32::sin` and `Quat` differ between systems, and maps must not.
-    let (sr, cr) = libm::sincosf(roll.to_radians());
-    let (sp, cp) = libm::sincosf(pitch.to_radians());
-    let (st, ct) = libm::sincosf(turn.to_radians());
-    let rotate = |v: Vec3| {
-        let v = Vec3::new(v.x, v.y * cr - v.z * sr, v.y * sr + v.z * cr);
-        let v = Vec3::new(v.x * cp + v.z * sp, v.y, -v.x * sp + v.z * cp);
-        Vec3::new(v.x * ct - v.y * st, v.x * st + v.y * ct, v.z)
-    };
-
-    let tile_u = tile;
-    let tile_v = tile_v.unwrap_or(tile);
-    let make_side = |normal: Vec3,
-                     distance: f32,
-                     right: Vec3,
-                     down: Vec3,
-                     extent_u: f32,
-                     extent_v: f32,
-                     center: Vec3| {
-        let axis = |along: Vec3, extent: f32, tile_size: f32, shift: f32| {
-            let (scale, offset) = match fit {
-                false => (1.0 / tile_size, shift),
-                true => (1.0 / extent, 0.5 - along.dot(center) / extent + shift),
-            };
-            turned(along * scale, offset, middle, rotate)
-        };
-        let plane = turned(normal, -distance, middle, rotate);
-        (
-            Plane {
-                normal: plane.truncate(),
-                distance: -plane.w,
-            },
-            Paint {
-                texture,
-                u: axis(right, extent_u, tile_u, shift_u),
-                v: axis(down, extent_v, tile_v, shift_v),
-            },
-        )
-    };
-
-    let sides: Vec<_> = match kind {
-        ShapeKind::Box | ShapeKind::Wedge => {
-            let mut normals = vec![Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y];
-            match kind {
-                ShapeKind::Box => {
-                    normals.push(Vec3::NEG_Z);
-                    normals.push(Vec3::Z);
-                }
-                ShapeKind::Wedge => match (rises, drops) {
-                    (Some(_), Some(_)) => {
-                        return Err("a wedge cannot have both rises and drops".into());
-                    }
-                    (Some(up), None) => {
-                        normals.push(Vec3::NEG_Z);
-                        // The slope climbs the full height over the full length.
-                        normals.push((Vec3::Z * size.dot(up.abs()) - up * size.z).normalize());
-                        normals.retain(|n| *n != -up);
-                    }
-                    (None, Some(down)) => {
-                        normals.push(Vec3::Z);
-                        // The underside drops the full height over the full length.
-                        normals.push((-Vec3::Z * size.dot(down.abs()) - down * size.z).normalize());
-                        normals.retain(|n| *n != -down);
-                    }
-                    (None, None) => return Err("rises is missing".into()),
-                },
-                ShapeKind::Cylinder => unreachable!(),
-            }
-            normals
-                .into_iter()
-                .map(|normal| {
-                    // The furthest point of the box along the normal, except that a
-                    // slope goes through the middle.
-                    let distance = if normal.abs().max_element() < 0.999_999 {
-                        normal.dot(middle)
-                    } else {
-                        normal.dot(middle) + normal.abs().dot(size) / 2.0
-                    };
-                    let (right, down) = paint_axes(normal);
-                    let extent_u = right.abs().dot(size);
-                    let extent_v = down.abs().dot(size);
-                    make_side(normal, distance, right, down, extent_u, extent_v, middle)
-                })
-                .collect()
-        }
-        ShapeKind::Cylinder => {
-            let (rx, ry) = (size.x / 2.0, size.y / 2.0);
-            let mut sides = Vec::with_capacity(sides_count + 2);
-            for normal in [Vec3::Z, Vec3::NEG_Z] {
-                let distance = normal.dot(middle) + size.z / 2.0;
-                let (right, down) = paint_axes(normal);
-                sides.push(make_side(
-                    normal,
-                    distance,
-                    right,
-                    down,
-                    right.abs().dot(size),
-                    down.abs().dot(size),
-                    middle,
-                ));
-            }
-            let half_step = std::f32::consts::PI / sides_count as f32;
-            let tan_half = libm::tanf(half_step);
-            for k in 0..sides_count {
-                let angle = (k as f32 + 0.5) * 2.0 * half_step;
-                let (sin, cos) = libm::sincosf(angle);
-                let normal = Vec3::new(cos / rx, sin / ry, 0.0).normalize();
-                let on_rim = Vec3::new(rx * cos, ry * sin, 0.0);
-                let distance = normal.dot(middle + on_rim);
-                let right = Vec3::new(-normal.y, normal.x, 0.0);
-                let down = Vec3::NEG_Z;
-                let tangent_len = Vec3::new(-rx * sin, ry * cos, 0.0).length();
-                let extent_u = (2.0 * tangent_len * tan_half).max(1e-4);
-                sides.push(make_side(
-                    normal,
-                    distance,
-                    right,
-                    down,
-                    extent_u,
-                    size.z,
-                    middle + on_rim,
-                ));
-            }
-            sides
-        }
-    };
-    Ok((Brush::new(&sides)?, entity))
-}
-
-/// `along.dot(p) + offset`, for a point that is then turned around `middle`.
-fn turned(along: Vec3, offset: f32, middle: Vec3, rotate: impl Fn(Vec3) -> Vec3) -> Vec4 {
-    let after = rotate(along);
-    after.extend(offset + along.dot(middle) - after.dot(middle))
-}
-
 /// Which way the picture's right and down point, seen from outside. Pictures
 /// stand upright on walls, and their top points to +Y on floors and ceilings.
 fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
@@ -899,6 +672,33 @@ mod tests {
         }
         let err = with("wedge min 0 0 0 max 1 1 1 texture a rises +x drops -x").unwrap_err();
         assert_eq!(err.message, "a wedge cannot have both rises and drops");
+    }
+
+    #[test]
+    fn cylinders_fit_the_box_and_the_paint_fits_each_side() {
+        for sides in 3..=curves::MAX_SIDES {
+            let map = with(&format!(
+                "cylinder min -3 2 0 max 1 4 3 texture a sides {sides} fit"
+            ))
+            .unwrap();
+            let brush = &map.brushes[0];
+            let (min, max) = brush.bounds();
+            assert!(
+                min.abs_diff_eq(Vec3::new(-3.0, 2.0, 0.0), 1e-4),
+                "{sides}: {min}"
+            );
+            assert!(
+                max.abs_diff_eq(Vec3::new(1.0, 4.0, 3.0), 1e-4),
+                "{sides}: {max}"
+            );
+            assert_eq!(brush.faces().len(), sides + 2);
+            for face in &brush.faces()[2..] {
+                for corner in face.corners() {
+                    let u = face.paint.u.dot(corner.extend(1.0));
+                    assert!(u.abs() < 1e-4 || (u - 1.0).abs() < 1e-4, "{sides}: {u}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1176,7 +976,7 @@ mod tests {
         let floor = faces.find(|face| face.plane.normal == Vec3::Z).unwrap();
         for at in [Vec3::ZERO, Vec3::new(3.0, 5.0, -1.0)] {
             let [a, b] = [paint, floor.paint].map(|paint| {
-                let place = |axis: Vec4| axis.dot(at.extend(1.0));
+                let place = |axis: glam::Vec4| axis.dot(at.extend(1.0));
                 (paint.texture, place(paint.u), place(paint.v))
             });
             assert!(a.0 == b.0 && (a.1 - b.1).abs() < 1e-5 && (a.2 - b.2).abs() < 1e-5);
@@ -1210,7 +1010,7 @@ mod tests {
         let map = with(
             "light at 0 0 3 radius 5 color 255 0 51 brightness 2\n\
              light at 0 0 3 radius 5 toward 0 0 0 cone 120 size 0\n\
-             sky color 51 51 255\nsun direction 0 3 -4 brightness 3\nambient 255 51 0",
+             sky color 51 51 255 top 0 0 51 texture dunes\nsun direction 0 3 -4 brightness 3\nambient 255 51 0",
         )
         .unwrap();
         let is = |a: Vec3, b: [f32; 3]| a.abs_diff_eq(b.into(), 1e-5);
@@ -1222,6 +1022,9 @@ mod tests {
         assert_eq!((spot.size, cone.direction), (0.0, Vec3::NEG_Z));
         assert!((cone.edge - 0.5).abs() < 1e-6 && cone.full > 0.7);
         assert!(is(map.sky, [0.04, 0.04, 1.0]) && is(map.ambient, [1.0, 0.04, 0.0]));
+        assert!(is(map.backdrop.top.unwrap(), [0.0, 0.0, 0.04]));
+        assert!(map.backdrop.horizon.is_none());
+        assert_eq!(map.backdrop.texture.as_deref(), Some("dunes"));
         let sun = map.sun.unwrap();
         assert!(is(sun.direction, [0.0, 0.6, -0.8]) && is(sun.color, [3.0; 3]));
     }
@@ -1232,6 +1035,20 @@ mod tests {
         let pieces = [
             "box",
             "wedge",
+            "cylinder",
+            "arch",
+            "sphere",
+            "hull",
+            "along",
+            "from",
+            "to",
+            "thickness",
+            "sides",
+            "top",
+            "wrap",
+            "smooth",
+            "x",
+            "3",
             "light",
             "spawn",
             "at",

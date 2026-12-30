@@ -14,7 +14,7 @@
 //! Entities start each other by name: see [`World::activate_linked`]. Players use
 //! them with a key: see [`World::take_press`] and [`World::take_release`]. Logic
 //! can look around with [`World::trace`] and make itself heard with
-//! [`World::play_sound`].
+//! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //!
 //! ```
 //! use std::time::Duration;
@@ -41,9 +41,11 @@
 //! ```
 
 mod body;
+mod effect;
 mod error;
 mod links;
 mod map;
+mod noticing;
 mod players;
 mod sound;
 mod trace;
@@ -53,6 +55,7 @@ mod value;
 mod world;
 
 pub use body::Body;
+pub use effect::{Effect, EffectKind};
 pub use error::Error;
 pub use glam::Vec3;
 pub use links::MAX_LINKED;

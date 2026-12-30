@@ -44,25 +44,70 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 |---|---|
 | `ambient R G B` | Light that reaches everywhere, also into every shadow. A little is enough, because light bounces. |
 | `light` | A lamp, [described below](#light). `at X Y Z` and `radius` are required. |
-| `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. |
+| `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. `top`, `horizon` and `texture` change only [what it looks like](#sky). |
 | `sun` | Light from one direction, wherever the map is open to it. `direction X Y Z`, the way the light goes, is required. `color` and `brightness` are as for the sky. |
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` (ramp) or `drops` (arch or vaulted ceiling) to `+x`, `-x`, `+y` or `-y`. |
-| `cylinder` | Like a box, with curved sides along Z. `sides N` sets how many flat sides it has, from 3 to 30 (12 unless given). |
+| `cylinder` | A pillar, pipe or cone, [described below](#curves-and-free-shapes). Its outermost corners reach each side of the box given by `min` and `max`. |
+| `arch` | A bent wall, a vault or a ring, [described below](#curves-and-free-shapes). |
+| `sphere` | A ball that fills the box given by `min` and `max`, [described below](#curves-and-free-shapes). |
+| `hull` | The smallest convex shape around 4 to 32 points, [described below](#curves-and-free-shapes). |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
-Boxes, wedges and cylinders also take:
+All these shapes also take:
 
-- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X).
+- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
 - `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels.
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
+
+## Curves and free shapes
+
+    box min -8 -5 -0.2  max 8 9 0  texture tiles
+    arch min -4 5 -1.5  max 4 9 1.5  texture bricks  along x  from 0 to 180  thickness 0.3  sides 16   # a vault
+    arch min 2 -4 0  max 7 1 2.5  texture bricks  from -90 to 90  thickness 0.3      # a bent wall
+    cylinder min -6 -3 0  max -5 -2 3  texture concrete  sides 24  top 0.7           # a pillar
+    cylinder min -6 1 0.5  max -3 1.5 1  texture metal  along x  sides 16            # a pipe
+    sphere min -1 -3 0  max 0.5 -1.5 1.5  texture metal  sides 20
+    hull at -3 -4 0  at -1.5 -4 0  at -2 -3 0  at -3.2 -3 0  at -2.5 -3.6 0.9  texture concrete   # a rock
+
+| Value | For | Meaning |
+|---|---|---|
+| `at X Y Z` | `hull` | A corner. Write it 4 to 32 times. Points inside the shape change nothing, and points in one plane give one face. A shape can have 32 faces. |
+| `sides N` | `cylinder`, `arch`, `sphere` | How many flat sides go around it, or along the part of the `arch` that is there. 3 to 30, and 12 unless given. |
+| `along x`, `y` or `z` | `cylinder`, `arch` | The way it is long. `z` unless given, so it stands. |
+| `top SCALE` | `cylinder` | How wide the end with the higher coordinate is. 1 unless given, and 0 is a tip. |
+| `from ANGLE to ANGLE` | `arch` | The part of the ring that is there. If it lies, 90 is up, and 0 is towards +Y (`along x`) or +X (`along y`). |
+| `thickness SIZE` | `arch` | From the inside to the outside |
+| `smooth`, `sharp` | `wedge`, `cylinder`, `arch`, `sphere` | Whether light shows it as round, or each side as flat. Round unless given, if each side turns by 45 degrees or less. A `wedge` is flat unless it is `smooth`: then it looks like a quarter of a pipe, for rounding an edge. |
+| `wrap N` | `cylinder`, `arch`, `sphere` | How many copies of the texture fit around the curve. |
+
+- The box of an `arch` is the one around the whole ring, also if only a part of it is there. So a vault over walls 3 metres high has its `min` below 3 and its middle at 3.
+- If the box is not square, the curve is part of an ellipse, and its angles are stretched with it.
+- An `arch` is as many shapes as it has sides, and a `sphere` about half as many. [Limits](#limits) count them all. Their parts meet exactly.
+- Textures go on around a curve without a seam. Around a whole one, `tile` changes a little so that whole copies fit. On a cone or ball, the texture agrees only halfway up each side.
+- On a vault, rows of bricks run along it, as on the walls below.
+- `fit` puts one copy on each flat side.
+
+## Sky
+
+Players see the sky wherever nothing else is. By itself it has the `color` of its light: paler at the horizon, stronger above. The [sun](#statements) is a disc in its place. All of these are optional:
+
+    sky color 155 182 225  brightness 1.5  top 110 156 214  horizon 236 219 194  texture desert-sky
+
+| Value | Meaning |
+|---|---|
+| `top R G B` | The color straight above |
+| `horizon R G B` | The color at the horizon. A darker shade of it is seen below, where the map has no ground. |
+| `texture NAME` | A picture that goes around the horizon, such as mountains and clouds |
+
+The picture is 360 degrees wide, so its left and right edges must fit together. Its lower edge is the horizon, and its middle is where `facing` is 0. One that is four times as wide as high reaches up to the top. Where it is transparent, the colors and the sun show through, and its upper quarter fades out by itself. `examples/crossfire/tools/make_sky.py` makes one.
 
 ## Light
 
@@ -85,12 +130,12 @@ The light of a map is calculated once, with soft shadows and with the light that
 | `cone` | 60 | Angle of a spotlight in degrees, from edge to edge |
 
 - **Shining surfaces:** the texture `lamp` lights up its surroundings, and so does any [material](materials.md) with `light`. This looks best for lamps that players can see.
-- **Sky and sun** come in through windows and missing ceilings. A closed map gets none. The sky shows as an even color until [it can be drawn](https://github.com/Redouane64/Isotop/issues/20).
+- **Sky and sun** come in through windows and missing ceilings. A closed map gets none.
 - **Glass** colors the light that goes through it, and a fence weakens it.
 - **What moves**, such as a door, casts no shadow and lights up nothing.
 - `ambient 255 255 255` shows a map without any shadows.
 
-Points where light is calculated are 12.5 cm apart. In a map that needs more than about 15 seconds of work for one processor core, they are further apart, and shadows get coarser. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
+Points where light is calculated are 12.5 cm apart. In a map that is a lot of work they are further apart, and shadows get coarser: those of lamps first, and those of the sun last. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
 
 ## Ladders
 
@@ -145,6 +190,12 @@ A map can have holes to the outside. `compile-map` warns about one and says wher
 
 Close the hole with a shape. The game works without that, but a player can fall out, and rooms may see each other through the outside, which costs speed. Ignore the warning if the map is open on purpose, such as a yard without a ceiling. Holes narrower than 0.25 metres may be missed, and wider ones in maps of more than 60,000 cubic metres.
 
+### Faces that flicker
+
+Where two shapes have a face in the same plane, facing the same way, both are drawn. If they show different pictures there, they flicker when the player moves. `compile-map` warns about it, with the lines of both shapes: `the shapes on lines 258 and 259 flicker at 15.55 -5 -0.25`. Cut one of them back so that they only touch, or move it by 1 cm. The same texture that goes on without a shift is fine, as is what other shapes cover or nobody can see. Shapes that move are not checked.
+
+The 20 largest places are listed, and then how many more there are.
+
 ## Entities
 
     entity relay  name both  target "hall cargo"  delay 1.5
@@ -168,7 +219,7 @@ Which types exist, and which properties they have, depends on the modules of the
 - All shapes that name an entity move together with it. The map puts them where they start.
 - An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
-- They keep the light of the place where the map puts them, and cast no shadow.
+- They are lit by the light of the place where they are, as players are, and cast no shadow. Where the map puts them, they have finer shades.
 
 ### Doors, lifts, trains, buttons and triggers
 
@@ -199,6 +250,7 @@ Properties of `door` and `lift`:
 | `move` | `"0 0 2.5"` for a door, `"0 0 3"` for a lift | How far it goes, and which way |
 | `speed` | 2 | Metres per second, up to 36 |
 | `wait` | 3 | Seconds until it returns. If negative, it stays until it is activated again. |
+| `starts_away` | `false` | Whether it is at the other place at first. It then goes to where the map puts it when it is activated, and returns to the other place. So a door that is open at first still gets the light of a closed one. |
 | `touch` | `false` | Whether players also start it by touching it or stepping on it |
 | `use` | `false` | Whether players also start it with [the use key](#the-use-key) |
 
@@ -244,6 +296,7 @@ Properties of `train`, `stop` and `breakable`:
 - Each shape breaks into 6 to 36 pieces, more the larger it is. They fall, bounce, stay on floors and on slopes up to 45 degrees, and shrink away after 4 to 7 seconds.
 - The [`surface`](materials.md#settings) of its material decides what the pieces look like: `wood`, `glass`, `metal` or `stone`, and stone for anything else. The engine's own textures have one. `pieces` chooses for all shapes of the entity.
 - There are 256 pieces at most. When more things break, the oldest pieces disappear.
+- What a `breakable` was is gone for good. A script can let something come back whole, with [`shatter`](script-functions.md#shatter) and `show`: `examples/crossfire/scripts/fragile.luau` does.
 - Pieces are only for show. Players walk through them, each sees slightly different ones, and who joins later sees only that the object is gone.
 
 ### The use key

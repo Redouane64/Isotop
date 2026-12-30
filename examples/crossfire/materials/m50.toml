@@ -1,2 +1,4 @@
-texture = "m50"
+texture = "m50-lit"
+glow = 1.0
+light = 170.0
 surface = "metal"

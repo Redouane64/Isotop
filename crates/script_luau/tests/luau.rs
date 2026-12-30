@@ -99,6 +99,15 @@ fn run(source: &str, limits: Limits) -> Result<Vec<Value>, Error> {
     functions
         .register(panics, |(), _| panic!("the engine broke"))
         .unwrap();
+    let milliseconds = Parameter::new("milliseconds", Kind::Number, "How long");
+    let pause = describe("pause", vec![milliseconds], vec![]);
+    let logic = |(): &mut (), inputs: &[Value]| {
+        if let [Value::Number(milliseconds)] = inputs {
+            std::thread::sleep(Duration::from_millis(*milliseconds as u64));
+        }
+        Ok(vec![])
+    };
+    functions.register(pause, logic).unwrap();
     let mut script = languages.load("a.luau", source, limits, &mut functions.on(&mut ()))?;
     script.call("run", &[], &mut functions.on(&mut ()))
 }
@@ -479,6 +488,24 @@ fn nothing_escapes_the_time_limit() {
         println!("{name}: {took:?} {error}");
         assert_eq!(error.problem, Problem::TimeLimit, "{name}: {error}");
         assert!(took < Duration::from_secs(4), "{name} took {took:?}");
+    }
+}
+
+#[test]
+fn a_pause_is_not_the_fault_of_the_script() {
+    let limits = Limits {
+        time: Duration::from_millis(5),
+        ..LIMITS
+    };
+    run("function run() pause(100) end", limits).unwrap();
+    for endless in ["pause(10)", ""] {
+        let start = Instant::now();
+        let error = run(
+            &format!("function run() while true do {endless} end end"),
+            limits,
+        );
+        assert_eq!(error.unwrap_err().problem, Problem::TimeLimit);
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 }
 

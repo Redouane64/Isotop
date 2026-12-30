@@ -12,10 +12,10 @@ use map_api::{
 use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
-use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, Settings, Surface, calculate};
+use crate::{Air, Level, MAX_PAGES, PAGE_SIZE, Part, Settings, Surface, calculate};
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 6);
+const RECIPE: (&str, u32) = ("light", 10);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
@@ -55,6 +55,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
     let Map {
         ambient,
         sky,
+        backdrop: _, // Lights up nothing.
         sun,
         brushes,
         movers,
@@ -127,6 +128,10 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
         count(&mut bytes, brush.faces().len());
         for face in brush.faces() {
             let Face { plane, paint, .. } = face;
+            count(&mut bytes, face.normals().len());
+            for normal in face.normals() {
+                numbers(&mut bytes, &normal.to_array());
+            }
             numbers(&mut bytes, &plane.normal.to_array());
             numbers(&mut bytes, &[plane.distance]);
             count(&mut bytes, paint.texture);
@@ -143,11 +148,11 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
 
 /// The number of pages and of parts; the visibility; for each part its mover,
 /// counted from 1 or 0 for none, its water in the same way, its texture, page,
-/// number of vertices and number of indices, then its areas and those; and at last
-/// the pages.
+/// number of vertices and number of indices, then its areas and those; the light in
+/// the air; and at last the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
-    const FORMAT: u32 = 4;
+    const FORMAT: u32 = 5;
     /// All pages, and more triangles than the largest map can have.
     const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
 
@@ -172,6 +177,7 @@ impl Asset for Level {
             }
             bytes.extend(part.indices.iter().flat_map(|i| i.to_le_bytes()));
         }
+        self.air.encode(&mut bytes);
         bytes.reserve_exact(self.pages.len() * PAGE_BYTES);
         bytes.extend(self.pages.iter().flatten());
         bytes
@@ -193,6 +199,7 @@ impl Asset for Level {
             }
             parts.push(part);
         }
+        let air = Air::decode(|count| Ok(rest.take::<1>(count)?.as_flattened()))?;
         let (pages, wrong) = rest.0.as_chunks::<PAGE_BYTES>();
         if pages.len() != page_count || !wrong.is_empty() {
             return Err("has more or fewer pages than it says".into());
@@ -201,6 +208,7 @@ impl Asset for Level {
             parts,
             pages: pages.iter().map(|page| page.to_vec()).collect(),
             visibility,
+            air,
         })
     }
 
@@ -210,6 +218,7 @@ impl Asset for Level {
             parts: Vec::new(),
             pages: Vec::new(),
             visibility: Visibility::default(),
+            air: Air::default(),
         }
     }
 }
@@ -411,6 +420,16 @@ mod tests {
     }
 
     #[test]
+    fn a_round_shape_is_not_a_sharp_one() {
+        let key = |end: &str| {
+            let text = format!("{ROOM}\ncylinder min 2 0 0 max 3 1 1 texture crate {end}");
+            let map = map_text::parse(text.as_bytes()).unwrap();
+            source(&map, &[], SETTINGS)
+        };
+        assert!(key("smooth") == key("") && key("sharp") != key(""));
+    }
+
+    #[test]
     fn progress_grows_and_can_be_ended() {
         let map = map_text::parse(ROOM.as_bytes()).unwrap();
         let mut shares = Vec::new();
@@ -454,6 +473,17 @@ mod tests {
             let mut level = level();
             damage(&mut level);
             assert!(Level::decode(&level.encode()).is_err(), "damage {i}");
+        }
+        // Its air, which comes right before the pages.
+        let level_bytes = level().encode();
+        let mut air = Vec::new();
+        level().air.encode(&mut air);
+        let start = level_bytes.len() - level().pages.len() * PAGE_BYTES - air.len();
+        let huge = u32::MAX.to_le_bytes();
+        for (at, wrong) in [(0, huge), (12, f32::NAN.to_le_bytes()), (24, [0; 4])] {
+            let mut bytes = level_bytes.clone();
+            bytes[start + at..][..4].copy_from_slice(&wrong);
+            assert!(Level::decode(&bytes).is_err(), "air at {at}");
         }
         for len in [0, 7, 8, 30] {
             assert!(Level::decode(&level().encode()[..len]).is_err());

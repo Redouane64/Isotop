@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::noticing::Noticed;
 use crate::{
-    Body, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId, SharedPhysics,
-    Sound, Value,
+    Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
+    SharedPhysics, Sound, Value,
 };
 use glam::Vec3;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
@@ -34,6 +40,9 @@ pub(crate) struct Entity {
     pub(crate) user: Option<PlayerId>,
     /// Something was in the way since its logic asked.
     pub(crate) blocked: bool,
+    /// Another entity changed a property since its logic asked.
+    pub(crate) changed: bool,
+    pub(crate) noticed: Noticed,
 }
 
 #[derive(Default)]
@@ -57,8 +66,12 @@ pub struct World {
     players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sounds: Vec<Sound>,
+    pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     /// What broke during the last step.
-    broken: Vec<EntityId>,
+    broken: HashSet<EntityId>,
+    /// The mover that each player stands on, once something has asked. Only during
+    /// a step, while neither players nor movers change their place.
+    pub(crate) ridden: Option<RefCell<HashMap<PlayerId, Option<usize>>>>,
     /// What links have started during this step.
     pub(crate) activations: usize,
     /// How often the logic of an entity began to fail.
@@ -84,7 +97,9 @@ impl World {
             players: Vec::new(),
             physics: None,
             sounds: Vec::new(),
-            broken: Vec::new(),
+            effects: Vec::new(),
+            broken: HashSet::new(),
+            ridden: None,
             activations: 0,
             failures: 0,
             left_out: 0,
@@ -129,6 +144,8 @@ impl World {
             holders: 0,
             user: None,
             blocked: false,
+            changed: false,
+            noticed: Noticed::default(),
         });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
@@ -153,12 +170,19 @@ impl World {
     /// Like `remove`, but players see and hear its shapes break into pieces.
     pub fn shatter(&mut self, id: EntityId) -> Result<(), Error> {
         self.remove(id)?;
-        self.broken.push(id);
+        self.broken.insert(id);
         Ok(())
     }
 
-    /// What `shatter` removed since the last step began.
-    pub fn broken(&self) -> &[EntityId] {
+    /// Like `shatter`, but only hides the shapes, so that they can come back.
+    pub fn shatter_and_hide(&mut self, id: EntityId) -> Result<(), Error> {
+        self.body_mut(id)?.hidden = true;
+        self.broken.insert(id);
+        Ok(())
+    }
+
+    /// What broke since the last step began.
+    pub fn broken(&self) -> &HashSet<EntityId> {
         &self.broken
     }
 
@@ -289,7 +313,9 @@ impl World {
     pub fn step(&mut self) {
         self.activations = 0;
         self.sounds.clear();
+        self.effects.clear();
         self.broken.clear();
+        self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
         for id in ids {
@@ -316,6 +342,7 @@ impl World {
                 tracing::warn!(entity = %id, entity_type = entity_type.name(), %error, "entity logic failed");
             }
         }
+        self.ridden = None;
         self.steps += 1;
         // Ever more rarely, so that failing again and again can't fill the log.
         let left_out = self.failures.saturating_sub(MAX_WARNINGS);

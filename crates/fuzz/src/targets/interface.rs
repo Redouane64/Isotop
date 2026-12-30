@@ -51,6 +51,7 @@ fn draw(font: Option<Font>, texts: &[&str]) {
     let frame = Frame {
         camera,
         clear: [0.0; 3],
+        sky: None,
         fog: None,
         draws: &[],
         overlay,

@@ -7,6 +7,7 @@ use crate::pieces::{self, Frame};
 use crate::rays::Rays;
 use crate::spread;
 use crate::surface::Surface;
+use crate::workers::TOO_CROWDED;
 use glam::Vec3;
 use map_api::{Brush, Light, Map};
 use map_visibility::{Areas, Visibility};
@@ -19,7 +20,10 @@ const LARGE: f32 = 4.0;
 /// Shining faces are divided into panels of at most this size, or a larger one if
 /// there would be too many.
 const PANEL: f32 = 1.0;
-const MAX_PANELS: usize = 512;
+const MAX_PANELS: usize = 1024;
+/// Finding out what covers the lamps may be this much work, about a second. Maps
+/// need less than a hundredth of it.
+const MAX_WORK: u64 = 100_000_000;
 /// Light that is weaker than this is left out.
 const FAINT: f32 = 0.004;
 /// How far the light of the sun spreads, as in hazy air.
@@ -50,13 +54,18 @@ enum Kind {
     },
 }
 
+/// The shape and the face of each face that is a lamp.
+type Shining = Vec<(usize, usize)>;
+
 /// Of a map with these shapes that stop light. The second list says which faces
-/// are lamps themselves, by shape and face.
+/// are lamps themselves, by shape and face. Fails if too many shapes are close to
+/// the lamps.
 pub fn all(
     map: &Map,
     solid: &Rays,
     surfaces: &dyn Fn(usize) -> Surface,
-) -> (Vec<Lamp>, Vec<(usize, usize)>) {
+) -> Result<(Vec<Lamp>, Shining), &'static str> {
+    let mut work = 0;
     let mut lamps: Vec<Lamp> = Vec::new();
     lamps.extend(map.sun.map(|sun| {
         let away = -sun.direction;
@@ -71,21 +80,33 @@ pub fn all(
         }
     }));
     let is_lit = |light: &&Light| light.color != Vec3::ZERO;
-    lamps.extend(map.lights.iter().filter(is_lit).map(|light| Lamp {
-        kind: Kind::Light(*light),
-        color: light.color,
-        middle: light.position,
-        reach: light.radius,
-        points: ball(light, solid),
-        seen: None,
-    }));
+    for light in map.lights.iter().filter(is_lit) {
+        lamps.push(Lamp {
+            kind: Kind::Light(*light),
+            color: light.color,
+            middle: light.position,
+            reach: light.radius,
+            points: ball(light, solid, &mut work),
+            seen: None,
+        });
+        if work > MAX_WORK {
+            return Err(TOO_CROWDED);
+        }
+    }
     let mut faces = Vec::new();
     for (i, brush) in map.brushes.iter().enumerate() {
         for (j, face) in brush.faces().iter().enumerate() {
             let shine = surfaces(face.paint.texture).shine();
             let area = pieces::area(face.corners(), face.plane.normal);
-            if shine != Vec3::ZERO && area <= LARGE && faces.len() < MAX_PANELS {
+            if shine != Vec3::ZERO
+                && area <= LARGE
+                && faces.len() < MAX_PANELS
+                && !is_buried(brush, j, solid, &mut work)
+            {
                 faces.push((i, j, shine));
+            }
+            if work > MAX_WORK {
+                return Err(TOO_CROWDED);
             }
         }
     }
@@ -102,14 +123,25 @@ pub fn all(
         size *= 1.5;
     };
     lamps.extend(panels);
-    (lamps, faces.into_iter().map(|(i, j, _)| (i, j)).collect())
+    let shining = faces.into_iter().map(|(i, j, _)| (i, j)).collect();
+    Ok((lamps, shining))
+}
+
+/// Whether other shapes cover a face, such as the back of a lamp on a wall. It
+/// lights up nothing.
+fn is_buried(brush: &Brush, face: usize, solid: &Rays, work: &mut u64) -> bool {
+    // Choosing the points takes a while too.
+    *work += MAX_POINTS as u64;
+    let panel = panels(brush, face, Vec3::ONE, f32::INFINITY);
+    let mut points = panel.iter().flat_map(|panel| &panel.points);
+    points.all(|&point| solid.has(point, work))
 }
 
 /// Points in a lamp that are not inside or behind a shape.
-fn ball(light: &Light, solid: &Rays) -> Vec<Vec3> {
+fn ball(light: &Light, solid: &Rays, work: &mut u64) -> Vec<Vec3> {
     let points = spread::in_ball().map(|p| light.position + p * light.size);
     let mut points: Vec<Vec3> = points.take(MAX_POINTS).collect();
-    points.retain(|&p| !solid.is_blocked(light.position, p, &mut 0));
+    points.retain(|&p| !solid.is_blocked(light.position, p, work));
     if points.is_empty() {
         points.push(light.position);
     }
@@ -176,9 +208,18 @@ impl Lamp {
         });
     }
 
+    pub fn is_sun(&self) -> bool {
+        matches!(self.kind, Kind::Sun)
+    }
+
     /// Whether anything in these areas can see it.
     pub fn is_seen(&self, areas: &Areas) -> bool {
         self.seen.is_none_or(|seen| seen.overlaps(areas))
+    }
+
+    /// Whether any light may reach a place, whatever is in between.
+    pub fn reaches(&self, place: Vec3) -> bool {
+        self.middle.distance(place) < self.reach
     }
 
     /// Whether any light may reach a flat shape in a box. The shape is in the
@@ -257,4 +298,46 @@ fn in_cone(light: &Light, place: Vec3) -> f32 {
     let inside = (cone.direction.dot(way) - cone.edge) / (cone.full - cone.edge);
     let inside = inside.clamp(0.0, 1.0);
     inside * inside * (3.0 - 2.0 * inside)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    /// The boxes around diagonal walls overlap, so every ray is compared with all
+    /// of the walls.
+    #[test]
+    fn lamps_among_too_many_shapes_are_refused() {
+        let mut walls = String::from("isotope-map 1\nspawn at 0 0 0\n");
+        for i in 0..4000 {
+            let y = i as f32 * 0.001;
+            let (low, high) = (y - 0.01, y + 0.01);
+            writeln!(
+                walls,
+                "box min -50 {low} -50 max 50 {high} 50 texture wall turn 45"
+            )
+            .unwrap();
+        }
+        let find = |text: &str| {
+            let map = map_text::parse(text.as_bytes()).unwrap();
+            let surface = |texture: usize| Surface {
+                light: f32::from(map.textures[texture] == "lamp"),
+                ..Surface::default()
+            };
+            all(&map, &Rays::new(&map.brushes), &surface).map(|(lamps, _)| lamps.len())
+        };
+        let light = "light at 20 -20 0 color 1 1 1 radius 5\n";
+        let lamp = "box min 20 -20 0 max 20.1 -19.9 0.1 texture lamp\n";
+        assert_eq!(find(&(walls.clone() + light)), Ok(1));
+        assert_eq!(find(&(walls.clone() + lamp)), Ok(6));
+        assert_eq!(
+            find(&(walls.clone() + &light.repeat(200))),
+            Err(TOO_CROWDED)
+        );
+        // None of them counts, because something covers them.
+        walls += "box min 19 -21 -1 max 21 -19 1 texture wall\n";
+        assert_eq!(find(&(walls.clone() + lamp)), Ok(0));
+        assert_eq!(find(&(walls + &lamp.repeat(4000))), Err(TOO_CROWDED));
+    }
 }

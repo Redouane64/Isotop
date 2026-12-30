@@ -147,6 +147,26 @@ function activated(self)
 end
 ```
 
+## flash_screen
+
+`flash_screen(color, seconds, player?)`
+
+Fills the view with a color, which then fades out. No player sees more than 3 flashes in a second, because that is dangerous for some.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `color` | vector | Red, green and blue from 0 to 255, as in maps |
+| `seconds` | number | How long it takes to fade out, up to 60 |
+| `player` | player, optional | Who sees it. Everyone unless given |
+
+```luau
+function used(self)
+	-- White for everyone, and red for whoever used it.
+	flash_screen(vector.create(255, 255, 255), 2)
+	flash_screen(vector.create(255, 0, 0), 0.5, user(self))
+end
+```
+
 ## get
 
 `get(entity, property) -> value?`
@@ -165,6 +185,52 @@ Reads a property of any entity.
 ```luau
 function activated(self)
 	log(`the gate moves {get(find("gate"), "speed")} metres per second`)
+end
+```
+
+## hide
+
+`hide(entity)`
+
+Hides the shapes of an entity from the end of this step on. Players can't see, touch or use them, and `trace` passes through. The entity itself goes on, and can still be activated and moved.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+```luau
+function used(self)
+	hide(self)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
+end
+```
+
+## is_hidden
+
+`is_hidden(entity) -> hidden`
+
+Tells whether a script has hidden an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `hidden` | yes or no | False from `show` on, even while a player is still in the way |
+
+```luau
+-- A barrier that is there or not.
+function activated(self)
+	if is_hidden(self) then
+		show(self)
+	else
+		hide(self)
+	end
 end
 ```
 
@@ -234,20 +300,22 @@ end
 
 ## move_to
 
-`move_to(entity, offset, speed, delay?)`
+`move_to(entity, offset, speed?, delay?)`
 
-Moves the shapes of an entity in a straight line. They stop if something is in the way.
+Moves the shapes of an entity in a straight line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
 | `offset` | vector | In metres from where the map puts them |
-| `speed` | number | Metres per second |
+| `speed` | number, optional | Metres per second. At once unless given |
 | `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
 
 ```luau
 function used(self)
-	move_to(self, vector.create(0, 0, 1.5), 3)
+	-- Below the floor at once, and up from there.
+	move_to(self, vector.create(0, 0, -2))
+	move_to(self, vector.zero, 4)
 end
 ```
 
@@ -524,6 +592,37 @@ function used(self)
 end
 ```
 
+## riders
+
+`riders(entity) -> players`
+
+Lists the players who stand on the shapes of an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `players` | list of players | Empty if there are none |
+
+```luau
+-- A plate that a player keeps down by standing on it.
+function stepped_on(self, player)
+	log(`{#riders(self)} on it`)
+	move_to(self, vector.create(0, 0, -0.1), 1)
+	set_timer(self, 0.5)
+end
+
+function timer(self)
+	if #riders(self) > 0 then
+		set_timer(self, 0.5)
+	else
+		move_to(self, vector.zero, 1)
+	end
+end
+```
+
 ## set
 
 `set(entity, property, value?)`
@@ -563,19 +662,84 @@ function timer(self)
 end
 ```
 
+## shake_screen
+
+`shake_screen(place, strength, seconds, distance?)`
+
+Shakes the view of players near a place, less with the distance and the time. Where they aim and walk stays the same.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | vector | Where in the world it is strongest |
+| `strength` | number | How far the view turns there, in degrees, up to 10. 1 is a lot already |
+| `seconds` | number | How long it takes to calm down, up to 60 |
+| `distance` | number, optional | How many metres away nothing shakes, up to 1000. 22 unless given |
+
+```luau
+function used(self)
+	-- Felt up to 40 metres away.
+	shake_screen(place(self), 2, 1.5, 40)
+	play_sound("explosion", self, 60)
+end
+```
+
 ## shatter
 
-`shatter(entity)`
+`shatter(entity, comes_back?)`
 
-Like `remove`, but players see and hear its shapes break into pieces.
+Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | Which one |
+| `comes_back` | yes or no, optional | Hides its shapes as `hide` does, and keeps the entity. No unless given |
 
 ```luau
 function used(self)
-	shatter(self)
+	-- Comes back after 20 seconds. `shatter(self)` alone would be for good.
+	shatter(self, true)
+	set_timer(self, 20)
+end
+
+function timer(self)
+	show(self)
+end
+```
+
+## show
+
+`show(entity)`
+
+Shows the shapes of an entity again after `hide`. While a player is in their place they stay away, so that nobody is trapped in them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+```luau
+-- Two lamps in the same place, one of them lit.
+function activated(self)
+	hide(self)
+	show(find("gate"))
+end
+```
+
+## show_message
+
+`show_message(text, seconds, player?)`
+
+Writes a line in the upper middle of the screen. The last 3 are shown. The same text again only stays longer.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | At most 200 bytes. Control characters are left out |
+| `seconds` | number | How long it stays, up to 60 |
+| `player` | player, optional | Who sees it. Everyone unless given |
+
+```luau
+function used(self)
+	show_message("The gate opens in 10 seconds", 4)
+	show_message("You pressed the button", 4, user(self))
 end
 ```
 

@@ -10,12 +10,12 @@
 //! small ones, because many of them can make a wall.
 
 use crate::rays::Rays;
-use glam::Vec3;
-use map_api::{Brush, Face};
+use glam::{Vec2, Vec3};
+use map_api::Brush;
 use std::ops::Range;
 
 /// How close a shape must be to a face to touch it.
-const TOUCH: f32 = 0.002;
+pub const TOUCH: f32 = 0.002;
 /// Closer corners become one.
 const SAME: f32 = 2e-4;
 /// Smaller pieces, in square metres, are not worth a cut.
@@ -61,6 +61,11 @@ impl Frame {
             normal,
         }
     }
+
+    /// How far a place is along the plane, to the right and up.
+    pub fn flat(&self, place: Vec3) -> Vec2 {
+        Vec2::new(self.right.dot(place), self.up.dot(place))
+    }
 }
 
 /// How much work cutting may still be, for a whole map.
@@ -72,18 +77,19 @@ impl Default for Cuts {
     }
 }
 
-/// The parts of a face that shapes standing on it leave open. `solid` are
+/// The parts of a flat shape, such as a face, that shapes standing on it leave
+/// open. `brush` is the one that it belongs to. `solid` are
 /// the shapes in `rays`, which hide what is behind them.
 pub fn open_parts(
-    face: &Face,
+    corners: &[Vec3],
+    normal: Vec3,
     brush: usize,
     solid: &[(usize, &Brush)],
     rays: &Rays,
     cuts: &mut Cuts,
 ) -> Vec<Vec<Vec3>> {
-    let normal = face.plane.normal;
-    let mut open = vec![face.corners().to_vec()];
-    let (min, max) = bounds(face.corners());
+    let mut open = vec![corners.to_vec()];
+    let (min, max) = bounds(corners);
     if cuts.0 == 0 {
         return open;
     }
@@ -110,7 +116,7 @@ pub fn open_parts(
                 sides.push((along, distance));
             } else {
                 // It runs along the face, so it covers all of it or nothing.
-                touches &= along.dot(face.corners()[0]) < distance + SAME;
+                touches &= along.dot(corners[0]) < distance + SAME;
             }
         }
         if !touches {
@@ -120,7 +126,7 @@ pub fn open_parts(
             break;
         }
         cuts.0 = cuts.0.saturating_sub(sides.len());
-        if area(&inside(face.corners(), &sides), normal) < NO_AREA {
+        if area(&inside(corners, &sides), normal) < NO_AREA {
             continue;
         }
         open = outside(open, &sides, normal, cuts);
@@ -156,7 +162,7 @@ pub fn outside(
 }
 
 /// What is behind all of the planes.
-fn inside(part: &[Vec3], sides: &[(Vec3, f32)]) -> Vec<Vec3> {
+pub fn inside(part: &[Vec3], sides: &[(Vec3, f32)]) -> Vec<Vec3> {
     let mut left = part.to_vec();
     for &(normal, distance) in sides {
         left = cut(&left, normal, distance).1;
@@ -358,7 +364,8 @@ mod tests {
         let faces = map.brushes[0].faces();
         let top = faces.iter().find(|f| f.plane.normal == Vec3::Z).unwrap();
         open_parts(
-            top,
+            top.corners(),
+            Vec3::Z,
             0,
             &solid,
             &Rays::new(&map.brushes),

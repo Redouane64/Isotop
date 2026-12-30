@@ -68,13 +68,14 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 let reach = Vec3::new(12.0, 12.0, 4.0);
                 let movers = map.movers.iter();
                 let movers: Vec<_> = movers.map(|_| chance.point(-reach, reach)).collect();
-                let figures = scene.pose(&figures, &movers);
+                let figures = scene.pose(&figures);
                 let mut picture = |view| {
                     let draws = &scene.draws(view, &figures, &movers, Duration::ZERO);
                     let clear = [0.0; 3];
                     let frame = Frame {
                         camera,
                         clear,
+                        sky: None,
                         fog: scene.fog(eye),
                         draws,
                         overlay: &Default::default(),

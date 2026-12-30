@@ -6,23 +6,29 @@
 //! keeps which parts can be seen from where.
 //!
 //! Doors and other shapes that move keep the light of the place where the map
-//! puts them. They cast no shadows, because those could not move along.
+//! puts them. They cast no shadows, because those could not move along. For what
+//! is somewhere else now, there is the light in the air.
 //!
 //! The same map gives the same result on every computer, with any number of
 //! threads. So nothing here may use functions such as `f32::sin`, which differ
 //! between systems.
 
+mod air;
 mod file;
+mod flicker;
 mod lamps;
 mod pieces;
 mod rays;
+mod seams;
 mod sheets;
 mod solve;
 mod spread;
 mod surface;
 mod workers;
 
+pub use air::{Air, Cube, SIDES};
 pub use file::light;
+pub use flicker::{Flicker, flickers};
 pub use surface::Surface;
 
 use glam::{Vec2, Vec3, Vec4};
@@ -40,12 +46,15 @@ pub const PAGE_SIZE: u32 = 512;
 const MAX_PAGES: usize = 64;
 /// The part of the progress that finding the visible areas takes.
 const VIEW_SHARE: f32 = 0.1;
+/// The part of the rest that finding the light in the air takes.
+const AIR_SHARE: f32 = 0.1;
 
 pub struct Level {
     pub parts: Vec<Part>,
     /// RGBA pictures of `PAGE_SIZE` by `PAGE_SIZE`.
     pub pages: Vec<Vec<u8>>,
     pub visibility: Visibility,
+    pub air: Air,
 }
 
 /// Triangles that share a texture, a lightmap, and all areas that they are in, and
@@ -120,13 +129,18 @@ fn calculate(
     let solver = Solver::new(map, &waters, surfaces, settings.quality, &visibility)?;
     let mut workers = Workers {
         threads: settings.threads,
-        on_progress: &mut |share| on_progress(VIEW_SHARE + share * (1.0 - VIEW_SHARE)),
+        on_progress: &mut |share| {
+            on_progress(VIEW_SHARE + share / (1.0 + AIR_SHARE) * (1.0 - VIEW_SHARE))
+        },
         done: 0.0,
         work: 0,
     };
     let lights = solver.solve(&mut workers)?;
+    let quality = settings.quality;
+    let air = Air::new(map, &solver, &lights, quality, AIR_SHARE, &mut workers)?;
 
-    let level = assemble(map, &solver, lights, &visibility)?;
+    let mut level = assemble(map, &solver, lights, &visibility)?;
+    level.air = air;
     tracing::info!(
         shapes = map.brushes.len(),
         lights = map.lights.len(),
@@ -181,6 +195,7 @@ fn assemble(
         parts: Vec::new(),
         pages: Vec::new(),
         visibility: visibility.clone(),
+        air: Air::default(),
     };
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
@@ -281,8 +296,7 @@ impl Picture {
 /// Lightmaps hold the square root of linear light. That is close to what screens
 /// expect, so multiplying it with a picture gives nearly what light does.
 fn pixel(light: Vec3) -> [u8; 4] {
-    let light = light.max(Vec3::ZERO);
-    let root = Vec3::new(light.x.sqrt(), light.y.sqrt(), light.z.sqrt()) / MAX_LIGHT;
+    let root = solve::root(light) / MAX_LIGHT;
     // Light that is too strong keeps its color.
     let c = (root / root.max_element().max(1.0) * 255.0).round();
     [c.x as u8, c.y as u8, c.z as u8, 255]

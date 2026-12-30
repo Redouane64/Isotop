@@ -8,7 +8,7 @@ use crate::{File, Times, failed};
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use world::{EntityId, EntityType, World};
+use world::{EntityId, EntityType, PlayerId, World};
 
 /// A script that reaches a limit rests before it starts again, and twice as long
 /// each time. It is never stopped for good, because the computer may just have
@@ -16,6 +16,8 @@ use world::{EntityId, EntityType, World};
 const MAX_DOUBLINGS: u32 = 12;
 /// Steps without reaching a limit after which the next rest is short again.
 const FORGOTTEN_AFTER: u64 = 3600;
+/// How often a call is made that reaches a limit each time.
+const MAX_TRIES: u32 = 3;
 
 /// What all scripts have in common.
 pub struct Shared {
@@ -78,6 +80,17 @@ struct Running {
     stops: u32,
     /// The step in which its last rest ends.
     rests_until: u64,
+    /// Calls that reached a limit and are made again after the rest, at most one
+    /// for each entity.
+    unfinished: Vec<Call>,
+}
+
+struct Call {
+    function: &'static str,
+    entity: EntityId,
+    /// After the entity.
+    inputs: Vec<Value>,
+    tries: u32,
 }
 
 impl Scripted {
@@ -93,6 +106,7 @@ impl Scripted {
                 script: Some(script),
                 stops: 0,
                 rests_until: 0,
+                unfinished: Vec::new(),
             }),
         };
         Ok(entity_type.logic(move |world, id| scripted.run(world, id)))
@@ -109,6 +123,13 @@ impl Scripted {
         if running.script.is_none() {
             self.start_again(world.steps(), &mut state.turns, &mut running);
         }
+        let mut unfinished = running.unfinished.iter();
+        if running.script.is_some()
+            && let Some(place) = unfinished.position(|call| call.entity == id)
+        {
+            let call = running.unfinished.remove(place);
+            self.call(call, world, &mut state, &mut running)?;
+        }
         for (function, happened) in EVENTS {
             let script = running.script.as_ref();
             if !script.is_some_and(|script| script.defines(function)) {
@@ -118,8 +139,18 @@ impl Scripted {
             if !world.contains(id) || !state.turns.has_time() {
                 break;
             }
-            if happened(world, id)? {
-                self.call(function, world, id, &mut state, &mut running)?;
+            // To find out can take long too, such as who stands on it.
+            let start = Instant::now();
+            let inputs = happened(world, id);
+            state.turns.spend(start.elapsed());
+            if let Some(inputs) = inputs? {
+                let call = Call {
+                    function,
+                    entity: id,
+                    inputs,
+                    tries: 0,
+                };
+                self.call(call, world, &mut state, &mut running)?;
             }
         }
         Ok(())
@@ -127,9 +158,8 @@ impl Scripted {
 
     fn call(
         &self,
-        function: &str,
+        mut call: Call,
         world: &mut World,
-        id: EntityId,
         state: &mut State,
         running: &mut Running,
     ) -> Result<(), world::Error> {
@@ -139,7 +169,9 @@ impl Scripted {
         let start = Instant::now();
         let mut host = Host::running(world, &mut state.log, &self.type_name, &self.file.name);
         let mut engine = self.shared.functions.on(&mut host);
-        let result = script.call(function, &[Value::Entity(id)], &mut engine);
+        let mut inputs = vec![Value::Entity(call.entity)];
+        inputs.extend(call.inputs.iter().cloned());
+        let result = script.call(call.function, &inputs, &mut engine);
         drop(engine);
         host.give_back(world, &mut state.log);
         let result = match result {
@@ -147,6 +179,14 @@ impl Scripted {
             Err(error) => match error.problem {
                 Problem::TimeLimit | Problem::MemoryLimit => {
                     self.rest(running, &error, world.steps());
+                    call.tries += 1;
+                    // The next step has a `tick` of its own.
+                    if call.tries < MAX_TRIES && call.function != TICK {
+                        running
+                            .unfinished
+                            .retain(|call| world.contains(call.entity));
+                        running.unfinished.push(call);
+                    }
                     Ok(())
                 }
                 // The world logs these, and not every time.
@@ -184,26 +224,45 @@ impl Scripted {
     }
 }
 
-type Happened = fn(&mut World, EntityId) -> Result<bool, world::Error>;
+const TICK: &str = "tick";
 
-/// The functions that a script can define, and when they are called.
-const EVENTS: [(&str, Happened); 6] = [
-    ("activated", |world, id| world.take_activation(id)),
-    ("blocked", |world, id| world.take_blocked(id)),
-    ("used", |world, id| {
-        Ok(world.take_press(id)? && world.get(id, USE)?)
+/// `None` if it did not happen, or else what the function gets after the entity.
+type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Error>;
+
+/// The functions that a script can define, and when they are called. Of several
+/// players who touch something in one step, each gets a step of their own.
+const EVENTS: [(&str, Happened); 11] = [
+    ("started", |world, id| Ok(alone(world.take_start(id)?))),
+    ("changed", |world, id| Ok(alone(world.take_change(id)?))),
+    ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
+    ("activated", |world, id| {
+        Ok(alone(world.take_activation(id)?))
     }),
-    ("released", |world, id| world.take_release(id)),
+    ("blocked", |world, id| Ok(alone(world.take_blocked(id)?))),
+    ("touched", |world, id| Ok(with(world.take_touch(id)?))),
+    ("stepped_on", |world, id| Ok(with(world.take_rider(id)?))),
+    ("used", |world, id| {
+        Ok(alone(world.take_press(id)? && world.get(id, USE)?))
+    }),
+    ("released", |world, id| Ok(alone(world.take_release(id)?))),
     ("timer", |world, id| {
         let due: f64 = world.get(id, TIMER)?;
         let over = due != NEVER && world.steps() as f64 >= due;
         if over {
             world.set(id, TIMER, NEVER)?;
         }
-        Ok(over)
+        Ok(alone(over))
     }),
-    ("tick", |_, _| Ok(true)),
+    (TICK, |_, _| Ok(alone(true))),
 ];
+
+fn alone(happened: bool) -> Option<Vec<Value>> {
+    happened.then(Vec::new)
+}
+
+fn with(player: Option<PlayerId>) -> Option<Vec<Value>> {
+    player.map(|player| vec![Value::Player(player)])
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

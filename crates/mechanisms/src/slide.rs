@@ -38,9 +38,19 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
             3.0,
             "Seconds until it returns. If negative, it stays until it is activated again",
         )
+        .property(
+            "starts_away",
+            false,
+            "It is at the other place at first, and returns there",
+        )
         .property("touch", false, "Players start it by touching it")
         .property("use", false, "Players start it with the use key")
-        .state("away", false, "It is to go to the other place, or to stay")
+        .state("begun", false, "It has been put at the other place")
+        .state(
+            "away",
+            false,
+            "It is to leave where it was at first, or to stay away",
+        )
         .state("touched", false, "A player touches it")
         .needs_shapes()
         .activatable()
@@ -49,6 +59,14 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
 
 fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     let now = world.tick();
+    let (mut home, mut other) = (Vec3::ZERO, world.get(id, "move")?);
+    if world.get(id, "starts_away")? {
+        (home, other) = (other, home);
+        if !world.get(id, "begun")? {
+            world.body_mut(id)?.jump(home);
+            return world.set(id, "begun", true);
+        }
+    }
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
     let used = world.take_press(id)? && world.get(id, "use")?;
@@ -74,11 +92,7 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     } else {
         return Ok(());
     };
-    let to = if goes_away {
-        world.get(id, "move")?
-    } else {
-        Vec3::ZERO
-    };
+    let to = if goes_away { other } else { home };
     let speed: f64 = world.get(id, "speed")?;
     let per_step = (speed * world.step_length().as_secs_f64()) as f32;
     let here = Motion::still(body.motion.at(now));

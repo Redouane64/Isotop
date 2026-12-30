@@ -3,8 +3,8 @@
 
 //! Where on the pieces of a map light is calculated.
 
-use crate::pieces::{Frame, Piece};
-use crate::rays::Rays;
+use crate::pieces::{self, Frame, Piece};
+use crate::rays::Part;
 use glam::{Vec2, Vec3};
 use map_api::Face;
 use map_visibility::{Areas, Visibility};
@@ -12,15 +12,15 @@ use std::ops::Range;
 
 /// How far above a surface its light is calculated, in metres.
 pub const LIFT: f32 = 0.01;
-/// Points for bounced light are at least this far apart, because it changes
-/// slowly.
-pub const BOUNCE_SPACING: f32 = 0.5;
 
 /// Points in rows on a face, counted from the origin of the world, so that faces
-/// in the same plane share them.
+/// in the same plane share them. Those of a curved face fit exactly between its
+/// edges instead, because the next face is in another plane.
 #[derive(Clone, Copy, Debug)]
 pub struct Grid {
-    pub spacing: f32,
+    /// Along the right and the up of a frame.
+    pub spacing: Vec2,
+    origin: Vec2,
     pub first: [i32; 2],
     pub width: usize,
     pub height: usize,
@@ -28,40 +28,90 @@ pub struct Grid {
 
 impl Grid {
     /// All points that matter to a shape, when what is between them is blended.
-    fn new(corners: &[Vec3], frame: &Frame, spacing: f32) -> Self {
-        let flat = |p: &Vec3| Vec2::new(frame.right.dot(*p), frame.up.dot(*p)) / spacing;
+    fn new(corners: &[Vec3], frame: &Frame, origin: Vec2, spacing: Vec2) -> Self {
+        let flat = |p: &Vec3| (frame.flat(*p) - origin) / spacing;
         let min = corners.iter().map(flat).fold(Vec2::MAX, Vec2::min);
         let max = corners.iter().map(flat).fold(Vec2::MIN, Vec2::max);
-        Self::around(min, max, spacing)
+        Self::around(min, max, origin, spacing)
+    }
+
+    /// Where the points for a curved face start, and how far apart they are.
+    fn fitted(corners: &[Vec3], frame: &Frame, spacing: f32) -> (Vec2, Vec2) {
+        let flat = || corners.iter().map(|&p| frame.flat(p));
+        let min = flat().fold(Vec2::MAX, Vec2::min);
+        let size = flat().fold(Vec2::MIN, Vec2::max) - min;
+        let steps = (size / spacing - 0.01).ceil().max(Vec2::ONE);
+        // A little more, so that rounding adds no points after the last.
+        (min, (size + 1e-3) / steps)
     }
 
     /// `min` and `max` are counted in points.
-    fn around(min: Vec2, max: Vec2, spacing: f32) -> Self {
+    fn around(min: Vec2, max: Vec2, origin: Vec2, spacing: Vec2) -> Self {
         let min = min.floor();
         let size = (max.ceil() - min).max(Vec2::ONE);
         Self {
             spacing,
+            origin,
             first: [min.x as i32, min.y as i32],
             width: size.x as usize + 1,
             height: size.y as usize + 1,
         }
     }
 
-    /// The same points, for a grid where each stands for `step` by `step` of these.
-    fn coarser(&self, step: usize) -> Self {
+    pub fn count(&self) -> usize {
+        self.width * self.height
+    }
+}
+
+/// Points further apart than those of a grid, for light that changes more slowly.
+/// Places are counted in points of that grid, from its origin.
+#[derive(Clone, Copy)]
+pub struct Coarse {
+    pub grid: Grid,
+    /// Each point stands for `step` by `step` of the others.
+    pub step: usize,
+}
+
+impl Coarse {
+    fn new(fine: &Grid, step: usize) -> Self {
         let from_origin = |n: i32| (n as f32 - (step as f32 - 1.0) / 2.0) / step as f32;
-        let [left, bottom] = self.first;
+        let [left, bottom] = fine.first;
         let (right, top) = (
-            left + self.width as i32 - 1,
-            bottom + self.height as i32 - 1,
+            left + fine.width as i32 - 1,
+            bottom + fine.height as i32 - 1,
         );
         let min = Vec2::new(from_origin(left), from_origin(bottom));
         let max = Vec2::new(from_origin(right), from_origin(top));
-        Self::around(min, max, self.spacing * step as f32)
+        let grid = Grid::around(min, max, fine.origin, fine.spacing * step as f32);
+        Self { grid, step }
     }
 
-    pub fn count(&self) -> usize {
-        self.width * self.height
+    /// Where one of its points is.
+    pub fn place(&self, x: usize, y: usize) -> Vec2 {
+        let [left, bottom] = self.grid.first;
+        let index = Vec2::new((left + x as i32) as f32, (bottom + y as i32) as f32);
+        index * self.step as f32 + (self.step as f32 - 1.0) / 2.0
+    }
+
+    /// Where a place falls, counted in its own points from the first.
+    pub fn locate(&self, place: Vec2) -> Vec2 {
+        let step = self.step as f32;
+        (place - (step - 1.0) / 2.0) / step - Vec2::from(self.grid.first.map(|n| n as f32))
+    }
+
+    /// Its light at a place, from the points around.
+    pub fn blend(&self, lights: &[Vec3], place: Vec2) -> Vec3 {
+        let Grid { width, height, .. } = self.grid;
+        let last = Vec2::new((width - 1) as f32, (height - 1) as f32);
+        let at = self.locate(place).clamp(Vec2::ZERO, last);
+        let (left, bottom) = (at.x as usize, at.y as usize);
+        let (right, top) = ((left + 1).min(width - 1), (bottom + 1).min(height - 1));
+        let part = at - at.floor();
+        let row = |y: usize| {
+            let start = y * width;
+            lights[start + left].lerp(lights[start + right], part.x)
+        };
+        row(bottom).lerp(row(top), part.y)
     }
 }
 
@@ -76,16 +126,31 @@ pub struct Sheet {
     pub areas: Areas,
     /// The direction inwards and the place along it, of each edge.
     edges: Vec<(Vec3, f32)>,
-    /// The points for bounced light. Each stands for `step` by `step` others.
-    pub coarse: Grid,
-    pub step: usize,
+    /// Of its face, the corners and where the surface seems to face there. Empty
+    /// if it is flat.
+    curve: Vec<(Vec3, Vec3)>,
+    /// The points for the light of lamps other than the sun.
+    pub lamps: Coarse,
+    /// The points for bounced light.
+    pub bounced: Coarse,
 }
 
 impl Sheet {
-    pub fn new(piece: Piece, face: &Face, spacing: f32, visibility: &Visibility) -> Self {
+    /// `spacing` is that of `grid`, `lamps` and `bounced`.
+    pub fn new(
+        piece: Piece,
+        face: &Face,
+        [spacing, lamps, bounced]: [f32; 3],
+        visibility: &Visibility,
+    ) -> Self {
         let frame = Frame::new(face.plane.normal);
-        let step = ((BOUNCE_SPACING / spacing) - 0.01).ceil().max(1.0) as usize;
-        let grid = Grid::new(&piece.corners, &frame, spacing);
+        let step = |apart: f32| ((apart / spacing) - 0.01).ceil().max(1.0) as usize;
+        let (origin, apart) = match face.normals() {
+            [] => (Vec2::ZERO, Vec2::splat(spacing)),
+            _ => Grid::fitted(face.corners(), &frame, spacing),
+        };
+        let grid = Grid::new(&piece.corners, &frame, origin, apart);
+        let curve = face.corners().iter().copied();
         let next = piece.corners.iter().cycle().skip(1);
         let edges = piece.corners.iter().zip(next).map(|(&a, &b)| {
             let inward = frame.normal.cross(b - a).normalize_or_zero();
@@ -98,71 +163,76 @@ impl Sheet {
             bottom + grid.height as f32 + 1.0,
         );
         // All of its points, and a little more, just above the plane.
-        let around = [(left, bottom), (right, bottom), (right, top), (left, top)]
-            .map(|(x, y)| plane + (frame.right * x + frame.up * y) * spacing);
+        let around = [(left, bottom), (right, bottom), (right, top), (left, top)].map(|(x, y)| {
+            let at = Vec2::new(x, y) * apart + origin;
+            plane + frame.right * at.x + frame.up * at.y
+        });
         let areas = visibility.areas_of(&piece.corners);
         Self {
             areas: areas.or(&visibility.areas_of(&around)),
             edges: edges.collect(),
-            coarse: grid.coarser(step),
+            curve: curve.zip(face.normals().iter().copied()).collect(),
+            lamps: Coarse::new(&grid, step(lamps)),
+            bounced: Coarse::new(&grid, step(bounced)),
             grid,
-            step,
             distance: face.plane.distance,
             piece,
             frame,
         }
     }
 
-    /// Where a position on the face falls, counted in points of `grid`.
+    /// The points for the light of the sun.
+    pub fn fine(&self) -> Coarse {
+        Coarse {
+            grid: self.grid,
+            step: 1,
+        }
+    }
+
+    /// Where a position on the face falls, counted in points of `grid` from the
+    /// first.
     pub fn locate(&self, p: Vec3) -> Vec2 {
-        let place = Vec2::new(self.frame.right.dot(p), self.frame.up.dot(p));
-        place / self.grid.spacing - Vec2::from(self.grid.first.map(|n| n as f32))
+        self.place(p) - Vec2::from(self.grid.first.map(|n| n as f32))
+    }
+
+    /// The same from the origin.
+    pub fn place(&self, p: Vec3) -> Vec2 {
+        (self.frame.flat(p) - self.grid.origin) / self.grid.spacing
     }
 
     /// A place on the face, counted in points of `grid` from the origin.
     pub fn position(&self, at: Vec2) -> Vec3 {
-        let at = at * self.grid.spacing;
+        let at = at * self.grid.spacing + self.grid.origin;
         let Frame { right, up, normal } = self.frame;
         normal * self.distance + right * at.x + up * at.y
     }
 
-    /// Of a point of the coarse grid, in the same units.
-    pub fn coarse_place(&self, x: usize, y: usize) -> Vec2 {
-        let [left, bottom] = self.coarse.first;
-        let index = Vec2::new((left + x as i32) as f32, (bottom + y as i32) as f32);
-        index * self.step as f32 + (self.step as f32 - 1.0) / 2.0
+    /// Where the surface seems to face at a place on it. Between the corners of a
+    /// curved face this changes smoothly, and on an edge it depends only on the two
+    /// ends, so the next face agrees.
+    pub fn facing(&self, place: Vec3) -> Vec3 {
+        let normal = self.frame.normal;
+        if self.curve.is_empty() {
+            return normal;
+        }
+        let count = self.curve.len();
+        let corner = |i: usize| self.curve[i % count].0;
+        let area = |a: Vec3, b: Vec3, c: Vec3| normal.dot((b - a).cross(c - a)).max(1e-7);
+        // The coordinates of Wachspress. Beyond an edge, they are nearly those on it.
+        let sum: Vec3 = (0..count)
+            .map(|i| {
+                let (before, at, after) = (corner(i + count - 1), corner(i), corner(i + 1));
+                let share = area(before, at, after) / area(place, before, at);
+                self.curve[i].1 * (share / area(place, at, after))
+            })
+            .sum();
+        sum.try_normalize().unwrap_or(normal)
     }
 
-    /// Where a position on the face falls, counted in points of `coarse`.
-    pub fn coarse_position(&self, p: Vec3) -> Vec2 {
-        self.in_coarse(self.locate(p))
-    }
-
-    /// The same for a place that is counted in points of `grid`.
-    fn in_coarse(&self, at: Vec2) -> Vec2 {
-        let step = self.step as f32;
-        let from_origin = at + Vec2::from(self.grid.first.map(|n| n as f32));
-        let coarse = (from_origin - (step - 1.0) / 2.0) / step;
-        coarse - Vec2::from(self.coarse.first.map(|n| n as f32))
-    }
-
-    /// The light of the coarse grid at a point of the fine one.
-    pub fn blend(&self, lights: &[Vec3], point: usize) -> Vec3 {
-        let (x, y) = (point % self.grid.width, point / self.grid.width);
-        let at = self.in_coarse(Vec2::new(x as f32, y as f32));
-        let Grid { width, height, .. } = self.coarse;
-        let at = at.clamp(
-            Vec2::ZERO,
-            Vec2::new((width - 1) as f32, (height - 1) as f32),
-        );
-        let (left, bottom) = (at.x as usize, at.y as usize);
-        let (right, top) = ((left + 1).min(width - 1), (bottom + 1).min(height - 1));
-        let part = at - at.floor();
-        let row = |y: usize| {
-            let start = y * width;
-            lights[start + left].lerp(lights[start + right], part.x)
-        };
-        row(bottom).lerp(row(top), part.y)
+    /// The edges of the piece, counter-clockwise.
+    pub fn sides(&self) -> impl Iterator<Item = (Vec3, Vec3)> {
+        let corners = self.piece.corners.iter().copied();
+        corners.clone().zip(corners.cycle().skip(1))
     }
 
     /// Moves a place on the plane to just inside the edges of the piece.
@@ -186,10 +256,27 @@ impl Sheet {
         outside.fold(f32::MIN, f32::max)
     }
 
+    /// Where a point of `grid` is.
+    pub fn fine_place(&self, point: usize) -> Vec2 {
+        self.fine()
+            .place(point % self.grid.width, point / self.grid.width)
+    }
+
+    /// The box around everything between two places of the grid.
+    pub fn bounds(&self, low: Vec2, high: Vec2) -> (Vec3, Vec3) {
+        let corners = [
+            low,
+            Vec2::new(high.x, low.y),
+            high,
+            Vec2::new(low.x, high.y),
+        ];
+        pieces::bounds(&corners.map(|place| self.position(place)))
+    }
+
     /// Where to calculate the light that counts for a place on the plane. That is
     /// just above it, if the surface goes on there without anything in between,
     /// or else at the nearest edge of the piece. `None` if a shape covers it.
-    pub fn spot(&self, solid: &Rays, place: Vec3, work: &mut u64) -> Option<Vec3> {
+    pub fn spot(&self, solid: &Part, place: Vec3, work: &mut u64) -> Option<Vec3> {
         let lift = self.frame.normal * LIFT;
         let near = self.pull_inside(place);
         if near != place
@@ -230,11 +317,16 @@ impl OfFace {
         let frame = sheets[range.start].frame;
         let corners = sheets[range.clone()].iter().flat_map(|s| &s.piece.corners);
         let corners: Vec<Vec3> = corners.copied().collect();
-        let square = SQUARE.max(sheets[range.start].grid.spacing * SQUARE_POINTS);
-        let all = Grid::new(&corners, &frame, square);
+        let square = SQUARE.max(sheets[range.start].grid.spacing.max_element() * SQUARE_POINTS);
+        let all = Grid::new(&corners, &frame, Vec2::ZERO, Vec2::splat(square));
         let mut found = vec![Vec::new(); all.count()];
         for i in range {
-            let part = Grid::new(&sheets[i].piece.corners, &frame, square);
+            let part = Grid::new(
+                &sheets[i].piece.corners,
+                &frame,
+                Vec2::ZERO,
+                Vec2::splat(square),
+            );
             let start = |axis: usize| (part.first[axis] - all.first[axis]) as usize;
             for y in start(1)..start(1) + part.height {
                 for x in start(0)..start(0) + part.width {
@@ -254,7 +346,7 @@ impl OfFace {
             return &self.sheets[0];
         };
         let at = |axis: usize, along: Vec3, size: usize| {
-            let square = (along.dot(place) / all.spacing).floor() as i32 - all.first[axis];
+            let square = (along.dot(place) / all.spacing.x).floor() as i32 - all.first[axis];
             (square.max(0) as usize).min(size - 1)
         };
         let (x, y) = (at(0, frame.right, all.width), at(1, frame.up, all.height));
@@ -284,7 +376,7 @@ mod tests {
                 face: index,
                 corners,
             })
-            .map(|piece| Sheet::new(piece, &faces[index], 30.0, &visibility))
+            .map(|piece| Sheet::new(piece, &faces[index], [30.0; 3], &visibility))
             .collect();
         let squares = OfFace::new(&sheets, 0..sheets.len());
         let points: usize = sheets.iter().map(|sheet| sheet.grid.count()).sum();

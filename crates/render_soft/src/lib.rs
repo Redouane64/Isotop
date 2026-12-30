@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 mod overlay;
+mod sky;
 
 pub const BACKEND: Backend = Backend {
     name: "soft",
@@ -78,16 +79,16 @@ impl Picture {
         let p = uv * Vec2::new(self.width as f32, self.height as f32) - 0.5;
         let floor = p.floor();
         let t = p - floor;
-        let place = |at: i64, size: i64| match wrap {
-            Wrap::Repeat => at.rem_euclid(size) as usize,
-            Wrap::Clamp => at.clamp(0, size - 1) as usize,
+        let place = |at: i64, size: i64, repeats| match repeats {
+            true => at.rem_euclid(size) as usize,
+            false => at.clamp(0, size - 1) as usize,
         };
         let (x, y) = (floor.x as i64, floor.y as i64);
         // Far coordinates end at the largest number.
         let (right, below) = (x.saturating_add(1), y.saturating_add(1));
-        let columns = [place(x, self.width), place(right, self.width)];
+        let columns = [x, right].map(|x| place(x, self.width, wrap != Wrap::Clamp));
         let row = |y| {
-            let start = place(y, self.height) * self.width as usize;
+            let start = place(y, self.height, wrap == Wrap::Repeat) * self.width as usize;
             let [a, b] = columns.map(|x| {
                 let [r, g, b, a] = self.pixels[start + x];
                 Vec4::new(r.into(), g.into(), b.into(), a.into())
@@ -224,7 +225,11 @@ impl Paint<'_> {
 
 enum Light<'a> {
     Full,
-    Map { lightmap: &'a Texture, glow: f32 },
+    Map {
+        lightmap: &'a Texture,
+        tint: Vec3,
+        glow: Vec3,
+    },
     Model(ModelLight),
 }
 
@@ -309,9 +314,13 @@ impl Raster<'_> {
                 let mut rgb = color.truncate();
                 let light = match paint.light {
                     Light::Full => Vec3::ONE,
-                    Light::Map { lightmap, glow } => {
+                    Light::Map {
+                        lightmap,
+                        tint,
+                        glow,
+                    } => {
                         let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
-                        light.truncate() * MAX_LIGHT + glow
+                        light.truncate() * MAX_LIGHT * tint + glow
                     }
                     Light::Model(light) => {
                         let faces = mix(|c| c.light_uv).x;
@@ -422,6 +431,9 @@ impl Renderer for Soft {
             color: &mut self.color,
             depth: &mut self.depth,
         };
+        if let Some(sky) = frame.visible_sky() {
+            raster.sky(sky, cam.rays(aspect), textures)?;
+        }
         let paint = |albedo, light, transparency, wave| -> Result<Paint, RenderError> {
             Ok(Paint {
                 albedo: texture(albedo)?,
@@ -447,12 +459,17 @@ impl Renderer for Soft {
                     albedo,
                     lightmap,
                     transparency,
+                    tint,
                     glow,
                     uv_scale,
                     uv_offset,
                 } => {
                     let lightmap = texture(lightmap)?;
-                    let light = Light::Map { lightmap, glow };
+                    let light = Light::Map {
+                        lightmap,
+                        tint,
+                        glow,
+                    };
                     let paint = paint(albedo, light, transparency, None)?;
                     (paint, uv_scale, uv_offset)
                 }
@@ -465,7 +482,11 @@ impl Renderer for Soft {
                     wave,
                 } => {
                     let lightmap = texture(lightmap)?;
-                    let light = Light::Map { lightmap, glow };
+                    let light = Light::Map {
+                        lightmap,
+                        tint: Vec3::ONE,
+                        glow: Vec3::splat(glow),
+                    };
                     let paint = paint(albedo, light, Transparency::Blended, Some(wave))?;
                     (paint, uv_scale, uv_offset)
                 }
@@ -543,7 +564,7 @@ mod tests {
 
     #[test]
     fn a_texture_can_be_read_at_any_place() {
-        for wrap in [Wrap::Repeat, Wrap::Clamp] {
+        for wrap in [Wrap::Repeat, Wrap::Clamp, Wrap::Around] {
             let picture = |width, height| Picture {
                 width,
                 height,

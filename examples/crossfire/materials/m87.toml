@@ -1,2 +1,4 @@
 texture = "m87"
+glow = 0.6
+light = 5.0
 surface = "metal"

@@ -11,10 +11,10 @@ use game_scripts::Times;
 use game_server::{Config, Server};
 use glam::Vec3;
 use net_api::Network as _;
-use physics_api::Command;
+use physics_api::{Command, Motion};
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::World;
+use world::{EffectKind, World};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
@@ -247,6 +247,37 @@ fn everyone_sees_a_thing_break_once_where_it_was() {
 }
 
 #[test]
+fn what_comes_back_can_break_again() {
+    let script = "entity_type('pane', 'x')
+        function used(self) shatter(self, true) set_timer(self, 1) end
+        function timer(self) show(self) end";
+    let map = format!(
+        "{ROOM}
+        entity pane name pane
+        box min 1 -0.5 0 max 1.5 0.5 2 texture glass entity pane"
+    );
+    let mut game = Game::new(("scripts/pane.luau", script), &map);
+    let mut breaks = [0; 3];
+    let mut count = |game: &mut Game| {
+        for (count, player) in breaks.iter_mut().zip(&mut game.players) {
+            *count += player.take_breaks().len();
+        }
+        breaks
+    };
+    game.play(1.0, false);
+    game.play(0.5, true);
+    game.check_seen(Motion::gone().end());
+    assert_eq!(count(&mut game), [1, 1, 0]);
+    game.join();
+    game.play(1.5, false);
+    game.check_seen(Vec3::ZERO);
+    assert_eq!(count(&mut game), [1, 1, 0]);
+    game.play(0.5, true);
+    game.check_seen(Motion::gone().end());
+    assert_eq!(count(&mut game), [2, 2, 1]);
+}
+
+#[test]
 fn the_alarm_sounds_once_for_every_player_when_one_crosses_its_beam() {
     let [script, entity] = tutorial("## An alarm");
     let map = format!("{ROOM}\n{entity}");
@@ -295,6 +326,59 @@ fn only_players_near_a_sound_hear_it_and_who_joins_later_does_not() {
     game.join();
     game.play(1.5, true);
     assert_eq!(game.heard()[2], [""; 0]);
+}
+
+#[test]
+fn effects_reach_whom_they_are_for_once_and_never_change_where_one_aims() {
+    let script = "entity_type('bomb', 'x')
+        function used(self)
+            show_message('for all', 5)
+            show_message('for one', 5, user(self))
+            shake_screen(place(self), 10, 3, 50)
+            flash_screen(vector.create(255, 0, 0), 1)
+        end";
+    let map = format!(
+        "{ROOM}
+        entity bomb name bomb
+        box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity bomb"
+    );
+    let mut game = Game::new(("scripts/bomb.luau", script), &map);
+    game.play(1.0, false);
+    let before = *game.players[0].player().unwrap();
+    game.play(1.5, true);
+    game.join();
+    game.play(1.5, true);
+    let shown = game.players.iter_mut().map(|player| {
+        let effects = player.take_effects();
+        let count = |text: &str| {
+            let text = EffectKind::Message(text.into());
+            effects.iter().filter(|e| *e.kind() == text).count()
+        };
+        [effects.len(), count("for all"), count("for one")]
+    });
+    let shown: Vec<_> = shown.collect();
+    // Who joins later has missed them.
+    assert_eq!(shown, [[4, 1, 1], [3, 1, 0], [0, 0, 0]]);
+    let after = game.players[0].player().unwrap();
+    assert_eq!(
+        (before.position, before.velocity),
+        (after.position, after.velocity)
+    );
+}
+
+#[test]
+fn a_flood_of_effects_stays_small() {
+    let script = "entity_type('spam', 'x')
+        function activated(self) end
+        function tick(self)
+            for i = 1, 100 do show_message(`{i} {time()}`, 5) end
+        end";
+    let map = format!("{ROOM}\nentity spam name spam");
+    let mut game = Game::new(("scripts/spam.luau", script), &map);
+    game.play(2.0, false);
+    let count = game.players[0].take_effects().len();
+    assert!((1..=32).contains(&count), "{count}");
+    assert!(game.server.world().effects().len() <= 64);
 }
 
 #[test]
@@ -364,4 +448,181 @@ fn a_door_that_is_held_open_shuts_on_nobody() {
     let hatch = world.find("hatch").next().unwrap();
     assert_eq!(world.get::<f64>(hatch, "blocks").unwrap(), 1.0);
     game.check_seen(Vec3::Z * 2.2);
+}
+
+const BARRIER: (&str, &str) = (
+    "scripts/barrier.luau",
+    r#"entity_type("barrier", "Hides and shows itself when used, or by itself")
+needs_shapes()
+property("shown_after", 0, "Seconds until it is shown again")
+state("uses", 0, "")
+
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	hide(self)
+	set_timer(self, get(self, "shown_after"))
+end
+
+function timer(self)
+	show(self)
+end"#,
+);
+
+#[test]
+fn what_is_hidden_is_gone_for_everyone_until_it_is_shown() {
+    let map = format!(
+        "{ROOM}
+entity barrier name barrier shown_after 4
+box min 1 -1 0 max 1.2 1 2 texture a entity barrier"
+    );
+    let mut game = Game::new(BARRIER, &map);
+    let gone = Motion::gone().end();
+    game.play(1.0, false);
+    game.check_seen(Vec3::ZERO);
+    game.play(0.5, true);
+    game.check_seen(gone);
+    // Whoever joins now never sees it, and the key does not find it.
+    game.join();
+    for _ in 0..30 {
+        game.play(1.0 / 60.0, true);
+        let late = &game.players[2];
+        assert!(late.player().is_none() || late.movers(game.now) == [gone]);
+    }
+    game.play(0.5, false);
+    game.play(0.5, true);
+    let uses = |game: &Game| {
+        let world = game.server.world();
+        world.get::<f64>(world.find("barrier").next().unwrap(), "uses")
+    };
+    assert_eq!(uses(&game), Ok(1.0));
+    // Nothing is in the way, until it stands around the player who walks there.
+    let walk = Command {
+        forward: 100,
+        ..Command::default()
+    };
+    let x = |game: &Game| game.players[0].player().unwrap().position.x;
+    let slowly = Command {
+        forward: 40,
+        ..walk
+    };
+    while x(&game) < 0.8 {
+        game.command(1.0 / 60.0, slowly);
+    }
+    game.play(4.0, false);
+    let inside = x(&game);
+    assert!((0.8..1.5).contains(&inside), "{inside}");
+    game.check_seen(gone);
+    // Once the player has left, it stops them.
+    game.command(1.0, walk);
+    game.check_seen(Vec3::ZERO);
+    assert!(x(&game) > 2.0);
+    let back = Command {
+        yaw: std::f32::consts::PI,
+        ..walk
+    };
+    game.command(2.0, back);
+    assert!((x(&game) - 1.6064).abs() < 0.01, "{}", x(&game));
+}
+
+#[test]
+fn a_jump_is_never_seen_as_a_movement() {
+    let script = r#"entity_type("jumper", "Goes somewhere else at once")
+needs_shapes()
+state("begun", false, "")
+
+function tick(self)
+	if not get(self, "begun") then
+		set(self, "begun", true)
+		move_to(self, vector.create(0, 0, 1.5))
+	end
+end
+
+function used(self)
+	move_to(self, vector.zero)
+end"#;
+    // More than fit in one snapshot.
+    let mut map = format!(
+        "{ROOM}
+entity jumper name first
+box min 1 -1 0 max 1.2 1 2 texture a entity first"
+    );
+    for i in 0..30 {
+        map += &format!(
+            "\nentity jumper name j{i}\nbox min {i} 5 0 max {i}.9 6 1 texture a entity j{i}"
+        );
+    }
+    let mut game = Game::new(("scripts/jumper.luau", script), &map);
+    let far = Vec3::Z * 1.5;
+    let check = |game: &Game| {
+        for player in &game.players {
+            for seen in player.movers(game.now) {
+                assert!(seen == Vec3::ZERO || seen == far, "{seen}");
+            }
+        }
+    };
+    for tick in 0..240 {
+        if tick == 100 {
+            game.join();
+        }
+        game.play(1.0 / 60.0, false);
+        check(&game);
+    }
+    game.check_seen(far);
+    for _ in 0..120 {
+        game.play(1.0 / 60.0, true);
+        check(&game);
+    }
+    game.check_seen(Vec3::ZERO);
+}
+
+#[test]
+fn a_jump_pushes_nobody_even_if_a_movement_follows_at_once() {
+    let script = "entity_type('wall', 'x')
+        function used(self)
+            move_to(self, vector.create(-1.1, 0, 0))
+            move_to(self, vector.create(-1.1, 0, 3), 4)
+        end";
+    let map = format!(
+        "{ROOM}
+        entity wall name wall
+        box min 1 -1 0 max 1.2 1 2 texture a entity wall"
+    );
+    let mut game = Game::new(("scripts/wall.luau", script), &map);
+    game.play(1.0, false);
+    let place = |game: &Game| game.players[0].player().unwrap().position;
+    let before = place(&game);
+    game.play(1.5, true);
+    // It jumps to where the player stands, and appears once it is above them.
+    game.check_seen(Vec3::new(-1.1, 0.0, 3.0));
+    assert!(place(&game).distance(before) < 0.001, "{}", place(&game));
+}
+
+#[test]
+fn nobody_touches_what_waits_to_appear() {
+    let script = "entity_type('block', 'x')
+        state('touches', 0, 'x')
+        function started(self) hide(self) set_timer(self, 1) end
+        function timer(self) show(self) end
+        function touched(self) set(self, 'touches', get(self, 'touches') + 1) end";
+    let map = format!(
+        "{ROOM}
+        entity block name block
+        box min -0.5 -1 0 max 0.5 1 2 texture a entity block"
+    );
+    let mut game = Game::new(("scripts/block.luau", script), &map);
+    let touches = |game: &Game| {
+        let world = game.server.world();
+        world.get::<f64>(world.find("block").next().unwrap(), "touches")
+    };
+    game.play(2.0, false);
+    game.check_seen(Motion::gone().end());
+    assert_eq!(touches(&game), Ok(0.0));
+    // It appears once the player has left, who then comes back to it.
+    game.command(1.0, FORWARD);
+    game.play(0.5, false);
+    game.check_seen(Vec3::ZERO);
+    let yaw = std::f32::consts::PI;
+    let before = touches(&game).unwrap();
+    game.command(2.0, Command { yaw, ..FORWARD });
+    assert_eq!(touches(&game), Ok(before + 1.0));
 }
