@@ -95,6 +95,14 @@ entity button  name lift-4-top  target lift-4  touch false  use true
 box min -10.973 36.25 9.18  max -10.953 36.75 9.68  texture m26 tile 0.5
 box min -10.953 36.34 9.27  max -10.923 36.66 9.59  texture m81 fit  entity lift-4-top
 
+# ---- Closed at the top ----
+# Nobody can see or pass this. It keeps players on the roofs and towers from leaving the map.
+box min -26.41 -45.8 20.7  max 23.16 39.41 21  texture open-sky  # above everything
+box min -26.41 -45.8 9.754  max -26.01 39.41 20.7  texture open-sky  # on the west fence
+box min 22.758 -45.8 9.754  max 23.16 39.41 20.7  texture open-sky  # on the east fence
+box min -26.01 39.014 9.754  max 22.758 39.41 20.7  texture open-sky  # on the north fence
+box min -26.01 -45.8 9.754  max 22.758 -45.517 20.7  texture open-sky  # behind the bunker
+
 # ---- Ladders (climb facing south toward the wall) ----
 ladder min -11.786 -38.71 5.69  max -10.973 -38.43 13.818  facing -90  # bunker west tower
 ladder min 10.973 -38.71 5.69  max 11.786 -38.43 13.818  facing -90  # bunker east tower
@@ -757,8 +765,8 @@ box min 11.379 -38.202 5.283  max 14.224 -37.795 5.466  texture m48 tile 1.626
 box min -4.877 -8.128 4.064  max 4.877 -7.945 4.47  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -26.01 -8.128 4.064  max -4.877 -7.945 4.877  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 4.877 -8.128 4.064  max 22.758 -7.945 4.877  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min -4.877 -8.128 6.299  max -1.626 -7.925 7.925  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min 1.626 -8.128 6.299  max 4.877 -7.925 7.925  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min -4.877 -8.128 6.299  max -1.626 -7.925 8.108  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min 1.626 -8.128 6.299  max 4.877 -7.925 8.108  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -26.01 -11.379 -0.406  max 16.256 -8.534 0  texture m8 tile 6.502 tile-v 4.877
 box min -26.01 -8.534 -0.183  max -6.909 -8.128 0  texture m8 tile 6.502 tile-v 4.877
 box min -2.845 -8.534 -0.183  max 16.256 -8.128 0  texture m8 tile 6.502 tile-v 4.877
@@ -896,7 +904,7 @@ box min -26.01 8.534 6.909  max -25.603 17.475 7.722  texture m1 tile 3.251 tile
 box min -16.662 8.534 4.064  max -16.459 17.475 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -9.754 4.47 4.064  max -8.128 4.674 9.347  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -8.128 4.47 7.722  max -1.626 4.674 9.347  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
-box min -1.626 -7.722 4.064  max -1.219 -6.909 6.909  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
+box min -1.626 -7.722 4.064  max -1.219 -6.909 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -1.626 3.251 4.064  max -1.219 4.47 9.347  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -1.626 0 6.909  max -1.422 3.251 9.347  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
 box min -1.422 0 6.909  max -1.219 3.251 7.722  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
@@ -959,7 +967,9 @@ box min -23.165 4.877 2.235  max -22.758 8.128 4.064  texture m12 tile 4.877 shi
 box min -19.507 -1.219 0  max -19.101 0.813 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -19.507 -1.626 0  max -19.101 -1.219 0.025  texture m12 tile 4.877 shift 0 0.854
 box min -19.507 0.813 0.203  max -19.324 4.877 4.064  texture m12 tile 4.877 shift 0 0.854
+box min -7.315 -8.128 0  max -6.909 -7.722 2.845  texture m12 tile 4.877 shift 0 0.854  # behind the corner of the tunnel
 box min -11.379 -8.128 0  max -7.315 -7.722 4.064  texture m12 tile 4.877 shift 0 0.854
+box min -2.845 -8.128 0  max -2.438 -7.722 2.845  texture m12 tile 4.877 shift 0 0.854  # behind the corner of the tunnel
 box min -2.438 -8.128 0  max 11.379 -7.722 4.064  texture m12 tile 4.877 shift 0 0.854
 box min -7.315 -8.128 2.845  max -2.438 -7.722 4.064  texture m12 tile 4.877 shift 0 0.854
 box min 22.352 0 8.128  max 22.555 9.754 12.598  texture m14 tile 1.626
@@ -1209,6 +1219,8 @@ box min 21.133 14.63 0  max 21.539 16.053 2.845  texture m28 fit
 box min 16.662 14.63 2.845  max 21.539 16.053 3.251  texture m28 fit
 box min 16.662 16.053 0  max 21.539 16.459 3.251  texture m29 fit
 box min -11.379 6.909 0  max -7.315 7.315 3.658  texture m3 tile 9.754 tile-v 4.064
+box min -2.845 6.909 0  max -2.438 7.315 2.845  texture m3 tile 9.754 tile-v 4.064  # behind the corner of the tunnel
+box min -7.315 6.909 0  max -6.909 7.315 2.845  texture m3 tile 9.754 tile-v 4.064  # behind the corner of the tunnel
 box min -2.438 6.909 0  max 1.626 7.315 3.658  texture m3 tile 9.754 tile-v 4.064
 box min -7.315 6.909 2.845  max -2.438 7.315 3.658  texture m3 tile 9.754 tile-v 4.064
 box min 1.626 7.315 0  max 2.032 12.192 4.064  texture m3 tile 9.754 tile-v 4.064
@@ -1343,7 +1355,7 @@ box min -11.379 4.674 7.722  max 6.502 4.877 12.985  texture m5 tile 3.658 tile-
 box min 14.63 0 4.064  max 15.037 8.128 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min -22.758 8.128 4.064  max -16.459 8.331 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 6.909 8.128 4.064  max 14.63 8.534 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
-box min 10.973 0 4.064  max 11.379 4.47 6.909  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
+box min 10.973 0 4.064  max 11.379 4.47 7.722  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 10.973 -7.722 4.877  max 11.379 -6.909 12.985  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 10.973 -8.128 8.128  max 11.379 -7.722 12.395  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
 box min 11.176 -6.909 4.877  max 11.379 -4.064 8.108  texture m5 tile 3.658 tile-v 9.754 shift 0 0.333
