@@ -293,7 +293,7 @@ fn models_with_too_many_triangles_are_refused() {
     assert_eq!(fill(50_000).unwrap().meshes[0].triangles.len(), 50_000);
     let error = fill(50_001).unwrap_err();
     assert!(error.message.contains("50001 triangles"), "{error}");
-    assert!(error.fix.unwrap().contains("Decimate"));
+    assert!(error.fix.unwrap().contains("reduce-model"));
 }
 
 #[test]

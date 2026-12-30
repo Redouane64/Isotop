@@ -18,7 +18,7 @@ pub trait Rule {
 }
 
 /// Text that follows a rule.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Checked<R>(String, PhantomData<R>);
 
 impl<R: Rule> Checked<R> {
@@ -114,6 +114,18 @@ impl Rule for MapPathRule {
 
     fn allows(text: &str) -> bool {
         text.len() <= MAX_MAP_PATH && text.starts_with("maps/") && Name::new(text).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ModelPathRule;
+pub type ModelPath = Checked<ModelPathRule>;
+
+impl Rule for ModelPathRule {
+    const EXPECTED: &str = "a file in the models folder, such as \"models/chair.glb\"";
+
+    fn allows(text: &str) -> bool {
+        text.starts_with("models/") && Name::new(text).is_ok()
     }
 }
 

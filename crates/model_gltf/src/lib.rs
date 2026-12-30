@@ -5,17 +5,19 @@
 
 mod file;
 mod skeleton;
+mod write;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use assets::{
-    Importer, Importers, Material, Mesh, Mistake, Model, Point, Skeleton, Skin, Texture,
+    Asset, Importer, Importers, Material, Mesh, Mistake, Model, Point, Skeleton, Skin, Texture,
     Transparency,
 };
 use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
 use skeleton::{Follow, Rig, Weights};
+pub use write::write;
 
 pub struct GltfModule;
 
@@ -45,6 +47,25 @@ const MOVED_TEXTURE: &str = "KHR_texture_transform";
 
 /// Reads a model with its skeleton and animations. `importers` read the pictures in it.
 pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
+    let (meshes, textures, skeleton) = read(file, importers, None)?;
+    Model::new(meshes, textures, skeleton)
+}
+
+/// Reads a model that may have too many triangles for a game, to reduce it. Its
+/// textures are already halved until they fit `texture_size`.
+pub fn import_source(
+    file: &[u8],
+    importers: &Importers,
+    texture_size: u32,
+) -> Result<Model, Mistake> {
+    let (meshes, textures, skeleton) = read(file, importers, Some(texture_size))?;
+    Model::new_source(meshes, textures, skeleton)
+}
+
+type Parts = (Vec<Mesh>, Vec<Texture>, Option<Skeleton>);
+
+/// With a `texture_size`, only to reduce the model.
+fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result<Parts, Mistake> {
     let file = File::read(file)?;
     let mut required = file.document.extensions_required.iter();
     if let Some(extension) = required.find(|name| *name != MOVED_TEXTURE) {
@@ -54,7 +75,11 @@ pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
         ));
     }
     let (places, mut rig) = places(&file)?;
-    check_size(&file, &places)?;
+    let triangles = triangles(&file, &places)?;
+    match texture_size {
+        None => Model::check_triangles(triangles)?,
+        Some(_) => Model::check_source_triangles(triangles)?,
+    }
     for skin in places.iter().filter_map(|place| place.skin) {
         rig.read_skin(&file, skin)?;
     }
@@ -66,6 +91,7 @@ pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
     let mut builder = Builder {
         file: &file,
         importers,
+        texture_size,
         meshes: BTreeMap::new(),
         textures: Vec::new(),
         looks: HashMap::new(),
@@ -94,7 +120,7 @@ pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
         }),
     };
     let meshes = builder.meshes.into_values().collect();
-    Model::new(meshes, builder.textures, skeleton)
+    Ok((meshes, builder.textures, skeleton))
 }
 
 fn shape_keys() -> Mistake {
@@ -153,8 +179,8 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
     Ok((places, rig))
 }
 
-/// Before anything of that size is made. The same mesh can be in many places.
-fn check_size(file: &File, places: &[Place]) -> Result<(), Mistake> {
+/// Counted before anything of that size is made. The same mesh can be in many places.
+fn triangles(file: &File, places: &[Place]) -> Result<usize, Mistake> {
     let mut sizes: HashMap<usize, usize> = HashMap::new();
     let mut triangles = 0usize;
     for &Place { mesh, .. } in places {
@@ -170,7 +196,7 @@ fn check_size(file: &File, places: &[Place]) -> Result<(), Mistake> {
         };
         triangles = triangles.saturating_add(size);
     }
-    Model::check_triangles(triangles)
+    Ok(triangles)
 }
 
 fn triangles_of(file: &File, primitive: &Primitive) -> Result<usize, Mistake> {
@@ -203,6 +229,8 @@ fn position(primitive: &Primitive) -> Result<usize, Mistake> {
 struct Builder<'a> {
     file: &'a File<'a>,
     importers: &'a Importers,
+    /// Larger textures are halved. Without it, those above the hard limit are refused.
+    texture_size: Option<u32>,
     /// By their materials in the file.
     meshes: BTreeMap<Option<usize>, Mesh>,
     textures: Vec<Texture>,
@@ -346,10 +374,13 @@ impl Builder<'_> {
         if let Some(&texture) = self.looks.get(&(picture, color)) {
             return Ok(texture);
         }
-        let texture = match picture {
+        let mut texture = match picture {
             None => Texture::new(1, 1, color.into())?,
             Some(index) => tinted(self.picture(index)?, color)?,
         };
+        if let Some(size) = self.texture_size {
+            texture.limit(size);
+        }
         let index = self.textures.len() as u32;
         self.textures.push(texture);
         Model::check_textures(&self.textures)?;
@@ -370,7 +401,7 @@ impl Builder<'_> {
             message: format!("has a picture that {}", mistake.message),
             ..mistake
         })?;
-        let Some((width, height)) = texture.reduced_from else {
+        let (None, Some((width, height))) = (self.texture_size, texture.reduced_from) else {
             return Ok(texture);
         };
         let max = Texture::MAX_SIZE;
@@ -378,7 +409,7 @@ impl Builder<'_> {
             format!(
                 "has a picture of {width} x {height} pixels, but at most {max} x {max} are allowed"
             ),
-            "make the picture smaller, and export the model again",
+            "make a lighter model with the command reduce-model, or make the picture smaller",
         ))
     }
 }
@@ -395,7 +426,10 @@ fn tinted(mut texture: Texture, color: [u8; 4]) -> Result<Texture, Mistake> {
             *value = ((u16::from(*value) * u16::from(by) + 127) / 255) as u8;
         }
     }
-    Texture::new(texture.width, texture.height, texture.rgba)
+    Ok(Texture {
+        reduced_from: texture.reduced_from,
+        ..Texture::new(texture.width, texture.height, texture.rgba)?
+    })
 }
 
 /// `Metal.001` becomes `Metal_001`, so that it can also be the name of a file.

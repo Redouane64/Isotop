@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::de::{DeserializeOwned, Deserializer};
+use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
-use crate::values::{Line, MapPath, Number, Version, number_within};
+use crate::values::{Line, MapPath, ModelPath, Number, Version, number_within};
 use crate::{Error, read};
 
 /// Far more than any settings need.
@@ -39,6 +42,8 @@ pub struct ProjectSettings {
     texture_size: Option<Number<1, { HARD_LIMIT.texture_size }>>,
     #[serde(default)]
     pub models: ModelBudgets,
+    #[serde(default)]
+    model_types: BTreeMap<ModelPath, ModelType>,
 }
 
 impl ProjectSettings {
@@ -46,6 +51,15 @@ impl ProjectSettings {
     pub fn texture_size(&self) -> u32 {
         self.texture_size
             .map_or(HARD_LIMIT.texture_size, |size| size.0)
+    }
+
+    /// Which budget the model with this name has, unless the project leaves it open.
+    pub fn model_type(&self, name: &str) -> Option<ModelType> {
+        let mut types = self.model_types.iter();
+        let named = types.find(|(model, _)| ***model == *name);
+        // The one that shows the players.
+        let player = || (name == "models/player.glb").then_some(ModelType::Character);
+        named.map(|(_, kind)| *kind).or_else(player)
     }
 }
 
@@ -61,7 +75,18 @@ impl SettingsFile for ProjectSettings {
     ];
 }
 
-/// The most detail a kind of model may have.
+/// What a model is for. That decides how detailed it may be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelType {
+    #[default]
+    SmallProp,
+    Character,
+    HeldWeapon,
+    LargeObject,
+}
+
+/// The most detail a type of model may have.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub triangles: u32,
@@ -73,9 +98,9 @@ pub struct Budget {
 /// Part of the engine, because it protects players from harmful downloads. No
 /// setting can raise it.
 pub const HARD_LIMIT: Budget = Budget {
-    triangles: 50_000,
+    triangles: assets::Model::MAX_TRIANGLES as u32,
     texture_size: assets::Texture::MAX_SIZE,
-    bones: 128,
+    bones: assets::Skeleton::MAX_BONES as u32,
 };
 
 /// The default holds the engine's own budgets.
@@ -86,6 +111,17 @@ pub struct ModelBudgets {
     pub character: Budget,
     pub held_weapon: Budget,
     pub large_object: Budget,
+}
+
+impl ModelBudgets {
+    pub fn of(&self, kind: ModelType) -> Budget {
+        match kind {
+            ModelType::SmallProp => self.small_prop,
+            ModelType::Character => self.character,
+            ModelType::HeldWeapon => self.held_weapon,
+            ModelType::LargeObject => self.large_object,
+        }
+    }
 }
 
 impl Default for ModelBudgets {

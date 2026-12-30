@@ -7,6 +7,7 @@ pub mod command_line;
 mod maps;
 mod models;
 mod play;
+mod reduce;
 mod screenshot;
 
 use commands::{Commands, Context, RegisterError};
