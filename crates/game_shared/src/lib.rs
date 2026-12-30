@@ -8,6 +8,7 @@ pub mod protocol;
 
 use assets::Playing;
 use glam::{Mat4, Vec3};
+use physics_api::{Command, STANDING_HEIGHT};
 use std::f32::consts::FRAC_PI_2;
 use std::hash::Hasher;
 
@@ -17,11 +18,27 @@ pub const TICKS_PER_SECOND: u32 = 60;
 pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 /// How far from their eyes players can use things, in metres.
 pub const USE_REACH: f32 = 2.0;
+/// How long the dead have to wait before they can return, in seconds.
+pub const RETURN_SECONDS: f32 = 2.0;
 pub const DEFAULT_PORT: u16 = 27500;
 
 /// When a tick was, in seconds.
 pub fn tick_time(tick: u32) -> f64 {
     f64::from(tick) / f64::from(TICKS_PER_SECOND)
+}
+
+/// What a player does when these keys are held. The dead only look around, from
+/// close to the floor. Client and server both move players by this.
+pub fn obeyed(command: &Command, is_dead: bool) -> Command {
+    match is_dead {
+        true => Command {
+            yaw: command.yaw,
+            pitch: command.pitch,
+            duck: true,
+            ..Command::default()
+        },
+        false => *command,
+    }
 }
 
 /// Another player at one moment, as shown on screen and as shots find them.
@@ -30,6 +47,8 @@ pub struct Figure {
     pub position: Vec3,
     pub yaw: f32,
     pub ducked: bool,
+    /// Lies on the floor.
+    pub dead: bool,
     /// Each covers those before it, while one fades into the next.
     pub animations: Vec<Playing>,
 }
@@ -42,7 +61,16 @@ impl Figure {
     /// Where the model of the player is.
     pub fn place(&self) -> Mat4 {
         // The front of a model is -Y, and yaw 0 looks along +X.
-        Mat4::from_translation(self.position) * Mat4::from_rotation_z(self.yaw + FRAC_PI_2)
+        let stands =
+            Mat4::from_translation(self.position) * Mat4::from_rotation_z(self.yaw + FRAC_PI_2);
+        match self.dead {
+            // On the back, with the middle where the feet were.
+            true => {
+                let middle = Vec3::new(0.0, -STANDING_HEIGHT / 2.0, 0.15);
+                stands * Mat4::from_translation(middle) * Mat4::from_rotation_x(-FRAC_PI_2)
+            }
+            false => stands,
+        }
     }
 }
 

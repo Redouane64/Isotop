@@ -4,15 +4,17 @@
 //! The server decides everything. Clients only say which keys they press.
 
 mod abuse;
+mod life;
 mod movers;
 mod sounds;
 
 use abuse::{Dropped, Wave};
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::{Figure, TICK_SECONDS, TICKS_PER_SECOND, USE_REACH, tick_time};
+use game_shared::{Figure, TICK_SECONDS, TICKS_PER_SECOND, USE_REACH, obeyed, tick_time};
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
+use life::{Death, fall_damage};
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
@@ -28,7 +30,8 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Body, EntityId, EntityTypes, MAX_PUSH, MapEntity, MapWarnings, PlayerId, SharedPhysics, World,
+    Body, EntityId, EntityTypes, MAX_PUSH, MapEntity, MapWarnings, PlayerId, SharedPhysics, Vitals,
+    World,
 };
 
 /// A client that stays silent for this long is gone.
@@ -137,6 +140,9 @@ struct Player {
     nonce: u64,
     session: u64,
     state: PlayerState,
+    vitals: Vitals,
+    /// Until they return.
+    death: Option<Death>,
     yaw: f32,
     pitch: f32,
     /// Using something needs a new press.
@@ -261,17 +267,18 @@ impl Server {
         self.body = body;
     }
 
-    /// Every player as others will see them, at the time of the last snapshot,
+    /// Every living player as others will see them, at the time of the last snapshot,
     /// which is less than two ticks ago. Clients know nothing about the ticks in
     /// between, so this is also what decides about shots.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
         self.players.iter().flatten().filter_map(move |player| {
-            let seen = player.seen.as_ref()?;
+            let seen = player.seen.as_ref().filter(|_| player.death.is_none())?;
             let figure = Figure {
                 position: seen.position,
                 yaw: seen.yaw.radians(),
                 ducked: seen.ducked,
+                dead: false,
                 animations: seen.gait.animations().playing(time),
             };
             Some((player.id, figure))
@@ -491,6 +498,8 @@ impl Server {
             nonce,
             session,
             state: PlayerState::at(spawn.position),
+            vitals: Vitals::default(),
+            death: None,
             yaw: spawn.yaw,
             pitch: 0.0,
             use_held: false,
@@ -535,9 +544,9 @@ impl Server {
         let count = self.spawns.len();
         let is_free = |spawn: &Spawn| {
             let bounds = PlayerState::at(spawn.position).bounds();
-            let mut players = self.players.iter().flatten();
+            let mut players = self.solid_players();
             // A door or lift may have moved there.
-            !players.any(|p| p.state.bounds().overlaps(&bounds))
+            !players.any(|p| p.overlaps(&bounds))
                 && self.physics.borrow().check_start(spawn.position).is_ok()
         };
         let index = (0..count)
@@ -546,6 +555,35 @@ impl Server {
             .unwrap_or(self.next_spawn);
         self.next_spawn = (index + 1) % count;
         self.spawns[index]
+    }
+
+    /// The dead are in nobody's way.
+    fn solid_players(&self) -> impl Iterator<Item = Bounds> {
+        let players = self.players.iter().flatten();
+        let alive = players.filter(|p| p.death.is_none());
+        alive.map(|p| p.state.bounds())
+    }
+
+    fn check_death(&mut self, player: &mut Player) {
+        if player.vitals.is_dead() && player.death.is_none() {
+            player.death = Some(Death::new());
+            self.release(player.using.take());
+        }
+    }
+
+    /// Puts a dead player at a spawn, as if they had just joined.
+    fn bring_back(&mut self, player: &mut Player) {
+        let spawn = self.choose_spawn();
+        // The key that brought them back does nothing else.
+        player.state = PlayerState {
+            jump_held: true,
+            ..PlayerState::at(spawn.position)
+        };
+        player.use_held = true;
+        player.yaw = spawn.yaw;
+        player.vitals = Vitals::default();
+        player.death = None;
+        player.seen = None;
     }
 
     fn remove(&mut self, index: usize, reason: &'static str) {
@@ -586,6 +624,7 @@ impl Server {
                 let most = Vec3::splat(MAX_PUSH);
                 let velocity = player.state.velocity + known.push;
                 player.state.velocity = velocity.clamp(-most, most);
+                player.vitals = known.vitals;
             }
         }
         let players = self.players.iter_mut().flatten();
@@ -600,26 +639,33 @@ impl Server {
             let Some(mut player) = self.players[index].take() else {
                 continue;
             };
-            let others: Vec<Bounds> = self
-                .players
-                .iter()
-                .flatten()
-                .map(|p| p.state.bounds())
-                .collect();
+            self.check_death(&mut player);
+            let others: Vec<Bounds> = self.solid_players().collect();
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             while player.credit >= COMMAND_COST
                 && let Some((number, command)) = player.queue.pop_front()
             {
                 player.credit -= COMMAND_COST;
+                if let Some(death) = &mut player.death {
+                    death.obey(&command);
+                }
+                let command = obeyed(&command, player.death.is_some());
+                let before = player.state;
                 self.physics.borrow().move_player(
                     &mut player.state,
                     &command,
                     &others,
                     TICK_SECONDS,
                 );
+                let damage = fall_damage(&before, &player.state);
+                player.vitals.hurt_through_armor(damage);
                 player.last_run = number;
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
                 self.use_things(&mut player, &command);
+                self.check_death(&mut player);
+            }
+            if player.death.as_mut().is_some_and(Death::is_over) {
+                self.bring_back(&mut player);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
@@ -695,14 +741,16 @@ impl Server {
     fn look_at_players(&mut self) {
         let physics = self.physics.borrow();
         let time = tick_time(self.tick);
-        let bounds = |p: &Player| p.state.bounds();
+        let bounds = |p: &Player| p.death.is_none().then(|| p.state.bounds());
         let all: Vec<_> = self
             .players
             .iter()
-            .map(|p| p.as_ref().map(bounds))
+            .map(|p| p.as_ref().and_then(bounds))
             .collect();
         for (index, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
+            // The dead lie, instead of crouching.
+            let ducked = player.state.ducked && player.death.is_none();
             let state = &player.state;
             let others = all.iter().enumerate().filter(|(other, _)| *other != index);
             let others: Vec<Bounds> = others.filter_map(|(_, bounds)| *bounds).collect();
@@ -716,14 +764,14 @@ impl Server {
                         _ => Vec3::ZERO,
                     };
                     let by = state.position - last.position - carried;
-                    last.gait.next(footing, state.ducked, by, player.yaw, time)
+                    last.gait.next(footing, ducked, by, player.yaw, time)
                 }
-                None => Gait::new(footing, state.ducked, time),
+                None => Gait::new(footing, ducked, time),
             };
             player.seen = Some(Seen {
                 position: state.position,
                 yaw: Angle::new(player.yaw),
-                ducked: state.ducked,
+                ducked,
                 riding,
                 gait,
             });
@@ -745,6 +793,7 @@ impl Server {
                     yaw: seen.yaw,
                     pitch: Angle::new(p.pitch),
                     ducked: seen.ducked,
+                    dead: p.death.is_some(),
                     riding: seen.riding.map(|(mover, _)| mover as u16),
                     stride: seen.gait.stride(),
                 })
@@ -765,6 +814,8 @@ impl Server {
                     tick: self.tick,
                     command: player.last_run,
                     you: player.state,
+                    health: player.vitals.health(),
+                    armor: player.vitals.armor(),
                     others: others.copied().collect(),
                     motions: motions.clone(),
                     presses: presses.clone(),
@@ -837,7 +888,10 @@ impl Player {
             pitch: self.pitch,
             ..Command::default()
         };
-        world::Player::new(self.id, self.state, look.direction())
+        world::Player {
+            vitals: self.vitals,
+            ..world::Player::new(self.id, self.state, look.direction())
+        }
     }
 
     /// Takes the commands that have not been seen yet.

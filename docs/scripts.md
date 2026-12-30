@@ -88,6 +88,10 @@ Scripts get players from `players`, `trace` and `user`, which tells who used or 
 
 A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because these are gone when a saved game is loaded.
 
+`hurt`, `heal` and `charge` change the health and armor of a player, and `health` reads them. Whoever dies stays a player, with a health of 0, and returns at a spawn: with the key to jump or use after 2 seconds, or by themselves after 5. Until then, `trace` passes over them and triggers ignore them.
+
+A deep fall hurts without any script: from about 5 metres on, and 17 metres are deadly. Armor doesn't help then.
+
 ## Mistakes
 
 The log names the file and the line, and `compile-map` lists what it finds without playing:

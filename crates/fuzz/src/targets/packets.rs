@@ -134,6 +134,8 @@ pub fn to_client() -> Vec<ToClient> {
             tick,
             command: 0,
             you: PlayerState::at(Vec3::new(1.0, 2.0, 0.5)),
+            health: 100,
+            armor: 0,
             others: (0..others)
                 .map(|id| Other {
                     id,
@@ -141,6 +143,7 @@ pub fn to_client() -> Vec<ToClient> {
                     yaw: Angle::new(3.0),
                     pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
+                    dead: id % 5 == 0,
                     riding: (id % 3 == 0).then_some(0),
                     stride: Stride::default(),
                 })

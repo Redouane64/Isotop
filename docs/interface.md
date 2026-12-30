@@ -1,6 +1,6 @@
 # Text and interface
 
-The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, and the rest of the HUD, menus and console will. It looks the same with every renderer.
+The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair, the health and the debug view use it, and the rest of the HUD, menus and console will. It looks the same with every renderer.
 
 Nothing is kept between frames: the game says in every frame what is on the screen.
 
@@ -72,6 +72,10 @@ The engine's fonts are part of the program, 197 KB in all, so nothing has to be 
 ## Crosshair
 
 Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale.
+
+## Health and armor
+
+The numbers are at the bottom left. `views::VitalsView` in `crates/game_client` draws them, turns the screen red for a moment when the player gets hurt, and tells the dead how to return.
 
 ## Debug view
 

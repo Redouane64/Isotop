@@ -81,6 +81,7 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
         position: Vec3::new(-3.0, -3.0, 0.0),
         yaw: 2.5,
         ducked: false,
+        dead: false,
         animations: vec![IDLE],
     };
     let posed = scene.pose(&[figure], &[]);

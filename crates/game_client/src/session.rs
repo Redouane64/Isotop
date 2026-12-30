@@ -17,9 +17,9 @@ use crate::movers::{Break, Movers};
 use crate::scene::Figure;
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, obeyed, tick_time};
 use glam::Vec3;
-use map_api::Map;
+use map_api::{Map, Spawn};
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched};
 use std::collections::{BTreeMap, VecDeque};
@@ -111,6 +111,11 @@ struct World {
     waited_after: Option<u32>,
     /// `None` until the first snapshot.
     player: Option<Predicted>,
+    /// As the server said last.
+    health: u8,
+    armor: u8,
+    /// Where to look after returning from the dead, until someone asks.
+    turn: Option<f32>,
     /// Sent but not confirmed, oldest first.
     commands: VecDeque<Sent>,
     last_command: u32,
@@ -190,6 +195,19 @@ impl Session {
     /// This player, as predicted. `None` until the server has answered.
     pub fn player(&self) -> Option<&PlayerState> {
         Some(&self.world.as_ref()?.player.as_ref()?.state)
+    }
+
+    /// The health and armor of this player, as the server said last. Without
+    /// health, the player is dead.
+    pub fn vitals(&self) -> Option<(u8, u8)> {
+        let world = self.world.as_ref()?;
+        world.player.as_ref().map(|_| (world.health, world.armor))
+    }
+
+    /// Which way to look now, if the player has returned from the dead since the
+    /// last call.
+    pub fn take_turn(&mut self) -> Option<f32> {
+        self.world.as_mut()?.turn.take()
     }
 
     /// What this player stands on, as its position in the map's textures.
@@ -318,6 +336,9 @@ impl Session {
                     next_repeat: now,
                     waited_after: None,
                     player: None,
+                    health: 0,
+                    armor: 0,
+                    turn: None,
                     commands: VecDeque::new(),
                     last_command: 0,
                     next_tick: now,
@@ -391,7 +412,8 @@ impl Session {
         Some(Figure {
             position: state.position,
             yaw,
-            ducked: state.ducked,
+            ducked: state.ducked && !world.is_dead(),
+            dead: world.is_dead(),
             animations: gait.animations().playing(tick_time(world.last_command)),
         })
     }
@@ -438,6 +460,7 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
         position: shown(a).lerp(shown(b), share),
         yaw: from + turn * share,
         ducked: a.player.ducked,
+        dead: a.player.dead,
         animations: b.animations.playing(time),
     })
 }
@@ -455,6 +478,10 @@ impl World {
     fn left(&self, now: Duration) -> f32 {
         let left = self.next_tick.saturating_sub(now).as_secs_f32() / TICK_SECONDS;
         left.clamp(0.0, 1.0)
+    }
+
+    fn is_dead(&self) -> bool {
+        self.health == 0
     }
 
     fn view_time(&self, now: Duration) -> f64 {
@@ -495,6 +522,7 @@ impl World {
                 continue;
             }
             let obstacles = self.obstacles();
+            let moves = obeyed(&command, self.is_dead());
             let Some(player) = &mut self.player else {
                 // Tells the server that the welcome arrived.
                 packets.push(self.input());
@@ -513,13 +541,15 @@ impl World {
             let before = player.state;
             player.touched =
                 self.physics
-                    .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
+                    .move_player(&mut player.state, &moves, &obstacles, TICK_SECONDS);
             player.advance_view(&before);
             let state = &player.state;
             let footing = Footing::find(self.physics.as_ref(), state, &obstacles);
             let by = state.position - before.position;
             let time = tick_time(self.last_command);
-            player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
+            // The dead lie, instead of crouching.
+            let ducked = state.ducked && self.health > 0;
+            player.gait = (player.gait).next(footing, ducked, by, command.yaw, time);
             packets.push(self.input());
         }
         packets
@@ -539,10 +569,11 @@ impl World {
         }
     }
 
-    /// The other players, as last heard.
+    /// The other living players, as last heard.
     fn obstacles(&self) -> Vec<Bounds> {
         let latest = self.others.values().filter_map(|t| t.back());
         latest
+            .filter(|seen| !seen.player.dead)
             .map(|seen| {
                 let carried = seen.carried(|mover| self.movers.place(mover).unwrap_or_default());
                 bounds(seen.player.position + carried, seen.player.ducked)
@@ -572,17 +603,29 @@ impl World {
             self.confirmed = now;
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
         }
+        let returns = self.is_dead() && snapshot.health > 0;
+        (self.health, self.armor) = (snapshot.health, snapshot.armor);
+        let is_dead = self.is_dead();
         let mut state = snapshot.you;
         let obstacles = self.obstacles();
         for sent in &self.commands {
             let physics = self.physics.as_mut();
             self.movers.advance(physics, sent.number, &mut state);
+            let moves = obeyed(&sent.command, is_dead);
             self.physics
-                .move_player(&mut state, &sent.command, &obstacles, TICK_SECONDS);
+                .move_player(&mut state, &moves, &obstacles, TICK_SECONDS);
         }
         match &mut self.player {
             Some(player) => {
                 player.correct(state);
+                if returns {
+                    player.eye = Glide::new(Predicted::eye_of(&state));
+                    let place = snapshot.you.position;
+                    let away = |spawn: &&Spawn| spawn.position.distance_squared(place);
+                    let spawns = self.map.spawns.iter();
+                    let spawn = spawns.min_by(|a, b| away(a).total_cmp(&away(b)));
+                    self.turn = spawn.map(|spawn| spawn.yaw);
+                }
                 self.movers.correct_view(&places);
             }
             None => {
@@ -613,6 +656,10 @@ impl World {
             let riding = other.riding.map(usize::from);
             let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
             let track = self.others.entry(other.id).or_default();
+            // Who returns from the dead does not travel there.
+            if track.back().is_some_and(|last| last.player.dead) && !other.dead {
+                track.clear();
+            }
             if track.len() == 32 {
                 track.pop_front();
             }

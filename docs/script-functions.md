@@ -40,6 +40,30 @@ function used(self)
 end
 ```
 
+## charge
+
+`charge(player, amount) -> charged`
+
+Gives a player armor, up to 100, but none to the dead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `amount` | number | How many points, at least 0 |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `charged` | number | How much was added. 0 if they need none |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and charge(player, 25) > 0 then
+		play_sound("charged", self)
+	end
+end
+```
+
 ## create
 
 `create(type, name?) -> entity`
@@ -165,6 +189,85 @@ Reads a property of any entity.
 ```luau
 function activated(self)
 	log(`the gate moves {get(find("gate"), "speed")} metres per second`)
+end
+```
+
+## heal
+
+`heal(player, amount) -> healed`
+
+Gives a player health, up to 100. It doesn't bring back the dead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `amount` | number | How many points, at least 0 |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `healed` | number | How much it helped. 0 if they need none |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		hurt(player, 40)
+		log(`{heal(player, 15)} points are back`)
+	end
+end
+```
+
+## health
+
+`health(player) -> health, armor`
+
+Tells how a player feels.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `health` | number | Up to 100, and 0 for the dead |
+| `armor` | number | Also up to 100 |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		charge(player, 50)
+		hurt(player, 10)
+		local health, armor = health(player)
+		log(`{health} health, {armor} armor`)
+	end
+end
+```
+
+## hurt
+
+`hurt(player, amount)`
+
+Takes health from a player. Armor takes 80% of the damage, and loses half as many points. At 0 the player dies, and returns at a spawn with full health and no armor. Nothing happens to the dead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `amount` | number | How many points, at least 0 |
+
+```luau
+-- Like hot steam: 20 points for every second in front of it.
+function tick(self)
+	for _, player in players(place(self), 3) do
+		hurt(player, 20 / 60)
+		if health(player) == 0 then
+			log("someone got too hot")
+		end
+	end
+end
+
+function used(self)
+	hurt(user(self), 90)
 end
 ```
 
