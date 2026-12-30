@@ -98,9 +98,15 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ## Materials
 
-**`water.png`**: half transparent water that flows.
+**`water.png`**: a half transparent material that flows, on a solid shape.
 
 ![](water.png)
+
+**`water-above.png`, `water-below.png`**: the channel of the test level, which is real water. Its bottom shows through the surface, and whoever is in it sees everything in blue fog, here the barge.
+
+| | |
+|---|---|
+| ![](water-above.png) | ![](water-below.png) |
 
 **`fence.png`**: a fence whose holes are holes in its picture.
 

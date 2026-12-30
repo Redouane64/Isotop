@@ -7,7 +7,7 @@ A material says how a surface looks and what it is made of. It is a text file in
     scroll = [0.1, 0.05]
     surface = "water"
 
-A map uses it by its name: `box min 0 0 -1 max 4 4 0 texture water`.
+A map uses it by its name: `water min 0 0 -1 max 4 4 0 texture water`, or `box` for something solid.
 
 If there is no material with that name, the map shows the picture with that name as it is. So a texture needs a material only if something about it is special.
 
@@ -48,7 +48,7 @@ A new file for a name that had none only appears when the map is opened again. T
 
 ## Transparent surfaces
 
-- They are solid. Players do not walk through glass or water.
+- They are solid, so players do not walk through glass. A pool or a canal is not a box but the statement [`water`](maps.md#water), which uses the same materials.
 - Light passes through them. Glass gives it the average color of its picture, as far as its alpha says: red glass with an alpha of one half lets through all red light and half of the rest. A `cut-out` surface lets through as much as it has holes, evenly, so a fence throws a light shadow without its wires. Each shape counts once, however thick it is.
 - Blended surfaces are drawn after everything else, from the furthest to the nearest. What counts for each side of a shape is the distance from the camera to its middle. This goes wrong where they reach through each other, or where a small one is close to a much larger one. Making the large one of several shapes helps.
 - Two shapes that touch and have the same transparent material look like one, without a seam.

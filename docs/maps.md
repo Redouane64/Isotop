@@ -50,6 +50,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
+| `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
 Boxes and wedges also take:
@@ -59,7 +60,7 @@ Boxes and wedges also take:
 - `fit`: stretches the texture over each side exactly once.
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
-Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
+Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
 
 ## Light
 
@@ -107,6 +108,27 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 - Leave 1.5 metres or more between the wall behind it and the one opposite. Someone who jumps off in a narrower shaft may fall to its end, because players only hold on again after they have left the ladder.
 - 0.2 to 0.3 metres is a good depth. Less is easy to miss from above, and more catches players who only pass by.
 - A ladder never moves, also not with an entity.
+
+## Water
+
+    box min -4 -4 -2.2  max 4 4 -2  texture tiles                   # the bottom
+    water min -4 -4 -2  max 4 4 -0.3  texture water
+
+`water` fills a box, whose upper side is the surface. It is no shape: players and things fall through it, and it shows only its surface, from above and from below. The walls and the bottom around it are boxes.
+
+| | |
+|---|---|
+| ![The channel of the test level, with its bottom in sight](screenshots/water-above.png) | ![The barge of the test level from below, in blue fog](screenshots/water-below.png) |
+
+- **Players can't swim yet.** Until [they can](https://github.com/Redouane64/Isotop/issues/119), they walk on the bottom, so give them a ramp, stairs or a [ladder](#ladders) out of it.
+- **The surface** is as see-through as the alpha channel of its texture says, also if its [material](materials.md) is not `"blended"`. It makes gentle waves by itself, and a `scroll` lets it flow. `glow` helps in dark places.
+- **Under water**, everything has the average color of the texture, as bright as the light on the surface, and disappears in it after 16 metres.
+- **Light** that goes through gets the color of the texture, as with glass. Each `water` counts once, however deep it is.
+- **Other shapes** may stand in the water and reach through its surface, also glass. A door or another moving shape of glass should stay on one side of it, or parts of it are drawn in the wrong order.
+- Several can touch, for a pool that is no rectangle. Where one ends inside or right below another, the water goes on without a surface.
+- It must be at least 1 cm in each direction, never moves and can't belong to an entity.
+
+A game asks `map_api::under_water` whether a point is under water, and how deep. The server and the clients get the same answer.
 
 ## Hidden rooms and leaks
 
@@ -253,4 +275,4 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

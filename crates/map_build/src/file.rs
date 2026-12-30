@@ -142,8 +142,9 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
 }
 
 /// The number of pages and of parts; the visibility; for each part its mover,
-/// counted from 1 or 0 for none, its water in the same way, its texture, page, number of vertices and number
-/// of indices, then its areas and those; and at last the pages.
+/// counted from 1 or 0 for none, its water in the same way, its texture, page,
+/// number of vertices and number of indices, then its areas and those; and at last
+/// the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
     const FORMAT: u32 = 4;
