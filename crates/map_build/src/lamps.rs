@@ -19,7 +19,7 @@ const LARGE: f32 = 4.0;
 /// Shining faces are divided into panels of at most this size, or a larger one if
 /// there would be too many.
 const PANEL: f32 = 1.0;
-const MAX_PANELS: usize = 512;
+const MAX_PANELS: usize = 1024;
 /// Light that is weaker than this is left out.
 const FAINT: f32 = 0.004;
 /// How far the light of the sun spreads, as in hazy air.
@@ -84,7 +84,11 @@ pub fn all(
         for (j, face) in brush.faces().iter().enumerate() {
             let shine = surfaces(face.paint.texture).shine();
             let area = pieces::area(face.corners(), face.plane.normal);
-            if shine != Vec3::ZERO && area <= LARGE && faces.len() < MAX_PANELS {
+            if shine != Vec3::ZERO
+                && area <= LARGE
+                && faces.len() < MAX_PANELS
+                && !is_buried(brush, j, solid)
+            {
                 faces.push((i, j, shine));
             }
         }
@@ -103,6 +107,14 @@ pub fn all(
     };
     lamps.extend(panels);
     (lamps, faces.into_iter().map(|(i, j, _)| (i, j)).collect())
+}
+
+/// Whether other shapes cover a face, such as the back of a lamp on a wall. It
+/// lights up nothing.
+fn is_buried(brush: &Brush, face: usize, solid: &Rays) -> bool {
+    let panel = panels(brush, face, Vec3::ONE, f32::INFINITY);
+    let mut points = panel.iter().flat_map(|panel| &panel.points);
+    points.all(|&point| solid.has(point, &mut 0))
 }
 
 /// Points in a lamp that are not inside or behind a shape.

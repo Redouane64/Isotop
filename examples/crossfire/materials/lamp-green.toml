@@ -1,0 +1,4 @@
+texture = "lamp-green"
+glow = 1.0
+light = 420.0
+surface = "glass"
