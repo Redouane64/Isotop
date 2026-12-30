@@ -14,10 +14,22 @@ Read [docs/architecture.md](docs/architecture.md) for the design and the reasons
 2. Skip issues labelled `needs: owner`, unless the owner asked you to prepare them.
 3. Add the label `status: in progress`, so that nobody else starts it.
 4. Work on a branch, and keep to the scope in the issue. Open a new issue for anything else you find.
-5. Open a pull request with `Closes #<number>`. Say how each "Done when" line was checked, and name any that could not be.
+5. Open a pull request into the [batch branch](#work-in-batches) with `Closes #<number>`. Say how each "Done when" line was checked, and name any that could not be.
 6. If you stop before finishing, remove the label and write down what is left.
 
 An issue labelled `size: L` may need several pull requests. If a design decision turns out wrong, explain it in the issue instead of quietly doing something else.
+
+## Work in batches
+
+GitHub's checks run once for a batch of about ten finished tasks, not for every change:
+
+1. Create a branch `batch/<topic>` from `main`, unless one is open. Pull requests for single tasks go into it. No checks run for them, so run [your own](#check-your-work) before each merge, on Linux.
+2. When the batch is complete, open a draft pull request from it into `main`. Repeat every `Closes #<number>` in its description, because GitHub closes issues only from there.
+3. Bring in the newest `main`, then mark the pull request ready. This starts the checks on Linux and Windows, and `Performance`. Opening a pull request or pushing to it starts nothing.
+4. If a check fails, push all repairs together. Then turn the pull request back into a draft and mark it ready again. The checks must pass on the last commit before the merge.
+5. Merge with a merge commit, so that every task stays a commit of its own and a failure can be traced to it. The merge starts the checks once more, with macOS.
+
+For a risky change, such as one that depends on the operating system, start the `CI` workflow by hand on its branch, with macOS if needed. An urgent repair may go to `main` in a pull request of its own, with steps 3 to 5.
 
 ## Check your work
 
@@ -31,9 +43,9 @@ The [command line](docs/commands.md) also creates projects, compiles maps and pl
 
 Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
-The macOS check runs only after a merge, because it costs the most. Look at the run on `main` after merging, and repair a failure there before starting other work.
+The macOS check runs only after a merge to `main` or by hand, because it costs the most. Look at the run on `main` after merging, and repair a failure there before starting other work.
 
-The `Performance` check on a pull request warns about slowdowns without failing. Look at its summary, and explain a clear slowdown in the pull request. [docs/performance.md](docs/performance.md) shows how to run it yourself.
+The `Performance` check on a batch warns about slowdowns without failing. Look at its summary, and explain a clear slowdown in the pull request. [docs/performance.md](docs/performance.md) shows how to run it yourself.
 
 ## Show what you built
 

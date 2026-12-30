@@ -1,11 +1,21 @@
 name: CI
+# Work is checked once per batch, as AGENTS.md explains: when the batch's pull
+# request is marked ready, and after its merge. New commits start nothing.
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+    types: [ready_for_review]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also test on macOS, where a minute costs about ten Linux minutes
+        type: boolean
+        default: false
 permissions:
   contents: read
-# A new push to a pull request makes its earlier run pointless. Runs on main all finish.
+# Marking a pull request ready again makes its earlier run pointless. Other runs all finish.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -32,6 +42,8 @@ jobs:
       # If the comparison fails, everything is built.
       - name: Look for changes outside the documentation
         id: compare
+        # A run started by hand always builds.
+        if: github.event_name != 'workflow_dispatch'
         env:
           # GitHub tests a pull request merged into its base, which is the first parent.
           BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
@@ -151,11 +163,11 @@ jobs:
     timeout-minutes: 20
     steps: *steps
 
-  # A minute here costs about ten Linux minutes, so this runs only after a merge.
+  # A minute here costs about ten Linux minutes, so this runs only after a merge or by hand.
   # Pull requests still get Clippy for macOS on Linux.
   macos:
     needs: changes
-    if: ${{ github.event_name == 'push' && !cancelled() && needs.changes.outputs.docs-only != 'true' }}
+    if: ${{ (github.event_name == 'push' || inputs.macos) && !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps: *steps
