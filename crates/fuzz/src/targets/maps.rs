@@ -16,6 +16,8 @@ use std::time::Duration;
 const WORDS: Shape = Shape::Text(&[
     "box",
     "wedge",
+    "cylinder",
+    "sides",
     "ladder",
     "light",
     "spawn",
@@ -25,9 +27,14 @@ const WORDS: Shape = Shape::Text(&[
     "max",
     "texture",
     "tile",
+    "tile-v",
     "fit",
+    "shift",
     "turn",
+    "pitch",
+    "roll",
     "rises",
+    "drops",
     "+x",
     "-x",
     "+y",
@@ -67,7 +74,9 @@ spawn at 0 0 0 facing 90
 spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
 box min 1 -1 0 max 2 0 1 texture crate fit turn 30
-wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5
+wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5 shift 0.25 0
+wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
+cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall

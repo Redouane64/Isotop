@@ -48,15 +48,17 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `sun` | Light from one direction, wherever the map is open to it. `direction X Y Z`, the way the light goes, is required. `color` and `brightness` are as for the sky. |
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
-| `wedge` | Like a box, with a slope that `rises` to `+x`, `-x`, `+y` or `-y`. |
+| `wedge` | Like a box, with a slope that `rises` (ramp) or `drops` (arch or vaulted ceiling) to `+x`, `-x`, `+y` or `-y`. |
+| `cylinder` | Like a box, with curved sides along Z. `sides N` sets how many flat sides it has, from 3 to 30 (12 unless given). |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
-Boxes and wedges also take:
+Boxes, wedges and cylinders also take:
 
-- `turn ANGLE`: turns the shape around its own middle.
-- `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given.
+- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X).
+- `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
+- `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels.
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see.
