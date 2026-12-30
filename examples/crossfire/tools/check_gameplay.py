@@ -119,6 +119,21 @@ def check_gate(play, rests):
             assert rests(name) == [0 if shut else open_ for shut in closed], (spawn, more, rests(name))
 
 
+def check_fragile(play):
+    def end(spawn, *moves):
+        return play('spawn at ' + spawn, [dict(seconds=.5), *moves])['after'][-1]['position']
+
+    pane = '16 2.5 8.128 facing -90'
+    slowly = [dict(seconds=1, forward=.3), dict(seconds=1, forward=.3, jump=True)]
+    assert -1.1 < end(pane, *slowly)[1] < -.5
+    assert end(pane, dict(seconds=.3, forward=1), dict(seconds=.7, forward=1, jump=True))[1] < -3
+    crate, walk = '-23.6 29 8.128 facing 180', dict(seconds=1, forward=1)
+    knock = [dict(seconds=.1, use=True), dict(seconds=.3)]
+    assert end(crate, walk)[0] > -24.2 and end(crate, *knock * 2, walk)[0] > -24.2
+    assert end(crate, *knock * 3, walk)[0] < -25
+    assert end(crate, *knock * 3, dict(seconds=41), walk)[0] > -24.2  # Whole again.
+
+
 def check(work):
     project = work / 'crossfire'
     shutil.copytree(PROJECT, project)
@@ -190,6 +205,7 @@ def check(work):
 
     check_lifts(play, rests)
     check_gate(play, rests)
+    check_fragile(play)
 
     for spawn in ['19 -14.9 4.064 facing 90', '-22 -21.6 4.064 facing 90', '-12 24 4.064 facing 0']:
         result = play('spawn at ' + spawn, [dict(seconds=1.6, forward=1)])
