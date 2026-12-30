@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EntityId, Player, PlayerId, World};
+use world::{EffectKind, EntityId, Player, PlayerId, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -44,6 +44,8 @@ struct After {
     log: String,
     /// The names of what was heard.
     sounds: Vec<String>,
+    /// What was shown, and whether only to the player who uses the entity.
+    effects: Vec<(EffectKind, bool)>,
     /// How many entities broke into pieces.
     broken: usize,
 }
@@ -449,6 +451,47 @@ end"#,
 end"#,
         |after| after.sounds == ["welcome"],
     ),
+    example(
+        "flash_screen",
+        r#"function used(self)
+	-- White for everyone, and red for whoever used it.
+	flash_screen(vector.create(255, 255, 255), 2)
+	flash_screen(vector.create(255, 0, 0), 0.5, user(self))
+end"#,
+        |after| {
+            let [white, red] = [[255; 3], [255, 0, 0]].map(EffectKind::Flash);
+            after.effects == [(white, false), (red, true)]
+        },
+    ),
+    example(
+        "shake_screen",
+        r#"function used(self)
+	-- Felt up to 40 metres away.
+	shake_screen(place(self), 2, 1.5, 40)
+	play_sound("explosion", self, 60)
+end"#,
+        |after| {
+            let shake = EffectKind::Shake {
+                place: Vec3::new(-2.5, 0.0, 1.0),
+                strength: 2.0,
+                range: 40.0,
+            };
+            after.effects == [(shake, false)]
+        },
+    ),
+    example(
+        "show_message",
+        r#"function used(self)
+	show_message("The gate opens in 10 seconds", 4)
+	show_message("You pressed the button", 4, user(self))
+end"#,
+        |after| {
+            let all = "The gate opens in 10 seconds";
+            let [all, one] =
+                [all, "You pressed the button"].map(|text| EffectKind::Message(text.into()));
+            after.effects == [(all, false), (one, true)]
+        },
+    ),
 ];
 
 /// Runs an example for a second. The player who uses it leaves after half of it.
@@ -491,12 +534,16 @@ fn run(example: &Example) -> After {
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }
-    let (mut sounds, mut broken) = (Vec::new(), 0);
+    let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
             broken += world.broken().len();
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
+            for (effect, player) in world.effects() {
+                let is_theirs = *player == Some(PLAYER);
+                effects.push((effect.kind().clone(), is_theirs));
+            }
             if step == STEPS / 2 {
                 if let Some(user) = world.player(PLAYER).filter(|user| user.push != Vec3::ZERO) {
                     let text = format!("pushed {}", user.push);
@@ -512,6 +559,7 @@ fn run(example: &Example) -> After {
         world,
         log,
         sounds,
+        effects,
         broken,
     }
 }

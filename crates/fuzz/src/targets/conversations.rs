@@ -90,7 +90,10 @@ impl Client {
                 ToClient::Challenge { token, .. } => self.token = token.to_le_bytes(),
                 ToClient::Welcome { session, .. } => self.session = session.to_le_bytes(),
                 ToClient::Snapshot { snapshot, .. } => self.last_snapshot = Some(snapshot),
-                ToClient::Refused { .. } | ToClient::Sounds { .. } | ToClient::Bye { .. } => {}
+                ToClient::Refused { .. }
+                | ToClient::Sounds { .. }
+                | ToClient::Effects { .. }
+                | ToClient::Bye { .. } => {}
             }
         }
     }

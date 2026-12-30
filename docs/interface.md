@@ -77,6 +77,10 @@ Four white lines with a dark edge show the middle of the screen while a map is o
 
 The numbers are at the bottom left. `views::VitalsView` in `crates/game_client` draws them, turns the screen red for a moment when the player gets hurt, and tells the dead how to return.
 
+## Effects
+
+Scripts can [flash and shake the view and write messages](scripts.md#players). `Effects` in `crates/game_client` draws them: flashes below the crosshair and the numbers, and messages above them, in the upper middle.
+
 ## Debug view
 
 F3 shows and hides the average and the slowest time of the last frames, and the player's position in metres. It is off when the game starts.

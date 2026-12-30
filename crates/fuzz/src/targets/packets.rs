@@ -13,7 +13,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use world::Sound;
+use world::{Effect, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -187,6 +187,22 @@ pub fn to_client() -> Vec<ToClient> {
                     sound: Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
                 })
                 .collect(),
+        },
+        ToClient::Effects {
+            session: 5,
+            effects: [
+                Effect::flash([255, 240, 200], 0.5),
+                Effect::shake(Vec3::X, 2.0, 1.5, 40.0),
+                Effect::message("Launch in 10", 4.0),
+            ]
+            .into_iter()
+            .zip(0..)
+            .map(|(effect, number)| Shown {
+                tick: 6,
+                number,
+                effect: effect.unwrap(),
+            })
+            .collect(),
         },
         ToClient::Bye { session: 5 },
     ]

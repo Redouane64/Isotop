@@ -7,7 +7,7 @@
 use crate::functions::{Host, List, text, unexpected};
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
-use world::{EntityId, Player, PlayerId, Sound, Vitals};
+use world::{Effect, EntityId, Player, PlayerId, Sound, Vitals};
 
 /// How far away a sound is heard unless the script says so, as for doors.
 const SOUND_RANGE: f64 = 22.0;
@@ -46,6 +46,7 @@ impl Host {
 pub fn define(list: &mut List) {
     players(list);
     space(list);
+    screen(list);
 }
 
 fn players(list: &mut List) {
@@ -360,4 +361,111 @@ fn space(list: &mut List) {
             Ok(vec![])
         },
     );
+}
+
+/// What players see besides the world.
+fn screen(list: &mut List) {
+    let input = Parameter::new;
+    let seconds = |what| input("seconds", Kind::Number, what);
+    let player = || {
+        let what = "Who sees it. Everyone unless given";
+        input("player", Kind::Player, what).optional()
+    };
+    list.while_running(
+        "flash_screen",
+        "Fills the view with a color, which then fades out. No player sees more than 3 flashes in \
+         a second, because that is dangerous for some.",
+        vec![
+            input(
+                "color",
+                Kind::Vector,
+                "Red, green and blue from 0 to 255, as in maps",
+            ),
+            seconds("How long it takes to fade out, up to 60"),
+            player(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Vector(color), Value::Number(seconds), player] = inputs else {
+                return unexpected();
+            };
+            if color.min_element() < 0.0 || color.max_element() > 255.0 {
+                return Err("a color has red, green and blue from 0 to 255".into());
+            }
+            let color = color.to_array().map(|part| part.round() as u8);
+            host.show(Effect::flash(color, *seconds as f32)?, player)
+        },
+    );
+    list.while_running(
+        "shake_screen",
+        "Shakes the view of players near a place, less with the distance and the time. Where they \
+         aim and walk stays the same.",
+        vec![
+            input("place", Kind::Vector, "Where in the world it is strongest"),
+            input(
+                "strength",
+                Kind::Number,
+                "How far the view turns there, in degrees, up to 10. 1 is a lot already",
+            ),
+            seconds("How long it takes to calm down, up to 60"),
+            input(
+                "distance",
+                Kind::Number,
+                "How many metres away nothing shakes, up to 1000. 22 unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [
+                Value::Vector(place),
+                Value::Number(strength),
+                Value::Number(seconds),
+                distance,
+            ] = inputs
+            else {
+                return unexpected();
+            };
+            let distance = match distance {
+                Value::Number(distance) => *distance,
+                _ => SOUND_RANGE,
+            };
+            let [strength, seconds, distance] = [*strength, *seconds, distance].map(|n| n as f32);
+            let shake = Effect::shake(*place, strength, seconds, distance)?;
+            host.show(shake, &Value::Nothing)
+        },
+    );
+    list.while_running(
+        "show_message",
+        "Writes a line in the upper middle of the screen. The last 3 are shown. The same text \
+         again only stays longer.",
+        vec![
+            input(
+                "text",
+                Kind::Text,
+                "At most 200 bytes. Control characters are left out",
+            ),
+            seconds("How long it stays, up to 60"),
+            player(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Text(text), Value::Number(seconds), player] = inputs else {
+                return unexpected();
+            };
+            host.show(Effect::message(text, *seconds as f32)?, player)
+        },
+    );
+}
+
+impl Host {
+    /// Shows it to one player, or to everyone for `Nothing`.
+    fn show(&mut self, effect: Effect, player: &Value) -> Result<Vec<Value>, String> {
+        let player = match player {
+            Value::Player(id) => Some(self.player(*id)?.id),
+            _ => None,
+        };
+        self.world.show(effect, player);
+        Ok(vec![])
+    }
 }

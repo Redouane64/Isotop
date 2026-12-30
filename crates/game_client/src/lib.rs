@@ -5,11 +5,12 @@
 //! picture. It only knows interfaces; the program hands it the modules.
 
 mod air;
-mod ears;
+pub mod effects;
 mod glide;
 pub mod loading;
 pub mod model;
 pub mod movers;
+mod news;
 pub mod outlines;
 pub mod pieces;
 pub mod scene;
@@ -24,6 +25,7 @@ mod water;
 use assets::Assets;
 use audio_api::Audio;
 use content::Found;
+use effects::Effects;
 use glam::Vec3;
 use loading::Loading;
 use map_api::Map;
@@ -92,6 +94,7 @@ pub struct Client {
     loading: Option<Loading>,
     scene: Option<Scene>,
     pieces: Pieces,
+    effects: Effects,
     held: HashSet<Key>,
     looking: bool,
     mouse_speed: f32,
@@ -125,6 +128,7 @@ impl Client {
             loading: None,
             scene: None,
             pieces: Pieces::default(),
+            effects: Effects::default(),
             held: HashSet::new(),
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
@@ -288,11 +292,14 @@ impl App for Client {
         let posed;
         let (camera, draws) = match (&self.scene, self.session.eye(now)) {
             (Some(scene), Some(eye)) => {
+                self.effects.follow(&mut self.session, now);
+                self.effects.draw_flash(&mut self.ui, screen, now);
                 let vitals = self.session.vitals().unwrap_or_default();
                 if vitals.0 > 0 {
                     views::crosshair(&mut self.ui, screen);
                 }
                 self.vitals_view.draw(&mut self.ui, screen, now, vitals);
+                self.effects.draw_messages(&mut self.ui, screen, now);
                 self.sounds.listen(eye, self.yaw);
                 if let Some((map, movers)) = self.session.machines() {
                     self.sounds.follow(map, movers)?;
@@ -304,7 +311,7 @@ impl App for Client {
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
                     self.sounds.shatter(kind, at)?;
                 }
-                let camera = scene::camera(eye, self.yaw, self.pitch);
+                let camera = self.effects.camera(eye, self.yaw, self.pitch, now);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (figures, movers) = (self.session.figures(now), self.session.movers(now));
@@ -317,6 +324,7 @@ impl App for Client {
                 // Whoever still waits for the map hears and sees nothing.
                 self.session.take_sounds();
                 self.session.take_breaks();
+                self.session.take_effects();
                 if let Some(loading) = &self.loading {
                     views::loading(&mut self.ui, screen, loading.progress());
                 }
