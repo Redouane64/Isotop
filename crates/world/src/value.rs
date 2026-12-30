@@ -12,6 +12,22 @@ pub struct EntityId {
     pub(crate) generation: u32,
 }
 
+impl EntityId {
+    /// The whole id, for a scripting language that keeps it as one number.
+    pub fn to_bits(self) -> u64 {
+        u64::from(self.index) << 32 | u64::from(self.generation)
+    }
+
+    /// Only for what [`Self::to_bits`] returned. Any other number is an id that
+    /// may belong to no entity.
+    pub fn from_bits(bits: u64) -> Self {
+        Self {
+            index: (bits >> 32) as u32,
+            generation: bits as u32,
+        }
+    }
+}
+
 impl fmt::Display for EntityId {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}:{}", self.index, self.generation)

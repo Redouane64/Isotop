@@ -18,6 +18,8 @@ const MODULES: &[&dyn Module] = &[
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &mechanisms::MechanismsModule,
+    #[cfg(feature = "luau")]
+    &script_luau::LuauModule,
 ];
 
 const HELP: &str = "\
