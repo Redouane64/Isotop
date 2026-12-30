@@ -256,6 +256,8 @@ struct Now {
     pieces: Pieces,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    /// Whether the use key is held, if it reaches something.
+    usable: Option<bool>,
     /// By the clock of the effects.
     clock: Duration,
 }
@@ -274,6 +276,7 @@ impl Now {
             pieces: Pieces::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            usable: None,
             clock: Duration::ZERO,
         })
     }
@@ -284,6 +287,7 @@ impl Now {
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
+        self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(self.yaw);
     }
@@ -339,6 +343,9 @@ fn take(
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
+            if let Some(is_held) = now.usable {
+                views::use_hint(ui, screen, is_held);
+            }
             views::texts(ui, screen, &now.texts);
             now.effects.draw_messages(ui, screen, now.clock);
             now.effects.camera(position, yaw, pitch, now.clock)

@@ -497,6 +497,27 @@ fn a_button_and_a_door_are_used_from_a_distance() {
 }
 
 #[test]
+fn players_are_told_what_they_can_use() {
+    for network in [Network::default(), far_away()] {
+        let mut game = Game::new(network, mechanisms(), USABLE);
+        let mut a = game.session();
+        // In the order of the shapes in the map: the button, the door behind the
+        // player, which ignores the key, and the door to the left.
+        for (yaw, expected) in [
+            (0.0, Some(0)),
+            (180.0, None),
+            (90.0, Some(2)),
+            (-90.0, None),
+        ] {
+            for _ in 0..40 {
+                game.step(&mut [(&mut a, looking(yaw, 0.0, false))]);
+            }
+            assert_eq!(a.usable(), expected, "{yaw}");
+        }
+    }
+}
+
+#[test]
 fn a_look_beside_a_button_uses_the_closest_one() {
     // Two buttons on a wall, and a door between them that ignores the key.
     let map = "spawn at 0 0 0

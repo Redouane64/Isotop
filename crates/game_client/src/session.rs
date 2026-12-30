@@ -123,6 +123,7 @@ struct World {
     movers: Movers,
     sounds: News<world::Sound>,
     effects: News<world::Effect>,
+    usable: Option<usize>,
     /// What stays on the screen, and the tick from which this is known.
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
 }
@@ -334,6 +335,7 @@ impl Session {
                     movers,
                     sounds: News::default(),
                     effects: News::default(),
+                    usable: None,
                     texts: Default::default(),
                 });
             }
@@ -410,6 +412,12 @@ impl Session {
     pub fn take_effects(&mut self) -> Vec<world::Effect> {
         let world = self.world.as_mut();
         world.map_or_else(Vec::new, |world| world.effects.take())
+    }
+
+    /// The mover that the use key would reach, by its position in `Map::movers`, as
+    /// the server said last.
+    pub fn usable(&self) -> Option<usize> {
+        self.world.as_ref()?.usable
     }
 
     /// What logic on the server keeps on the screen of this player.
@@ -600,6 +608,7 @@ impl World {
             return; // Overtaken by a newer one, or nonsense.
         }
         self.snapshot_tick = snapshot.tick;
+        self.usable = snapshot.usable.map(usize::from);
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();
             self.waited_after = (snapshot.command <= last).then_some(last);

@@ -13,7 +13,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use world::{Effect, Sound};
+use world::{Effect, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -157,6 +157,7 @@ pub fn to_client() -> Vec<ToClient> {
                 })
                 .collect(),
             presses: vec![(1, others); usize::from(others).min(MAX_PRESSES)],
+            usable: None,
         },
     };
     vec![
@@ -200,6 +201,16 @@ pub fn to_client() -> Vec<ToClient> {
                 effect: effect.unwrap(),
             })
             .collect(),
+        },
+        ToClient::Texts {
+            session: 5,
+            tick: 6,
+            texts: [
+                (ScreenPlace::Top, "Lap 1 of 2"),
+                (ScreenPlace::TopRight, "You: 3\nBest: 5"),
+            ]
+            .map(|(place, text)| (place, ScreenText::new(text).unwrap()))
+            .to_vec(),
         },
         ToClient::Bye { session: 5 },
     ]

@@ -724,10 +724,15 @@ fn player_and_machine_settings_have_their_own_files() {
     };
     assert_eq!(load_both(), Default::default());
 
-    fs::write(temp.join("player.toml"), "mouse_sensitivity = 5").unwrap();
+    fs::write(
+        temp.join("player.toml"),
+        "mouse_sensitivity = 5\nuse_hint = false",
+    )
+    .unwrap();
     fs::write(temp.join("machine.toml"), "renderer = \"soft\"").unwrap();
     let (player, machine) = load_both();
-    assert_eq!(player.mouse_sensitivity, 5.0);
+    assert_eq!((player.mouse_sensitivity, player.use_hint), (5.0, false));
+    assert!(PlayerSettings::default().use_hint);
     assert_eq!(machine.renderer.as_deref(), Some("soft"));
 
     for value in ["0", "21", "nan", "inf", "\"fast\""] {

@@ -135,6 +135,8 @@ pub struct Snapshot {
     /// The movers that were pressed as buttons lately, and how many ticks before
     /// `tick`. Each comes in several snapshots, because packets get lost.
     pub presses: Vec<(u16, u8)>,
+    /// The mover that the use key would reach now, or that this player holds.
+    pub usable: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -367,6 +369,9 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// No map has as many.
+const NO_MOVER: u16 = u16::MAX;
+
 const HELLO: u8 = 0;
 const JOIN: u8 = 1;
 const INPUT: u8 = 2;
@@ -518,7 +523,8 @@ impl ToClient {
                 let w = motions.fold(w, |w, (mover, motion)| w.u16(*mover).motion(*motion));
                 let w = w.u8(snapshot.presses.len() as u8);
                 let presses = snapshot.presses.iter();
-                presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago)).0
+                let w = presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago));
+                w.u16(snapshot.usable.unwrap_or(NO_MOVER)).0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -621,6 +627,7 @@ impl ToClient {
                     jump_held: flags & 4 != 0,
                     off_ladder: flags & 8 != 0,
                 };
+                let usable = Some(r.u16()?).filter(|mover| *mover != NO_MOVER);
                 Self::Snapshot {
                     session,
                     snapshot: Snapshot {
@@ -630,6 +637,7 @@ impl ToClient {
                         others,
                         motions,
                         presses,
+                        usable,
                     },
                 }
             }
@@ -765,6 +773,7 @@ mod tests {
                     others: (0..MAX_PLAYERS as u8).map(other).collect(),
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
+                    usable: Some(3),
                 },
             },
             ToClient::Sounds {

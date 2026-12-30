@@ -514,6 +514,7 @@ fn play_with(
             }
         })),
         mouse_sensitivity,
+        use_hint: true,
     })
     .unwrap();
     let platform = Scripted {
@@ -662,6 +663,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             server.update(now);
         })),
         mouse_sensitivity: 3.0,
+        use_hint: true,
     })
     .unwrap()
 }

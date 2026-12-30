@@ -181,12 +181,15 @@ pub struct PlayerSettings {
     /// On the scale that Half-Life uses.
     #[serde(deserialize_with = "sensitivity")]
     pub mouse_sensitivity: f64,
+    /// Shows the use key below the crosshair when it reaches something.
+    pub use_hint: bool,
 }
 
 impl Default for PlayerSettings {
     fn default() -> Self {
         Self {
             mouse_sensitivity: 3.0,
+            use_hint: true,
         }
     }
 }

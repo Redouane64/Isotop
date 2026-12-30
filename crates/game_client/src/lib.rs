@@ -76,6 +76,8 @@ pub struct Config {
     pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
     pub mouse_sensitivity: f32,
+    /// Shows when something can be used.
+    pub use_hint: bool,
 }
 
 pub struct Client {
@@ -97,6 +99,7 @@ pub struct Client {
     held: HashSet<Key>,
     looking: bool,
     mouse_speed: f32,
+    use_hint: bool,
     yaw: f32,
     pitch: f32,
 }
@@ -130,6 +133,7 @@ impl Client {
             held: HashSet::new(),
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
+            use_hint: config.use_hint,
             yaw: 0.0,
             pitch: 0.0,
         })
@@ -291,6 +295,11 @@ impl App for Client {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
+                if self.use_hint && self.session.usable().is_some() {
+                    // At once, before the server knows of the key.
+                    let is_held = self.held.contains(&USE_KEY);
+                    views::use_hint(&mut self.ui, screen, is_held);
+                }
                 views::texts(&mut self.ui, screen, self.session.texts());
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 self.sounds.listen(eye, self.yaw);

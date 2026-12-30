@@ -205,6 +205,7 @@ fn the_tutorial_works_for_every_player() {
     let mut game = Game::new(("scripts/pillar.luau", &script), &map);
     game.play(1.0, false);
     game.check_seen(Vec3::ZERO);
+    assert_eq!(game.players[0].usable(), Some(0));
     game.play(1.5, true);
     let down = Vec3::new(0.0, 0.0, -1.9);
     game.check_seen(down);

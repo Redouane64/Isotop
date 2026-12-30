@@ -660,6 +660,19 @@ impl Server {
         }
     }
 
+    /// The mover to tell a player about, because it can be used from here.
+    fn usable(&self, player: &Player) -> Option<u16> {
+        let command = Command {
+            yaw: player.yaw,
+            pitch: player.pitch,
+            ..Command::default()
+        };
+        let found = || self.find_used(player.state.eye(), command.direction());
+        let id = player.using.or_else(found)?;
+        let says = self.world.get::<bool>(id, "use").ok()?;
+        says.then(|| self.world.body(id).ok()?.mover.try_into().ok())?
+    }
+
     /// What the use key reaches: what the player looks at, or else what is
     /// closest to that and says `use true`. Small buttons would otherwise need
     /// a careful aim.
@@ -761,6 +774,11 @@ impl Server {
             .collect();
         let motions = self.movers.news(self.tick);
         let presses = self.movers.presses(self.tick, &self.world);
+        let usable: Vec<Option<u16>> = self
+            .players
+            .iter()
+            .map(|p| self.usable(p.as_ref()?))
+            .collect();
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -777,6 +795,7 @@ impl Server {
                     others: others.copied().collect(),
                     motions: motions.clone(),
                     presses: presses.clone(),
+                    usable: usable[id],
                 },
             };
             packets.push((player.address, message));
