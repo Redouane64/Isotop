@@ -1,6 +1,6 @@
 # Performance
 
-Every pull request that changes more than documentation is compared with `main`, so that a slowdown is noticed when it happens. The `Performance` check on GitHub shows the result in its summary, and a warning for everything that became clearly slower. It never fails because of a slowdown, since a new feature may be worth its cost. Whoever reviews the change decides.
+Every [batch of work](../AGENTS.md#work-in-batches) that changes more than documentation is compared with `main` when its pull request is marked ready, so that a slowdown is noticed before the merge. The `Performance` check on GitHub shows the result in its summary, and a warning for everything that became clearly slower. It never fails because of a slowdown, since a new feature may be worth its cost. Whoever reviews the change decides.
 
 ## Compare two versions
 
@@ -75,7 +75,7 @@ Each run keeps `result.json` as the artifact `performance` for 90 days. `before`
     done
     jq -rs 'sort_by(.time)[] | [.time, .before.commit[:7], (.before.instructions | to_entries[] | "\(.key)=\(.value)")] | @tsv' results/*/result.json
 
-- A merge appears in the history when the next pull request runs. Nothing runs on `main` itself, which saves Actions minutes.
+- A merge appears in the history when the next batch is checked. Nothing runs on `main` itself, which saves Actions minutes.
 - GitHub deletes the artifacts after 90 days. Older numbers can be calculated again, because the same Rust version gives the same counts, also on another computer: compare the two commits you are interested in. This works back to the commit that added the benchmarks.
 - A new version of Rust can change all counts at once: 1.101 made `movement` 13% lighter. Each result names its version, and both sides of one comparison always use the same.
 
@@ -87,4 +87,4 @@ Add a function to `crates/benchmarks/src/work.rs` and its name to the list in `m
 - take about 5 to 200 ms, because Valgrind makes it some 50 times slower. That includes the preparation, although it is not counted,
 - check its result, so that it can't get faster by doing nothing.
 
-A new benchmark is compared from the next pull request on. Changing an old one makes its numbers jump, and the report says so.
+A new benchmark is compared from the next batch on. Changing an old one makes its numbers jump, and the report says so.
