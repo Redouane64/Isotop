@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "backend"
 
 [dependencies]
+box_tree.workspace = true
 glam.workspace = true
 map_api.workspace = true
 modules.workspace = true

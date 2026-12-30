@@ -4,6 +4,7 @@
 //! The player's side of the game: input, the connection to a server, and the
 //! picture. It only knows interfaces; the program hands it the modules.
 
+mod floors;
 pub mod gait;
 mod glide;
 pub mod loading;
