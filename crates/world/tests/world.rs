@@ -9,7 +9,7 @@ use std::{
 };
 use world::{
     EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MAX_LINKED, MAX_WARNINGS, MapEntity,
-    Value, Vec3, World,
+    PlayerId, Value, Vec3, World,
 };
 
 fn world(types: impl IntoIterator<Item = EntityType>) -> World {
@@ -466,27 +466,28 @@ fn a_map_where_everything_starts_everything_stays_fast() {
 fn a_new_press_outlasts_an_older_release() {
     let mut world = world([door()]);
     let id = world.create("door").unwrap();
+    let player = PlayerId::from_bits(1);
     let taken = |world: &mut World| {
         (
             world.take_press(id).unwrap(),
             world.take_release(id).unwrap(),
         )
     };
-    world.press(id).unwrap();
+    world.press(id, player).unwrap();
     world.release(id).unwrap();
     assert_eq!(taken(&mut world), (true, true));
     assert_eq!(taken(&mut world), (false, false));
     // Let go and pressed again before the logic asked: still held.
-    world.press(id).unwrap();
+    world.press(id, player).unwrap();
     world.release(id).unwrap();
-    world.press(id).unwrap();
+    world.press(id, player).unwrap();
     assert_eq!(taken(&mut world), (true, false));
     world.release(id).unwrap();
     assert_eq!(taken(&mut world), (false, true));
     // What was removed can't be pressed, nor what takes its place by mistake.
-    world.press(id).unwrap();
+    world.press(id, player).unwrap();
     world.remove(id).unwrap();
     let new = world.create("door").unwrap();
-    assert!(world.press(id).is_err() && world.release(id).is_err());
+    assert!(world.press(id, player).is_err() && world.release(id).is_err());
     assert!(!world.take_press(new).unwrap() && !world.take_release(new).unwrap());
 }

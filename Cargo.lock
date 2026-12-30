@@ -728,6 +728,7 @@ dependencies = [
  "render_api",
  "tracing",
  "ui",
+ "world",
 ]
 
 [[package]]
@@ -737,6 +738,7 @@ dependencies = [
  "game_client",
  "game_server",
  "glam",
+ "map_api",
  "map_text",
  "mechanisms",
  "modules",
@@ -781,6 +783,7 @@ dependencies = [
  "net_api",
  "physics_api",
  "siphasher",
+ "world",
 ]
 
 [[package]]
@@ -3262,6 +3265,7 @@ name = "world"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "map_api",
  "physics_api",
  "serde",
  "serde_json",

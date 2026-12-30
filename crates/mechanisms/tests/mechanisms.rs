@@ -4,9 +4,9 @@
 //! What the parts of a map do, a step at a time, without a server.
 
 use mechanisms::MechanismsModule;
-use physics_api::{Bounds, Motion};
+use physics_api::{Motion, PlayerState};
 use std::time::Duration;
-use world::{EntityId, Vec3, World};
+use world::{EntityId, Player, PlayerId, Vec3, World};
 
 const STEPS: u32 = 60;
 
@@ -41,11 +41,12 @@ fn run(world: &mut World, seconds: f32) {
     }
 }
 
+const PLAYER: PlayerId = PlayerId::from_bits(1);
+
 /// Someone who stands with their feet there.
 fn stand(world: &mut World, at: [f32; 3]) {
-    let min = Vec3::from(at) - Vec3::new(0.4, 0.4, 0.0);
-    let max = min + Vec3::new(0.8, 0.8, 1.8);
-    world.set_players(vec![Bounds { min, max }]);
+    let state = PlayerState::at(at.into());
+    world.set_players(vec![Player::new(PLAYER, state, Vec3::X)]);
 }
 
 /// What a server does when someone is in the way.
@@ -243,7 +244,7 @@ fn maps_choose_whether_touch_or_the_use_key_starts_things() {
 
             let mut used = world(&map);
             let id = find(&used, name);
-            used.press(id).unwrap();
+            used.press(id, PLAYER).unwrap();
             used.release(id).unwrap();
             run(&mut used, 0.5);
             assert_eq!(height(&used, "door") > 0.0, by_use, "{map}");

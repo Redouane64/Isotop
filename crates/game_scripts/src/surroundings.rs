@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What scripts can find out about players and the space around them, and how they
+//! reach players.
+
+use crate::functions::{Host, List, text, unexpected};
+use glam::Vec3;
+use script_api::{Kind, Parameter, Value};
+use world::{EntityId, Player, PlayerId, Sound};
+
+/// How far away a sound is heard unless the script says so, as for doors.
+const SOUND_RANGE: f64 = 22.0;
+/// How far from the middle of the map a line can go, on each axis. What was
+/// removed is further away.
+const MAX_LINE: f32 = map_api::MAX_COORDINATE;
+
+impl Host {
+    fn player(&self, id: PlayerId) -> Result<&Player, String> {
+        let player = self.world.player(id);
+        player.ok_or_else(|| "this player has left".into())
+    }
+
+    /// The middle of the shapes of an entity.
+    fn place(&self, id: EntityId) -> Result<Vec3, String> {
+        let body = self.world.body(id).map_err(text)?;
+        let middle = (body.bounds.min + body.bounds.max) / 2.0;
+        Ok(middle + body.motion.at(self.world.tick()))
+    }
+}
+
+pub fn define(list: &mut List) {
+    players(list);
+    space(list);
+}
+
+fn players(list: &mut List) {
+    let input = Parameter::new;
+    let player = || input("player", Kind::Player, "Which one");
+    list.while_running(
+        "players",
+        "Lists everyone who plays, or only those near a place.",
+        vec![
+            input(
+                "near",
+                Kind::Vector,
+                "A place in the world. The list then begins with whoever is closest to it",
+            )
+            .optional(),
+            input(
+                "distance",
+                Kind::Number,
+                "How close their body has to be to `near`, in metres. Any distance unless given",
+            )
+            .optional(),
+        ],
+        vec![input(
+            "players",
+            Kind::List(&Kind::Player),
+            "Empty if there are none",
+        )],
+        |host, inputs| {
+            let distance = match inputs {
+                [Value::Nothing, Value::Number(_)] => {
+                    return Err("`distance` needs a place, `near`".into());
+                }
+                [_, Value::Number(distance)] => *distance,
+                _ => f64::INFINITY,
+            };
+            let mut found: Vec<(f64, PlayerId)> = Vec::new();
+            for player in host.world.players() {
+                let away = match inputs {
+                    [Value::Vector(near), _] => {
+                        let body = player.state.bounds();
+                        // Places can be so far away that a square is infinite.
+                        let way = near.clamp(body.min, body.max).as_dvec3() - near.as_dvec3();
+                        way.length()
+                    }
+                    _ => 0.0,
+                };
+                if away <= distance {
+                    found.push((away, player.id));
+                }
+            }
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let found = found.into_iter().map(|(_, id)| Value::Player(id));
+            Ok(vec![Value::List(found.collect())])
+        },
+    );
+    list.while_running(
+        "is_playing",
+        "Tells whether a player is still there. The other functions fail for one who has left.",
+        vec![player()],
+        vec![input(
+            "is_playing",
+            Kind::Bool,
+            "False for good after they left",
+        )],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => Ok(vec![Value::Bool(host.world.player(*id).is_some())]),
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "player_place",
+        "Tells where a player is.",
+        vec![player()],
+        vec![
+            input("feet", Kind::Vector, "The middle between their feet"),
+            input("eyes", Kind::Vector, "Lower while they duck"),
+        ],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => {
+                let state = &host.player(*id)?.state;
+                let places = [state.position, state.eye()];
+                Ok(places.map(Value::Vector).to_vec())
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "player_look",
+        "Tells where a player looks.",
+        vec![player()],
+        vec![input(
+            "direction",
+            Kind::Vector,
+            "From their eyes, with a length of 1",
+        )],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => Ok(vec![Value::Vector(host.player(*id)?.direction)]),
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "player_speed",
+        "Tells how fast a player moves, and where to.",
+        vec![player()],
+        vec![input(
+            "speed",
+            Kind::Vector,
+            "In metres per second. Without that of a lift under them",
+        )],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => Ok(vec![Value::Vector(host.player(*id)?.state.velocity)]),
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "push",
+        "Gives a player more speed at the end of this step, on top of their own. On the ground it \
+         wears off within a second. To lift them off the ground takes more than 4.6 upwards.",
+        vec![
+            player(),
+            input("speed", Kind::Vector, "In metres per second"),
+        ],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Player(id), Value::Vector(speed)] => {
+                host.player(*id)?;
+                host.world.push_player(*id, *speed);
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "user",
+        "Tells which player used, touched or activated an entity last, also through a button or \
+         other entities in between.",
+        vec![input("entity", Kind::Entity, "Which one")],
+        vec![
+            input(
+                "player",
+                Kind::Player,
+                "Nothing if it was no player, or one who has left",
+            )
+            .optional(),
+        ],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let user = host.world.user(*id).map_err(text)?;
+                Ok(vec![user.map_or(Value::Nothing, Value::Player)])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
+fn space(list: &mut List) {
+    let input = Parameter::new;
+    list.while_running(
+        "place",
+        "Tells where an entity with shapes is in the world.",
+        vec![input("entity", Kind::Entity, "Which one")],
+        vec![input(
+            "place",
+            Kind::Vector,
+            "The middle of the box around its shapes, wherever they have moved",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => Ok(vec![Value::Vector(host.place(*id)?)]),
+            _ => unexpected(),
+        },
+    );
+    let place = |name, description| input(name, Kind::Vector, description);
+    list.while_running(
+        "trace",
+        "Follows a straight line to the first thing it hits: a player, or shapes of the map or \
+         an entity. It passes through whatever it starts in, so it can start at `place(self)` or \
+         at the eyes of a player.",
+        vec![
+            place(
+                "from",
+                "Where it starts, at most 1000 metres from the middle of the map",
+            ),
+            place("to", "Where it ends, also at most 1000 metres from there"),
+        ],
+        vec![
+            place("place", "Where it hits. Nothing if it gets to its end").optional(),
+            place("surface", "Straight out of the surface, with a length of 1").optional(),
+            input(
+                "entity",
+                Kind::Entity,
+                "Whose shapes it hits, if they have one",
+            )
+            .optional(),
+            input("player", Kind::Player, "Whom it hits").optional(),
+        ],
+        |host, inputs| {
+            let [Value::Vector(from), Value::Vector(to)] = inputs else {
+                return unexpected();
+            };
+            if from.abs().max(to.abs()).max_element() > MAX_LINE {
+                return Err(format!("a line can't go further than {MAX_LINE} metres"));
+            }
+            let Some(hit) = host.world.trace(*from, *to) else {
+                return Ok(vec![Value::Nothing; 4]);
+            };
+            Ok(vec![
+                Value::Vector(hit.place),
+                Value::Vector(hit.normal),
+                hit.entity.map_or(Value::Nothing, Value::Entity),
+                hit.player.map_or(Value::Nothing, Value::Player),
+            ])
+        },
+    );
+    list.while_running(
+        "play_sound",
+        "Plays a sound of the project once, for every player near it. All scripts together can \
+         start 8 in a step, and more are left out.",
+        vec![
+            input(
+                "sound",
+                Kind::Text,
+                "`alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at \
+                 most 32. Without the file there is silence",
+            ),
+            input(
+                "at",
+                Kind::Any,
+                "A place in the world, or an entity with shapes, for where it is now",
+            ),
+            input(
+                "distance",
+                Kind::Number,
+                "How many metres away it becomes silent, up to 1000. 22 unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Text(sound), at, distance] = inputs else {
+                return unexpected();
+            };
+            let place = match at {
+                Value::Vector(place) => *place,
+                Value::Entity(id) => host.place(*id)?,
+                _ => return Err("`at` must be: vector or entity".into()),
+            };
+            let distance = match distance {
+                Value::Number(distance) => *distance,
+                _ => SOUND_RANGE,
+            };
+            host.world
+                .play_sound(Sound::new(sound, place, distance as f32)?);
+            Ok(vec![])
+        },
+    );
+}

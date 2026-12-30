@@ -14,11 +14,15 @@ use game_shared::TICKS_PER_SECOND;
 use glam::Vec3;
 use map_api::Map;
 use physics_api::Motion;
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 /// How far away machines can be heard, in metres.
 const MACHINE_RANGE: f32 = 22.0;
 const BUTTON_RANGE: f32 = 12.0;
+/// Files that a server can name in one game. The project of the player has to have
+/// them, so this only bounds what others cost.
+const MAX_NAMED: usize = 256;
 /// A start that is heard of later than this, in ticks, is no longer news. That
 /// happens to players who join.
 const LATE: u32 = TICKS_PER_SECOND / 2;
@@ -32,6 +36,8 @@ pub struct Sounds {
     start: FromFile,
     stop: FromFile,
     button: FromFile,
+    /// What the server has named so far.
+    named: BTreeMap<String, FromFile>,
     /// For each mover of the map.
     heard: Vec<Heard>,
 }
@@ -67,6 +73,7 @@ impl Sounds {
             start: load("move-start")?,
             stop: load("move-stop")?,
             button: load("button")?,
+            named: BTreeMap::new(),
             audio,
             heard: Vec::new(),
         })
@@ -74,7 +81,8 @@ impl Sounds {
 
     /// Uses the newest version of every file.
     pub fn refresh(&mut self) -> Result<(), AudioError> {
-        for sound in [&mut self.start, &mut self.stop, &mut self.button] {
+        let own = [&mut self.start, &mut self.stop, &mut self.button];
+        for sound in own.into_iter().chain(self.named.values_mut()) {
             if sound.file.refresh() {
                 self.audio.destroy_sound(sound.id);
                 sound.id = create(self.audio.as_mut(), sound.file.get())?;
@@ -91,6 +99,29 @@ impl Sounds {
             volume: 1.0,
             group: Group::Interface,
             priority: 128,
+            repeat: false,
+        })?;
+        Ok(())
+    }
+
+    /// Plays a sound that the server names.
+    pub fn play(&mut self, assets: &Assets, sound: &world::Sound) -> Result<(), AudioError> {
+        if !self.named.contains_key(sound.name()) {
+            if self.named.len() == MAX_NAMED {
+                return Ok(());
+            }
+            let file = FromFile::load(self.audio.as_mut(), assets, sound.name())?;
+            self.named.insert(sound.name().into(), file);
+        }
+        self.audio.play(&Play {
+            sound: self.named[sound.name()].id,
+            place: Some(Place {
+                position: sound.place(),
+                range: sound.range(),
+            }),
+            volume: 1.0,
+            group: Group::Effects,
+            priority: 100,
             repeat: false,
         })?;
         Ok(())

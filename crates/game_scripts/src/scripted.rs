@@ -187,11 +187,13 @@ impl Scripted {
 type Happened = fn(&mut World, EntityId) -> Result<bool, world::Error>;
 
 /// The functions that a script can define, and when they are called.
-const EVENTS: [(&str, Happened); 4] = [
+const EVENTS: [(&str, Happened); 6] = [
     ("activated", |world, id| world.take_activation(id)),
+    ("blocked", |world, id| world.take_blocked(id)),
     ("used", |world, id| {
         Ok(world.take_press(id)? && world.get(id, USE)?)
     }),
+    ("released", |world, id| world.take_release(id)),
     ("timer", |world, id| {
         let due: f64 = world.get(id, TIMER)?;
         let over = due != NEVER && world.steps() as f64 >= due;

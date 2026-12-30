@@ -5,6 +5,7 @@
 
 mod abuse;
 mod movers;
+mod sounds;
 
 use abuse::{Allowance, Dropped, Limit, Rate, Wave, owner};
 use game_shared::protocol::*;
@@ -13,14 +14,17 @@ use glam::Vec3;
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, Physics, PlayerState};
+use physics_api::{Bounds, Command, PlayerState};
 use siphasher::sip::SipHasher24;
+use sounds::Sounds;
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
+use std::rc::Rc;
 use std::time::Duration;
-use world::{Body, EntityId, EntityTypes, MapEntity, MapWarnings, World};
+use world::{Body, EntityId, EntityTypes, MapEntity, MapWarnings, PlayerId, SharedPhysics, World};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -122,6 +126,8 @@ impl fmt::Display for SetupError {
 impl std::error::Error for SetupError {}
 
 struct Player {
+    /// For the logic of the world, which never sees an address.
+    id: PlayerId,
     address: SocketAddr,
     nonce: u64,
     session: u64,
@@ -145,9 +151,11 @@ struct Player {
 
 pub struct Server {
     transport: Box<dyn Transport>,
-    physics: Box<dyn Physics>,
+    /// The world only looks around in it.
+    physics: SharedPhysics,
     world: World,
     movers: Movers,
+    sounds: Sounds,
     spawns: Vec<Spawn>,
     next_spawn: usize,
     map_name: String,
@@ -155,6 +163,8 @@ pub struct Server {
     /// Makes tokens that nobody else can.
     secret: [u8; 16],
     players: Vec<Option<Player>>,
+    /// How many have ever joined.
+    joined: u64,
     greetings: Limit,
     joins: Limit,
     malformed: u64,
@@ -186,6 +196,8 @@ impl Server {
         let mut world = World::new(config.entity_types, TICK);
         world.seed_random(getrandom::u64().map_err(SetupError::Random)?);
         create_entities(&mut world, config.map);
+        let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
+        world.set_physics(shared.clone());
         tracing::info!(
             map = config.map_name,
             max_players = config.max_players,
@@ -194,8 +206,9 @@ impl Server {
         );
         Ok(Self {
             movers: Movers::new(&world),
+            sounds: Sounds::default(),
             transport,
-            physics: (physics.create)(config.map),
+            physics: shared,
             world,
             spawns: config.map.spawns.clone(),
             next_spawn: 0,
@@ -203,6 +216,7 @@ impl Server {
             map_checksum: config.map_checksum,
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
+            joined: 0,
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
             malformed: 0,
@@ -404,7 +418,9 @@ impl Server {
         }
         let session = u64::from_le_bytes(session);
         let spawn = self.choose_spawn();
+        self.joined += 1;
         self.players[index] = Some(Player {
+            id: PlayerId::from_bits(self.joined),
             address: from,
             nonce,
             session,
@@ -455,7 +471,7 @@ impl Server {
             let mut players = self.players.iter().flatten();
             // A door or lift may have moved there.
             !players.any(|p| p.state.bounds().overlaps(&bounds))
-                && self.physics.check_start(spawn.position).is_ok()
+                && self.physics.borrow().check_start(spawn.position).is_ok()
         };
         let index = (0..count)
             .map(|i| (self.next_spawn + i) % count)
@@ -492,16 +508,21 @@ impl Server {
 
     fn run_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        let players = self.players.iter().flatten();
-        self.world
-            .set_players(players.map(|p| p.state.bounds()).collect());
+        let players = self.players.iter().flatten().map(Player::for_logic);
+        self.world.set_players(players.collect());
         self.world.step();
+        self.sounds.step(self.tick, &self.world);
+        for player in self.players.iter_mut().flatten() {
+            if let Some(known) = self.world.player(player.id) {
+                player.state.velocity += known.push;
+            }
+        }
         let players = self.players.iter_mut().flatten();
         let mut players: Vec<_> = players.map(|p| &mut p.state).collect();
         self.movers.step(
             self.tick,
             &mut self.world,
-            self.physics.as_mut(),
+            self.physics.borrow_mut().as_mut(),
             &mut players,
         );
         for index in 0..self.players.len() {
@@ -519,8 +540,12 @@ impl Server {
                 && let Some((number, command)) = player.queue.pop_front()
             {
                 player.credit -= COMMAND_COST;
-                self.physics
-                    .move_player(&mut player.state, &command, &others, TICK_SECONDS);
+                self.physics.borrow().move_player(
+                    &mut player.state,
+                    &command,
+                    &others,
+                    TICK_SECONDS,
+                );
                 player.last_run = number;
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
                 self.use_things(&mut player, &command);
@@ -549,7 +574,7 @@ impl Server {
             false => None,
         };
         if pressed {
-            player.using = target.filter(|id| self.world.press(*id).is_ok());
+            player.using = target.filter(|id| self.world.press(*id, player.id).is_ok());
         } else if player.using != target {
             self.release(player.using.take());
         }
@@ -560,7 +585,7 @@ impl Server {
     /// a careful aim.
     fn find_used(&self, eye: Vec3, direction: Vec3) -> Option<EntityId> {
         let seen = |to: Vec3| {
-            let mover = self.physics.looked_at(eye, to)?;
+            let mover = self.physics.borrow().looked_at(eye, to)?;
             self.movers.entity(mover)
         };
         let says = |id| self.world.get::<bool>(id, "use").ok();
@@ -585,7 +610,7 @@ impl Server {
             .find(|(_, id, way)| seen(*way) == Some(*id))
             .map(|(_, id, _)| id)
             // Types without the property may react in their own way.
-            .or(ahead)
+            .or(ahead.filter(|id| says(*id).is_none()))
     }
 
     fn release(&mut self, using: Option<EntityId>) {
@@ -608,7 +633,11 @@ impl Server {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     ducked: p.state.ducked,
-                    riding: self.physics.ridden(&p.state).map(|mover| mover as u16),
+                    riding: self
+                        .physics
+                        .borrow()
+                        .ridden(&p.state)
+                        .map(|mover| mover as u16),
                 })
             })
             .collect();
@@ -633,6 +662,11 @@ impl Server {
                 },
             };
             packets.push((player.address, message));
+            let sounds = self.sounds.heard_at(player.state.eye());
+            if !sounds.is_empty() {
+                let session = player.session;
+                packets.push((player.address, ToClient::Sounds { session, sounds }));
+            }
         }
         for (address, message) in packets {
             self.send(address, &message);
@@ -688,6 +722,15 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
 }
 
 impl Player {
+    fn for_logic(&self) -> world::Player {
+        let look = Command {
+            yaw: self.yaw,
+            pitch: self.pitch,
+            ..Command::default()
+        };
+        world::Player::new(self.id, self.state, look.direction())
+    }
+
     /// Takes the commands that have not been seen yet.
     fn accept(&mut self, last: u32, commands: Vec<Command>) -> Result<(), Dropped> {
         // Taking such a number would make the player ignore all later commands.

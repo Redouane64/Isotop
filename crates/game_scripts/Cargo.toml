@@ -10,13 +10,14 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+glam.workspace = true
+map_api.workspace = true
 physics_api.workspace = true
 script_api.workspace = true
 tracing.workspace = true
 world.workspace = true
 
 [dev-dependencies]
-glam.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 map_text.workspace = true

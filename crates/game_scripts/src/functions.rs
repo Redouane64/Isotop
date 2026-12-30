@@ -4,8 +4,9 @@
 //! What scripts on the server can call.
 
 use crate::definition::{Definition, NEVER, TIMER};
+use crate::surroundings;
 use physics_api::Motion;
-use script_api::{Function, Functions, Kind, Parameter, Value};
+use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
 use std::time::Duration;
 use world::{EntityId, EntityTypes, Role, World};
@@ -25,7 +26,7 @@ pub struct Host {
     /// Only while a script is loaded.
     pub(crate) definition: Option<Definition>,
     /// Empty while a script is loaded.
-    world: World,
+    pub(crate) world: World,
     log: Log,
     /// The type and the file of the script.
     type_name: String,
@@ -66,6 +67,13 @@ impl Host {
         *log = self.log;
     }
 
+    fn check_running(&self) -> Result<(), String> {
+        match self.definition {
+            Some(_) => Err("this only works in a function that the engine calls".into()),
+            None => Ok(()),
+        }
+    }
+
     /// The logic of other types relies on what it remembers.
     fn check_own(&self, id: EntityId) -> Result<(), String> {
         let other = self.world.type_of(id).map_err(text)?.name();
@@ -75,7 +83,7 @@ impl Host {
         }
     }
 
-    fn write_log(&mut self, text: &str) {
+    fn write_log(&mut self, text: &str, line: Option<usize>) {
         let period = self.world.steps() / LOG_STEPS;
         if period != self.log.period {
             self.log = Log { period, lines: 0 };
@@ -83,7 +91,7 @@ impl Host {
         self.log.lines += 1;
         let script = &self.file;
         if self.log.lines <= MAX_LINES {
-            tracing::info!(script, text, "a script says");
+            tracing::info!(script, line, text, "a script says");
         } else if self.log.lines == MAX_LINES + 1 {
             tracing::warn!(
                 script,
@@ -97,7 +105,7 @@ fn no_world() -> World {
     World::new(EntityTypes::default(), Duration::ZERO)
 }
 
-fn text(error: world::Error) -> String {
+pub(crate) fn text(error: world::Error) -> String {
     error.to_string()
 }
 
@@ -119,6 +127,9 @@ fn to_world(value: &Value) -> Result<world::Value, String> {
             short(text)?;
             text.as_str().into()
         }
+        // The first is gone when a game is loaded, and the second has no size.
+        Value::Player(_) => return Err("an entity can't remember a player".into()),
+        Value::List(_) => return Err("an entity can't remember a list".into()),
     })
 }
 
@@ -135,11 +146,11 @@ fn to_script(value: &world::Value) -> Value {
 
 /// `script_api` has checked the inputs, so this only happens if a description
 /// does not fit its logic.
-fn unexpected<T>() -> Result<T, String> {
+pub(crate) fn unexpected<T>() -> Result<T, String> {
     Err("the engine got other inputs than it describes".into())
 }
 
-type Results = Result<Vec<Value>, String>;
+pub(crate) type Results = Result<Vec<Value>, String>;
 
 /// Everything that a script on the server can call.
 pub fn functions() -> Functions<Host> {
@@ -147,10 +158,11 @@ pub fn functions() -> Functions<Host> {
     define(&mut list);
     entities(&mut list);
     engine(&mut list);
+    surroundings::define(&mut list);
     list.0
 }
 
-struct List(Functions<Host>);
+pub(crate) struct List(Functions<Host>);
 
 impl List {
     fn add(
@@ -188,7 +200,7 @@ impl List {
     }
 
     /// Only for the functions of a script.
-    fn while_running(
+    pub(crate) fn while_running(
         &mut self,
         name: &'static str,
         description: &'static str,
@@ -196,9 +208,9 @@ impl List {
         results: Vec<Parameter>,
         logic: impl Fn(&mut Host, &[Value]) -> Results + Send + Sync + 'static,
     ) {
-        let logic = move |host: &mut Host, inputs: &[Value]| match host.definition {
-            Some(_) => Err("this only works in a function that the engine calls".into()),
-            None => logic(host, inputs),
+        let logic = move |host: &mut Host, inputs: &[Value]| {
+            host.check_running()?;
+            logic(host, inputs)
         };
         self.add(name, description, inputs, results, logic);
     }
@@ -379,28 +391,32 @@ fn entities(list: &mut List) {
     );
     list.while_running(
         "find",
-        "Finds an entity by its name. Several can have the same one.",
-        vec![
-            input("name", Kind::Text, "The name in the map"),
-            input(
-                "number",
-                Kind::Number,
-                "Which one, from 1 for the oldest. The oldest unless given",
-            )
-            .optional(),
-        ],
+        "Finds an entity by its name. If several have it, this is the oldest.",
+        vec![input("name", Kind::Text, "The name in the map")],
         vec![input("entity", Kind::Entity, "Nothing if there is none").optional()],
         |host, inputs| {
-            let [Value::Text(name), number] = inputs else {
+            let [Value::Text(name)] = inputs else {
                 return unexpected();
             };
-            let before = match number {
-                Value::Number(number) if *number < 1.0 => return Err("they count from 1".into()),
-                Value::Number(number) => *number as usize - 1,
-                _ => 0,
-            };
-            let found = host.world.find(name).nth(before);
+            let found = host.world.find(name).next();
             Ok(vec![found.map_or(Value::Nothing, Value::Entity)])
+        },
+    );
+    list.while_running(
+        "find_all",
+        "Finds every entity with a name, the oldest first. At most 1000.",
+        vec![input("name", Kind::Text, "The name in the map")],
+        vec![input(
+            "entities",
+            Kind::List(&Kind::Entity),
+            "Empty if there are none",
+        )],
+        |host, inputs| {
+            let [Value::Text(name)] = inputs else {
+                return unexpected();
+            };
+            let found = host.world.find(name).take(MAX_LIST);
+            Ok(vec![Value::List(found.map(Value::Entity).collect())])
         },
     );
     list.while_running(
@@ -419,16 +435,28 @@ fn entities(list: &mut List) {
     list.while_running(
         "activate",
         "Starts an entity, such as a door. It reacts in this step or the next.",
-        vec![entity()],
+        vec![
+            entity(),
+            input(
+                "player",
+                Kind::Player,
+                "Who is behind it, for the function `user` of that entity",
+            )
+            .optional(),
+        ],
         vec![],
         |host, inputs| match inputs {
-            [Value::Entity(id)] => {
+            [Value::Entity(id), player] => {
                 let entity_type = host.world.type_of(*id).map_err(text)?;
                 if !entity_type.is_activatable() {
                     let name = entity_type.name();
                     return Err(format!("a `{name}` can't be activated"));
                 }
-                host.world.activate(*id).map_err(text)?;
+                let player = match player {
+                    Value::Player(player) => Some(*player),
+                    _ => None,
+                };
+                host.world.activate_by(*id, player).map_err(text)?;
                 Ok(vec![])
             }
             _ => unexpected(),
@@ -548,20 +576,23 @@ fn engine(list: &mut List) {
             Ok(vec![Value::Number(low + range * host.world.random())])
         },
     );
-    list.while_running(
-        "log",
-        "Writes a line to the log of the server, for whoever makes the game.",
-        vec![input("text", Kind::Text, "What to write")],
-        vec![],
-        |host, inputs| match inputs {
-            [Value::Text(text)] => {
-                short(text)?;
-                host.write_log(text);
-                Ok(vec![])
-            }
-            _ => unexpected(),
-        },
-    );
+    let log = Function {
+        name: "log",
+        description: "Writes a line to the log of the server, for whoever makes the game. The log \
+                      also names the file and the line of the script.",
+        inputs: vec![input("text", Kind::Text, "What to write")],
+        results: vec![],
+    };
+    let added = list.0.register_with_line(log, |host, inputs, line| {
+        host.check_running()?;
+        let [Value::Text(text)] = inputs else {
+            return unexpected();
+        };
+        short(text)?;
+        host.write_log(text, line());
+        Ok(vec![])
+    });
+    added.expect("the functions of the engine are described well");
 }
 
 /// Seconds as a number of steps, which can be far too large to count to.

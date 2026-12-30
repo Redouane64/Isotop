@@ -11,8 +11,8 @@ mod functions;
 mod language;
 mod value;
 
-pub use functions::{Engine, Function, Functions, Parameter};
+pub use functions::{Engine, Function, Functions, Line, Parameter};
 pub use language::{
     Error, Fault, Language, Languages, Limits, MAX_SOURCE_BYTES, Problem, Program, Script,
 };
-pub use value::{Kind, Value};
+pub use value::{Kind, MAX_LIST, Value};

@@ -14,7 +14,7 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot
+//!            <------------   Snapshot, and Sounds when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -29,9 +29,10 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::FRAC_PI_2;
+use world::{MAX_SOUNDS, Sound};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 7;
+pub const VERSION: u16 = 8;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -86,6 +87,12 @@ pub enum ToClient {
         session: u64,
         snapshot: Snapshot,
     },
+    /// What this player can hear, each in several packets, because some get lost.
+    /// At most [`MAX_SOUNDS`]. Snapshots of a full server have no room for them.
+    Sounds {
+        session: u64,
+        sounds: Vec<Played>,
+    },
     Bye {
         session: u64,
     },
@@ -122,6 +129,15 @@ pub struct Other {
     pub ducked: bool,
     /// The mover this player stands on.
     pub riding: Option<u16>,
+}
+
+/// A sound that logic on the server started. The tick and the number together
+/// belong to no other, so nobody has to hear it twice.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Played {
+    pub tick: u32,
+    pub number: u8,
+    pub sound: Sound,
 }
 
 /// Why a packet was not understood.
@@ -167,6 +183,12 @@ impl Writer {
     fn vec3(self, v: Vec3) -> Self {
         self.f32(v.x).f32(v.y).f32(v.z)
     }
+    /// At most 255 bytes.
+    fn text(mut self, text: &str) -> Self {
+        self.0.push(text.len() as u8);
+        self.0.extend(text.as_bytes());
+        self
+    }
     fn motion(self, motion: Motion) -> Self {
         let w = self.vec3(motion.end());
         match motion.path() {
@@ -178,7 +200,7 @@ impl Writer {
 
 struct Reader<'a>(&'a [u8]);
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     fn array<const N: usize>(&mut self) -> Result<[u8; N], Invalid> {
         let (first, rest) = self.0.split_first_chunk().ok_or(Invalid::Malformed)?;
         self.0 = rest;
@@ -251,6 +273,12 @@ impl Reader<'_> {
             Err(Invalid::Malformed)
         }
     }
+    fn text(&mut self, max: usize) -> Result<&'a str, Invalid> {
+        let length = self.count(max)?;
+        let (text, rest) = self.0.split_at_checked(length).ok_or(Invalid::Malformed)?;
+        self.0 = rest;
+        std::str::from_utf8(text).map_err(|_| Invalid::Malformed)
+    }
     fn end<T>(self, value: T) -> Result<T, Invalid> {
         if self.0.is_empty() {
             Ok(value)
@@ -269,6 +297,7 @@ const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
 const SNAPSHOT: u8 = 131;
 const SERVER_BYE: u8 = 132;
+const SOUNDS: u8 = 133;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -381,9 +410,7 @@ impl ToClient {
                 yaw,
             } => {
                 let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
-                let mut w = w.u64(*checksum).f32(*yaw).u8(map.len() as u8);
-                w.0.extend(map.as_bytes());
-                w.0
+                w.u64(*checksum).f32(*yaw).text(map).0
             }
             Self::Snapshot { session, snapshot } => {
                 let you = &snapshot.you;
@@ -411,6 +438,15 @@ impl ToClient {
                 let presses = snapshot.presses.iter();
                 presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago)).0
             }
+            Self::Sounds { session, sounds } => {
+                let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
+                let add = |w: Writer, played: &Played| {
+                    let sound = &played.sound;
+                    let w = w.u32(played.tick).u8(played.number).text(sound.name());
+                    w.vec3(sound.place()).f32(sound.range())
+                };
+                sounds.iter().fold(w, add).0
+            }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
     }
@@ -436,10 +472,7 @@ impl ToClient {
             WELCOME => {
                 let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
                 let yaw = r.f32()?;
-                let length = r.count(MAX_NAME)?;
-                let (name, rest) = r.0.split_at_checked(length).ok_or(Invalid::Malformed)?;
-                r.0 = rest;
-                let map = std::str::from_utf8(name).map_err(|_| Invalid::Malformed)?;
+                let map = r.text(MAX_NAME)?;
                 Self::Welcome {
                     nonce,
                     session,
@@ -496,6 +529,22 @@ impl ToClient {
                         presses,
                     },
                 }
+            }
+            SOUNDS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_SOUNDS)?;
+                let mut sounds = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (tick, number) = (r.u32()?, r.u8()?);
+                    let (name, place) = (r.text(Sound::MAX_NAME)?, r.vec3()?);
+                    let sound = Sound::new(name, place, r.f32()?);
+                    sounds.push(Played {
+                        tick,
+                        number,
+                        sound: sound.map_err(|_| Invalid::Malformed)?,
+                    });
+                }
+                Self::Sounds { session, sounds }
             }
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
@@ -579,8 +628,49 @@ mod tests {
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                 },
             },
+            ToClient::Sounds {
+                session: 1,
+                sounds: (0..MAX_SOUNDS as u8).map(played).collect(),
+            },
             ToClient::Bye { session: 3 },
         ]
+    }
+
+    fn played(number: u8) -> Played {
+        let name = "a".repeat(Sound::MAX_NAME);
+        let sound = Sound::new(&name, Vec3::new(1.0, -2.0, 3.0), 22.0);
+        Played {
+            tick: 5,
+            number,
+            sound: sound.unwrap(),
+        }
+    }
+
+    #[test]
+    fn sounds_that_no_server_can_play_are_refused() {
+        let good = ToClient::Sounds {
+            session: 1,
+            sounds: vec![played(0)],
+        }
+        .encode();
+        // After the start of a packet, the session, the count, the tick, the
+        // number and the length of the name.
+        let name = 5 + 8 + 1 + 4 + 1 + 1;
+        let range = good.len() - 4;
+        let with = |at: usize, bytes: &[u8]| {
+            let mut packet = good.clone();
+            packet[at..at + bytes.len()].copy_from_slice(bytes);
+            ToClient::decode(&packet)
+        };
+        assert!(with(name, b"b-2_c").is_ok());
+        for bad in [&b"../"[..], b"/", b"A", b"-", b"\xff"] {
+            assert_eq!(with(name, bad), Err(Invalid::Malformed), "{bad:?}");
+        }
+        for bad in [0.0f32, -1.0, f32::NAN, 1001.0] {
+            let packet = with(range, &bad.to_le_bytes());
+            assert_eq!(packet, Err(Invalid::Malformed), "{bad}");
+        }
+        assert_eq!(with(5 + 8, &[255]), Err(Invalid::Malformed));
     }
 
     #[test]

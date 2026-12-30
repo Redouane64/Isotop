@@ -754,6 +754,26 @@ impl Physics for Classic {
             Ok(())
         }
     }
+
+    fn trace(&self, from: Vec3, by: Vec3) -> Option<Contact> {
+        let half = Vec3::splat(LOOK);
+        let mut hit = Hit::nothing();
+        self.fixed.sweep(from, from + by, half, &mut hit);
+        let mut met = None;
+        for (i, mover) in self.movers.iter().enumerate() {
+            let before = hit.fraction;
+            mover.sweep(from, from + by, half, &mut hit);
+            if hit.fraction < before {
+                met = Some(i);
+            }
+        }
+        // A shape around the start only sets `stuck`.
+        hit.solid.map(|_| Contact {
+            share: hit.fraction,
+            normal: hit.normal,
+            mover: met,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1372,6 +1392,23 @@ mod tests {
         // From inside a shape nothing can be seen.
         world.place_mover(1, Vec3::X * -4.1);
         assert_eq!(look(&world, 5.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_line_hits_what_is_first_but_not_what_it_starts_in() {
+        let mut world = world(
+            "entity door name door
+            box min 2 -1 0 max 3 1 2 texture a entity door",
+        );
+        let at = Vec3::new(0.0, 0.0, 1.0);
+        assert_eq!(world.trace(at, Vec3::X), None);
+        let door = world.trace(at, Vec3::X * 4.0).unwrap();
+        assert!((door.share * 4.0 - 2.0).abs() < 0.01);
+        assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
+        world.place_mover(0, Vec3::X * -2.5);
+        let wall = world.trace(at, Vec3::X * 20.0).unwrap();
+        assert!((wall.share * 20.0 - 9.0).abs() < 0.01);
+        assert_eq!((wall.normal, wall.mover), (Vec3::NEG_X, None));
     }
 
     #[test]

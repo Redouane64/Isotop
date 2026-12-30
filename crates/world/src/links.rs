@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, Error, World};
+use crate::{EntityId, Error, PlayerId, World};
 
 /// Entities that one link activates.
 pub const MAX_LINKED: usize = 64;
@@ -15,6 +15,12 @@ impl World {
     /// the following one. Starting it several times until then is the same as
     /// once.
     pub fn activate(&mut self, id: EntityId) -> Result<(), Error> {
+        self.activate_by(id, None)
+    }
+
+    /// The same, because of what a player did.
+    pub fn activate_by(&mut self, id: EntityId, player: Option<PlayerId>) -> Result<(), Error> {
+        self.set_user(id, player)?;
         self.set_activated(id, true)
     }
 
@@ -31,7 +37,9 @@ impl World {
         let linked = names.flat_map(|name| self.find(name));
         let linked: Vec<EntityId> = linked.take(MAX_LINKED).collect();
         self.activations += count + linked.len();
-        linked.into_iter().try_for_each(|id| self.activate(id))
+        let user = self.user(id)?;
+        let mut linked = linked.into_iter();
+        linked.try_for_each(|id| self.activate_by(id, user))
     }
 
     /// Whether something has started this entity since the last call.

@@ -16,12 +16,15 @@ const SCRIPTS: Scripts = Scripts {
         function run_bool(a) return echo_bool(a) end
         function run_vector(a) return echo_vector(a) end
         function run_entity(a) return echo_entity(a) end
+        function run_player(a) return echo_player(a) end
+        function run_list(a) return echo_list(a) end
         function run_nothing() return echo() end",
     swap: "
         function run(text, number)
             local a, b = swap(text, number)
             return a, b
         end",
+    turn: "function run(list) return { list[2], list[1] } end",
     repeat: "function run(a) return a, a, a, a end",
     call_while_loading: r#"echo("loading")"#,
     remember: r#"
@@ -110,6 +113,54 @@ fn text(source: &str) -> String {
         [Value::Text(text)] => text.clone(),
         other => panic!("{source}: {other:?}"),
     }
+}
+
+#[test]
+fn only_plain_lists_reach_the_engine() {
+    let list = |source: &str| match &run(source, LIMITS).unwrap()[..] {
+        [Value::List(values)] => values.clone(),
+        other => panic!("{source}: {other:?}"),
+    };
+    assert_eq!(list("function run() return {} end"), []);
+    // A metatable can't pretend that there is more, nor run anything.
+    let hidden = "local lies = setmetatable({ 1, x = 2 }, {
+            __index = function() while true do end end,
+            __len = function() while true do end end,
+            __iter = function() while true do end end,
+        })
+        function run() return lies end";
+    assert_eq!(list(hidden), [Value::Number(1.0)]);
+
+    let many = "local t = table.create(1001, 1) function run() return t end";
+    for (source, expected) in [
+        (many, "a list can have 1000 values"),
+        ("function run() return { {} } end", "a list in it"),
+        ("function run() return { 1, nil, 3 } end", "a hole"),
+        ("function run() echo({ print }) end", "must be: text"),
+        ("function run() return { run } end", "takes no function"),
+        ("function run() echo({ 0/0 }) end", "must be: text"),
+        ("function run() return { 0/0 } end", "not finite"),
+    ] {
+        let found = mistake(source);
+        assert!(found.contains(expected), "{source}: {found}");
+    }
+    let mut full = "local t = {} t[1] = t for i = 1, 100 do t[i] = t end".to_string();
+    full += " function run() return t end";
+    assert!(mistake(&full).contains("a list in it"));
+}
+
+#[test]
+fn copies_of_many_lists_count_as_memory() {
+    // The same list 200 times takes little of the script's own memory.
+    let source = "local t = table.create(1000, 1)
+        local all = table.create(200, t)
+        function run() echo(table.unpack(all)) end";
+    let limits = Limits {
+        memory: 2 << 20,
+        ..LIMITS
+    };
+    let error = run(source, limits).unwrap_err();
+    assert_eq!(error.problem, Problem::MemoryLimit);
 }
 
 fn mistake(source: &str) -> String {

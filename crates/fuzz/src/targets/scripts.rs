@@ -7,8 +7,10 @@ use crate::{Shape, Target};
 use game_scripts::{File, register};
 use modules::{Module, assemble};
 use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter, Problem, Value};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
-use world::{Body, EntityTypes, MapEntity, World};
+use world::{Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, World};
 
 const LIMITS: Limits = Limits {
     time: Duration::from_millis(20),
@@ -168,8 +170,12 @@ fn run(input: &[u8]) -> bool {
     for _ in 0..2 {
         match script.call("run", &inputs, &mut functions.on(&mut ())) {
             Ok(results) => {
-                let made = |value: &Value| matches!(value, Value::Entity(_));
-                assert!(!results.iter().any(made), "a script made an entity id");
+                let is_id = |value: &Value| matches!(value, Value::Entity(_) | Value::Player(_));
+                let made = |value: &Value| match value {
+                    Value::List(values) => values.iter().any(is_id),
+                    value => is_id(value),
+                };
+                assert!(!results.iter().any(made), "a script made an id");
             }
             Err(error) => check(error),
         }
@@ -195,12 +201,24 @@ move_to ( self , offset ( self ) + get ( self , "way" ) , get ( self , "speed" )
 log ( `{ name ( self ) } at { time ( ) }` )
 end
 function timer ( self )
-local other = find ( "new" , 1 )
+local other = find ( "new" )
 if other and exists ( other ) then remove ( other ) end
-activate ( self )
+activate ( self , user ( self ) )
+end
+function released ( self )
+for i , one in find_all ( "a" ) do activate ( one ) end
+end
+function blocked ( self )
+play_sound ( "alarm" , self , 5 )
 end
 function tick ( self )
 set ( self , "target" , "a new" )
+for i , player in players ( place ( self ) , 100 ) do
+local feet , eyes = player_place ( player )
+local hit , surface , entity , other = trace ( place ( self ) , eyes )
+if is_playing ( player ) then push ( player , player_speed ( player ) + player_look ( player ) ) end
+play_sound ( "step-1" , feet )
+end
 end
 "##;
 
@@ -231,6 +249,16 @@ pub const ENTITY_TYPE: Target = Target {
         "set",
         "get",
         "find",
+        "find_all",
+        "players",
+        "players()[1]",
+        "player_place",
+        "push",
+        "user",
+        "place",
+        "trace",
+        "play_sound",
+        "{}",
         "set_timer",
         "move_to",
         "state",
@@ -277,12 +305,25 @@ fn run_in_world(input: &[u8]) -> bool {
         body: Some(Body::new(i, bounds)),
     });
     world.create_from_map(&entities.collect::<Vec<_>>());
+    let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a";
+    let map = map_text::parse(map).unwrap();
+    let physics = (physics_classic::BACKEND.create)(&map);
+    world.set_physics(Rc::new(RefCell::new(physics)));
+    let player = PlayerId::from_bits(1);
+    let state = physics_api::PlayerState::at(glam::Vec3::new(3.0, 0.0, 0.0));
     for id in world.ids().collect::<Vec<_>>() {
         world.activate(id).unwrap();
-        world.press(id).unwrap();
+        world.press(id, player).unwrap();
+        world.release(id).unwrap();
+        if let Ok(body) = world.body_mut(id) {
+            body.blocked = true;
+        }
     }
     for _ in 0..10 {
+        world.set_players(vec![Player::new(player, state, glam::Vec3::X)]);
         world.step();
+        assert!(world.players()[0].push.is_finite());
+        assert!(world.sounds().len() <= MAX_SOUNDS);
     }
     for id in world.ids() {
         for (_, value) in world.values(id).unwrap() {

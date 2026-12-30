@@ -19,7 +19,8 @@
 //! end
 //! ```
 //!
-//! `join` puts two texts together. Text has no spaces, because words are split
+//! `join` puts two texts together, `list` makes a list of its inputs, and `item`
+//! takes a list and a number, from 1, and returns that value. Text has no spaces, because words are split
 //! first. `again` starts the function from its first line. Any other function is
 //! one of the script or of the engine.
 

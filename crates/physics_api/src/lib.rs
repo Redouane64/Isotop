@@ -111,6 +111,18 @@ pub struct Touched {
     pub ground: Option<usize>,
 }
 
+/// Where a small box meets a shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    /// How much of the way was free, from 0 to 1.
+    pub share: f32,
+    /// Out of the surface, with a length of 1. Zero if the box was already inside
+    /// something, and then `share` is 0 too.
+    pub normal: Vec3,
+    /// The mover it belongs to, if it can move.
+    pub mover: Option<usize>,
+}
+
 pub trait Physics {
     /// Moves a player by `seconds`. The same input always gives the same
     /// result, as long as the movers are in the same places. `others` are solid,
@@ -144,6 +156,11 @@ pub trait Physics {
 
     /// Whether a player can appear with their feet here.
     fn check_start(&self, position: Vec3) -> Result<(), BadStart>;
+
+    /// The first shape that a line from `from` to `from + by` gets to. Unlike
+    /// `looked_at` it passes through the shapes that it starts in. Players are not
+    /// in the way.
+    fn trace(&self, from: Vec3, by: Vec3) -> Option<Contact>;
 }
 
 /// Why nobody can start at a place.

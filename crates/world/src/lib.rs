@@ -12,7 +12,9 @@
 //! with shapes in the map also have a [`Body`].
 //!
 //! Entities start each other by name: see [`World::activate_linked`]. Players use
-//! them with a key: see [`World::take_press`] and [`World::take_release`].
+//! them with a key: see [`World::take_press`] and [`World::take_release`]. Logic
+//! can look around with [`World::trace`] and make itself heard with
+//! [`World::play_sound`].
 //!
 //! ```
 //! use std::time::Duration;
@@ -42,6 +44,9 @@ mod body;
 mod error;
 mod links;
 mod map;
+mod players;
+mod sound;
+mod trace;
 mod types;
 mod using;
 mod value;
@@ -52,6 +57,9 @@ pub use error::Error;
 pub use glam::Vec3;
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};
+pub use players::{Player, PlayerId};
+pub use sound::{MAX_SOUNDS, Sound};
+pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
 pub use world::{MAX_ENTITIES, World};

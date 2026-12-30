@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Body, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Value};
-use physics_api::Bounds;
+use crate::{
+    Body, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId, SharedPhysics,
+    Sound, Value,
+};
+use glam::Vec3;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
+
+/// On each axis, in metres per second. More than any physics lets a player move.
+const MAX_PUSH: f32 = 1000.0;
 
 pub(crate) struct Entity {
     type_index: usize,
@@ -25,6 +31,9 @@ pub(crate) struct Entity {
     pub(crate) released: bool,
     /// How many players hold it.
     pub(crate) holders: u32,
+    pub(crate) user: Option<PlayerId>,
+    /// Something was in the way since its logic asked.
+    pub(crate) blocked: bool,
 }
 
 #[derive(Default)]
@@ -40,10 +49,14 @@ pub struct World {
     by_order: BTreeMap<u64, EntityId>,
     /// Entities may share a name, so that one trigger can open several doors.
     by_name: BTreeMap<String, BTreeMap<u64, EntityId>>,
+    /// The entity that a map gave each mover.
+    pub(crate) by_mover: BTreeMap<usize, EntityId>,
     next_order: u64,
     step_length: Duration,
     steps: u64,
-    players: Vec<Bounds>,
+    players: Vec<Player>,
+    pub(crate) physics: Option<SharedPhysics>,
+    pub(crate) sounds: Vec<Sound>,
     /// What links have started during this step.
     pub(crate) activations: usize,
     /// How often the logic of an entity began to fail.
@@ -62,10 +75,13 @@ impl World {
             free: Vec::new(),
             by_order: BTreeMap::new(),
             by_name: BTreeMap::new(),
+            by_mover: BTreeMap::new(),
             next_order: 0,
             step_length,
             steps: 0,
             players: Vec::new(),
+            physics: None,
+            sounds: Vec::new(),
             activations: 0,
             failures: 0,
             left_out: 0,
@@ -108,6 +124,8 @@ impl World {
             pressed: false,
             released: false,
             holders: 0,
+            user: None,
+            blocked: false,
         });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
@@ -240,6 +258,9 @@ impl World {
 
     pub(crate) fn set_body(&mut self, id: EntityId, body: Option<Body>) -> Result<(), Error> {
         entity_mut(&mut self.slots, id)?.body = body;
+        if let Some(body) = body {
+            self.by_mover.insert(body.mover, id);
+        }
         Ok(())
     }
 
@@ -252,12 +273,14 @@ impl World {
     /// `step` itself, which would never end.
     pub fn step(&mut self) {
         self.activations = 0;
+        self.sounds.clear();
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
         for id in ids {
-            let Ok(entity) = self.entity(id) else {
+            let Ok(entity) = entity_mut(&mut self.slots, id) else {
                 continue;
             };
+            entity.blocked |= entity.body.is_some_and(|body| body.blocked);
             let entity_type = &types.list[entity.type_index];
             let Some(logic) = &entity_type.logic else {
                 continue;
@@ -286,14 +309,24 @@ impl World {
         }
     }
 
-    /// The space that each player takes up, for logic to react to.
-    pub fn players(&self) -> &[Bounds] {
+    /// Everyone who plays, for logic to react to.
+    pub fn players(&self) -> &[Player] {
         &self.players
     }
 
     /// The program that runs the world tells it this before each step.
-    pub fn set_players(&mut self, players: Vec<Bounds>) {
+    pub fn set_players(&mut self, players: Vec<Player>) {
         self.players = players;
+    }
+
+    /// Gives a player more speed, in metres per second. Returns whether they are
+    /// still there.
+    pub fn push_player(&mut self, id: PlayerId, by: Vec3) -> bool {
+        let player = self.players.iter_mut().find(|player| player.id == id);
+        let most = Vec3::splat(MAX_PUSH);
+        player
+            .map(|player| player.push = (player.push + by.clamp(-most, most)).clamp(-most, most))
+            .is_some()
     }
 
     pub fn step_length(&self) -> Duration {
