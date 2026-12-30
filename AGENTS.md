@@ -23,6 +23,7 @@ An issue labelled `size: L` may need several pull requests. If a design decision
 
     cargo fmt --check
     cargo clippy --workspace --all-targets -- -D warnings
+    .github/clippy-other-systems.sh                              # Clippy for Windows and macOS, on Linux
     cargo test --workspace
     cargo run -p isotope_editor -- screenshot --output room.png   # then look at the picture
 
@@ -101,11 +102,11 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 
 ## Add a function for scripts
 
-Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. The list can be exported as JSON, with `serde`, and as Markdown. No game uses scripts yet.
+Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown. No game uses scripts yet.
 
 ## Add a scripting language
 
-1. Create a crate `script_<language>` in the layer `backend` that implements `script_api::Language`, and has a module that adds it to `script_api::Languages`. `crates/script_toy` is a small example, only for tests.
+1. Create a crate `script_<language>` in the layer `backend` that implements `script_api::Language`, and has a module that adds it to `script_api::Languages`. `crates/script_luau` is the real one, and `crates/script_toy` a small example, only for tests.
 2. Write the `Scripts` of `crates/script_checks` in that language, and pass `check` with them. Test what is special about the language in its own crate, above all its ways out of the sandbox.
 3. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
 4. Add a [fuzz target](docs/fuzzing.md) for `load`.

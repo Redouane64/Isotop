@@ -7,7 +7,7 @@
 mod maps;
 
 use assets::{Assets, Importers};
-use game_client::gait::Animation;
+use game_client::gait::IDLE;
 use game_client::scene::{Figure, Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
@@ -48,7 +48,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                     position: spawn.position,
                     yaw: chance.between(0.0, 6.0),
                     ducked: chance.one_in(2),
-                    animation: Animation::IDLE,
+                    animations: vec![IDLE],
                 })
                 .collect();
             let bounds = || map.brushes.iter().map(|b| b.bounds());

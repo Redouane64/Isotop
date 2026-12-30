@@ -16,7 +16,7 @@ Every part of Isotope is a module behind an interface, so new technologies, plat
 | Old hardware | Supported as far back as is practical | Decided by Redouane |
 | Map editor | Our own, built into the Isotope Editor | Follows from embedding everything |
 | Models | Blender files used directly, with their skeletons and animations | Blender decided by Redouane |
-| Scripts | Luau, sandboxed | Working assumption |
+| Scripts | [Luau](scripts.md), sandboxed | Working assumption |
 | Plugins | Sandboxed WebAssembly, after the basics work | Working assumption |
 
 The renderer asks for OpenGL 3.1, a low version that covers everything Half-Life-style graphics need.
@@ -185,7 +185,7 @@ Tests look along millions of lines in random maps, and compare pictures with and
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
 
-The interface exists, as `crates/script_api`, with a tiny test language. Luau and scripts in the game come next.
+The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test language implement it. Scripts in the game [come next](https://github.com/Redouane64/Isotop/issues/37).
 
 **What the interface covers**
 

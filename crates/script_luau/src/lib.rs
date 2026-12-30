@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Scripts in [Luau](https://luau.org), in files that end with `.luau`.
+//!
+//! The functions of the engine are global functions of the script, and the
+//! engine calls the script's own global functions:
+//!
+//! ```luau
+//! local visitors = 0
+//!
+//! function greet(name)
+//!     visitors += 1
+//!     return `Hello {name}, you are number {visitors}`
+//! end
+//! ```
+//!
+//! Every script has a Luau of its own, with the part of the standard library
+//! that `sandbox.rs` lists.
+
+mod running;
+mod sandbox;
+mod values;
+
+use modules::{Module, Provides, RegisterError, Registry};
+use script_api::{Engine, Fault, Language, Languages, Limits, Program};
+
+pub struct LuauModule;
+
+impl Module for LuauModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "script_luau",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Choice("script language")],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        Ok(registry.slot::<Languages>().register(Box::new(Luau))?)
+    }
+}
+
+struct Luau;
+
+impl Language for Luau {
+    fn name(&self) -> &'static str {
+        "Luau"
+    }
+
+    fn file_ending(&self) -> &'static str {
+        "luau"
+    }
+
+    fn load(
+        &self,
+        source: &str,
+        limits: Limits,
+        engine: &mut dyn Engine,
+    ) -> Result<Box<dyn Program>, Fault> {
+        Ok(Box::new(running::Running::load(source, limits, engine)?))
+    }
+}

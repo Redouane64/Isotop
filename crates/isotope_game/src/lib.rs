@@ -18,7 +18,7 @@ use std::rc::Rc;
 use world::EntityTypes;
 
 /// What the game is made of. Renderers are in order of preference, and Cargo
-/// features leave them out.
+/// features leave them and the scripting language out.
 pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "gl")]
     &render_gl::GlModule,
@@ -36,6 +36,8 @@ pub const MODULES: &[&dyn Module] = &[
     &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
+    #[cfg(feature = "luau")]
+    &script_luau::LuauModule,
 ];
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);

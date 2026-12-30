@@ -141,8 +141,9 @@ fn ride(lift: &str) -> f32 {
         largest_rise = largest_rise.max((eye.z - before.z).abs());
         largest_gap = largest_gap.max((eye.z - 1.6256 - floor).abs());
         // The other player rides as well, and must not sink into the floor.
-        let other = a.figures(game.now)[0];
-        assert_eq!(other.animation.name, "idle", "in tick {tick}");
+        let other = a.figures(game.now).remove(0);
+        let latest = other.animations.last().unwrap();
+        assert_eq!(latest.clip.name, "idle", "in tick {tick}");
         let other = other.position;
         largest_other = largest_other.max((other.z - floor).abs());
         (low, high) = (low.min(eye.z), high.max(eye.z));

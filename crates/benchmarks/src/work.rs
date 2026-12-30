@@ -5,7 +5,7 @@ use crate::map;
 use assets::{Assets, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Texture};
 use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
-use game_client::gait::Animation;
+use game_client::gait::IDLE;
 use game_client::loading::Contents;
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
@@ -248,7 +248,7 @@ fn standing(spawn: &Spawn) -> Figure {
         position: spawn.position,
         yaw: spawn.yaw,
         ducked: false,
-        animation: Animation::IDLE,
+        animations: vec![IDLE],
     }
 }
 
