@@ -4,7 +4,8 @@
 #     sh docs/screenshots/take.sh
 #
 # Pictures that exist stay as they are, so first delete those that have to
-# change. hidden-rooms.png, text.png and menu.png are made in other ways.
+# change. hidden-rooms.png, text.png, menu.png and
+# editor.png are made in other ways.
 set -e
 
 cargo build -p isotope_editor -p isotope_game --example screenshots --bin isotope-editor
@@ -14,7 +15,7 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 player=crates/model_reduce/tests/heavier/player.glb
 target/debug/examples/heavy_model "$player" 4 "$work/heavy.glb"
-cp -r examples/crossfire examples/showcase examples/test-level "$work"
+cp -r examples/crossfire examples/game-modes examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
@@ -57,6 +58,15 @@ shot --output use.png --map machines --position '[-4.6, -1.4, 2.1]' --facing 27 
     { "seconds": 0.75 }
 ]'
 
+shot --output use-hint.png --map machines --moves '[
+    { "seconds": 0.42, "forward": 1, "facing": 14 },
+    { "seconds": 0.5, "facing": 17, "pitch": -15 }
+]'
+shot --folder game-modes --output game-mode.png --map maps/hill.map --moves '[
+    { "seconds": 1.36, "forward": 1 },
+    { "seconds": 3.2, "facing": 60, "pitch": -4 }
+]'
+
 # Close to the door, which opens by itself.
 showcase --output door-open.png --position '[17.2, -1.9, 1.75]' --facing 22 \
     --moves '[{ "seconds": 2.45, "forward": 1 }, { "seconds": 0.5 }]' \
@@ -90,6 +100,7 @@ shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
 shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
+shot --folder test-level --output flooded-tunnel.png --position '[-12.9, -8.3, -1.0]' --facing -90 --pitch -5 --time 2
 shot --folder test-level --output water-above.png --position '[-5.6, -4.4, 2]' --facing -28 --pitch -30 --time 2
 shot --folder test-level --output water-below.png --position '[-13.2, -5.5, -1.9]' --facing -14 --pitch 16 --time 2
 # The player presses the button beside the gate.

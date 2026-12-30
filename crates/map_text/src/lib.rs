@@ -1029,7 +1029,7 @@ mod tests {
         assert_eq!(slime, (Liquid::Slime, 2.0, Vec3::new(1.0, 0.0, -0.5)));
         for (more, message) in [
             ("liquid milk", "liquid must be water, slime or lava"),
-            ("drag 0", "drag must be from 0.5 to 10"),
+            ("drag 0", "drag must be from 0.5 to 10, not 0"),
             ("current 4 4 0", "current must be at most 5 metres a second"),
         ] {
             assert_eq!(kind(more).unwrap_err().message, message);
