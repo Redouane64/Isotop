@@ -224,7 +224,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder, water or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -234,7 +234,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder, water or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity\n"
     );
 
     // Spawns where nobody could play.

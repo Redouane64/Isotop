@@ -32,6 +32,8 @@ pub const MAX_FACES: usize = 32;
 pub const MIN_WATER: f32 = 0.01;
 /// Corners closer than this are the same corner.
 const TOLERANCE: f64 = 1e-4;
+/// How far given corners may be off the plane of their face, because they are rounded.
+const UNEVEN: f64 = 1e-3;
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
@@ -282,6 +284,44 @@ impl Brush {
                 })
             })
             .collect();
+        Self::enclosed_by(faces)
+    }
+
+    /// The shape with these faces, each with its corners, counter-clockwise seen
+    /// from outside. Corners stay exactly where they are, so shapes that share some
+    /// meet without a gap.
+    pub fn from_outlines(outlines: Vec<(Vec<Vec3>, Paint)>) -> Result<Self, &'static str> {
+        if outlines.len() > MAX_FACES {
+            return Err("too many faces");
+        }
+        let mut faces = Vec::with_capacity(outlines.len());
+        for (corners, paint) in outlines {
+            let (normal, distance) = plane_of(&corners)?;
+            faces.push(Face {
+                plane: Plane {
+                    normal: normal.as_vec3(),
+                    distance: distance as f32,
+                },
+                paint,
+                corners,
+                normals: Vec::new(),
+            });
+        }
+        let corners = || faces.iter().flat_map(|f| &f.corners);
+        for Face { plane, .. } in &faces {
+            let (normal, distance) = (plane.normal.as_dvec3(), f64::from(plane.distance));
+            let heights = || corners().map(|p| normal.dot(p.as_dvec3()) - distance);
+            if heights().any(|height| height > UNEVEN) {
+                return Err("the shape is not convex");
+            }
+            if heights().all(|height| height > -TOLERANCE) {
+                return Err("too thin");
+            }
+        }
+        Self::enclosed_by(faces)
+    }
+
+    fn enclosed_by(faces: Vec<Face>) -> Result<Self, &'static str> {
         if !is_closed(&faces) {
             return Err("the faces do not enclose a solid shape");
         }
@@ -325,6 +365,29 @@ impl Brush {
         p.cmpge(self.min).all()
             && p.cmple(self.max).all()
             && faces.all(|f| f.plane.normal.dot(p) < f.plane.distance)
+    }
+}
+
+/// The normal and distance of the plane through the corners of a face.
+fn plane_of(corners: &[Vec3]) -> Result<(DVec3, f64), &'static str> {
+    let first = corners.first().ok_or("a face has no corners")?.as_dvec3();
+    let next = corners.iter().cycle().skip(1);
+    let mut twice_area = DVec3::ZERO;
+    for (a, b) in corners.iter().zip(next) {
+        let (a, b) = (a.as_dvec3(), b.as_dvec3());
+        let apart = a.distance(b);
+        if apart.is_nan() || apart <= TOLERANCE {
+            return Err("two corners are at the same place");
+        }
+        twice_area += (a - first).cross(b - first);
+    }
+    let normal = twice_area.try_normalize().ok_or("a face has no area")?;
+    let sum: f64 = corners.iter().map(|p| normal.dot(p.as_dvec3())).sum();
+    let distance = sum / corners.len() as f64;
+    let is_off = |p: &Vec3| (normal.dot(p.as_dvec3()) - distance).abs() > UNEVEN;
+    match corners.iter().any(is_off) {
+        true => Err("a face is not flat"),
+        false => Ok((normal, distance)),
     }
 }
 
@@ -409,6 +472,56 @@ pub struct Format {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outlines_must_enclose_a_convex_shape() {
+        let paint = Paint {
+            texture: 0,
+            u: Vec4::X,
+            v: Vec4::Y,
+        };
+        let pyramid = |points: [Vec3; 5], faces: &[&[usize]]| {
+            let outline = |face: &&[usize]| (face.iter().map(|&i| points[i]).collect(), paint);
+            Brush::from_outlines(faces.iter().map(outline).collect())
+        };
+        let [o, x, y, z] = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z];
+        let points = [o, x, x + y, y, z];
+        let faces: [&[usize]; 5] = [
+            &[3, 2, 1, 0],
+            &[0, 1, 4],
+            &[1, 2, 4],
+            &[2, 3, 4],
+            &[3, 0, 4],
+        ];
+        let brush = pyramid(points, &faces).unwrap();
+        assert_eq!(brush.faces()[0].plane.normal, -z);
+        assert!(brush.contains(Vec3::new(0.4, 0.4, 0.3)));
+        assert_eq!(brush.bounds(), (o, Vec3::ONE));
+
+        let error = |points, faces: &[&[usize]]| pyramid(points, faces).unwrap_err();
+        assert_eq!(
+            error(points, &faces[..4]),
+            "the faces do not enclose a solid shape"
+        );
+        let turned_over: Vec<Vec<usize>> = faces.map(|f| f.iter().rev().copied().collect()).into();
+        let turned_over: Vec<&[usize]> = turned_over.iter().map(Vec::as_slice).collect();
+        assert_eq!(error(points, &turned_over), "the shape is not convex");
+        assert_eq!(error([o, x, x + y + z, y, z], &faces), "a face is not flat");
+        let same = "two corners are at the same place";
+        assert_eq!(error([o, x, x, y, z], &faces), same);
+        assert_eq!(error([o, x, x + y, y, Vec3::NAN], &faces), same);
+        assert_eq!(
+            error([o, x, x * 2.0, x * 3.0, z], &faces),
+            "a face has no area"
+        );
+        let flat = [o, x, x + y, y, Vec3::new(0.5, 0.5, 5e-5)];
+        assert_eq!(error(flat, &faces), "too thin");
+        assert_eq!(error(points, &[&[]]), "a face has no corners");
+        assert_eq!(
+            error(points.map(|p| p * 1e4), &faces),
+            "too far from the middle of the map"
+        );
+    }
 
     #[test]
     fn water_goes_on_where_another_begins() {

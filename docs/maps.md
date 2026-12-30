@@ -49,20 +49,51 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
 | `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `wedge` | Like a box, with a slope that `rises` (ramp) or `drops` (arch or vaulted ceiling) to `+x`, `-x`, `+y` or `-y`. |
-| `cylinder` | A polygon extruded along Z. Before rotation its outermost corners reach each side of the box given by `min` and `max`. `sides N` sets how many flat sides it has, from 3 to 30 (12 unless given). |
+| `cylinder` | A pillar, pipe or cone, [described below](#curves-and-free-shapes). Its outermost corners reach each side of the box given by `min` and `max`. |
+| `arch` | A bent wall, a vault or a ring, [described below](#curves-and-free-shapes). |
+| `sphere` | A ball that fills the box given by `min` and `max`, [described below](#curves-and-free-shapes). |
+| `hull` | The smallest convex shape around 4 to 32 points, [described below](#curves-and-free-shapes). |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
-Boxes, wedges and cylinders also take:
+All these shapes also take:
 
-- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X).
+- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
 - `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels.
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
+
+## Curves and free shapes
+
+    box min -8 -5 -0.2  max 8 9 0  texture tiles
+    arch min -4 5 -1.5  max 4 9 1.5  texture bricks  along x  from 0 to 180  thickness 0.3  sides 16   # a vault
+    arch min 2 -4 0  max 7 1 2.5  texture bricks  from -90 to 90  thickness 0.3      # a bent wall
+    cylinder min -6 -3 0  max -5 -2 3  texture concrete  sides 24  top 0.7           # a pillar
+    cylinder min -6 1 0.5  max -3 1.5 1  texture metal  along x  sides 16            # a pipe
+    sphere min -1 -3 0  max 0.5 -1.5 1.5  texture metal  sides 20
+    hull at -3 -4 0  at -1.5 -4 0  at -2 -3 0  at -3.2 -3 0  at -2.5 -3.6 0.9  texture concrete   # a rock
+
+| Value | For | Meaning |
+|---|---|---|
+| `at X Y Z` | `hull` | A corner. Write it 4 to 32 times. Points inside the shape change nothing, and points in one plane give one face. A shape can have 32 faces. |
+| `sides N` | `cylinder`, `arch`, `sphere` | How many flat sides go around it, or along the part of the `arch` that is there. 3 to 30, and 12 unless given. |
+| `along x`, `y` or `z` | `cylinder`, `arch` | The way it is long. `z` unless given, so it stands. |
+| `top SCALE` | `cylinder` | How wide the end with the higher coordinate is. 1 unless given, and 0 is a tip. |
+| `from ANGLE to ANGLE` | `arch` | The part of the ring that is there. If it lies, 90 is up, and 0 is towards +Y (`along x`) or +X (`along y`). |
+| `thickness SIZE` | `arch` | From the inside to the outside |
+| `smooth`, `sharp` | `wedge`, `cylinder`, `arch`, `sphere` | Whether light shows it as round, or each side as flat. Round unless given, if each side turns by 45 degrees or less. A `wedge` is flat unless it is `smooth`: then it looks like a quarter of a pipe, for rounding an edge. |
+| `wrap N` | `cylinder`, `arch`, `sphere` | How many copies of the texture fit around the curve. |
+
+- The box of an `arch` is the one around the whole ring, also if only a part of it is there. So a vault over walls 3 metres high has its `min` below 3 and its middle at 3.
+- If the box is not square, the curve is part of an ellipse, and its angles are stretched with it.
+- An `arch` is as many shapes as it has sides, and a `sphere` about half as many. [Limits](#limits) count them all. Their parts meet exactly.
+- Textures go on around a curve without a seam. Around a whole one, `tile` changes a little so that whole copies fit. On a cone or ball, the texture agrees only halfway up each side.
+- On a vault, rows of bricks run along it, as on the walls below.
+- `fit` puts one copy on each flat side.
 
 ## Light
 
