@@ -24,7 +24,7 @@ An issue labelled `size: L` may need several pull requests. If a design decision
 GitHub's checks run once for a batch of about ten finished tasks, not for every change:
 
 1. Create a branch `batch/<topic>` from `main`, unless one is open. Pull requests for single tasks go into it. No checks run for them, so run [your own](#check-your-work) before each merge, on Linux.
-2. When the batch is complete, open a draft pull request from it into `main`. Repeat every `Closes #<number>` in its description, because GitHub closes issues only from there.
+2. When the batch is complete, open a draft pull request from it into `main`. Repeat every `Closes #<number>` in its description, because GitHub closes issues only from there. Add [pictures](#show-what-you-built) of what people can now see, if anything.
 3. Bring in the newest `main`, then mark the pull request ready. This starts the checks on Linux and Windows, and `Performance`. Opening a pull request or pushing to it starts nothing.
 4. If a check fails, push all repairs together. Then turn the pull request back into a draft and mark it ready again. The checks must pass on the last commit before the merge.
 5. Merge with a merge commit, so that every task stays a commit of its own and a failure can be traced to it. The merge starts the checks once more, with macOS.
@@ -37,7 +37,10 @@ For a risky change, such as one that depends on the operating system, start the 
     cargo clippy --workspace --all-targets -- -D warnings
     .github/clippy-other-systems.sh                              # Clippy for Windows and macOS, on Linux
     cargo test --workspace
-    cargo run -p isotope_editor -- screenshot --output room.png   # then look at the picture
+
+If your change affects what people see, you can check it with a quick picture. Don't commit it:
+
+    cargo run -p isotope_editor -- screenshot --output room.png
 
 The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. They never replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
 
@@ -49,12 +52,20 @@ The `Performance` check on a batch warns about slowdowns without failing. Look a
 
 ## Show what you built
 
-When a finished feature can be seen, add pictures of it:
+Most tasks need no screenshots. Finish, commit and push the code first; a picture never holds up a pull request.
 
-- Save them as PNG in `docs/screenshots`, named after the feature, such as `glass.png`, and list them with one line each in `docs/screenshots/README.md`. Use `isotope-editor screenshot`, 1280 x 720.
-- Show them in the pull request with `![What it shows](https://github.com/Redouane64/Isotop/blob/<commit>/docs/screenshots/<name>.png?raw=true)`, using the commit that added the picture.
-- Add the command to `docs/screenshots/take.sh`, so that the picture can be taken again. It can play first: see [Pictures of a game that plays](docs/commands.md#pictures-of-a-game-that-plays). `examples/test-level` is the place for new features; its map says what is where, and `crates/isotope_game/tests/test_level.rs` checks that players still get everywhere.
-- Look at every picture first. Keep each one under 1 MB, and replace a picture when the feature changes instead of adding another.
+- **Needed** only when a change affects what people see: rendering, lighting, materials, models, animation, map geometry or props, and on-screen interface. Issues for such work have the label `needs: screenshot`. Add it to new ones that qualify.
+- **Never** for anything else, such as networking, scripting, sound, physics, file formats, MCP commands, CI, tests, refactoring or documentation. Tests are the proof there.
+- **Once per batch:** whoever completes the batch takes the pictures, before marking its pull request ready. Take one for each visible feature, or one before and one after a visual repair. Pull requests for single tasks have none, and reviewers don't ask for them there.
+
+How to add them:
+
+- Save them as PNG in `docs/screenshots`, named after the feature, such as `glass.png`, and list them with one line each in `docs/screenshots/README.md`. Use `isotope-editor screenshot`, 1280 x 720. Keep one current picture per feature, and replace it when the feature changes. The picture from before a repair is only for the pull request, so commit it first and replace it with the one from after.
+- Show them in the batch's pull request with `![What it shows](https://github.com/Redouane64/Isotop/blob/<commit>/docs/screenshots/<name>.png?raw=true)`, using the commit that added the picture.
+- Add the command to `docs/screenshots/take.sh`, so that the picture can be taken again. It can play first: see [Pictures of a game that plays](docs/commands.md#pictures-of-a-game-that-plays).
+- Look at every picture first, and keep each one under 1 MB.
+
+Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where, and `crates/isotope_game/tests/test_level.rs` checks that players still get everywhere.
 
 ## Rules
 
