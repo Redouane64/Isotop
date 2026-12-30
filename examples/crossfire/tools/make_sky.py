@@ -23,24 +23,24 @@ EYE = 12.0  # Meters above the desert.
 
 # These are `sun direction`, `horizon` and `top` in maps/start.map.
 SUN = -np.array([-0.42, 0.52, -0.74])
-GROUND = np.array([176, 143, 130.0])
+GROUND = np.array([194, 162, 150.0])
 TOP = np.array([42, 112, 200.0])
 
 LOW_SKY = np.array([142, 196, 238.0])
 HAZE = np.array([176, 178, 196.0])
 CLOUD = np.array([250, 251, 255.0])
-SUNLIGHT = np.array([1.42, 1.27, 1.08])
-SHADE = np.array([0.44, 0.44, 0.54])
+SUNLIGHT = np.array([1.36, 1.25, 1.12])
+SHADE = np.array([0.52, 0.51, 0.59])
 
 # Facing, distance and radius along and across the view, height, how much the
 # middle stands above the ends, and how far the rubble reaches, as a part of the
 # height. Degrees and meters. The first eight are those of the original map: seen
 # from its front building they stand behind the bunker and to the right of it.
 ROCKS = [
-    (-84, 1000, 150, 250, 440, 0.1, 0.65),
-    (-110, 930, 130, 125, 345, 0.3, 0.7),
-    (-62, 1350, 200, 170, 420, 0.3, 0.6),
-    (-131, 900, 75, 62, 400, 0.35, 0.75),
+    (-84, 1050, 150, 260, 530, 0.12, 0.5),
+    (-109, 1000, 130, 135, 430, 0.3, 0.5),
+    (-61, 1500, 200, 170, 480, 0.3, 0.5),
+    (-131, 950, 85, 78, 420, 0.3, 0.55),
     (-153, 1900, 60, 62, 430, 0.1, 0.45),
     (-160, 1700, 80, 88, 500, 0.25, 0.4),
     (-169, 1900, 55, 58, 480, 0.4, 0.45),
@@ -107,7 +107,7 @@ def land(x, y):
     far = np.hypot(x, y)
     facing = np.arctan2(y, x)
     # The plain rises towards the rocks, most behind the bunker.
-    rise = 0.07 + 0.035 * np.cos(facing + np.radians(100))
+    rise = 0.10 + 0.045 * np.cos(facing + np.radians(100))
     plain = rise * 900 * smooth(60, 1500, far) + 0.012 * far
     hills = at(NOISE, x * 0.09, y * 0.09)
     plain += hills * 9 * smooth(150, 900, far)
@@ -128,7 +128,8 @@ def land(x, y):
         shape = (np.abs(a / deep) ** 2.6 + np.abs(b / wide) ** 2.6) ** (1 / 2.6)
         size = min(deep, wide)
         out = (shape - 1) * size
-        out += at(NOISE, px * 0.22 + 97 * i, py * 0.22) * size * 0.17
+        out += at(NOISE, px * 0.22 + 97 * i, py * 0.22) * size * 0.24
+        out += 60 * smooth(1.1, 1.5, shape)  # No splinters around the rock.
         big, small = cracks(px, py, 62), cracks(px + 500, py, 21)
         out += 15 * (1 - big) ** 2 + 5 * (1 - small) ** 2
         out += at(NOISE, px * 1.9, py * 1.9) * 1.6
@@ -136,7 +137,9 @@ def land(x, y):
         # The top is broken into blocks of different heights.
         blocks = at(NOISE, px * 0.33 + 41 * i, py * 0.33 + 500)
         blocks = (np.floor(blocks * 2) + smooth(0.8, 1, blocks * 2 % 1)) / 2
-        crown = 1 - middle * smooth(0.1, 1.0, shape) + 0.055 * np.clip(blocks, -2, 1.5)
+        fall = smooth(0.15, 1.0, shape + 0.12 * at(NOISE, px * 0.5, py * 0.5 + 200)) * 3
+        fall = (np.floor(fall) + smooth(0.6, 1, fall % 1)) / 3
+        crown = 1 - middle * fall + 0.05 * np.clip(blocks, -2, 1.5)
         crown -= 0.05 * (1 - big) ** 2
         # From below: rubble, a cliff, a ledge, a cliff that leans back, the top.
         steep = top * crown
@@ -149,7 +152,9 @@ def land(x, y):
         raised = plain[here] + np.where(out < 0, steep * wall, top * foot * crown)
         higher = raised > height[here]
         height[here] = np.where(higher, raised, height[here])
-        bare[here] = np.where(higher, smooth(6, -4, out) + 1e-3 * (slope > 0) + slope * 0.45 * (out > 0), bare[here])
+        # Rubble has less than half, so that `paint` can tell it from cliffs.
+        rock = smooth(6, -4, out) + slope * 0.45 * (out > 0)
+        bare[here] = np.where(higher, rock, bare[here])
     return height, np.clip(bare, 0, 1)
 
 
@@ -204,31 +209,33 @@ def paint(place, far, z):
     stains = at(NOISE, (x + y) * 1.7, (x - y) * 1.7 + z * 0.05)
     stains = 0.6 * stains + 0.4 * at(NOISE, (x + y) * 5, (x - y) * 5 + z * 0.4)
     grain = at(NOISE, (x + y) * 2.7 + 50, z * 2.7 + (x - y))
-    rock = np.array([188, 110, 90.0]) + layers[:, None] * np.array([17, 15, 14.0])
+    rock = np.array([182, 116, 102.0]) + layers[:, None] * np.array([17, 15, 14.0])
     rock = rock + grain[:, None] * np.array([10, 9, 9.0])
     rock *= (1 - 0.3 * smooth(0.1, 1.9, stains))[:, None]
     pale = smooth(0.9, 2.0, at(NOISE, level * 1.1, np.full_like(level, 600)))
-    rock += (np.array([214, 158, 134.0]) - rock) * (pale * 0.5)[:, None]
+    rock += (np.array([212, 164, 146.0]) - rock) * (pale * 0.5)[:, None]
     deep = np.minimum(cracks(x, y, 62) * 1.5, cracks(x + 500, y, 21) * 1.2 + 0.25)
     rock *= (0.5 + 0.5 * np.clip(deep, 0, 1))[:, None]
 
     # Sand with stones, bushes and paler places. Rubble is as red as its rock.
     spots = at(NOISE, x * 0.35, y * 0.35)
     stones = at(NOISE, x * 2.2, y * 2.2) * smooth(2500, 500, far)
-    sand = np.array([190, 152, 138.0]) + spots[:, None] * np.array([8, 9, 9.0])
-    sand = sand + stones[:, None] * 7
+    sand = np.array([166, 138, 128.0]) + spots[:, None] * np.array([8, 9, 9.0])
+    sand = sand + stones[:, None] * 9
     bushes = smooth(1.3, 2.1, at(NOISE, x * 1.5 + 70, y * 1.5)) * smooth(3500, 900, far)
     sand += (np.array([118, 102, 88.0]) - sand) * (bushes * 0.55)[:, None]
-    rubble = np.array([166, 104, 86.0]) + (grain + stones)[:, None] * 13
+    rubble = np.array([164, 118, 104.0]) + (grain + stones)[:, None] * 13
     red = smooth(0, 0.3, bare)[:, None]
     wall = smooth(0.42, 0.7, bare)[:, None]
     color = sand + (rubble - sand) * red
     color += (rock - color) * wall
 
     direct = np.clip(facing_sun, 0, 1) * lit
-    light = SHADE * (0.72 + 0.4 * flat)[:, None] + SUNLIGHT * 0.78 * direct[:, None]
-    # Sunny ground shines back at the walls above it.
-    light = light + np.array([0.16, 0.10, 0.07]) * (1 - flat)[:, None]
+    light = SHADE * (0.62 + 0.5 * flat)[:, None] + SUNLIGHT * 0.78 * direct[:, None]
+    # Sunny ground and rocks shine back at walls, most from the west. It gives
+    # those in the shade a brighter and a darker side.
+    west = np.clip(0.3 + (slope_x * 0.94 + slope_y * 0.34) / long, 0, 1.2)
+    light = light + np.array([0.40, 0.33, 0.29]) * (west * (1 - flat))[:, None]
     color = color * light
     haze = 1 - np.exp(-np.maximum(far - 500, 0) / 5200)
     return color + (HAZE - color) * haze[:, None]
@@ -272,7 +279,7 @@ def main():
     alpha = np.broadcast_to(alpha, (HEIGHT, WIDTH)).copy()
     alpha[lower] += (1 - alpha[lower]) * land_share[..., 0]
     # The lowest row is all that is seen below the horizon.
-    ends = (1 - smooth(0, 2.6, middle))[..., None]
+    ends = (1 - smooth(0, 3.5, middle))[..., None]
     color += (GROUND - color) * ends
 
     pixels = np.dstack([color, alpha * 255])
