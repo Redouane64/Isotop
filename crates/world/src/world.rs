@@ -4,7 +4,7 @@
 use crate::noticing::Noticed;
 use crate::{
     Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
-    SharedPhysics, Sound, Value, Vitals,
+    SharedPhysics, Sound, Value,
 };
 use glam::Vec3;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -359,13 +359,6 @@ impl World {
         player
             .map(|player| player.push = (player.push + by.clamp(-most, most)).clamp(-most, most))
             .is_some()
-    }
-
-    /// `None` once the player has left.
-    pub fn vitals_mut(&mut self, id: PlayerId) -> Option<&mut Vitals> {
-        let mut players = self.players.iter_mut();
-        let player = players.find(|player| player.id == id)?;
-        Some(&mut player.vitals)
     }
 
     pub fn step_length(&self) -> Duration {

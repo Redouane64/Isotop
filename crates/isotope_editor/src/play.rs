@@ -98,28 +98,18 @@ struct Place {
     /// What that is made of, if its material says so. Sounds and effects will
     /// depend on it.
     surface: Option<String>,
-    /// Up to 100. 0 if the player is dead, who then lies there for up to 5
-    /// seconds.
-    health: u8,
-    /// Up to 100. It takes a part of most damage.
-    armor: u8,
 }
 
 pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let mut loaded = load(context, input.folder, input.map)?;
     let mut game = Game::start(&mut loaded)?;
-    let place = |game: &Game| {
-        let (health, armor) = game.session.vitals().unwrap_or_default();
-        Place {
-            position: rounded(game.player.position),
-            on_ground: game.player.on_ground,
-            surface: game.session.ground().and_then(|ground| {
-                let material = content::material(&loaded.assets, loaded.map.textures.get(ground)?);
-                material.get().surface.clone()
-            }),
-            health,
-            armor,
-        }
+    let place = |game: &Game| Place {
+        position: rounded(game.player.position),
+        on_ground: game.player.on_ground,
+        surface: game.session.ground().and_then(|ground| {
+            let material = content::material(&loaded.assets, loaded.map.textures.get(ground)?);
+            material.get().surface.clone()
+        }),
     };
     let start = place(&game);
     let mut after = Vec::new();

@@ -44,8 +44,8 @@ A script defines one type. The part outside its functions describes the type, an
 | `released(self)` | The last player who held the use key let go, turned away or left. It also gets `use`. |
 | `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to` again to go on. |
 | `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
-| `touched(self, player)` | A living player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
-| `stepped_on(self, player)` | A living player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
+| `touched(self, player)` | A player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
+| `stepped_on(self, player)` | A player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
 | `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
 | `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |
@@ -93,11 +93,7 @@ Scripts get players from `players`, `trace` and `user`, which tells who used or 
 
 A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because these are gone when a saved game is loaded.
 
-`hurt`, `heal` and `charge` change the health and armor of a player, and `health` reads them. Whoever dies stays a player, with a health of 0, and returns at a spawn: with the key to jump or use after 2 seconds, or by themselves after 5. Until then, `trace` passes over them and triggers ignore them.
-
 `show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near an explosion. They change neither the aim nor the way anyone walks.
-
-A deep fall hurts without any script: from about 5 metres on, and 17 metres are deadly. Armor doesn't help then.
 
 ## Mistakes
 

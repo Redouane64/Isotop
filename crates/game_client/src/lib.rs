@@ -45,7 +45,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use ui::{Font, Ui};
 use view::View;
-use views::{DebugView, VitalsView};
+use views::DebugView;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
 const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
@@ -90,7 +90,6 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
-    vitals_view: VitalsView,
     loading: Option<Loading>,
     scene: Option<Scene>,
     pieces: Pieces,
@@ -124,7 +123,6 @@ impl Client {
             ui,
             font,
             debug_view: DebugView::default(),
-            vitals_view: VitalsView::default(),
             loading: None,
             scene: None,
             pieces: Pieces::default(),
@@ -274,9 +272,6 @@ impl App for Client {
             companion(now);
         }
         self.session.update(now, self.command())?;
-        if let Some(yaw) = self.session.take_turn() {
-            (self.yaw, self.pitch) = (yaw, 0.0);
-        }
         self.load(window)?;
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
@@ -294,11 +289,7 @@ impl App for Client {
             (Some(scene), Some(eye)) => {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
-                let vitals = self.session.vitals().unwrap_or_default();
-                if vitals.0 > 0 {
-                    views::crosshair(&mut self.ui, screen);
-                }
-                self.vitals_view.draw(&mut self.ui, screen, now, vitals);
+                views::crosshair(&mut self.ui, screen);
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 self.sounds.listen(eye, self.yaw);
                 if let Some((map, movers)) = self.session.machines() {

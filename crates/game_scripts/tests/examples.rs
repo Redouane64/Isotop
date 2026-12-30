@@ -153,40 +153,6 @@ end"#,
         |after| after.says("the gate moves 2 metres per second"),
     ),
     example(
-        "charge",
-        r#"function used(self)
-	local player = user(self)
-	if player and charge(player, 25) > 0 then
-		play_sound("charged", self)
-	end
-end"#,
-        |after| after.sounds == ["charged"],
-    ),
-    example(
-        "heal",
-        r#"function used(self)
-	local player = user(self)
-	if player then
-		hurt(player, 40)
-		log(`{heal(player, 15)} points are back`)
-	end
-end"#,
-        |after| after.says("15 points are back"),
-    ),
-    example(
-        "health",
-        r#"function used(self)
-	local player = user(self)
-	if player then
-		charge(player, 50)
-		hurt(player, 10)
-		local health, armor = health(player)
-		log(`{health} health, {armor} armor`)
-	end
-end"#,
-        |after| after.says("98 health, 46 armor"),
-    ),
-    example(
         "hide",
         r#"function used(self)
 	hide(self)
@@ -197,23 +163,6 @@ function timer(self)
 	show(self)
 end"#,
         |after| after.is_hidden("sample"),
-    ),
-    example(
-        "hurt",
-        r#"-- Like hot steam: 20 points for every second in front of it.
-function tick(self)
-	for _, player in players(place(self), 3) do
-		hurt(player, 20 / 60)
-		if health(player) == 0 then
-			log("someone got too hot")
-		end
-	end
-end
-
-function used(self)
-	hurt(user(self), 90)
-end"#,
-        |after| after.says("someone got too hot"),
     ),
     example(
         "is_hidden",

@@ -41,7 +41,7 @@ impl World {
         Ok(told != Some(motion))
     }
 
-    /// The next living player who has come into the box around its shapes, or
+    /// The next player who has come into the box around its shapes, or
     /// very close to it. They then count as its user.
     pub fn take_touch(&mut self, id: EntityId) -> Result<Option<PlayerId>, Error> {
         let touching = self.touching(id);
@@ -55,7 +55,7 @@ impl World {
         self.take_new(id, riders, |noticed| &mut noticed.riding)
     }
 
-    /// The living players who stand on its shapes.
+    /// The players who stand on its shapes.
     pub fn riders(&self, id: EntityId) -> Vec<PlayerId> {
         let (Ok(body), Some(physics)) = (self.body(id), &self.physics) else {
             return Vec::new();
@@ -78,8 +78,8 @@ impl World {
             min: body.bounds.min + place - Vec3::splat(REACH),
             max: body.bounds.max + place + Vec3::splat(REACH),
         };
-        let alive = self.players().iter().filter(|p| !p.vitals.is_dead());
-        alive
+        self.players()
+            .iter()
             .filter(|player| player.state.bounds().overlaps(&area))
             .map(|player| player.id)
             .collect()

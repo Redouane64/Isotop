@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, Error, Vitals, World};
+use crate::{EntityId, Error, World};
 use glam::Vec3;
 use physics_api::PlayerState;
 
@@ -33,9 +33,6 @@ pub struct Player {
     /// Speed that logic gives them. The program that runs the world adds it to
     /// their own after each step.
     pub push: Vec3,
-    /// Logic can change it. The program that runs the world reads it after each
-    /// step.
-    pub vitals: Vitals,
 }
 
 impl Player {
@@ -45,7 +42,6 @@ impl Player {
             state,
             direction,
             push: Vec3::ZERO,
-            vitals: Vitals::default(),
         }
     }
 }

@@ -7,7 +7,7 @@
 use crate::functions::{Host, List, text, unexpected};
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
-use world::{Effect, EntityId, Player, PlayerId, Sound, Vitals};
+use world::{Effect, EntityId, Player, PlayerId, Sound};
 
 /// How far away a sound is heard unless the script says so, as for doors.
 const SOUND_RANGE: f64 = 22.0;
@@ -15,24 +15,10 @@ const SOUND_RANGE: f64 = 22.0;
 /// removed is further away.
 const MAX_LINE: f32 = map_api::MAX_COORDINATE;
 
-const LEFT: &str = "this player has left";
-
 impl Host {
     fn player(&self, id: PlayerId) -> Result<&Player, String> {
         let player = self.world.player(id);
-        player.ok_or_else(|| LEFT.into())
-    }
-
-    /// What to change, and by how much, for functions with these two inputs.
-    fn vitals(&mut self, inputs: &[Value]) -> Result<(&mut Vitals, f32), String> {
-        let [Value::Player(id), Value::Number(amount)] = inputs else {
-            return unexpected();
-        };
-        if amount.is_nan() || *amount < 0.0 {
-            return Err("`amount` can't be negative".into());
-        }
-        let vitals = self.world.vitals_mut(*id).ok_or(LEFT)?;
-        Ok((vitals, *amount as f32))
+        player.ok_or_else(|| "this player has left".into())
     }
 
     /// The middle of the shapes of an entity.
@@ -53,7 +39,6 @@ pub fn define(list: &mut List) {
 fn players(list: &mut List) {
     let input = Parameter::new;
     let player = || input("player", Kind::Player, "Which one");
-    let amount = || input("amount", Kind::Number, "How many points, at least 0");
     list.while_running(
         "players",
         "Lists everyone who plays, or only those near a place.",
@@ -179,64 +164,6 @@ fn players(list: &mut List) {
                 Ok(vec![])
             }
             _ => unexpected(),
-        },
-    );
-    list.while_running(
-        "health",
-        "Tells how a player feels.",
-        vec![player()],
-        vec![
-            input("health", Kind::Number, "Up to 100, and 0 for the dead"),
-            input("armor", Kind::Number, "Also up to 100"),
-        ],
-        |host, inputs| match inputs {
-            [Value::Player(id)] => {
-                let vitals = host.player(*id)?.vitals;
-                let both = [vitals.health(), vitals.armor()];
-                Ok(both.map(|points| Value::Number(points.into())).to_vec())
-            }
-            _ => unexpected(),
-        },
-    );
-    list.while_running(
-        "hurt",
-        "Takes health from a player. Armor takes 80% of the damage, and loses half as many \
-         points. At 0 the player dies, and returns at a spawn with full health and no armor. \
-         Nothing happens to the dead.",
-        vec![player(), amount()],
-        vec![],
-        |host, inputs| {
-            let (vitals, amount) = host.vitals(inputs)?;
-            vitals.hurt(amount);
-            Ok(vec![])
-        },
-    );
-    list.while_running(
-        "heal",
-        "Gives a player health, up to 100. It doesn't bring back the dead.",
-        vec![player(), amount()],
-        vec![input(
-            "healed",
-            Kind::Number,
-            "How much it helped. 0 if they need none",
-        )],
-        |host, inputs| {
-            let (vitals, amount) = host.vitals(inputs)?;
-            Ok(vec![Value::Number(vitals.heal(amount).into())])
-        },
-    );
-    list.while_running(
-        "charge",
-        "Gives a player armor, up to 100, but none to the dead.",
-        vec![player(), amount()],
-        vec![input(
-            "charged",
-            Kind::Number,
-            "How much was added. 0 if they need none",
-        )],
-        |host, inputs| {
-            let (vitals, amount) = host.vitals(inputs)?;
-            Ok(vec![Value::Number(vitals.charge(amount).into())])
         },
     );
     list.while_running(
