@@ -481,8 +481,8 @@ wedge min 4.877 -39.461 9.754  max 6.909 -39.421 11.379  texture m40 tile 6.502 
 wedge min 12.598 -39.461 9.754  max 16.256 -39.421 11.379  texture m40 tile 6.502 tile-v 7.315 shift 0.938 0.333  rises -x
 box min 6.909 -45.11 11.379  max 7.315 -39.421 13.005  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.333
 box min 9.347 -44.704 5.486  max 9.754 -43.078 13.005  texture m40 tile 3.251 tile-v 3.658 shift 0.5 0.889
-box min -9.347 -43.078 5.486  max -7.722 -42.672 13.005  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
-box min 7.722 -43.078 5.486  max 9.347 -42.672 13.005  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
+box min -9.347 -43.078 5.486  max -7.722 -42.672 13.411  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
+box min 7.722 -43.078 5.486  max 9.347 -42.672 13.411  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
 box min 7.671 -44.704 5.486  max 7.722 -43.078 13.005  texture m40 tile 3.251 tile-v 3.658 shift 0.5 0.889
 box min -9.347 -45.11 5.486  max -7.722 -44.704 13.005  texture m40 tile 3.251 tile-v 3.658 shift 0 0.889
 box min 7.722 -45.11 5.486  max 9.347 -44.704 13.005  texture m40 tile 3.251 tile-v 3.658 shift 0.125 0.889
