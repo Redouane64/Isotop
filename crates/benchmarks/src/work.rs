@@ -177,6 +177,8 @@ pub fn messages() -> Box<dyn FnMut()> {
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),
+            health: 100,
+            armor: 0,
             others: (1..MAX_PLAYERS as u8)
                 .map(|id| Other {
                     id,
@@ -184,6 +186,7 @@ pub fn messages() -> Box<dyn FnMut()> {
                     yaw: Angle::new(1.0),
                     pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
+                    dead: false,
                     riding: None,
                     stride: Stride::default(),
                 })
@@ -366,6 +369,7 @@ fn standing(spawn: &Spawn) -> Figure {
         position: spawn.position,
         yaw: spawn.yaw,
         ducked: false,
+        dead: false,
         animations: vec![IDLE],
     }
 }

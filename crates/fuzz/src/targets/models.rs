@@ -366,6 +366,7 @@ fn check_hitboxes(model: &Model) {
         position: Vec3::ZERO,
         yaw: 1.0,
         ducked: false,
+        dead: false,
         animations: vec![IDLE],
     };
     let (from, to) = (Vec3::new(-9.0, 0.1, 1.0), Vec3::new(9.0, 0.1, 1.0));

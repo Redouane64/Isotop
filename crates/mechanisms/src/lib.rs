@@ -64,11 +64,12 @@ fn reach_of(world: &World, id: EntityId) -> Result<Bounds, Error> {
     })
 }
 
-/// Whether a player has come into an area that nobody was in one step ago, who then
+/// Whether a living player has come into an area that nobody was in one step ago, who then
 /// counts as the user of the entity. The entity needs the state `touched`.
 fn newly_touched(world: &mut World, id: EntityId, area: Bounds) -> Result<bool, Error> {
     let mut players = world.players().iter();
-    let player = players.find(|player| player.state.bounds().overlaps(&area));
+    let player =
+        players.find(|player| !player.vitals.is_dead() && player.state.bounds().overlaps(&area));
     let player = player.map(|player| player.id);
     let touched = player.is_some();
     let before: bool = world.get(id, "touched")?;

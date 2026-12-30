@@ -428,10 +428,10 @@ impl Scene {
                 }));
                 continue;
             }
-            let squash = if f.ducked {
-                DUCKED_HEIGHT / STANDING_HEIGHT
-            } else {
-                1.0
+            let squash = match (f.dead, f.ducked) {
+                (true, _) => 0.2,
+                (false, true) => DUCKED_HEIGHT / STANDING_HEIGHT,
+                (false, false) => 1.0,
             };
             let place = Mat4::from_translation(f.position)
                 * Mat4::from_rotation_z(f.yaw)

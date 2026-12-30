@@ -50,6 +50,7 @@ mod trace;
 mod types;
 mod using;
 mod value;
+mod vitals;
 mod world;
 
 pub use body::Body;
@@ -62,4 +63,5 @@ pub use sound::{MAX_SOUNDS, Sound};
 pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
+pub use vitals::Vitals;
 pub use world::{MAX_ENTITIES, MAX_PUSH, World};

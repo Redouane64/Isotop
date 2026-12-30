@@ -37,6 +37,7 @@ fn figure(name: &'static str, seconds: f32) -> Figure {
         position: vec3(5.0, -3.0, 2.0),
         yaw: 0.7,
         ducked: name.starts_with("crouch"),
+        dead: false,
         animations: vec![Playing {
             clip: Clip {
                 name,

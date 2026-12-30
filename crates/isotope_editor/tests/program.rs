@@ -114,6 +114,7 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
     assert_eq!(played["after"][0]["on_ground"], true);
     assert_eq!(played["after"][1]["on_ground"], false);
+    assert_eq!(played["after"][1]["health"], 100);
 
     let shot = |output, more: &[&str]| {
         let args = ["screenshot", "--folder", "game", "--renderer", "soft"];

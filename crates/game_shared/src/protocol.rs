@@ -30,10 +30,10 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{MAX_SOUNDS, Sound};
+use world::{MAX_SOUNDS, Sound, Vitals};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 11;
+pub const VERSION: u16 = 12;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -112,6 +112,9 @@ pub struct Snapshot {
     /// The last command that `you` includes.
     pub command: u32,
     pub you: PlayerState,
+    /// Up to [`Vitals::MAX`]. 0 while you are dead.
+    pub health: u8,
+    pub armor: u8,
     pub others: Vec<Other>,
     /// How some of the map's movers move, each until a newer one arrives. Movers
     /// that never left their place are not sent. `Motion::broke` tells what broke.
@@ -128,6 +131,7 @@ pub struct Other {
     pub yaw: Angle,
     pub pitch: Angle,
     pub ducked: bool,
+    pub dead: bool,
     /// The mover this player stands on.
     pub riding: Option<u16>,
     pub stride: Stride,
@@ -447,9 +451,12 @@ impl ToClient {
                 let w = Writer::new(SNAPSHOT).u64(*session);
                 let w = w.u32(snapshot.tick).u32(snapshot.command);
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
+                let w = w.u8(snapshot.health).u8(snapshot.armor);
                 let w = w.u8(snapshot.others.len() as u8);
                 let w = snapshot.others.iter().fold(w, |w, o| {
-                    let flags = u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1;
+                    let flags = u8::from(o.ducked)
+                        | u8::from(o.riding.is_some()) << 1
+                        | u8::from(o.dead) << 2;
                     let w = w.u8(o.id).vec3(o.position).angle(o.yaw).angle(o.pitch);
                     let mut w = w.u8(flags);
                     w.0.extend(o.stride.to_bytes());
@@ -512,12 +519,14 @@ impl ToClient {
                 let (session, tick, command) = (r.u64()?, r.u32()?, r.u32()?);
                 let (position, velocity) = (r.vec3()?, r.vec3()?);
                 let flags = r.flags(15)?;
+                let most = usize::from(Vitals::MAX);
+                let (health, armor) = (r.count(most)? as u8, r.count(most)? as u8);
                 let count = r.count(MAX_PLAYERS)?;
                 let mut others = Vec::with_capacity(count);
                 for _ in 0..count {
                     let (id, position) = (r.u8()?, r.vec3()?);
                     let (yaw, pitch) = (r.angle()?, r.angle()?);
-                    let flags = r.flags(3)?;
+                    let flags = r.flags(7)?;
                     let stride = Stride::from_bytes(r.array()?).ok_or(Invalid::Malformed)?;
                     others.push(Other {
                         id,
@@ -525,6 +534,7 @@ impl ToClient {
                         yaw,
                         pitch,
                         ducked: flags & 1 != 0,
+                        dead: flags & 4 != 0,
                         riding: (flags & 2 != 0).then(|| r.u16()).transpose()?,
                         stride,
                     });
@@ -553,6 +563,8 @@ impl ToClient {
                         tick,
                         command,
                         you,
+                        health,
+                        armor,
                         others,
                         motions,
                         presses,
@@ -618,6 +630,7 @@ mod tests {
             yaw: Angle::new(0.5),
             pitch: Angle::new(0.1),
             ducked: id % 2 == 0,
+            dead: id % 3 == 0,
             riding: Some(u16::from(id)),
             stride: Stride::from_bytes([id % 7, id, 1, 2]).unwrap(),
         };
@@ -653,6 +666,8 @@ mod tests {
                     tick: 5,
                     command: 6,
                     you,
+                    health: 100,
+                    armor: 7,
                     others: (0..MAX_PLAYERS as u8).map(other).collect(),
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),

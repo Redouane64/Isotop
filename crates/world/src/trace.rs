@@ -30,7 +30,7 @@ impl World {
 
     /// Follows a straight line. It passes through whatever it starts in, so it can
     /// start inside an entity or a player. Everything is where it was after the
-    /// last step.
+    /// last step. Dead players are not in the way.
     pub fn trace(&self, from: Vec3, to: Vec3) -> Option<Trace> {
         let by = to - from;
         let physics = self.physics.as_ref();
@@ -45,7 +45,8 @@ impl World {
             };
             (contact.share, trace)
         });
-        for player in self.players() {
+        let alive = self.players().iter().filter(|p| !p.vitals.is_dead());
+        for player in alive {
             let Some((share, normal)) = enter(&player.state.bounds(), from, by) else {
                 continue;
             };

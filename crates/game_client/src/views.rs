@@ -3,6 +3,7 @@
 
 //! What is written on top of the 3D view.
 
+use game_shared::RETURN_SECONDS;
 use glam::{Vec3, vec2};
 use std::time::Duration;
 use ui::{Align, Cross, Rect, TextStyle, Ui};
@@ -35,6 +36,60 @@ pub fn crosshair(ui: &mut Ui, screen: Rect) {
         edge: [0, 0, 0, 160],
     };
     ui.cross(screen, &cross);
+}
+
+/// The orange of Half-Life's numbers.
+const ORANGE: [u8; 4] = [255, 160, 0, 255];
+/// How long the screen stays red after the player got hurt.
+const PAIN: Duration = Duration::from_millis(500);
+
+/// Shows how the player is.
+#[derive(Default)]
+pub struct VitalsView {
+    health: u8,
+    /// When the player got hurt last, or died.
+    hurt: Option<Duration>,
+}
+
+impl VitalsView {
+    pub fn draw(&mut self, ui: &mut Ui, screen: Rect, now: Duration, (health, armor): (u8, u8)) {
+        if health < self.health {
+            self.hurt = Some(now);
+        }
+        self.health = health;
+        let since = self.hurt.map(|hurt| now.saturating_sub(hurt));
+        let pain = since.map_or(0.0, |since| 1.0 - since.div_duration_f32(PAIN).min(1.0));
+        if health == 0 {
+            ui.fill(screen, [90, 0, 0, 100]);
+            if since.is_none_or(|since| since.as_secs_f32() >= RETURN_SECONDS) {
+                let style = TextStyle {
+                    size: 20.0,
+                    align: Align::Center,
+                    ..Default::default()
+                };
+                let area = screen.place(vec2(0.5, 0.6), vec2(320.0, 30.0));
+                ui.text(area, "Press jump to return", &style);
+            }
+        } else if pain > 0.0 {
+            ui.fill(screen, [200, 0, 0, (pain * 110.0) as u8]);
+        }
+        let area = screen.shrink(16.0).place(vec2(0.0, 1.0), vec2(190.0, 48.0));
+        ui.fill(area.shrink(-6.0), [0, 0, 0, 110]);
+        for (i, (name, points)) in [("HEALTH", health), ("ARMOR", armor)].iter().enumerate() {
+            let mut area = Rect::new(area.min + vec2(i as f32 * 100.0, 0.0), area.size());
+            for (size, height, text) in [
+                (11.0, 14.0, name.to_string()),
+                (28.0, 32.0, points.to_string()),
+            ] {
+                let style = TextStyle {
+                    size,
+                    color: ORANGE,
+                    ..Default::default()
+                };
+                ui.text(area.cut_top(height), &text, &style);
+            }
+        }
+    }
 }
 
 /// Frame times and the player's position. Off until someone asks for it.
