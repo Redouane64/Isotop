@@ -7,6 +7,7 @@ use content::Maps;
 use modules::Module;
 use net_api::{OnlineNetwork, SecureConnections};
 use std::error::Error;
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,6 +24,9 @@ const MODULES: &[&dyn Module] = &[
     &script_luau::LuauModule,
 ];
 
+/// `crates/modules/tests/licenses.rs` writes this file.
+const LICENSES: &str = include_str!("../licenses.txt");
+
 const HELP: &str = "\
 isotope-server [options]
 
@@ -31,6 +35,7 @@ isotope-server [options]
   --map NAME             the map to play, such as maps/start.map in a project
                          (default: the one that opens first)
   --players NUMBER       how many may join (default 16)
+  --licenses             show the licenses of everything in this program
 
 The server's key is in server.key, in the folder where it starts. Keep it
 secret, and keep it when you move the server, or players are warned.";
@@ -42,8 +47,13 @@ struct Options {
     players: usize,
 }
 
-/// `None` when only help was asked for.
-fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
+enum Asked {
+    /// Only to print this.
+    Text(&'static str),
+    Serve(Options),
+}
+
+fn options(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
     let mut options = Options {
         listen: ([0, 0, 0, 0], game_shared::DEFAULT_PORT).into(),
         project: None,
@@ -51,8 +61,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
         players: 16,
     };
     while let Some(name) = args.next() {
-        if name == "--help" {
-            return Ok(None);
+        match name.as_str() {
+            "--help" => return Ok(Asked::Text(HELP)),
+            "--licenses" => return Ok(Asked::Text(LICENSES)),
+            _ => {}
         }
         let mut value = || args.next().ok_or(format!("{name} needs a value"));
         let wrong = |v: &str| format!("{name} cannot be {v:?}");
@@ -70,7 +82,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
             _ => return Err(format!("unknown option {name:?}\n\n{HELP}")),
         }
     }
-    Ok(Some(options))
+    Ok(Asked::Serve(options))
 }
 
 fn run(options: Options) -> Result<(), Box<dyn Error>> {
@@ -112,9 +124,9 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
 }
 
 fn start() -> Result<(), Box<dyn Error>> {
-    let Some(options) = options(std::env::args().skip(1))? else {
-        println!("{HELP}");
-        return Ok(());
+    let options = match options(std::env::args().skip(1))? {
+        Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
+        Asked::Serve(options) => options,
     };
     diagnostics::init(diagnostics::Config {
         program: "isotope-server",

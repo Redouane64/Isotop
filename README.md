@@ -75,4 +75,4 @@ The design is in [docs/architecture.md](docs/architecture.md), and planned work 
 
 ## License
 
-[MIT](LICENSE), copyright (c) 2026 Redhouane Sobaihi. The [fonts](crates/ui/fonts/README.md) in the programs have the SIL Open Font License.
+[MIT](LICENSE), copyright (c) 2026 Redhouane Sobaihi. The [fonts](crates/ui/fonts/README.md) in the programs have the SIL Open Font License. Each program [prints the licenses](docs/commands.md#licenses) of everything it contains.
