@@ -27,6 +27,27 @@ const MAX_MEMORY: usize = 8 << 20;
 /// To load all scripts, before the game starts.
 const LOAD_TIME: Duration = Duration::from_secs(5);
 
+/// How long the world waits for scripts.
+#[derive(Clone, Copy, Debug)]
+pub struct Times {
+    /// For all scripts together, in one step of the world. The last call that
+    /// begins within this time may still take as long as `call`.
+    pub step: Duration,
+    /// For one call of a script.
+    pub call: Duration,
+}
+
+/// A step takes a sixtieth of a second, and players, physics and packets need a
+/// part of it.
+impl Default for Times {
+    fn default() -> Self {
+        Self {
+            step: Duration::from_millis(4),
+            call: Duration::from_millis(10),
+        }
+    }
+}
+
 /// A script and its name, which is the path from the project folder. The ending
 /// of the name says which language it is in.
 pub struct File {
@@ -36,9 +57,14 @@ pub struct File {
 
 /// Adds the entity type that each script defines. A script with a mistake is
 /// left out, and the errors say why.
-pub fn register(files: Vec<File>, languages: Languages, types: &mut EntityTypes) -> Vec<Error> {
+pub fn register(
+    files: Vec<File>,
+    languages: Languages,
+    times: Times,
+    types: &mut EntityTypes,
+) -> Vec<Error> {
     let memory = (ALL_MEMORY / files.len().max(1)).min(MAX_MEMORY);
-    let shared = Arc::new(Shared::new(languages, memory));
+    let shared = Arc::new(Shared::new(languages, memory, times));
     let start = Instant::now();
     let mut errors = Vec::new();
     for file in files {

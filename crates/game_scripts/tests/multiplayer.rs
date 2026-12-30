@@ -5,7 +5,9 @@
 
 mod common;
 
+use common::LONG;
 use game_client::session::Session;
+use game_scripts::Times;
 use game_server::{Config, Server};
 use glam::Vec3;
 use net_api::Network as _;
@@ -25,10 +27,14 @@ struct Game {
 impl Game {
     /// Two players on a slow network that loses packets.
     fn new(script: (&str, &str), map: &str) -> Self {
-        let (entity_types, errors) = common::types(&[script]);
+        let times = Times {
+            step: LONG,
+            call: LONG,
+        };
+        let (entity_types, errors) = common::types(&[script], times);
         assert!(errors.is_empty(), "{errors:?}");
         let map = map_text::parse(map.as_bytes()).unwrap();
-        let mut checked = World::new(common::types(&[script]).0, TICK);
+        let mut checked = World::new(common::types(&[script], times).0, TICK);
         let warnings = game_server::create_entities(&mut checked, &map);
         assert_eq!(warnings.total, 0, "{warnings:?}");
 

@@ -257,7 +257,12 @@ fn run_in_world(input: &[u8]) -> bool {
         name: file_name(),
         source: String::from_utf8_lossy(input).into(),
     };
-    let errors = register(vec![file], registry.take().unwrap(), &mut types);
+    let errors = register(
+        vec![file],
+        registry.take().unwrap(),
+        Default::default(),
+        &mut types,
+    );
     assert_eq!(types.iter().count(), own + 1 - errors.len());
 
     let names: Vec<String> = types.iter().map(|t| t.name().into()).collect();

@@ -52,7 +52,8 @@ impl Maps {
         let (scripts, mut errors) = project.read_scripts(MAX_SOURCE_BYTES);
         let files = scripts.into_iter();
         let files = files.map(|(name, source)| game_scripts::File { name, source });
-        let mistakes = game_scripts::register(files.collect(), languages, &mut types);
+        let mistakes =
+            game_scripts::register(files.collect(), languages, Default::default(), &mut types);
         errors.extend(mistakes.into_iter().map(|error| Error {
             message: error.problem.to_string(),
             file: error.file,

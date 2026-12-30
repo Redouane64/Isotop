@@ -4,18 +4,16 @@
 use crate::definition::{Definition, NEVER, TIMER, USE};
 use crate::functions::{Host, Log, functions};
 use crate::turns::Turns;
-use crate::{File, failed};
+use crate::{File, Times, failed};
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use world::{EntityId, EntityType, World};
 
-/// For one call of a script. Even if the computer does something else for a
-/// moment, a good script should not reach it.
-pub const CALL_TIME: Duration = Duration::from_millis(10);
 /// A script that reaches a limit starts again, because the computer may just have
-/// been busy. This many times within [`FORGOTTEN_AFTER`] stop it for good.
-const MAX_STOPS: u32 = 3;
+/// been busy. After this many times, each within [`FORGOTTEN_AFTER`] of the last,
+/// it does not.
+const MAX_STOPS: u32 = 10;
 /// In steps of the world: about a minute.
 const FORGOTTEN_AFTER: u64 = 3600;
 
@@ -25,22 +23,26 @@ pub struct Shared {
     functions: Functions<Host>,
     /// Bytes for each script.
     memory: usize,
+    call_time: Duration,
     state: Mutex<State>,
 }
 
-#[derive(Default)]
 struct State {
     turns: Turns,
     log: Log,
 }
 
 impl Shared {
-    pub fn new(languages: Languages, memory: usize) -> Self {
+    pub fn new(languages: Languages, memory: usize, times: Times) -> Self {
         Self {
             languages,
             functions: functions(),
             memory,
-            state: Mutex::default(),
+            call_time: times.call,
+            state: Mutex::new(State {
+                turns: Turns::new(times.step),
+                log: Log::default(),
+            }),
         }
     }
 
@@ -56,7 +58,7 @@ impl Shared {
             .load(&file.name, &file.source, limits, &mut engine);
         drop(engine);
         let mut script = script?;
-        script.set_time_limit(CALL_TIME);
+        script.set_time_limit(self.call_time);
         Ok((script, host.definition.unwrap_or_default()))
     }
 }
@@ -164,7 +166,7 @@ impl Scripted {
             return;
         }
         tracing::warn!(%error, entity_type, "a script reached a limit and starts again");
-        match self.shared.load(&self.file, CALL_TIME) {
+        match self.shared.load(&self.file, self.shared.call_time) {
             Ok((script, _)) => running.script = Some(script),
             Err(error) => {
                 tracing::error!(%error, entity_type, "a script can't start again, so its entities do nothing from now on");

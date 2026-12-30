@@ -71,7 +71,7 @@ Positions are Luau's own `vector`. A script can keep an entity, compare it and u
 The server never waits long for scripts:
 
 - **Time:** all scripts together get 4 of the 16.7 milliseconds of a step. When they are over, the other entities wait for the next step and go first there. So slow scripts run less often, but don't slow the game.
-- **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again. After the third time, with less than a minute between them, its entities do nothing any more.
+- **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again. After the tenth time, with less than a minute between them, its entities do nothing any more.
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 256 scripts. Scripts can't create more entities when there are 4096.
 - **The log:** 100 lines a minute for all scripts together.

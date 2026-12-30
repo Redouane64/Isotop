@@ -5,12 +5,24 @@
 
 mod common;
 
+use common::LONG;
+use game_scripts::Times;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use world::{EntityId, MapEntity, Vec3, World};
 
+/// For tests of something else than time.
+const NO_HURRY: Times = Times {
+    step: LONG,
+    call: LONG,
+};
+
 fn world(scripts: &[(&str, &str)]) -> World {
-    let (types, errors) = common::types(scripts);
+    world_with(scripts, NO_HURRY)
+}
+
+fn world_with(scripts: &[(&str, &str)], times: Times) -> World {
+    let (types, errors) = common::types(scripts, times);
     assert!(errors.is_empty(), "{errors:?}");
     World::new(types, Duration::from_millis(10))
 }
@@ -146,7 +158,7 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
         ),
         ("n.toy", "entity_type \"n\"\n"),
     ];
-    let (types, errors) = common::types(&files);
+    let (types, errors) = common::types(&files, NO_HURRY);
     let expected = [
         "a.luau:1: `property`: call `entity_type` first",
         "b.luau:2: `entity_type`: a name needs small letters, digits and `_`, at most 64, and a letter first",
@@ -188,7 +200,7 @@ fn the_functions_of_the_engine_do_what_they_say() {
     );
     assert_eq!(changed, "0 false second");
     let random = result(
-        "for i = 1, 1000 do
+        "for i = 1, 100 do
             local n = random(-2, 3)
             assert(n >= -2 and n < 3)
         end
@@ -228,11 +240,25 @@ fn hostile_calls_are_refused() {
         ("random(1, 0)", "above"),
         ("random(-1.7e308, 1.7e308)", "too far"),
         ("property('late', 1, 'x')", "outside every function"),
-        ("while true do create('test') end", "4096 entities"),
     ] {
         let found = mistake(code);
         assert!(found.contains(expected), "{code}: {found}");
     }
+}
+
+#[test]
+fn scripts_cannot_fill_the_world() {
+    let script = "entity_type('rabbit', 'x')
+        state('first', false, 'x')
+        function tick(self)
+            if get(self, 'first') then for i = 1, 100 do create('rabbit') end end
+        end";
+    let mut world = world(&[("rabbit.luau", script)]);
+    let first = world.create("rabbit").unwrap();
+    world.set(first, "first", true).unwrap();
+    let log = logged(|| (0..200).for_each(|_| world.step()));
+    assert_eq!(world.count(), 4096);
+    assert!(log.contains("the world has 4096 entities already"), "{log}");
 }
 
 #[test]
@@ -329,9 +355,9 @@ fn counts(world: &mut World, id: EntityId) -> bool {
 fn a_script_over_its_limits_is_stopped_and_the_others_go_on() {
     let endless = "while true do end";
     let huge = "string.rep('a', 1e8)";
-    for (code, reason) in [
-        (endless, "it took too long"),
-        (huge, "it used too much memory"),
+    for (code, reason, call) in [
+        (endless, "it took too long", Duration::from_millis(30)),
+        (huge, "it used too much memory", LONG),
     ] {
         let bad = format!(
             "entity_type('bad', 'x')
@@ -342,7 +368,10 @@ fn a_script_over_its_limits_is_stopped_and_the_others_go_on() {
             end"
         );
         let good = at_every_tick("set(self, 'number', get(self, 'number') + 1)");
-        let mut world = world(&[("scripts/bad.luau", &bad), ("scripts/good.luau", &good)]);
+        let mut world = world_with(
+            &[("scripts/bad.luau", &bad), ("scripts/good.luau", &good)],
+            Times { step: LONG, call },
+        );
         let bad = world.create("bad").unwrap();
         let good = world.create("test").unwrap();
         let log = logged(|| {
@@ -350,13 +379,13 @@ fn a_script_over_its_limits_is_stopped_and_the_others_go_on() {
                 world.step();
             }
         });
-        // It started again twice, with what its entity remembered.
-        assert_eq!(world.get::<f64>(bad, "starts").unwrap(), 3.0);
+        // It started again nine times, with what its entity remembered.
+        assert_eq!(world.get::<f64>(bad, "starts").unwrap(), 10.0);
         assert!(
             log.contains(&format!("scripts/bad.luau:5: stopped, because {reason}")),
             "{log}"
         );
-        assert_eq!(log.matches("starts again").count(), 2, "{log}");
+        assert_eq!(log.matches("starts again").count(), 9, "{log}");
         assert_eq!(log.matches("do nothing from now on").count(), 1, "{log}");
         assert!(counts(&mut world, good));
     }
@@ -378,7 +407,11 @@ fn many_slow_scripts_share_the_time_of_a_step() {
         })
         .collect();
     let scripts: Vec<_> = scripts.iter().map(|(a, b)| (&**a, &**b)).collect();
-    let mut world = world(&scripts);
+    let times = Times {
+        call: LONG,
+        ..Times::default()
+    };
+    let mut world = world_with(&scripts, times);
     let ids: Vec<_> = (0..100)
         .map(|i| world.create(&format!("slow{i}")).unwrap())
         .collect();

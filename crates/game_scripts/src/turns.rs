@@ -3,18 +3,12 @@
 
 use std::time::Duration;
 
-/// For all scripts together, in one step of the world. A step takes a sixtieth of
-/// a second, and players, physics and packets need most of it. The last call
-/// that begins within this time may still take [`CALL_TIME`].
-///
-/// [`CALL_TIME`]: crate::scripted::CALL_TIME
-const STEP_TIME: Duration = Duration::from_millis(4);
-
 /// Decides which entities may run their script. The world asks for each of them
 /// once a step, always in the same order. When the time is up, the rest waits,
 /// and goes first in the next step. So each gets a turn, however slow others are.
-#[derive(Default)]
 pub struct Turns {
+    /// For all entities in a step.
+    limit: Duration,
     step: u64,
     spent: Duration,
     /// Entities that asked during this step.
@@ -28,6 +22,18 @@ pub struct Turns {
 }
 
 impl Turns {
+    pub fn new(limit: Duration) -> Self {
+        Self {
+            limit,
+            step: 0,
+            spent: Duration::ZERO,
+            asked: 0,
+            skip: 0,
+            waiting: None,
+            crowded: 0,
+        }
+    }
+
     /// Whether the next entity may run now.
     pub fn next(&mut self, step: u64) -> bool {
         if step != self.step {
@@ -35,7 +41,7 @@ impl Turns {
                 step,
                 skip: self.waiting.unwrap_or(0),
                 crowded: self.crowded,
-                ..Self::default()
+                ..Self::new(self.limit)
             };
         }
         self.asked += 1;
@@ -45,7 +51,7 @@ impl Turns {
     /// Asked before every call of a script. If not, the entity that asked last
     /// goes first in the next step.
     pub fn has_time(&mut self) -> bool {
-        let has_time = self.spent < STEP_TIME;
+        let has_time = self.spent < self.limit;
         if !has_time && self.waiting.is_none() {
             self.waiting = Some(self.asked - 1);
             self.crowded += 1;
@@ -67,6 +73,8 @@ impl Turns {
 mod tests {
     use super::*;
 
+    const LIMIT: Duration = Duration::from_millis(4);
+
     /// Which of `count` entities run in this step, if each takes this long.
     fn step(turns: &mut Turns, step: u64, count: usize, time: Duration) -> Vec<usize> {
         let mut ran = Vec::new();
@@ -81,8 +89,8 @@ mod tests {
 
     #[test]
     fn slow_entities_take_turns() {
-        let mut turns = Turns::default();
-        let slow = STEP_TIME / 2;
+        let mut turns = Turns::new(LIMIT);
+        let slow = LIMIT / 2;
         assert_eq!(step(&mut turns, 0, 5, slow), [0, 1]);
         assert_eq!(step(&mut turns, 1, 5, slow), [2, 3]);
         assert_eq!(step(&mut turns, 2, 5, slow), [4]);
@@ -94,10 +102,10 @@ mod tests {
 
     #[test]
     fn an_entity_without_time_for_all_its_calls_goes_first_next_time() {
-        let mut turns = Turns::default();
+        let mut turns = Turns::new(LIMIT);
         assert!(turns.next(0));
         assert!(turns.next(0));
-        turns.spend(STEP_TIME);
+        turns.spend(LIMIT);
         assert!(!turns.has_time());
         assert_eq!(step(&mut turns, 1, 3, Duration::ZERO), [1, 2]);
     }
