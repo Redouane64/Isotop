@@ -4,6 +4,7 @@
 //! The game, whatever modules it is made of. Tests run it with other ones.
 
 use audio_api::Audio;
+use camera_api::{Cameras, FIRST_PERSON};
 use content::Maps;
 use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
@@ -38,6 +39,7 @@ pub const MODULES: &[&dyn Module] = &[
     &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
+    &cameras::CamerasModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
@@ -75,6 +77,7 @@ pub fn start(
     if options.maps.project.is_some() {
         assets.watch()?;
     }
+    let cameras = cameras(registry, &options.maps)?;
     let maps = Rc::new(options.maps);
     let mut companion: Option<Companion> = None;
     let (transport, server) = if let Some(connect) = &options.connect {
@@ -124,8 +127,20 @@ pub fn start(
         audio,
         companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
+        cameras,
     })?;
     Ok(client)
+}
+
+/// Those that the project allows. That is first person only unless it says
+/// otherwise, because its maps and rules may count on it.
+fn cameras(registry: &mut Registry, maps: &Maps) -> Result<Cameras, Box<dyn Error>> {
+    let cameras: Cameras = registry.take().unwrap_or_default();
+    let allowed = match &maps.project {
+        Some(project) => project.cameras(&cameras.names())?,
+        None => None,
+    };
+    Ok(cameras.only(&allowed.unwrap_or(vec![FIRST_PERSON.name]))?)
 }
 
 /// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also

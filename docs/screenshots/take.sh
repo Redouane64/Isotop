@@ -100,6 +100,16 @@ shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9
     { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
     { "seconds": 1 }
 ]'
+# From the bunker into the yard.
+yard='[
+    { "seconds": 0.45, "forward": 1, "facing": 90 },
+    { "seconds": 1.1, "forward": 1, "facing": 0 },
+    { "seconds": 0.33, "forward": 1, "facing": -40 },
+    { "seconds": 0.5 },
+    { "seconds": 0.9, "forward": 1, "facing": 0 }
+]'
+shot --folder test-level --output third-person-follow.png --camera follow --pitch -6 --moves "$yard"
+shot --folder test-level --output third-person-shoulder.png --camera shoulder --pitch -6 --moves "$yard"
 shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \

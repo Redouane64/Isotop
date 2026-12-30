@@ -203,6 +203,7 @@ fn listen_through(
             }
         })),
         mouse_sensitivity: 1.0,
+        cameras: Default::default(),
     })
     .unwrap();
     let click = Event::MouseButton {

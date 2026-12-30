@@ -27,7 +27,7 @@ The [command line](commands.md) offers these:
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
-`check-project` does not read the contents of the map. Opening the map does that.
+`check-project` does not read the contents of the map, and does not know the names of cameras. Playing the game checks both.
 
 ## Play it
 
@@ -61,6 +61,7 @@ Without `--project`, both play the map that is built into them. To join a server
 | `version` | Three numbers |
 | `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
+| `cameras` | The cameras that players can choose from with V: `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |
 | `model_types` | [What each model is for](#model-types). May be left out. |

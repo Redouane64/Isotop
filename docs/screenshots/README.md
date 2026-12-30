@@ -36,6 +36,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](players-walk.png) | ![](players-crouch.png) |
 
+**`third-person-follow.png`, `third-person-shoulder.png`**: the two cameras for third person, behind the player and over the shoulder, in the yard of the test level.
+
+| | |
+|---|---|
+| ![](third-person-follow.png) | ![](third-person-shoulder.png) |
+
 **`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
 
 ![](crosshair.png)

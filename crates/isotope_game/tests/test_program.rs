@@ -287,6 +287,73 @@ fn a_new_project_can_be_played() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+/// A project from before there were other cameras stays as it was.
+#[test]
+fn a_project_chooses_its_cameras() {
+    let parent = std::env::temp_dir().join(format!("isotope-cameras-{}", std::process::id()));
+    std::fs::create_dir(&parent).unwrap();
+    let line = |text| project::Line::new(text).unwrap();
+    let new = project::NewProject {
+        folder: project::FolderName::new("game").unwrap(),
+        name: line("Game"),
+        author: line("Ada"),
+        license: line("MIT"),
+    };
+    project::create(&parent, &new).unwrap();
+    let folder = parent.join("game");
+    let file = folder.join("isotope.toml");
+    let settings = std::fs::read_to_string(&file).unwrap();
+    let press_v = |frame| {
+        let key = Key::Letter('V');
+        [true, false].map(|pressed| (frame, Event::Key { key, pressed }))
+    };
+    // The camera after this many presses of the key.
+    let play = |setting: &str, presses: u32| {
+        let text = settings.replace("modules = []", &format!("modules = []\n{setting}"));
+        std::fs::write(&file, text).unwrap();
+        let platform = Scripted {
+            frame_time: Duration::from_millis(16),
+            frames: 40,
+            events: (0..presses).flat_map(|i| press_v(30 + i)).collect(),
+            scale: 1.0,
+        };
+        let mut modules = MODULES.to_vec();
+        modules[1] = &platform;
+        modules.push(&cameras::CamerasModule);
+        let mut registry = assemble(&modules).unwrap();
+        let project = project::open(&folder, &modules::names(&modules)).unwrap();
+        let options = Options {
+            maps: content::Maps {
+                project: Some(project),
+            },
+            ..Options::default()
+        };
+        let mut client = start(&mut registry, options, |_| {}).map_err(|e| e.to_string())?;
+        let platform: Box<dyn Platform> = registry.take().unwrap();
+        platform.run(window(), &mut client).unwrap();
+        Ok::<_, String>(client.camera())
+    };
+    for (setting, seen) in [
+        ("", ["first_person"; 3]),
+        ("cameras = [\"first_person\"]", ["first_person"; 3]),
+        (
+            "cameras = [\"follow\", \"shoulder\"]",
+            ["follow", "shoulder", "follow"],
+        ),
+        (
+            "cameras = [\"first_person\", \"follow\", \"shoulder\"]",
+            ["first_person", "follow", "shoulder"],
+        ),
+    ] {
+        for (presses, camera) in seen.into_iter().enumerate() {
+            assert_eq!(play(setting, presses as u32), Ok(camera), "{setting}");
+        }
+    }
+    let error = play("cameras = [\"from_above\"]", 0).unwrap_err();
+    assert!(error.contains("no camera \"from_above\""), "{error}");
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
 #[test]
 fn a_changed_texture_appears_while_the_map_is_open() {
     let folder = std::env::temp_dir().join(format!("isotope-reload-{}", std::process::id()));
