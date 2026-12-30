@@ -6,9 +6,15 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by vrchris under CC BY 4.0.
 
-**[crossfire.png](crossfire.png)** shows the bunker ladders, mesh fence and blast door from the courtyard.
+**`crossfire.png`**: the courtyard and bunker, with sharp sun shadows and a sky from a panorama picture.
 
-**[crossfire-vault.png](crossfire-vault.png)** shows the curved tunnel ceiling made from wedges.
+![](crossfire.png)
+
+**`crossfire-gate.png`, `crossfire-vault.png`**: the bunker gate, which a script moves up and down, and the tunnel, whose curved ceiling is lit smoothly.
+
+| | |
+|---|---|
+| ![](crossfire-gate.png) | ![](crossfire-vault.png) |
 
 **`showcase.png`**: the hall of the example project, with lamps, evening light through the windows, and a player on the train.
 

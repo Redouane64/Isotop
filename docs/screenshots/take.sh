@@ -22,9 +22,12 @@ target/debug/examples/screenshots examples/test-level examples/test-level "$work
 mv "$work/crosshair/multiplayer.png" "$work/crosshair.png"
 
 cd "$work"
-"$editor" screenshot --folder crossfire --renderer soft --output crossfire.png \
-    --also '[{"after":0,"position":[-4.877,-10.65,1.3],"facing":90,"output":"crossfire-vault.png"}]' >/dev/null
 shot() { "$editor" screenshot --renderer gl "$@" >/dev/null; }
+crossfire() { shot --folder crossfire "$@"; }
+# The gate is open once the first moment has passed.
+crossfire --output crossfire.png --position '[0, -10, 14]' --facing -90 --pitch 4 --moves '[{ "seconds": 0.3 }]'
+crossfire --output crossfire-gate.png --position '[0, -36, 4.5]' --facing -90 --pitch 0
+crossfire --output crossfire-vault.png --position '[-4.877, -10.65, 1.3]' --facing 90
 showcase() { shot --folder showcase "$@"; }
 
 shot --output room.png --position '[7.4, -1.6, 2.9]' --facing 168 --pitch -10
