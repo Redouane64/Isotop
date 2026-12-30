@@ -351,8 +351,14 @@ impl World {
             .get(id.index as usize)
             .filter(|slot| slot.generation == id.generation)
             .and_then(|slot| slot.entity.as_ref())
-            .ok_or(Error::Removed(id))
+            .ok_or_else(|| removed(id))
     }
+}
+
+/// Only made when it is needed: this runs for every property that logic reads, and
+/// clearing an error away again takes longer than finding the entity.
+fn removed(id: EntityId) -> Error {
+    Error::Removed(id)
 }
 
 /// Borrows only the slots, so callers can use the rest of the world meanwhile.
@@ -361,7 +367,7 @@ fn entity_mut(slots: &mut [Slot], id: EntityId) -> Result<&mut Entity, Error> {
         .get_mut(id.index as usize)
         .filter(|slot| slot.generation == id.generation)
         .and_then(|slot| slot.entity.as_mut())
-        .ok_or(Error::Removed(id))
+        .ok_or_else(|| removed(id))
 }
 
 #[cfg(test)]
