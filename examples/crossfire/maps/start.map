@@ -46,8 +46,8 @@ box min 4.22 -40.64 3.49  max 4.72 -40.62 3.99  texture m26 tile 0.5
 box min 4.31 -40.62 3.58  max 4.63 -40.59 3.9  texture m81 fit  entity bunker-btn-out
 entity airstrike  name nuke-button  doors bunker-left
 box min -0.23 -57.1 0.015  max 0.23 -56.64 0.05  texture m26 tile 0.46
-cylinder min -0.15 -57.02 0.05  max 0.15 -56.72 0.085  texture m88 fit sides 24  entity nuke-button
-sphere min -0.095 -56.965 0.02  max 0.095 -56.775 0.15  texture m88 tile 20 shift 0.5 0.6  sides 24  entity nuke-button
+cylinder min -0.15 -57.02 0.05  max 0.15 -56.72 0.125  texture m0 tile 0.4  sides 24  entity nuke-button
+sphere min -0.13 -57 0.05  max 0.13 -56.74 0.142  texture m88 tile 20 shift 0.5 0.6  sides 24  entity nuke-button
 # ---- Four compound lifts (step on, or press E on a button) ----
 # The map shows the lifts at the top. The game starts with them at the bottom.
 entity elevator  name lift-1  move "0 0 -4.064"  speed 2.2  away true
