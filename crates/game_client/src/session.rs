@@ -11,6 +11,7 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
+use crate::ears::Ears;
 use crate::gait::{Footing, Gait};
 use crate::glide::Glide;
 use crate::movers::{Break, Movers};
@@ -119,6 +120,7 @@ struct World {
     clock: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
+    ears: Ears,
 }
 
 struct Sent {
@@ -323,10 +325,14 @@ impl Session {
                     clock: 0.0,
                     others: BTreeMap::new(),
                     movers,
+                    ears: Ears::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
                 world.apply(now, snapshot);
+            }
+            (ToClient::Sounds { session, sounds }, Some(world)) if session == world.session => {
+                world.ears.hear(world.snapshot_tick, sounds);
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -357,6 +363,13 @@ impl Session {
     /// The map and what moves in it, for sounds.
     pub(crate) fn machines(&self) -> Option<(&Map, &Movers)> {
         self.world.as_ref().map(|w| (&*w.map, &w.movers))
+    }
+
+    /// What the server let this player hear since the last call, besides what
+    /// follows from the movers.
+    pub fn take_sounds(&mut self) -> Vec<world::Sound> {
+        let world = self.world.as_mut();
+        world.map_or_else(Vec::new, |world| world.ears.take())
     }
 
     /// What broke since the last call, and since this player joined.

@@ -66,7 +66,7 @@ impl Definition {
         if defines("activated") {
             entity_type = entity_type.activatable();
         }
-        if defines("used") {
+        if defines("used") || defines("released") {
             entity_type = entity_type.property(USE, true, "Players start it with the use key");
         }
         if defines("timer") {

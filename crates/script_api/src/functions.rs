@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Kind, Value};
+use crate::{Kind, MAX_LIST, Value};
 use serde::{Serialize, Serializer};
 use std::fmt;
 
@@ -45,16 +45,46 @@ impl Parameter {
         match value.kind() {
             None if self.optional => Ok(()),
             None => Err(format!("`{name}` is missing, it must be: {expected}")),
-            Some(found) if found != expected && expected != Kind::Any => {
+            Some(found) if !expected.takes(found) => {
                 Err(format!("`{name}` must be: {expected}, not: {found}"))
             }
             Some(_) if !value.is_finite() => Err(format!("`{name}` is not a finite number")),
-            Some(_) => Ok(()),
+            Some(_) => match value {
+                Value::List(values) => self.check_list(values),
+                _ => Ok(()),
+            },
         }
+    }
+
+    fn check_list(&self, values: &[Value]) -> Result<(), String> {
+        let name = self.name;
+        if values.len() > MAX_LIST {
+            return Err(format!("`{name}` has more than {MAX_LIST} values"));
+        }
+        let expected = match self.kind {
+            Kind::List(kind) => *kind,
+            _ => Kind::Any,
+        };
+        let found = values.iter().map(Value::kind);
+        for found in found {
+            match found {
+                None => return Err(format!("`{name}` has a hole")),
+                Some(Kind::List(_)) => return Err(format!("`{name}` has a list in it")),
+                Some(found) if !expected.takes(found) => {
+                    return Err(format!("`{name}` must only have: {expected}, not: {found}"));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
     }
 }
 
-type Logic<C> = Box<dyn Fn(&mut C, &[Value]) -> Result<Vec<Value>, String> + Send + Sync>;
+/// Finds the line of the script that calls a function. It takes a moment, so only
+/// what needs it asks.
+pub type Line<'a> = &'a dyn Fn() -> Option<usize>;
+
+type Logic<C> = Box<dyn Fn(&mut C, &[Value], Line) -> Result<Vec<Value>, String> + Send + Sync>;
 
 /// The functions that some scripts can call. `C` is what the functions work on,
 /// such as the world, so scripts for something else get other functions.
@@ -89,6 +119,15 @@ impl<C> Functions<C> {
         function: Function,
         logic: impl Fn(&mut C, &[Value]) -> Result<Vec<Value>, String> + Send + Sync + 'static,
     ) -> Result<(), String> {
+        self.register_with_line(function, move |context, inputs, _| logic(context, inputs))
+    }
+
+    /// Like [`Self::register`], for logic that needs to know where it is called.
+    pub fn register_with_line(
+        &mut self,
+        function: Function,
+        logic: impl Fn(&mut C, &[Value], Line) -> Result<Vec<Value>, String> + Send + Sync + 'static,
+    ) -> Result<(), String> {
         let name = function.name;
         if let Some(problem) = problem(&function) {
             return Err(format!("the function `{name}` can't be added: {problem}"));
@@ -111,9 +150,13 @@ impl<C> Functions<C> {
         }
     }
 
-    /// Documentation in Markdown.
-    pub fn to_markdown(&self) -> String {
-        self.described.iter().map(Function::to_markdown).collect()
+    /// Documentation in Markdown. `example` returns what to show below the
+    /// function with this name, because an example needs a certain language.
+    pub fn to_markdown(&self, example: impl Fn(&str) -> String) -> String {
+        let functions = self.described.iter();
+        functions
+            .map(|function| function.to_markdown() + &example(function.name))
+            .collect()
     }
 
     fn position(&self, name: &str) -> Result<usize, usize> {
@@ -129,7 +172,7 @@ pub trait Engine {
     /// Checks the inputs, so a language only has to turn its values into plain
     /// ones. Inputs that the script left out at the end can be missing. An error
     /// is a mistake of the script, at the line that called the function.
-    fn call(&mut self, name: &str, inputs: &[Value]) -> Result<Vec<Value>, String>;
+    fn call(&mut self, name: &str, inputs: &[Value], line: Line) -> Result<Vec<Value>, String>;
 }
 
 struct On<'a, C> {
@@ -142,7 +185,7 @@ impl<C> Engine for On<'_, C> {
         &self.functions.described
     }
 
-    fn call(&mut self, name: &str, inputs: &[Value]) -> Result<Vec<Value>, String> {
+    fn call(&mut self, name: &str, inputs: &[Value], line: Line) -> Result<Vec<Value>, String> {
         let place = self.functions.position(name);
         let place = place.map_err(|_| "the engine has no function with this name".to_string())?;
         let function = &self.functions.described[place];
@@ -156,7 +199,7 @@ impl<C> Engine for On<'_, C> {
         inputs.resize(expected, Value::Nothing);
         check(&function.inputs, &inputs).map_err(|why| format!("`{name}`: {why}"))?;
 
-        let results = self.functions.logic[place](self.context, &inputs)
+        let results = self.functions.logic[place](self.context, &inputs, line)
             .map_err(|why| format!("`{name}`: {why}"))?;
         let wrong = |why| format!("`{name}` broke its own description: {why}");
         if results.len() != function.results.len() {

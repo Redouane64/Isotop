@@ -383,6 +383,27 @@ impl Classic {
             ..*player
         })
     }
+
+    /// The first shape in the way of a small box, passing through those that it
+    /// starts in, and whether there are any of those.
+    fn first_contact(&self, from: Vec3, by: Vec3, half: Vec3) -> (Option<Contact>, bool) {
+        let mut hit = Hit::nothing();
+        self.fixed.sweep(from, from + by, half, &mut hit);
+        let mut met = None;
+        for (i, mover) in self.movers.iter().enumerate() {
+            let before = hit.fraction;
+            mover.sweep(from, from + by, half, &mut hit);
+            if hit.fraction < before {
+                met = Some(i);
+            }
+        }
+        let contact = hit.solid.map(|_| Contact {
+            share: hit.fraction,
+            normal: hit.normal,
+            mover: met,
+        });
+        (contact, hit.stuck)
+    }
 }
 
 /// One player's step: the world, and the others who are in the way.
@@ -728,28 +749,15 @@ impl Physics for Classic {
     }
 
     fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact> {
-        let mut hit = Hit::nothing();
-        self.fixed.sweep(from, from + by, half, &mut hit);
-        let mut met = None;
-        for (i, mover) in self.movers.iter().enumerate() {
-            let before = hit.fraction;
-            mover.sweep(from, from + by, half, &mut hit);
-            if hit.fraction < before {
-                met = Some(i);
-            }
-        }
-        if hit.stuck {
+        let (contact, stuck) = self.first_contact(from, by, half);
+        if stuck {
             return Some(Contact {
                 share: 0.0,
                 normal: Vec3::ZERO,
                 mover: None,
             });
         }
-        hit.solid.map(|_| Contact {
-            share: hit.fraction,
-            normal: hit.normal,
-            mover: met,
-        })
+        contact
     }
 
     fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
@@ -767,6 +775,10 @@ impl Physics for Classic {
         } else {
             Ok(())
         }
+    }
+
+    fn trace(&self, from: Vec3, by: Vec3) -> Option<Contact> {
+        self.first_contact(from, by, Vec3::splat(LOOK)).0
     }
 }
 
@@ -1406,6 +1418,23 @@ mod tests {
         world.place_mover(0, Vec3::X * -2.5);
         let stuck = sweep(&world, at, Vec3::X).unwrap();
         assert_eq!((stuck.share, stuck.normal), (0.0, Vec3::ZERO));
+    }
+
+    #[test]
+    fn a_line_hits_what_is_first_but_not_what_it_starts_in() {
+        let mut world = world(
+            "entity door name door
+            box min 2 -1 0 max 3 1 2 texture a entity door",
+        );
+        let at = Vec3::new(0.0, 0.0, 1.0);
+        assert_eq!(world.trace(at, Vec3::X), None);
+        let door = world.trace(at, Vec3::X * 4.0).unwrap();
+        assert!((door.share * 4.0 - 2.0).abs() < 0.01);
+        assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
+        world.place_mover(0, Vec3::X * -2.5);
+        let wall = world.trace(at, Vec3::X * 20.0).unwrap();
+        assert!((wall.share * 20.0 - 9.0).abs() < 0.01);
+        assert_eq!((wall.normal, wall.mover), (Vec3::NEG_X, None));
     }
 
     #[test]

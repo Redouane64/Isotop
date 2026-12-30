@@ -83,6 +83,8 @@ The game plays these files of a project, and nothing if there is no such file:
 | `sounds/button.wav` | A `button` reacts to a player |
 | `sounds/break-wood.wav`, `break-glass.wav`, `break-metal.wav`, `break-stone.wav` | Something [breaks](maps.md#things-that-break) into pieces of this kind |
 
+[Scripts](scripts.md#an-alarm) can play any other file in `sounds` that ends with `.wav`, once somebody has given it a name of small letters, digits, `-` and `_`. The game reads it when it is first heard.
+
 Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. Walls don't muffle it yet. `examples/test-level/sounds` has an example of each, made by a small script.
 
 ## Add a type of file

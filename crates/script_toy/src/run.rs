@@ -113,8 +113,11 @@ impl Running {
         inputs: Vec<Value>,
         call: &mut Call,
     ) -> Result<Vec<Value>, Fault> {
-        if name == "join" {
-            return self.join(line, &inputs);
+        match name {
+            "join" => return self.join(line, &inputs),
+            "list" => return list(line, inputs),
+            "item" => return item(line, &inputs),
+            _ => {}
         }
         if let Some(function) = self.functions.get(name).cloned() {
             return self.run(line, &function, inputs, call);
@@ -122,7 +125,7 @@ impl Running {
         if call.engine.functions().iter().all(|f| f.name != name) {
             return Err(failed(line, format!("there is no function {name}")));
         }
-        let results = call.engine.call(name, &inputs);
+        let results = call.engine.call(name, &inputs, &|| Some(line));
         results.map_err(|why| failed(line, why))
     }
 
@@ -204,9 +207,29 @@ impl Program for Running {
     }
 }
 
+fn list(line: usize, values: Vec<Value>) -> Result<Vec<Value>, Fault> {
+    let refused = |value: &Value| matches!(value, Value::Nothing | Value::List(_));
+    match values.iter().any(refused) {
+        true => Err(failed(line, "list takes no lists, and not nothing")),
+        false => Ok(vec![Value::List(values)]),
+    }
+}
+
+fn item(line: usize, inputs: &[Value]) -> Result<Vec<Value>, Fault> {
+    let [Value::List(values), Value::Number(number)] = inputs else {
+        return Err(failed(line, "item takes a list and a number"));
+    };
+    let found = values.get((*number as usize).wrapping_sub(1)).cloned();
+    Ok(vec![found.unwrap_or(Value::Nothing)])
+}
+
 fn text_bytes(value: &Value) -> usize {
     match value {
         Value::Text(text) => text.len(),
+        Value::List(values) => {
+            let bytes = |value| size_of::<Value>() + text_bytes(value);
+            values.iter().map(bytes).sum()
+        }
         _ => 0,
     }
 }

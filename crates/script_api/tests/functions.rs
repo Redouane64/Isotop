@@ -3,7 +3,9 @@
 
 //! What a module that offers functions to scripts can rely on.
 
-use script_api::{Engine, Function, Functions, Kind, Parameter, Value};
+use script_api::{Engine, Function, Functions, Kind, Line, MAX_LIST, Parameter, Value};
+
+const NOWHERE: Line = &|| None;
 
 fn heal() -> Function {
     Function {
@@ -54,11 +56,14 @@ fn inputs_are_checked_before_the_engine_gets_them() {
         ),
     ];
     for (inputs, expected) in refused {
-        assert_eq!(engine.call("heal", &inputs).unwrap_err(), expected);
+        assert_eq!(engine.call("heal", &inputs, NOWHERE).unwrap_err(), expected);
     }
-    assert!(engine.call("kill", &[]).is_err());
+    assert!(engine.call("kill", &[], NOWHERE).is_err());
 
-    assert_eq!(engine.call("heal", &[ada()]), Ok(vec![Value::Nothing]));
+    assert_eq!(
+        engine.call("heal", &[ada()], NOWHERE),
+        Ok(vec![Value::Nothing])
+    );
     drop(engine);
     // What was left out is there as nothing.
     assert_eq!(last, [ada(), Value::Nothing]);
@@ -76,7 +81,7 @@ fn results_that_break_the_description_are_an_error() {
         let mut last = Vec::new();
         let result = functions
             .on(&mut last)
-            .call("heal", &[Value::Text("Ada".into())]);
+            .call("heal", &[Value::Text("Ada".into())], NOWHERE);
         let error = result.unwrap_err();
         assert!(
             error.starts_with("`heal` broke its own description"),
@@ -173,5 +178,90 @@ Gives a player health.
 | `health` | number, optional | What the player has now |
 
 ";
-    assert_eq!(functions.to_markdown(), expected);
+    assert_eq!(functions.to_markdown(|_| String::new()), expected);
+    let example = |name: &str| format!("Try {name}.\n\n");
+    let first = functions.to_markdown(example);
+    assert!(
+        first.contains("Starts the alarm.\n\nTry alarm.\n\n## heal"),
+        "{first}"
+    );
+}
+
+/// A function that takes a list of texts, and one that takes anything.
+fn with_lists() -> Functions<()> {
+    let mut functions = Functions::default();
+    for (name, kind) in [("join", Kind::List(&Kind::Text)), ("keep", Kind::Any)] {
+        let function = Function {
+            name,
+            description: "Does nothing.",
+            inputs: vec![Parameter::new("values", kind, "Some")],
+            results: vec![],
+        };
+        functions.register(function, |_, _| Ok(vec![])).unwrap();
+    }
+    functions
+}
+
+#[test]
+fn a_list_has_values_of_one_kind_and_no_lists() {
+    let functions = with_lists();
+    let mut context = ();
+    let mut engine = functions.on(&mut context);
+    let text = || Value::Text("a".into());
+    let full = vec![text(); MAX_LIST];
+    for good in [vec![], vec![text(), text()], full.clone()] {
+        assert_eq!(
+            engine.call("join", &[Value::List(good)], NOWHERE),
+            Ok(vec![])
+        );
+    }
+    let mixed = Value::List(vec![text(), Value::Bool(true)]);
+    assert_eq!(
+        engine.call("keep", std::slice::from_ref(&mixed), NOWHERE),
+        Ok(vec![])
+    );
+
+    let nested = Value::List(vec![Value::List(vec![])]);
+    let endless = Value::List(vec![Value::Number(f64::INFINITY)]);
+    for (function, value, expected) in [
+        ("join", text(), "must be: list of texts, not: text"),
+        ("join", mixed, "must only have: text, not: yes or no"),
+        (
+            "join",
+            Value::List([full, vec![text()]].concat()),
+            "more than 1000 values",
+        ),
+        ("keep", nested, "has a list in it"),
+        ("keep", Value::List(vec![Value::Nothing]), "has a hole"),
+        ("keep", endless, "not a finite number"),
+    ] {
+        let error = engine.call(function, &[value], NOWHERE).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+    drop(engine);
+    let json = serde_json::to_value(&functions).unwrap();
+    let kind = &json[0]["inputs"][0]["kind"];
+    assert_eq!(*kind, serde_json::json!({ "list": "text" }));
+}
+
+#[test]
+fn a_function_can_ask_where_it_is_called() {
+    let mut functions = Functions::default();
+    let function = Function {
+        name: "here",
+        description: "Keeps the line.",
+        inputs: vec![],
+        results: vec![],
+    };
+    let logic = |last: &mut Option<usize>, _: &[Value], line: Line| {
+        *last = line();
+        Ok(vec![])
+    };
+    functions.register_with_line(function, logic).unwrap();
+    let mut last = None;
+    functions
+        .on(&mut last)
+        .call("here", &[], &|| Some(7))
+        .unwrap();
+    assert_eq!(last, Some(7));
 }
