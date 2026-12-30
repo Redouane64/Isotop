@@ -9,8 +9,8 @@ isotope-map 1
 #   City Compound & Lifts:         y =  -8 m to +42 m  (multi-story buildings & 4 lifts)
 
 ambient 32 34 40
-sky color 172 194 228  brightness 2.1  top 42 112 200  horizon 194 162 150  texture desert-sky
-sun direction -0.42 0.52 -0.74  color 255 230 192  brightness 2.1
+sky color 184 196 218  brightness 1.6  top 42 112 200  horizon 194 162 150  texture desert-sky
+sun direction -0.42 0.52 -0.74  color 255 234 204  brightness 1.4
 
 # ---- Player spawns ----
 spawn at -7 -4.9 4.064  facing 0  # gallery over the yard
@@ -736,7 +736,7 @@ box min -26.416 -21.133 0  max -26.01 -1.626 4.064  texture m4 tile 7.315 tile-v
 box min -26.416 -41.453 4.064  max -26.01 -1.626 9.347  texture m4 tile 7.315 tile-v 5.486 shift 0.389 0.773
 box min 15.85 -14.63 2.438  max 16.256 -11.786 3.984  texture m41 tile 9.754 tile-v 4.877
 box min 16.256 -14.63 0  max 16.662 -6.502 2.358  texture m41 tile 9.754 tile-v 4.877
-box min 16.256 -14.63 2.358  max 16.662 -6.502 2.438  texture m8 tile 6.502 tile-v 4.877
+box min 16.256 -14.63 2.358  max 16.662 -6.502 2.438  texture m40 tile 6.502 tile-v 7.315
 box min -19.507 -11.786 0  max 16.256 -11.379 3.984  texture m41 tile 9.754 tile-v 4.877
 box min -19.101 -11.786 3.984  max 16.256 -11.379 4.064  texture m8 tile 6.502 tile-v 4.877
 box min 15.85 -14.63 3.984  max 16.256 -11.786 4.064  texture m8 tile 6.502 tile-v 4.877
