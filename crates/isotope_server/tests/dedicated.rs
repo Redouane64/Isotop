@@ -4,8 +4,12 @@
 //! Starts the real server program and joins it over UDP.
 
 use game_client::session::Session;
+use game_shared::protocol::{MAX_COMMANDS, ToClient, ToServer};
+use net_api::{MAX_PACKET, Transport};
 use physics_api::Command as Input;
 use std::io::{BufRead, BufReader};
+use std::net::{SocketAddr, UdpSocket};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -18,13 +22,12 @@ impl Drop for Running {
     }
 }
 
-#[test]
-fn two_players_meet_on_the_dedicated_server() {
-    let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+/// Starts the server and waits until it listens, on a port of its choice.
+fn start(folder: &Path) -> (Running, SocketAddr) {
+    std::fs::create_dir_all(folder).unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
         .args(["--listen", "127.0.0.1:0"])
-        .current_dir(&folder)
+        .current_dir(folder)
         .stderr(Stdio::piped())
         .spawn();
     let mut server = Running(child.unwrap());
@@ -32,17 +35,19 @@ fn two_players_meet_on_the_dedicated_server() {
     let port: u16 = log
         .find_map(|line| {
             let line = line.unwrap();
-            Some(
-                line.split_once("listening port=")?
-                    .1
-                    .trim()
-                    .parse()
-                    .unwrap(),
-            )
+            let (_, port) = line.split_once("listening port=")?;
+            Some(port.trim().parse().unwrap())
         })
         .unwrap();
     // Keep reading, or the server would stop at a full pipe.
     std::thread::spawn(move || log.for_each(drop));
+    (server, ([127, 0, 0, 1], port).into())
+}
+
+#[test]
+fn two_players_meet_on_the_dedicated_server() {
+    let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
+    let (server, address) = start(&folder);
 
     let session = || {
         let load_map = |name: &str| {
@@ -50,10 +55,9 @@ fn two_players_meet_on_the_dedicated_server() {
             Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
         };
         let transport = net_udp::Udp::bind(([127, 0, 0, 1], 0).into()).unwrap();
-        let server = ([127, 0, 0, 1], port).into();
         Session::new(
             Box::new(transport),
-            server,
+            address,
             physics_classic::BACKEND,
             Box::new(load_map),
         )
@@ -81,6 +85,71 @@ fn two_players_meet_on_the_dedicated_server() {
     drop(server);
     std::fs::remove_dir_all(folder).unwrap();
     assert!(met, "the second player never saw the first one walk");
+}
+
+/// `abuse.rs` in `game_server` checks more, but without real sockets.
+#[test]
+fn a_flood_over_udp_does_not_interrupt_a_player() {
+    const PER_SECOND: u32 = 100_000;
+    const LENGTH: Duration = Duration::from_secs(4);
+    let folder = std::env::temp_dir().join(format!("isotope-flood-{}", std::process::id()));
+    let (server, address) = start(&folder);
+    let flood = move || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let start = Instant::now();
+        let mut sent = 0u32;
+        while start.elapsed() < LENGTH {
+            while f64::from(sent) < start.elapsed().as_secs_f64() * f64::from(PER_SECOND) {
+                // Only packets that did not fit in the system's queue fail.
+                let _ = socket.send_to(&[sent as u8; 64], address);
+                sent += 1;
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        sent
+    };
+    let flood = std::thread::spawn(flood);
+
+    let mut player = net_udp::Udp::bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let (mut token, mut session, mut last) = (None, None, 0);
+    let (mut snapshots, mut confirmed) = (0, 0);
+    while !flood.is_finished() {
+        let mut buffer = [0; MAX_PACKET];
+        while let Some((size, _)) = player.receive(&mut buffer).unwrap() {
+            match ToClient::decode(&buffer[..size]).unwrap() {
+                ToClient::Challenge { token: t, .. } => token = Some(t),
+                ToClient::Welcome { session: s, .. } => session = Some(s),
+                ToClient::Snapshot { snapshot, .. } => {
+                    snapshots += 1;
+                    confirmed = snapshot.command;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let message = match (session, token) {
+            (Some(session), _) => {
+                last += 1;
+                let commands = vec![Input::default(); MAX_COMMANDS.min(last as usize)];
+                ToServer::Input {
+                    session,
+                    last,
+                    commands,
+                }
+            }
+            (None, Some(token)) => ToServer::Join { nonce: 1, token },
+            (None, None) => ToServer::Hello { nonce: 1 },
+        };
+        player.send(address, &message.encode()).unwrap();
+        std::thread::sleep(Duration::from_millis(17));
+    }
+    let sent = flood.join().unwrap();
+    drop(server);
+    std::fs::remove_dir_all(folder).unwrap();
+    println!("{sent} junk packets, {snapshots} snapshots, {confirmed} of {last} commands");
+    assert!(sent >= PER_SECOND * 3, "too slow to test this: {sent}");
+    // 30 per second, with much room for a busy computer.
+    assert!(snapshots > 60, "{snapshots}");
+    assert!(last - confirmed < 30, "{confirmed} of {last}");
 }
 
 #[test]
