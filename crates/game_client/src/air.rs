@@ -6,7 +6,6 @@
 use crate::scene::bounds;
 use glam::Vec3;
 use map_build::{Air, Cube, Part, SIDES};
-use map_visibility::Visibility;
 use render_api::ModelLight;
 use std::collections::HashMap;
 
@@ -43,7 +42,7 @@ pub(crate) struct Lit {
 }
 
 impl Lit {
-    pub fn new(part: &Part, bounds: (Vec3, Vec3), air: &Air, visibility: &Visibility) -> Self {
+    pub fn new(part: &Part, bounds: (Vec3, Vec3), air: &Air) -> Self {
         let mut sides = [0.0; 6];
         for triangle in part.indices.as_chunks::<3>().0 {
             let [a, b, c] = triangle.map(|i| Vec3::from(part.vertices[i as usize].position));
@@ -58,19 +57,19 @@ impl Lit {
             sides: sides.map(|side| if all > 0.0 { side / all } else { 1.0 / 6.0 }),
             home: None,
         };
-        lit.home = lit.light(Vec3::ZERO, air, Some(visibility));
+        lit.home = lit.light(Vec3::ZERO, air);
         lit
     }
 
     /// The light in the air after it moved, on its sides together.
-    fn light(&self, moved: Vec3, air: &Air, visibility: Option<&Visibility>) -> Option<Vec3> {
+    fn light(&self, moved: Vec3, air: &Air) -> Option<Vec3> {
         let (min, max) = (self.bounds.0 + moved, self.bounds.1 + moved);
         let places = (0..8).map(|i| {
             let part = Vec3::new((i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32);
             min + (max - min) * (0.25 + part * 0.5)
         });
         let (mut sum, mut count) = (Vec3::ZERO, 0.0);
-        for cube in places.filter_map(|place| air.light(place, visibility)) {
+        for cube in places.filter_map(|place| air.light(place)) {
             let sides = cube.iter().zip(self.sides);
             sum += sides.map(|(light, share)| light * share).sum::<Vec3>();
             count += 1.0;
@@ -80,8 +79,8 @@ impl Lit {
 
     /// What its lightmap has to be multiplied with after it moved, and what comes
     /// on top.
-    pub fn at(&self, moved: Vec3, air: &Air, visibility: Option<&Visibility>) -> (Vec3, Vec3) {
-        match (self.home, self.light(moved, air, visibility)) {
+    pub fn at(&self, moved: Vec3, air: &Air) -> (Vec3, Vec3) {
+        match (self.home, self.light(moved, air)) {
             (Some(home), Some(now)) => change(home, now),
             _ => (Vec3::ONE, Vec3::ZERO),
         }

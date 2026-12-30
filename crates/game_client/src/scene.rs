@@ -138,7 +138,7 @@ impl Scene {
         for part in level.parts {
             let lit = part
                 .mover
-                .map(|mover| Lit::new(&part, movers[&mover], &level.air, &level.visibility));
+                .map(|mover| Lit::new(&part, movers[&mover], &level.air));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
                 meshes: create_meshes(
@@ -337,9 +337,7 @@ impl Scene {
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
             let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
             let lit = shown.lit.as_ref().filter(|_| place != Vec3::ZERO);
-            let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| {
-                lit.at(place, &self.air, self.visibility.as_ref())
-            });
+            let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| lit.at(place, &self.air));
             let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));
             let material = match shown.part.water {
                 Some(_) => Material::Water {
@@ -410,7 +408,7 @@ impl Scene {
 
     /// The light on a model whose middle is at a place.
     fn light(&self, at: Vec3) -> ModelLight {
-        air::model_light(self.air.light(at, self.visibility.as_ref()))
+        air::model_light(self.air.light(at))
     }
 
     /// The broken pieces, to draw together with `draws`, which describes `view`.

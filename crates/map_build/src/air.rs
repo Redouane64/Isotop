@@ -10,7 +10,6 @@ use crate::workers::Workers;
 use crate::{Quality, spread};
 use glam::{IVec3, UVec3, Vec3};
 use map_api::{Brush, MAX_COORDINATE, Map};
-use map_visibility::{Areas, Visibility};
 use render_api::MAX_LIGHT;
 use std::f32::consts::SQRT_2;
 
@@ -37,8 +36,14 @@ pub const SIDES: [Vec3; 6] = [
 /// shows an albedo as it is.
 pub type Cube = [Vec3; 6];
 
-/// As in a lightmap, where 255 is `MAX_LIGHT`.
-type Probe = [[u8; 3]; 6];
+#[derive(Clone, Copy)]
+struct Probe {
+    /// For x, y and z, a bit that is set if nothing solid is between it and the
+    /// next cell.
+    ways: u8,
+    /// As in a lightmap, where 255 is `MAX_LIGHT`.
+    sides: [[u8; 3]; 6],
+}
 
 #[derive(Clone, Default)]
 pub struct Air {
@@ -104,12 +109,20 @@ impl Air {
         let rays = spread::in_ball().map(|p| p.normalize_or_zero());
         let rays = rays.filter(|p| *p != Vec3::ZERO).take(effort.rays / 2);
         let rays: Vec<Vec3> = rays.flat_map(|ray| [ray, -ray]).collect();
-        let probe = |place, work: &mut u64| {
+        let probe = |place, spacing, work: &mut u64| {
             let cube = solver.around(place, &rays, effort.shadow, &sent, work);
-            cube.map(|light| {
+            let sides = cube.map(|light| {
                 let [r, g, b, _] = crate::pixel(light);
                 [r, g, b]
-            })
+            });
+            let mut ways = 0;
+            for (axis, side) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+                let is_free = !solver
+                    .solid()
+                    .is_blocked(place, place + side * spacing, work);
+                ways |= u8::from(is_free) << axis;
+            }
+            Probe { ways, sides }
         };
 
         let mut spacing = SPACING;
@@ -140,14 +153,14 @@ impl Air {
             let samples = cells.iter().step_by((cells.len() / 32).max(1));
             let count = samples.len() as u64;
             samples.for_each(|&cell| {
-                probe(air.place(cell), &mut work);
+                probe(air.place(cell), spacing, &mut work);
             });
             let is_too_much = work / count.max(1) * cells.len() as u64 > effort.work;
             if (cells.len() > effort.probes || is_too_much) && !is_last {
                 spacing *= SQRT_2;
                 continue;
             }
-            let run = |i: usize, work: &mut u64| probe(air.place(cells[i]), work);
+            let run = |i: usize, work: &mut u64| probe(air.place(cells[i]), spacing, work);
             air.probes = workers.run(share, cells.len(), run)?;
             tracing::info!(
                 probes = air.probes.len(),
@@ -188,47 +201,39 @@ impl Air {
         self.open[index].then(|| &self.probes[self.places[index] as usize])
     }
 
-    /// The light at a place, blended from the probes around it. Those in areas
-    /// that can't be seen from there don't count, because a wall is in between.
-    /// `None` if no probe is near.
-    pub fn light(&self, at: Vec3, visibility: Option<&Visibility>) -> Option<Cube> {
+    /// The light at a place, blended from the probes around it. Those behind a wall
+    /// don't count. `None` if no probe is near.
+    pub fn light(&self, at: Vec3) -> Option<Cube> {
         let at_cell = (at - self.min) / self.spacing - 0.5;
         if self.probes.is_empty() || !at_cell.is_finite() {
             return None;
         }
         // Further away, nothing is found anyway.
-        let at_cell = at_cell.clamp(
-            Vec3::splat(-1.0 - SEARCH as f32),
-            self.size.as_vec3() + SEARCH as f32,
-        );
+        let far = SEARCH as f32 + 2.0;
+        let at_cell = at_cell.clamp(Vec3::splat(-far), self.size.as_vec3() + far);
         let (low, part) = (at_cell.floor().as_ivec3(), at_cell - at_cell.floor());
-        let seen: Option<&Areas> = visibility.and_then(|v| Some(v.visible(v.area(at)?)));
-        let is_seen = |cell: IVec3| {
-            let (Some(seen), Some(visibility)) = (seen, visibility) else {
-                return true;
-            };
-            let area = visibility.area(self.place(cell.as_uvec3()));
-            area.is_none_or(|area| seen.has(area))
-        };
-        let corners = (0..8).map(|i| IVec3::new(i & 1, i >> 1 & 1, i >> 2));
-        let corners = corners.filter_map(|corner| {
-            let share = |axis: usize| match corner[axis] {
-                0 => 1.0 - part[axis],
-                _ => part[axis],
-            };
-            let probe = self.probe(low + corner)?;
-            Some((low + corner, probe, share(0) * share(1) * share(2)))
+        // The bits of a corner say on which side it is.
+        let corner = |i: usize| [0, 1, 2].map(|axis| i >> axis & 1);
+        let probes: [Option<&Probe>; 8] =
+            std::array::from_fn(|i| self.probe(low + IVec3::from(corner(i).map(|n| n as i32))));
+        let shares: [f32; 8] = std::array::from_fn(|i| {
+            let upper = corner(i).into_iter().zip(part.to_array());
+            let shares = upper.map(|(n, part)| if n == 1 { part } else { 1.0 - part });
+            shares.product()
         });
-        let mut sum = [Vec3::ZERO; 6];
-        let mut all = 0.0;
-        for (_, probe, share) in corners.filter(|(cell, _, share)| *share > 0.0 && is_seen(*cell)) {
-            for (sum, light) in sum.iter_mut().zip(decode(probe)) {
-                *sum += light * share;
+        let open = (0..8).filter(|&i| probes[i].is_some());
+        if let Some(nearest) = open.max_by(|&a, &b| shares[a].total_cmp(&shares[b])) {
+            let reached = reached(&probes, nearest);
+            let (mut sum, mut all) = ([Vec3::ZERO; 6], 0.0);
+            for (i, probe) in probes.iter().enumerate().filter(|(i, _)| reached[*i]) {
+                for (sum, light) in sum.iter_mut().zip(probe.iter().flat_map(|p| decode(p))) {
+                    *sum += light * shares[i];
+                }
+                all += shares[i];
             }
-            all += share;
-        }
-        if all > 0.0 {
-            return Some(sum.map(|light| light / all));
+            if all > 0.0 {
+                return Some(sum.map(|light| light / all));
+            }
         }
         let around = -SEARCH..=SEARCH;
         let cells = around
@@ -238,12 +243,10 @@ impl Air {
         let nearest = cells.map(|cell| at_cell.round().as_ivec3() + cell);
         let nearest = nearest.filter_map(|cell| {
             let probe = self.probe(cell)?;
-            // Any is better than none, but one that is seen is better.
-            let far = cell.as_vec3().distance_squared(at_cell);
-            Some((!is_seen(cell), far, probe))
+            Some((cell.as_vec3().distance_squared(at_cell), probe))
         });
-        let nearest = nearest.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        nearest.map(|(.., probe)| decode(probe))
+        let nearest = nearest.min_by(|a, b| a.0.total_cmp(&b.0));
+        nearest.map(|(_, probe)| decode(probe))
     }
 
     /// Its size, lowest corner and spacing, a bit for each cell, and the probes.
@@ -256,7 +259,10 @@ impl Air {
             let bits = bits.iter().enumerate();
             bits.fold(0, |byte, (i, open)| byte | u8::from(*open) << i)
         }));
-        bytes.extend(self.probes.as_flattened().as_flattened());
+        for probe in &self.probes {
+            bytes.push(probe.ways);
+            bytes.extend(probe.sides.as_flattened());
+        }
     }
 
     /// `take` returns the next bytes.
@@ -284,14 +290,17 @@ impl Air {
         if count > MAX_PROBES {
             return Err("has too many probes".into());
         }
-        let probes = take(count * size_of::<Probe>())?;
-        let probes = probes.as_chunks::<3>().0.as_chunks::<6>().0.to_vec();
+        let probes = take(count * 19)?.as_chunks::<19>().0.iter();
+        let probes = probes.map(|[ways, sides @ ..]| Probe {
+            ways: *ways,
+            sides: std::array::from_fn(|i| [0, 1, 2].map(|color| sides[i * 3 + color])),
+        });
         let air = Self {
             min,
             spacing,
             size,
             open,
-            probes,
+            probes: probes.collect(),
             places: Vec::new(),
         };
         Ok(air.with_places())
@@ -299,7 +308,29 @@ impl Air {
 }
 
 fn decode(probe: &Probe) -> Cube {
-    probe.map(|side| Vec3::from(side.map(f32::from)) / 255.0 * MAX_LIGHT)
+    probe
+        .sides
+        .map(|side| Vec3::from(side.map(f32::from)) / 255.0 * MAX_LIGHT)
+}
+
+/// Which of eight probes around a place can be reached from one of them, along the
+/// edges of the cube that they make.
+fn reached(probes: &[Option<&Probe>; 8], from: usize) -> [bool; 8] {
+    let mut reached = [false; 8];
+    let mut waiting = vec![from];
+    while let Some(i) = waiting.pop() {
+        if std::mem::replace(&mut reached[i], true) {
+            continue;
+        }
+        for axis in 0..3 {
+            let next = i ^ 1 << axis;
+            let lower = probes[i.min(next)].filter(|probe| probe.ways >> axis & 1 == 1);
+            if lower.is_some() && probes[next].is_some() {
+                waiting.push(next);
+            }
+        }
+    }
+    reached
 }
 
 /// Whether a place is not in a shape, but close to one.
