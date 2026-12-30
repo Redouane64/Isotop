@@ -146,6 +146,10 @@ impl Module for Ears {
 impl Audio for Ears {
     fn create_sound(&mut self, data: &SoundData) -> Result<SoundId, AudioError> {
         data.validate()?;
+        // A sound that the project has no file for.
+        if data.samples == [0] {
+            return Ok(SoundId(2));
+        }
         // It must not click.
         assert_eq!((data.samples[0], data.samples.last()), (0, Some(&0)));
         assert!(data.samples.iter().any(|s| s.abs() > 3000));

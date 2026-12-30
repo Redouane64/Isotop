@@ -40,6 +40,7 @@ script_api.workspace = true
 script_luau.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sound_wav.workspace = true
 texture_png.workspace = true
 ui.workspace = true
 world.workspace = true

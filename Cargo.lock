@@ -687,6 +687,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "sound_wav",
  "syn 2.0.119",
  "texture_png",
  "ui",
@@ -977,6 +978,7 @@ dependencies = [
  "render_gl",
  "render_soft",
  "script_luau",
+ "sound_wav",
  "texture_png",
  "tracing",
  "ui",
@@ -2434,6 +2436,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "sound_wav"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "modules",
 ]
 
 [[package]]

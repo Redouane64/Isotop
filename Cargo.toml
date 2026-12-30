@@ -44,6 +44,7 @@ render_soft = { path = "crates/render_soft" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
+sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 world = { path = "crates/world" }

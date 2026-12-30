@@ -219,6 +219,10 @@ Players press E to use the `button`, `door` or `lift` that they look at, if it s
 - The server decides what a player reaches, so a changed game can't reach further.
 - Each press counts once, however long the key is held. A door with a negative `wait` opens with one press and closes with the next.
 
+### Sounds
+
+Everything that moves is heard when it starts and stops, and so is a `button` that reacts, if the project has [the files for it](assets.md#sounds). A map can't choose other sounds yet.
+
 ## Sizes that matter to players
 
 | What | Metres |

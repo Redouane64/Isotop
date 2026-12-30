@@ -12,6 +12,7 @@ mod models;
 mod packets;
 mod scripts;
 mod settings;
+mod sounds;
 
 use crate::Target;
 
@@ -31,6 +32,8 @@ pub static TARGETS: &[Target] = &[
     models::GLTF,
     models::GLTF_DESCRIPTION,
     models::MODEL,
+    sounds::WAV,
+    sounds::SOUND,
     interface::FONT,
     interface::PLAYER_TEXT,
     commands::INPUT,

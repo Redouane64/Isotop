@@ -162,6 +162,7 @@ pub fn messages() -> Box<dyn FnMut()> {
                 })
                 .collect(),
             motions: Vec::new(),
+            presses: Vec::new(),
         },
     };
     Box::new(move || {

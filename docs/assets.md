@@ -1,6 +1,6 @@
 # Assets
 
-An asset is anything a game loads: a texture, a material, a [model](models.md) or a [font](interface.md#fonts) now, and later sounds and scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project.
+An asset is anything a game loads: a texture, a material, a [model](models.md), a [sound](#sounds) or a [font](interface.md#fonts) now, and later scripts. The crate `assets` finds them by name, converts them and keeps them up to date. The game and the Isotope Editor use it for the maps, materials and textures of a project, and the game also for its sounds.
 
     let wall = assets.load::<Texture>("textures/wall.png");
     let texture = wall.get();
@@ -25,7 +25,7 @@ A program gives `Assets` a list of sources, and the first one that has a name wi
 
 ## Missing and broken assets
 
-The game keeps running. A missing or broken texture shows magenta and black squares, and so does a broken material. A missing model is a cube with these squares. The log says once which one it is and why. `Handle::problem` tells a program the same.
+The game keeps running. A missing or broken texture shows magenta and black squares, and so does a broken material. A missing model is a cube with these squares, and a broken sound is two beeps. The log says once which one it is and why. `Handle::problem` tells a program the same.
 
 ## Live reload
 
@@ -69,6 +69,20 @@ The game reads textures and calculates light in the background, on all processor
 `texture_size` is 2048 unless the project lowers it. That is also the engine's [hard limit](architecture.md#keeping-models-light), which no setting raises, and nothing larger ever reaches a renderer. Pictures up to twice that size are still read because artists often keep them that large. One needs up to about 130 MiB of memory for a moment, while it is reduced. Each further doubling would need four times as much, and a stranger's project could ask for it with a tiny file.
 
 Each texture holds ever smaller versions of itself, down to a single pixel. Renderers use them for surfaces far away, which would flicker otherwise. They are made once, when the file is converted, so every renderer and graphics card shows the same ones. They take a third more memory.
+
+## Sounds
+
+`sound_wav` reads short sounds from WAV files: whole numbers of 8, 16 or 24 bits or floats of 32 bits, with one or two channels, and up to 192,000 samples a second. Two channels are mixed into one, because a sound in the world comes from one place. A sound can have about 4 million samples, which are 87 seconds at 48,000 a second, and its file 32 MiB. It should begin and end in silence, or it clicks.
+
+The game plays these files of a project, and nothing if there is no such file:
+
+| File | When |
+|---|---|
+| `sounds/move-start.wav` | A door, lift, train or anything else in the map starts to move or turns around |
+| `sounds/move-stop.wav` | It stops |
+| `sounds/button.wav` | A `button` reacts to a player |
+
+Everyone within 22 metres hears something move, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. Walls don't muffle it yet. `examples/test-level/sounds` has an example of each, made by a small script.
 
 ## Add a type of file
 

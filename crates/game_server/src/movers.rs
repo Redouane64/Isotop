@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use game_shared::protocol::MAX_MOTIONS;
+use game_shared::protocol::{MAX_MOTIONS, MAX_PRESSES};
 use glam::Vec3;
 use physics_api::{Bounds, Motion, Physics, PlayerState};
 use std::collections::VecDeque;
 use world::{EntityId, World};
+
+/// Ticks for which snapshots repeat that a button was pressed.
+const PRESS_REPEATED: u32 = 20;
 
 /// Doors, lifts and other entities with shapes: moves them as their logic says,
 /// and chooses what players have to be told about them.
@@ -100,5 +103,17 @@ impl Movers {
         sent.map(|i| &self.list[*i])
             .map(|mover| (mover.index as u16, mover.motion.since(tick)))
             .collect()
+    }
+
+    /// The buttons that were pressed lately, newest first, and how many ticks ago.
+    pub fn presses(&self, tick: u32, world: &World) -> Vec<(u16, u8)> {
+        let ago = |mover: &Mover| {
+            let ago = tick.checked_sub(world.body(mover.entity).ok()?.pressed?)?;
+            (ago < PRESS_REPEATED).then_some((mover.index as u16, ago as u8))
+        };
+        let mut presses: Vec<_> = self.list.iter().filter_map(ago).collect();
+        presses.sort_by_key(|(_, ago)| *ago);
+        presses.truncate(MAX_PRESSES);
+        presses
     }
 }

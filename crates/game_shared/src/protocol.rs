@@ -30,7 +30,7 @@ use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -40,6 +40,8 @@ pub const MAX_COMMANDS: usize = 16;
 pub const MAX_NAME: usize = 64;
 /// Movers in one snapshot. More would not fit beside a full server's players.
 pub const MAX_MOTIONS: usize = 10;
+/// Pressed buttons in one snapshot, for the same reason.
+pub const MAX_PRESSES: usize = 4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -105,6 +107,9 @@ pub struct Snapshot {
     /// How some of the map's movers move, each until a newer one arrives. Movers
     /// that never left their place are not sent.
     pub motions: Vec<(u16, Motion)>,
+    /// The movers that were pressed as buttons lately, and how many ticks before
+    /// `tick`. Each comes in several snapshots, because packets get lost.
+    pub presses: Vec<(u16, u8)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -382,11 +387,11 @@ impl ToClient {
                     }
                 });
                 let w = w.u8(snapshot.motions.len() as u8);
-                snapshot
-                    .motions
-                    .iter()
-                    .fold(w, |w, (mover, motion)| w.u16(*mover).motion(*motion))
-                    .0
+                let motions = snapshot.motions.iter();
+                let w = motions.fold(w, |w, (mover, motion)| w.u16(*mover).motion(*motion));
+                let w = w.u8(snapshot.presses.len() as u8);
+                let presses = snapshot.presses.iter();
+                presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago)).0
             }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
@@ -449,6 +454,11 @@ impl ToClient {
                 for _ in 0..count {
                     motions.push((r.u16()?, r.motion()?));
                 }
+                let count = r.count(MAX_PRESSES)?;
+                let mut presses = Vec::with_capacity(count);
+                for _ in 0..count {
+                    presses.push((r.u16()?, r.u8()?));
+                }
                 let you = PlayerState {
                     position,
                     velocity,
@@ -465,6 +475,7 @@ impl ToClient {
                         you,
                         others,
                         motions,
+                        presses,
                     },
                 }
             }
@@ -547,6 +558,7 @@ mod tests {
                     you,
                     others: (0..MAX_PLAYERS as u8).map(other).collect(),
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
+                    presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                 },
             },
             ToClient::Bye { session: 3 },
