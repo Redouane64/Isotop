@@ -42,6 +42,12 @@ pub trait Language: Send + Sync {
 /// A program can move to another thread between calls. During a call, only the
 /// thread that made it can reach the engine.
 pub trait Program: Send {
+    /// Whether [`Self::call`] would find this function.
+    fn defines(&self, function: &str) -> bool;
+
+    /// Replaces [`Limits::time`] for later calls.
+    fn set_time_limit(&mut self, time: Duration);
+
     /// Runs a function of the script. A program that reached a limit is dropped
     /// without another call.
     fn call(
@@ -101,14 +107,20 @@ impl fmt::Display for Error {
         if let Some(line) = self.line {
             write!(f, ":{line}")?;
         }
-        match &self.problem {
-            Problem::UnknownLanguage => write!(f, ": no language in this build reads this file"),
-            Problem::TooLong => write!(f, ": a script can have {MAX_SOURCE_BYTES} bytes"),
-            Problem::Failed(message) => write!(f, ": {message}"),
-            Problem::UnknownFunction(name) => write!(f, ": the script has no function `{name}`"),
-            Problem::TimeLimit => write!(f, ": stopped, because it took too long"),
-            Problem::MemoryLimit => write!(f, ": stopped, because it used too much memory"),
-            Problem::Stopped => write!(f, ": the script was stopped"),
+        write!(f, ": {}", self.problem)
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownLanguage => write!(f, "no language in this build reads this file"),
+            Self::TooLong => write!(f, "a script can have {MAX_SOURCE_BYTES} bytes"),
+            Self::Failed(message) => write!(f, "{message}"),
+            Self::UnknownFunction(name) => write!(f, "the script has no function `{name}`"),
+            Self::TimeLimit => write!(f, "stopped, because it took too long"),
+            Self::MemoryLimit => write!(f, "stopped, because it used too much memory"),
+            Self::Stopped => write!(f, "the script was stopped"),
         }
     }
 }
@@ -224,6 +236,19 @@ impl Script {
                 }
                 Err(Error::new(&self.file, fault))
             }
+        }
+    }
+
+    /// Whether the script has this function. False once it was stopped.
+    pub fn defines(&self, function: &str) -> bool {
+        let program = self.program.as_ref();
+        program.is_some_and(|program| program.defines(function))
+    }
+
+    /// Later calls may take this long, whatever the limit was for loading.
+    pub fn set_time_limit(&mut self, time: Duration) {
+        if let Some(program) = &mut self.program {
+            program.set_time_limit(time);
         }
     }
 

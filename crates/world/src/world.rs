@@ -50,6 +50,8 @@ pub struct World {
     failures: usize,
     /// The number of failures that the last summary left out.
     left_out: usize,
+    /// Changes with every random number.
+    random: u64,
 }
 
 impl World {
@@ -67,6 +69,7 @@ impl World {
             activations: 0,
             failures: 0,
             left_out: 0,
+            random: 0,
         }
     }
 
@@ -128,6 +131,11 @@ impl World {
 
     pub fn contains(&self, id: EntityId) -> bool {
         self.entity(id).is_ok()
+    }
+
+    /// How many entities there are.
+    pub fn count(&self) -> usize {
+        self.by_order.len()
     }
 
     /// Every entity, oldest first.
@@ -302,6 +310,23 @@ impl World {
         self.steps as u32
     }
 
+    /// Worlds with the same seed have the same random numbers.
+    pub fn seed_random(&mut self, seed: u64) {
+        self.random = seed;
+    }
+
+    /// A random number from 0 up to, but not including, 1. Good enough for a
+    /// game, but not for secrets.
+    pub fn random(&mut self) -> f64 {
+        // SplitMix64.
+        self.random = self.random.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut n = self.random;
+        n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        // As many bits as the number can hold.
+        ((n ^ (n >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+
     /// Every entity with this name among those created since `order`.
     pub(crate) fn find_since(&self, order: u64, name: &str) -> impl Iterator<Item = EntityId> {
         let ids = self.by_name.get(name).into_iter();
@@ -326,8 +351,14 @@ impl World {
             .get(id.index as usize)
             .filter(|slot| slot.generation == id.generation)
             .and_then(|slot| slot.entity.as_ref())
-            .ok_or(Error::Removed(id))
+            .ok_or_else(|| removed(id))
     }
+}
+
+/// Only made when it is needed: this runs for every property that logic reads, and
+/// clearing an error away again takes longer than finding the entity.
+fn removed(id: EntityId) -> Error {
+    Error::Removed(id)
 }
 
 /// Borrows only the slots, so callers can use the rest of the world meanwhile.
@@ -336,7 +367,7 @@ fn entity_mut(slots: &mut [Slot], id: EntityId) -> Result<&mut Entity, Error> {
         .get_mut(id.index as usize)
         .filter(|slot| slot.generation == id.generation)
         .and_then(|slot| slot.entity.as_mut())
-        .ok_or(Error::Removed(id))
+        .ok_or_else(|| removed(id))
 }
 
 #[cfg(test)]

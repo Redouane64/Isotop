@@ -58,6 +58,8 @@ pub enum Error {
     TooManyEntities,
     /// Entities start each other so often that the rest has to be left out.
     TooManyActivations,
+    /// The logic of an entity gave up, for a reason of its own.
+    Logic(String),
 }
 
 /// Keeps one huge name or text from filling the log.
@@ -137,6 +139,7 @@ impl fmt::Display for Error {
             Self::TooManyActivations => {
                 write!(f, "too many entities are activated at the same time")
             }
+            Self::Logic(reason) => f.write_str(reason),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }
     }

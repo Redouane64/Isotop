@@ -9,7 +9,7 @@ use script_api::{Engine, Fault, Limits, Problem, Program, Value};
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How Luau names the script in its messages.
 const SCRIPT: &str = "script";
@@ -213,6 +213,15 @@ impl Running {
 }
 
 impl Program for Running {
+    fn defines(&self, function: &str) -> bool {
+        let found = self.lua.globals().raw_get(function);
+        matches!(found, Ok(mlua::Value::Function(_)))
+    }
+
+    fn set_time_limit(&mut self, time: Duration) {
+        self.limits.time = time;
+    }
+
     fn call(
         &mut self,
         name: &str,

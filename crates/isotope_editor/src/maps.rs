@@ -58,6 +58,9 @@ pub struct Loaded {
     pub checksum: u64,
     pub physics: physics_api::Backend,
     pub assets: Assets,
+    pub entity_types: EntityTypes,
+    /// The scripts that were left out.
+    pub mistakes: Vec<project::Error>,
     pub registry: Registry,
 }
 
@@ -88,6 +91,7 @@ pub fn load(
     let (map, checksum) = loaded?;
     // A program may have no importers.
     let assets = maps.assets(registry.take().unwrap_or_default());
+    let (entity_types, mistakes) = maps.entity_types(&mut registry);
     Ok(Loaded {
         file,
         name,
@@ -95,6 +99,8 @@ pub fn load(
         checksum,
         physics,
         assets: assets.map_err(Error::failed)?,
+        entity_types,
+        mistakes,
         registry,
     })
 }
@@ -159,7 +165,7 @@ struct Compiled {
 
 #[derive(Serialize, JsonSchema)]
 struct Warning {
-    /// The map, or a material or texture that it uses.
+    /// The map, a script, or a material or texture that the map uses.
     file: String,
     /// Line in the file, if it is known.
     line: Option<usize>,
@@ -171,7 +177,7 @@ struct Warning {
 
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {
     let folder = input.folder.clone();
-    let mut loaded = load(context, input.folder, input.map)?;
+    let loaded = load(context, input.folder, input.map)?;
     let map = &loaded.map;
     let refused = |message: &str, fix: Option<&str>| Error::Failed {
         message: message.into(),
@@ -186,11 +192,19 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         refused(&error, (error == TOO_MANY_TEXTURES).then_some(fix))
     })?;
     let seconds = (start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
-    // A game may have no entity types.
-    let types: EntityTypes = loaded.registry.take().unwrap_or_default();
-    let mut world = World::new(types, TICK);
+    let mut world = World::new(loaded.entity_types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
-    let mut warnings = Vec::new();
+    let in_folder = |file: &str| match &folder {
+        Some(folder) => format!("{folder}/{file}"),
+        None => file.into(),
+    };
+    let mistakes = loaded.mistakes.into_iter().map(|error| Warning {
+        file: in_folder(&error.file),
+        line: error.line,
+        message: error.message,
+        fix: error.fix,
+    });
+    let mut warnings: Vec<Warning> = mistakes.collect();
     for (file, error) in contents.problems() {
         let (line, message, fix) = match error {
             assets::Error::Other(mistake) => (mistake.line, mistake.message, mistake.fix),
@@ -201,10 +215,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
             assets::Error::Unreadable(_) => (None, error.to_string(), None),
         };
         warnings.push(Warning {
-            file: match &folder {
-                Some(folder) => format!("{folder}/{file}"),
-                None => file.into(),
-            },
+            file: in_folder(file),
             line,
             message,
             fix,

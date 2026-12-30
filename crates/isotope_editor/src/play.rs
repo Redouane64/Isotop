@@ -147,7 +147,7 @@ impl Game {
             map_name: loaded.name.clone(),
             map_checksum: loaded.checksum,
             max_players: 1,
-            entity_types: loaded.registry.take().unwrap_or_default(),
+            entity_types: std::mem::take(&mut loaded.entity_types),
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);

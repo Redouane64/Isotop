@@ -82,8 +82,7 @@ pub fn start(
         (network.open(SocketAddr::new(any, 0))?, server)
     } else {
         let LocalNetwork(network) = registry.take()?;
-        // A game may have no entity types.
-        let entity_types: EntityTypes = registry.take().unwrap_or_default();
+        let (entity_types, _) = maps.entity_types(registry);
         let map = options.map.as_deref().unwrap_or(maps.start());
         let loaded = maps.load(map_format, physics, map)?;
         let (mut local, address) =
