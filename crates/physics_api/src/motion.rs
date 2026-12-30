@@ -48,6 +48,25 @@ impl Motion {
         Self::still(Vec3::splat(-MAX_PLACE))
     }
 
+    /// Like `gone`, for something that broke here during this tick. Unlike other
+    /// motions it never forgets its past, so whoever hears of it late still
+    /// learns when and where.
+    pub fn broken(at: Vec3, tick: u32) -> Self {
+        Self {
+            from: in_reach(at),
+            start: tick.saturating_sub(1),
+            ticks: 1,
+            ..Self::gone()
+        }
+    }
+
+    /// Where and at which tick it broke, for a motion from `broken`. No other
+    /// gets that far in one tick.
+    pub fn broke(self) -> Option<(Vec3, u32)> {
+        let is_broken = self.to == Self::gone().to && self.ticks == 1;
+        is_broken.then_some((self.from, self.start.saturating_add(1)))
+    }
+
     /// `None` if it takes no time or leads too far away.
     pub fn new(from: Vec3, to: Vec3, start: u32, ticks: u32) -> Option<Self> {
         let valid = ticks > 0 && from == in_reach(from) && to == in_reach(to);
@@ -111,7 +130,7 @@ impl Motion {
 
     /// The same from `tick` on, without a past that no longer matters.
     pub fn since(self, tick: u32) -> Self {
-        if self.has_arrived(tick) {
+        if self.has_arrived(tick) && self.broke().is_none() {
             Self::still(self.to)
         } else {
             self
@@ -152,6 +171,18 @@ mod tests {
         let back = motion.towards(130, Vec3::ZERO, 0.05);
         assert_eq!(back.at(130), motion.at(130));
         assert_eq!(back.at(160), Vec3::ZERO);
+    }
+
+    #[test]
+    fn what_broke_remembers_when_and_where() {
+        let place = Vec3::new(1.0, 2.0, 3.0);
+        let broken = Motion::broken(place, 50);
+        assert_eq!(broken.at(49), place);
+        assert_eq!(broken.at(50), Motion::gone().end());
+        assert_eq!(broken.since(9000).broke(), Some((place, 50)));
+        assert_eq!(Motion::gone().broke(), None);
+        let far = Motion::still(place).towards(50, Motion::gone().end(), 1e30);
+        assert_eq!(far.broke(), None);
     }
 
     #[test]

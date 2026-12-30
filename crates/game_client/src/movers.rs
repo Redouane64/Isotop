@@ -27,6 +27,19 @@ pub struct Movers {
     leads: VecDeque<i64>,
     /// The buttons pressed lately, and at which of the server's ticks.
     presses: Vec<(usize, u32)>,
+    /// The tick of the first snapshot. What broke before is old news.
+    joined: Option<u32>,
+    /// What broke since `take_breaks` was called last.
+    breaks: Vec<Break>,
+}
+
+/// Something in the map that has just broken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Break {
+    /// Position in `Map::movers`.
+    pub mover: usize,
+    /// How far it was from where the map puts it.
+    pub place: Vec3,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -34,6 +47,7 @@ struct Mover {
     motion: Motion,
     place: Vec3,
     view: Glide,
+    is_broken: bool,
 }
 
 impl Movers {
@@ -43,6 +57,8 @@ impl Movers {
             tick: 0,
             leads: VecDeque::new(),
             presses: Vec::new(),
+            joined: None,
+            breaks: Vec::new(),
         }
     }
 
@@ -52,9 +68,21 @@ impl Movers {
         let presses = snapshot.presses.iter();
         let presses = presses.map(|(i, ago)| (usize::from(*i), tick.saturating_sub((*ago).into())));
         self.presses = presses.collect();
+        let joined = *self.joined.get_or_insert(tick);
         for (index, motion) in &snapshot.motions {
-            if let Some(mover) = self.list.get_mut(usize::from(*index)) {
-                mover.motion = *motion;
+            let index = usize::from(*index);
+            let Some(mover) = self.list.get_mut(index) else {
+                continue;
+            };
+            mover.motion = *motion;
+            if let Some((place, broke)) = motion.broke()
+                && !std::mem::replace(&mut mover.is_broken, true)
+                && broke > joined
+            {
+                self.breaks.push(Break {
+                    mover: index,
+                    place,
+                });
             }
         }
         // The snapshot has all commands up to its own tick.
@@ -125,6 +153,12 @@ impl Movers {
 
     pub fn motions(&self) -> impl Iterator<Item = Motion> {
         self.list.iter().map(|mover| mover.motion)
+    }
+
+    /// Returns everything that breaks exactly once, however often the server
+    /// repeats it.
+    pub fn take_breaks(&mut self) -> Vec<Break> {
+        std::mem::take(&mut self.breaks)
     }
 
     /// The server's tick at which movers are shown now.

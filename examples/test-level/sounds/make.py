@@ -66,6 +66,26 @@ def button():
         yield sound
 
 
+def shatter(seed, seconds, crack, parts, hertz, overtones, fade):
+    """A crack, and then `parts` pieces that hit the floor, ever more quietly."""
+    dice = random.Random(seed)
+    hiss = noise(seed, crack)
+    hits = [(0.0, 1.0, 1.0)]
+    for _ in range(parts):
+        start = dice.uniform(0.02, seconds * 0.75)
+        loudness = dice.uniform(0.15, 0.5) * (1 - start / seconds)
+        hits.append((start, loudness, dice.uniform(0.7, 1.5)))
+    for i in range(int(RATE * seconds)):
+        time = i / RATE
+        sound = 2 * next(hiss) * math.exp(-18 * time)
+        for start, loudness, pitch in hits:
+            if start <= time < start + 8 / fade:
+                for n in overtones:
+                    ring = tone(time - start, hertz * pitch * n, fade * (0.5 + n / 2))
+                    sound += loudness * ring / n
+        yield sound
+
+
 def save(name, samples, peak):
     """`peak` is from 0 to 1."""
     samples = list(samples)
@@ -87,3 +107,7 @@ def save(name, samples, peak):
 save("move-start", move_start(), 0.35)
 save("move-stop", move_stop(), 0.35)
 save("button", button(), 0.8)
+save("break-wood", shatter(4, 0.8, 0.6, 14, 210, (1, 2.3, 3.9), 45), 0.7)
+save("break-glass", shatter(5, 1.0, 0.1, 40, 2300, (1, 1.52, 2.21), 28), 0.6)
+save("break-metal", shatter(6, 1.1, 0.5, 9, 340, (1, 2.76, 5.4), 11), 0.6)
+save("break-stone", shatter(7, 0.9, 0.85, 20, 95, (1, 1.7), 55), 0.7)

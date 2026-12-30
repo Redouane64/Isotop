@@ -72,7 +72,11 @@ Pictures of finished features. [AGENTS.md](../../AGENTS.md#show-what-you-built) 
 
 ![](ladder.png)
 
-**`glass.png`, `glass-broken.png`**: a pane that breaks when a player walks into it. It disappears as a whole; pieces that fly are planned.
+**`breaking-crate.png`**: a stack of crates in the test level bursts into boards when a player runs into it.
+
+![](breaking-crate.png)
+
+**`glass.png`, `glass-broken.png`**: a pane that breaks when a player walks into it. The shards bounce, come to rest and shrink away.
 
 | | |
 |---|---|
