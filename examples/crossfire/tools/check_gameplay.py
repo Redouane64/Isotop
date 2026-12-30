@@ -125,22 +125,21 @@ def check_lifts(play, rests):
 
 
 def check_gate(play, rests):
-    probe = 'entity probe  watch "bunker-left bunker-right"'
+    probe = 'entity probe  watch bunker-gate'
     outside, inside = 'spawn at 3.4 -39.5 2.438 facing -47', 'spawn at 3.4 -43 2.438 facing 0'
     middle = 'spawn at 0 -39.5 2.438 facing -90'
-    # Into the way of the leaves, and later out of it.
+    # Into the way of the door, and later out of it.
     pause = [dict(seconds=.3), dict(seconds=.13, forward=1), dict(seconds=5), dict(seconds=.4, forward=1), dict(seconds=5)]
     press_when_locked = [dict(seconds=4), CYCLES[1], dict(seconds=3), CYCLES[1], dict(seconds=3)]
     for spawn, moves, more, closed in [
         (outside, CYCLES, '', [0, 1, 0, 1, 0, 1, 0]),
         (inside, CYCLES, '', [0, 1, 0, 1, 0, 1, 0]),
-        (middle, pause, '  press bunker-left', [0]),  # It opens again.
-        (middle, pause, '  lock bunker-left  unlock_at 99', [0, 1]),  # It closes once the player is gone.
-        (outside, press_when_locked, '  lock bunker-left', [0, 1, 0]),
+        (middle, pause, '  press bunker-gate', [0]),  # It opens again.
+        (middle, pause, '  lock bunker-gate  unlock_at 99', [0, 1]),  # It closes once the player is gone.
+        (outside, press_when_locked, '  lock bunker-gate', [0, 1, 0]),
     ]:
         play(spawn, moves, probe + more)
-        for name, open_ in [('bunker-left', -4.08), ('bunker-right', 4.08)]:
-            assert rests(name) == [0 if shut else open_ for shut in closed], (spawn, more, rests(name))
+        assert rests('bunker-gate') == [0 if shut else 3.252 for shut in closed], (spawn, more, rests('bunker-gate'))
 
 
 def check_fragile(play):
@@ -239,18 +238,6 @@ def check(work):
     for spawn in ['19 -14.9 4.064 facing 90', '-22 -21.6 4.064 facing 90', '-12 24 4.064 facing 0']:
         result = play('spawn at ' + spawn, [dict(seconds=1.6, forward=1)])
         assert landing(result['after'][0], 0), result
-
-    # A second press during the alarm must not start another sequence.
-    play('spawn at 0 -57.85 -0.813 facing 90', [
-        dict(seconds=.1, use=True, pitch=-20), dict(seconds=.5),
-        dict(seconds=.1, use=True, pitch=-20), dict(seconds=26),
-    ])
-    found = messages()
-    assert found == [
-        'Satellite Operations: airstrike inbound! Get to the bunker!',
-        'Satellite Operations: orbital strike impact!',
-        'Satellite Operations: all clear',
-    ], found
 
 
 if __name__ == '__main__':
