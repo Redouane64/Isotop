@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Movement that feels like Half-Life: quick to start and stop on the ground,
-//! steerable in the air, sliding along walls, walking up steps and climbing
-//! ladders.
+//! steerable in the air, sliding along walls, walking up steps, climbing
+//! ladders and swimming.
 
 use box_tree::BoxTree;
 use glam::Vec3;
-use map_api::{Brush, MAX_COORDINATE, Map, Plane, VolumeKind};
+use map_api::{Brush, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, under_water};
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
@@ -49,6 +49,23 @@ const STEP_HEIGHT: f32 = 18.0 * UNIT;
 const CLIMB_SPEED: f32 = 200.0 * UNIT;
 /// Speed away from a ladder after jumping off it.
 const PUSH_OFF: f32 = 270.0 * UNIT;
+/// The part of the speed on land that is left in water.
+const SWIM_SPEED: f32 = 0.8;
+/// Without any key, swimmers sink slowly.
+const SINK_SPEED: f32 = 60.0 * UNIT;
+/// Speed up with the jump key.
+const RISE_SPEED: f32 = 100.0 * UNIT;
+/// Speed up along the edge of the water, until the feet are out of it.
+const CLIMB_OUT_SPEED: f32 = 225.0 * UNIT;
+/// How far above the surface an edge can be that a swimmer climbs onto. The
+/// speed above is enough for a little more.
+const CLIMB_OUT_HEIGHT: f32 = 0.65;
+/// Swimmers whose eyes are this far below the surface can still climb out.
+const UNDER_EDGE: f32 = 0.3;
+/// Swimmers are at the edge when it is this close.
+const EDGE_REACH: f32 = 0.1;
+/// Who holds the head up stays this deep, as a part of the own height.
+const FLOATING: f32 = 0.75;
 /// Steeper slopes than this are walls: the upward part of their normal.
 const WALKABLE: f32 = 0.7;
 /// How far below the feet the ground may be.
@@ -74,6 +91,8 @@ pub struct Classic {
     fixed: Fixed,
     movers: Vec<Mover>,
     ladders: Vec<Ladder>,
+    /// All of the map. Those that are no water are not used.
+    volumes: Vec<Volume>,
 }
 
 struct Ladder {
@@ -315,6 +334,7 @@ impl Classic {
             fixed: Fixed::new(solids(&map.brushes)),
             movers: map.movers.iter().map(mover).collect(),
             ladders: map.volumes.iter().filter_map(ladder).collect(),
+            volumes: map.volumes.clone(),
         }
     }
 
@@ -325,6 +345,7 @@ impl Classic {
             fixed: &self.fixed,
             movers: movers.filter(|(i, _)| wanted(*i)).map(|(_, m)| m).collect(),
             ladders: &self.ladders,
+            volumes: &self.volumes,
             near: None,
             others: Vec::new(),
             seconds: 0.0,
@@ -408,11 +429,33 @@ impl Classic {
     }
 }
 
+/// How a player is in water. Swimmers have more than half of their body in it.
+fn wet(volumes: &[Volume], player: &PlayerState) -> Option<Wet> {
+    let half = player.bounds().max.z - player.position.z;
+    let half = Vec3::Z * half / 2.0;
+    let middle = under_water(volumes, player.position + half);
+    let feet = under_water(volumes, player.position);
+    // The water can also begin above the feet.
+    let deepest = middle.map(|water| (water.volume, water.depth + half.z));
+    let (volume, feet) = deepest.or(feet.map(|water| (water.volume, water.depth)))?;
+    let VolumeKind::Water { liquid, .. } = volumes[volume].kind else {
+        return None;
+    };
+    Some(Wet {
+        volume,
+        liquid,
+        feet,
+        eyes: under_water(volumes, player.eye()).map_or(0.0, |water| water.depth),
+        swims: middle.is_some(),
+    })
+}
+
 /// One player's step: the world, and the others who are in the way.
 struct Step<'a> {
     fixed: &'a Fixed,
     movers: Vec<&'a Mover>,
     ladders: &'a [Ladder],
+    volumes: &'a [Volume],
     /// A space with all fixed shapes near it, to search only once for the many
     /// short ways of one step.
     near: Option<(Bounds, Vec<&'a Solid>)>,
@@ -446,12 +489,25 @@ impl Step<'_> {
         !self.sweep(player, Vec3::ZERO).stuck
     }
 
+    /// How a player is in water, with its drag and its current.
+    fn wet(&self, player: &PlayerState) -> Option<(Wet, f32, Vec3)> {
+        let wet = wet(self.volumes, player)?;
+        match self.volumes[wet.volume].kind {
+            VolumeKind::Water { drag, current, .. } => Some((wet, drag, current)),
+            VolumeKind::Ladder { .. } => None,
+        }
+    }
+
     /// Returns where the player touches the ground.
     fn find_ground(&self, player: &mut PlayerState) -> Option<Hit<'_>> {
         // Who walks up a ramp beside a ladder also moves up, but from the ground.
         let was_on_ground = std::mem::take(&mut player.on_ground);
         let climbs = !was_on_ground && player.velocity.z > 0.0 && self.ladder(player).is_some();
         if climbs || player.velocity.z > LEAVE_GROUND_SPEED {
+            return None;
+        }
+        let swims = self.wet(player).is_some_and(|(wet, ..)| wet.swims);
+        if swims && player.velocity.z > 2.0 * NUDGE {
             return None;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
@@ -465,7 +521,9 @@ impl Step<'_> {
         }
         if hit.normal.z >= WALKABLE {
             player.on_ground = true;
-            player.position += down * hit.fraction;
+            if !swims {
+                player.position += down * hit.fraction;
+            }
         } else if player.velocity.z <= 0.0 {
             player.on_ground = self.is_wedged(player);
         }
@@ -560,6 +618,56 @@ impl Step<'_> {
             let drop = speed.max(STOP_SPEED) * FRICTION * self.seconds;
             player.velocity *= (speed - drop).max(0.0) / speed;
         }
+    }
+
+    /// How fast someone wants to go who swims.
+    fn swim(&self, player: &PlayerState, command: &Command, wet: &Wet) -> Vec3 {
+        let (sin, cos) = command.yaw.sin_cos();
+        let right = Vec3::new(sin, -cos, 0.0) * f32::from(command.side);
+        let forward = command.direction() * f32::from(command.forward);
+        let mut wish = ((forward + right) / 127.0).clamp_length_max(1.0);
+        wish *= MAX_SPEED * SWIM_SPEED;
+        if player.ducked {
+            wish *= DUCKED_SPEED;
+        }
+        if command.jump {
+            wish.z = wish.z.max(RISE_SPEED);
+        } else if wish == Vec3::ZERO {
+            wish.z = -SINK_SPEED;
+        }
+        // Holds the head above the surface, and does not jump out of it.
+        let height = player.bounds().max.z - player.position.z;
+        let left = (wet.feet - FLOATING * height).max(0.0);
+        wish.z = wish.z.min(left / self.seconds);
+        wish
+    }
+
+    /// The way over the edge that someone in water pushes against, if they can climb
+    /// onto it.
+    fn way_out(&self, player: &PlayerState, command: &Command, wet: &Wet) -> Option<Vec3> {
+        // Those who already climb go on until their feet are out.
+        let climbs = (player.velocity.z - CLIMB_OUT_SPEED).abs() < NUDGE;
+        if player.on_ground && !wet.swims || !(wet.swims || climbs) || wet.eyes > UNDER_EDGE {
+            return None;
+        }
+        let (sin, cos) = command.yaw.sin_cos();
+        let forward = Vec3::new(cos, sin, 0.0) * f32::from(command.forward);
+        let right = Vec3::new(sin, -cos, 0.0) * f32::from(command.side);
+        let way = (forward + right).normalize_or_zero();
+        // Not those who dive away below the edge.
+        if way == Vec3::ZERO || command.pitch < -0.8 {
+            return None;
+        }
+        let wall = self.sweep(player, way * EDGE_REACH);
+        let inward = -wall.normal.with_z(0.0).normalize_or_zero();
+        if wall.stuck || wall.fraction == 1.0 || wall.normal.z > WALKABLE || way.dot(inward) < 0.5 {
+            return None;
+        }
+        let up = Vec3::Z * (wet.feet + CLIMB_OUT_HEIGHT);
+        let mut high = *player;
+        high.position += up * self.sweep(player, up).fraction;
+        let over = self.sweep(&high, inward * PLAYER_WIDTH / 2.0);
+        (over.fraction == 1.0).then_some(inward)
     }
 
     /// Moves along surfaces instead of stopping at them.
@@ -667,13 +775,15 @@ impl Physics for Classic {
         step.find_ground(player);
         step.duck(player, command.duck);
 
+        let wet = step.wet(player);
+        let swims = wet.is_some_and(|(wet, ..)| wet.swims);
         let mut ladder = step.ladder(player);
         player.off_ladder &= ladder.is_some() && !player.on_ground;
         if player.off_ladder {
             ladder = None;
         }
         if command.jump && !player.jump_held {
-            if player.on_ground {
+            if player.on_ground && !swims {
                 player.velocity.z = (2.0 * GRAVITY * JUMP_HEIGHT).sqrt();
                 player.on_ground = false;
                 ladder = None;
@@ -693,6 +803,16 @@ impl Physics for Classic {
         if player.ducked {
             speed *= DUCKED_SPEED;
         }
+        let mut current = Vec3::ZERO;
+        if let Some((wet, drag, flow)) = wet
+            && player.on_ground
+        {
+            // The deeper the water, the more it does.
+            let half = (player.bounds().max.z - player.position.z) / 2.0;
+            let share = (wet.feet / half).clamp(0.0, 1.0);
+            speed *= 1.0 - share * (1.0 - (SWIM_SPEED / drag).min(1.0));
+            current = flow.with_z(0.0) * share;
+        }
 
         let climbing = ladder.and_then(|ladder| step.climb(player, command, ladder));
         if let Some(velocity) = climbing {
@@ -702,10 +822,40 @@ impl Physics for Classic {
             // Only a trace of the way up, which tells `find_ground` that the player
             // climbs. More would throw whoever ducks at the top or leaves sideways.
             player.velocity.z = player.velocity.z.min(NUDGE);
+        } else if let Some((wet, ..)) = wet
+            && let Some(inward) = step.way_out(player, command, &wet)
+        {
+            player.on_ground = false;
+            // Not along the edge, or steering in the air would not lead over it.
+            player.velocity = (inward * AIR_SPEED).with_z(CLIMB_OUT_SPEED);
+            step.slide(player);
+            // The wall doesn't slow this down, and `way_out` knows it again.
+            player.velocity.z = CLIMB_OUT_SPEED;
+        } else if let Some((wet, drag, current)) = wet
+            && swims
+        {
+            let wish = step.swim(player, command, &wet);
+            let wanted = wish.length();
+            // Everything is relative to the water.
+            let own = &mut player.velocity;
+            *own -= current;
+            *own *= (1.0 - FRICTION * drag * seconds).max(0.0);
+            let direction = wish.normalize_or_zero();
+            accelerate(own, direction, wanted, wanted / drag, seconds);
+            *own += current;
+            // Nobody shoots out of the water by swimming, but a push can do it.
+            let height = player.bounds().max.z - player.position.z;
+            let left = (wet.feet - FLOATING * height).max(0.0);
+            if player.velocity.z <= MAX_SPEED * SWIM_SPEED + current.z {
+                player.velocity.z = player.velocity.z.min(left / seconds);
+            }
+            step.walk(player);
         } else if player.on_ground {
             player.velocity.z = 0.0;
+            player.velocity -= current;
             step.friction(player);
             accelerate(&mut player.velocity, direction, speed, speed, seconds);
+            player.velocity += current;
             step.walk(player);
         } else {
             accelerate(&mut player.velocity, direction, speed, AIR_SPEED, seconds);
@@ -748,6 +898,10 @@ impl Physics for Classic {
 
     fn ridden(&self, player: &PlayerState) -> Option<usize> {
         (0..self.movers.len()).find(|mover| self.rides(player, *mover))
+    }
+
+    fn wet(&self, player: &PlayerState) -> Option<Wet> {
+        wet(&self.volumes, player)
     }
 
     fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact> {
@@ -977,6 +1131,140 @@ mod tests {
             world.move_player(&mut player, &RUN, &[other], TICK);
         }
         assert!(player.position.x > 3.0, "walks out of an overlap");
+    }
+
+    /// A basin, 2.2 metres deep, with an edge this high above the surface at x = 4.
+    fn basin(edge: f32, more: &str) -> Classic {
+        let top = 2.2 + edge;
+        world(&format!(
+            "box min 4 -9 0 max 9 9 {top} texture a
+            water min -9 -9 0 max 4 9 2.2 texture a {more}"
+        ))
+    }
+
+    fn look(pitch: f32) -> Command {
+        Command { pitch, ..RUN }
+    }
+
+    #[test]
+    fn swimmers_go_where_they_look_and_sink_without_keys() {
+        let world = basin(0.3, "");
+        let start = Vec3::new(-8.0, 0.0, 0.8);
+        let level = walk(&world, start, RUN, 60);
+        assert!((level.velocity.x - MAX_SPEED * SWIM_SPEED).abs() < 0.02);
+        assert!((level.position.z - 0.8).abs() < 0.01, "{level:?}");
+        let up = walk(&world, start - Vec3::Z * 0.8, look(0.5), 20);
+        assert!(up.position.z > 0.5 && !up.on_ground, "{up:?}");
+        let still = walk(&world, start, Command::default(), 25);
+        assert!((still.velocity.z + SINK_SPEED).abs() < 0.2, "{still:?}");
+        let still = walk(&world, start, Command::default(), 120);
+        assert!(still.on_ground && still.position.z < 0.05, "{still:?}");
+        let jump = Command {
+            jump: true,
+            ..Default::default()
+        };
+        assert!(walk(&world, still.position, jump, 30).position.z > 0.7);
+    }
+
+    #[test]
+    fn nobody_shoots_out_of_the_water_and_the_head_stays_up() {
+        let world = basin(2.5, "");
+        let jump = Command {
+            jump: true,
+            ..Default::default()
+        };
+        for command in [look(1.5), jump] {
+            let mut player = PlayerState::at(Vec3::new(-8.0, 0.0, 0.0));
+            let mut highest = 0.0f32;
+            for _ in 0..240 {
+                world.move_player(&mut player, &command, &[], TICK);
+                highest = highest.max(player.position.z);
+            }
+            let wet = world.wet(&player).unwrap();
+            assert!(wet.swims && wet.eyes == 0.0, "{wet:?}");
+            assert!((highest - player.position.z).abs() < 0.01, "{highest}");
+        }
+    }
+
+    #[test]
+    fn swimmers_climb_onto_edges_that_are_low_enough() {
+        for (edge, climbs) in [(0.0, true), (0.3, true), (0.6, true), (0.8, false)] {
+            let world = basin(edge, "");
+            for (from, command) in [
+                (0.8, RUN),
+                (0.1, look(0.4)),
+                (0.8, Command { yaw: 0.6, ..RUN }),
+                (0.8, Command { duck: true, ..RUN }),
+            ] {
+                let mut player = PlayerState::at(Vec3::new(1.0, -4.0, from));
+                for _ in 0..180 {
+                    world.move_player(&mut player, &command, &[], TICK);
+                }
+                let is_out = player.on_ground && player.position.z > 2.2 + edge - 0.01;
+                assert_eq!(is_out, climbs, "{edge} {command:?}: {player:?}");
+            }
+        }
+        // Not into a gap that is too low.
+        let world = basin(0.3, "\nbox min 4 -9 3.6 max 9 9 5 texture a");
+        let player = walk(&world, Vec3::new(1.0, 0.0, 0.8), RUN, 180);
+        assert!(player.position.x < 4.0, "{player:?}");
+    }
+
+    #[test]
+    fn a_current_carries_and_drag_slows() {
+        let world = basin(2.5, "current 0 1.5 0");
+        let drifts = walk(&world, Vec3::new(-5.0, -8.0, 1.0), Command::default(), 60);
+        assert!((drifts.velocity.y - 1.5).abs() < 0.05, "{drifts:?}");
+        let against = Command {
+            yaw: -std::f32::consts::FRAC_PI_2,
+            ..RUN
+        };
+        let against = walk(&world, Vec3::new(-5.0, 8.0, 1.0), against, 60);
+        let expected = 1.5 - MAX_SPEED * SWIM_SPEED;
+        assert!((against.velocity.y - expected).abs() < 0.05, "{against:?}");
+        let world = basin(2.5, "liquid lava");
+        let slow = walk(&world, Vec3::new(-8.0, 0.0, 1.0), RUN, 60);
+        let expected = MAX_SPEED * SWIM_SPEED / 3.0;
+        assert!((slow.velocity.x - expected).abs() < 0.05, "{slow:?}");
+    }
+
+    #[test]
+    fn wading_is_slower_the_deeper_it_is_and_jumps_stay() {
+        let speed = |depth: f32| {
+            let world = world(&format!("water min -9 -9 0 max 9 9 {depth} texture a"));
+            let player = walk(&world, Vec3::new(-8.0, 0.0, 0.0), RUN, 60);
+            assert!(player.on_ground && !world.wet(&player).unwrap().swims);
+            player.velocity.x
+        };
+        assert!(speed(0.1) > speed(0.4) && speed(0.4) > speed(0.8));
+        assert!(speed(0.1) < MAX_SPEED && speed(0.8) > MAX_SPEED * SWIM_SPEED);
+        let world = world("water min -9 -9 0 max 9 9 0.4 texture a");
+        let jump = Command { jump: true, ..RUN };
+        let mut player = walk(&world, Vec3::ZERO, Command::default(), 1);
+        let mut top = 0.0f32;
+        for _ in 0..40 {
+            world.move_player(&mut player, &jump, &[], TICK);
+            top = top.max(player.position.z);
+        }
+        assert!((top - JUMP_HEIGHT).abs() < 0.02, "{top}");
+    }
+
+    #[test]
+    fn a_ladder_and_a_ramp_lead_out_of_the_water() {
+        let ladder = world(
+            "box min 4 -9 0 max 9 9 3.1 texture a
+            water min -9 -9 0 max 4 9 2.2 texture a
+            ladder min 3.8 -1 0 max 4 1 3.1 facing 0",
+        );
+        let player = walk(&ladder, Vec3::new(2.0, 0.0, 1.0), look(0.5), 240);
+        assert!(player.on_ground && player.position.z > 3.0, "{player:?}");
+        let ramp = world(
+            "wedge min -2 -9 0 max 4 9 2.4 texture a rises +x
+            box min 4 -9 0 max 9 9 2.4 texture a
+            water min -9 -9 0 max 4 9 2.2 texture a",
+        );
+        let player = walk(&ramp, Vec3::new(-8.0, 0.0, 0.0), RUN, 180);
+        assert!(player.on_ground && player.position.z > 2.3, "{player:?}");
     }
 
     const LIFT: &str = "entity lift name lift
@@ -1658,6 +1946,61 @@ mod tests {
             }
         }
         assert!(climbed > 10_000, "{climbed}");
+    }
+
+    /// Everyone looks up and down, as `Random::command` says.
+    #[test]
+    fn random_waters_never_leave_anyone_in_a_shape_or_outside() {
+        let mut random = Random(17);
+        let (mut swum, mut climbed_out) = (0, 0);
+        for room in 0..ROOMS {
+            let middle = if room % 2 == 0 { 0.0 } else { 900.0 };
+            let mut world = random_room(&mut random, middle, 0);
+            for _ in 0..3 {
+                let mut place = || middle + random.between(-5.0, 1.0);
+                let min = Vec3::new(place(), place(), random.between(-1.0, 1.0));
+                let size = [(); 3].map(|()| random.between(1.0, 6.0));
+                let current = [(); 3].map(|()| random.between(-2.0, 2.0));
+                let paint = map_api::Paint {
+                    texture: 0,
+                    u: Default::default(),
+                    v: Default::default(),
+                };
+                world.volumes.push(Volume {
+                    min,
+                    max: min + Vec3::from(size),
+                    kind: VolumeKind::Water {
+                        paint,
+                        liquid: Default::default(),
+                        drag: random.between(0.5, 10.0),
+                        current: Vec3::from(current),
+                    },
+                });
+            }
+            for _ in 0..4 {
+                let mut place = || middle + random.between(-3.5, 3.5);
+                let start = Vec3::new(place(), place(), random.between(0.0, 3.0));
+                if world.check_start(start).is_err() {
+                    continue;
+                }
+                let mut player = PlayerState::at(start);
+                let mut command = RUN;
+                for tick in 0..900 {
+                    if tick % 20 == 0 {
+                        command = random.command();
+                    }
+                    world.move_player(&mut player, &command, &[], TICK);
+                    let p = player.position - Vec3::new(middle, middle, 0.0);
+                    let inside = p.x.abs() < 4.0 && p.y.abs() < 4.0 && p.z > -0.01 && p.z < 5.0;
+                    assert!(inside, "room {room}, tick {tick}: {player:?}");
+                    let step = world.step_among(|_| true);
+                    assert!(step.fits(&player), "room {room}, tick {tick}: {player:?}");
+                    swum += u32::from(world.wet(&player).is_some_and(|wet| wet.swims));
+                    climbed_out += u32::from(player.velocity.z == CLIMB_OUT_SPEED);
+                }
+            }
+        }
+        assert!(swum > 10_000 && climbed_out > 100, "{swum} {climbed_out}");
     }
 
     #[test]

@@ -174,6 +174,7 @@ pub fn messages() -> Box<dyn FnMut()> {
     let snapshot = ToClient::Snapshot {
         session: 7,
         snapshot: Snapshot {
+            usable: None,
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),

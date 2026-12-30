@@ -161,13 +161,49 @@ pub enum VolumeKind {
     Water {
         /// Of the surface.
         paint: Paint,
+        liquid: Liquid,
+        /// How hard it is to move in it, compared to water. Above 0.
+        drag: f32,
+        /// How fast it carries along what is in it, in metres a second.
+        current: Vec3,
     },
+}
+
+/// What fills an area of water. Rules decide what it does to a player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Liquid {
+    #[default]
+    Water,
+    Slime,
+    Lava,
+}
+
+impl Liquid {
+    pub const ALL: [Self; 3] = [Self::Water, Self::Slime, Self::Lava];
+
+    /// As maps and scripts call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Water => "water",
+            Self::Slime => "slime",
+            Self::Lava => "lava",
+        }
+    }
+
+    /// Unless a map says something else.
+    pub fn drag(self) -> f32 {
+        match self {
+            Self::Water => 1.0,
+            Self::Slime => 1.5,
+            Self::Lava => 3.0,
+        }
+    }
 }
 
 impl Volume {
     /// The space of water as a shape, to light and draw it. `None` for others.
     pub fn water(&self) -> Option<Brush> {
-        let VolumeKind::Water { paint } = self.kind else {
+        let VolumeKind::Water { paint, .. } = self.kind else {
             return None;
         };
         let sides = [

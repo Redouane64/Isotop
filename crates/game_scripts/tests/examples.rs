@@ -22,6 +22,7 @@ const MAP: &str = "isotope-map 1
 spawn at 0 0 0
 box min -9 -9 -1 max 9 9 0 texture a
 box min 8 -9 0 max 9 9 4 texture a
+water min -9 -9 0 max 9 9 0.5 texture a liquid slime
 entity door name gate speed 2
 box min 3 -1 0 max 3.2 1 2 texture a entity gate";
 const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
@@ -291,6 +292,18 @@ end"#,
 	end
 end"#,
         |after| after.says("feet at 0, eyes at 1"),
+    ),
+    example(
+        "player_water",
+        r#"function tick(self)
+	for _, player in players() do
+		local feet, eyes, liquid = player_water(player)
+		if liquid == "slime" and eyes == 0 then
+			log(`{feet} metres deep, and can breathe`)
+		end
+	end
+end"#,
+        |after| after.says("0.5 metres deep, and can breathe"),
     ),
     example(
         "player_speed",

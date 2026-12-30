@@ -107,7 +107,13 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
     }
     for (index, volume) in volumes.iter().enumerate() {
         let Volume { min, max, kind } = volume;
-        let VolumeKind::Water { paint } = kind else {
+        let VolumeKind::Water {
+            paint,
+            liquid: _,  // How it looks is only up to the paint.
+            drag: _,    // Only for whoever moves in it.
+            current: _, // The same.
+        } = kind
+        else {
             continue; // Nobody sees it.
         };
         count(&mut bytes, index);

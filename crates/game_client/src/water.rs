@@ -76,7 +76,7 @@ impl Waters {
         look: impl Fn(usize) -> (&'a Material, &'a Texture),
     ) -> Option<Fog> {
         let volume = under_water(&self.volumes, eye)?.volume;
-        let VolumeKind::Water { paint } = self.volumes[volume].kind else {
+        let VolumeKind::Water { paint, .. } = self.volumes[volume].kind else {
             return None;
         };
         let (material, texture) = look(paint.texture);

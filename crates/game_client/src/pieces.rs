@@ -7,7 +7,7 @@
 use crate::movers::Break;
 use crate::session::Session;
 use glam::{Mat4, Quat, Vec3};
-use map_api::{Brush, Map};
+use map_api::{Brush, Map, Volume, VolumeKind, under_water};
 use physics_api::{Contact, Motion, Physics};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
@@ -43,6 +43,12 @@ const LIE_DOWN: f32 = 14.0;
 const STAYS: (f32, f32) = (4.0, 6.0);
 /// How long it takes to shrink to nothing. Renderers can't fade a single draw.
 const SHRINKS: f32 = 0.8;
+
+/// How fast water slows down pieces, for each second and each metre a second.
+const WATER_GRIP: f32 = 4.0;
+/// How fast wood rises in water, and what is heavier sinks.
+const RISE: f32 = 1.2;
+const SINK: f32 = 1.5;
 
 /// What breaks, which decides the shape and the sound of its pieces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +161,7 @@ impl Piece {
         Mat4::from_scale_rotation_translation(scale, self.rotation, self.position - down)
     }
 
-    fn advance(&mut self, physics: &dyn Physics, movers: &[Vec3], seconds: f32) {
+    fn advance(&mut self, world: World, movers: &[Vec3], seconds: f32) {
         self.left -= seconds;
         if let Some(Rest { on }) = &mut self.rest {
             if let Some((mover, before)) = on {
@@ -167,7 +173,7 @@ impl Piece {
                 }
             }
         } else {
-            self.fly(physics, movers, seconds);
+            self.fly(world, movers, seconds);
         }
         let turn = Quat::from_scaled_axis(self.spin * seconds);
         self.rotation = (turn * self.rotation).normalize();
@@ -179,8 +185,25 @@ impl Piece {
         }
     }
 
-    fn fly(&mut self, physics: &dyn Physics, movers: &[Vec3], seconds: f32) {
-        self.velocity.z -= GRAVITY * seconds;
+    fn fly(&mut self, (physics, volumes): World, movers: &[Vec3], seconds: f32) {
+        let water = under_water(volumes, self.position);
+        let water = water.and_then(|water| match volumes[water.volume].kind {
+            VolumeKind::Water { drag, current, .. } => Some((water.depth, drag, current)),
+            VolumeKind::Ladder { .. } => None,
+        });
+        if let Some((depth, drag, current)) = water {
+            let wanted = match self.kind {
+                // Just enough to get to the surface and stay there.
+                Kind::Wood => RISE.min(depth / seconds),
+                _ => -SINK / drag,
+            };
+            let share = 1.0 - (-WATER_GRIP * drag * seconds).exp();
+            let wanted = current + Vec3::Z * wanted;
+            self.velocity += (wanted - self.velocity) * share;
+            self.spin *= 1.0 - share;
+        } else {
+            self.velocity.z -= GRAVITY * seconds;
+        }
         let half = Vec3::splat(self.half_thickness());
         let mut left = seconds;
         for _ in 0..3 {
@@ -229,6 +252,9 @@ impl Piece {
     }
 }
 
+/// What pieces move in: the shapes, and the waters.
+type World<'a> = (&'a dyn Physics, &'a [Volume]);
+
 /// All pieces there are, oldest first.
 #[derive(Default)]
 pub struct Pieces {
@@ -253,8 +279,8 @@ impl Pieces {
                 news.extend(self.shatter(map, broken, &made_of));
             }
         }
-        if let Some(physics) = session.physics() {
-            self.advance(physics, &session.movers(now), passed);
+        if let (Some(physics), Some((map, _))) = (session.physics(), session.map()) {
+            self.advance((physics, &map.volumes), &session.movers(now), passed);
         }
         news
     }
@@ -337,12 +363,12 @@ impl Pieces {
     }
 
     /// `movers` are distances from where the map puts them.
-    fn advance(&mut self, physics: &dyn Physics, movers: &[Vec3], passed: Duration) {
+    fn advance(&mut self, world: World, movers: &[Vec3], passed: Duration) {
         let seconds = passed.as_secs_f32().min(MAX_PAUSE);
         let steps = (seconds / MAX_STEP).ceil();
         for piece in &mut self.list {
             for _ in 0..steps as u32 {
-                piece.advance(physics, movers, seconds / steps);
+                piece.advance(world, movers, seconds / steps);
             }
         }
         self.list.retain(|piece| piece.left > 0.0);

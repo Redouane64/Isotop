@@ -434,7 +434,14 @@ fn check_map(map: &Map) {
         assert!(volume.min.cmplt(volume.max).all());
         match volume.kind {
             VolumeKind::Ladder { facing } => assert!(is_direction(facing) && facing.z == 0.0),
-            VolumeKind::Water { paint } => {
+            VolumeKind::Water {
+                paint,
+                drag,
+                current,
+                ..
+            } => {
+                assert!((0.5..=10.0).contains(&drag));
+                assert!(current.length() <= map_text::MAX_CURRENT);
                 assert!(paint.texture < map.textures.len());
                 assert!(paint.u.is_finite() && paint.v.is_finite());
                 assert!(volume.water().is_some());

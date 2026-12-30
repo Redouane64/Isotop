@@ -489,6 +489,33 @@ function used(self)
 end
 ```
 
+## player_water
+
+`player_water(player) -> feet, eyes, liquid?`
+
+Tells how deep a player is in water, slime or lava.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `feet` | number | How many metres the surface is above their feet. 0 for someone who is not in it |
+| `eyes` | number | How many metres it is above their eyes. 0 for someone who can breathe |
+| `liquid` | text, optional | `water`, `slime` or `lava`. Nothing for someone who is not in any |
+
+```luau
+function tick(self)
+	for _, player in players() do
+		local feet, eyes, liquid = player_water(player)
+		if liquid == "slime" and eyes == 0 then
+			log(`{feet} metres deep, and can breathe`)
+		end
+	end
+end
+```
+
 ## players
 
 `players(near?, distance?) -> players`

@@ -167,7 +167,11 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 |---|---|
 | ![The channel of the test level, with its bottom in sight](screenshots/water-above.png) | ![The barge of the test level from below, in blue fog](screenshots/water-below.png) |
 
-- **Players can't swim yet.** Until [they can](https://github.com/Redouane64/Isotop/issues/119), they walk on the bottom, so give them a ramp, stairs or a [ladder](#ladders) out of it.
+- **Players swim** where they look as soon as more than half of their body is in it, and wade more slowly the deeper it is before that. Space brings them up, and without any key they sink. At the surface they climb onto an edge that is at most 60 cm above it by swimming against it. A higher one needs a ramp, stairs or a [ladder](#ladders). A tunnel full of water should be at least 2 metres high.
+- **Pieces of wood** that broke float, and others sink.
+- `liquid` is `water`, `slime` or `lava`. It decides how thick it is, and scripts can ask for it with [`player_water`](script-functions.md#player_water), which also tells how deep a player is. It hurts nobody by itself.
+- `drag` changes how thick it is, from 0.5 to 10: twice as much makes swimmers half as fast. It is 1 for water, 1.5 for slime and 3 for lava unless given.
+- `current` carries players and pieces along, such as `current 1.5 0 0` for 1.5 metres a second to the east. At most 5.
 - **The surface** is as see-through as the alpha channel of its texture says, also if its [material](materials.md) is not `"blended"`. It makes gentle waves by itself, and a `scroll` lets it flow. `glow` helps in dark places.
 - **Under water**, everything has the average color of the texture, as bright as the light on the surface (or in the water, if it is full up to the ceiling), and disappears in it after 16 metres.
 - **Light** that goes through gets the color of the texture, as with glass. Each `water` counts once, however deep it is.

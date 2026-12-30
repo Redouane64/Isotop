@@ -3,7 +3,7 @@
 
 use crate::{EntityId, PlayerId, World};
 use glam::Vec3;
-use physics_api::{Bounds, Physics};
+use physics_api::{Bounds, Physics, PlayerState, Wet};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -26,6 +26,11 @@ impl World {
     /// Without one, lines only hit players.
     pub fn set_physics(&mut self, physics: SharedPhysics) {
         self.physics = Some(physics);
+    }
+
+    /// How a player is in water. Without physics, nobody is.
+    pub fn wet(&self, player: &PlayerState) -> Option<Wet> {
+        self.physics.as_ref()?.borrow().wet(player)
     }
 
     /// Follows a straight line. It passes through whatever it starts in, so it can

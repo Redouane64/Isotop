@@ -121,6 +121,43 @@ fn players(list: &mut List) {
         },
     );
     list.while_running(
+        "player_water",
+        "Tells how deep a player is in water, slime or lava.",
+        vec![player()],
+        vec![
+            input(
+                "feet",
+                Kind::Number,
+                "How many metres the surface is above their feet. 0 for someone who is not in it",
+            ),
+            input(
+                "eyes",
+                Kind::Number,
+                "How many metres it is above their eyes. 0 for someone who can breathe",
+            ),
+            input(
+                "liquid",
+                Kind::Text,
+                "`water`, `slime` or `lava`. Nothing for someone who is not in any",
+            )
+            .optional(),
+        ],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => {
+                let state = host.player(*id)?.state;
+                Ok(match host.world.wet(&state) {
+                    Some(wet) => vec![
+                        Value::Number(wet.feet.into()),
+                        Value::Number(wet.eyes.into()),
+                        Value::Text(wet.liquid.name().into()),
+                    ],
+                    None => vec![Value::Number(0.0), Value::Number(0.0), Value::Nothing],
+                })
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
         "player_look",
         "Tells where a player looks.",
         vec![player()],
