@@ -123,14 +123,18 @@ fn ball(rows: u32, flat: bool) -> Model {
         let up = row as f32 / rows as f32 * std::f32::consts::PI;
         let around = (column % columns) as f32 / columns as f32 * std::f32::consts::TAU;
         // Exactly 0 at both ends, so that no hole is left there.
-        let wide = if row % rows == 0 { 0.0 } else { up.sin() };
+        let wide = if row.is_multiple_of(rows) {
+            0.0
+        } else {
+            up.sin()
+        };
         let normal = Vec3::new(wide * around.cos(), wide * around.sin(), up.cos());
         Point {
             position: (normal + Vec3::ZERO).into(),
             normal: normal.normalize().into(),
-            uv: match row % rows {
-                0 => [0.5, up],
-                _ => [column as f32 / columns as f32, up],
+            uv: match row.is_multiple_of(rows) {
+                true => [0.5, up],
+                false => [column as f32 / columns as f32, up],
             },
         }
     };
