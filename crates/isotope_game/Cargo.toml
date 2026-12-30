@@ -17,7 +17,8 @@ path = "src/main.rs"
 default = ["gl", "soft"]
 gl = ["dep:render_gl"]
 soft = ["dep:render_soft"]
-# Off until scripts have something to do.
+# Off, because it would make programs for Linux need more than a clean system has.
+# docs/scripts.md explains it.
 luau = ["dep:script_luau"]
 
 [dependencies]

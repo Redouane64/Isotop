@@ -41,6 +41,10 @@ pub const FOLDERS: [&str; 6] = [
     "scripts",
 ];
 
+/// Files in the folder for scripts. They share their memory, and each needs some
+/// before it does anything.
+pub const MAX_SCRIPTS: usize = 128;
+
 /// Something wrong with a file, in words for whoever wrote it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Error {
@@ -144,6 +148,54 @@ impl Project {
         })?;
         let found = Name::new(&name).and_then(|name| self.files()?.read(&name, max));
         found.map_err(|error| Error::new(&name, None, error.to_string()))
+    }
+
+    /// The name and text of each file in the folder for scripts, in the order of
+    /// their names, and what is wrong with the others. Names that start with a
+    /// dot are left out.
+    pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
+        let names = match self.script_names() {
+            Ok(names) => names,
+            Err(message) => return (Vec::new(), vec![Error::new("scripts", None, message)]),
+        };
+        let read = |name: &str| {
+            let bytes = Name::new(name).and_then(|name| self.files()?.read(&name, max_bytes));
+            let bytes = bytes.map_err(|error| error.to_string())?;
+            String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".to_string())
+        };
+        let (mut scripts, mut errors) = (Vec::new(), Vec::new());
+        for name in names {
+            match read(&name) {
+                Ok(text) => scripts.push((name, text)),
+                Err(message) => {
+                    let name = name.escape_debug().to_string();
+                    errors.push(Error::new(&name, None, message));
+                }
+            }
+        }
+        (scripts, errors)
+    }
+
+    fn script_names(&self) -> Result<Vec<String>, String> {
+        let folder = match resolve(&self.folder, "scripts") {
+            Ok(folder) => folder,
+            Err(Problem::Missing) => return Ok(Vec::new()),
+            Err(Problem::Other(message)) => return Err(message),
+        };
+        let entries = fs::read_dir(folder).map_err(|error| reason(&error))?;
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| reason(&error))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with('.') {
+                names.push(format!("scripts/{name}"));
+            }
+            if names.len() > MAX_SCRIPTS {
+                return Err(format!("has more than {MAX_SCRIPTS} files"));
+            }
+        }
+        names.sort();
+        Ok(names)
     }
 
     /// Its files, by name.

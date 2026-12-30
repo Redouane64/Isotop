@@ -11,8 +11,15 @@ layer = "rules"
 
 [dependencies]
 assets.workspace = true
+game_scripts.workspace = true
 game_shared.workspace = true
 map_api.workspace = true
+modules.workspace = true
 physics_api.workspace = true
 project.workspace = true
+script_api.workspace = true
 tracing.workspace = true
+world.workspace = true
+
+[dev-dependencies]
+script_toy.workspace = true

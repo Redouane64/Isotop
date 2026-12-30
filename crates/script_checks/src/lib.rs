@@ -311,7 +311,9 @@ fn unknown_functions(bench: &Bench) {
     for name in ["jump", "echo", ""] {
         let error = bench.call(&mut script, name, &[]).unwrap_err();
         assert_eq!(error.problem, Problem::UnknownFunction(name.into()));
+        assert!(!script.defines(name));
     }
+    assert!(script.defines("run"));
 }
 
 fn stopping(bench: &Bench) {
@@ -336,7 +338,9 @@ fn time_limit(bench: &Bench) {
     assert!(start.elapsed() < MUCH_LATER);
 
     let source = bench.scripts.endless;
-    let mut script = bench.load(source, SHORT, &mut Calls::new()).unwrap();
+    // Loading may take longer than a call.
+    let mut script = bench.start(source);
+    script.set_time_limit(SHORT.time);
     // The limit is for each call, so waiting between them takes nothing from it.
     std::thread::sleep(SHORT.time);
     let start = Instant::now();

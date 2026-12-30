@@ -45,7 +45,7 @@ impl Parameter {
         match value.kind() {
             None if self.optional => Ok(()),
             None => Err(format!("`{name}` is missing, it must be: {expected}")),
-            Some(found) if found != expected => {
+            Some(found) if found != expected && expected != Kind::Any => {
                 Err(format!("`{name}` must be: {expected}, not: {found}"))
             }
             Some(_) if !value.is_finite() => Err(format!("`{name}` is not a finite number")),

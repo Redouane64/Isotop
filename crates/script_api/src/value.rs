@@ -29,10 +29,12 @@ pub enum Kind {
     Text,
     Vector,
     Entity,
+    /// A value of any of these kinds.
+    Any,
 }
 
 impl Value {
-    /// `None` for [`Value::Nothing`].
+    /// Never [`Kind::Any`], and `None` for [`Value::Nothing`].
     pub fn kind(&self) -> Option<Kind> {
         match self {
             Self::Nothing => None,
@@ -62,6 +64,7 @@ impl fmt::Display for Kind {
             Self::Text => "text",
             Self::Vector => "vector",
             Self::Entity => "entity",
+            Self::Any => "any value",
         })
     }
 }

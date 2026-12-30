@@ -1,17 +1,61 @@
 # Scripts
 
-Scripts are written in [Luau](https://luau.org), a small typed language made for games. No game runs them yet: [functions of the world](https://github.com/Redouane64/Isotop/issues/37) come first. The crate `script_luau` can already load and call them.
+Scripts define what entities in a map do, without any Rust. They are text files in the `scripts` folder of a [project](projects.md), written in [Luau](https://luau.org), a small typed language made for games. They run on the server, and players see what they do.
+
+The programs that you can download don't contain Luau yet. [Build them with it](#building-it) to try this.
+
+## Your first script
+
+This makes a pillar that sinks into the floor when a player uses it, and comes back later. Save it as `scripts/pillar.luau`:
 
 ```luau
-local visitors = 0
+entity_type("pillar", "Sinks into the floor for a while when a player uses it")
+needs_shapes()
+property("depth", 1.9, "How far it sinks, in metres")
+property("wait", 3, "Seconds until it comes back")
+state("uses", 0, "How often players have used it")
 
-function greet(name)
-	visitors += 1
-	return `Hello {name}, you are number {visitors}`
+function used(self)
+	set(self, "uses", get(self, "uses") + 1)
+	move_to(self, vector.create(0, 0, -get(self, "depth")), 4)
+	set_timer(self, get(self, "wait"))
+	log(`{name(self)} was used`)
+end
+
+function timer(self)
+	move_to(self, vector.zero, 4)
 end
 ```
 
-The engine calls the global functions of a script, here `greet`. What is outside a function runs once, when the script is loaded. Each script has its own variables, and none sees those of another.
+Then put one into a [map](maps.md):
+
+```text
+entity pillar name pillar wait 2
+box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity pillar
+```
+
+`isotope-editor compile-map --folder my-game` says whether the script and the map fit together, and `isotope-game --project my-game` plays it. Press E in front of the pillar.
+
+A script defines one type. The part outside its functions describes the type, and the engine calls these functions, if the script has them, with the entity:
+
+| Function | When |
+|---|---|
+| `activated(self)` | Something activated it, such as a button. Others can only link to types with this function. |
+| `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off. |
+| `timer(self)` | The time given to `set_timer` is over |
+| `tick(self)` | At every step of the game, 60 times a second. Leave it out if you can. |
+
+[Functions for scripts](script-functions.md) lists everything that they can call.
+
+**Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
+
+## Mistakes
+
+The log names the file and the line, and `compile-map` lists what it finds without playing:
+
+    scripts/pillar.luau:10: `set_timer`: `seconds` must be: number, not: text
+
+A script that can't be loaded is left out, so the map has no entities of its type. A mistake later ends only that call. A changed script is read when the game starts again.
 
 ## What a script can use
 
@@ -24,7 +68,15 @@ Positions are Luau's own `vector`. A script can keep an entity, compare it and u
 
 ## Limits
 
-The engine gives every script a time for each call and an amount of memory. A script that takes more is stopped for good, also if it catches its errors. Some functions have limits of their own, because Luau can't interrupt them:
+The server never waits long for scripts:
+
+- **Time:** all scripts together get 4 of the 16.7 milliseconds of a step. When they are over, the other entities wait for the next step and go first there. So slow scripts run less often, but don't slow the game.
+- **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again after a rest. Its entities do nothing meanwhile. Each rest is twice as long as the last, up to about a minute, until the script has worked for a minute.
+- **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
+- **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
+- **The log:** 100 lines a minute for all scripts together.
+
+Some functions have limits of their own, because Luau can't interrupt them:
 
 - `string.find`, `match`, `gmatch`, `gsub` and `split`: the length of the text times the length of the pattern is at most 67,108,864 (2^26).
 - `string.format`, and every function between a script and the engine: at most 200 values.
@@ -38,8 +90,10 @@ Two things can still take longer than the time limit:
 
 ## Building it
 
-The Cargo feature `luau` adds scripts to a program, and is off for now:
+The Cargo feature `luau` adds scripts to a program, and needs a C++ compiler:
 
-    cargo run --release -p isotope_game --features luau
+    cargo run --release -p isotope_game --features luau -- --project my-game
+    cargo run --release -p isotope_server --features luau -- --project my-game
+    cargo run --release -p isotope_editor --features luau -- compile-map --folder my-game
 
-It needs a C++ compiler. On Linux, the program then also needs the C++ library `libstdc++.so.6`, which has to be solved before the feature is on by default.
+It is off, because on Linux the programs would then need more than a clean system has: the C++ library `libstdc++.so.6`, or version 2.38 of the C library. Setting `CXXSTDLIB_x86_64_unknown_linux_gnu` to `dylib:+verbatim=libstdc++.a` puts the C++ library into the program. But that library, as Ubuntu 24.04 has it, needs `__isoc23_strtoul`, which Ubuntu 22.04 lacks. Building the programs on Ubuntu 22.04 with that setting should solve both, but nobody has tried it.

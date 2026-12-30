@@ -15,7 +15,7 @@ use project::Workspace;
 use std::path::PathBuf;
 
 /// What this program is made of. Renderers are in order of preference, and Cargo
-/// features leave them out.
+/// features leave them and the scripting language out.
 pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "gl")]
     &render_gl::GlModule,
@@ -30,6 +30,8 @@ pub const MODULES: &[&dyn Module] = &[
     &ui::FontModule,
     &mechanisms::MechanismsModule,
     &mcp::McpModule,
+    #[cfg(feature = "luau")]
+    &script_luau::LuauModule,
 ];
 
 /// Every command of this program: those that modules put in the registry, those

@@ -102,7 +102,9 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 
 ## Add a function for scripts
 
-Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown. No game uses scripts yet.
+Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown.
+
+Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md).
 
 ## Add a scripting language
 
