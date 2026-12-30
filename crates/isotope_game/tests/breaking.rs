@@ -319,17 +319,19 @@ fn a_hundred_things_at_once_stay_within_the_limit() {
 
 /// Writes down what is played: which sound, and where.
 #[derive(Clone, Default)]
-struct Recorder(Arc<Mutex<(u32, Vec<(SoundId, Vec3)>)>>);
+struct Recorder {
+    sounds: u32,
+    played: Arc<Mutex<Vec<(SoundId, Vec3)>>>,
+}
 
 impl Audio for Recorder {
     fn create_sound(&mut self, _: &SoundData) -> Result<SoundId, AudioError> {
-        let mut state = self.0.lock().unwrap();
-        state.0 += 1;
-        Ok(SoundId(state.0))
+        self.sounds += 1;
+        Ok(SoundId(self.sounds))
     }
     fn play(&mut self, play: &Play) -> Result<PlayingId, AudioError> {
         let place = play.place.unwrap().position;
-        self.0.lock().unwrap().1.push((play.sound, place));
+        self.played.lock().unwrap().push((play.sound, place));
         Ok(PlayingId(0))
     }
     fn set_listener(&mut self, _: Listener) {}
@@ -377,7 +379,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
     Box::new(platform).run(window, &mut client).unwrap();
     // A click, three for machines and buttons, and then one for each kind.
     let wood = SoundId(5 + Kind::Wood as u32);
-    let played = &recorder.0.lock().unwrap().1;
+    let played = recorder.played.lock().unwrap();
     let [(sound, at)] = played[..] else {
         panic!("{played:?}");
     };
