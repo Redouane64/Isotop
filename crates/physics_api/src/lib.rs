@@ -111,6 +111,18 @@ pub struct Touched {
     pub ground: Option<usize>,
 }
 
+/// Where a small box meets a shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    /// How much of the way was free, from 0 to 1.
+    pub share: f32,
+    /// Out of the surface, with a length of 1. Zero if the box was already inside
+    /// something, and then `share` is 0 too.
+    pub normal: Vec3,
+    /// The mover it belongs to, if it can move.
+    pub mover: Option<usize>,
+}
+
 pub trait Physics {
     /// Moves a player by `seconds`. The same input always gives the same
     /// result, as long as the movers are in the same places. `others` are solid,
@@ -136,6 +148,11 @@ pub trait Physics {
 
     /// The mover that a player stands on.
     fn ridden(&self, player: &PlayerState) -> Option<usize>;
+
+    /// The first thing in the way of a small box, such as a broken piece, that
+    /// goes from `from` to `from + by`. `half` is half its size. Players are not
+    /// in the way.
+    fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact>;
 
     /// The mover that is first in the way of a look from `from` to `from + by`.
     /// `None` if there is nothing, or another part of the map comes first.

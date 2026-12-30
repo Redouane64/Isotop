@@ -31,7 +31,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::FRAC_PI_2;
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 7;
+pub const VERSION: u16 = 8;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;

@@ -8,6 +8,7 @@ use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move};
 use commands::{Context, Error, Pictures};
 use game_client::loading::Contents;
+use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
 use glam::Vec3;
@@ -171,7 +172,10 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             pictures[i] = Some(take(renderer.as_mut(), &scene, &now, &shots[i].2)?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
-            game.play(held)?;
+            game.play(held, |session, time| {
+                now.pieces
+                    .follow(session, time, |texture| scene.made_of(texture));
+            })?;
             now.time += Duration::from_secs_f32(held.seconds);
         }
     }
@@ -210,6 +214,8 @@ struct Now {
     movers: Vec<Vec3>,
     /// The player, once there is one.
     figure: Option<Figure>,
+    /// Of what broke.
+    pieces: Pieces,
 }
 
 impl Now {
@@ -223,6 +229,7 @@ impl Now {
             time,
             movers: Vec::new(),
             figure: None,
+            pieces: Pieces::default(),
         })
     }
 
@@ -280,7 +287,8 @@ fn take(
     // From the player's own eyes, the figure would hide everything.
     let figure = now.figure.clone().filter(|_| shot.position.is_some());
     let posed = scene.pose(figure.as_slice(), &now.movers);
-    let draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
+    let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
+    draws.extend(scene.piece_draws(Some(&view), &now.pieces, &now.movers));
     let frame = Frame {
         camera,
         clear: scene.background,

@@ -727,19 +727,33 @@ impl Physics for Classic {
         (0..self.movers.len()).find(|mover| self.rides(player, *mover))
     }
 
-    fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
-        let half = Vec3::splat(LOOK);
+    fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact> {
         let mut hit = Hit::nothing();
         self.fixed.sweep(from, from + by, half, &mut hit);
-        let mut seen = None;
+        let mut met = None;
         for (i, mover) in self.movers.iter().enumerate() {
             let before = hit.fraction;
             mover.sweep(from, from + by, half, &mut hit);
             if hit.fraction < before {
-                seen = Some(i);
+                met = Some(i);
             }
         }
-        seen.filter(|_| !hit.stuck)
+        if hit.stuck {
+            return Some(Contact {
+                share: 0.0,
+                normal: Vec3::ZERO,
+                mover: None,
+            });
+        }
+        hit.solid.map(|_| Contact {
+            share: hit.fraction,
+            normal: hit.normal,
+            mover: met,
+        })
+    }
+
+    fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
+        self.sweep(from, by, Vec3::splat(LOOK))?.mover
     }
 
     fn check_start(&self, position: Vec3) -> Result<(), BadStart> {

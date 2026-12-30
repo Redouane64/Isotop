@@ -13,7 +13,7 @@
 use crate::LoadMap;
 use crate::gait::{Footing, Gait};
 use crate::glide::Glide;
-use crate::movers::Movers;
+use crate::movers::{Break, Movers};
 use crate::scene::Figure;
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
@@ -352,6 +352,17 @@ impl Session {
     /// The map and what moves in it, for sounds.
     pub(crate) fn machines(&self) -> Option<(&Map, &Movers)> {
         self.world.as_ref().map(|w| (&*w.map, &w.movers))
+    }
+
+    /// What broke since the last call, and since this player joined.
+    pub fn take_breaks(&mut self) -> Vec<Break> {
+        let world = self.world.as_mut();
+        world.map_or_else(Vec::new, |world| world.movers.take_breaks())
+    }
+
+    /// What broken pieces bump into, as it is after the last tick.
+    pub fn physics(&self) -> Option<&dyn Physics> {
+        self.world.as_ref().map(|world| world.physics.as_ref())
     }
 
     /// This player as others would see them after the last tick. `yaw` is where
