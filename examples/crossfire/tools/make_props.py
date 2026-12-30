@@ -155,8 +155,8 @@ for side, x in (('west', -15.6), ('east', 15.6)):
 supply_crate('alley-1', -12.1, 38.1, 4.064, 0, 1.1, 'alley-3')
 supply_crate('alley-2', -13.45, 38.0, 4.064, 12, 1.0)
 supply_crate('alley-3', -12.05, 38.1, 5.164, -14, 0.8)
-supply_crate('store-1', 7.6, 13.5, 4.47, 7, 1.1)
-supply_crate('store-2', 8.85, 13.6, 4.47, -8, 0.8)
+supply_crate('store-1', 7.7, 13.45, 0, 7, 1.1)
+supply_crate('store-2', 8.95, 13.6, 0, -8, 0.8)
 supply_crate('upstairs-1', -25.0, 29.0, 8.128, -6, 1.0)
 
 for left, right in ((5.72, 7.29), (0.63, 1.6), (-1.6, -0.63)):

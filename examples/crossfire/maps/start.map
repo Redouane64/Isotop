@@ -1417,6 +1417,10 @@ box min 9.754 13.818 3.855  max 11.379 14.021 4.064  texture m6 fit
 box min 10.485 13.147 3.835  max 10.648 14.692 3.855  texture m25 fit turn 90
 box min 17.882 13.818 3.855  max 19.507 14.021 4.064  texture m6 fit
 box min 18.613 13.147 3.835  max 18.776 14.692 3.855  texture m25 fit turn 90
+box min 17.882 8.697 3.861  max 19.508 9.103 4.064  texture m0 tile 1.626
+box min 17.882 8.697 3.831  max 19.508 9.103 3.861  texture m18 fit
+box min 9.987 11.197 3.861  max 11.613 11.603 4.064  texture m0 tile 1.626
+box min 9.987 11.197 3.831  max 11.613 11.603 3.861  texture m18 fit
 box min 13.005 14.834 3.678  max 14.63 15.037 3.861  texture m6 fit
 box min 13.736 14.163 3.658  max 13.899 15.708 3.678  texture m25 fit turn 90
 box min -19.507 0 12.212  max -17.881 0.229 12.395  texture m6 fit
@@ -1789,6 +1793,8 @@ box min 13.6145 26.6195 12.355  max 15.2395 27.0255 12.385  texture m18 fit turn
 box min 19.507 26.01 12.355  max 21.133 26.416 12.385  texture m18 fit
 box min 20.317 26.797 7.489  max 21.943 27.203 7.519  texture m18 fit turn 90
 box min 17.787 21.497 7.489  max 19.413 21.903 7.519  texture m18 fit
+box min 10.787 33.497 3.861  max 12.413 33.903 4.064  texture m0 tile 1.626
+box min 10.787 33.497 3.831  max 12.413 33.903 3.861  texture m18 fit
 box min 17.337 35.397 3.831  max 18.963 35.803 3.861  texture m18 fit
 box min -24.1805 29.8705 12.355  max -22.5555 30.2765 12.385  texture m18 fit turn 90
 box min -19.3035 29.8705 12.355  max -17.6785 30.2765 12.385  texture m18 fit turn 90
@@ -2108,21 +2114,21 @@ box min -11.828 37.624 5.244  max -11.748 37.704 5.884  texture crate-beam tile 
 box min -11.654 38.322 5.244  max -11.574 38.402 5.884  texture crate-beam tile 0.8 entity alley-3 turn -14
 box min -12.352 38.496 5.244  max -12.272 38.576 5.884  texture crate-beam tile 0.8 entity alley-3 turn -14
 entity fragile  name store-1  speed 9
-box min 7.083 12.983 4.58  max 8.117 14.017 5.46  texture crate-boards fit entity store-1 turn 7
-box min 7.05 12.95 4.47  max 8.15 14.05 4.58  texture crate-boards tile 1.1 entity store-1 turn 7
-box min 7.05 12.95 5.46  max 8.15 14.05 5.57  texture crate-boards tile 1.1 entity store-1 turn 7
-box min 7.114 12.893 4.58  max 7.224 13.003 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
-box min 8.097 13.014 4.58  max 8.207 13.124 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
-box min 7.976 13.997 4.58  max 8.086 14.107 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
-box min 6.993 13.876 4.58  max 7.103 13.986 5.46  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 7.183 12.933 0.11  max 8.217 13.967 0.99  texture crate-boards fit entity store-1 turn 7
+box min 7.15 12.9 0  max 8.25 14 0.11  texture crate-boards tile 1.1 entity store-1 turn 7
+box min 7.15 12.9 0.99  max 8.25 14 1.1  texture crate-boards tile 1.1 entity store-1 turn 7
+box min 7.214 12.843 0.11  max 7.324 12.953 0.99  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 8.197 12.964 0.11  max 8.307 13.074 0.99  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 8.076 13.947 0.11  max 8.186 14.057 0.99  texture crate-beam tile 1.1 entity store-1 turn 7
+box min 7.093 13.826 0.11  max 7.203 13.936 0.99  texture crate-beam tile 1.1 entity store-1 turn 7
 entity fragile  name store-2  speed 9
-box min 8.474 13.224 4.55  max 9.226 13.976 5.19  texture crate-boards fit entity store-2 turn -8
-box min 8.45 13.2 4.47  max 9.25 14 4.55  texture crate-boards tile 0.8 entity store-2 turn -8
-box min 8.45 13.2 5.19  max 9.25 14 5.27  texture crate-boards tile 0.8 entity store-2 turn -8
-box min 8.403 13.254 4.55  max 8.483 13.334 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
-box min 9.116 13.153 4.55  max 9.196 13.233 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
-box min 9.217 13.866 4.55  max 9.297 13.946 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
-box min 8.504 13.967 4.55  max 8.584 14.047 5.19  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 8.574 13.224 0.08  max 9.326 13.976 0.72  texture crate-boards fit entity store-2 turn -8
+box min 8.55 13.2 0  max 9.35 14 0.08  texture crate-boards tile 0.8 entity store-2 turn -8
+box min 8.55 13.2 0.72  max 9.35 14 0.8  texture crate-boards tile 0.8 entity store-2 turn -8
+box min 8.503 13.254 0.08  max 8.583 13.334 0.72  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 9.216 13.153 0.08  max 9.296 13.233 0.72  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 9.317 13.866 0.08  max 9.397 13.946 0.72  texture crate-beam tile 0.8 entity store-2 turn -8
+box min 8.604 13.967 0.08  max 8.684 14.047 0.72  texture crate-beam tile 0.8 entity store-2 turn -8
 entity fragile  name upstairs-1  speed 9
 box min -25.47 28.53 8.228  max -24.53 29.47 9.028  texture crate-boards fit entity upstairs-1 turn -6
 box min -25.5 28.5 8.128  max -24.5 29.5 8.228  texture crate-boards tile 1 entity upstairs-1 turn -6
