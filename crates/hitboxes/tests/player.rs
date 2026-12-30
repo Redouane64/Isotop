@@ -187,12 +187,13 @@ fn a_text_file_changes_hitboxes() {
     let head = body.hitboxes().iter().find(large).unwrap();
     assert_eq!((head.part, head.min), (BodyPart::Head, Vec3::splat(-0.1)));
     let stands = figure("idle", 0.0);
-    let part = |height| shoot(&body, &stands, 0.0, height).map(|hit| hit.part);
-    assert_eq!(part(1.0), Some(BodyPart::Legs));
+    let part = |body| shoot(body, &stands, 0.0, 0.9).map(|hit| hit.part);
+    assert_eq!(part(&found), Some(BodyPart::Stomach));
+    assert_eq!(part(&body), Some(BodyPart::Legs));
 
     for (file, expected) in [
         ("[tail]\nskip = true", "no bone \"tail\""),
-        ("[\"\\u0000\"]\nskip = true", "no bone \"\\u{0}\""),
+        ("[\"\\u0000\"]\nskip = true", "no bone \"\\0\""),
         ("[head]", "set part"),
         ("[head]\nskip = true\npart = \"head\"", "nothing else"),
         ("[head]\nmin = [0, 0, 0]", "only work together"),
