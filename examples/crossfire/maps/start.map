@@ -9,7 +9,7 @@ isotope-map 1
 #   City Compound & Lifts:         y =  -8 m to +42 m  (multi-story buildings & 4 lifts)
 
 ambient 32 34 40
-sky color 155 182 225  brightness 1.5  top 110 156 214  horizon 236 219 194  texture desert-sky
+sky color 155 182 225  brightness 1.5  top 42 112 200  horizon 176 143 130  texture desert-sky
 sun direction -0.42 0.52 -0.74  color 255 224 178  brightness 2.5
 
 # ---- Player spawns ----
