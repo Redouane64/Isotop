@@ -18,10 +18,10 @@ const MIN_AREA: f32 = 5e-4;
 const MIN_SIZE: f32 = 1e-3;
 /// Pictures that are shifted by less than this part of them look the same.
 const SAME_PLACE: f32 = 0.01;
-/// How many pairs of shapes are looked at.
-const MAX_WORK: usize = 10_000_000;
-/// The work for two faces that may overlap, compared to that for two shapes.
-const FACE_WORK: usize = 100;
+/// How many pairs of faces are looked at.
+const MAX_WORK: usize = 100_000_000;
+/// The work for two faces that may overlap, compared to that for any two.
+const FACE_WORK: usize = 1000;
 
 /// Two shapes that never move, with faces in the same place.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,14 +47,14 @@ pub fn flickers(map: &Map, see_through: &[bool], visibility: &Visibility) -> Vec
     let mut cuts = Cuts::default();
     let mut work = 0;
     let mut found = Vec::new();
-    for (i, first) in map.brushes.iter().enumerate() {
+    'search: for (i, first) in map.brushes.iter().enumerate() {
         let (min, max) = first.bounds();
         let near = all.near(min - TOUCH, max + TOUCH);
         work += near.len();
         for j in near.into_iter().filter(|j| *j > i) {
-            for (a, b) in same_planes(first, &map.brushes[j]) {
+            for (a, b) in same_planes(first, &map.brushes[j], &mut work) {
                 if work >= MAX_WORK {
-                    break;
+                    break 'search;
                 }
                 work += FACE_WORK;
                 let shared = shared(a, b);
@@ -79,9 +79,9 @@ pub fn flickers(map: &Map, see_through: &[bool], visibility: &Visibility) -> Vec
                     });
                 }
             }
-        }
-        if work >= MAX_WORK {
-            break;
+            if work >= MAX_WORK {
+                break 'search;
+            }
         }
     }
     found.sort_by(|a, b| b.area.total_cmp(&a.area));
@@ -110,8 +110,14 @@ fn seen(map: &Map, visibility: &Visibility) -> Option<Areas> {
     }
 }
 
-/// Faces in about the same plane that face the same way and may overlap.
-fn same_planes<'a>(a: &'a Brush, b: &'a Brush) -> impl Iterator<Item = (&'a Face, &'a Face)> {
+/// Faces in about the same plane that face the same way and may overlap. Counts all
+/// that it compares.
+fn same_planes<'a>(
+    a: &'a Brush,
+    b: &'a Brush,
+    work: &mut usize,
+) -> impl Iterator<Item = (&'a Face, &'a Face)> + use<'a> {
+    *work += a.faces().len() * b.faces().len();
     let pairs = a
         .faces()
         .iter()
@@ -243,6 +249,17 @@ mod tests {
         assert_eq!(find(&room), []);
         let open = room.replace("box min -4 -4 3 max 4 4 4 texture a\n", "");
         assert!(!find(&open).is_empty());
+    }
+
+    #[test]
+    fn every_pair_of_faces_is_work() {
+        let round = "cylinder min 0 0 0 max 1 1 1 sides 30 texture a\n";
+        let text = format!("isotope-map 1\nspawn at 0 0 0\n{round}{round}");
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        let mut work = 0;
+        let pairs = same_planes(&map.brushes[0], &map.brushes[1], &mut work);
+        assert_eq!(pairs.count(), 0);
+        assert_eq!(work, 32 * 32);
     }
 
     #[test]
