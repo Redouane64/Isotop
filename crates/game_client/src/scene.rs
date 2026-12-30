@@ -8,6 +8,7 @@ use crate::loading::{Contents, Surface};
 use crate::model;
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
+use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
 use assets::{Assets, Model, Texture};
@@ -37,8 +38,9 @@ pub struct Scene {
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
     model: Option<Arc<Model>>,
-    /// What is behind everything else: the color of the sky.
-    pub background: [f32; 3],
+    /// What is behind everything else.
+    pub sky: Option<Sky>,
+    backdrop: Option<Backdrop>,
     /// `None` once a surface has become transparent that was not when the map was
     /// opened, because everything behind it may be visible then.
     visibility: Option<Visibility>,
@@ -154,6 +156,7 @@ impl Scene {
                 part,
             });
         }
+        let shown_sky = sky.as_ref().map(|sky| sky.show(renderer)).transpose()?;
         let is_lit = player.is_some() || parts.iter().any(|shown| shown.part.mover.is_some());
         let lit = parts.iter().filter(|_| is_lit);
         let floors = Floors::new(lit.map(|shown| &shown.part));
@@ -170,7 +173,8 @@ impl Scene {
             shapes: Shapes::new(renderer)?,
             figure,
             model: player,
-            background: sky,
+            sky: shown_sky,
+            backdrop: sky,
             visibility: Some(level.visibility),
             solid,
             waters,
@@ -216,6 +220,15 @@ impl Scene {
             if surface.texture.refresh() || is_new_texture {
                 let new = create_texture(renderer, surface.texture.get())?;
                 renderer.destroy_texture(std::mem::replace(id, new));
+            }
+        }
+        if let Some(backdrop) = &mut self.backdrop
+            && backdrop.refresh(assets)
+        {
+            let new = backdrop.show(renderer)?;
+            let old = self.sky.replace(new).and_then(|sky| sky.panorama);
+            if let Some(old) = old {
+                renderer.destroy_texture(old.texture);
             }
         }
         Ok(())

@@ -55,6 +55,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
     let Map {
         ambient,
         sky,
+        backdrop: _, // Lights up nothing.
         sun,
         brushes,
         movers,

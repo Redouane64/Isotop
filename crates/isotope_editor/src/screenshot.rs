@@ -317,7 +317,8 @@ fn take(
     }
     let frame = Frame {
         camera,
-        clear: scene.background,
+        clear: [0.0; 3],
+        sky: scene.sky,
         fog: scene.fog(camera.position),
         draws: &draws,
         overlay: &Overlay::default(),

@@ -103,10 +103,11 @@ The game describes what to draw, and the renderer decides how. The interface sit
 **What crosses the interface**
 
 - Meshes, textures and lightmaps, handed over once and then referred to by id
-- A short, fixed list of materials, such as lightmapped, unlit, model, sprite, water and sky. A [material file](materials.md) sets their transparency, glow, scale and movement.
+- A short, fixed list of materials, such as lightmapped, unlit, model, sprite and water. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
 - One order for blended surfaces, from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
+- The sky, which `Frame::sky` describes by its colors, the sun and a picture around the horizon
 - Fog, which `Frame::fog` describes by its color and distances
 - Each frame: a camera and a list of things to draw
 - A screenshot request, which tests and coding agents use
