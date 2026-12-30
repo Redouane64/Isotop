@@ -18,6 +18,9 @@ const MODULES: &[&dyn Module] = &[
     &net_noise::NoiseModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    // Shots hit the model of the players, whose file has pictures in it.
+    &texture_png::PngModule,
+    &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
@@ -89,6 +92,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
     let (entity_types, _) = maps.entity_types(&mut registry);
+    let assets = maps.assets(registry.take()?)?;
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
@@ -104,6 +108,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         entity_types,
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
+    server.set_player_body(hitboxes::Body::load(&assets));
     let start = Instant::now();
     loop {
         let wait = server.update(start.elapsed());

@@ -288,8 +288,7 @@ fn empties_on_bones_become_attachment_points() {
     let found = skeleton.attachments.iter();
     let found: Vec<_> = found.map(|a| (a.name.as_str(), a.bone)).collect();
     assert_eq!(found, [("holder", 1), ("hand", 1)]);
-    // As in `a_triangle_follows_its_bones`: 1.5 m along a bone that has turned
-    // and is 2 m high.
+    // 1.5 m along a bone that has turned by 90 degrees and is 2 m high.
     let written = model_gltf::write(&model);
     let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let again = model_gltf::import(&written, &modules.take().unwrap()).unwrap();

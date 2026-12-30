@@ -582,33 +582,52 @@ fn shaded(renderer: &mut dyn Renderer, color: [u32; 3]) -> Result<TextureId, Ren
     })
 }
 
+pub(crate) fn single_color(
+    renderer: &mut dyn Renderer,
+    [r, g, b]: [u8; 3],
+) -> Result<TextureId, RenderError> {
+    renderer.create_texture(&TextureData {
+        width: 1,
+        height: 1,
+        rgba: &[r, g, b, 255],
+        wrap: Wrap::Clamp,
+        has_smaller: false,
+    })
+}
+
 /// One metre wide around the origin, each side in the shade for its axis.
 fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    let half = Vec3::splat(0.5);
+    add_box(&mut vertices, &mut indices, -half, half);
+    renderer.create_mesh(&MeshData {
+        vertices: &vertices,
+        indices: &indices,
+    })
+}
+
+/// Each side shows the part of the texture for its axis.
+pub(crate) fn add_box(vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, min: Vec3, max: Vec3) {
     for axis in 0..3 {
-        for sign in [-0.5f32, 0.5] {
+        let (next, last) = ((axis + 1) % 3, (axis + 2) % 3);
+        for is_max in [false, true] {
             let first = vertices.len() as u32;
-            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            for (a, b) in [(min, min), (max, min), (max, max), (min, max)] {
                 let mut position = [0.0; 3];
-                position[axis] = sign;
-                position[(axis + 1) % 3] = a;
-                position[(axis + 2) % 3] = b;
+                position[axis] = if is_max { max[axis] } else { min[axis] };
+                position[next] = a[next];
+                position[last] = b[last];
                 vertices.push(Vertex {
                     position,
                     uv: [(axis as f32 + 0.5) / 3.0, 0.5],
                     light_uv: [0.0; 2],
                 });
             }
-            let order = if sign > 0.0 {
-                [0, 1, 2, 0, 2, 3]
-            } else {
-                [0, 2, 1, 0, 3, 2]
+            let order = match is_max {
+                true => [0, 1, 2, 0, 2, 3],
+                false => [0, 2, 1, 0, 3, 2],
             };
             indices.extend(order.map(|i| first + i));
         }
     }
-    renderer.create_mesh(&MeshData {
-        vertices: &vertices,
-        indices: &indices,
-    })
 }

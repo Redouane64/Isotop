@@ -92,6 +92,13 @@ impl Movers {
         Some(mover.entity)
     }
 
+    /// How far something with this position in `Map::movers` is from where the map
+    /// puts it.
+    pub fn place(&self, index: usize) -> Option<Vec3> {
+        let mover = self.list.iter().find(|mover| mover.index == index)?;
+        Some(mover.place)
+    }
+
     /// The entities that still have shapes, and the box around them now.
     pub fn places<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (EntityId, Bounds)> + 'a {
         self.list.iter().filter_map(|mover| {
