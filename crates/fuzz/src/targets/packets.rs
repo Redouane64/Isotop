@@ -153,6 +153,7 @@ pub fn to_client() -> Vec<ToClient> {
                     (mover, motion)
                 })
                 .collect(),
+            presses: vec![(1, others); usize::from(others).min(MAX_PRESSES)],
         },
     };
     vec![

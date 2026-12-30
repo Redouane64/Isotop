@@ -10,6 +10,7 @@
 //! those.
 
 use crate::glide::Glide;
+use game_shared::protocol::Snapshot;
 use glam::Vec3;
 use physics_api::{Motion, Physics, PlayerState};
 use std::collections::VecDeque;
@@ -24,6 +25,8 @@ pub struct Movers {
     /// How far the server's ticks were ahead of the numbers of the commands they
     /// ran, in the last snapshots.
     leads: VecDeque<i64>,
+    /// The buttons pressed lately, and at which of the server's ticks.
+    presses: Vec<(usize, u32)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -39,18 +42,17 @@ impl Movers {
             list: vec![Mover::default(); count],
             tick: 0,
             leads: VecDeque::new(),
+            presses: Vec::new(),
         }
     }
 
     /// Goes back to the moment of a snapshot, and learns what it says.
-    pub fn apply(
-        &mut self,
-        physics: &mut dyn Physics,
-        tick: u32,
-        command: u32,
-        motions: &[(u16, Motion)],
-    ) {
-        for (index, motion) in motions {
+    pub fn apply(&mut self, physics: &mut dyn Physics, snapshot: &Snapshot) {
+        let (tick, command) = (snapshot.tick, snapshot.command);
+        let presses = snapshot.presses.iter();
+        let presses = presses.map(|(i, ago)| (usize::from(*i), tick.saturating_sub((*ago).into())));
+        self.presses = presses.collect();
+        for (index, motion) in &snapshot.motions {
             if let Some(mover) = self.list.get_mut(usize::from(*index)) {
                 mover.motion = *motion;
             }
@@ -114,6 +116,19 @@ impl Movers {
 
     pub fn place(&self, mover: usize) -> Option<Vec3> {
         self.list.get(mover).map(|mover| mover.place)
+    }
+
+    pub fn motions(&self) -> impl Iterator<Item = Motion> {
+        self.list.iter().map(|mover| mover.motion)
+    }
+
+    /// The server's tick at which movers are shown now.
+    pub fn tick(&self) -> u32 {
+        self.tick
+    }
+
+    pub fn presses(&self) -> &[(usize, u32)] {
+        &self.presses
     }
 
     pub fn view(&self, left: f32) -> Vec<Vec3> {

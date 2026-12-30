@@ -15,6 +15,9 @@ pub struct Body {
     /// Someone was in the way during the last step. The program that runs the
     /// world then replaces the motion with standing still.
     pub blocked: bool,
+    /// The last tick at which it worked as a button. Logic sets this so that
+    /// players hear it.
+    pub pressed: Option<u32>,
 }
 
 impl Body {
@@ -24,6 +27,7 @@ impl Body {
             bounds,
             motion: Motion::default(),
             blocked: false,
+            pressed: None,
         }
     }
 }

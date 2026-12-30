@@ -508,6 +508,7 @@ impl Server {
             })
             .collect();
         let motions = self.movers.news(self.tick);
+        let presses = self.movers.presses(self.tick, &self.world);
         let mut packets = Vec::new();
         for (id, player) in self.players.iter().enumerate() {
             let Some(player) = player else { continue };
@@ -520,6 +521,7 @@ impl Server {
                     you: player.state,
                     others: others.copied().collect(),
                     motions: motions.clone(),
+                    presses: presses.clone(),
                 },
             };
             packets.push((player.address, message));

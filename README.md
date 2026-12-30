@@ -4,7 +4,7 @@ A modular game engine, and a first-person game built with it, inspired by Half-L
 
 ![Six players in a pump station, with a train above the water and an open door to a reactor](docs/screenshots/multiplayer.png)
 
-This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. The only sound so far is a click for the use key. There is no shooting or visual editor yet.
+This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. There is no shooting or visual editor yet.
 
 | | |
 |---|---|
@@ -53,7 +53,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
-| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md) |
+| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds) |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
 | `script_api` | Interface for scripting languages, not used by the game yet: `script_checks` tests a language, `script_toy` is one for tests |

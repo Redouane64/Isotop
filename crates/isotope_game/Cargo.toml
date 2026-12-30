@@ -44,6 +44,7 @@ project.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
+sound_wav.workspace = true
 texture_png.workspace = true
 tracing.workspace = true
 ui.workspace = true
