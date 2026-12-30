@@ -10,3 +10,6 @@ license = "MIT"
 # The map that opens first.
 start_map = "maps/start.map"
 modules = []
+
+# The first is the one a game starts with. V chooses the next.
+cameras = ["first_person", "follow", "shoulder"]

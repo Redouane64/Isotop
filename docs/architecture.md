@@ -82,7 +82,7 @@ Each part has an interface, a first version we build now, and room for others la
 | Networking | Our own UDP protocol, encrypted with Noise | Relay services, WebSockets |
 | File formats | Our text maps, glTF models | Other map and model formats |
 | Editor | Map editing | New tools, panels and importers |
-| Game | First-person shooter | Third person, other kinds of game |
+| Game | First-person shooter, with cameras for third person | Other cameras and kinds of game |
 
 Modules work in two ways:
 
@@ -242,6 +242,15 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
 
 Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
+
+## Cameras
+
+A camera is a module behind the interface in `camera_api`. For every picture, it gets the player's eyes, where they look and the physics, and says where the camera is and whether to draw the player's own model. A game can add cameras, replace one or leave out those of the engine. [`cameras` in `isotope.toml`](projects.md#project-settings) says which ones players can choose.
+
+- **Only the picture changes.** The server knows nothing of the camera, and the player hears with their own ears.
+- **Walls.** The camera is a box of 30 cm on an arm. The physics says how far it can go, so it stays out of all that players can't walk through. A wall in the way shortens the arm at once. Afterwards it gets longer slowly.
+- **No jumps.** The arm also looks to its sides and at where the player will be soon, and gets shorter before a corner is in the way. Someone who starts to run right beside a corner can still make it jump, because the other choice is to show the inside of the wall.
+- **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. Weapons can aim the same way.
 
 ## Models and animation from Blender
 

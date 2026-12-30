@@ -20,7 +20,7 @@ Then play it with `isotope-game --project my-game`.
 | `check-project` | Checks its settings, its folders and that the start map exists |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each |
-| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
+| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
@@ -45,6 +45,7 @@ Then play it with `isotope-game --project my-game`.
 - `--output` is the picture after all moves. `--also` adds up to 8 others from the same game, and `after` says how many moves come before each one. 0 is the moment when the player has appeared.
 - A move with `"use": true` presses the use key. `facing` and `pitch` aim at what to use.
 - Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, but not the crosshair and the numbers. From a chosen place, the player is in it too.
+- `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
 - The same command gives the same picture each time.
 - If one picture can't be saved, none is.
 

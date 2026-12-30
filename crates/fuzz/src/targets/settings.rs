@@ -19,6 +19,7 @@ author = "Ada \"A\" Lovelace"
 license = 'MIT'
 start_map = "maps/town/start.map"
 modules = [ "doors" , "lifts" ]
+cameras = [ "first_person" , "follow" ]
 texture_size = 1_024
 
 [models.small_prop]
@@ -74,6 +75,7 @@ pub const SETTINGS: Target = Target {
         "[[[[[[[[[[[[[[[[",
         "{a={a={a={a={a={a=",
         "start_map",
+        "cameras",
         "triangles",
         "mouse_sensitivity",
         "renderer",

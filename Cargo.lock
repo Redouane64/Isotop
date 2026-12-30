@@ -336,6 +336,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "camera_api"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "physics_api",
+]
+
+[[package]]
+name = "cameras"
+version = "0.1.0"
+dependencies = [
+ "camera_api",
+ "modules",
+ "physics_api",
+]
+
+[[package]]
 name = "cc"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -937,6 +954,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "audio_api",
+ "camera_api",
  "content",
  "game_shared",
  "getrandom 0.3.4",
@@ -1245,6 +1263,8 @@ name = "isotope_editor"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "camera_api",
+ "cameras",
  "commands",
  "content",
  "diagnostics",
@@ -1290,6 +1310,8 @@ dependencies = [
  "audio_api",
  "audio_mixer",
  "audio_silent",
+ "camera_api",
+ "cameras",
  "content",
  "diagnostics",
  "game_client",
