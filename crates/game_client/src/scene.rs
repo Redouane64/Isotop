@@ -6,6 +6,8 @@
 use crate::floors::{Floors, shares};
 use crate::loading::{Contents, Surface};
 use crate::model;
+use crate::pieces::{Kind, Pieces};
+use crate::shapes::Shapes;
 use crate::view::View;
 use assets::{Assets, Model, Playing, Texture};
 use glam::{Mat4, Vec2, Vec3};
@@ -23,10 +25,13 @@ use std::time::Duration;
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
     parts: Vec<ShownPart>,
-    /// The pictures of the lightmaps, for the light on `model`. Empty without it.
+    /// The pictures of the lightmaps, for the light on `model` and on broken
+    /// pieces. Empty if there can be neither.
     pages: Vec<Vec<u8>>,
-    /// Where to look in `parts` for that light. Empty without `model`.
+    /// Where to look in `parts` for that light. Empty like `pages`.
     floors: Floors,
+    /// What broken pieces look like.
+    shapes: Shapes,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
@@ -152,7 +157,8 @@ impl Scene {
                 part,
             });
         }
-        let lit = parts.iter().filter(|_| player.is_some());
+        let is_lit = player.is_some() || parts.iter().any(|shown| shown.part.mover.is_some());
+        let lit = parts.iter().filter(|_| is_lit);
         let floors = Floors::new(lit.map(|shown| &shown.part));
         tracing::info!(
             meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
@@ -162,11 +168,9 @@ impl Scene {
         Ok(Self {
             surfaces: shown,
             parts,
-            pages: match player {
-                Some(_) => level.pages,
-                None => Vec::new(),
-            },
+            pages: if is_lit { level.pages } else { Vec::new() },
             floors,
+            shapes: Shapes::new(renderer)?,
             figure,
             model: player,
             background: sky,
@@ -339,11 +343,7 @@ impl Scene {
                     let pose = skeleton.mixed_pose(&figure.animations);
                     pose.matrices(skeleton)
                 }),
-                light: ModelLight {
-                    towards: LIGHT.normalize(),
-                    shadow: light * 0.45,
-                    direct: light * 0.65,
-                },
+                light: model_light(light),
             }
         };
         figures.iter().map(pose).collect()
@@ -425,6 +425,64 @@ impl Scene {
             }));
         }
         draws
+    }
+
+    /// The broken pieces, to draw together with `draws`, which describes `view` and
+    /// `movers`.
+    pub fn piece_draws(
+        &self,
+        view: Option<&View>,
+        pieces: &Pieces,
+        movers: &[Vec3],
+    ) -> Vec<Draw<'static>> {
+        let visible = view.and_then(|view| self.visible(view.eye));
+        let mut draws = Vec::new();
+        for piece in pieces.iter() {
+            let at = piece.position();
+            let bounds = (at - piece.reach(), at + piece.reach());
+            if view.is_some_and(|view| !self.may_show(view, visible, bounds)) {
+                continue;
+            }
+            let Some((surface, albedo)) = self.surfaces.get(piece.texture()) else {
+                continue;
+            };
+            let mut light = self.light(at, movers).unwrap_or(NO_FLOOR_LIGHT);
+            let (albedo, transparency) = match piece.kind() {
+                Kind::Glass => {
+                    light *= tint(surface.texture.get());
+                    (self.shapes.shard, Transparency::Blended)
+                }
+                _ => (*albedo, transparency(surface.material.get().transparency)),
+            };
+            draws.push(Draw {
+                mesh: self.shapes.mesh(piece),
+                material: Material::Model {
+                    albedo,
+                    transparency,
+                    light: model_light(light),
+                },
+                transform: piece.transform(),
+                bones: &[Mat4::IDENTITY],
+            });
+        }
+        draws
+    }
+}
+
+/// What color a texture has on the whole, as bright as possible.
+fn tint(texture: &Texture) -> Vec3 {
+    // Its smallest version is a single pixel.
+    let last = texture.rgba.last_chunk::<4>().copied().unwrap_or([255; 4]);
+    let color = Vec3::new(last[0].into(), last[1].into(), last[2].into());
+    color / color.max_element().max(1.0)
+}
+
+/// The light on something that moves, from the light on the floor below.
+fn model_light(floor: Vec3) -> ModelLight {
+    ModelLight {
+        towards: LIGHT.normalize(),
+        shadow: floor * 0.45,
+        direct: floor * 0.65,
     }
 }
 

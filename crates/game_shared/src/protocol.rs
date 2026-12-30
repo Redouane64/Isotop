@@ -18,8 +18,8 @@
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
-//! cannot read the traffic cannot guess. The traffic is not encrypted, so
-//! someone who can read it could still interfere.
+//! cannot read the traffic cannot guess. Between computers, `net_api::Secure`
+//! also encrypts all of these packets.
 //!
 //! Every packet starts with two fixed bytes, the protocol version and its kind.
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
@@ -32,7 +32,7 @@ use std::f32::consts::FRAC_PI_2;
 use world::{MAX_SOUNDS, Sound};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 10;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -113,7 +113,7 @@ pub struct Snapshot {
     pub you: PlayerState,
     pub others: Vec<Other>,
     /// How some of the map's movers move, each until a newer one arrives. Movers
-    /// that never left their place are not sent.
+    /// that never left their place are not sent. `Motion::broke` tells what broke.
     pub motions: Vec<(u16, Motion)>,
     /// The movers that were pressed as buttons lately, and how many ticks before
     /// `tick`. Each comes in several snapshots, because packets get lost.

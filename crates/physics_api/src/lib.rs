@@ -149,6 +149,11 @@ pub trait Physics {
     /// The mover that a player stands on.
     fn ridden(&self, player: &PlayerState) -> Option<usize>;
 
+    /// The first thing in the way of a small box, such as a broken piece, that
+    /// goes from `from` to `from + by`. `half` is half its size. Players are not
+    /// in the way.
+    fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact>;
+
     /// The mover that is first in the way of a look from `from` to `from + by`.
     /// `None` if there is nothing, or another part of the map comes first.
     /// Players are not in the way.

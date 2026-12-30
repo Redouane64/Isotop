@@ -7,6 +7,7 @@
 //! what starts and stops. The server only has to say which buttons were pressed.
 
 use crate::movers::Movers;
+use crate::pieces::Kind;
 use assets::{Assets, Sound};
 use audio_api::*;
 use content::Found;
@@ -19,6 +20,7 @@ use std::f32::consts::TAU;
 
 /// How far away machines can be heard, in metres.
 const MACHINE_RANGE: f32 = 22.0;
+const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
 /// Files that a server can name in one game. The project of the player has to have
 /// them, so this only bounds what others cost.
@@ -36,6 +38,8 @@ pub struct Sounds {
     start: FromFile,
     stop: FromFile,
     button: FromFile,
+    /// In the order of `Kind::ALL`.
+    breaks: [FromFile; 4],
     /// What the server has named so far.
     named: BTreeMap<String, FromFile>,
     /// For each mover of the map.
@@ -68,11 +72,13 @@ impl Sounds {
             samples: &click(RATE),
         })?;
         let mut load = |name| FromFile::load(audio.as_mut(), assets, name);
+        let [wood, glass, metal, stone] = Kind::ALL.map(|kind| format!("break-{}", kind.name()));
         Ok(Self {
             click,
             start: load("move-start")?,
             stop: load("move-stop")?,
             button: load("button")?,
+            breaks: [load(&wood)?, load(&glass)?, load(&metal)?, load(&stone)?],
             named: BTreeMap::new(),
             audio,
             heard: Vec::new(),
@@ -81,8 +87,9 @@ impl Sounds {
 
     /// Uses the newest version of every file.
     pub fn refresh(&mut self) -> Result<(), AudioError> {
-        let own = [&mut self.start, &mut self.stop, &mut self.button];
-        for sound in own.into_iter().chain(self.named.values_mut()) {
+        let machines = [&mut self.start, &mut self.stop, &mut self.button];
+        let own = machines.into_iter().chain(&mut self.breaks);
+        for sound in own.chain(self.named.values_mut()) {
             if sound.file.refresh() {
                 self.audio.destroy_sound(sound.id);
                 sound.id = create(self.audio.as_mut(), sound.file.get())?;
@@ -122,6 +129,22 @@ impl Sounds {
             volume: 1.0,
             group: Group::Effects,
             priority: 100,
+            repeat: false,
+        })?;
+        Ok(())
+    }
+
+    /// Something of this kind breaks here.
+    pub fn shatter(&mut self, kind: Kind, at: Vec3) -> Result<(), AudioError> {
+        self.audio.play(&Play {
+            sound: self.breaks[kind as usize].id,
+            place: Some(Place {
+                position: at,
+                range: BREAK_RANGE,
+            }),
+            volume: 1.0,
+            group: Group::Effects,
+            priority: 110,
             repeat: false,
         })?;
         Ok(())

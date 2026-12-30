@@ -3,6 +3,8 @@
 
 //! What players hear in `examples/test-level` when somebody closes the gate.
 
+mod unreliable;
+
 use assets::{Assets, Cache, Folder};
 use audio_api::*;
 use audio_mixer::Mixer;
@@ -18,11 +20,11 @@ use physics_api::Command;
 use platform_api::{Event, MouseButton, Platform, WindowOptions};
 use platform_test::Scripted;
 use std::f32::consts::FRAC_PI_2;
-use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use unreliable::Unreliable;
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
 const MAP: &[u8] = include_bytes!("../../../examples/test-level/maps/start.map");
@@ -83,56 +85,6 @@ impl Audio for Recorder {
     }
     fn move_to(&mut self, _: PlayingId, _: Vec3) {}
     fn set_volume(&mut self, _: Group, _: f32) {}
-}
-
-/// Once connected, loses every third packet, and delivers the others twice and
-/// out of order.
-struct Unreliable {
-    inner: Endpoint,
-    waiting: Vec<(Vec<u8>, SocketAddr)>,
-    received: usize,
-    delivered: usize,
-}
-
-impl Unreliable {
-    fn new(inner: Endpoint) -> Self {
-        Self {
-            inner,
-            waiting: Vec::new(),
-            received: 0,
-            delivered: 0,
-        }
-    }
-}
-
-impl Transport for Unreliable {
-    fn send(&mut self, to: SocketAddr, packet: &[u8]) -> io::Result<()> {
-        self.inner.send(to, packet)
-    }
-    fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>> {
-        while let Some((size, from)) = self.inner.receive(buffer)? {
-            self.received += 1;
-            if self.received <= 10 {
-                return Ok(Some((size, from)));
-            }
-            if !self.received.is_multiple_of(3) {
-                let packet = (buffer[..size].to_vec(), from);
-                self.waiting.extend([packet.clone(), packet]);
-            }
-        }
-        // A few always stay behind, to arrive after newer ones.
-        if self.waiting.len() <= 4 {
-            return Ok(None);
-        }
-        self.delivered += 1;
-        let next = self.delivered * 7 % self.waiting.len();
-        let (packet, from) = self.waiting.remove(next);
-        buffer[..packet.len()].copy_from_slice(&packet);
-        Ok(Some((packet.len(), from)))
-    }
-    fn address(&self) -> io::Result<SocketAddr> {
-        Transport::address(&self.inner)
-    }
 }
 
 /// The server and the players without ears.
@@ -291,7 +243,7 @@ fn the_gate_is_heard_where_it_is() {
     let cache = std::env::temp_dir().join(format!("isotope-gate-{}", std::process::id()));
     // In the bunker, first with the gate ahead and then on the right.
     let ahead = listen(0, 0.0, project(&cache));
-    let [_, start, stop, button] = ahead.lengths[..] else {
+    let [_, start, stop, button, ..] = ahead.lengths[..] else {
         panic!("{:?}", ahead.lengths);
     };
     let near = |place: Vec3| {
@@ -332,7 +284,7 @@ fn everything_is_heard_once_through_a_bad_connection_and_in_few_frames() {
         let heard = listen_through(0, 0.0, project(&cache), ticks, |endpoint| {
             Box::new(Unreliable::new(endpoint))
         });
-        let [_, start, stop, button] = heard.lengths[..] else {
+        let [_, start, stop, button, ..] = heard.lengths[..] else {
             panic!("{:?}", heard.lengths);
         };
         let at = |place: Vec3| {
@@ -350,7 +302,7 @@ fn everything_is_heard_once_through_a_bad_connection_and_in_few_frames() {
 fn without_sound_files_the_game_runs_on_in_silence() {
     let nothing = Assets::new(Vec::new(), Default::default(), None);
     let recording = listen(0, 0.0, nothing);
-    assert_eq!(recording.lengths[1..], [1, 1, 1]);
+    assert_eq!(recording.lengths[1..], [1; 7]);
     assert!(!recording.played.is_empty());
     assert_eq!(recording.loudness, [0.0; 2]);
 }

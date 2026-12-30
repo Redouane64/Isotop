@@ -14,13 +14,13 @@ use crate::LoadMap;
 use crate::ears::Ears;
 use crate::gait::{Footing, Gait};
 use crate::glide::Glide;
-use crate::movers::Movers;
+use crate::movers::{Break, Movers};
 use crate::scene::Figure;
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
-use net_api::{MAX_PACKET, Transport};
+use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -56,6 +56,7 @@ pub enum SessionError {
     Refused(Refusal),
     Map(Box<dyn Error>),
     OtherMap(String),
+    Untrusted(Untrusted),
     Lost,
     Closed,
 }
@@ -70,6 +71,7 @@ impl fmt::Display for SessionError {
             }
             Self::Map(e) => write!(f, "cannot load the server's map: {e}"),
             Self::OtherMap(name) => write!(f, "the server has another version of the map {name:?}"),
+            Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Closed => write!(f, "the server closed the connection"),
         }
@@ -259,10 +261,13 @@ impl Session {
             let (size, from) = match self.transport.receive(&mut buffer) {
                 Ok(Some(received)) => received,
                 Ok(None) => break,
-                Err(error) => {
-                    tracing::warn!(%error, "receiving failed");
-                    break;
-                }
+                Err(error) => match error.downcast() {
+                    Ok(untrusted) => return Err(SessionError::Untrusted(untrusted)),
+                    Err(error) => {
+                        tracing::warn!(%error, "receiving failed");
+                        break;
+                    }
+                },
             };
             if from != self.server {
                 continue;
@@ -365,6 +370,17 @@ impl Session {
     pub fn take_sounds(&mut self) -> Vec<world::Sound> {
         let world = self.world.as_mut();
         world.map_or_else(Vec::new, |world| world.ears.take())
+    }
+
+    /// What broke since the last call, and since this player joined.
+    pub fn take_breaks(&mut self) -> Vec<Break> {
+        let world = self.world.as_mut();
+        world.map_or_else(Vec::new, |world| world.movers.take_breaks())
+    }
+
+    /// What broken pieces bump into, as it is after the last tick.
+    pub fn physics(&self) -> Option<&dyn Physics> {
+        self.world.as_ref().map(|world| world.physics.as_ref())
     }
 
     /// This player as others would see them after the last tick. `yaw` is where

@@ -7,6 +7,7 @@ use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
 use game_client::gait::IDLE;
 use game_client::loading::Contents;
+use game_client::pieces::{MAX_PIECES, Pieces};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_client::view::View;
@@ -16,10 +17,15 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
+use net_api::{MAX_PACKET, Transport};
 use net_memory::Network;
+use net_noise::{Guest, Host, ServerKey};
 use physics_api::{Bounds, Command, PlayerState};
 use render_api::{Frame, Material, Overlay, Renderer, Target};
+use std::cell::Cell;
+use std::fmt::Write;
 use std::hint::black_box;
+use std::rc::Rc;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, World};
 
@@ -195,6 +201,58 @@ pub fn messages() -> Box<dyn FnMut()> {
     })
 }
 
+/// Encrypts and decrypts, on both sides, what a full server and its players
+/// send each other in one second.
+pub fn encryption() -> Box<dyn FnMut()> {
+    const INPUT: [u8; 288] = [1; 288];
+    const SNAPSHOT: [u8; MAX_PACKET] = [2; MAX_PACKET];
+    fn arrived(transport: &mut dyn Transport) -> usize {
+        let mut buffer = [0; MAX_PACKET];
+        let packets = std::iter::from_fn(|| transport.receive(&mut buffer).unwrap());
+        packets.filter(|(size, _)| *size > 0).count()
+    }
+    let network = Network::default();
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    let clock = now.clone();
+    let clock = Box::new(move || clock.get());
+    let mut host = Host::new(Box::new(endpoint), ServerKey::random().unwrap(), clock).unwrap();
+    let players = (0..MAX_PLAYERS).map(|_| {
+        // Faster would go over the limit, and slower lose the first ones.
+        now.set(now.get() + Duration::from_millis(600));
+        let endpoint = network.endpoint();
+        let own = endpoint.address();
+        let server = net_api::Server {
+            address,
+            name: "",
+            fingerprint: None,
+            folder: None,
+        };
+        let mut guest = Guest::new(Box::new(endpoint), server).unwrap();
+        guest.send(address, &INPUT).unwrap();
+        while arrived(&mut host) == 0 {
+            arrived(&mut guest);
+        }
+        (guest, own)
+    });
+    let mut players: Vec<_> = players.collect();
+    Box::new(move || {
+        for tick in 0..TICKS_PER_SECOND {
+            for (guest, _) in &mut players {
+                guest.send(address, &INPUT).unwrap();
+            }
+            assert_eq!(arrived(&mut host), players.len());
+            if tick.is_multiple_of(2) {
+                for (guest, own) in &mut players {
+                    host.send(*own, &SNAPSHOT).unwrap();
+                    assert_eq!(arrived(guest), 1);
+                }
+            }
+        }
+    })
+}
+
 /// A server and eight clients that play for five seconds, all in one.
 pub fn multiplayer() -> Box<dyn FnMut()> {
     const PLAYERS: usize = 8;
@@ -232,6 +290,65 @@ pub fn multiplayer() -> Box<dyn FnMut()> {
     // Joining loads the map, which is measured elsewhere.
     play(2 * TICKS_PER_SECOND);
     Box::new(move || play(5 * TICKS_PER_SECOND))
+}
+
+/// As many pieces as there can be fall onto a field with thousands of shapes and
+/// come to rest, in three seconds.
+pub fn pieces_field() -> Box<dyn FnMut()> {
+    let mut text = map::field(80);
+    for i in 0..8 {
+        let x = i * 6;
+        writeln!(text, "entity crate name c{i}").unwrap();
+        writeln!(
+            text,
+            "box min {x} 0 3 max {} 2 5 texture crate entity c{i}",
+            x + 2
+        )
+        .unwrap();
+    }
+    let load_map = move || map_text::parse(text.as_bytes()).unwrap();
+    let mut entity_types = EntityTypes::default();
+    let breaks = EntityType::new("crate", "Breaks after a second").needs_shapes();
+    let breaks = breaks.logic(
+        |world, id| match world.steps() / u64::from(TICKS_PER_SECOND) {
+            0 => Ok(()),
+            _ => world.shatter(id),
+        },
+    );
+    entity_types.register(breaks).unwrap();
+    let network = Network::default();
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let config = Config {
+        map: &load_map(),
+        map_name: "field".into(),
+        map_checksum: 1,
+        max_players: 1,
+        entity_types,
+    };
+    let physics = physics_classic::BACKEND;
+    let mut server = Server::new(Box::new(endpoint), physics, config).unwrap();
+    let load_map = Box::new(move |_: &str| Ok((load_map(), 1)));
+    let endpoint = Box::new(network.endpoint());
+    let mut client = Session::new(endpoint, address, physics, load_map).unwrap();
+    let mut pieces = Pieces::default();
+    let mut now = Duration::ZERO;
+    while pieces.iter().count() < MAX_PIECES {
+        now += TICK;
+        network.advance(TICK);
+        server.update(now);
+        client.update(now, Command::default()).unwrap();
+        pieces.follow(&mut client, now, |_| None);
+        assert!(now.as_secs() < 5);
+    }
+    Box::new(move || {
+        for _ in 0..180 {
+            now += Duration::from_secs(1) / 60;
+            pieces.follow(&mut client, now, |_| None);
+        }
+        let resting = pieces.iter().filter(|piece| piece.is_at_rest()).count();
+        assert!(resting > MAX_PIECES / 2, "{resting}");
+    })
 }
 
 /// Gets a map ready to draw. Without lamps, because calculating their light is

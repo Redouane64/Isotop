@@ -79,7 +79,7 @@ Each part has an interface, a first version we build now, and room for others la
 | Audio | Simple 3D sound | Other audio systems, reverb, voice chat |
 | Physics | Half-Life-style movement and collision | Ragdolls, vehicles, a full physics library |
 | Scripting | Luau | Other languages, through WebAssembly |
-| Networking | Our own UDP protocol | Relay services, WebSockets |
+| Networking | Our own UDP protocol, encrypted with Noise | Relay services, WebSockets |
 | File formats | Our text maps, glTF models | Other map and model formats |
 | Editor | Map editing | New tools, panels and importers |
 | Game | First-person shooter | Third person, other kinds of game |
@@ -227,7 +227,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | --- | --- | --- |
 | Moving parts | Doors, lifts, trains, buttons, triggers, delays | Built |
 | Using things | A use key for buttons, doors, levers and objects | Built for buttons, doors and lifts; [the rest planned](https://github.com/Redouane64/Isotop/issues/115) |
-| Breaking | Crates and glass break into pieces that fall, bounce and fade | Triggers can break objects; [pieces and hits planned](https://github.com/Redouane64/Isotop/issues/116) |
+| Breaking | Crates and glass break into pieces that fall, bounce and fade | [Built](maps.md#things-that-break) for touch and triggers; [hits, strength and items inside planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
 | Getting around | [Ladders](maps.md#ladders), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders built; the rest planned |
 | Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
@@ -237,7 +237,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
 
-Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
+Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
 
 ## Models and animation from Blender
 
@@ -375,7 +375,8 @@ The server decides everything, as in Half-Life. Clients send only their inputs, 
 - **Outages:** when an answer of the server is 0.3 seconds later than the last ones, the player stands still, and the client repeats its last commands about 3 times per second. The game goes on by itself when packets arrive again. After 10 seconds, the connection is lost.
 - **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
-- **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Abusive traffic](multiplayer-security.md) lists the limits and what is not protected yet, above all encryption.
+- **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
+- **Encryption:** everything between computers is encrypted with the Noise protocol, and players recognise a server by its key. A module wraps any transport, so another one can replace it. The same page says what this does not protect against.
 - **Downloads:** a server can send content and scripts, but never native code.
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.
 - **Limits:** each script has a memory cap and a time limit.

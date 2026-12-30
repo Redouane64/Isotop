@@ -26,6 +26,7 @@ struct Mover {
     index: usize,
     motion: Motion,
     place: Vec3,
+    is_gone: bool,
 }
 
 impl Movers {
@@ -36,6 +37,7 @@ impl Movers {
                 index: world.body(entity).ok()?.mover,
                 motion: Motion::default(),
                 place: Vec3::ZERO,
+                is_gone: false,
             })
         };
         Self {
@@ -63,11 +65,18 @@ impl Movers {
                     mover.place = to;
                 }
                 body.motion
+            } else if mover.is_gone {
+                continue;
             } else {
                 // The entity was removed, and its shapes with it.
-                mover.place = Motion::gone().at(tick);
+                let motion = match world.broken().contains(&mover.entity) {
+                    true => Motion::broken(mover.place, tick),
+                    false => Motion::gone(),
+                };
+                mover.is_gone = true;
+                mover.place = Motion::gone().end();
                 physics.place_mover(mover.index, mover.place);
-                Motion::gone()
+                motion
             };
             if motion != mover.motion {
                 mover.motion = motion;

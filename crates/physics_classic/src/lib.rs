@@ -383,6 +383,27 @@ impl Classic {
             ..*player
         })
     }
+
+    /// The first shape in the way of a small box, passing through those that it
+    /// starts in, and whether there are any of those.
+    fn first_contact(&self, from: Vec3, by: Vec3, half: Vec3) -> (Option<Contact>, bool) {
+        let mut hit = Hit::nothing();
+        self.fixed.sweep(from, from + by, half, &mut hit);
+        let mut met = None;
+        for (i, mover) in self.movers.iter().enumerate() {
+            let before = hit.fraction;
+            mover.sweep(from, from + by, half, &mut hit);
+            if hit.fraction < before {
+                met = Some(i);
+            }
+        }
+        let contact = hit.solid.map(|_| Contact {
+            share: hit.fraction,
+            normal: hit.normal,
+            mover: met,
+        });
+        (contact, hit.stuck)
+    }
 }
 
 /// One player's step: the world, and the others who are in the way.
@@ -727,19 +748,20 @@ impl Physics for Classic {
         (0..self.movers.len()).find(|mover| self.rides(player, *mover))
     }
 
-    fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
-        let half = Vec3::splat(LOOK);
-        let mut hit = Hit::nothing();
-        self.fixed.sweep(from, from + by, half, &mut hit);
-        let mut seen = None;
-        for (i, mover) in self.movers.iter().enumerate() {
-            let before = hit.fraction;
-            mover.sweep(from, from + by, half, &mut hit);
-            if hit.fraction < before {
-                seen = Some(i);
-            }
+    fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact> {
+        let (contact, stuck) = self.first_contact(from, by, half);
+        if stuck {
+            return Some(Contact {
+                share: 0.0,
+                normal: Vec3::ZERO,
+                mover: None,
+            });
         }
-        seen.filter(|_| !hit.stuck)
+        contact
+    }
+
+    fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
+        self.sweep(from, by, Vec3::splat(LOOK))?.mover
     }
 
     fn check_start(&self, position: Vec3) -> Result<(), BadStart> {
@@ -756,23 +778,7 @@ impl Physics for Classic {
     }
 
     fn trace(&self, from: Vec3, by: Vec3) -> Option<Contact> {
-        let half = Vec3::splat(LOOK);
-        let mut hit = Hit::nothing();
-        self.fixed.sweep(from, from + by, half, &mut hit);
-        let mut met = None;
-        for (i, mover) in self.movers.iter().enumerate() {
-            let before = hit.fraction;
-            mover.sweep(from, from + by, half, &mut hit);
-            if hit.fraction < before {
-                met = Some(i);
-            }
-        }
-        // A shape around the start only sets `stuck`.
-        hit.solid.map(|_| Contact {
-            share: hit.fraction,
-            normal: hit.normal,
-            mover: met,
-        })
+        self.first_contact(from, by, Vec3::splat(LOOK)).0
     }
 }
 
@@ -1392,6 +1398,26 @@ mod tests {
         // From inside a shape nothing can be seen.
         world.place_mover(1, Vec3::X * -4.1);
         assert_eq!(look(&world, 5.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_small_box_meets_what_is_first_in_its_way() {
+        let mut world = world(
+            "entity door name door
+            box min 2 -1 0 max 3 1 2 texture a entity door",
+        );
+        let half = Vec3::splat(0.1);
+        let at = Vec3::new(0.0, 0.0, 1.0);
+        let sweep = |world: &Classic, from, by| world.sweep(from, by, half);
+        assert_eq!(sweep(&world, at, Vec3::X), None);
+        let door = sweep(&world, at, Vec3::X * 4.0).unwrap();
+        assert!((door.share * 4.0 - 1.9).abs() < 0.01);
+        assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
+        let floor = sweep(&world, at, Vec3::NEG_Z * 2.0).unwrap();
+        assert_eq!((floor.normal, floor.mover), (Vec3::Z, None));
+        world.place_mover(0, Vec3::X * -2.5);
+        let stuck = sweep(&world, at, Vec3::X).unwrap();
+        assert_eq!((stuck.share, stuck.normal), (0.0, Vec3::ZERO));
     }
 
     #[test]

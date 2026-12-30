@@ -57,6 +57,8 @@ pub struct World {
     players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sounds: Vec<Sound>,
+    /// What broke during the last step.
+    broken: Vec<EntityId>,
     /// What links have started during this step.
     pub(crate) activations: usize,
     /// How often the logic of an entity began to fail.
@@ -82,6 +84,7 @@ impl World {
             players: Vec::new(),
             physics: None,
             sounds: Vec::new(),
+            broken: Vec::new(),
             activations: 0,
             failures: 0,
             left_out: 0,
@@ -145,6 +148,18 @@ impl World {
             self.free.push(id.index);
         }
         Ok(())
+    }
+
+    /// Like `remove`, but players see and hear its shapes break into pieces.
+    pub fn shatter(&mut self, id: EntityId) -> Result<(), Error> {
+        self.remove(id)?;
+        self.broken.push(id);
+        Ok(())
+    }
+
+    /// What `shatter` removed since the last step began.
+    pub fn broken(&self) -> &[EntityId] {
+        &self.broken
     }
 
     pub fn contains(&self, id: EntityId) -> bool {
@@ -274,6 +289,7 @@ impl World {
     pub fn step(&mut self) {
         self.activations = 0;
         self.sounds.clear();
+        self.broken.clear();
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
         for id in ids {

@@ -16,6 +16,8 @@ const GIT_ATTRIBUTES: &str = "* text=auto\n";
 const GIT_IGNORE: &str = "\
 # Written by Isotope while it runs.
 /logs/
+# The secret key of a server that was started here.
+server.key
 # Blender's backups.
 *.blend1
 ";

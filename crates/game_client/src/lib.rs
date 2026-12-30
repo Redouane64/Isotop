@@ -10,9 +10,11 @@ pub mod gait;
 mod glide;
 pub mod loading;
 pub mod model;
-mod movers;
+pub mod movers;
+pub mod pieces;
 pub mod scene;
 pub mod session;
+mod shapes;
 mod sounds;
 pub mod view;
 mod views;
@@ -25,6 +27,7 @@ use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
 use physics_api::Command;
+use pieces::Pieces;
 use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
 use scene::Scene;
@@ -85,6 +88,7 @@ pub struct Client {
     debug_view: DebugView,
     loading: Option<Loading>,
     scene: Option<Scene>,
+    pieces: Pieces,
     held: HashSet<Key>,
     looking: bool,
     mouse_speed: f32,
@@ -116,6 +120,7 @@ impl Client {
             debug_view: DebugView::default(),
             loading: None,
             scene: None,
+            pieces: Pieces::default(),
             held: HashSet::new(),
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
@@ -284,16 +289,23 @@ impl App for Client {
                 for sound in self.session.take_sounds() {
                     self.sounds.play(&self.assets, &sound)?;
                 }
+                let made_of = |texture| scene.made_of(texture);
+                for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
+                    self.sounds.shatter(kind, at)?;
+                }
                 let camera = scene::camera(eye, self.yaw, self.pitch);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (figures, movers) = (self.session.figures(now), self.session.movers(now));
                 posed = scene.pose(&figures, &movers);
-                (camera, scene.draws(Some(&view), &posed, &movers, now))
+                let mut draws = scene.draws(Some(&view), &posed, &movers, now);
+                draws.extend(scene.piece_draws(Some(&view), &self.pieces, &movers));
+                (camera, draws)
             }
             _ => {
-                // Nobody hears a game that is not there yet.
+                // Whoever still waits for the map hears and sees nothing.
                 self.session.take_sounds();
+                self.session.take_breaks();
                 if let Some(loading) = &self.loading {
                     views::loading(&mut self.ui, screen, loading.progress());
                 }
