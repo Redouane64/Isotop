@@ -165,6 +165,9 @@ impl TextureData<'_> {
 /// and more makes it brighter, as in the middle of a spotlight.
 pub const MAX_LIGHT: f32 = 255.0 / 128.0;
 
+/// How far `Material::Water` moves its picture back and forth, in pictures.
+pub const WAVE: f32 = 0.04;
+
 /// A closed list: each entry is something every backend must implement.
 #[derive(Clone, Copy, Debug)]
 pub enum Material {
@@ -181,6 +184,19 @@ pub enum Material {
         /// The albedo is read at the mesh's `uv` times `uv_scale` plus `uv_offset`.
         uv_scale: f32,
         uv_offset: [f32; 2],
+    },
+    /// The surface of water, which is level and can be seen from both sides, if the
+    /// mesh has triangles for both. The albedo is read at `at + WAVE * sin(TAU *
+    /// (at.yx + wave))`, where `at` is the mesh's `uv` times `uv_scale` plus
+    /// `uv_offset`. Its light is as for `Lightmapped`, and it is always blended.
+    Water {
+        albedo: TextureId,
+        lightmap: TextureId,
+        glow: f32,
+        uv_scale: f32,
+        uv_offset: [f32; 2],
+        /// From 0 to 1, where the waves are on their way to the next ones.
+        wave: f32,
     },
     /// The color of the albedo times `light`. For meshes from `create_model_mesh`,
     /// which take no other material.
@@ -221,6 +237,7 @@ impl Material {
     pub fn transparency(&self) -> Transparency {
         match self {
             Self::Unlit { .. } => Transparency::None,
+            Self::Water { .. } => Transparency::Blended,
             Self::Lightmapped { transparency, .. } | Self::Model { transparency, .. } => {
                 *transparency
             }
@@ -272,9 +289,32 @@ impl Camera {
     }
 }
 
+/// Hides everything behind its color, more with the distance along the way the
+/// camera looks. Backends mix it into the color of each surface before that is
+/// blended, and not into the overlay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fog {
+    pub color: [f32; 3],
+    /// The share of the fog right in front of the camera, from 0 to 1. It grows
+    /// evenly from there.
+    pub near: f32,
+    /// In metres. From there on, nothing but the fog is left.
+    pub end: f32,
+}
+
+impl Fog {
+    /// Its share right in front of the camera, and how much it grows each metre.
+    /// Without fog, nothing.
+    pub fn shares(fog: Option<Self>) -> [f32; 2] {
+        fog.map_or([0.0; 2], |fog| [fog.near, (1.0 - fog.near) / fog.end])
+    }
+}
+
 pub struct Frame<'a> {
     pub camera: Camera,
+    /// What is seen where nothing is drawn. With fog, that is its color instead.
     pub clear: [f32; 3],
+    pub fog: Option<Fog>,
     pub draws: &'a [Draw<'a>],
     pub overlay: &'a Overlay,
 }
@@ -339,24 +379,47 @@ impl Overlay {
 }
 
 impl<'a> Frame<'a> {
+    /// The color of the picture before anything is drawn.
+    pub fn background(&self) -> [f32; 3] {
+        self.fog.map_or(self.clear, |fog| fog.color)
+    }
+
     /// The order in which every backend draws: first what is not blended, as
     /// listed. Then what is, from the furthest to the nearest. What counts is
     /// the distance from the camera to the `middle` of the mesh, wherever its
-    /// bones move it, and equally far
-    /// ones stay as listed. So a blended mesh should be one flat piece, and not
-    /// reach through another.
+    /// bones move it, and equally far ones stay as listed. So a blended mesh
+    /// should be one flat piece, and not reach through another.
+    ///
+    /// Water is level, so whatever is on its other side is behind it, however
+    /// large it is. Only what reaches through it can be wrong.
     pub fn in_order(&self, middle: impl Fn(MeshId) -> Option<Vec3>) -> Vec<&'a Draw<'a>> {
         let is_blended = |d: &&Draw| d.material.transparency() == Transparency::Blended;
         let (blended, mut order): (Vec<_>, Vec<_>) = self.draws.iter().partition(is_blended);
-        let distance = |draw: &Draw| {
+        let eye = self.camera.position;
+        let place = |draw: &'a Draw<'a>| {
             // Backends report a mesh that does not exist.
             let middle = middle(draw.mesh).unwrap_or_default();
-            let place = draw.transform.transform_point3(middle);
-            place.distance_squared(self.camera.position)
+            (draw.transform.transform_point3(middle), draw)
         };
-        let mut blended: Vec<_> = blended.into_iter().map(|d| (distance(d), d)).collect();
-        blended.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        order.extend(blended.into_iter().map(|(_, draw)| draw));
+        let blended: Vec<_> = blended.into_iter().map(place).collect();
+        let is_water = |draw: &Draw| matches!(draw.material, Material::Water { .. });
+        let waters = blended.iter().filter(|(_, draw)| is_water(draw));
+        let mut levels: Vec<f32> = waters.map(|(place, _)| place.z).collect();
+        levels.sort_by(f32::total_cmp);
+        levels.dedup();
+        // Twice the number of waters in front of it, and 1 more for water itself,
+        // because it is behind everything else that is behind the same ones.
+        let layer = |place: Vec3, draw: &Draw| {
+            let (low, high) = (place.z.min(eye.z), place.z.max(eye.z));
+            let between = levels.iter().filter(|&&z| low < z && z < high).count();
+            2 * between + usize::from(is_water(draw))
+        };
+        let mut blended: Vec<_> = blended
+            .into_iter()
+            .map(|(place, draw)| (layer(place, draw), place.distance_squared(eye), draw))
+            .collect();
+        blended.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        order.extend(blended.into_iter().map(|(.., draw)| draw));
         order
     }
 }
@@ -517,6 +580,7 @@ mod tests {
                 far: 10.0,
             },
             clear: [0.0; 3],
+            fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
         };
@@ -524,5 +588,64 @@ mod tests {
         let middle = |mesh| Some(Vec3::Y * if mesh == MeshId(6) { 20.0 } else { 0.0 });
         let order: Vec<_> = frame.in_order(middle).iter().map(|d| d.mesh.0).collect();
         assert_eq!(order, [2, 5, 6, 3, 1, 4]);
+    }
+
+    #[test]
+    fn water_is_in_front_of_all_that_is_on_its_other_side() {
+        let blended = |mesh, place: Vec3, is_water| Draw {
+            mesh: MeshId(mesh),
+            material: match is_water {
+                true => Material::Water {
+                    albedo: TextureId(1),
+                    lightmap: TextureId(1),
+                    glow: 0.0,
+                    uv_scale: 1.0,
+                    uv_offset: [0.0; 2],
+                    wave: 0.0,
+                },
+                false => Material::Model {
+                    albedo: TextureId(1),
+                    transparency: Transparency::Blended,
+                    light: ModelLight {
+                        towards: Vec3::Z,
+                        shadow: Vec3::ONE,
+                        direct: Vec3::ONE,
+                    },
+                },
+            },
+            transform: Mat4::from_translation(place),
+            bones: &[],
+        };
+        // The middles of the waters are far away, as those of large ones are.
+        let draws = [
+            blended(1, Vec3::new(50.0, 0.0, 0.0), true),
+            blended(2, Vec3::new(1.0, 0.0, 2.0), false),
+            blended(3, Vec3::new(9.0, 0.0, 2.0), false),
+            blended(4, Vec3::new(1.0, 0.0, -1.0), false),
+            blended(5, Vec3::new(-50.0, 0.0, -2.0), true),
+            blended(6, Vec3::new(1.0, 0.0, -3.0), false),
+        ];
+        let order = |height| {
+            let frame = Frame {
+                camera: Camera {
+                    position: Vec3::Z * height,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    fov_y: 1.0,
+                    near: 0.1,
+                    far: 10.0,
+                },
+                clear: [0.0; 3],
+                fog: None,
+                draws: &draws,
+                overlay: &Overlay::default(),
+            };
+            let order = frame.in_order(|_| Some(Vec3::ZERO));
+            order.iter().map(|draw| draw.mesh.0).collect::<Vec<_>>()
+        };
+        assert_eq!(order(3.0), [6, 5, 4, 1, 3, 2]);
+        assert_eq!(order(-4.0), [3, 2, 1, 4, 5, 6]);
+        // Between them, both are behind what is between them.
+        assert_eq!(order(-0.5), [3, 2, 6, 5, 1, 4]);
     }
 }

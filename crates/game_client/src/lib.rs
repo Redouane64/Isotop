@@ -18,6 +18,7 @@ mod shapes;
 mod sounds;
 pub mod view;
 mod views;
+mod water;
 
 use assets::Assets;
 use audio_api::Audio;
@@ -318,6 +319,7 @@ impl App for Client {
         let overlay = self.ui.finish(renderer.as_mut())?;
         renderer.render(&Frame {
             camera,
+            fog: self.scene.as_ref().and_then(|s| s.fog(camera.position)),
             clear: self
                 .scene
                 .as_ref()

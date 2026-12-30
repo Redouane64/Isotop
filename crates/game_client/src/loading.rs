@@ -6,7 +6,7 @@
 
 use assets::{Assets, Error, Material, Model, Texture};
 use content::Found;
-use map_api::{Brush, Map};
+use map_api::{Brush, Map, Volume};
 use map_build::{Level, Quality, Settings};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -28,6 +28,7 @@ pub struct Contents {
     pub(crate) sky: [f32; 3],
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
+    pub(crate) volumes: Vec<Volume>,
     pub(crate) player: Option<Arc<Model>>,
 }
 
@@ -71,6 +72,7 @@ impl Contents {
         let solid = solid.filter(|brush| map_visibility::hides(brush, &see_through));
         Ok(Self {
             solid: solid.cloned().collect(),
+            volumes: map.volumes.clone(),
             surfaces,
             player: hitboxes::player_model(assets),
             sky: map.sky.to_array().map(|light| light.sqrt().min(1.0)),

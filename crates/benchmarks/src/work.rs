@@ -388,6 +388,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
                     clear: [0.0; 3],
+                    fog: None,
                     draws: &scene.draws(None, &figures, &[], Duration::ZERO),
                     overlay: &Overlay::default(),
                 })
@@ -422,6 +423,7 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
             let frame = Frame {
                 camera,
                 clear,
+                fog: None,
                 draws,
                 overlay: &Overlay::default(),
             };

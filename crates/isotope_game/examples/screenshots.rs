@@ -286,6 +286,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     renderer.render(&Frame {
         camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),
         clear: scene.background,
+        fog: None,
         draws: &scene.draws(None, &posed, &movers, now),
         overlay: &Overlay::default(),
     })?;

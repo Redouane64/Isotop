@@ -84,6 +84,8 @@ shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
 shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
+shot --folder test-level --output water-above.png --position '[-5.6, -4.4, 2]' --facing -28 --pitch -30 --time 2
+shot --folder test-level --output water-below.png --position '[-13.2, -5.5, -1.9]' --facing -14 --pitch 16 --time 2
 # The player presses the button beside the gate.
 shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9, 1.9]' --facing 39 --pitch 0 --moves '[
     { "seconds": 0.4, "forward": 1, "facing": 90 },

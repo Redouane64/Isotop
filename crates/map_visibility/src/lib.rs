@@ -180,8 +180,13 @@ impl Visibility {
         false
     }
 
-    /// The areas that a flat convex shape is in.
+    /// The areas that a flat convex shape is in, or all of them if it reaches out of
+    /// the map, as water can.
     pub fn areas_of(&self, corners: &[Vec3]) -> Areas {
+        let is_inside = |c: &Vec3| c.cmpge(self.min - NEAR).all() && c.cmple(self.max + NEAR).all();
+        if !corners.iter().all(is_inside) {
+            return (0..self.areas()).collect();
+        }
         let Some(polygon) = Polygon::new(corners.iter().map(|c| c.as_dvec3())) else {
             return (0..self.areas()).collect();
         };

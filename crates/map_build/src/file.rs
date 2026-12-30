@@ -5,14 +5,17 @@
 //! calculated only once.
 
 use assets::{Asset, Assets};
-use map_api::{Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover, Sun};
+use map_api::{
+    Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover, Sun, Volume,
+    VolumeKind,
+};
 use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
 use crate::{Level, MAX_PAGES, PAGE_SIZE, Part, Settings, Surface, calculate};
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 5);
+const RECIPE: (&str, u32) = ("light", 6);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
@@ -29,8 +32,15 @@ pub fn light(
 ) -> Result<Level, assets::Error> {
     let usable = |level: &Level| {
         let exists = |mover: usize| mover < map.movers.len();
-        let mut parts = level.parts.iter();
-        parts.all(|p| p.texture < map.textures.len() && p.mover.is_none_or(exists))
+        let is_water = |index: usize| {
+            let volume = map.volumes.get(index);
+            volume.is_some_and(|v| matches!(v.kind, VolumeKind::Water { .. }))
+        };
+        level.parts.iter().all(|p| {
+            p.texture < map.textures.len()
+                && p.mover.is_none_or(exists)
+                && p.water.is_none_or(is_water)
+        })
     };
     assets.derive(RECIPE, &source(map, surfaces, settings), usable, || {
         tracing::info!("calculating the light of the map");
@@ -52,7 +62,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
         textures: _, // Faces only hold their position in the list.
         spawns: _,   // Only where they lead to matters.
         entities: _,
-        volumes: _, // Nobody sees them.
+        volumes,
     } = map;
     let mut bytes = map_visibility::reached(map);
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
@@ -94,6 +104,19 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
             numbers(&mut bytes, &[*edge, *full]);
         }
     }
+    for (index, volume) in volumes.iter().enumerate() {
+        let Volume { min, max, kind } = volume;
+        let VolumeKind::Water { paint } = kind else {
+            continue; // Nobody sees it.
+        };
+        count(&mut bytes, index);
+        numbers(&mut bytes, &min.to_array());
+        numbers(&mut bytes, &max.to_array());
+        count(&mut bytes, paint.texture);
+        numbers(&mut bytes, &paint.u.to_array());
+        numbers(&mut bytes, &paint.v.to_array());
+    }
+    count(&mut bytes, usize::MAX); // The end of the waters.
     count(&mut bytes, brushes.len());
     let mut all: Vec<&Brush> = brushes.iter().collect();
     for Mover { entity: _, brushes } in movers {
@@ -119,11 +142,12 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
 }
 
 /// The number of pages and of parts; the visibility; for each part its mover,
-/// counted from 1 or 0 for none, its texture, page, number of vertices and number
-/// of indices, then its areas and those; and at last the pages.
+/// counted from 1 or 0 for none, its water in the same way, its texture, page,
+/// number of vertices and number of indices, then its areas and those; and at last
+/// the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
-    const FORMAT: u32 = 3;
+    const FORMAT: u32 = 4;
     /// All pages, and more triangles than the largest map can have.
     const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
 
@@ -135,6 +159,7 @@ impl Asset for Level {
         bytes.extend(self.visibility.encode());
         for part in &self.parts {
             count(&mut bytes, part.mover.map_or(0, |mover| mover + 1));
+            count(&mut bytes, part.water.map_or(0, |water| water + 1));
             count(&mut bytes, part.texture);
             count(&mut bytes, part.page);
             count(&mut bytes, part.vertices.len());
@@ -211,6 +236,7 @@ impl<'a> Rest<'a> {
     /// Of a map with this many areas.
     fn part(&mut self, areas: usize) -> Result<Part, String> {
         let mover = self.count()?.checked_sub(1);
+        let water = self.count()?.checked_sub(1);
         let (texture, page) = (self.count()?, self.count()?);
         let (vertex_count, index_count) = (self.count()?, self.count()?);
         let bits = self.take::<1>(areas.div_ceil(8))?.as_flattened();
@@ -243,6 +269,7 @@ impl<'a> Rest<'a> {
         }
         Ok(Part {
             mover,
+            water,
             texture,
             page,
             areas,
@@ -342,6 +369,15 @@ mod tests {
         let parts = Level::decode(&other).unwrap().parts;
         assert!(parts.iter().any(|part| part.mover == Some(0)));
 
+        // So is water, but a ladder changes nothing.
+        let ladder = ROOM.to_owned() + "\nladder min 0 0 0 max 1 1 1 facing 0";
+        assert!(open(&ladder, &folder) == (level.clone(), false));
+        let pool = ROOM.to_owned() + "\nwater min -2 -2 0 max 2 2 0.5 texture floor";
+        let (other, calculated) = open(&pool, &folder);
+        assert!(calculated && other != level);
+        let parts = Level::decode(&other).unwrap().parts;
+        assert!(parts.iter().any(|part| part.water == Some(0)));
+
         // A damaged file is replaced.
         let good = fs::read(file).unwrap();
         for bad in [&good[..good.len() - 1], b"", &[&good[..], b"0"].concat()] {
@@ -351,7 +387,11 @@ mod tests {
         }
         // So is a whole one that belongs to a map with more textures or movers.
         type Damage = fn(&mut Part);
-        let damages: [Damage; 2] = [|part| part.texture = 2, |part| part.mover = Some(0)];
+        let damages: [Damage; 3] = [
+            |part| part.texture = 2,
+            |part| part.mover = Some(0),
+            |part| part.water = Some(0),
+        ];
         for damage in damages {
             let mut forged = Level::decode(&level).unwrap();
             damage(&mut forged.parts[0]);
@@ -420,7 +460,7 @@ mod tests {
         }
         // A count that would need 100 GB.
         let mut huge = level().encode();
-        let vertex_count = 8 + level().visibility.encode().len() + 12;
+        let vertex_count = 8 + level().visibility.encode().len() + 16;
         huge[vertex_count..][..4].copy_from_slice(&[255; 4]);
         assert_eq!(Level::decode(&huge).err().unwrap(), "ends too early");
     }

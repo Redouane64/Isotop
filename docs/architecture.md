@@ -106,7 +106,8 @@ The game describes what to draw, and the renderer decides how. The interface sit
 - A short, fixed list of materials, such as lightmapped, unlit, model, sprite, water and sky. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
-- One order for blended surfaces, from far to near, which `Frame::in_order` gives to every renderer
+- One order for blended surfaces, from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
+- Fog, which `Frame::fog` describes by its color and distances
 - Each frame: a camera and a list of things to draw
 - A screenshot request, which tests and coding agents use
 
@@ -229,7 +230,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Using things | A use key for buttons, doors, levers and objects | Built for buttons, doors and lifts; [the rest planned](https://github.com/Redouane64/Isotop/issues/115) |
 | Breaking | Crates and glass break into pieces that fall, bounce and fade | [Built](maps.md#things-that-break) for touch and triggers; [hits, strength and items inside planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Planned](https://github.com/Redouane64/Isotop/issues/117) |
-| Getting around | [Ladders](maps.md#ladders), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders built; the rest planned |
+| Getting around | [Ladders](maps.md#ladders), [water](maps.md#water), [swimming](https://github.com/Redouane64/Isotop/issues/119), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders and water built; the rest planned |
 | Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
 | Damage | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | Planned |
 | Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |

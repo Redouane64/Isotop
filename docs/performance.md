@@ -64,6 +64,8 @@ To see how long 32 characters of 5,000 triangles and 64 bones take with each ren
 
     cargo test --release -p isotope_editor --test backends -- --ignored --nocapture time_of_32_characters
 
+`time_of_water` in its place compares a pool with the same pool without water, and with glass instead.
+
 ## Read the trend
 
 Each run keeps `result.json` as the artifact `performance` for 90 days. `before` is `main` at that moment and `after` is the pull request merged into it, so the `before` values in order of time are the history of `main`. They are empty where `main` did not build:

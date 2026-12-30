@@ -308,6 +308,7 @@ fn statement(
         "spawn" => spawn(map, line, words),
         "entity" => entity(map, line, words),
         "ladder" => ladder(map, words),
+        "water" => water(map, words),
         "box" | "wedge" | "cylinder" => {
             let shape = match kind {
                 "box" => ShapeKind::Box,
@@ -330,7 +331,7 @@ fn statement(
         }
         _ => Err(Mistake::new(
             format!("unknown statement {kind:?}"),
-            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder or entity",
+            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, ladder, water or entity",
         )),
     }
 }
@@ -471,16 +472,45 @@ fn ladder(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     }
     let (min, max) = corners(min, max)?;
     let (sin, cos) = libm::sincosf(need(facing, "facing")?.to_radians());
-    if map.volumes.len() == MAX_VOLUMES {
-        return Err("too many ladders".into());
+    let facing = Vec3::new(cos, sin, 0.0);
+    add_volume(map, (min, max), VolumeKind::Ladder { facing })
+}
+
+fn water(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+    let (mut min, mut max, mut texture, mut tile) = (None, None, None, DEFAULT_TILE);
+    while let Some(name) = words.next() {
+        match name {
+            "min" => min = Some(words.point("min")?),
+            "max" => max = Some(words.point("max")?),
+            "texture" => texture = Some(words.word("texture")?),
+            "tile" => tile = words.number("tile", 0.01, MAX_COORDINATE)?,
+            _ => {
+                return Err(Mistake::new(
+                    format!("water has no {name:?}"),
+                    "water has min, max, texture and tile",
+                ));
+            }
+        }
     }
-    map.volumes.push(Volume {
-        min,
-        max,
-        kind: VolumeKind::Ladder {
-            facing: Vec3::new(cos, sin, 0.0),
-        },
-    });
+    let (min, max) = corners(min, max)?;
+    if (max - min).min_element() < MIN_WATER {
+        return Err(format!("water must be at least {MIN_WATER} metres in each direction").into());
+    }
+    let texture = texture_index(map, need(texture, "texture")?)?;
+    let (right, down) = paint_axes(Vec3::Z);
+    let paint = Paint {
+        texture,
+        u: (right / tile).extend(0.0),
+        v: (down / tile).extend(0.0),
+    };
+    add_volume(map, (min, max), VolumeKind::Water { paint })
+}
+
+fn add_volume(map: &mut Map, (min, max): (Vec3, Vec3), kind: VolumeKind) -> Result<(), Mistake> {
+    if map.volumes.len() == MAX_VOLUMES {
+        return Err("too many ladders and waters".into());
+    }
+    map.volumes.push(Volume { min, max, kind });
     Ok(())
 }
 
@@ -959,6 +989,15 @@ mod tests {
                 "ladder min 0 0 0 max 1 1 1 texture a",
                 "a ladder has no \"texture\"",
             ),
+            ("water min 0 0 0 max 1 1 1", "texture is missing"),
+            (
+                "water min 0 0 0 max 1 1 0.001 texture a",
+                "water must be at least 0.01 metres in each direction",
+            ),
+            (
+                "water min 0 0 0 max 1 1 1 texture a entity b",
+                "water has no \"entity\"",
+            ),
             ("sun color 1 1 1", "direction is missing"),
             ("sun direction 0 0 0", "direction must not be 0 0 0"),
             ("entity", "the type of the entity is missing"),
@@ -1112,10 +1151,36 @@ mod tests {
         let volume = map.volumes[0];
         assert_eq!(volume.min, Vec3::new(1.0, 2.0, 0.0));
         assert_eq!(volume.max, Vec3::new(2.0, 2.5, 3.0));
-        let VolumeKind::Ladder { facing } = volume.kind;
+        let VolumeKind::Ladder { facing } = volume.kind else {
+            panic!("it is a ladder");
+        };
         assert!(facing.abs_diff_eq(Vec3::Y, 1e-6));
         let error = with(&line.repeat(MAX_VOLUMES + 1)).unwrap_err();
-        assert_eq!(error.message, "too many ladders");
+        assert_eq!(error.message, "too many ladders and waters");
+    }
+
+    #[test]
+    fn water_is_no_shape_and_is_painted_like_a_floor() {
+        let place = "min 1 2 -3 max 4 6 -1 texture a tile 4";
+        let map = with(&format!("water {place}\nbox {place}")).unwrap();
+        let [volume] = map.volumes[..] else {
+            panic!("there is one volume");
+        };
+        assert_eq!(volume.min, Vec3::new(1.0, 2.0, -3.0));
+        assert_eq!(volume.max, Vec3::new(4.0, 6.0, -1.0));
+        let VolumeKind::Water { paint } = volume.kind else {
+            panic!("it is water");
+        };
+        assert_eq!(map.brushes.len(), 1);
+        let mut faces = map.brushes[0].faces().iter();
+        let floor = faces.find(|face| face.plane.normal == Vec3::Z).unwrap();
+        for at in [Vec3::ZERO, Vec3::new(3.0, 5.0, -1.0)] {
+            let [a, b] = [paint, floor.paint].map(|paint| {
+                let place = |axis: Vec4| axis.dot(at.extend(1.0));
+                (paint.texture, place(paint.u), place(paint.v))
+            });
+            assert!(a.0 == b.0 && (a.1 - b.1).abs() < 1e-5 && (a.2 - b.2).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -1134,6 +1199,7 @@ mod tests {
             (&format!("{START}sun size 1"), "the sun has direction"),
             (&format!("{START}spawn size 1"), "a spawn has at"),
             (&format!("{START}ladder size 1"), "a ladder has min, max"),
+            (&format!("{START}water size 1"), "water has min, max"),
         ] {
             assert!(fix(text).contains(expected), "{text}: {}", fix(text));
         }
@@ -1196,6 +1262,7 @@ mod tests {
             "toward",
             "cone",
             "ladder",
+            "water",
             "facing",
         ];
         let mut random = 1u64;

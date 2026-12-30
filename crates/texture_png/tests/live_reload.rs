@@ -83,6 +83,7 @@ impl Game {
                 far: 10.0,
             },
             clear: [0.0; 3],
+            fog: None,
             draws: &[wall],
             overlay: &Overlay::default(),
         };

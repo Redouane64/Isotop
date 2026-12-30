@@ -19,6 +19,7 @@ const WORDS: Shape = Shape::Text(&[
     "cylinder",
     "sides",
     "ladder",
+    "water",
     "light",
     "spawn",
     "ambient",
@@ -82,6 +83,7 @@ box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
+water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 entity door name hall origin \"1 2 3\" open true
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
@@ -125,6 +127,7 @@ pub const BUILD: Target = Target {
         "map_build::lamps::all",
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
+        "map_build::solve::Water::all",
     ],
     shape: WORDS,
     seeds: || vec![SMALL.into()],
@@ -152,6 +155,8 @@ pub const BUILD: Target = Target {
         assert!(level.parts.iter().all(|p| p.texture < map.textures.len()));
         let mut movers = level.parts.iter().filter_map(|p| p.mover);
         assert!(movers.all(|mover| mover < map.movers.len()));
+        let mut waters = level.parts.iter().filter_map(|p| p.water);
+        assert!(waters.all(|water| map.volumes[water].water().is_some()));
         assert!(Level::decode(&level.encode()).is_ok());
         true
     },
@@ -244,6 +249,7 @@ pub const LEVEL: Target = Target {
         let visibility = Visibility::new(&map, &[]);
         let part = |texture: usize| Part {
             mover: [None, Some(3)][texture % 2],
+            water: [Some(2), None][texture % 2],
             texture,
             page: 0,
             areas: (0..visibility.areas())
@@ -392,8 +398,14 @@ fn check_map(map: &Map) {
     for volume in &map.volumes {
         assert!(inside(volume.min) && inside(volume.max));
         assert!(volume.min.cmplt(volume.max).all());
-        let VolumeKind::Ladder { facing } = volume.kind;
-        assert!(is_direction(facing) && facing.z == 0.0);
+        match volume.kind {
+            VolumeKind::Ladder { facing } => assert!(is_direction(facing) && facing.z == 0.0),
+            VolumeKind::Water { paint } => {
+                assert!(paint.texture < map.textures.len());
+                assert!(paint.u.is_finite() && paint.v.is_finite());
+                assert!(volume.water().is_some());
+            }
+        }
     }
     for spawn in &map.spawns {
         assert!(inside(spawn.position) && spawn.yaw.is_finite() && spawn.line.is_some());
