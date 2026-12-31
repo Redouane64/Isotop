@@ -34,15 +34,18 @@
 //! ```
 
 mod choose;
+mod files;
 mod library;
 mod marks;
 mod names;
 
 pub use choose::{choose_material, pick_material};
+pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
 
+use commands::Error;
 use glam::Vec3;
 use map_api::Map;
 use serde_json::Value;
@@ -60,6 +63,10 @@ pub trait Panel {
     /// Runs for every frame while the panel can be seen. The commands run after the
     /// frame, in order, and the window shows their results and errors.
     fn draw(&mut self, ui: &mut egui::Ui, open: &Open, requests: &mut Vec<Request>);
+
+    /// Runs after each command that the panel asked for, before the next frame, with what the
+    /// command answered.
+    fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
 }
 
 /// Every panel that modules add, in the order of their registration.
@@ -204,6 +211,8 @@ pub struct Open<'a> {
     pub groups: &'a [String],
     /// The materials and textures of the project, with pictures.
     pub library: &'a dyn Library,
+    /// The other texts of the project, such as its scripts and settings.
+    pub files: &'a dyn Files,
     /// People can hide marks in the 3D view, which a click there must not find then.
     pub visible_marks: &'a dyn VisibleMarks,
 }

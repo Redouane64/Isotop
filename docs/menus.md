@@ -12,7 +12,7 @@ While a menu is open, the mouse is free, and nothing that someone presses reache
 
 Isotope reads the files again whenever the first menu opens, so you can change one while the game runs. One with a mistake is left out. The log says why, and `check-project` finds such mistakes, as well as names of missing files, settings and actions.
 
-`screenshot-menu` [takes a picture](commands.md#pictures-of-a-menu) of a menu without starting the game.
+`screenshot-menu` [takes a picture](commands.md#pictures-of-a-menu) of a menu without starting the game. In the window of the editor, the panel [**Files**](editor.md#change-menus-controls-and-other-files) changes menus and shows them.
 
 [A whole set](#start-from-the-example) is ready to use and to change. This is a single menu, `menus/pause.toml`:
 

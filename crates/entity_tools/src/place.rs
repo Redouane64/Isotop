@@ -401,6 +401,7 @@ mod tests {
             entity_types: &types,
             groups: &[],
             library: &(),
+            files: &(),
             visible_marks: &(),
         };
         let mut tool = Place {
@@ -518,6 +519,7 @@ mod tests {
             entity_types: &types,
             groups: &["groups/lamps/desk.group".into()],
             library: &(),
+            files: &(),
             visible_marks: &(),
         };
         let names = |search: &str| -> Vec<String> {
@@ -551,6 +553,7 @@ mod tests {
             entity_types: &types(),
             groups: &[],
             library: &(),
+            files: &(),
             visible_marks: &(),
         };
         let mut tool = Place {
