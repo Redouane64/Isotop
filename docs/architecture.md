@@ -189,7 +189,7 @@ Rejected: tracing whole paths of light at random, which needs far more rays unti
 
 ## Drawing only what can be seen
 
-The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
+The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server uses it to keep hidden players secret: `Visibility::seen_around` finds what may be visible from a point and from close to it.
 
 1. **Reach:** a grid of points finds where players can get from the spawns. It also finds holes to the outside.
 2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
@@ -272,7 +272,7 @@ Objects break into ready-made pieces instead of cracking where they are hit. Tha
 
 A camera is a module behind the interface in `camera_api`. For every picture, it gets the player's eyes, where they look and the physics, and says where the camera is and whether to draw the player's own model. A game can add cameras, replace one or leave out those of the engine. [`cameras` in `isotope.toml`](projects.md#project-settings) says which ones players can choose.
 
-- **Only the picture changes.** The server knows nothing of the camera, and the player hears with their own ears.
+- **Only the picture changes.** All that the server knows is how far each kind of camera can be from the eyes, its `reach`, because it [tells players nothing about others they can't see](multiplayer-security.md#who-is-told-where-others-are). The player hears with their own ears.
 - **Walls.** The camera is a box of 30 cm on an arm. The physics says how far it can go, so it stays out of all that players can't walk through. A wall in the way shortens the arm at once. Afterwards it gets longer slowly.
 - **No jumps.** The arm also looks to its sides and at where the player will be soon, and gets shorter before a corner is in the way. Someone who starts to run right beside a corner can still make it jump, because the other choice is to show the inside of the wall.
 - **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. The same happens while the player holds an item with a [script](item-scripts.md) and holds or lets go of one of the game's own keys.
@@ -420,6 +420,7 @@ The server decides everything, as in Half-Life. Clients send only their inputs, 
 - **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
+- **Hidden players:** the dedicated server tells players nothing about others who are behind walls, so that a changed client can't show them. [Who is told where others are](multiplayer-security.md#who-is-told-where-others-are) says how exact that is.
 - **Encryption:** everything between computers is encrypted with the Noise protocol, and players recognise a server by its key. A module wraps any transport, so another one can replace it. The same page says what this does not protect against.
 - **Downloads:** a server can send content and scripts, but never native code.
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.

@@ -49,6 +49,9 @@ impl Figure {
     /// Arms and legs stay within this, seen from `position`, also in the middle
     /// of a jump.
     pub const REACH: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -0.5), Vec3::new(1.0, 1.0, 2.3));
+    /// How far a thing that a player holds or that flies may reach from its origin, in
+    /// metres.
+    pub const ITEM_REACH: f32 = 1.0;
 
     /// Where the model of the player is.
     pub fn place(&self) -> Mat4 {

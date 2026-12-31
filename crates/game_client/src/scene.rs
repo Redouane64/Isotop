@@ -152,9 +152,6 @@ impl ShownItem {
 
 /// The attachment point of the player's model that holds things.
 const GRIP: &str = "grip.R";
-/// How far something held can reach from the hand and still be drawn whenever it can be
-/// seen, in metres.
-const ITEM_REACH: f32 = 1.0;
 /// Different ones in one game. The server names them, but the player's project has to
 /// have them.
 const MAX_ITEMS: usize = 256;
@@ -590,7 +587,7 @@ impl Scene {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
             let more = Vec3::splat(if posed.grip.is_some() {
-                ITEM_REACH
+                Figure::ITEM_REACH
             } else {
                 0.0
             });
@@ -683,7 +680,7 @@ impl Scene {
         for (projectile, turned) in &shown.projectiles {
             let at = projectile.position;
             if let Some(model) = self.items.get(projectile.model.name())
-                && may_show(at, ITEM_REACH)
+                && may_show(at, Figure::ITEM_REACH)
             {
                 let place = Mat4::from_rotation_translation(*turned, at);
                 draws.extend(model.draws(place, self.light(at)));
