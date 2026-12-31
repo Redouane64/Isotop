@@ -302,6 +302,15 @@ impl EntityType {
             })
     }
 
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        self.problem().map_or(Ok(()), |reason| {
+            Err(Error::InvalidType {
+                type_name: self.name.clone(),
+                reason,
+            })
+        })
+    }
+
     fn problem(&self) -> Option<String> {
         if self.name.is_empty() {
             return Some("it has no name".into());
@@ -347,15 +356,12 @@ pub struct EntityTypes {
 
 impl EntityTypes {
     pub fn register(&mut self, entity_type: EntityType) -> Result<(), Error> {
-        let invalid = |reason| Error::InvalidType {
-            type_name: entity_type.name.clone(),
-            reason,
-        };
-        if let Some(reason) = entity_type.problem() {
-            return Err(invalid(reason));
-        }
+        entity_type.check()?;
         match self.position(&entity_type.name) {
-            Ok(_) => Err(invalid("the name is already taken".into())),
+            Ok(_) => Err(Error::InvalidType {
+                reason: "the name is already taken".into(),
+                type_name: entity_type.name,
+            }),
             Err(place) => {
                 self.list.insert(place, entity_type);
                 Ok(())
