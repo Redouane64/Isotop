@@ -61,9 +61,13 @@ impl ItemState {
         input.held & !self.blocked
     }
 
-    /// Ticks since the first command with the item.
+    /// Ticks since the first command with the item. Also 0 if that command came a little
+    /// before its tick, which can happen when a client expects the wrong one.
     pub(crate) fn age(&self) -> u32 {
-        self.tick.wrapping_sub(self.start)
+        match self.tick.wrapping_sub(self.start) {
+            u32::MAX => 0,
+            age => age,
+        }
     }
 }
 

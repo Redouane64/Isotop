@@ -91,6 +91,23 @@ fn now_counts_from_the_first_command_also_past_the_last_tick() {
 }
 
 #[test]
+fn now_is_never_before_the_start() {
+    let mut scripts = scripts(&[("item", "function step(now) tell('now', now) end")]);
+    let mut state = scripts.start("item", 10, 0).unwrap();
+    // A client that expects an earlier tick than the server had.
+    let now = [8, 9, 10, 11].map(|tick| {
+        let input = Input {
+            tick,
+            held: 0,
+            hands_free: true,
+        };
+        let outcome = scripts.step("item", &mut state, input);
+        outcome.messages[0].values.clone()
+    });
+    assert_eq!(now, [0.0, 0.0, 0.0, 1.0].map(|n| vec![Value::Number(n)]));
+}
+
+#[test]
 fn an_item_without_a_script_does_nothing() {
     let mut scripts = scripts(&[("key", GOOD)]);
     assert_eq!(scripts.state_names("key"), ["steps"]);
@@ -228,13 +245,46 @@ fn messages_keep_their_values() {
     assert!(outcome.messages[1].values.is_empty());
 }
 
+/// Reaches the limit of memory while someone holds the key `light`, on any computer.
+const GREEDY: &str = "state('works', 0) function step()
+    if held('light') then local s = ('a'):rep(1e8) end
+    if pressed('fire') then set('works', get('works') + 1) end
+    tell('works')
+end";
+
 #[test]
-fn a_script_with_mistakes_rests_and_a_press_waits() {
-    let code = "state('works', 0) function step()
-        if pressed('light') then error('no') end
-        if pressed('fire') then set('works', get('works') + 1) end
+fn a_mistake_ends_only_its_own_call() {
+    let code = "state('steps', 0) function step()
+        set('steps', get('steps') + 1)
+        if held('light') then error('no') end
+        if held('fire') then for i = 1, 5 do play_sound('a') end end
+        if held('wave') then return 0/0 end
+        if pressed('reload') then tell('reload') end
     end";
-    let mut scripts = scripts(&[("item", code), ("good", GOOD)]);
+    let mut scripts = scripts(&[("item", code)]);
+    let [mut bad, mut good] = [(); 2].map(|()| scripts.start("item", 0, 0).unwrap());
+    let log = logged(|| {
+        for i in 0..300 {
+            scripts.begin(TICK * i);
+            let mistake = ["light", "fire", "wave"][i as usize % 3];
+            let outcome = step(&mut scripts, "item", &mut bad, &[mistake, "reload"]);
+            assert_eq!(outcome, Outcome::default());
+            step(&mut scripts, "item", &mut good, &[]);
+        }
+    });
+    // Someone else with the same item notices nothing.
+    assert_eq!((bad.values[0], good.values[0]), (0.0, 300.0));
+    assert_eq!((bad.tick, good.tick), (299, 299));
+    // The first time, the second, the fourth and so on, up to 256.
+    assert_eq!(log.matches("WARN").count(), 9, "{log}");
+    // A press of a key that is still held was not lost.
+    let outcome = step(&mut scripts, "item", &mut bad, &["reload"]);
+    assert_eq!(names(&outcome), ["reload"]);
+}
+
+#[test]
+fn a_press_waits_while_a_script_rests() {
+    let mut scripts = scripts(&[("item", GREEDY), ("good", GOOD)]);
     let mut state = scripts.start("item", 0, 0).unwrap();
     let mut good = scripts.start("good", 0, 0).unwrap();
     let mut run = |i: u32, actions: &[&str]| {
@@ -246,7 +296,7 @@ fn a_script_with_mistakes_rests_and_a_press_waits() {
     logged(|| {
         run(0, &["light"]);
         run(1, &["light"]);
-        // The second mistake costs a rest. Someone presses the other key meanwhile.
+        // The second time costs a rest. Someone presses the other key meanwhile.
         let waiting = run(2, &["fire"]);
         assert_eq!((waiting.values[0], waiting.tick), (0.0, 2));
         let done = run(3, &["fire"]);
@@ -258,8 +308,7 @@ fn a_script_with_mistakes_rests_and_a_press_waits() {
 
 #[test]
 fn rests_grow_until_it_has_worked_for_a_while() {
-    let code = "function step() if held('light') then error('no') end tell('works') end";
-    let mut scripts = scripts(&[("item", code)]);
+    let mut scripts = scripts(&[("item", GREEDY)]);
     let mut state = scripts.start("item", 0, 0).unwrap();
     let mut i = 0;
     let mut works = |actions: &[&str]| {
@@ -283,6 +332,28 @@ fn rests_grow_until_it_has_worked_for_a_while() {
         works(&["light"]);
         assert!(works(&[]));
     });
+}
+
+#[test]
+fn a_script_that_starts_by_chance_or_loses_its_function_works_again() {
+    let chance = GREEDY.replace("'works', 0", "'works', math.random()");
+    let lost = "function step() tell('works') step = nil end";
+    let mut scripts = scripts(&[("chance", &chance), ("lost", lost)]);
+    let first = scripts.start("chance", 0, 0).unwrap();
+    let (mut state, mut other) = (first, scripts.start("lost", 0, 0).unwrap());
+    let mut run = |i: u32, item: &str, state: &mut ItemState, actions: &[&str]| {
+        scripts.begin(TICK * i);
+        !step(&mut scripts, item, state, actions).messages.is_empty()
+    };
+    logged(|| {
+        assert!(!run(0, "chance", &mut state, &["light"]));
+        assert!(run(1, "chance", &mut state, &[]));
+        assert!(run(2, "lost", &mut other, &[]));
+        assert!(!run(3, "lost", &mut other, &[]));
+        assert!(run(4, "lost", &mut other, &[]));
+    });
+    let again = scripts.start("chance", 0, 0).unwrap();
+    assert_eq!(again.values, first.values);
 }
 
 #[test]
