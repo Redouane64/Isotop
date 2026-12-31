@@ -15,10 +15,11 @@ use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
 use animations::{AnimationSet, Look};
-use assets::{Assets, Model, Texture};
+use assets::{Assets, Live, Model, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
+use hitboxes::Player;
 use map_api::{Brush, Map};
 use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
@@ -43,9 +44,10 @@ pub struct Scene {
     fire: Fire,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
-    /// Moves `figure`, which is a simple one of boxes without it.
-    model: Option<Arc<Model>>,
-    animations: Arc<AnimationSet>,
+    /// Moves `figure`, which is a simple one of boxes without a model.
+    look: Look,
+    /// Where `look` comes from, and which version of it that is.
+    player: (Live<Player>, u64),
     /// What players have held and what has flown so far. Nothing is drawn for one without a model.
     items: HashMap<String, ShownItem>,
     /// What is behind everything else.
@@ -61,11 +63,37 @@ pub struct Scene {
 }
 
 struct ShownItem {
+    /// Which version of it is shown.
+    file: (Live<ItemLook>, u64),
     draws: Vec<Draw<'static>>,
     /// The corners of the box around it.
     bounds: [Vec3; 2],
     /// In first person.
     place: ItemPlace,
+}
+
+/// What something to hold or to throw looks like.
+struct ItemLook {
+    model: Option<Arc<Model>>,
+    place: ItemPlace,
+}
+
+impl ItemLook {
+    /// What is wrong with a file is in the log.
+    fn load(item: &str, assets: &Assets) -> Self {
+        let name = format!("models/{item}.glb");
+        let mut model = animations::usable(&name, assets);
+        if model.take_if(|model| model.skeleton.is_some()).is_some() {
+            tracing::warn!(
+                name,
+                "what players hold and what flies can't have a skeleton yet"
+            );
+        }
+        Self {
+            model,
+            place: ItemPlace::load(item, assets),
+        }
+    }
 }
 
 struct ShownPart {
@@ -80,6 +108,33 @@ struct ShownPart {
 }
 
 impl ShownItem {
+    fn new(renderer: &mut dyn Renderer, file: Live<ItemLook>) -> Result<Self, RenderError> {
+        let mut shown = Self {
+            file: (file, 0),
+            draws: Vec::new(),
+            bounds: [Vec3::ZERO; 2],
+            place: ItemPlace::default(),
+        };
+        shown.refresh(renderer)?;
+        Ok(shown)
+    }
+
+    fn refresh(&mut self, renderer: &mut dyn Renderer) -> Result<(), RenderError> {
+        let (file, seen) = &mut self.file;
+        let Some(new) = file.changed(seen) else {
+            return Ok(());
+        };
+        let (mut draws, mut bounds) = (Vec::new(), [Vec3::ZERO; 2]);
+        if let Some(model) = &new.model {
+            draws = crate::model::draws(renderer, model, STILL)?;
+            bounds = model.bounds().map(Vec3::from);
+        }
+        destroy_draws(renderer, &std::mem::replace(&mut self.draws, draws));
+        self.bounds = bounds;
+        self.place = new.place;
+        Ok(())
+    }
+
     fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
         self.draws.iter().map(move |part| {
             let mut material = part.material;
@@ -160,7 +215,7 @@ impl Scene {
             sky,
             solid,
             volumes,
-            player: Look { model, animations },
+            player,
         } = contents;
         let mut shown = Vec::new();
         for surface in surfaces {
@@ -177,10 +232,10 @@ impl Scene {
                 has_smaller: false,
             })?);
         }
-        let figure = match &model {
-            Some(model) => crate::model::draws(renderer, model, &[])?,
-            None => figure(renderer)?,
-        };
+        let mut seen = 0;
+        let newest = player.changed(&mut seen).unwrap_or_else(|| player.get());
+        let look = newest.look.clone();
+        let figure = figure_of(renderer, &look)?;
         let waters = Waters::new(volumes, &level);
         let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
@@ -217,8 +272,8 @@ impl Scene {
             shapes: Shapes::new(renderer)?,
             fire: Fire::new(renderer)?,
             figure,
-            model,
-            animations,
+            look,
+            player: (player, seen),
             items: HashMap::new(),
             sky: shown_sky,
             backdrop: sky,
@@ -239,17 +294,9 @@ impl Scene {
         for part in &self.parts {
             meshes.extend(&part.meshes);
         }
-        for draw in &self.figure {
-            meshes.push(draw.mesh);
-            if let Material::Unlit { albedo } | Material::Model { albedo, .. } = draw.material {
-                textures.insert(albedo);
-            }
-        }
-        for draw in self.items.values().flat_map(|item| &item.draws) {
-            meshes.push(draw.mesh);
-            if let Material::Model { albedo, .. } = draw.material {
-                textures.insert(albedo);
-            }
+        destroy_draws(renderer, &self.figure);
+        for item in self.items.values() {
+            destroy_draws(renderer, &item.draws);
         }
         let panorama = self.sky.and_then(|sky| sky.panorama);
         textures.extend(panorama.map(|panorama| panorama.texture));
@@ -261,8 +308,8 @@ impl Scene {
         }
     }
 
-    /// Shows the newest version of every material and texture. The light stays
-    /// as it was when the map was opened.
+    /// Shows the newest version of every material, texture and model. The light stays
+    /// as it was when the map was opened. Afterwards, [`Self::animations`] can be new.
     pub fn refresh(
         &mut self,
         renderer: &mut dyn Renderer,
@@ -311,7 +358,22 @@ impl Scene {
                 renderer.destroy_texture(old.texture);
             }
         }
+        let (player, seen) = &mut self.player;
+        if let Some(new) = player.changed(seen) {
+            let figure = figure_of(renderer, &new.look)?;
+            destroy_draws(renderer, &std::mem::replace(&mut self.figure, figure));
+            self.look = new.look.clone();
+        }
+        for item in self.items.values_mut() {
+            item.refresh(renderer)?;
+        }
         Ok(())
+    }
+
+    /// Those of the players. Figures have to use the same, or the numbers of their
+    /// actions mean others here.
+    pub fn animations(&self) -> Arc<AnimationSet> {
+        Arc::clone(&self.look.animations)
     }
 
     /// What a surface of the map is made of, such as `metal`, for sounds and
@@ -415,24 +477,12 @@ impl Scene {
             if self.items.contains_key(item.name()) || self.items.len() == MAX_ITEMS {
                 continue;
             }
-            let name = format!("models/{}.glb", item.name());
-            let mut shown = ShownItem {
-                draws: Vec::new(),
-                bounds: [Vec3::ZERO; 2],
-                place: ItemPlace::load(item.name(), assets),
-            };
-            if let Some(model) = animations::usable(&name, assets) {
-                if model.skeleton.is_some() {
-                    tracing::warn!(
-                        name,
-                        "what players hold and what flies can't have a skeleton yet"
-                    );
-                } else {
-                    shown.draws = crate::model::draws(renderer, &model, STILL)?;
-                    shown.bounds = model.bounds().map(Vec3::from);
-                }
-            }
-            self.items.insert(item.name().into(), shown);
+            let name = item.name().to_string();
+            let file = assets.follow(&name, {
+                let name = name.clone();
+                move |assets| ItemLook::load(&name, assets)
+            });
+            self.items.insert(name, ShownItem::new(renderer, file)?);
         }
         Ok(())
     }
@@ -443,11 +493,12 @@ impl Scene {
             let mut grip = None;
             Posed {
                 figure: figure.clone(),
-                bones: self.model.as_ref().map_or_else(Vec::new, |model| {
+                bones: self.look.model.as_ref().map_or_else(Vec::new, |model| {
                     let Some(skeleton) = &model.skeleton else {
                         return crate::model::still(model);
                     };
-                    let pose = (self.animations).pose(skeleton, &figure.animations, &figure.acting);
+                    let animations = &self.look.animations;
+                    let pose = animations.pose(skeleton, &figure.animations, &figure.acting);
                     if figure.item.is_some() {
                         let place = pose.attachment(skeleton, GRIP);
                         grip = place.map(|place| figure.place() * place);
@@ -532,7 +583,7 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
             }
-            if self.model.is_some() {
+            if self.look.model.is_some() {
                 let place = f.place();
                 draws.extend(self.figure.iter().map(|part| {
                     let mut material = part.material;
@@ -583,7 +634,7 @@ impl Scene {
         let Some(item) = item.and_then(|item| self.items.get(item.name())) else {
             return Vec::new();
         };
-        let (playing, set) = (&figure.animations, &self.animations);
+        let (playing, set) = (&figure.animations, &self.look.animations);
         let place = hands.place(camera, &item.place, item.bounds, playing, set);
         item.draws(place, self.light_on(figure)).collect()
     }
@@ -756,6 +807,30 @@ pub(crate) fn create_texture(
         wrap: Wrap::Repeat,
         has_smaller: true,
     })
+}
+
+/// Every other player.
+fn figure_of(renderer: &mut dyn Renderer, look: &Look) -> Result<Vec<Draw<'static>>, RenderError> {
+    match &look.model {
+        Some(model) => crate::model::draws(renderer, model, &[]),
+        None => figure(renderer),
+    }
+}
+
+/// Frees the meshes of a figure or an item, and their textures.
+fn destroy_draws(renderer: &mut dyn Renderer, draws: &[Draw]) {
+    let meshes: HashSet<_> = draws.iter().map(|draw| draw.mesh).collect();
+    let textures = draws.iter().filter_map(|draw| match draw.material {
+        Material::Unlit { albedo } | Material::Model { albedo, .. } => Some(albedo),
+        _ => None,
+    });
+    let textures: HashSet<_> = textures.collect();
+    meshes
+        .into_iter()
+        .for_each(|mesh| renderer.destroy_mesh(mesh));
+    for texture in textures {
+        renderer.destroy_texture(texture);
+    }
 }
 
 /// Legs, a body, a head and a visor that shows which way it looks.

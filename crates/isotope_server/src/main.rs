@@ -107,7 +107,10 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
     let (entity_types, _) = maps.entity_types(&mut registry);
-    let assets = maps.assets(registry.take()?);
+    let mut assets = maps.assets(registry.take()?);
+    if maps.project.is_some() {
+        assets.watch()?;
+    }
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
@@ -123,7 +126,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         entity_types,
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
-    server.set_player_body(hitboxes::Body::load(&assets));
+    server.follow_player(hitboxes::Player::follow(&assets));
     server.set_weapons(maps.weapons().0);
     let start = Instant::now();
     loop {

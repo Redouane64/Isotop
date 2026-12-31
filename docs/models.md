@@ -104,13 +104,19 @@ glTF has no place for these facts, so the engine reads and writes them as extras
 
 ## The players of a game
 
-A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture, and shots can miss. A new file is used when the map is opened again.
+A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture, and shots can miss.
 
 The game chooses the animation from what a player does: `idle`, `walk`, `run`, `crouch_idle`, `crouch_walk`, `jump` or `climb`. It plays them as fast as the player moves, for the speeds in the table below, and backwards for someone who walks backwards. Whoever swims is shown with `climb`. A model without one of them stands as in Blender without an animation.
 
 Each animation fades into the next one within 0.2 seconds, unless [a text file](#a-file-about-the-animations) says otherwise. `walk`, `run` and `crouch_walk` keep their steps together meanwhile, so that the feet slide less. For that, all three have to start as the same foot touches the ground, and contain one step of each foot.
 
 The light on a player is that of the air around it.
+
+### Changes while you play
+
+While a project is played, a new version of the model shows within about a second. So do changes to the files about its [animations](#a-file-about-the-animations) and [hitboxes](#hitboxes), to a model that it shares animations with, and to [things to hold](#things-to-hold) and their files. A file can also appear or disappear. Files that change together are used together.
+
+The server changes to the new files too, in the game as in `isotope-server --project`, so shots go on hitting what players see. Actions such as `reload` end at that moment, and `hold` and `carry` begin again. If the new file is broken, everything is as after a restart with it: the log says why, and players are simple figures, or have nothing in their hands, until the next good version.
 
 ### A file about the animations
 
@@ -182,7 +188,7 @@ Everyone else sees it, and the player too with a camera that shows them. In firs
     place = [0.28, 0.5, -0.33]  # Its origin, in metres from the eyes: to the right, ahead and up.
     turn = 35                   # To the left, in degrees. At 0, its front points ahead.
 
-The first and the last number of `place` go from -1 to 1, the second from 0.1 to 1, and `turn` from -180 to 180. If the file has a mistake, the log says so and nothing in it counts. Models and files are read once for each map that is opened.
+The first and the last number of `place` go from -1 to 1, the second from 0.1 to 1, and `turn` from -180 to 180. If the file has a mistake, the log says so and nothing in it counts.
 
 A player who holds something does the [action](#a-file-about-the-animations) `hold` as long as no script starts another one, and a player who [carries](maps.md#things-to-push-and-carry) something does `carry`. Without these actions, the arms go on as usual.
 

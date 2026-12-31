@@ -34,6 +34,9 @@ The game does this while it plays a project. After `Assets::watch`, a thread che
 
 - A file that is broken now shows the placeholder, as it would after a restart. Keeping the old picture would hide the mistake. The next good version replaces the placeholder.
 - A file that another program has locked is tried again until it can be read.
+- `Assets::follow` does the same for what a program makes of several files, such as [a model with the text files beside it](models.md#changes-while-you-play). The thread makes it again when one of the files it asked for has changed, appeared or disappeared. What is made is swapped at once, so nothing mixes an old file with a new one.
+
+`isotope-server` follows only the files of the players, and only those of a project.
 
 An exported game has no reason to call `watch`.
 

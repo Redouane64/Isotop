@@ -30,6 +30,7 @@
 mod cache;
 mod engine_file;
 mod folder;
+mod follow;
 mod importer;
 mod live;
 mod loader;
@@ -48,6 +49,7 @@ mod texture;
 
 pub use cache::Cache;
 pub use folder::Folder;
+pub use follow::Live;
 pub use importer::{Importer, Importers};
 pub use live::{Assets, Handle};
 pub use material::{Material, Transparency};
