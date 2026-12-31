@@ -78,7 +78,7 @@ The engine's fonts are part of the program, 197 KB in all, so nothing has to be 
 
 ## Crosshair
 
-Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale.
+Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale. A game can [hide it](projects.md#choices-for-all-maps-or-one).
 
 ## Ammunition
 

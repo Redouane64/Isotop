@@ -181,7 +181,7 @@ shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --fa
 
 menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
 menu --folder menus --menu main --output menu-main.png
-menu --folder menus --menu settings --output menu-settings.png
+menu --folder menus --menu controls --output menu-controls.png
 menu --folder test-level --menu pause --output menu-pause.png
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null

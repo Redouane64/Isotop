@@ -220,6 +220,20 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-assets.png)
 
+**`editor-files.png`**: the panel **Files** with the text of a menu, whose picture is below it.
+
+![](editor-files.png)
+
+**`menu-main.png`** and **`menu-controls.png`**: menus of `examples/menus`, which games can copy and change.
+
+| | |
+|---|---|
+| ![](menu-main.png) | ![](menu-controls.png) |
+
+**`menu-pause.png`**: the pause menu that `examples/test-level` has instead.
+
+![](menu-pause.png)
+
 **`game-mode.png`**: texts that a script keeps on the screen, in the example game mode "king of the hill".
 
 ![](game-mode.png)

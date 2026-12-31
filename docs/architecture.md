@@ -26,7 +26,7 @@ The renderer asks for OpenGL 3.1, a low version that covers everything Half-Life
 
 The engine must not define a game or be tied to one. It provides primitives, and a game builds its behavior, rules and look from them, in its project: with text files, scripts, maps and models. People change these in the Isotope Editor, and coding agents with its commands. Decided by Redouane.
 
-This is the goal. [Keys](controls.md) and [menus](menus.md) are chosen by games, also for single maps. Saved games are not connected yet.
+Games choose their [keys](controls.md), [menus](menus.md) and [settings](settings.md), and when to [save](saves.md), also for single maps.
 
 | | The engine provides | The game decides |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ To find out where something belongs, ask: would a very different game, such as a
 - **Examples live outside of the engine**, in `examples`, for games to copy and change.
 - **Without a choice of the game, less happens.** A project without menus opens its first map at once, and one that never saves has no saved games.
 
-Some older parts don't follow this yet, such as the crosshair, the display of the ammunition and the name `models/player.glb`. New work must, and changes to those parts should bring them closer.
+Some older parts don't follow this yet, such as weapons, the display of the ammunition and the name `models/player.glb`. The crosshair is the engine's too, but a game can [hide it](projects.md#choices-for-all-maps-or-one) and draw its own. New work must, and changes to those parts should bring them closer.
 
 ## Programs
 
@@ -226,7 +226,7 @@ The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test languag
 
 - **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
 - **Plain data only:** scripts and the engine exchange numbers, text, positions, ids of entities and players, and lists of these, never Luau objects.
-- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. What only counts for one step, such as sounds, is left out. `Server::save` adds the player, if one plays alone. `saves` keeps such bytes in [files](saves.md), but no program uses it yet.
+- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. What only counts for one step, such as sounds, is left out. `Server::save` adds the player, if one plays alone. `saves` keeps such bytes in [files](saves.md), and `game_start::Shell` writes and loads them when a menu, a key or a script asks for it.
 - **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
 
 The file ending decides which module runs a script, so one game can mix languages while it moves from one to another.
