@@ -6,7 +6,7 @@ This opens the project in the folder `my-game` and shows its start map in 3D. Ad
 
     cargo run --release -p isotope_editor -- --workspace examples --edit test-level
 
-![The window, after a command put three crates into the map](screenshots/editor.png)
+![The window with 2D views, and a crate that is selected](screenshots/editor.png)
 
 The window follows the file of the map. Whoever changes it, a coding agent, a [command](commands.md#change-a-map) or you in a text editor, the change appears by itself: first in a coarse light, then as the game shows it. If the map has a mistake, the window names the file and the line, and keeps showing the last version that worked.
 

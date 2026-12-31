@@ -48,6 +48,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](carrying.png) | ![](held-item.png) |
 
+**`weapon.png`**: a shot with the shotgun on the range of the test level. The glass and the crate behind it break, the target shows the damage, and the ammunition is at the lower right.
+
+![](weapon.png)
+
 **`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
 
 ![](crosshair.png)
@@ -188,7 +192,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`editor.png`**: the window of the editor, a few seconds after a command put three crates into the map that it shows.
+**`editor.png`**: the window of the editor with 2D views. The crate that is selected in the list is orange in them.
 
 ![](editor.png)
 

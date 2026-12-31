@@ -144,6 +144,24 @@ shot --folder test-level --output held-item.png --position '[-23.2, -1.0, 1.6]' 
     { "seconds": 0.6 },
     { "seconds": 0.5, "facing": -10 }
 ]'
+# Takes the shotgun from the bunker to the range, and fires.
+shot --folder test-level --output weapon.png --moves '[
+    { "seconds": 0.1, "forward": 1, "facing": -90 },
+    { "seconds": 0.6, "facing": 197, "pitch": -8 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.3 },
+    { "seconds": 0.5, "forward": 1, "facing": 90 },
+    { "seconds": 0.5 },
+    { "seconds": 1.1, "forward": 1, "facing": 0 },
+    { "seconds": 0.2 },
+    { "seconds": 0.33, "forward": 1, "facing": -40 },
+    { "seconds": 0.5 },
+    { "seconds": 1.0, "forward": 1, "facing": -15 },
+    { "seconds": 1.6, "forward": 1, "facing": 35 },
+    { "seconds": 0.55, "forward": 1, "facing": 20 },
+    { "seconds": 0.6, "facing": 183, "pitch": -4 },
+    { "seconds": 0.05, "fire": true }
+]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },

@@ -2,6 +2,8 @@
 
 Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. Players have no health yet, so a [script](#hits) decides what a hit does.
 
+![A shot with the shotgun breaks glass and a crate](screenshots/weapon.png)
+
 A weapon is a text file in the folder `weapons` of a [project](projects.md). This is a complete one, `weapons/pistol.toml`:
 
     kind = "bullets"
