@@ -20,3 +20,19 @@ repeats = true
 [actions.hold]
 bones = ["upper_arm.R"]
 repeats = true
+
+# What the hands do with a weapon.
+[actions.fire]
+bones = ["upper_arm.R"]
+fade = 0.05
+
+[actions.swing]
+bones = ["upper_arm.R"]
+fade = 0.05
+
+[actions.throw]
+bones = ["upper_arm.R"]
+fade = 0.05
+
+[actions.reload]
+bones = ["upper_arm.L", "upper_arm.R"]

@@ -9,7 +9,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
 use hitboxes::{Body, BodyPart, Hit};
 
 const PLAYER: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
-const ANIMATIONS: [&str; 10] = [
+const ANIMATIONS: [&str; 14] = [
     "idle",
     "walk",
     "run",
@@ -20,6 +20,10 @@ const ANIMATIONS: [&str; 10] = [
     "death",
     "carry",
     "hold",
+    "fire",
+    "swing",
+    "throw",
+    "reload",
 ];
 
 fn assets(files: &'static [(&'static str, &'static [u8])]) -> Assets {

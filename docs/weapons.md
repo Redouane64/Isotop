@@ -21,7 +21,7 @@ A weapon is a text file in the folder `weapons` of a [project](projects.md). Thi
     reload = "pistol-reload"
 
     [actions]
-    fire = "shoot"
+    fire = "fire"
     reload = "reload"
 
 ## Settings
@@ -70,6 +70,8 @@ Something in the file must do damage.
 A melee weapon has only `fire`. Names have up to 32 small letters, digits, `-` and `_`.
 
 ## Examples
+
+`examples/test-level/weapons` has these weapons and the pistol from above, with models, sounds and actions.
 
 A shotgun:
 
