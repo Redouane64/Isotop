@@ -478,3 +478,17 @@ fn damaged_bytes_change_nothing() {
     }
     assert!(refused > saved.len());
 }
+
+/// Millions of players would fit in a file, and each entity looks through all of them.
+#[test]
+fn a_save_has_only_so_many_players() {
+    let saved = new_world().save();
+    let with_players = |count: u32| {
+        // None uses or holds anything or has a text.
+        let players = vec![0; count as usize * (2 + ScreenPlace::ALL.len())];
+        [&saved[..4], &count.to_le_bytes(), &players, &saved[8..]].concat()
+    };
+    new_world().restore(&with_players(256)).unwrap();
+    let error = new_world().restore(&with_players(257)).unwrap_err();
+    assert_eq!(error, Error::BadSave("it has too many players"));
+}

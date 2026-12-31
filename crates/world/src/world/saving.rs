@@ -21,6 +21,10 @@ const VERSION: u32 = 4;
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
 
+/// Players in a save. More than any server has, and few enough to look through them for
+/// each entity.
+const MAX_SAVED_PLAYERS: usize = 256;
+
 /// What a hit can have as its [`PlayerHit::part`].
 const PARTS: [&str; 6] = ["body", "head", "chest", "stomach", "arms", "legs"];
 
@@ -168,7 +172,10 @@ impl World {
             return Err(Error::BadSave("it is from another version"));
         }
         let mut ids = players.iter().copied();
+        let mut left = MAX_SAVED_PLAYERS;
         let known = r.list(|r| {
+            let fewer = left.checked_sub(1);
+            left = fewer.ok_or(Error::BadSave("it has too many players"))?;
             Ok(SavedPlayer {
                 id: ids.next(),
                 using: r.option(|r| Ok(EntityId::from_bits(r.u64()?)))?,
