@@ -110,7 +110,7 @@ fn small(color: [u8; 4]) -> Vec<u8> {
     {
         *pixel = color;
     }
-    model_gltf::write(&model)
+    model_gltf::write(&model, None)
 }
 
 struct NoWindow;
@@ -503,7 +503,7 @@ fn a_model_that_lends_its_animations_counts_too() {
     let skeleton = lender.skeleton.as_mut().unwrap();
     skeleton.animations.retain(|a| a.name == "hold");
     skeleton.animations[0].name = "wave".into();
-    project.write("models/other.glb", model_gltf::write(&lender));
+    project.write("models/other.glb", model_gltf::write(&lender, None));
     game.play_until("the lender", |game, _| knows(game));
     project.remove("models/other.glb");
     game.play_until("no lender", |game, _| !knows(game));
