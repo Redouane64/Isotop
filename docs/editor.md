@@ -78,7 +78,7 @@ Press F5, or click the button at the top right, which starts with **Play**. The 
 - Escape frees the mouse, and pressing it again closes the game. You can also close its window. Playing never changes the file of the map.
 - The editor stays open meanwhile, and you or an agent can go on working there. A game that runs keeps the map it started with. Only one test runs at a time, and it closes with the editor, even if the editor crashes.
 - If the game ends with an error, the bottom of the editor says why. A crash of the game can't take the editor with it, because the game is a program of its own.
-- It has the same parts and settings as the finished game. On Linux, it has no sound: the commands of the editor must also work on servers, which have no library for that. To hear the map, use `isotope-game --project my-game`.
+- It has the same parts and settings as the finished game. On Linux, it has no sound: the commands of the editor must also work on servers, which have no library for that. To hear the map, use `isotope-game --project my-game`. Single sounds and music that you choose in the panel **Assets** can be [heard](#hear-sounds-on-linux).
 - It starts in about a second if this computer has kept the light of the map. The editor calculates that whenever the map changes, so wait until the bottom of the window says "Ready".
 
 Coding agents use [`run-game`](commands.md), which starts anywhere with `--start`.
@@ -496,6 +496,14 @@ With **Box** and **Paint**, the button next to **Texture** shows the picture and
 - A material hides a texture with the same name, as in a map. The picture shows only its texture, without its glow or movement.
 
 The panel **Assets** does not show models and sounds yet. [`list-assets`](commands.md#find-unused-and-missing-files) lists them, and says what nothing uses.
+
+### Hear sounds on Linux
+
+On Linux, the editor plays a sound or music with another program: `pacat`, `pw-cat` from PipeWire 1.4 or later, or `aplay`. Most desktops have one of them. If the editor finds none, it says so. Then install one:
+
+    sudo apt-get install pulseaudio-utils          # Debian and Ubuntu, also with PipeWire
+
+Its package is called `pulseaudio-utils` on Fedora, and `libpulse` on Arch Linux. Windows and macOS need nothing.
 
 ### Choose a model by its picture
 

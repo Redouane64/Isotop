@@ -174,3 +174,14 @@ pub trait Audio {
     /// 1 until it is set.
     fn set_volume(&mut self, group: Group, volume: f32);
 }
+
+/// Plays one sound for someone who chose it in a list, such as in the editor. A program
+/// where nobody hears its `Audio` can have one of these. It plays until the sound ends, or
+/// until this is dropped.
+pub trait Audition {
+    /// Plays it once, instead of what plays now. Returns at once.
+    fn play(&mut self, stream: Box<dyn Stream>);
+    /// Why nobody hears the last one, and what to do about it. It can take a moment until
+    /// that is known.
+    fn problem(&self) -> Option<String>;
+}

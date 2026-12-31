@@ -76,7 +76,7 @@ use view_scripts::ViewScripts;
 use views::DebugView;
 
 pub use keys::{OwnActions, pressed_key};
-pub use sounds::own_sounds;
+pub use sounds::{open_music, own_sounds};
 pub use views::crosshair;
 
 /// Straight up would leave "forward" undefined.
