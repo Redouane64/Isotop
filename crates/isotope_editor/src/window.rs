@@ -179,6 +179,8 @@ struct Shown {
     entity: Option<usize>,
     /// The line of what is selected with the tool.
     line: Option<usize>,
+    /// The lines of all that is selected, in the order in which people selected them.
+    selection: Vec<usize>,
     /// The map is new, and `entity` was that of `line` before. The shapes there can
     /// now belong to another.
     follows_line: bool,
@@ -393,6 +395,7 @@ impl Editor {
                 map_text: String::new(),
                 entity: None,
                 line: None,
+                selection: Vec::new(),
                 follows_line: false,
                 known: Known::default(),
                 list: EntityList::default(),
@@ -1331,16 +1334,26 @@ impl Shown {
             let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
             let is_clicked = mouse.iter().any(is_click);
             let line = tool.selected(&open);
-            self.lights.dragged = tool.dragged_light(&open);
-            self.list.holds &= !is_clicked;
-            let line = if self.list.holds { self.line } else { line };
+            let dragged = tool.dragged_light(&open);
+            // What people chose in a list counts until they click in a view.
+            let holds = self.list.holds && !is_clicked;
+            let (line, selection) = if holds {
+                let chosen: Vec<usize> = self.line.into_iter().collect();
+                if tool.selection(&open) != chosen {
+                    tool.select(&chosen, &open);
+                }
+                (self.line, chosen)
+            } else {
+                (line, tool.selection(&open))
+            };
+            (self.lights.dragged, self.list.holds) = (dragged, holds);
             let follows = std::mem::take(&mut self.follows_line) && line.is_some();
             if follows || is_clicked && before.or(line).is_some() {
                 self.entity = line.and_then(|line| entity_on(&map, line));
                 // The panels were perhaps drawn before.
                 ui.ctx().request_repaint();
             }
-            self.line = line;
+            (self.line, self.selection) = (line, selection);
             if line.is_some() && is_clicked {
                 self.lights.world = None;
             }
@@ -1362,6 +1375,7 @@ impl Shown {
                 let own = self.line.filter(|line| entity_on(&map, *line) == Some(i));
                 self.line = own.or(map.entities[i].line);
             }
+            self.selection = self.line.into_iter().collect();
         }
         let painter = ui.painter().with_clip_rect(rest);
         let pointer = ui.input(|input| {

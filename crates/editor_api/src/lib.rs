@@ -162,6 +162,15 @@ pub trait Tool {
         None
     }
 
+    /// The lines of everything that is selected. The last one was selected last.
+    fn selection(&self, open: &Open) -> Vec<usize> {
+        self.selected(open).into_iter().collect()
+    }
+
+    /// Selects these lines instead, because people chose them in a panel. A tool that
+    /// selects nothing ignores it.
+    fn select(&mut self, _lines: &[usize], _open: &Open) {}
+
     /// While someone drags a light: its line of the map, and what that would say if they
     /// let go now. The window shows this light already.
     fn dragged_light(&self, _open: &Open) -> Option<(usize, String)> {

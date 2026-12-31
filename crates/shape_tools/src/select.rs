@@ -631,6 +631,18 @@ impl Tool for SelectTool {
         shared.found(open).map(|(line, _)| line)
     }
 
+    fn selection(&self, open: &Open) -> Vec<usize> {
+        let mut shared = self.shared.borrow_mut();
+        shared.follow(open);
+        let found = shared.selected.iter().filter_map(|s| s.find(open));
+        found.map(|(line, _)| line).collect()
+    }
+
+    fn select(&mut self, lines: &[usize], open: &Open) {
+        (self.grab, self.turning, self.refusal) = (None, None, None);
+        self.shared.borrow_mut().select(lines.iter().copied(), open);
+    }
+
     fn dragged_light(&self, open: &Open) -> Option<(usize, String)> {
         let shared = self.shared.borrow();
         let new = match (&self.turning, &self.grab) {
