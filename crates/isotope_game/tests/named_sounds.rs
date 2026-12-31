@@ -33,6 +33,7 @@ struct Recording {
     lengths: Vec<usize>,
     played: Vec<(usize, Option<Place>)>,
     muffled: Vec<f32>,
+    priorities: Vec<u8>,
     /// The rates of all music that began, and how often some was stopped.
     music: Vec<u32>,
     stopped: usize,
@@ -51,6 +52,7 @@ impl Audio for Recorder {
         let length = recording.lengths[play.sound.0 as usize];
         recording.played.push((length, play.place));
         recording.muffled.push(play.muffled);
+        recording.priorities.push(play.priority);
         Ok(PlayingId(0))
     }
     fn destroy_sound(&mut self, _: SoundId) {}
@@ -232,6 +234,8 @@ box min -9 -9 -1 max 9 9 0 texture concrete";
     assert!(errors.is_empty(), "{errors:?}");
     let recording = play_with(scripts, EMPTY, Duration::ZERO, 60, 4, &[]);
     assert_eq!(recording.played, [(recording.lengths[3], None)]);
+    // Too many of them drop each other, and neither steps nor what the server plays.
+    assert!(recording.priorities[0] < 50);
 }
 
 #[test]
