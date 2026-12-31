@@ -103,6 +103,11 @@ fn mistakes_in_a_type_are_refused() {
             "two properties",
         ),
         (new("a").property("x", f64::INFINITY, ""), "not finite"),
+        (
+            new("a").shares("x").property("x", 1.0, ""),
+            "no such property",
+        ),
+        (new("a").state("x", None, "").shares("x"), "reference"),
     ] {
         let error = types.register(bad).unwrap_err().to_string();
         assert!(error.contains(reason), "{error}");
@@ -113,7 +118,10 @@ fn mistakes_in_a_type_are_refused() {
 #[test]
 fn programs_can_list_types_and_entity_state() {
     let mut world = world([
-        EntityType::new("lamp", "Gives light").property("on", true, "Shines at the start"),
+        EntityType::new("lamp", "Gives light")
+            .property("on", true, "Shines at the start")
+            .state("heat", 0.0, "In degrees")
+            .shares("heat"),
         door(),
     ]);
     let types = serde_json::to_value(world.types()).unwrap();
@@ -126,6 +134,13 @@ fn programs_can_list_types_and_entity_state() {
             "description": "Gives light",
             "properties": [
                 { "name": "on", "description": "Shines at the start", "default": { "bool": true } },
+                {
+                    "name": "heat",
+                    "description": "In degrees",
+                    "default": { "number": 0.0 },
+                    "role": "state",
+                    "shared": true,
+                },
             ],
         })
     );
@@ -142,6 +157,47 @@ fn programs_can_list_types_and_entity_state() {
     for (name, value) in back {
         assert_eq!(world.value(a, &name), Ok(&value));
     }
+}
+
+#[test]
+fn only_marked_properties_of_named_entities_are_shared() {
+    let mut world = world([
+        EntityType::new("lamp", "")
+            .property("heat", 1.0, "")
+            .property("cost", 2.0, "")
+            .shares("heat"),
+        EntityType::new("bell", "")
+            .property("heat", 3.0, "")
+            .property("tone", 4.0, "")
+            .shares("heat")
+            .shares("tone"),
+        door(),
+    ]);
+    for (type_name, name) in [
+        ("door", "a"),
+        ("lamp", ""),
+        ("lamp", "b"),
+        ("lamp", "a"),
+        ("bell", "a"),
+    ] {
+        let id = world.create(type_name).unwrap();
+        world.set_name(id, name).unwrap();
+    }
+    let shared = |world: &World| -> Vec<(String, String, Value)> {
+        let all = world.shared().into_iter();
+        all.map(|v| (v.entity.into(), v.property.into(), v.value.clone()))
+            .collect()
+    };
+    let expected = |entity: &str, property: &str, value: f64| {
+        (entity.to_string(), property.to_string(), value.into())
+    };
+    // Of two that share the same, the oldest counts.
+    let [heat, tone] = [expected("a", "heat", 1.0), expected("a", "tone", 4.0)];
+    let other = expected("b", "heat", 1.0);
+    assert_eq!(shared(&world), [heat, tone, other]);
+    let lamp = world.find("a").nth(1).unwrap();
+    world.remove(lamp).unwrap();
+    assert_eq!(shared(&world)[0], expected("a", "heat", 3.0));
 }
 
 #[test]

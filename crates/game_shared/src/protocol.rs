@@ -59,6 +59,8 @@ const MAX_ACTION_NAME: usize = 32;
 pub const MAX_MOTIONS: usize = 64;
 /// Values of entities in one snapshot. There can be room for fewer.
 pub const MAX_SHARED: usize = 64;
+/// Values of entities that a server shares at a time, and that a client keeps.
+pub const MAX_SHARED_VALUES: usize = 4096;
 /// Things in one snapshot that players carry.
 pub const MAX_CARRIED: usize = 8;
 /// Stands for the player who gets a snapshot. Nobody else has this number.

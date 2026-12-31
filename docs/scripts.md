@@ -134,6 +134,22 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.
 
+## Sharing values with players
+
+Players only see where the shapes of an entity are. `share` lets their games know a property too, so that [view scripts](view-scripts.md#what-the-server-shares) can show it, such as how full a generator is:
+
+```luau
+entity_type("generator", "Runs until it is empty")
+state("charge", 100, "How full it is, in percent")
+share("charge")
+
+function tick(self)
+	set(self, "charge", math.max(0, get(self, "charge") - 0.01))
+end
+```
+
+View scripts find the entity by its name, so one without a name shares nothing, and of several with the same name, the oldest counts. Share only what every player may know. References to entities can't be shared, and players don't get a text longer than 128 bytes. 4096 values can be shared at a time.
+
 ## Things that fly
 
 [`launch`](script-functions.md#launch) lets something fly, such as a ball. By itself, that does nothing to what it hits. The entity given as `owner` hears of each hit with `flight_hit` and of the end with `flight_ended`, and its script decides what they mean.

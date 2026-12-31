@@ -135,6 +135,14 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
             "m.luau",
             "entity_type('m', 'x') state('s', string.rep('a', 1025), 'x')",
         ),
+        (
+            "o.luau",
+            "entity_type('o', 'x') share('count') state('count', 0, 'x')",
+        ),
+        (
+            "p.luau",
+            "entity_type('p', 'x') state('friend', nil, 'x') share('friend')",
+        ),
         ("n.toy", "entity_type \"n\"\n"),
     ];
     let (types, errors) = common::types(&files, NO_HURRY);
@@ -150,6 +158,8 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
         "k.txt: no language in this build reads this file",
         "l.luau:1: `property`: an entity can have 32 properties",
         "m.luau:1: `state`: a text can have 1024 bytes",
+        "o.luau:1: `share`: there is no property `count` before this line",
+        "p.luau:1: `share`: `friend` is for an entity, which means nothing to players",
         "n.toy:1: `entity_type`: `description` is missing, it must be: text",
     ];
     assert_eq!(errors, expected);

@@ -24,8 +24,8 @@ pub struct Known {
     base: Option<Sent>,
     /// How the movers move, by their positions in `Map::movers`.
     pub motions: Told<u16, Motion>,
-    /// The properties of entities, by the names of both.
-    pub shared: Told<(String, String), Value>,
+    /// The properties of entities, by their numbers in `Sharing`.
+    pub shared: Told<u64, Value>,
 }
 
 /// What was in a snapshot.
@@ -34,7 +34,7 @@ pub struct Sent {
     pub tick: u32,
     pub others: Vec<Other>,
     pub motions: Vec<u16>,
-    pub shared: Vec<(String, String)>,
+    pub shared: Vec<u64>,
 }
 
 impl Known {
@@ -113,6 +113,13 @@ impl<K: Ord + Clone, V: PartialEq> Told<K, V> {
             at: tick,
         };
         self.0.insert(key, last);
+    }
+
+    /// They are gone, and their keys never come again.
+    pub fn forget(&mut self, keys: &[K]) {
+        for key in keys {
+            self.0.remove(key);
+        }
     }
 
     /// A snapshot with these arrived. Older ones no longer count for the client.

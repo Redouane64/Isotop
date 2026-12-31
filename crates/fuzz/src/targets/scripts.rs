@@ -10,6 +10,7 @@ use modules::{Module, assemble};
 use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter, Problem, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::{Action, Form, HeldItem, Known, Pressed, Times, ViewScripts};
 use world::{
@@ -194,6 +195,7 @@ property ( "way" , vector.create ( 0 , 0 , 2 ) , "Where it goes" )
 property ( "friend" , nil , "Another one" )
 links ( "target" , "What it starts" )
 state ( "count" , 0 , "How often" )
+share ( "count" )
 function activated ( self )
 set ( self , "count" , get ( self , "count" ) + 1 )
 set ( self , "friend" , create ( "thing" , "new" ) )
@@ -292,6 +294,7 @@ pub const ENTITY_TYPE: Target = Target {
         "state",
         "property",
         "links",
+        "share",
         "entity_type",
         "vector.zero",
         "string.rep(\"a\",2000)",
@@ -381,6 +384,7 @@ end
 if time ( ) % 1 < 0.5 then draw_text ( "middle" , own_item ( ) or "none" , 0 , 60 , 16 ) end
 if charge then draw_text ( "bottom left" , `{ own_item ( ) } { charge }` ) end
 local score = shown_text ( "top right" )
+if shared_value ( "generator" , "charge" ) == 7 then log ( "low" ) end
 if score then draw_text ( "top" , score , 0 , 40 , 48 , vector.create ( 255 , 220 , 0 ) ) end
 local speed = vector.magnitude ( own_speed ( ) + own_place ( ) )
 if before ~= charge then play_sound ( "few-left" ) end
@@ -417,6 +421,7 @@ pub const VIEW: Target = Target {
         "setting ( \"volume\" )",
         "request ( \"open map\" )",
         "shown_text",
+        "shared_value ( \"generator\" , \"charge\" )",
         "play_sound",
         "log",
         "vector.zero",
@@ -439,12 +444,14 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         key: None,
         own: Some(Pressed::default()),
     };
+    let shared = [("charge".into(), 7.0.into())];
     let known = Known {
         item: Some(HeldItem {
             name: "torch".into(),
             values: vec![("charge".into(), 7.0), ("ready".into(), 21.0)],
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
+        shared: Arc::new([("generator".into(), shared.into())].into()),
         actions: [("flare".into(), flare)].into(),
         settings: [("volume".into(), settings::Value::Number(1.0))].into(),
         ..Default::default()

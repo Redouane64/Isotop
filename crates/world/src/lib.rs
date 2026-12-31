@@ -91,4 +91,4 @@ pub use strike::Blow;
 pub use trace::{SharedPhysics, Sight, Sighted, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
-pub use world::{MAX_ENTITIES, MAX_PUSH, World};
+pub use world::{MAX_ENTITIES, MAX_PUSH, SharedValue, World};

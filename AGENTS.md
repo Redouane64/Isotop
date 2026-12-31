@@ -115,7 +115,9 @@ In a module's `register`, call `registry.slot::<world::EntityTypes>().register(.
 
 Logic runs on the server at every tick, oldest entity first. Keep its state in properties, not in the closure.
 
-An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Removing the entity removes its shapes. Clients see nothing else of entities yet.
+An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Removing the entity removes its shapes.
+
+By default, clients know nothing else of an entity. `shares` marks a property that they get to know if the entity has a name; view scripts read it with `shared_value`, and Rust with `Session::shared`. Share only what every player may know, because their programs can show it.
 
 Declare names of other entities with `links` and start them with `World::activate_linked`; types that react call `activatable`. `compile-map` then reports broken links by itself.
 

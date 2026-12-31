@@ -278,6 +278,20 @@ fn define(list: &mut List) {
         },
     );
     list.while_loading(
+        "share",
+        "Lets the game of every player know a property added before, so that view scripts can \
+         read it with `shared_value`. It only works for entities with a name, and not for \
+         references to entities. Players don't get a text longer than 128 bytes.",
+        vec![property()],
+        |definition, inputs| match inputs {
+            [Value::Text(name)] => {
+                definition.check_shared(name)?;
+                definition.change(|t| t.shares(name))
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_loading(
         "needs_shapes",
         "Says that this type does nothing without shapes in the map, so that a map without them \
          gets a warning.",

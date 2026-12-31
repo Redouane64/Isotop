@@ -62,6 +62,9 @@ impl Default for Times {
     }
 }
 
+/// Properties that the server shares, by the names of their entities and their own.
+pub type SharedValues = BTreeMap<String, BTreeMap<String, world::Value>>;
+
 /// What the player's own client knows and scripts can read.
 #[derive(Clone, Debug, Default)]
 pub struct Known {
@@ -73,6 +76,7 @@ pub struct Known {
     pub item: Option<HeldItem>,
     /// What the server keeps on the screen.
     pub texts: Vec<(ScreenPlace, ScreenText)>,
+    pub shared: Arc<SharedValues>,
     /// All actions of the game, by name.
     pub actions: BTreeMap<String, Action>,
     /// What the player chose, or else the game or the engine, by the names of the settings.

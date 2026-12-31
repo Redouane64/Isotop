@@ -94,6 +94,7 @@ fn settings(types: &EntityTypes, type_name: &str) -> Vec<Property> {
         description: "What shapes, links and scripts call it".into(),
         default: "".into(),
         role: Role::Setting,
+        shared: false,
     };
     let own = types.get(type_name).map_or(&[][..], |t| t.properties());
     let own = own.iter().filter(|p| p.role != Role::State).cloned();

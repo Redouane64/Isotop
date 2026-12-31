@@ -18,6 +18,7 @@ use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers};
 use crate::news::News;
 use crate::scene::Figure;
+use crate::sharing::Sharing;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
@@ -34,6 +35,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use view_scripts::SharedValues;
 use world::{Item, ScreenPlace, ScreenText};
 
 const RESEND: Duration = Duration::from_millis(300);
@@ -167,6 +169,7 @@ struct World {
     music: (u32, Option<world::Track>),
     flights: Flights,
     bursts: Bursts,
+    sharing: Sharing,
 }
 
 struct Sent {
@@ -468,6 +471,7 @@ impl Session {
                     music: Default::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
+                    sharing: Sharing::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -618,6 +622,18 @@ impl Session {
     /// What logic on the server keeps on the screen of this player.
     pub fn texts(&self) -> &[(ScreenPlace, ScreenText)] {
         self.world.as_ref().map_or(&[], |world| &world.texts.1)
+    }
+
+    /// A property of the entity with this name, as the server said last. `None` until then,
+    /// and if its type doesn't share it.
+    pub fn shared(&self, entity: &str, property: &str) -> Option<&world::Value> {
+        self.world.as_ref()?.sharing.get(entity, property)
+    }
+
+    /// All of them.
+    pub(crate) fn shared_values(&self) -> Arc<SharedValues> {
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |world| Arc::clone(world.sharing.values()))
     }
 
     /// What this player holds, as the server said last.
@@ -968,6 +984,7 @@ impl World {
         self.flights.forget(snapshot.tick);
         self.bursts.forget(snapshot.tick);
         self.usable = snapshot.usable.map(usize::from);
+        self.sharing.hear(&snapshot.shared);
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();
             self.waited_after = (snapshot.command <= last).then_some(last);

@@ -59,6 +59,19 @@ impl Definition {
         Ok(())
     }
 
+    /// Whether players can know this property.
+    pub fn check_shared(&self, name: &str) -> Result<(), String> {
+        let properties = self.0.as_ref().map_or(&[][..], EntityType::properties);
+        let found = properties.iter().find(|property| property.name == name);
+        match found.map(|property| &property.default) {
+            Some(Value::Entity(_)) => Err(format!(
+                "`{name}` is for an entity, which means nothing to players"
+            )),
+            Some(_) => Ok(()),
+            None => Err(format!("there is no property `{name}` before this line")),
+        }
+    }
+
     /// The type, with what belongs to the functions that the script `defines`.
     pub fn finish(self, defines: impl Fn(&str) -> bool) -> Result<EntityType, String> {
         let missing = "the script does not call `entity_type`, so it defines nothing";

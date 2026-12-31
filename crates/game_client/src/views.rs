@@ -149,6 +149,7 @@ pub fn known(
             }),
         }),
         texts: session.texts().to_vec(),
+        shared: session.shared_values(),
         actions,
         translation: translation.clone(),
         settings: settings

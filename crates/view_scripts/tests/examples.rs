@@ -8,6 +8,7 @@ mod common;
 
 use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
+use std::sync::Arc;
 use std::time::Duration;
 use texts::{Translation, TranslationFile};
 use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
@@ -189,6 +190,20 @@ end"#,
         works: |after| matches!(after.shapes[0].form, Form::Text { size: 40.0, .. }),
     },
     Example {
+        function: "shared_value",
+        code: r#"-- Shows how full the entity `generator` is, whose type calls `share("charge")`.
+function draw()
+	local charge = shared_value("generator", "charge")
+	if charge then
+		draw_box("top right", 2 * charge, 10, 0, 40)
+	end
+end"#,
+        works: |after| {
+            let size = (150.0, 10.0).into();
+            after.shapes[0].form == Form::Box { size }
+        },
+    },
+    Example {
         function: "shown_text",
         code: r#"-- Shows the score of the server again, large.
 function draw()
@@ -251,6 +266,7 @@ fn run(example: &Example) -> After {
             was_pressed: true,
         }),
     };
+    let shared = [("charge".into(), 75.0.into())];
     let known = Known {
         place: vec3(1.0, 2.0, 3.5),
         speed: vec3(3.0, 4.0, 0.0),
@@ -259,6 +275,7 @@ fn run(example: &Example) -> After {
             values: vec![("on".into(), 1.0), ("charge".into(), 42.5)],
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
+        shared: Arc::new([("generator".into(), shared.into())].into()),
         actions: [("flare".into(), flare)].into(),
         settings: [("large-score".into(), settings::Value::Switch(true))].into(),
         translation: translation().into(),

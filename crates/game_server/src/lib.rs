@@ -11,6 +11,7 @@ mod items;
 mod known;
 mod movers;
 mod saving;
+mod sharing;
 mod sight;
 mod sounds;
 mod told;
@@ -37,6 +38,7 @@ use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, Motion, PlayerState};
 use saving::Newcomer;
+use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
@@ -238,6 +240,7 @@ pub struct Server {
     item_scripts: ItemScripts,
     flights: Flights,
     bursts: Bursts,
+    sharing: Sharing,
     /// What a line can hit of players.
     body: Arc<PlayerBody>,
     /// Where `body` comes from, and which version of it that is.
@@ -304,6 +307,7 @@ impl Server {
             item_scripts: ItemScripts::default(),
             flights: Flights::default(),
             bursts: Bursts::default(),
+            sharing: Sharing::default(),
             transport,
             physics: shared,
             world,
@@ -1102,6 +1106,10 @@ impl Server {
         let seen: Vec<u32> = (0..self.players.len()).map(|id| self.seen_by(id)).collect();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
+        let unshared = self.sharing.look(&self.world);
+        for player in self.players.iter_mut().flatten() {
+            player.known.shared.forget(&unshared);
+        }
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -1137,12 +1145,16 @@ impl Server {
                     taking: player.takings,
                 }),
             };
+            let mut news = player.shared_news(self.sharing.values(), self.tick);
+            // Neither these nor the movers can keep the others from being sent.
+            player.add_shared(&mut snapshot, &mut news, 4);
             player.add_motions(&mut snapshot, &moved, &hidden);
+            player.add_shared(&mut snapshot, &mut news, 1);
             player.known.send(Sent {
                 tick: self.tick,
                 others,
                 motions: snapshot.motions.iter().map(|(mover, _)| *mover).collect(),
-                shared: Vec::new(),
+                shared: news.sent,
             });
             let message = ToClient::Snapshot {
                 session: player.session,
