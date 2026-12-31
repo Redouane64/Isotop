@@ -120,6 +120,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
+        "script_luau::checks::add",
+        "reads what Luau's compiler just wrote, and the target `script` goes through it",
+    ),
+    (
         "shape_tools::owner::owners",
         "compares the names in a map that map_text::parse accepted",
     ),
