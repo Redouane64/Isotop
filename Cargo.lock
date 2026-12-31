@@ -1207,6 +1207,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "game_start"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "camera_api",
+ "content",
+ "game_client",
+ "game_server",
+ "game_shared",
+ "glam",
+ "hitboxes",
+ "map_api",
+ "modules",
+ "net_api",
+ "physics_api",
+ "project",
+ "render_api",
+ "view_scripts",
+ "world",
+]
+
+[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1482,6 +1504,8 @@ version = "0.1.0"
 dependencies = [
  "animations",
  "assets",
+ "audio_mixer",
+ "audio_silent",
  "camera_api",
  "cameras",
  "commands",
@@ -1493,8 +1517,10 @@ dependencies = [
  "game_client",
  "game_server",
  "game_shared",
+ "game_start",
  "glam",
  "hitboxes",
+ "isotope_game",
  "map_api",
  "map_build",
  "map_text",
@@ -1505,6 +1531,7 @@ dependencies = [
  "model_gltf",
  "model_reduce",
  "modules",
+ "music_ogg",
  "net_api",
  "net_memory",
  "packages",
@@ -1525,6 +1552,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shape_tools",
+ "sound_wav",
  "syn 2.0.119",
  "texture_png",
  "tracing",
@@ -1551,6 +1579,7 @@ dependencies = [
  "game_client",
  "game_server",
  "game_shared",
+ "game_start",
  "glam",
  "hitboxes",
  "map_api",

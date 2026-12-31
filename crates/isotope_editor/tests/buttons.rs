@@ -54,6 +54,7 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         "selectable_label",
         Look("selects the entity; compile-map lists the problems too"),
     ),
+    ("play_button", "Play", Command("run-game")),
     ("projects", "Project", Look("opens the menu")),
     (
         "choose_project",

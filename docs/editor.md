@@ -15,6 +15,7 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Look around | Hold the right mouse button and move the mouse |
 | Fly, also through walls | Meanwhile, press W A S D, E for up and Q for down. Shift is faster. |
 | See what changed | **Look at the change** moves the camera to the first shape that the last change added or replaced |
+| [Try out the map](#try-out-the-map) | **Play** at the top right, or F5 |
 | Take a change back | **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Use shortcuts on another keyboard | They go by the letter on the key. The keys to fly go by their position, so that they are next to each other on every keyboard. |
@@ -23,6 +24,18 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Open another project | Click it under **Project**, which lists those in the same workspace |
 | Make a project | Click **Project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
 | Look at an entity | Click it in the list. That shows its [properties](#change-an-entity), and moves the camera to it if it has shapes. |
+
+## Try out the map
+
+Press F5, or click **Play**. The game opens in a window of its own, on the open map and where the camera is. If the camera is closer to the floor than the eyes of a player, you stand on that floor. If there is no room, such as in a wall or outside, you appear at a player start.
+
+- Escape frees the mouse, and pressing it again closes the game. You can also close its window. Playing never changes the file of the map.
+- The editor stays open meanwhile, and you or an agent can go on working there. A game that runs keeps the map it started with. Only one runs at a time, and it closes with the editor.
+- If the game ends with an error, the bottom of the editor says why. A crash of the game can't take the editor with it, because the game is a program of its own.
+- It has the same parts and settings as the finished game. On Linux, it has no sound: the commands of the editor must also work on servers, which have no library for that. To hear the map, use `isotope-game --project my-game`.
+- It starts in about a second if this computer has kept the light of the map. The editor calculates that whenever the map changes, so wait until the bottom of the window says "Ready".
+
+Coding agents use [`run-game`](commands.md), which starts anywhere with `--start`.
 
 ## Change an entity
 
@@ -129,7 +142,7 @@ The window can't turn or cut shapes yet.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `trial.rs` starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

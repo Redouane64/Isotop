@@ -9,7 +9,7 @@ mod edit;
 mod maps;
 mod models;
 mod packs;
-mod play;
+pub mod play;
 mod reduce;
 mod screenshot;
 pub mod serve;
@@ -30,11 +30,18 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
     &platform_winit::WinitModule,
+    // The commands also work on servers, where Linux has no library for sound.
+    #[cfg(target_os = "linux")]
+    &audio_silent::SilentModule,
+    #[cfg(not(target_os = "linux"))]
+    &audio_mixer::MixerModule,
     &net_memory::MemoryModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &material_toml::MaterialModule,
     &texture_png::PngModule,
+    &sound_wav::WavModule,
+    &music_ogg::OggModule,
     &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,

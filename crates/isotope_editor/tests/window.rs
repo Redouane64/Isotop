@@ -306,6 +306,84 @@ fn shift_still_counts_after_looking_around() {
     });
 }
 
+/// Plays the map with `program` in frame 20, waits for the end, and then lets an
+/// agent and Ctrl+Z change the map. Returns what the window says after the game.
+fn try_out(project: &mut Project, program: &str, start: Vec<(u32, Event)>) -> String {
+    let before = project.map();
+    let mut events = start;
+    events.extend([
+        (60, key(Key::Control, true)),
+        (60, Event::Shortcut('Z')),
+        (61, key(Key::Control, false)),
+    ]);
+    let mut said = None;
+    project.open(70, events, |project, frame, editor| {
+        match frame {
+            0 => editor.play_with(program.into()),
+            20 => assert!(!editor.is_playing()),
+            25 => {
+                assert!(editor.is_playing(), "{:?}", editor.refused());
+                assert_eq!(project.map(), before);
+                // The time of this window stands still, but not that of the game.
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            // Slower computers need longer. Each of these frames looks again.
+            26..45 if editor.is_playing() => std::thread::sleep(Duration::from_secs(1)),
+            45 => {
+                assert!(!editor.is_playing());
+                said = editor.refused().map(String::from);
+                assert_eq!(project.map(), before);
+                project.write_map(MAP);
+            }
+            50 => project.add("box min 3 5 0  max 5 6 2  texture crate"),
+            55 | 69 => {
+                let has_box = project.map().contains("texture crate");
+                assert_eq!(has_box, frame == 55, "frame {frame}");
+            }
+            _ => {}
+        }
+    });
+    said.unwrap()
+}
+
+/// Its end is not one that the game had planned.
+#[test]
+fn a_game_that_crashes_leaves_the_editor_working() {
+    let mut project = Project::new("crash");
+    // This program knows nothing of what it is asked, so it panics.
+    let program = std::env::current_exe().unwrap();
+    let button = click(20, 1105.0, 14.0, MouseButton::Left);
+    let said = try_out(&mut project, program.to_str().unwrap(), button);
+    assert!(
+        said.starts_with("The game ended with an error: exit"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_game_that_cannot_start_says_why() {
+    let mut project = Project::new("play");
+    project.write_map(&MAP.replace("light", "lamp"));
+    let start = vec![(22, key(Key::Function(5), true))];
+    let said = try_out(&mut project, env!("CARGO_BIN_EXE_isotope-editor"), start);
+    let expected = "The game ended with an error: maps/test.map, line 6: unknown statement";
+    assert!(said.starts_with(expected), "{said}");
+}
+
+#[test]
+fn a_program_that_is_gone_is_named() {
+    let mut project = Project::new("gone");
+    let start = vec![(20, key(Key::Function(5), true))];
+    project.open(23, start, |_, frame, editor| match frame {
+        0 => editor.play_with("no-such-program".into()),
+        22 => {
+            assert!(!editor.is_playing());
+            assert!(editor.refused().unwrap().contains("can't start"));
+        }
+        _ => {}
+    });
+}
+
 #[test]
 fn a_window_rests_while_nothing_changes() {
     let mut project = Project::new("rest");

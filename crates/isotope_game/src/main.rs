@@ -6,7 +6,6 @@
 use content::Maps;
 use isotope_game::{MODULES, Options, start};
 use platform_api::{Platform, WindowOptions};
-use project::{MachineSettings, PlayerSettings};
 use std::error::Error;
 use std::io::Write;
 use std::path::PathBuf;
@@ -70,22 +69,14 @@ fn options(arguments: Arguments) -> Result<Options, project::Error> {
     let names = modules::names(MODULES);
     let folder = arguments.project.map(PathBuf::from);
     let project = folder.map(|folder| project::open(&folder, &names));
-    let user_folder = project::user_folder();
-    let (player, machine) = match &user_folder {
-        Some(folder) => (project::load(folder)?, project::load(folder)?),
-        None => (PlayerSettings::default(), MachineSettings::default()),
-    };
+    let options = Options::with_settings(Maps {
+        project: project.transpose()?,
+    })?;
     Ok(Options {
         connect: arguments.connect,
-        user_folder,
-        maps: Maps {
-            project: project.transpose()?,
-        },
         map: arguments.map,
-        renderer: arguments
-            .renderer
-            .or(machine.renderer.map(|name| name.to_string())),
-        player,
+        renderer: arguments.renderer.or(options.renderer),
+        ..options
     })
 }
 

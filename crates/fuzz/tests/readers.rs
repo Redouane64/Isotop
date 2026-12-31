@@ -202,7 +202,19 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the text to commands::parse",
     ),
     (
-        "isotope_game::local_server",
+        "isotope_editor::window::trial::Trial::end",
+        "leaves the answer of the game to isotope_editor::window::trial::reason",
+    ),
+    (
+        "isotope_editor::window::trial::Trial::start",
+        "copies the answer of the game as it is",
+    ),
+    (
+        "isotope_editor::window::trial::reason",
+        "leaves the answer of the game to commands::parse",
+    ),
+    (
+        "game_start::local_server",
         "leaves the map to game_server and physics_classic",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),

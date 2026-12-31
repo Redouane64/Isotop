@@ -11,6 +11,7 @@ mod links;
 mod look;
 mod properties;
 mod tool;
+mod trial;
 mod views;
 
 use crate::maps::{Quality, maps_of};
@@ -41,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use tool::{Hand, Sight};
+use trial::Trial;
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
@@ -56,6 +58,8 @@ const CHECK_WORK: Duration = Duration::from_millis(50);
 /// The commands behind the buttons and keys.
 const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
+/// Tries out the map.
+const PLAY_KEY: Key = Key::Function(5);
 
 pub struct Editor {
     commands: Commands,
@@ -95,6 +99,9 @@ pub struct Editor {
     scene: Option<Scene>,
     work: Option<Work>,
     agents: Option<Agents>,
+    /// This program, which can also play.
+    program: PathBuf,
+    trial: Option<Trial>,
 }
 
 /// What the panels say.
@@ -140,6 +147,8 @@ struct Shown {
     warnings: Vec<String>,
     preparing: Option<&'static str>,
     agents: &'static str,
+    /// Whether someone tries out a map.
+    is_playing: bool,
 }
 
 /// What modules add.
@@ -166,6 +175,7 @@ impl Drop for Agents {
 
 /// What someone asked for with a button.
 enum Ask {
+    Play,
     /// A command that needs only the name of the map.
     Run(&'static str),
     RunWith(Request),
@@ -294,11 +304,28 @@ impl Editor {
                 warnings: Vec::new(),
                 preparing: None,
                 agents: NO_AGENTS,
+                is_playing: false,
             },
             scene: None,
             work: None,
             agents: None,
+            program: std::env::current_exe().unwrap_or_default(),
+            trial: None,
         })
+    }
+
+    /// Plays with another program than this one, for tests.
+    pub fn play_with(&mut self, program: PathBuf) {
+        self.program = program;
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.trial.is_some()
+    }
+
+    /// What went wrong last, as the bottom of the window says it.
+    pub fn refused(&self) -> Option<&str> {
+        self.shown.refused.as_deref()
     }
 
     /// The last picture, for tests and coding agents.
@@ -328,7 +355,41 @@ impl Editor {
             };
             self.keep();
         }
+        is_new |= self.follow_trial();
         Ok(self.follow()? || is_new)
+    }
+
+    /// Starts the game on the open map, where the camera is.
+    fn play(&mut self) {
+        let shown = &mut self.shown;
+        let Some(project) = shown.project.as_ref().filter(|_| self.trial.is_none()) else {
+            return;
+        };
+        let started = Trial::start(
+            &self.program,
+            &shown.workspace,
+            project,
+            &shown.name,
+            &self.look,
+        );
+        match started {
+            Ok(trial) => self.trial = Some(trial),
+            Err(error) => shown.refused = Some(format!("the game can't start: {error}")),
+        }
+        shown.is_playing = self.trial.is_some();
+    }
+
+    /// Returns whether the game is over since the last time.
+    fn follow_trial(&mut self) -> bool {
+        let Some(end) = self.trial.as_mut().and_then(Trial::end) else {
+            return false;
+        };
+        self.trial = None;
+        self.shown.is_playing = false;
+        if let Err(error) = end {
+            self.shown.refused = Some(format!("The game ended with an error: {error}"));
+        }
+        true
     }
 
     /// Looks for a new version of the map, and starts to prepare it.
@@ -601,6 +662,7 @@ impl Editor {
         self.shown.result = None;
         self.is_outdated = true;
         match ask {
+            Ask::Play => self.play(),
             Ask::Run(command) => {
                 let input = json!({ "folder": self.shown.project, "map": self.shown.name });
                 self.run(command, input);
@@ -705,6 +767,13 @@ impl App for Editor {
                 for request in requests {
                     self.answer(window, Ask::RunWith(request))?;
                 }
+            }
+            Event::Key {
+                key: PLAY_KEY,
+                pressed: true,
+            } => {
+                self.finish_writing();
+                self.answer(window, Ask::Play)?;
             }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
@@ -839,6 +908,7 @@ impl Shown {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.checkbox(&mut docking.has_2d_views, "2D views");
                     self.projects(ui, asks);
+                    self.play_button(ui, asks);
                 });
             });
         });
@@ -846,6 +916,14 @@ impl Shown {
             Panel::top("tools").show(ui, |ui| self.tool_bar(ui, added));
         }
         Panel::bottom("state").show(ui, |ui| self.state(ui));
+    }
+
+    fn play_button(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        let button = ui.add_enabled(!self.is_playing, egui::Button::new("Play"));
+        let hint = "Starts the game where the camera is, or else at a player start (F5)";
+        if button.on_hover_text(hint).clicked() {
+            asks.push(Ask::Play);
+        }
     }
 
     fn menu_of_modules(&self, ui: &mut egui::Ui, menu: &MenuEntries, asks: &mut Vec<Ask>) {
@@ -1078,6 +1156,9 @@ impl Shown {
         }
         ui.horizontal(|ui| {
             ui.label(self.preparing.unwrap_or("Ready"));
+            if self.is_playing {
+                ui.strong("The game is running");
+            }
             ui.weak(
                 "Hold the right mouse button to look around, and fly with W A S D, E up, Q down. \
                  Shift is faster.",

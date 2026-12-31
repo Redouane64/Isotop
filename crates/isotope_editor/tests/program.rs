@@ -101,6 +101,55 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
+/// Only what connects to servers is missing, and on Linux what a server has no library for.
+#[test]
+fn the_editor_plays_with_the_modules_of_the_game() {
+    let editor = modules::names(isotope_editor::MODULES);
+    let missing = modules::names(isotope_game::MODULES);
+    let mut missing: Vec<_> = missing.iter().filter(|n| !editor.contains(n)).collect();
+    if cfg!(target_os = "linux") {
+        missing.retain(|name| **name != "audio_mixer");
+    }
+    assert_eq!(missing, [&"net_udp", &"net_noise"]);
+}
+
+#[test]
+fn a_game_starts_where_it_is_told_to() {
+    let agent = Agent::new("place");
+    agent.create_game();
+    let play = |start: &str| {
+        let moves = r#"[{ "seconds": 0.5, "forward": 1 }]"#;
+        let args = ["run-game", "--folder", "game", "--moves", moves];
+        let played = agent.done(&[&args[..], &["--start", start]].concat());
+        [&played["start"], &played["after"][0]]
+            .map(|place| [0, 1].map(|axis| place["position"][axis].as_f64().unwrap()))
+    };
+    let [start, after] = play(r#"{ "position": [0, 1, 1.7], "facing": 90 }"#);
+    assert_eq!(start, [0.0, 1.0]);
+    assert!(after[0].abs() < 0.1 && after[1] > 1.5, "{after:?}");
+    // The spawn of a new project, because there is no room.
+    let [start, _] = play(r#"{ "position": [500, 0, 1.7] }"#);
+    assert_eq!(start[0], -3.5);
+}
+
+/// Before it opens a window, which tests may not have.
+#[test]
+fn a_map_that_cannot_be_played_is_reported() {
+    let agent = Agent::new("play");
+    agent.create_game();
+    let play = |input: &[&str]| {
+        let args = ["play-map", "--folder", "game"];
+        agent.json(&[&args[..], input].concat())
+    };
+    let (code, error) = play(&["--map", "maps/gone.map"]);
+    assert!(
+        code == 1 && error.to_string().contains("maps/gone.map"),
+        "{error}"
+    );
+    let (code, error) = play(&["--start", r#"{ "facing": 90 }"#]);
+    assert_eq!((code, &error["error"]), (2, &json!("invalid_input")));
+}
+
 /// Four rooms in a row, whose doorways are at opposite sides. The last room has a
 /// hole in its ceiling.
 const ROOMS: &str = "isotope-map 1

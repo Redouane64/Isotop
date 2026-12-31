@@ -46,14 +46,14 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 |---|---|
 | `isotope_game`, `isotope_server` | The game and the dedicated server |
 | `isotope_editor` | The Isotope Editor: a [command line](docs/commands.md), and a [window](docs/editor.md) that shows maps while they change |
-| `game_client`, `game_server`, `game_shared` | The game: the player's side, the server's side, and the packets between them, with [limits on abuse](docs/multiplayer-security.md) |
+| `game_client`, `game_server`, `game_shared`, `game_start` | The game: the player's side, the server's side, the packets between them, and what starts it all in the game and the editor, with [limits on abuse](docs/multiplayer-security.md) |
 | `camera_api` | Interface for [cameras](docs/architecture.md#cameras), and what they share: staying out of walls, and aiming. `cameras` follows the player and looks over the shoulder. |
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `ui_egui` | Draws the [window of the editor](docs/editor.md) with egui, only in the editor |
 | `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor. `entity_tools` places entities, lights and player starts. |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
-| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests |
+| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests, and for the editor on Linux |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program, `net_noise` encrypts what another one carries |

@@ -117,6 +117,7 @@ else
   start isotope-game "hello from ada" "$programs/isotope-game" --project my-game
   # Its console has only warnings unless it is told otherwise.
   ISOTOPE_LOG=info start isotope-editor "map ready to draw" "$programs/isotope-editor" --edit my-game
+  ISOTOPE_LOG=info start isotope-editor "map ready to draw" "$programs/isotope-editor" play-map --folder my-game
 fi
 if [ "$RUNNER_OS" = macOS ]; then
   # Command+Q, the Dock and logging out all end a program the way this does,

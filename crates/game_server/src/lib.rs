@@ -316,6 +316,30 @@ impl Server {
         self.body = body;
     }
 
+    /// Lets the first player look from here, or stand on the floor if that is less than
+    /// their height below. Returns whether there is room; if not, nothing changes.
+    pub fn start_first(&mut self, eye: Vec3, yaw: f32) -> bool {
+        let is_in_map = eye.abs().max_element() <= map_api::MAX_COORDINATE;
+        if !is_in_map || eye.is_nan() || !yaw.is_finite() {
+            return false;
+        }
+        let physics = self.physics.borrow();
+        let down = Vec3::NEG_Z * PlayerState::at(eye).eye_height();
+        let floor = physics.trace(eye, down);
+        let position = eye + down * floor.map_or(1.0, |floor| floor.share);
+        let has_room = physics.check_start(position).is_ok();
+        drop(physics);
+        if has_room {
+            let spawn = Spawn {
+                line: None,
+                position,
+                yaw,
+            };
+            self.spawns.insert(0, spawn);
+        }
+        has_room
+    }
+
     /// Every player as others will see them, at the time of the last snapshot,
     /// which is less than two ticks ago. Clients know nothing about the ticks in
     /// between, so this is also what decides about shots.
