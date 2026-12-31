@@ -136,8 +136,6 @@ box min 3.15 -57.607 3.861  max 3.353 -57.404 5.67  texture m0 tile 1.626
 box min 5.588 -62.078 4.064  max 5.791 -61.874 4.47  texture m0 tile 1.626
 box min -0.102 -57.201 3.861  max 0.102 -56.998 4.47  texture m0 tile 1.626
 box min -5.791 -62.078 4.064  max -5.588 -61.874 4.47  texture m0 tile 1.626
-box min 7.722 -44.704 13.513  max 9.347 -43.078 13.716  texture m26 tile 0.813 shift 0 0.125
-box min -9.347 -44.704 13.513  max -7.722 -43.078 13.716  texture m26 tile 0.813 shift 0 0.125
 box min -2.438 -57.318 -0.813  max 2.438 -56.49 0  texture m62 tile 1.626 tile-v 3.251 shift 0.5 0.75
 box min -2.438 -57.318 0  max -0.813 -56.505 0.02  texture m69 fit
 box min -0.813 -57.318 0  max 0.813 -56.505 0.02  texture m86 fit
@@ -154,10 +152,6 @@ box min 9.551 -41.5545 4.165  max 9.754 -41.3515 5.791  texture m50 fit  roll 90
 box min 11.379 -41.5545 4.165  max 11.582 -41.3515 5.791  texture m50 fit  roll 90
 box min 8.941 -39.624 13.818  max 9.754 -39.218 14.224  texture m45 tile 1.626 shift 0 0.844
 box min -9.754 -39.624 13.818  max -8.941 -39.218 14.224  texture m45 tile 1.626 shift 0 0.844
-box min -1.626 -53.635 3.251  max -0.813 -53.565 4.47  texture m71 tile 1.626 tile-v 0.813 shift 0 0.75
-box min 0.813 -53.635 3.251  max 1.626 -53.565 4.47  texture m71 tile 1.626 tile-v 0.813 shift 0.5 0.75
-box min -3.658 -53.635 3.251  max -2.845 -53.565 4.47  texture m71 tile 1.626 tile-v 0.813
-box min 2.845 -53.635 3.251  max 3.658 -53.565 4.47  texture m71 tile 1.626 tile-v 0.813
 box min -11.786 -39.014 5.69  max -10.973 -38.71 13.818  texture m74 tile 0.8128 shift 0.5 0
 box min 10.973 -39.014 5.69  max 11.786 -38.71 13.818  texture m74 tile 0.8128 shift 0.5 0
 cylinder min -4.877 -61.874 0.711  max 4.877 -61.773 0.813  texture m33 tile 0.813  along x  sides 8
@@ -550,10 +544,6 @@ box min -2.65 -42.306 5.95  max -2.35 -42.266 6.25  texture gate-lamp fit
 box min 2.35 -42.306 5.95  max 2.65 -42.266 6.25  texture gate-lamp fit
 box min -5.69 -57.302 -0.813  max -4.877 -56.896 2.42  texture m61 tile 1.219 tile-v 3.251 shift 0.667 0.75
 box min 4.877 -57.302 -0.813  max 5.69 -56.896 2.42  texture m61 tile 1.219 tile-v 3.251 shift 0 0.75
-box min -3.658 -53.565 3.251  max -2.845 -53.545 4.47  texture m72 fit
-box min -1.626 -53.565 3.251  max -0.813 -53.545 4.47  texture m72 fit
-box min 0.813 -53.565 3.251  max 1.626 -53.545 4.47  texture m72 fit
-box min 2.845 -53.565 3.251  max 3.658 -53.545 4.47  texture m72 fit
 wedge min 5.588 -62.078 3.9115  max 5.791 -61.874 4.0135  texture m0 tile 1.626  drops +y
 box min 5.588 -62.078 4.0135  max 5.791 -61.874 4.064  texture m0 tile 1.626
 wedge min -5.791 -62.078 3.9115  max -5.588 -61.874 4.0135  texture m0 tile 1.626  drops +y
@@ -691,12 +681,28 @@ cylinder min 9.2125 -39.014 12.4635  max 9.4825 -37.7 12.7335  texture m45 along
 cylinder min 9.2525 -37.7 12.5035  max 9.4425 -35.9 12.6935  texture m45 along y  sides 24 tile 0.813  top 0.8
 cylinder min 9.2275 -35.95 12.4785  max 9.4675 -35.6 12.7185  texture m49 along y  sides 24 tile 0.377
 cylinder min 9.2775 -35.6 12.5285  max 9.4175 -35.59 12.6685  texture m53 along y  sides 24
-# The sirens: a foot on the wall, and a horn
-cylinder min -0.13 -40.64 8.049  max 0.13 -40.59 8.309  texture m0 along y  sides 24 tile 0.8
-cylinder min -0.06 -40.59 8.119  max 0.06 -40.48 8.239  texture m0 along y  sides 24 tile 0.8
-cylinder min -0.2 -40.5 7.979  max 0.2 -40.12 8.379  texture m0 along y  sides 24 tile 1.2  top 0.35  turn 180
-cylinder min -0.21 -40.12 7.969  max 0.21 -40.08 8.389  texture m0 along y  sides 24 tile 1.2
-cylinder min -0.17 -40.08 8.009  max 0.17 -40.078 8.349  texture m53 along y  sides 24
+# The speaker above the blast door, like the one on the edge of the gallery
+box min -0.155 -40.64 8.149  max 0.155 -40.62 8.209  texture m0 tile 1.6
+box min -0.155 -40.62 8.149  max -0.14 -40.39 8.209  texture m0 tile 1.6
+box min 0.14 -40.62 8.149  max 0.155 -40.39 8.209  texture m0 tile 1.6
+box min -0.17 -40.435 8.164  max -0.12 -40.405 8.194  texture m0 tile 1.6
+box min 0.12 -40.435 8.164  max 0.17 -40.405 8.194  texture m0 tile 1.6
+cylinder min -0.095 -40.6 8.084  max 0.095 -40.45 8.274  texture m0 tile 1.6  along y  sides 12
+cylinder min -0.125 -40.45 8.054  max 0.125 -40.39 8.304  texture m0 tile 1.6  along y  sides 12
+hull at -0.095 -40.39 8.264  at 0.095 -40.39 8.264  at -0.08 -40.39 8.249  at 0.08 -40.39 8.249  at -0.175 -40.18 8.309  at 0.175 -40.18 8.309  at -0.16 -40.18 8.294  at 0.16 -40.18 8.294  texture m0 tile 1.6
+hull at -0.095 -40.39 8.094  at 0.095 -40.39 8.094  at -0.08 -40.39 8.109  at 0.08 -40.39 8.109  at -0.175 -40.18 8.049  at 0.175 -40.18 8.049  at -0.16 -40.18 8.064  at 0.16 -40.18 8.064  texture m0 tile 1.6
+hull at -0.095 -40.39 8.094  at -0.095 -40.39 8.264  at -0.08 -40.39 8.109  at -0.08 -40.39 8.249  at -0.175 -40.18 8.049  at -0.175 -40.18 8.309  at -0.16 -40.18 8.064  at -0.16 -40.18 8.294  texture m0 tile 1.6
+hull at 0.095 -40.39 8.094  at 0.095 -40.39 8.264  at 0.08 -40.39 8.109  at 0.08 -40.39 8.249  at 0.175 -40.18 8.049  at 0.175 -40.18 8.309  at 0.16 -40.18 8.064  at 0.16 -40.18 8.294  texture m0 tile 1.6
+hull at -0.175 -40.18 8.309  at 0.175 -40.18 8.309  at -0.16 -40.18 8.294  at 0.16 -40.18 8.294  at -0.31 -39.98 8.379  at 0.31 -39.98 8.379  at -0.295 -39.98 8.364  at 0.295 -39.98 8.364  texture m0 tile 1.6
+hull at -0.175 -40.18 8.049  at 0.175 -40.18 8.049  at -0.16 -40.18 8.064  at 0.16 -40.18 8.064  at -0.31 -39.98 7.979  at 0.31 -39.98 7.979  at -0.295 -39.98 7.994  at 0.295 -39.98 7.994  texture m0 tile 1.6
+hull at -0.175 -40.18 8.049  at -0.175 -40.18 8.309  at -0.16 -40.18 8.064  at -0.16 -40.18 8.294  at -0.31 -39.98 7.979  at -0.31 -39.98 8.379  at -0.295 -39.98 7.994  at -0.295 -39.98 8.364  texture m0 tile 1.6
+hull at 0.175 -40.18 8.049  at 0.175 -40.18 8.309  at 0.16 -40.18 8.064  at 0.16 -40.18 8.294  at 0.31 -39.98 7.979  at 0.31 -39.98 8.379  at 0.295 -39.98 7.994  at 0.295 -39.98 8.364  texture m0 tile 1.6
+box min -0.325 -39.98 8.364  max 0.325 -39.955 8.394  texture m0 tile 1.6
+box min -0.325 -39.98 7.964  max 0.325 -39.955 7.994  texture m0 tile 1.6
+box min -0.325 -39.98 7.994  max -0.295 -39.955 8.364  texture m0 tile 1.6
+box min 0.295 -39.98 7.994  max 0.325 -39.955 8.364  texture m0 tile 1.6
+cylinder min -0.055 -40.39 8.124  max 0.055 -40.11 8.234  texture m0 tile 1.6  along y  sides 12
+# The siren inside the bunker: a foot on the wall, and a horn
 cylinder min -0.13 -55.727 2.766  max 0.13 -55.677 3.026  texture m0 along y  sides 24 tile 0.8
 cylinder min -0.06 -55.837 2.836  max 0.06 -55.727 2.956  texture m0 along y  sides 24 tile 0.8
 cylinder min -0.2 -56.197 2.696  max 0.2 -55.817 3.096  texture m0 along y  sides 24 tile 1.2  top 0.35
@@ -774,8 +780,6 @@ box min 22.758 -41.453 4.064  max 23.165 -1.626 9.347  texture m4 tile 7.315 til
 box min -26.416 -21.133 0  max -26.01 -1.626 4.064  texture m4 tile 7.315 tile-v 5.486 shift 0.389 0.773
 box min -26.416 -41.453 4.064  max -26.01 -1.626 9.347  texture m4 tile 7.315 tile-v 5.486 shift 0.389 0.773
 box min 15.85 -14.63 2.438  max 16.256 -11.786 3.984  texture m41 tile 9.754 tile-v 4.877
-box min 16.256 -14.63 0  max 16.662 -6.502 2.358  texture m41 tile 9.754 tile-v 4.877
-box min 16.256 -14.63 2.358  max 16.662 -6.502 2.438  texture m40 tile 6.502 tile-v 7.315
 box min -19.507 -11.786 0  max 16.256 -11.379 3.984  texture m41 tile 9.754 tile-v 4.877
 box min -19.101 -11.786 3.984  max 16.256 -11.379 4.064  texture m8 tile 6.502 tile-v 4.877
 box min 15.85 -14.63 3.984  max 16.256 -11.786 4.064  texture m8 tile 6.502 tile-v 4.877
@@ -827,14 +831,33 @@ box min 6.909 -37.795 4.877  max 9.754 -37.612 5.283  texture m40 tile 3.251 til
 box min 11.379 -37.795 4.877  max 14.224 -37.612 5.283  texture m40 tile 3.251 tile-v 3.658 shift 0 0.597
 cylinder min -7.154 -8.517 0  max -6.867 -7.942 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.25 0  sides 3 turn 45
 cylinder min -2.887 -8.517 0  max -2.599 -7.942 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0  sides 3 turn 135
-wedge min 16.662 -14.63 0  max 22.758 -6.502 4.064  texture m8 tile 6.502 tile-v 4.877  rises -y
-wedge min 16.256 -14.63 2.438  max 16.662 -11.379 4.064  texture m8 tile 6.502 tile-v 4.877  rises -y
+wedge min 16.256 -14.63 0  max 22.758 -6.502 4.064  texture m8 tile 6.502 tile-v 4.877  rises -y
 wedge min -26.01 -21.133 0  max -19.507 -11.379 4.064  texture m8 tile 6.502 tile-v 4.877  rises -y
 wedge min 9.754 -37.389 4.064  max 11.379 -35.763 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.063 0.5  rises -y
 wedge min -11.379 -37.389 4.064  max -9.754 -35.763 5.69  texture m40 tile 6.502 tile-v 7.315 shift 0.062 0.5  rises -y
 box min 4.546 -36.410 3.02  max 7.420 -36.156 4.114  texture m40 tile 6.502 tile-v 7.315 shift 0.687 0.5  turn -45
 box min -7.420 -36.410 3.02  max -4.546 -36.156 4.114  texture m40 tile 6.502 tile-v 7.315 shift 0.313 0.5  turn 45
-cylinder min -0.192 -8.606 7.69  max 0.192 -8.222 8.262  texture m0 tile 1.626  sides 16 roll 90
+# The speaker on the edge of the gallery: a U bracket, a round driver and collar, a hollow horn of flat panels, its rim, and the plug inside
+box min -0.155 -8.148 7.87  max 0.155 -8.128 7.93  texture m0 tile 1.6
+box min -0.155 -8.378 7.87  max -0.14 -8.148 7.93  texture m0 tile 1.6
+box min 0.14 -8.378 7.87  max 0.155 -8.148 7.93  texture m0 tile 1.6
+box min -0.17 -8.363 7.885  max -0.12 -8.333 7.915  texture m0 tile 1.6
+box min 0.12 -8.363 7.885  max 0.17 -8.333 7.915  texture m0 tile 1.6
+cylinder min -0.095 -8.318 7.805  max 0.095 -8.168 7.995  texture m0 tile 1.6  along y  sides 12
+cylinder min -0.125 -8.378 7.775  max 0.125 -8.318 8.025  texture m0 tile 1.6  along y  sides 12
+hull at -0.095 -8.378 7.985  at 0.095 -8.378 7.985  at -0.08 -8.378 7.97  at 0.08 -8.378 7.97  at -0.175 -8.588 8.03  at 0.175 -8.588 8.03  at -0.16 -8.588 8.015  at 0.16 -8.588 8.015  texture m0 tile 1.6
+hull at -0.095 -8.378 7.815  at 0.095 -8.378 7.815  at -0.08 -8.378 7.83  at 0.08 -8.378 7.83  at -0.175 -8.588 7.77  at 0.175 -8.588 7.77  at -0.16 -8.588 7.785  at 0.16 -8.588 7.785  texture m0 tile 1.6
+hull at -0.095 -8.378 7.815  at -0.095 -8.378 7.985  at -0.08 -8.378 7.83  at -0.08 -8.378 7.97  at -0.175 -8.588 7.77  at -0.175 -8.588 8.03  at -0.16 -8.588 7.785  at -0.16 -8.588 8.015  texture m0 tile 1.6
+hull at 0.095 -8.378 7.815  at 0.095 -8.378 7.985  at 0.08 -8.378 7.83  at 0.08 -8.378 7.97  at 0.175 -8.588 7.77  at 0.175 -8.588 8.03  at 0.16 -8.588 7.785  at 0.16 -8.588 8.015  texture m0 tile 1.6
+hull at -0.175 -8.588 8.03  at 0.175 -8.588 8.03  at -0.16 -8.588 8.015  at 0.16 -8.588 8.015  at -0.31 -8.788 8.1  at 0.31 -8.788 8.1  at -0.295 -8.788 8.085  at 0.295 -8.788 8.085  texture m0 tile 1.6
+hull at -0.175 -8.588 7.77  at 0.175 -8.588 7.77  at -0.16 -8.588 7.785  at 0.16 -8.588 7.785  at -0.31 -8.788 7.7  at 0.31 -8.788 7.7  at -0.295 -8.788 7.715  at 0.295 -8.788 7.715  texture m0 tile 1.6
+hull at -0.175 -8.588 7.77  at -0.175 -8.588 8.03  at -0.16 -8.588 7.785  at -0.16 -8.588 8.015  at -0.31 -8.788 7.7  at -0.31 -8.788 8.1  at -0.295 -8.788 7.715  at -0.295 -8.788 8.085  texture m0 tile 1.6
+hull at 0.175 -8.588 7.77  at 0.175 -8.588 8.03  at 0.16 -8.588 7.785  at 0.16 -8.588 8.015  at 0.31 -8.788 7.7  at 0.31 -8.788 8.1  at 0.295 -8.788 7.715  at 0.295 -8.788 8.085  texture m0 tile 1.6
+box min -0.325 -8.813 8.085  max 0.325 -8.788 8.115  texture m0 tile 1.6
+box min -0.325 -8.813 7.685  max 0.325 -8.788 7.715  texture m0 tile 1.6
+box min -0.325 -8.813 7.715  max -0.295 -8.788 8.085  texture m0 tile 1.6
+box min 0.295 -8.813 7.715  max 0.325 -8.788 8.085  texture m0 tile 1.6
+cylinder min -0.055 -8.658 7.845  max 0.055 -8.378 7.955  texture m0 tile 1.6  along y  sides 12
 box min -18.288 -33.325 3.658  max 0 -15.037 4.064  texture m42 fit
 box min 0 -33.325 3.658  max 18.288 -15.037 4.064  texture m42 fit
 
@@ -842,12 +865,22 @@ box min 0 -33.325 3.658  max 18.288 -15.037 4.064  texture m42 fit
 box min 6.502 3.239 3.658  max 9.754 3.251 4.064  texture m30 tile 0.406 tile-v 1.626
 box min 6.502 0.012 3.658  max 6.514 3.239 4.064  texture m30 tile 0.406 tile-v 1.626
 box min 9.754 1.219 4.877  max 10.16 2.032 5.69  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
-box min -7.3155 -4.47 11.369  max -5.69 -4.064 12.395  texture m0 tile 1.626
-box min -8.941 -4.47 11.369  max -7.3155 -4.064 12.395  texture m0 tile 1.626
-box min 0 -4.47 11.369  max 1.626 -4.064 12.395  texture m0 tile 1.626
-box min -1.626 -4.47 11.369  max 0 -4.064 12.395  texture m0 tile 1.626
-box min 5.69 -4.47 11.369  max 7.3155 -4.064 12.395  texture m0 tile 1.626
-box min 7.3155 -4.47 11.369  max 8.941 -4.064 12.395  texture m0 tile 1.626
+# The three lamps of the gallery: a slim metal housing on two wires, each with a small cap at the ceiling
+box min -8.941 -4.47 11.369  max -5.69 -4.064 11.449  texture m39 tile 0.813
+cylinder min -8.531 -4.282 11.449  max -8.501 -4.252 12.395  texture m23 tile 0.813  sides 8
+cylinder min -6.13 -4.282 11.449  max -6.1 -4.252 12.395  texture m23 tile 0.813  sides 8
+cylinder min -8.576 -4.327 12.365  max -8.456 -4.207 12.395  texture m39 tile 0.813  sides 8
+cylinder min -6.175 -4.327 12.365  max -6.055 -4.207 12.395  texture m39 tile 0.813  sides 8
+box min -1.626 -4.47 11.369  max 1.626 -4.064 11.449  texture m39 tile 0.813
+cylinder min -1.215 -4.282 11.449  max -1.185 -4.252 12.395  texture m23 tile 0.813  sides 8
+cylinder min 1.185 -4.282 11.449  max 1.215 -4.252 12.395  texture m23 tile 0.813  sides 8
+cylinder min -1.26 -4.327 12.365  max -1.14 -4.207 12.395  texture m39 tile 0.813  sides 8
+cylinder min 1.14 -4.327 12.365  max 1.26 -4.207 12.395  texture m39 tile 0.813  sides 8
+box min 5.69 -4.47 11.369  max 8.941 -4.064 11.449  texture m39 tile 0.813
+cylinder min 6.1 -4.282 11.449  max 6.13 -4.252 12.395  texture m23 tile 0.813  sides 8
+cylinder min 8.501 -4.282 11.449  max 8.531 -4.252 12.395  texture m23 tile 0.813  sides 8
+cylinder min 6.055 -4.327 12.365  max 6.175 -4.207 12.395  texture m39 tile 0.813  sides 8
+cylinder min 8.456 -4.327 12.365  max 8.576 -4.207 12.395  texture m39 tile 0.813  sides 8
 box min -7.315 1.219 9.133  max -6.909 2.845 9.347  texture m0 tile 1.626
 box min -2.845 1.219 9.133  max -2.438 2.845 9.347  texture m0 tile 1.626
 box min -23.571 12.192 7.508  max -23.165 13.818 7.722  texture m0 tile 1.626
@@ -913,8 +946,6 @@ box min -23.774 -1.829 3.544  max -23.368 -1.626 3.638  texture m6 fit
 box min -19.507 -6.299 3.474  max -17.882 -6.096 3.658  texture m6 fit
 box min -18.776 -6.97 3.454  max -18.613 -5.425 3.474  texture m25 fit turn 90
 box min -18.085 4.877 6.389  max -17.678 5.08 6.482  texture m6 fit
-box min 11.379 9.754 8.941  max 11.567 10.566 10.16  texture m71 tile 1.626 tile-v 0.813
-box min -21.539 6.502 8.941  max -20.726 6.69 10.16  texture m71 tile 1.626 tile-v 0.813
 cylinder min -11.481 7.214 4.775  max 1.626 7.315 4.877  texture m33 tile 0.813  along x  sides 8
 cylinder min -11.468 7.226 4.064  max -11.392 7.303 4.775  texture m33 tile 0.813  sides 8
 cylinder min -10.286 7.226 4.064  max -10.21 7.303 4.775  texture m33 tile 0.813  sides 8
@@ -938,7 +969,6 @@ cylinder min -11.468 14.354 4.064  max -11.392 14.43 4.775  texture m33 tile 0.8
 cylinder min -11.468 15.541 4.064  max -11.392 15.617 4.775  texture m33 tile 0.813  sides 8
 cylinder min -11.468 16.729 4.064  max -11.392 16.805 4.775  texture m33 tile 0.813  sides 8
 cylinder min -11.468 17.917 4.064  max -11.392 17.993 4.775  texture m33 tile 0.813  sides 8
-box min 6.909 10.973 0.813  max 7.097 11.786 2.032  texture m83 tile 0.203 tile-v 0.61 shift 0 0.667
 box min -24.384 4.064 12.385  max -23.978 5.69 12.598  texture m0 tile 1.626
 box min -21.133 7.315 12.385  max -20.726 8.941 12.598  texture m0 tile 1.626
 box min 13.005 8.128 12.385  max 13.411 9.754 12.598  texture m0 tile 1.626
@@ -996,7 +1026,7 @@ box min 6.909 8.534 -0.406  max 15.037 14.224 0  texture m10 tile 3.251 tile-v 4
 box min -25.603 8.534 3.658  max -16.662 17.475 4.064  texture m10 tile 3.251 tile-v 4.064
 box min 13.005 14.224 -0.183  max 15.037 14.63 0  texture m11 tile 0.406 tile-v 3.251
 box min 1.626 14.427 0  max 13.005 14.63 1.626  texture m12 tile 4.877 shift 0 0.854
-hull at -3.251 14.427 0  at 1.626 14.427 0  at -3.251 14.427 0.6  at 1.626 14.427 3.038  at -3.251 14.63 0  at 1.626 14.63 0  at -3.251 14.63 0.6  at 1.626 14.63 3.038  texture m12 tile 4.877 shift 0 0.854
+wedge min -3.251 14.61 0  max 1.626 14.63 2.438  texture m12 tile 4.877 shift 0 0.854  rises +x
 box min 15.037 14.427 0  max 16.662 14.63 4.064  texture m12 tile 4.877 shift 0 0.854
 box min 21.539 14.427 0  max 22.758 14.63 4.064  texture m12 tile 4.877 shift 0 0.854
 box min 4.064 14.427 1.626  max 13.005 14.63 2.438  texture m12 tile 4.877 shift 0 0.854
@@ -1294,8 +1324,10 @@ box min -2.845 6.909 0  max -2.438 7.315 2.845  texture m3 tile 9.754 tile-v 4.0
 box min -7.315 6.909 0  max -6.909 7.315 2.845  texture m3 tile 9.754 tile-v 4.064  # behind the corner of the tunnel
 box min -2.438 6.909 0  max 1.626 7.315 3.658  texture m3 tile 9.754 tile-v 4.064
 box min -7.315 6.909 2.845  max -2.438 7.315 3.658  texture m3 tile 9.754 tile-v 4.064
-box min 1.626 7.315 0  max 2.032 12.192 3.658  texture m3 tile 9.754 tile-v 4.064
-hull at -3.251 12.192 0  at 1.626 12.192 0  at -3.251 12.192 0.6  at 1.626 12.192 3.038  at -3.251 12.598 0  at 1.626 12.598 0  at -3.251 12.598 0.6  at 1.626 12.598 3.038  texture m3 tile 9.754 tile-v 4.064
+box min 1.626 7.315 0  max 2.032 8.941 3.658  texture m3 tile 9.754 tile-v 4.064
+box min 1.626 8.941 0  max 2.032 12.192 2.438  texture m3 tile 9.754 tile-v 4.064
+wedge min 1.626 8.941 2.438  max 1.646 12.192 4.064  texture m3 tile 9.754 tile-v 4.064  rises -y
+wedge min -3.251 12.192 0  max 1.626 12.212 2.438  texture m3 tile 9.754 tile-v 4.064  rises +x
 box min -11.786 7.315 0  max -11.379 18.694 3.658  texture m3 tile 9.754 tile-v 4.064
 box min -6.909 7.682 0  max -6.096 7.722 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
 box min -6.909 7.315 0  max -6.502 7.682 2.845  texture m32 tile 4.877 tile-v 2.845 shift 0.75 0
@@ -1427,10 +1459,11 @@ box min 4.064 14.63 -0.406  max 16.662 19.507 0  texture m8 tile 6.502 tile-v 4.
 box min 21.539 14.63 -0.406  max 22.758 19.507 0  texture m8 tile 6.502 tile-v 4.877
 box min 16.662 16.459 -0.406  max 21.539 19.507 0  texture m8 tile 6.502 tile-v 4.877
 box min 4.064 4.877 3.658  max 6.502 14.63 4.064  texture m8 tile 6.502 tile-v 4.877
-box min -13.818 4.877 3.658  max 4.064 6.096 4.064  texture m9 tile 2.438 shift 0.667 0
-box min -13.818 6.096 3.658  max 1.626 7.315 4.064  texture m9 tile 2.438 shift 0.667 0
+box min -13.818 4.877 3.658  max -11.379 7.315 4.064  texture m9 tile 2.438 shift 0.667 0
+box min -6.0955 -0.4065 3.658  max -3.6575 12.5985 4.064  texture m9 tile 2.438 shift 0.5002 0  turn 90
+box min 1.626 4.877 3.658  max 4.064 6.096 4.064  texture m9 tile 2.438 shift 0.333 0
 box min 2.032 6.096 3.658  max 4.064 8.941 4.064  texture m9 tile 2.438 shift 0.333 0
-box min 1.626 6.096 3.658  max 2.032 12.192 4.064  texture m9 tile 2.438 shift 0.333 0
+box min 1.626 6.096 3.658  max 2.032 8.941 4.064  texture m9 tile 2.438 shift 0.333 0
 box min -13.818 7.315 3.658  max -11.786 25.197 4.064  texture m9 tile 2.438 shift 0.667 0
 box min 1.626 12.192 2.032  max 4.064 14.427 2.438  texture m9 tile 2.438 shift 0.333 0
 box min 22.352 3.251 0  max 22.758 14.224 4.064  texture m13 tile 8.128 tile-v 4.064 shift 0 0.6
@@ -1491,9 +1524,6 @@ box min -18.898 -6.502 3.544  max -18.491 -6.299 3.638  texture m6 fit
 box min 11.379 -2.642 3.544  max 11.582 -2.235 3.638  texture m6 fit
 box min -14.021 -1.829 3.544  max -13.614 -1.626 3.638  texture m6 fit
 box min 18.491 -1.829 3.544  max 18.898 -1.626 3.638  texture m6 fit
-box min 11.567 9.754 8.941  max 11.598 10.566 10.16  texture m72 fit
-box min -21.539 6.69 8.941  max -20.726 6.721 10.16  texture m72 fit
-box min 7.097 10.973 0.813  max 7.127 11.786 2.032  texture m84 fit
 wedge min 14.63 -1.219 11.176  max 19.507 0 12.598  texture m19 tile 3.251 shift 0 0.5  drops -y
 wedge min -17.069 -1.219 11.176  max -13.818 0 12.598  texture m19 tile 3.251 shift 0 0.5  drops -y
 wedge min -23.571 -1.219 11.176  max -20.32 0 12.598  texture m19 tile 3.251 shift 0 0.5  drops -y
@@ -1505,12 +1535,51 @@ wedge min 11.379 -8.128 4.877  max 22.758 -1.626 8.128  texture m2 tile 3.251  r
 wedge min -26.01 -8.128 4.877  max -11.379 -1.626 8.128  texture m2 tile 3.251  rises +y
 wedge min 13.005 14.63 7.722  max 17.882 15.037 8.128  texture m2 tile 4.877  drops -y
 wedge min -16.256 11.379 7.722  max -15.85 16.256 8.128  texture m2 tile 4.877  drops -x
-wedge min 2.032 8.941 2.438  max 4.064 12.192 4.064  texture m9 tile 2.438 shift 0.333 0  rises -y
-wedge min -3.251 12.598 0  max 1.626 14.427 2.438  texture m9 tile 1.626  rises +x
+wedge min 1.646 8.941 2.438  max 4.064 12.192 4.064  texture m9 tile 2.438 shift 0.333 0  rises -y
+wedge min -2.0115 10.9725 0  max 0.3865 15.8495 2.438  texture m9 tile 2.438 shift 0.8333 0  rises -y  turn 90
 box min -6.26 -3.708 0.1  max -6.12 -3.404 0.3  texture m34 fit
 box min -6.26 2.794 0.1  max -6.12 3.098 0.3  texture m34 fit
-cylinder min -14.01 5.117 12.306  max -13.626 5.501 12.586  texture m0 tile 1.626  sides 20 roll 90
-cylinder min 3.872 5.117 12.306  max 4.256 5.501 12.586  texture m0 tile 1.626  sides 20 roll 90
+# Speakers on the south wall of the inner yard, like the one on the edge of the gallery
+box min -13.973 4.877 12.416  max -13.663 4.897 12.476  texture m0 tile 1.6
+box min -13.973 4.897 12.416  max -13.958 5.127 12.476  texture m0 tile 1.6
+box min -13.678 4.897 12.416  max -13.663 5.127 12.476  texture m0 tile 1.6
+box min -13.988 5.082 12.431  max -13.938 5.112 12.461  texture m0 tile 1.6
+box min -13.698 5.082 12.431  max -13.648 5.112 12.461  texture m0 tile 1.6
+cylinder min -13.913 4.917 12.351  max -13.723 5.067 12.541  texture m0 tile 1.6  along y  sides 12
+cylinder min -13.943 5.067 12.321  max -13.693 5.127 12.571  texture m0 tile 1.6  along y  sides 12
+hull at -13.913 5.127 12.531  at -13.723 5.127 12.531  at -13.898 5.127 12.516  at -13.738 5.127 12.516  at -13.993 5.337 12.576  at -13.643 5.337 12.576  at -13.978 5.337 12.561  at -13.658 5.337 12.561  texture m0 tile 1.6
+hull at -13.913 5.127 12.361  at -13.723 5.127 12.361  at -13.898 5.127 12.376  at -13.738 5.127 12.376  at -13.993 5.337 12.316  at -13.643 5.337 12.316  at -13.978 5.337 12.331  at -13.658 5.337 12.331  texture m0 tile 1.6
+hull at -13.913 5.127 12.361  at -13.913 5.127 12.531  at -13.898 5.127 12.376  at -13.898 5.127 12.516  at -13.993 5.337 12.316  at -13.993 5.337 12.576  at -13.978 5.337 12.331  at -13.978 5.337 12.561  texture m0 tile 1.6
+hull at -13.723 5.127 12.361  at -13.723 5.127 12.531  at -13.738 5.127 12.376  at -13.738 5.127 12.516  at -13.643 5.337 12.316  at -13.643 5.337 12.576  at -13.658 5.337 12.331  at -13.658 5.337 12.561  texture m0 tile 1.6
+hull at -13.993 5.337 12.576  at -13.643 5.337 12.576  at -13.978 5.337 12.561  at -13.658 5.337 12.561  at -14.128 5.537 12.646  at -13.508 5.537 12.646  at -14.113 5.537 12.631  at -13.523 5.537 12.631  texture m0 tile 1.6
+hull at -13.993 5.337 12.316  at -13.643 5.337 12.316  at -13.978 5.337 12.331  at -13.658 5.337 12.331  at -14.128 5.537 12.246  at -13.508 5.537 12.246  at -14.113 5.537 12.261  at -13.523 5.537 12.261  texture m0 tile 1.6
+hull at -13.993 5.337 12.316  at -13.993 5.337 12.576  at -13.978 5.337 12.331  at -13.978 5.337 12.561  at -14.128 5.537 12.246  at -14.128 5.537 12.646  at -14.113 5.537 12.261  at -14.113 5.537 12.631  texture m0 tile 1.6
+hull at -13.643 5.337 12.316  at -13.643 5.337 12.576  at -13.658 5.337 12.331  at -13.658 5.337 12.561  at -13.508 5.537 12.246  at -13.508 5.537 12.646  at -13.523 5.537 12.261  at -13.523 5.537 12.631  texture m0 tile 1.6
+box min -14.143 5.537 12.631  max -13.493 5.562 12.661  texture m0 tile 1.6
+box min -14.143 5.537 12.231  max -13.493 5.562 12.261  texture m0 tile 1.6
+box min -14.143 5.537 12.261  max -14.113 5.562 12.631  texture m0 tile 1.6
+box min -13.523 5.537 12.261  max -13.493 5.562 12.631  texture m0 tile 1.6
+cylinder min -13.873 5.127 12.391  max -13.763 5.407 12.501  texture m0 tile 1.6  along y  sides 12
+box min 3.909 4.877 12.416  max 4.219 4.897 12.476  texture m0 tile 1.6
+box min 3.909 4.897 12.416  max 3.924 5.127 12.476  texture m0 tile 1.6
+box min 4.204 4.897 12.416  max 4.219 5.127 12.476  texture m0 tile 1.6
+box min 3.894 5.082 12.431  max 3.944 5.112 12.461  texture m0 tile 1.6
+box min 4.184 5.082 12.431  max 4.234 5.112 12.461  texture m0 tile 1.6
+cylinder min 3.969 4.917 12.351  max 4.159 5.067 12.541  texture m0 tile 1.6  along y  sides 12
+cylinder min 3.939 5.067 12.321  max 4.189 5.127 12.571  texture m0 tile 1.6  along y  sides 12
+hull at 3.969 5.127 12.531  at 4.159 5.127 12.531  at 3.984 5.127 12.516  at 4.144 5.127 12.516  at 3.889 5.337 12.576  at 4.239 5.337 12.576  at 3.904 5.337 12.561  at 4.224 5.337 12.561  texture m0 tile 1.6
+hull at 3.969 5.127 12.361  at 4.159 5.127 12.361  at 3.984 5.127 12.376  at 4.144 5.127 12.376  at 3.889 5.337 12.316  at 4.239 5.337 12.316  at 3.904 5.337 12.331  at 4.224 5.337 12.331  texture m0 tile 1.6
+hull at 3.969 5.127 12.361  at 3.969 5.127 12.531  at 3.984 5.127 12.376  at 3.984 5.127 12.516  at 3.889 5.337 12.316  at 3.889 5.337 12.576  at 3.904 5.337 12.331  at 3.904 5.337 12.561  texture m0 tile 1.6
+hull at 4.159 5.127 12.361  at 4.159 5.127 12.531  at 4.144 5.127 12.376  at 4.144 5.127 12.516  at 4.239 5.337 12.316  at 4.239 5.337 12.576  at 4.224 5.337 12.331  at 4.224 5.337 12.561  texture m0 tile 1.6
+hull at 3.889 5.337 12.576  at 4.239 5.337 12.576  at 3.904 5.337 12.561  at 4.224 5.337 12.561  at 3.754 5.537 12.646  at 4.374 5.537 12.646  at 3.769 5.537 12.631  at 4.359 5.537 12.631  texture m0 tile 1.6
+hull at 3.889 5.337 12.316  at 4.239 5.337 12.316  at 3.904 5.337 12.331  at 4.224 5.337 12.331  at 3.754 5.537 12.246  at 4.374 5.537 12.246  at 3.769 5.537 12.261  at 4.359 5.537 12.261  texture m0 tile 1.6
+hull at 3.889 5.337 12.316  at 3.889 5.337 12.576  at 3.904 5.337 12.331  at 3.904 5.337 12.561  at 3.754 5.537 12.246  at 3.754 5.537 12.646  at 3.769 5.537 12.261  at 3.769 5.537 12.631  texture m0 tile 1.6
+hull at 4.239 5.337 12.316  at 4.239 5.337 12.576  at 4.224 5.337 12.331  at 4.224 5.337 12.561  at 4.374 5.537 12.246  at 4.374 5.537 12.646  at 4.359 5.537 12.261  at 4.359 5.537 12.631  texture m0 tile 1.6
+box min 3.739 5.537 12.631  max 4.389 5.562 12.661  texture m0 tile 1.6
+box min 3.739 5.537 12.231  max 4.389 5.562 12.261  texture m0 tile 1.6
+box min 3.739 5.537 12.261  max 3.769 5.562 12.631  texture m0 tile 1.6
+box min 4.359 5.537 12.261  max 4.389 5.562 12.631  texture m0 tile 1.6
+cylinder min 4.009 5.127 12.391  max 4.119 5.407 12.501  texture m0 tile 1.6  along y  sides 12
 box min -11.379 7.315 -0.406  max 1.626 22.758 0  texture m27 tile 1.626
 
 # ======== North compound: y above 18 ========
@@ -1625,7 +1694,6 @@ cylinder min 1.524 27.686 8.839  max 1.626 30.886 8.941  texture m33 tile 0.813 
 cylinder min 1.537 28.698 8.128  max 1.613 28.774 8.839  texture m33 tile 0.813  sides 8
 cylinder min 1.537 29.747 8.128  max 1.613 29.823 8.839  texture m33 tile 0.813  sides 8
 cylinder min 1.537 30.797 8.128  max 1.613 30.873 8.839  texture m33 tile 0.813  sides 8
-box min 6.909 30.48 0.813  max 7.097 31.293 2.032  texture m83 tile 0.203 tile-v 0.61 shift 0 0.667
 box min 13.818 20.523 12.385  max 14.224 22.149 12.598  texture m0 tile 1.626
 box min 19.507 20.523 12.385  max 19.914 22.149 12.598  texture m0 tile 1.626
 box min -23.165 22.758 12.385  max -22.758 24.384 12.598  texture m0 tile 1.626
@@ -1908,8 +1976,7 @@ box min -5.69 25.197 0  max 3.658 25.603 3.658  texture m3 tile 9.754 tile-v 4.0
 box min 3.658 25.197 3.251  max 4.064 25.603 3.658  texture m3 tile 9.754 tile-v 4.064
 box min -11.379 25.197 1.219  max -5.69 25.603 3.658  texture m3 tile 9.754 tile-v 4.064
 box min -11.786 18.694 0  max -11.379 22.758 3.658  texture m3 tile 9.754 tile-v 4.064
-hull at -3.251 22.758 0  at -10.179 22.758 0  at -3.251 22.758 0.6  at -10.179 22.758 4.064  at -3.251 23.165 0  at -10.179 23.165 0  at -3.251 23.165 0.6  at -10.179 23.165 4.064  texture m3 tile 9.754 tile-v 4.064
-box min -11.379 22.758 0  max -10.179 23.165 4.064  texture m3 tile 9.754 tile-v 4.064
+wedge min -11.379 22.758 0  max -3.251 22.778 4.064  texture m3 tile 9.754 tile-v 4.064  rises -x
 box min -20.726 33.934 4.877  max -20.544 34.138 5.69  texture m31 tile 2.438 tile-v 1.626
 box min -21.722 33.934 4.877  max -21.539 34.138 5.69  texture m31 tile 2.438 tile-v 1.626
 box min 4.064 39.014 0  max 9.754 39.421 3.251  texture m4 tile 7.315 tile-v 5.486 shift 0.389 0.773
@@ -2011,7 +2078,7 @@ box min -19.914 34.138 3.658  max -16.256 39.014 4.064  texture m8 tile 6.502 ti
 box min 4.064 34.138 3.658  max 9.754 39.014 4.064  texture m8 tile 6.502 tile-v 4.877
 box min -22.352 34.95 3.658  max -19.914 39.014 4.064  texture m8 tile 6.502 tile-v 4.877
 box min 1.626 14.63 -0.406  max 4.064 25.197 0  texture m9 tile 2.438 shift 0.333 0
-box min -3.251 22.758 -0.406  max 1.626 25.197 0  texture m9 tile 2.438 shift 0.333 0
+box min -2.032 21.539 -0.406  max 0.407 26.416 0  texture m9 tile 2.438 shift 0.8335 0  turn 90
 box min -11.786 7.315 3.658  max -11.379 25.197 4.064  texture m9 tile 2.438 shift 0.667 0
 box min 16.256 28.448 0  max 16.459 38.608 4.064  texture m13 tile 8.128 tile-v 4.064 shift 0 0.6
 box min 16.459 32.106 0  max 16.662 38.608 0.813  texture m13 tile 8.128 tile-v 4.064 shift 0 0.6
@@ -2030,7 +2097,6 @@ box min -24.7905 21.9455 3.881  max -24.3835 23.9775 4.064  texture m21 fit turn
 box min -11.379 29.261 3.881  max -10.973 31.699 4.064  texture m21 tile 0.406 tile-v 2.438
 box min 1.219 29.261 3.881  max 1.626 31.699 4.064  texture m21 tile 0.406 tile-v 2.438
 box min -11.176 31.699 4.064  max -10.973 31.882 6.502  texture m1 tile 3.251 tile-v 4.064 shift 0 0.6
-box min 7.097 30.48 0.813  max 7.127 31.293 2.032  texture m84 fit
 box min -24.774 20.235 5.991  max -24.604 20.405 7.577  texture m25 fit roll 90
 box min -24.789 19.507 6.869  max -24.589 21.133 6.909  texture m6 tile 2.032 tile-v 2.438
 box min 19.295 29.176 6.804  max 19.465 29.346 8.39  texture m25 fit roll 90
@@ -2059,9 +2125,48 @@ wedge min 16.662 34.138 0  max 18.288 36.576 1.219  texture m24 tile 3.251  rise
 wedge min 6.096 32.512 7.722  max 6.502 35.763 8.128  texture m31 tile 2.438 tile-v 1.626  drops +x
 wedge min 13.005 19.101 7.722  max 17.882 19.507 8.128  texture m31 tile 2.438 tile-v 1.626  drops +y
 wedge min 1.626 32.512 7.722  max 2.032 35.763 8.128  texture m31 tile 2.438 tile-v 1.626  drops -x
-wedge min -11.379 23.165 0  max -3.251 25.197 4.064  texture m9 tile 1.626  rises -x
-cylinder min -11.711 28.256 12.306  max -11.327 28.64 12.586  texture m0 tile 1.626  sides 20 pitch 90
-cylinder min 1.574 28.256 12.306  max 1.958 28.64 12.586  texture m0 tile 1.626  sides 20 pitch 90
+wedge min -8.5245 19.9235 0  max -6.1055 28.0515 4.064  texture m9 tile 2.438 shift 0.5047 0  rises +y  turn 90
+# Speakers on the outer walls of the north building, like the one on the edge of the gallery
+box min -11.399 28.293 12.416  max -11.379 28.603 12.476  texture m0 tile 1.6
+box min -11.629 28.293 12.416  max -11.399 28.308 12.476  texture m0 tile 1.6
+box min -11.629 28.588 12.416  max -11.399 28.603 12.476  texture m0 tile 1.6
+box min -11.614 28.278 12.431  max -11.584 28.328 12.461  texture m0 tile 1.6
+box min -11.614 28.568 12.431  max -11.584 28.618 12.461  texture m0 tile 1.6
+cylinder min -11.569 28.353 12.351  max -11.419 28.543 12.541  texture m0 tile 1.6  along x  sides 12
+cylinder min -11.629 28.323 12.321  max -11.569 28.573 12.571  texture m0 tile 1.6  along x  sides 12
+hull at -11.629 28.353 12.531  at -11.629 28.543 12.531  at -11.629 28.368 12.516  at -11.629 28.528 12.516  at -11.839 28.273 12.576  at -11.839 28.623 12.576  at -11.839 28.288 12.561  at -11.839 28.608 12.561  texture m0 tile 1.6
+hull at -11.629 28.353 12.361  at -11.629 28.543 12.361  at -11.629 28.368 12.376  at -11.629 28.528 12.376  at -11.839 28.273 12.316  at -11.839 28.623 12.316  at -11.839 28.288 12.331  at -11.839 28.608 12.331  texture m0 tile 1.6
+hull at -11.629 28.353 12.361  at -11.629 28.353 12.531  at -11.629 28.368 12.376  at -11.629 28.368 12.516  at -11.839 28.273 12.316  at -11.839 28.273 12.576  at -11.839 28.288 12.331  at -11.839 28.288 12.561  texture m0 tile 1.6
+hull at -11.629 28.543 12.361  at -11.629 28.543 12.531  at -11.629 28.528 12.376  at -11.629 28.528 12.516  at -11.839 28.623 12.316  at -11.839 28.623 12.576  at -11.839 28.608 12.331  at -11.839 28.608 12.561  texture m0 tile 1.6
+hull at -11.839 28.273 12.576  at -11.839 28.623 12.576  at -11.839 28.288 12.561  at -11.839 28.608 12.561  at -12.039 28.138 12.646  at -12.039 28.758 12.646  at -12.039 28.153 12.631  at -12.039 28.743 12.631  texture m0 tile 1.6
+hull at -11.839 28.273 12.316  at -11.839 28.623 12.316  at -11.839 28.288 12.331  at -11.839 28.608 12.331  at -12.039 28.138 12.246  at -12.039 28.758 12.246  at -12.039 28.153 12.261  at -12.039 28.743 12.261  texture m0 tile 1.6
+hull at -11.839 28.273 12.316  at -11.839 28.273 12.576  at -11.839 28.288 12.331  at -11.839 28.288 12.561  at -12.039 28.138 12.246  at -12.039 28.138 12.646  at -12.039 28.153 12.261  at -12.039 28.153 12.631  texture m0 tile 1.6
+hull at -11.839 28.623 12.316  at -11.839 28.623 12.576  at -11.839 28.608 12.331  at -11.839 28.608 12.561  at -12.039 28.758 12.246  at -12.039 28.758 12.646  at -12.039 28.743 12.261  at -12.039 28.743 12.631  texture m0 tile 1.6
+box min -12.064 28.123 12.631  max -12.039 28.773 12.661  texture m0 tile 1.6
+box min -12.064 28.123 12.231  max -12.039 28.773 12.261  texture m0 tile 1.6
+box min -12.064 28.123 12.261  max -12.039 28.153 12.631  texture m0 tile 1.6
+box min -12.064 28.743 12.261  max -12.039 28.773 12.631  texture m0 tile 1.6
+cylinder min -11.909 28.393 12.391  max -11.629 28.503 12.501  texture m0 tile 1.6  along x  sides 12
+box min 1.626 28.293 12.416  max 1.646 28.603 12.476  texture m0 tile 1.6
+box min 1.646 28.293 12.416  max 1.876 28.308 12.476  texture m0 tile 1.6
+box min 1.646 28.588 12.416  max 1.876 28.603 12.476  texture m0 tile 1.6
+box min 1.831 28.278 12.431  max 1.861 28.328 12.461  texture m0 tile 1.6
+box min 1.831 28.568 12.431  max 1.861 28.618 12.461  texture m0 tile 1.6
+cylinder min 1.666 28.353 12.351  max 1.816 28.543 12.541  texture m0 tile 1.6  along x  sides 12
+cylinder min 1.816 28.323 12.321  max 1.876 28.573 12.571  texture m0 tile 1.6  along x  sides 12
+hull at 1.876 28.353 12.531  at 1.876 28.543 12.531  at 1.876 28.368 12.516  at 1.876 28.528 12.516  at 2.086 28.273 12.576  at 2.086 28.623 12.576  at 2.086 28.288 12.561  at 2.086 28.608 12.561  texture m0 tile 1.6
+hull at 1.876 28.353 12.361  at 1.876 28.543 12.361  at 1.876 28.368 12.376  at 1.876 28.528 12.376  at 2.086 28.273 12.316  at 2.086 28.623 12.316  at 2.086 28.288 12.331  at 2.086 28.608 12.331  texture m0 tile 1.6
+hull at 1.876 28.353 12.361  at 1.876 28.353 12.531  at 1.876 28.368 12.376  at 1.876 28.368 12.516  at 2.086 28.273 12.316  at 2.086 28.273 12.576  at 2.086 28.288 12.331  at 2.086 28.288 12.561  texture m0 tile 1.6
+hull at 1.876 28.543 12.361  at 1.876 28.543 12.531  at 1.876 28.528 12.376  at 1.876 28.528 12.516  at 2.086 28.623 12.316  at 2.086 28.623 12.576  at 2.086 28.608 12.331  at 2.086 28.608 12.561  texture m0 tile 1.6
+hull at 2.086 28.273 12.576  at 2.086 28.623 12.576  at 2.086 28.288 12.561  at 2.086 28.608 12.561  at 2.286 28.138 12.646  at 2.286 28.758 12.646  at 2.286 28.153 12.631  at 2.286 28.743 12.631  texture m0 tile 1.6
+hull at 2.086 28.273 12.316  at 2.086 28.623 12.316  at 2.086 28.288 12.331  at 2.086 28.608 12.331  at 2.286 28.138 12.246  at 2.286 28.758 12.246  at 2.286 28.153 12.261  at 2.286 28.743 12.261  texture m0 tile 1.6
+hull at 2.086 28.273 12.316  at 2.086 28.273 12.576  at 2.086 28.288 12.331  at 2.086 28.288 12.561  at 2.286 28.138 12.246  at 2.286 28.138 12.646  at 2.286 28.153 12.261  at 2.286 28.153 12.631  texture m0 tile 1.6
+hull at 2.086 28.623 12.316  at 2.086 28.623 12.576  at 2.086 28.608 12.331  at 2.086 28.608 12.561  at 2.286 28.758 12.246  at 2.286 28.758 12.646  at 2.286 28.743 12.261  at 2.286 28.743 12.631  texture m0 tile 1.6
+box min 2.286 28.123 12.631  max 2.311 28.773 12.661  texture m0 tile 1.6
+box min 2.286 28.123 12.231  max 2.311 28.773 12.261  texture m0 tile 1.6
+box min 2.286 28.123 12.261  max 2.311 28.153 12.631  texture m0 tile 1.6
+box min 2.286 28.743 12.261  max 2.311 28.773 12.631  texture m0 tile 1.6
+cylinder min 1.876 28.393 12.391  max 2.156 28.503 12.501  texture m0 tile 1.6  along x  sides 12
 
 # ======== Windows, supply crates and sandbags, made by tools/make_props.py ========
 entity fragile  name front-pane-1
