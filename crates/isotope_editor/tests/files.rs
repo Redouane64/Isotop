@@ -428,3 +428,39 @@ fn only_one_of_two_writers_wins() {
         revision = codes[winner].1["revision"].clone();
     }
 }
+
+/// What is written can always be read, changed and taken back.
+#[test]
+fn large_files_are_refused_or_fully_usable() {
+    let game = Game::new("large");
+    let write = |file: &str, text: &str| {
+        let mut input = text_input(file, text);
+        input["folder"] = json!("game");
+        let path = game.0.0.join("input.json");
+        fs::write(&path, input.to_string()).unwrap();
+        let mut command = game.0.command(&["write-file", "--input", "-", "--json"]);
+        let output = command.stdin(fs::File::open(path).unwrap()).output();
+        let output = output.unwrap();
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.success(), answer)
+    };
+    let line = |i| format!("text{i} = '{}'\n", "x".repeat(80));
+    let texts: String = (0..4000).map(line).collect();
+    let texts = format!("name = 'Deutsch'\n[texts]\n{texts}");
+    let file = "texts/de.toml";
+    let (is_done, made) = write(file, &texts);
+    assert!(is_done, "{made}");
+    let edit = json!({
+        "file": file,
+        "revision": made["revision"],
+        "edits": [{ "line": 1, "remove": 1, "insert": ["name = 'German'"] }],
+    });
+    game.done("edit-file", edit);
+    game.done("undo-file", json!({ "file": file }));
+    assert_eq!(fs::read_to_string(game.path(file)).unwrap(), texts);
+
+    let comments = "# Far more than any material needs\n".repeat(20_000);
+    let (is_done, answer) = write("materials/large.toml", &comments);
+    assert!(!is_done, "{answer}");
+    assert!(!game.path("materials/large.toml").exists());
+}

@@ -23,8 +23,8 @@ use crate::values::{FilePath, MapPath};
 use crate::workspace::new_place;
 use crate::{Error, FolderName, ProjectSettings, SettingsFile, Workspace, in_file, reason};
 
-/// As much as a script can have, which is more than any other of these files.
-const MAX_FILE_BYTES: usize = 256 << 10;
+/// As much as a translation can have, which is more than any other of these files.
+const MAX_FILE_BYTES: usize = 512 << 10;
 /// Stands for the revision of a file that was deleted.
 const DELETED: &str = "deleted";
 /// Versions of one file that can be undone, and their bytes together.
@@ -67,6 +67,15 @@ impl FileKind {
             Self::File => MAX_FILE_BYTES,
         }
     }
+
+    /// No command could read or undo a larger one.
+    fn check_size(self, text: &[u8]) -> Result<(), String> {
+        let max = self.max_bytes();
+        match text.len() > max {
+            true => Err(format!("would be larger than {max} bytes")),
+            false => Ok(()),
+        }
+    }
 }
 
 /// Which way to go through the versions of a file.
@@ -101,7 +110,10 @@ impl Workspace {
         name: &str,
         text: &[u8],
     ) -> Result<(), commands::Error> {
-        self.create_file(folder, &kind.check(name)?, text)
+        let name = kind.check(name)?;
+        let size = kind.check_size(text);
+        size.map_err(|message| Error::new(&name, None, message).inside(folder))?;
+        self.create_file(folder, &name, text)
     }
 
     /// Adds a file to one of the folders of a project. Never changes one that exists.
@@ -167,6 +179,7 @@ impl Workspace {
     ) -> Result<(), commands::Error> {
         let kept = Kept::open(self, kind, folder, name)?;
         let fail = |message: String| kept.error(message);
+        kind.check_size(new.unwrap_or_default()).map_err(fail)?;
         let writer = Writer::new(&kept.files).map_err(fail)?;
         let old = kept.present(kept.read()?)?;
         if revision(&old) != old_revision {
