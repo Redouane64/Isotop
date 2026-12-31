@@ -78,6 +78,49 @@ fn rooms_around_corners_are_hidden() {
     }
 }
 
+/// From where a player will be soon, but not through walls.
+#[test]
+fn a_box_around_an_eye_sees_more() {
+    let map = parse(ROOMS);
+    let visibility = Visibility::new(&map, &[]);
+    let [eye, _, _, last] = MIDDLES;
+    let sees = |visibility: &Visibility, eye: Vec3, by: Vec3, p: Vec3, half: f32| {
+        let areas = visibility.seen_around(eye, eye.min(eye + by), eye.max(eye + by));
+        visibility.shows_box(&areas, p - half, p + half)
+    };
+    let hidden = |by| !sees(&visibility, eye, by, last, 0.3);
+    assert!(hidden(Vec3::ZERO) && hidden(Vec3::X * 2.0));
+    assert!(!hidden(Vec3::X * 2.5));
+    // The last room is not visible from here, so nobody gets there at once.
+    let first = visibility.area(eye).unwrap();
+    let all = visibility.seen_around(eye, eye, last);
+    assert_eq!(all, visibility.seen_around(eye, eye, MIDDLES[2]));
+    assert_ne!(all, *visibility.visible(first));
+
+    let high = last + Vec3::Z * 0.5;
+    // Walls close all sides of this map, so an arm in them changes nothing.
+    assert!(hidden(Vec3::new(-9.0, -9.0, 9.0)));
+    assert!(!sees(&visibility, eye, Vec3::ZERO, high, 2.2));
+    // It can be seen through a window, or over the edge.
+    let window = map.textures.iter().map(|t| t == "wall");
+    let window = Visibility::new(&map, &window.collect::<Vec<_>>());
+    let ceiling = "box min -0.5 -0.5 3 max 18 4.5 3.5 texture floor";
+    let open = parse(&ROOMS.replace(ceiling, "box min -0.5 -0.5 3 max 17 4.5 3.5 texture floor"));
+    let open = Visibility::new(&open, &[]);
+    let (read, _) = Visibility::decode(&visibility.encode()).unwrap();
+    for visibility in [window, open, read] {
+        assert!(sees(&visibility, eye, Vec3::ZERO, high, 2.2));
+        assert!(sees(&visibility, eye, Vec3::Z * 9.0, last, 0.3));
+    }
+    // Whoever is outside sees everything.
+    let outside = Vec3::splat(-9.0);
+    assert!(sees(&visibility, outside, Vec3::ZERO, last, 0.3));
+    for odd in [f32::NAN, f32::INFINITY] {
+        assert!(!hidden(Vec3::splat(odd)));
+        assert!(sees(&visibility, eye, Vec3::ZERO, last, odd));
+    }
+}
+
 #[test]
 fn walls_that_stand_at_an_angle_hide_as_well() {
     // The same rooms, but every shape is turned around the same point.
