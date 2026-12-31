@@ -130,10 +130,22 @@ pub fn copies(
 ) -> Vec<String> {
     let lines: BTreeSet<usize> = lines.iter().copied().collect();
     let entities = from.entities.iter().filter(|e| is_on(e.line, &lines));
+    let own = entities.clone().filter_map(|e| name_of(&e.properties));
+    let is_own: HashSet<&str> = own.clone().collect();
     let mut names = Names::new(into);
-    for name in entities.clone().filter_map(|e| name_of(&e.properties)) {
-        names.add(name);
+    // What a link to the outside says must not become the name of a copy.
+    for entity in entities.clone() {
+        for (property, value) in &entity.properties {
+            let outside: Vec<&str> = match kind(types, &entity.type_name, property) {
+                Some(Kind::Name) => vec![value],
+                Some(Kind::Links) => value.split_whitespace().collect(),
+                None => continue,
+            };
+            let outside = outside.into_iter().filter(|name| !is_own.contains(name));
+            names.taken.extend(outside.map(String::from));
+        }
     }
+    own.for_each(|name| names.add(name));
     let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
     let owners = from.movers.iter().flat_map(|mover| {
         let owner = name_of(&from.entities[mover.entity].properties);
@@ -368,6 +380,20 @@ mod tests {
         ];
         assert_eq!(placed(&more), second);
         map(&(more + &second.join("\n")));
+    }
+
+    #[test]
+    fn a_new_name_is_not_what_a_link_to_the_outside_says() {
+        let file = "isotope-group 1\nentity door name hall\n\
+            entity trigger target \"hall hall-2\"\nentity stop next hall-3";
+        let into = map("isotope-map 1\nspawn at 0 0 0\nentity a name hall");
+        let placed = read(file).unwrap().placed(Vec3::ZERO, &into, &types());
+        let expected = [
+            "entity door name hall-4",
+            "entity trigger target \"hall-4 hall-2\"",
+            "entity stop next hall-3",
+        ];
+        assert_eq!(placed, expected);
     }
 
     #[test]

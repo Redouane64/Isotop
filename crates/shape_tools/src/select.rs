@@ -31,22 +31,23 @@ pub struct Selected {
     folder: String,
     map_name: String,
     revision: String,
-    line_count: usize,
+    /// The whole map, in that version.
+    map_text: Rc<str>,
     line: usize,
     /// What it says, or will say after the change that was asked for.
     text: String,
 }
 
 impl Selected {
-    pub fn new(open: &Open, line: usize) -> Self {
-        let text = open.text.lines().nth(line - 1).unwrap_or_default();
+    fn new(open: &Open, map_text: Rc<str>, line: usize) -> Self {
+        let text = map_text.lines().nth(line - 1).unwrap_or_default();
         Self {
             folder: open.folder.into(),
             map_name: open.map_name.into(),
             revision: open.revision.into(),
-            line_count: open.text.lines().count(),
             line,
             text: text.into(),
+            map_text,
         }
     }
 
@@ -62,15 +63,23 @@ impl Selected {
         let same = lines.clone().filter(|(_, text)| *text == self.text);
         let moved = same.min_by_key(|(line, _)| line.abs_diff(self.line));
         // Or someone changed it in its place, such as with undo.
-        let is_in_place = lines.clone().count() == self.line_count;
+        let is_in_place = lines.clone().count() == self.map_text.lines().count();
         let found = match moved {
-            None if is_in_place => lines.nth(self.line - 1),
-            moved => moved,
-        }?;
+            None if is_in_place => lines
+                .nth(self.line - 1)
+                .filter(|(_, text)| !self.was_elsewhere(text))?,
+            moved => moved?,
+        };
         let (map, line) = (open.map?, Some(found.0));
         let is_there = brushes(map).any(|brush| brush.line == line)
             || marks(map).iter().any(|mark| mark.line == line);
         is_there.then_some(found)
+    }
+
+    /// Whether another line said this. It can now be where this one was.
+    fn was_elsewhere(&self, text: &str) -> bool {
+        let mut old = self.map_text.lines();
+        old.clone().nth(self.line - 1) != Some(text) && old.any(|line| line == text)
     }
 
     /// The same, unless someone else changed the shape since it was selected.
@@ -103,8 +112,10 @@ impl Shared {
     }
 
     pub fn select(&mut self, lines: impl IntoIterator<Item = usize>, open: &Open) {
+        let text: Rc<str> = open.text.into();
         let lines = lines.into_iter();
-        self.selected = lines.map(|line| Selected::new(open, line)).collect();
+        let selected = lines.map(|line| Selected::new(open, text.clone(), line));
+        self.selected = selected.collect();
     }
 
     /// Selects one more line, or no longer selects it.
@@ -613,6 +624,38 @@ mod tests {
             );
             assert_eq!(tool.selected(open), None);
         });
+    }
+
+    #[test]
+    fn a_line_that_took_the_place_of_a_deleted_one_is_not_selected() {
+        let mut tool = tool();
+        with(MAP, |open| {
+            drag(&mut tool, open, above(2.5, 5.0), above(2.5, 5.0));
+            assert_eq!(tool.selected(open), Some(4));
+        });
+        let wall = "box min 2 0 0 max 3 8 4 texture a\n";
+        let later = MAP.replace(wall, "") + "spawn at 2 2 0\n";
+        with(&later, |open| {
+            assert_eq!(tool.selected(open), None);
+            let mut requests = Vec::new();
+            tool.delete(open, &mut requests);
+            assert!(requests.is_empty());
+        });
+    }
+
+    #[test]
+    fn what_changed_in_its_place_stays_selected() {
+        let mut tool = tool();
+        let moved = with(MAP, |open| {
+            assert_eq!(select(&mut tool, open, &[(2.5, 5.0), (5.0, 5.0)]), [4, 7]);
+            let requests = drag_with(&mut tool, open, false, above(5.0, 5.0), above(6.0, 5.0));
+            apply(open, &requests[0])
+        });
+        for text in [&moved, MAP, &MAP.replace("max 3 8 4", "max 3 8 3")] {
+            with(text, |open| {
+                assert_eq!(select(&mut tool, open, &[]), [4, 7])
+            });
+        }
     }
 
     #[test]
