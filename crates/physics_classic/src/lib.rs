@@ -215,8 +215,8 @@ impl Mover {
 struct Solid {
     bounds: Bounds,
     planes: Vec<Plane>,
-    /// The normal and the texture of each face. Empty for what is not part of
-    /// the map.
+    /// The normal and the texture of each face. Empty for models, and for what is not
+    /// part of the map.
     faces: Vec<(Vec3, usize)>,
 }
 
@@ -401,6 +401,13 @@ impl Classic {
                 is_stray: false,
             }
         };
+        // Those of an entity are not here yet: they belong to `movers`.
+        let models = map.models.iter().filter(|model| model.mover.is_none());
+        // The textures of these faces mean nothing.
+        let models = models.flat_map(|model| &model.brushes).map(|brush| Solid {
+            faces: Vec::new(),
+            ..Solid::new(brush)
+        });
         let ladder = |volume: &map_api::Volume| match volume.kind {
             VolumeKind::Ladder { facing } => Some(Ladder {
                 bounds: Bounds {
@@ -412,7 +419,7 @@ impl Classic {
             VolumeKind::Water { .. } => None,
         };
         Self {
-            fixed: Fixed::new(solids(&map.brushes)),
+            fixed: Fixed::new(map.brushes.iter().map(Solid::new).chain(models).collect()),
             movers: Movers::new(map.movers.iter().map(mover).collect()),
             ladders: map.volumes.iter().filter_map(ladder).collect(),
             volumes: map.volumes.clone(),
@@ -1167,6 +1174,55 @@ mod tests {
         assert_eq!(ground(0.0, 0.0, 4.0, &[]), None);
         let other = PlayerState::at(Vec3::ZERO).bounds();
         assert_eq!(ground(0.0, 0.0, STANDING_HEIGHT, &[other]), None);
+    }
+
+    /// A box of 0.4 metres on each side at 3 0 0, as a model of a map.
+    fn with_model(solid: &str) -> Classic {
+        let text = format!(
+            "isotope-map 1
+            spawn at 0 0 0
+            box min -10 -10 -1 max 10 10 0 texture a
+            model crate at 3 0 0 solid {solid}"
+        );
+        let mut map = map_text::parse(text.as_bytes()).unwrap();
+        let corners = [-0.2, 0.2].map(|x| [-0.2, 0.2].map(|y| [0.0, 0.4].map(|z| [x, y, z])));
+        let corners = corners.as_flattened().as_flattened().iter();
+        let reach = map_api::Reach::of(corners.map(|p| Vec3::from(*p))).unwrap();
+        for model in &mut map.models {
+            model.brushes.extend(reach.place(model));
+        }
+        Classic::new(&map)
+    }
+
+    #[test]
+    fn models_are_solid_unless_the_map_says_otherwise() {
+        let along = |world: &Classic, z: f32| {
+            let (from, by) = (Vec3::Z * z, Vec3::X * 6.0);
+            let hits = [
+                world.sweep(from, by, Vec3::splat(0.05)),
+                world.trace(from, by),
+            ];
+            hits.map(|hit| hit.map(|hit| (hit.normal, hit.mover)))
+        };
+        let duck = Command { duck: true, ..RUN };
+        for solid in ["hull", "box"] {
+            let world = with_model(solid);
+            assert_eq!(along(&world, 0.2), [Some((Vec3::NEG_X, None)); 2]);
+            assert_eq!(along(&world, 0.6), [None; 2]);
+            // It is low enough to walk onto, and gives footing, but no texture.
+            let mut player = PlayerState::at(Vec3::new(3.0, 0.0, 0.4));
+            let touched = world.move_player(&mut player, &Command::default(), &[], TICK);
+            assert!(player.on_ground && (player.position.z - 0.4).abs() < 0.01);
+            assert_eq!(touched.ground, None);
+            assert!(walk(&world, Vec3::X * 1.5, duck, 45).position.z > 0.39);
+            let inside = world.check_start(Vec3::X * 3.0);
+            assert_eq!(inside, Err(BadStart::Blocked));
+        }
+        let world = with_model("none");
+        assert_eq!(along(&world, 0.2), [None; 2]);
+        assert_eq!(world.check_start(Vec3::X * 3.0), Ok(()));
+        let player = walk(&world, Vec3::ZERO, RUN, 60);
+        assert!(player.position.x > 4.0 && player.position.z < 0.01);
     }
 
     #[test]

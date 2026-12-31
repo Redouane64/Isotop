@@ -45,12 +45,12 @@ fn run(workspace: &Path, command: &str, input: Value) -> Result<Value, commands:
 fn has_light(maps: &Maps) -> bool {
     let mut registry = modules::assemble(MODULES).unwrap();
     let (format, physics) = (registry.take().unwrap(), registry.take().unwrap());
-    let (map, _) = maps.load(format, physics, maps.start()).unwrap();
     let files = maps.project.as_ref().unwrap().files().clone();
     let assets = Assets::new(vec![Box::new(files)], registry.take().unwrap(), None);
+    let loaded = maps.load(format, physics, &assets, maps.start()).unwrap();
     // The first fifth is for the textures.
     let settings = Settings::new(Quality::Full);
-    Contents::load(&map, &assets, settings, |share| share <= 0.2).is_ok()
+    Contents::load(&loaded.map, &assets, settings, |share| share <= 0.2).is_ok()
 }
 
 /// The project inside an exported game, with what `programs` puts in front of it.

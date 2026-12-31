@@ -113,7 +113,8 @@ impl Bounds {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Touched {
     /// What the player stands on now, as its position in `Map::textures`. The
-    /// physics knows no more about it. `None` in the air and on other players.
+    /// physics knows no more about it. `None` in the air, on other players and on
+    /// models, which have textures of their own.
     pub ground: Option<usize>,
 }
 

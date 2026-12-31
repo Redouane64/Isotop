@@ -259,7 +259,7 @@ fn create_map(context: &mut Context, input: CreateMap) -> Result<Changed, Error>
     workspace.open(&folder)?;
     single_lines("lines", &lines)?;
     let text = lines.join("\n") + "\n";
-    check(&folder, &map, &text)?;
+    check(context, &folder, &map, &text)?;
     workspace.create(FileKind::Map, &folder, &map, text.as_bytes())?;
     changed(workspace, &folder, &map, text.as_bytes())
 }
@@ -336,7 +336,7 @@ pub fn change(
     edits: Vec<Edit>,
 ) -> Result<Changed, Error> {
     let text = apply(old, edits)?;
-    check(folder, map, &text)?;
+    check(context, folder, map, &text)?;
     let workspace = context.get::<Workspace>()?;
     let old = revision(old.as_bytes());
     workspace.change(FileKind::Map, folder, map, &old, text.as_bytes())?;
@@ -410,14 +410,18 @@ pub fn single_lines(field: &str, lines: &[String]) -> Result<(), Error> {
 }
 
 /// Refuses a map that the game could not open.
-fn check(folder: &str, map: &str, text: &str) -> Result<(), Error> {
+fn check(context: &Context, folder: &str, map: &str, text: &str) -> Result<(), Error> {
     if text.len() > MAX_FILE_BYTES {
         return Err(Error::failed("the map would be too large"));
     }
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    // A mistake in another file of the project must not keep anyone from changing its
+    // maps. Then nobody knows its models.
+    let maps = maps_of(context, Some(folder)).unwrap_or_default();
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;
-    let checked = content::parse(format, physics, map, text.as_bytes());
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let checked = content::parse(format, physics, &assets, map, text.as_bytes());
     checked.map(|_| ()).map_err(|mut error| {
         error = refused(error, text);
         // It is a line of the changed map, which nobody can read.

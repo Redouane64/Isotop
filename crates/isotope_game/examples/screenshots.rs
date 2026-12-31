@@ -78,7 +78,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let maps = Rc::new(Maps {
         project: Some(project),
     });
-    let load = || -> LoadMap { load_map(format, physics, maps.clone()) };
+    let shared = assets.share();
+    let load = || -> LoadMap { load_map(format, physics, maps.clone(), shared.share()) };
     let (name, types) = (maps.start(), registry.take()?);
     let map = load()(name)?;
     let players = OTHERS.len() + 1;
@@ -241,7 +242,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     });
     let assets = maps.assets(registry.take()?);
     let name = maps.start();
-    let load = || load_map(format, physics, maps.clone());
+    let load = || load_map(format, physics, maps.clone(), assets.share());
     let map = load()(name)?;
     let mut renderer = registry
         .take::<Renderers>()?

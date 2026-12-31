@@ -13,6 +13,7 @@ layer = "rules"
 assets.workspace = true
 game_scripts.workspace = true
 game_shared.workspace = true
+glam.workspace = true
 map_api.workspace = true
 modules.workspace = true
 physics_api.workspace = true
@@ -23,4 +24,6 @@ weapons.workspace = true
 world.workspace = true
 
 [dev-dependencies]
+map_text.workspace = true
+physics_classic.workspace = true
 script_toy.workspace = true

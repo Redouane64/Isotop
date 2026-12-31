@@ -64,6 +64,17 @@ impl Assets {
         }
     }
 
+    /// The same assets for another part of the program, so that it loads nothing twice.
+    /// Only the first one follows the files.
+    pub fn share(&self) -> Self {
+        Self {
+            loader: self.loader.clone(),
+            entries: self.entries.clone(),
+            watcher: None,
+            asked: None,
+        }
+    }
+
     /// Reduces every picture that is wider or higher than this.
     pub fn with_texture_size(mut self, max: u32) -> Self {
         let loader = Arc::get_mut(&mut self.loader);

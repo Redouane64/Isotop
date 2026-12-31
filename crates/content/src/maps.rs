@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::models::{place_models, solid_text};
 use assets::{Assets, Cache, Importers, Source};
 use map_api::{Format, Map, MapError};
 use modules::Registry;
@@ -18,6 +19,17 @@ const MAX_WEAPON_BYTES: usize = 64 * 1024;
 #[derive(Debug, Default)]
 pub struct Maps {
     pub project: Option<Project>,
+}
+
+/// A map that a program can play.
+#[derive(Debug)]
+pub struct Loaded {
+    pub map: Map,
+    /// The `game_shared::checksum` of its file. If models are in it, it also counts
+    /// what players bump into there, because their files can differ too.
+    pub checksum: u64,
+    /// Why some of its models are left out, which is in the log too.
+    pub problems: Vec<Error>,
 }
 
 impl Maps {
@@ -117,17 +129,27 @@ impl Maps {
         }
     }
 
-    /// Reads a map, checks its spawns, and returns it with its
-    /// `game_shared::checksum`. The name can come from a server.
+    /// Reads a map with its models, and checks its spawns. The name can come from a
+    /// server. `assets` are those of `Maps::assets`.
     pub fn load(
         &self,
         format: Format,
         physics: physics_api::Backend,
+        assets: &Assets,
         name: &str,
-    ) -> Result<(Map, u64), Error> {
+    ) -> Result<Loaded, Error> {
         let file = self.read(name)?;
-        let map = parse(format, physics, name, &file)?;
-        Ok((map, game_shared::checksum(&file)))
+        let (map, problems) = parse(format, physics, assets, name, &file)?;
+        let mut checksum = game_shared::checksum(&file);
+        if !map.models.is_empty() {
+            let text = format!("{checksum}\n{}", solid_text(&map));
+            checksum = game_shared::checksum(text.as_bytes());
+        }
+        Ok(Loaded {
+            map,
+            checksum,
+            problems,
+        })
     }
 
     /// The contents of a map.
@@ -178,22 +200,26 @@ pub fn weapon(file: &str, bytes: &[u8]) -> Result<(String, Weapon), Error> {
     Ok((name.into(), weapon))
 }
 
-/// Reads the contents of a map and checks its spawns. `name` is for errors.
+/// Reads the contents of a map, finds its models and checks its spawns. `name` is for
+/// errors. Also returns why some of its models are left out.
 pub fn parse(
     format: Format,
     physics: physics_api::Backend,
+    assets: &Assets,
     name: &str,
     file: &[u8],
-) -> Result<Map, Error> {
+) -> Result<(Map, Vec<Error>), Error> {
     let in_file = |error: MapError| Error {
         file: name.into(),
         line: error.line,
         message: error.message,
         fix: error.fix,
     };
-    let map = (format.parse)(file).map_err(in_file)?;
+    let mut map = (format.parse)(file).map_err(in_file)?;
+    // Someone can stand on a model, or be stuck in it.
+    let problems = place_models(&mut map, assets, name);
     physics_api::check_spawns(&map, (physics.create)(&map).as_ref()).map_err(in_file)?;
-    Ok(map)
+    Ok((map, problems))
 }
 
 fn built_in(name: &str) -> Result<&'static [u8], Error> {

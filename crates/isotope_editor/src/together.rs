@@ -148,7 +148,12 @@ mod tests {
             let mut registry = modules::assemble(crate::MODULES).unwrap();
             let OnlineNetwork(network) = registry.take().unwrap();
             let physics = registry.take().unwrap();
-            let load = game_start::load_map(registry.take().unwrap(), physics, Default::default());
+            let load = game_start::load_map(
+                registry.take().unwrap(),
+                physics,
+                Default::default(),
+                Maps::default().assets(registry.take().unwrap()),
+            );
             let own = network.open(([127, 0, 0, 1], 0).into()).unwrap();
             Self {
                 session: Session::new(own, server, physics, load).unwrap(),

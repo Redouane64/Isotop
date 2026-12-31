@@ -151,8 +151,11 @@ fn an_exported_server_runs_and_players_join_it() {
     let maps = Maps {
         project: Some(project.unwrap()),
     };
-    let load_map =
-        move |name: &str| Ok(maps.load(map_text::FORMAT, physics_classic::BACKEND, name)?);
+    let assets = maps.assets(Default::default());
+    let load_map = move |name: &str| {
+        let loaded = maps.load(map_text::FORMAT, physics_classic::BACKEND, &assets, name)?;
+        Ok((loaded.map, loaded.checksum))
+    };
     let mut player = Session::new(
         connect(&folder, address),
         address,

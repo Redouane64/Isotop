@@ -107,7 +107,9 @@ pub fn load(
     let name = map.unwrap_or_else(|| maps.start().into());
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;
-    let loaded = maps.load(format, physics, &name);
+    // A program may have no importers.
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let loaded = maps.load(format, physics, &assets, &name);
     let (file, loaded) = match folder {
         Some(folder) => (
             format!("{folder}/{name}"),
@@ -115,9 +117,7 @@ pub fn load(
         ),
         None => (name.clone(), loaded),
     };
-    let (map, checksum) = loaded?;
-    // A program may have no importers.
-    let assets = maps.assets(registry.take().unwrap_or_default());
+    let content::Loaded { map, checksum, .. } = loaded?;
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
