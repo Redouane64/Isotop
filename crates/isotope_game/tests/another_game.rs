@@ -58,7 +58,7 @@ const FILES: &[(&str, &[u8])] = &[
     ),
     (
         "music/theme.ogg",
-        include_bytes!("../../../examples/test-level/music/theme.ogg"),
+        include_bytes!("../../music_ogg/tests/beep.ogg"),
     ),
 ];
 const RED: [u8; 4] = [255, 0, 0, 255];

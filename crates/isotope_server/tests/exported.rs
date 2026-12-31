@@ -15,7 +15,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
+const EXAMPLE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../isotope_game/tests/projects/range"
+);
 const SECRET: &str = "a secret of the author";
 
 struct Temp(PathBuf);
@@ -74,6 +77,10 @@ fn an_exported_server_runs_and_players_join_it() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, SECRET).unwrap();
     }
+    // Only players need music.
+    let music = game.join("music/a.ogg");
+    fs::create_dir(music.parent().unwrap()).unwrap();
+    fs::write(music, include_bytes!("../../music_ogg/tests/beep.ogg")).unwrap();
     let programs = temp.0.join("programs");
     fs::create_dir(&programs).unwrap();
     fs::write(programs.join("notes.txt"), "nothing to run").unwrap();
@@ -116,11 +123,9 @@ fn an_exported_server_runs_and_players_join_it() {
     let project = project::open(EXAMPLE.as_ref(), &modules::names(isotope_editor::MODULES));
     fs::remove_dir_all(&game).unwrap();
     let program = match () {
-        _ if cfg!(windows) => "a/Test level server.exe",
-        _ if cfg!(target_os = "macos") => {
-            "a/Test level server.app/Contents/MacOS/Test level server"
-        }
-        _ => "a/Test level server",
+        _ if cfg!(windows) => "a/Range server.exe",
+        _ if cfg!(target_os = "macos") => "a/Range server.app/Contents/MacOS/Range server",
+        _ => "a/Range server",
     };
     let program = temp.0.join(program);
     let folder = temp.0.join("elsewhere");
@@ -133,7 +138,7 @@ fn an_exported_server_runs_and_players_join_it() {
         )
     };
     let (_, help) = print("--help");
-    assert!(help.starts_with("Server of Test level 0.1.0"), "{help}");
+    assert!(help.starts_with("Server of Range 0.1.0"), "{help}");
     assert!(!help.contains("--project") && !help.contains("Isotope"));
     let (is_done, refusal) = print("--project");
     assert!(!is_done && refusal.contains("unknown option"), "{refusal}");

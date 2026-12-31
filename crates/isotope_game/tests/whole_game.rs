@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Plays `examples/menus` from its start menu to a saved game and back, with the
-//! keyboard, the mouse or a controller alone, and sees that `examples/test-level` does it
-//! another way. The files of the examples are the only ones that say how.
+//! Plays `projects/menus` from its start menu to a saved game and back, with the
+//! keyboard, the mouse or a controller alone, and sees that `projects/range` does it
+//! another way. The files of these projects are the only ones that say how.
 
 use controls::PlayerControls;
 use game_start::{Options, Shell};
@@ -60,7 +60,7 @@ impl User {
             &script_luau::LuauModule,
         ];
         let mut registry = modules::assemble(&modules).unwrap();
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects");
         let project = project::open(&folder.join(example), &modules::names(&modules)).unwrap();
         let options = Options {
             saves: Some(Folder::for_project(&self.0, &project.settings.name)),
@@ -431,7 +431,7 @@ fn another_game_has_other_menus() {
     person.choose(3, nowhere);
     person.look("question");
     person.choose(-1, nowhere);
-    let played = user.play("test-level", person, FRAME);
+    let played = user.play("range", person, FRAME);
     let start = &played.seen["start"];
     assert!(!start.has_menu && start.position.is_some());
     assert!(played.seen["pause"].is_paused);

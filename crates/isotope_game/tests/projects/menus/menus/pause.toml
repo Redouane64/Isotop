@@ -1,0 +1,47 @@
+# Escape opens it while playing.
+
+like = "main"
+pauses = true
+
+[background]
+color = "#0f151e99"
+
+[[panels]]
+width = 240
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Pause"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "button"
+text = "Continue"
+does = "close"
+
+[[panels.parts]]
+kind = "button"
+text = "Save game"
+does = "open save"
+enabled_when = "alone"
+
+[[panels.parts]]
+kind = "button"
+text = "Load game"
+does = "open load"
+enabled_when = "has save"
+
+[[panels.parts]]
+kind = "button"
+text = "Settings"
+does = "open settings"
+
+[[panels.parts]]
+kind = "button"
+text = "Quit to the start menu"
+does = "leave"
+asks = "Quit to the start menu? What you have not saved is lost."
+yes = "Quit"
+no = "Go on playing"

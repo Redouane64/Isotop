@@ -1,0 +1,22 @@
+# docs/weapons.md explains this file.
+
+kind = "bullets"
+model = "shotgun"
+damage = 5
+range = 40
+pellets = 8
+spread = 5
+seconds_between_shots = 0.9
+magazine = 8
+spare = 16
+max_spare = 64
+reload_seconds = 2.5
+
+[sounds]
+fire = "shotgun-shot"
+empty = "click"
+reload = "shotgun-reload"
+
+[actions]
+fire = "fire"
+reload = "reload"

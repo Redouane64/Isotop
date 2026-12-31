@@ -147,7 +147,7 @@ fn the_exported_example_opens_its_start_menu() {
     fs::create_dir_all(temp.0.join("programs")).unwrap();
     let program = env!("CARGO_BIN_EXE_isotope-game");
     fs::copy(program, temp.0.join("programs/a")).unwrap();
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/menus");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/menus");
     copy(&example, &temp.0.join("menus"));
     let input = json!({ "folder": "menus", "output": "out", "programs": "programs" });
     run(&temp.0, "export-game", input).unwrap();

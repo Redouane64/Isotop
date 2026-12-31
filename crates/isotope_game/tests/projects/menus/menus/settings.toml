@@ -1,0 +1,45 @@
+like = "main"
+pauses = true
+
+[[panels]]
+width = 400
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Settings"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "button"
+text = "Sound"
+does = "open sound"
+
+[[panels.parts]]
+kind = "button"
+text = "Picture"
+does = "open picture"
+
+[[panels.parts]]
+kind = "button"
+text = "Controls"
+does = "open controls"
+
+[[panels.parts]]
+kind = "setting"
+text = "Show a clock"
+setting = "clock"
+
+[[panels.parts]]
+kind = "button"
+text = "Usual settings"
+does = "reset settings"
+asks = "Give all settings their usual values?"
+yes = "Yes"
+no = "No"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

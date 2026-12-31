@@ -1,0 +1,23 @@
+# The settings of this project.
+# https://github.com/Redouane64/Isotop/blob/main/docs/projects.md explains them.
+
+format = 1
+name = "Example menus"
+version = "0.1.0"
+author = "The Isotope project"
+license = "MIT"
+
+# The oldest version of Isotope that can use it.
+engine = "0.1.0"
+
+# The map that opens first.
+start_map = "maps/start.map"
+modules = []
+
+# menus/main.toml, before any game runs. It has to stand above the first [table].
+start_menu = "main"
+
+[play]
+pause_menu = "pause"
+loading_menu = "loading"
+controls = "usual"

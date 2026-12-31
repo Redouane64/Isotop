@@ -1,0 +1,63 @@
+# The only menu of this level: large words on a dark strip, without boxes.
+# https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
+
+pauses = true
+
+[sounds]
+choose = "click"
+
+[style]
+size = 26
+padding = 4
+align = "end"
+color = "#ffffffa0"
+fill = "#00000000"
+focused = { color = "#ffd75e" }
+disabled = { color = "#ffffff30" }
+
+[question]
+at = "right"
+margin = [0, 0]
+width = 300
+height = 4000
+padding = 24
+fill = "#5a1f1a"
+
+[[panels]]
+at = "right"
+margin = [0, 0]
+width = 300
+height = 4000
+fill = "#000000b0"
+
+[[panels]]
+at = "bottom right"
+margin = [0, 0]
+width = 300
+padding = 24
+gap = 2
+
+[[panels.parts]]
+kind = "button"
+text = "Continue"
+does = "close"
+
+[[panels.parts]]
+kind = "button"
+text = "Quick save"
+does = ["save quick", "close"]
+enabled_when = "alone"
+
+[[panels.parts]]
+kind = "button"
+text = "Load last"
+does = "load"
+enabled_when = "has save"
+
+[[panels.parts]]
+kind = "button"
+text = "Quit"
+does = "quit"
+asks = "Leave the test level?"
+yes = "Quit"
+no = "Stay"

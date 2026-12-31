@@ -179,7 +179,7 @@ fn picture(file: &std::path::Path) -> (u32, u32, Vec<u8>) {
 fn every_kind_of_file_is_read_as_the_game_reads_it() {
     let game = Game::new("kinds");
     let material = "texture = 'bricks'";
-    let weapon = include_str!("../../../examples/test-level/weapons/crowbar.toml");
+    let weapon = include_str!("../../isotope_game/tests/projects/range/weapons/crowbar.toml");
     for (file, good, bad, line) in [
         (
             "menus/a.toml",
