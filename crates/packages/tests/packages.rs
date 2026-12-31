@@ -184,6 +184,9 @@ fn a_package_is_a_source_of_assets() {
     assert_eq!(package.read(&name("models/car.glb"), 3).unwrap().len(), 3);
     let error = package.read(&name("models/car.glb"), 2).unwrap_err();
     assert_eq!(error.to_string(), "is larger than 2 bytes");
+    let found = package.list(&name("models"), 10).unwrap();
+    assert!(found.iter().any(|entry| entry.name == "car.glb"));
+    assert!(package.list(&name("models"), 0).is_err());
     // `Assets` takes it like any other source.
     let _: Box<dyn Source> = Box::new(package);
 }

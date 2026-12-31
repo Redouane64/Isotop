@@ -312,7 +312,7 @@ fn a_broken_map_leaves_the_last_good_one_in_view() {
     assert!(difference(before, broken) < 200);
     // The panel at the bottom grows by the message.
     assert_ne!(before.rgba, broken.rgba);
-    assert_eq!(before.rgba, repaired.rgba);
+    assert!(before.rgba == repaired.rgba);
 }
 
 #[test]

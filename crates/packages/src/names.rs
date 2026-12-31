@@ -19,7 +19,7 @@ fn endings<'a>(folder: &str, script_endings: &'a [&'a str]) -> &'a [&'a str] {
         "textures" => &["png"],
         "sounds" => &["wav"],
         "music" => &["ogg"],
-        "scripts" => script_endings,
+        "scripts" | "view-scripts" => script_endings,
         _ => &[],
     }
 }

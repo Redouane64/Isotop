@@ -79,6 +79,9 @@ pub struct Editor {
     checked_at: Option<Duration>,
     /// Whether the last frame no longer shows how things are.
     is_outdated: bool,
+    /// Something is new in the last frame. Some parts only fit into their new place in
+    /// the one after it.
+    settles: bool,
     /// Whether what it showed of the map moves by itself.
     is_moving: bool,
     shown: Shown,
@@ -245,6 +248,7 @@ impl Editor {
             frame_at: None,
             checked_at: None,
             is_outdated: false,
+            settles: false,
             is_moving: false,
             shown: Shown {
                 workspace,
@@ -675,8 +679,7 @@ impl App for Editor {
         if self.look.is_on {
             self.look.fly(&self.held, passed);
         }
-        self.catch_up(now)?;
-        self.is_outdated = false;
+        self.settles = self.catch_up(now)? | std::mem::take(&mut self.is_outdated);
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
@@ -738,7 +741,7 @@ impl App for Editor {
 
     fn rest(&mut self, now: Duration) -> AppResult<Duration> {
         self.is_outdated |= self.catch_up(now)?;
-        if self.is_outdated || self.look.is_on || self.is_moving {
+        if self.is_outdated || self.settles || self.look.is_on || self.is_moving {
             return Ok(Duration::ZERO);
         }
         let checked = self.checked_at.unwrap_or(now);

@@ -39,7 +39,7 @@ Only kinds of files that the engine reads, each in its own folder:
 | `textures` | `png` |
 | `sounds` | `wav` |
 | `music` | `ogg` |
-| `scripts` | Those of the program's scripting languages, such as `luau` |
+| `scripts`, `view-scripts` | Those of the program's scripting languages, such as `luau` |
 
 There is no place for native code. A file only has to have the right name to get in, but the engine never runs it as a program, whatever it holds.
 
