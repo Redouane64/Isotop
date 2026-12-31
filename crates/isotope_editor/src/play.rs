@@ -4,6 +4,7 @@
 //! Plays a map without a window, for the commands `run-game` and `screenshot`.
 
 use crate::command_line::wrong;
+use crate::events::{Event, Events, Watcher};
 use crate::maps::{Loaded, load, rounded};
 use commands::{Context, Error};
 use controls::Controls;
@@ -14,6 +15,7 @@ use glam::Vec3;
 use hitboxes::Body;
 use net_api::LocalNetwork;
 use physics_api::{Command, PlayerState};
+use project::Warning;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -135,6 +137,12 @@ pub struct Played {
     start: Standing,
     /// Where the player was after each move.
     after: Vec<Standing>,
+    /// What entities did, in the order of time. The first 100.
+    events: Vec<Event>,
+    /// How many events there were.
+    event_count: usize,
+    /// What the game left out, such as a script with a mistake.
+    warnings: Vec<Warning>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -149,6 +157,7 @@ struct Standing {
 }
 
 pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
+    let folder = input.folder.clone();
     let mut loaded = load(context, input.folder, input.map)?;
     check_actions(&input.moves, &loaded.controls)?;
     let mut game = Game::start(&mut loaded, input.start)?;
@@ -166,7 +175,15 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
         game.play(held, |_, _, _| ())?;
         after.push(place(&game));
     }
+    let warnings = loaded.mistakes.into_iter().map(|error| match &folder {
+        Some(folder) => error.inside(folder).into(),
+        None => error.into(),
+    });
+    let Events { first, count } = game.watcher.finish(game.server.world());
     Ok(Played {
+        events: first,
+        event_count: count,
+        warnings: warnings.collect(),
         map: loaded.file,
         start,
         after,
@@ -191,6 +208,7 @@ pub fn check_actions(moves: &[Move], controls: &Controls) -> Result<(), Error> {
 /// One player on a server of their own, in the same program.
 pub struct Game {
     server: Server,
+    watcher: Watcher,
     pub session: Session,
     pub player: PlayerState,
     /// What the player did last.
@@ -215,6 +233,7 @@ impl Game {
             entity_types: std::mem::take(&mut loaded.entity_types),
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
+        let mut watcher = Watcher::new(server.world(), &loaded.map);
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
@@ -235,6 +254,7 @@ impl Game {
         let (player, [yaw, pitch]) = loop {
             now += TICK;
             server.update(now);
+            watcher.look(server.world());
             session
                 .update(now, Command::default())
                 .map_err(Error::failed)?;
@@ -242,8 +262,10 @@ impl Game {
                 break (*player, look);
             }
         };
+        watcher.start(server.world());
         Ok(Self {
             server,
+            watcher,
             session,
             player,
             command: Command {
@@ -277,6 +299,7 @@ impl Game {
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;
             self.server.update(self.now);
+            self.watcher.look(self.server.world());
             for ask in self.server.take_asks() {
                 tracing::info!(?ask, "not done, because this game only runs for a moment");
             }

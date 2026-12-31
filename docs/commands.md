@@ -32,7 +32,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `weapons` or `projects`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
@@ -142,6 +142,22 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.
+
+## What happened in a game
+
+`run-game` lists what entities did in `events`, each with its `seconds` since the player appeared, and the `name`, `type` and `line` of the entity:
+
+| `what` | Meaning |
+|---|---|
+| `activated` | A link or a script started it |
+| `pressed` | It worked as a button |
+| `moved`, `rested` | It began to move by more than 1 cm, or came to rest. `offset` is how far it is then from where the map puts it, in metres. |
+| `broke` | It broke |
+| `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
+
+- These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
+- `warnings` lists scripts, weapons and other files that the game left out because of a mistake.
+- View scripts don't run. `screenshot` shows what they draw.
 
 ## Pictures of a game that plays
 
