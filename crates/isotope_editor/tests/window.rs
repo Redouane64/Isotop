@@ -5,7 +5,8 @@
 
 use commands::{Call, Commands, Context};
 use game_client::loading::Contents;
-use game_client::scene::Scene;
+use game_client::scene::{Scene, camera};
+use glam::Vec3;
 use isotope_editor::window::Editor;
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
@@ -20,6 +21,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
+use ui_egui::Egui;
 
 const MAP: &str = "isotope-map 1
 ambient 90 90 90
@@ -201,8 +203,8 @@ fn assert_same(a: &Image, b: &Image) {
 
 /// The same below a row.
 fn assert_same_from(top: usize, a: &Image, b: &Image) {
-    /// On Windows and macOS, a few pixels of the same text can differ, which nobody
-    /// can see.
+    /// Nobody can see it. The renderer once drew single pixels of the same text with
+    /// a difference of 1, depending on which letters had been needed first.
     const INVISIBLE: u8 = 2;
     let far = |(a, b): (&[u8], &[u8])| {
         let channels = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
@@ -1840,4 +1842,47 @@ fn save(image: &Image, path: &str) {
     encoder.set_color(png::ColorType::Rgba);
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(&image.rgba).unwrap();
+}
+
+/// Which text came first depends on how fast the map loads.
+#[test]
+fn text_looks_the_same_whatever_was_written_before() {
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let renderers: Renderers = registry.take().unwrap();
+    let draw = |before: &str| {
+        let [width, height] = [400, 100];
+        let target = Target::Offscreen { width, height };
+        let mut renderer = renderers.open(Some("soft"), target).unwrap();
+        let mut egui = Egui::default();
+        for (second, text) in [before, "maps/start.map maps/test.map\nWarnings: 2"]
+            .into_iter()
+            .enumerate()
+        {
+            let now = Duration::from_secs(second as u64);
+            let overlay = egui
+                .show(renderer.as_mut(), [width, height], 1.0, now, |ui| {
+                    ui.label(text);
+                    ui.weak(text);
+                })
+                .unwrap();
+            let frame = Frame {
+                camera: camera(Vec3::ZERO, 0.0, 0.0),
+                area: None,
+                clear: [0.02; 3],
+                sky: None,
+                fog: None,
+                draws: &[],
+                overlay,
+            };
+            renderer.render(&frame).unwrap();
+        }
+        renderer.capture().unwrap()
+    };
+    let first = draw("");
+    for i in 1..60 {
+        let before: String = (0..i)
+            .map(|n| char::from(b'!' + ((n * 7 + i) % 90) as u8))
+            .collect();
+        assert!(draw(&before).rgba == first.rgba, "after {before:?}");
+    }
 }

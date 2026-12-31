@@ -50,11 +50,15 @@ struct Picture {
 }
 
 impl Texture {
+    fn size(&self) -> Vec2 {
+        let first = &self.versions[0];
+        Vec2::new(first.width as f32, first.height as f32)
+    }
+
     /// Trilinear. `right` and `down` are how much `uv` changes from this pixel of
     /// the screen to the next, which decides on the versions as OpenGL does.
     fn sample(&self, uv: Vec2, right: Vec2, down: Vec2) -> Vec4 {
-        let first = &self.versions[0];
-        let size = Vec2::new(first.width as f32, first.height as f32);
+        let (first, size) = (&self.versions[0], self.size());
         let step = (right * size)
             .length_squared()
             .max((down * size).length_squared());
