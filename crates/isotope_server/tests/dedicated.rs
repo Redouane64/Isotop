@@ -11,7 +11,8 @@ use net_api::MAX_PACKET;
 use net_noise::ServerKey;
 use physics_api::Command as Input;
 use running::{connect, connect_to, start};
-use std::net::UdpSocket;
+use std::net::{SocketAddr, UdpSocket};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -19,25 +20,27 @@ use std::time::{Duration, Instant};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_isotope-server");
 
+/// A player on the built-in map.
+fn session(folder: &Path, address: SocketAddr) -> Session {
+    let load_map = |name: &str| {
+        let file = content::map(name).unwrap();
+        Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
+    };
+    Session::new(
+        connect(folder, address),
+        address,
+        physics_classic::BACKEND,
+        Box::new(load_map),
+    )
+    .unwrap()
+}
+
 #[test]
 fn two_players_meet_on_the_dedicated_server() {
     let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
     let (server, address) = start(SERVER.as_ref(), &folder);
 
-    let session = || {
-        let load_map = |name: &str| {
-            let file = content::map(name).unwrap();
-            Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
-        };
-        Session::new(
-            connect(&folder, address),
-            address,
-            physics_classic::BACKEND,
-            Box::new(load_map),
-        )
-        .unwrap()
-    };
-    let (mut a, mut b) = (session(), session());
+    let (mut a, mut b) = (session(&folder, address), session(&folder, address));
     let start = Instant::now();
     let walk = Input {
         forward: 127,
@@ -59,6 +62,45 @@ fn two_players_meet_on_the_dedicated_server() {
     drop(server);
     std::fs::remove_dir_all(folder).unwrap();
     assert!(met, "the second player never saw the first one walk");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_stopped_tells_its_players() {
+    /// Far more than it takes, for slow computers.
+    const DEADLINE: Duration = Duration::from_secs(60);
+    for signal in ["INT", "TERM"] {
+        let name = format!("isotope-stopped-{signal}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        let (mut server, address) = start(SERVER.as_ref(), &folder);
+        let mut session = session(&folder, address);
+        let start = Instant::now();
+        let mut is_sent = false;
+        let error = loop {
+            if let Err(error) = session.update(start.elapsed(), Input::default()) {
+                break error;
+            }
+            if session.player().is_some() && !is_sent {
+                let kill = format!("kill -{signal} {}", server.0.id());
+                let kill = Command::new("sh").args(["-c", &kill]).status().unwrap();
+                assert!(kill.success());
+                is_sent = true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        // Without a word from the server, the connection would be lost.
+        assert!(is_sent, "{error}");
+        assert!(matches!(error, SessionError::Stopped), "{signal}: {error}");
+        let status = loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(start.elapsed() < DEADLINE, "{signal}: it still runs");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(status.success(), "{signal}: {status}");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }
 
 #[test]

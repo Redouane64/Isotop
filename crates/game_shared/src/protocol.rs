@@ -40,7 +40,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 18;
+pub const VERSION: u16 = 19;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -152,8 +152,10 @@ pub enum ToClient {
         session: u64,
         flights: Vec<(ProjectileId, Flight)>,
     },
+    /// The game is over for this player.
     Bye {
         session: u64,
+        reason: Farewell,
     },
 }
 
@@ -161,6 +163,15 @@ pub enum ToClient {
 pub enum Refusal {
     Full,
     Version,
+}
+
+/// Why the server ends the game of a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Farewell {
+    /// The server stops, for everyone.
+    Stopped,
+    /// Nothing was heard from this player for too long.
+    Silent,
 }
 
 /// A command, and what the player saw when giving it.
@@ -915,7 +926,13 @@ impl ToClient {
                 let w = w.u8(flights.len() as u8);
                 flights.iter().fold(w, Writer::flight).0
             }
-            Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
+            Self::Bye { session, reason } => {
+                let reason = match reason {
+                    Farewell::Stopped => 0,
+                    Farewell::Silent => 1,
+                };
+                Writer::new(SERVER_BYE).u64(*session).u8(reason).0
+            }
         }
     }
 
@@ -1122,7 +1139,14 @@ impl ToClient {
                 let flights = (0..count).map(|_| r.flight()).collect::<Result<_, _>>()?;
                 Self::Flights { session, flights }
             }
-            SERVER_BYE => Self::Bye { session: r.u64()? },
+            SERVER_BYE => Self::Bye {
+                session: r.u64()?,
+                reason: match r.u8()? {
+                    0 => Farewell::Stopped,
+                    1 => Farewell::Silent,
+                    _ => return Err(Invalid::Malformed),
+                },
+            },
             _ => return Err(Invalid::Malformed),
         };
         r.end(message)
@@ -1289,8 +1313,22 @@ mod tests {
             },
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![end(None), end(Some(5.0))]),
-            ToClient::Bye { session: 3 },
+            bye(Farewell::Stopped),
+            bye(Farewell::Silent),
         ]
+    }
+
+    fn bye(reason: Farewell) -> ToClient {
+        ToClient::Bye { session: 3, reason }
+    }
+
+    #[test]
+    fn a_farewell_for_an_unknown_reason_is_refused() {
+        let mut packet = bye(Farewell::Silent).encode();
+        *packet.last_mut().unwrap() = 2;
+        assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
+        packet.pop();
+        assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
     }
 
     fn flight() -> Flight {

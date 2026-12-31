@@ -14,6 +14,8 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Instant;
 
 /// What this program is made of.
@@ -151,6 +153,10 @@ fn run(
     if maps.project.is_some() {
         assets.watch()?;
     }
+    let is_stopped = Arc::new(AtomicBool::new(false));
+    let stop = is_stopped.clone();
+    // Ctrl+C, and what systems send to end a program.
+    ctrlc::set_handler(move || stop.store(true, Relaxed))?;
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
@@ -172,7 +178,7 @@ fn run(
     server.set_actions(controls.own().map(|name| name.to_string()));
     let start = Instant::now();
     let mut has_warned = false;
-    loop {
+    while !is_stopped.load(Relaxed) {
         let wait = server.update(start.elapsed());
         let asks = server.take_asks();
         if !asks.is_empty() && !std::mem::replace(&mut has_warned, true) {
@@ -182,6 +188,9 @@ fn run(
         }
         std::thread::sleep(wait);
     }
+    server.close();
+    tracing::info!("stopped");
+    Ok(())
 }
 
 fn start() -> Result<(), Box<dyn Error>> {

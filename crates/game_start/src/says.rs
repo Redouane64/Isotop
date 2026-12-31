@@ -49,7 +49,7 @@ pub fn own_texts() -> Vec<String> {
         SessionError::Refused(Refusal::Full).to_string(),
         SessionError::Refused(Refusal::Version).to_string(),
         SessionError::Lost.to_string(),
-        SessionError::Closed.to_string(),
+        SessionError::Stopped.to_string(),
     ];
     // `A` and `F1` are the same everywhere.
     let is_word = |key: &&str| key.contains(char::is_lowercase);
