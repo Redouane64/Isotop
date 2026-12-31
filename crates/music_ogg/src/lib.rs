@@ -148,4 +148,20 @@ impl Stream for Music {
         self.last = PreviousWindowRight::new();
         self.position = 0;
     }
+
+    /// From the last page of the recording, each of which says where it ends.
+    fn length(&self) -> Option<u64> {
+        let end = |page: &[u8]| {
+            let (start, rest) = page.split_first_chunk::<4>()?;
+            // After the version and the type.
+            let (position, rest) = rest.get(2..)?.split_first_chunk()?;
+            let serial = rest.first_chunk()?;
+            let is_own = start == b"OggS" && u32::from_le_bytes(*serial) == self.serial;
+            is_own.then(|| u64::from_le_bytes(*position))
+        };
+        let mut starts = (0..self.file.len()).rev();
+        // On a page where no part ends, it is the largest number.
+        let length = starts.find_map(|at| end(&self.file[at..]).filter(|end| *end != u64::MAX));
+        length.filter(|length| *length > 0)
+    }
 }
