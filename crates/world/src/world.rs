@@ -115,7 +115,8 @@ pub struct World {
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
-    pub(crate) music: Option<Track>,
+    /// What entities play. Only the last one is heard.
+    pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
@@ -150,7 +151,7 @@ impl World {
             effects: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
-            music: None,
+            music: Vec::new(),
             doings: Vec::new(),
             broken: HashSet::new(),
             ridden: None,
@@ -196,6 +197,7 @@ impl World {
         self.set_name(id, "")?;
         let order = self.entity(id)?.order;
         self.by_order.remove(&order);
+        self.music.retain(|(other, _)| *other != id);
         let slot = &mut self.slots[id.index as usize];
         slot.entity = None;
         // A slot that has used every generation is retired, so no id ever repeats.

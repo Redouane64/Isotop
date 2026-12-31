@@ -297,6 +297,43 @@ pub fn multiplayer() -> Box<dyn FnMut()> {
     Box::new(move || play(5 * TICKS_PER_SECOND))
 }
 
+/// A server with 600 crates in stacks that nobody touches, and four trains that each
+/// carry one more and push another along, for five seconds.
+pub fn resting() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::crates().as_bytes()).unwrap();
+    let modules: [&dyn modules::Module; 2] =
+        [&mechanisms::MechanismsModule, &pushables::PushablesModule];
+    let config = Config {
+        map: &map,
+        map_name: "crates".into(),
+        map_checksum: 1,
+        max_players: 1,
+        entity_types: modules::assemble(&modules).unwrap().take().unwrap(),
+    };
+    let endpoint = Box::new(Network::default().endpoint());
+    let mut server = Server::new(endpoint, physics_classic::BACKEND, config).unwrap();
+    let mut tick = 0;
+    let mut run = move |seconds: u32| {
+        for _ in 0..seconds * TICKS_PER_SECOND {
+            tick += 1;
+            server.update(TICK * tick);
+        }
+        let world = server.world();
+        let place = |name: &str| {
+            let id = world.find(name).next().unwrap();
+            world.body(id).unwrap().motion.at(world.tick())
+        };
+        (place("still"), place("rider"), place("pushed"))
+    };
+    let before = run(1);
+    Box::new(move || {
+        let after = run(5);
+        assert_eq!(before.0, after.0);
+        assert!(after.1.x > before.1.x + 5.0, "{after:?}");
+        assert!(after.2.x > before.2.x + 5.0, "{after:?}");
+    })
+}
+
 /// As many pieces as there can be fall onto a field with thousands of shapes and
 /// come to rest, in three seconds.
 pub fn pieces_field() -> Box<dyn FnMut()> {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::World;
 use crate::sound::is_name;
+use crate::{EntityId, Error, World};
 
 /// Music that all players hear: a file of the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,12 +30,17 @@ impl Track {
 }
 
 impl World {
-    /// Plays this again and again instead of what played before, or nothing.
-    pub fn set_music(&mut self, track: Option<Track>) {
-        self.music = track;
+    /// An entity plays this again and again instead of what played before, or nothing
+    /// any more. Removing it has the same effect.
+    pub fn set_music(&mut self, id: EntityId, track: Option<Track>) -> Result<(), Error> {
+        self.entity(id)?;
+        self.music.retain(|(other, _)| *other != id);
+        self.music.extend(track.map(|track| (id, track)));
+        Ok(())
     }
 
+    /// What players hear: the latest of what entities play now.
     pub fn music(&self) -> Option<&Track> {
-        self.music.as_ref()
+        self.music.last().map(|(_, track)| track)
     }
 }

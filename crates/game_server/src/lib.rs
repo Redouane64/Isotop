@@ -149,7 +149,10 @@ struct Player {
     pitch: f32,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
+    /// The key was down in one of the commands since the last step of the world, so
+    /// that a short click counts. The other one is about the last command.
     fire: bool,
+    fire_held: bool,
     /// Using something needs a new press.
     use_held: bool,
     /// What the player pressed and still holds.
@@ -517,6 +520,7 @@ impl Server {
             pitch: 0.0,
             walk: [0; 2],
             fire: false,
+            fire_held: false,
             acts: Acts::default(),
             use_held: false,
             using: None,
@@ -637,6 +641,8 @@ impl Server {
                 .map(|p| p.state.bounds())
                 .collect();
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
+            // Any that wait run now.
+            player.fire = player.fire_held && player.queue.is_empty();
             while player.credit >= COMMAND_COST
                 && let Some((number, command)) = player.queue.pop_front()
             {
@@ -650,7 +656,8 @@ impl Server {
                 player.last_run = number;
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
                 player.walk = [command.forward, command.side];
-                player.fire = command.fire;
+                player.fire |= command.fire;
+                player.fire_held = command.fire;
                 self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {

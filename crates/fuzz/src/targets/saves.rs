@@ -60,7 +60,8 @@ fn used_world() -> World {
     for name in ["door", "relay", "train"] {
         world.activate(find(&world, name)).unwrap();
     }
-    world.set_music(Some(Track::new("calm").unwrap()));
+    let track = Track::new("calm").unwrap();
+    world.set_music(button, Some(track)).unwrap();
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text), None);
     let body = world.body_mut(button).unwrap();

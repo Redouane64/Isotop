@@ -153,3 +153,49 @@ pub fn field(side: i32) -> String {
     }
     map
 }
+
+/// 200 stacks of three crates, and four trains that each have a crate on top and one
+/// in front.
+pub fn crates() -> String {
+    let mut map = String::from(
+        "isotope-map 1
+        spawn at -5 0 0
+        box min -10 -40 -1 max 60 60 0 texture tiles\n",
+    );
+    let mut add = |name: &str, [x, y, z]: [i32; 3]| {
+        let max = [x + 1, y + 1, z + 1].map(|to| to.to_string()).join(" ");
+        writeln!(map, "entity pushable name {name}").unwrap();
+        writeln!(
+            map,
+            "box min {x} {y} {z} max {max} texture crate entity {name}"
+        )
+        .unwrap();
+    };
+    for i in 0..600 {
+        let (stack, level) = (i / 3, i % 3);
+        let name = if i == 0 { "still" } else { &format!("c{i}") };
+        add(name, [stack % 20 * 2, stack / 20 * 2, level]);
+    }
+    for i in 0..4 {
+        let y = -4 * i - 4;
+        let names = ["rider", "pushed"].map(|name| match i {
+            0 => name.into(),
+            _ => format!("{name}{i}"),
+        });
+        add(&names[0], [0, y, 1]);
+        add(&names[1], [3, y, 0]);
+    }
+    for i in 0..4 {
+        let y = -4 * i - 4;
+        writeln!(
+            map,
+            "entity train name t{i} first a{i} speed 2 runs true
+            entity stop name a{i} next b{i}
+            entity stop name b{i} move \"40 0 0\" next a{i}
+            box min 0 {y} 0 max 2 {} 1 texture metal entity t{i}",
+            y + 1
+        )
+        .unwrap();
+    }
+    map
+}

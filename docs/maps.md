@@ -346,7 +346,7 @@ Everything that moves is heard when it starts and stops, and so is a `button` th
 
     entity music  name theme  track theme  on false
 
-Everyone hears `music/theme.ogg`, a [file of the project](assets.md#music), again and again. Activating the entity, for example with a button, turns it on or off. With several of them, the one that was turned on last plays. A script can change `track` and `on` with `set`.
+Everyone hears `music/theme.ogg`, a [file of the project](assets.md#music), again and again. Activating the entity, for example with a button, turns it on or off. Of several that are on, the one that was turned on last plays. A script can change `track` and `on` with `set`.
 
 | Property | Default | Meaning |
 |---|---|---|
