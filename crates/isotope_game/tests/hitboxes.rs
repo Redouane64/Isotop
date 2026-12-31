@@ -13,7 +13,9 @@ use isotope_game::{MODULES, local_server};
 use net_memory::Network;
 use physics_api::Command;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
+use world::{EntityType, EntityTypes, Item};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 
@@ -25,7 +27,61 @@ spawn at 1 0 0
 box min -300 -300 -1 max 300 300 0 texture a
 box min -4 -300 0 max -3 300 0.3 texture a
 box min 2 6 0 max 9 7 4 texture a
+entity waver
 ladder min 3 5.7 0 max 4 6 4 facing 90";
+
+/// Arms that climb while the legs do something else, and arms that swing until the
+/// logic ends that.
+const ACTIONS: &[u8] = b"
+[moves.walk]
+events = [{ at = 0.0, sound = \"left\" }, { at = 0.45, sound = \"right\" }]
+[moves.run]
+events = [{ at = 0.0, sound = \"left\" }, { at = 0.3, sound = \"right\" }]
+[actions.grab]
+animation = \"climb\"
+bones = [\"spine\"]
+fade = 0.15
+events = [{ at = 0.0, sound = \"grab\" }, { at = 0.2, sound = \"hold\" }]
+[actions.swing]
+animation = \"run\"
+bones = [\"upper_arm.L\", \"upper_arm.R\"]
+repeats = true
+[actions.hold]
+bones = [\"upper_arm.R\"]
+repeats = true";
+
+/// Gives everyone a wrench after two seconds, and takes it away after six.
+fn giver() -> EntityType {
+    EntityType::new("giver", "Lets players hold things").logic(|world, _| {
+        let item = match world.tick() {
+            120 => Some(Item::new("wrench").unwrap()),
+            360 => None,
+            _ => return Ok(()),
+        };
+        let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
+        for player in players {
+            world.hold(player, item.clone());
+        }
+        Ok(())
+    })
+}
+
+/// Every player does something every two thirds of a second.
+fn waver() -> EntityType {
+    EntityType::new("waver", "Lets players do things").logic(|world, _| {
+        let action = match world.tick() % 160 {
+            0 | 120 => Some("grab"),
+            40 => Some("swing"),
+            80 => None,
+            _ => return Ok(()),
+        };
+        let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
+        for player in players {
+            world.animate(player, action);
+        }
+        Ok(())
+    })
+}
 
 fn body() -> Body {
     let player = include_bytes!("../../../examples/test-level/models/player.glb");
@@ -33,6 +89,7 @@ fn body() -> Body {
     let files: &'static _ = Box::leak(Box::new([
         ("models/player.glb", &player[..]),
         ("models/player.hitboxes.toml", &boxes[..]),
+        ("models/player.animations.toml", ACTIONS),
     ]));
     let mut registry = modules::assemble(MODULES).unwrap();
     let importers = registry.take().unwrap();
@@ -53,17 +110,26 @@ struct Game {
 
 impl Game {
     fn new(network: Network, body: Body) -> Self {
-        let map = || map_text::parse(YARD).unwrap();
+        Self::on(YARD, network, body)
+    }
+
+    fn on(map: &'static [u8], network: Network, body: Body) -> Self {
+        let map = move || map_text::parse(map).unwrap();
         let physics = physics_classic::BACKEND;
         let loaded = (map(), 1);
-        let types = Default::default();
+        let mut types = EntityTypes::default();
+        types.register(waver()).unwrap();
+        types.register(giver()).unwrap();
         let (mut server, address) =
             local_server(&network, physics, types, "yard", loaded, 2).unwrap();
+        let animations = Arc::clone(body.animations());
         server.set_player_body(body);
         let session = || {
             let load = move |_: &str| Ok((map(), 1));
             let transport = Box::new(network.endpoint());
-            Session::new(transport, address, physics, Box::new(load)).unwrap()
+            let mut session = Session::new(transport, address, physics, Box::new(load)).unwrap();
+            session.set_animations(Arc::clone(&animations));
+            session
         };
         let players = [session(), session()];
         Self {
@@ -218,4 +284,82 @@ fn the_server_says_who_was_hit_and_where() {
         game.server.trace_players(from + above, to + above, None),
         None
     );
+}
+
+/// Whoever has few pictures a second, or a bad network, still hears every step and
+/// every action of someone else once.
+#[test]
+fn what_happens_in_animations_is_heard_once() {
+    let heard = |every: u32, delay: u64| {
+        let network = Network::with_faults(Duration::from_millis(delay), 0);
+        let mut game = Game::new(network, body());
+        let run = Command {
+            forward: 127,
+            yaw: 1.0,
+            ..Command::default()
+        };
+        let mut all: Vec<(u32, String)> = Vec::new();
+        for tick in 1..=12 * TICKS_PER_SECOND {
+            // Until everything has arrived.
+            let runs = (120..600).contains(&tick);
+            game.tick(if runs { run } else { Command::default() });
+            if tick % every == 0 {
+                let own = game.players[0].player().map(|player| player.position);
+                let steps = game.players[0].take_steps(game.now).into_iter();
+                let others = steps.filter(|(_, at)| Some(*at) != own);
+                all.extend(others.map(|(sound, _)| (tick, sound)));
+            }
+        }
+        all
+    };
+    let count = |all: &[(u32, String)], name| {
+        let news = all.iter().filter(|(tick, _)| *tick > 60);
+        news.filter(|(_, sound)| sound == name).count()
+    };
+    let often = heard(1, 0);
+    let feet = |all: &[(u32, String)]| -> Vec<String> {
+        let feet = all.iter().map(|(_, sound)| sound.clone());
+        feet.filter(|s| s == "left" || s == "right").collect()
+    };
+    // Eight seconds with two steps every 0.6 seconds, in turns.
+    let steps = feet(&often);
+    assert!((25..=28).contains(&steps.len()), "{steps:?}");
+    assert!(steps.windows(2).all(|two| two[0] != two[1]), "{steps:?}");
+    assert!(count(&often, "grab") >= 8, "{often:?}");
+    for (every, delay) in [(15, 0), (1, 100), (15, 100), (47, 100)] {
+        let seldom = heard(every, delay);
+        assert_eq!(feet(&seldom), steps, "{every} {delay}");
+        for name in ["grab", "hold"] {
+            let off = count(&seldom, name).abs_diff(count(&often, name));
+            assert!(off <= 1, "{every} {delay} {name}: {seldom:?}");
+        }
+    }
+}
+
+/// Also with a bad network, and for players who come later.
+#[test]
+fn others_see_what_a_player_holds() {
+    let map = b"isotope-map 1
+spawn at 6 0 0
+spawn at 1 0 0
+box min -300 -300 -1 max 300 300 0 texture a
+entity giver";
+    let body = body();
+    let hold = body.animations().action_number("hold").unwrap();
+    for (delay, loss) in [(0, 0), (100, 20)] {
+        let network = Network::with_faults(Duration::from_millis(delay), loss);
+        let mut game = Game::on(map, network, body.clone());
+        let mut seen = Vec::new();
+        for tick in 1..=9 * TICKS_PER_SECOND {
+            game.tick(Command::default());
+            if [90, 330, 530].contains(&tick) {
+                let figure = game.players[0].figures(game.now).remove(0);
+                let item = figure.item.map(|item| item.name().to_owned());
+                let holds = figure.acting.iter().any(|acting| acting.action == hold);
+                seen.push((item, holds));
+            }
+        }
+        let wrench = Some("wrench".to_owned());
+        assert_eq!(seen, [(None, false), (wrench, true), (None, false)]);
+    }
 }

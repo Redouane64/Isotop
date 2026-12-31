@@ -177,6 +177,7 @@ pub fn messages() -> Box<dyn FnMut()> {
         snapshot: Snapshot {
             usable: None,
             carried: Vec::new(),
+            doings: Vec::new(),
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),
@@ -370,6 +371,8 @@ fn standing(spawn: &Spawn) -> Figure {
         yaw: spawn.yaw,
         ducked: false,
         animations: vec![IDLE],
+        acting: Vec::new(),
+        item: None,
     }
 }
 

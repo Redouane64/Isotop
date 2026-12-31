@@ -107,6 +107,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "animations"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "glam",
+ "project",
+ "serde",
+ "tracing",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -193,6 +204,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "benchmarks"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "audio_api",
  "audio_mixer",
@@ -1009,6 +1021,7 @@ dependencies = [
 name = "fuzz"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "commands",
  "content",
@@ -1054,6 +1067,7 @@ dependencies = [
 name = "game_client"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "audio_api",
  "camera_api",
@@ -1103,6 +1117,7 @@ dependencies = [
 name = "game_server"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "game_shared",
  "getrandom 0.3.4",
  "glam",
@@ -1124,6 +1139,7 @@ dependencies = [
 name = "game_shared"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "glam",
  "net_api",
@@ -1335,6 +1351,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "hitboxes"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "game_shared",
  "glam",
@@ -1405,6 +1422,7 @@ dependencies = [
 name = "isotope_editor"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "camera_api",
  "cameras",
@@ -1454,6 +1472,7 @@ dependencies = [
 name = "isotope_game"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "audio_api",
  "audio_mixer",

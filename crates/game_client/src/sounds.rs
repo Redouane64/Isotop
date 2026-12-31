@@ -22,6 +22,7 @@ use std::f32::consts::TAU;
 const MACHINE_RANGE: f32 = 22.0;
 const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
+const STEP_RANGE: f32 = 14.0;
 /// Files that a server can name in one game. The project of the player has to have
 /// them, so this only bounds what others cost.
 const MAX_NAMED: usize = 256;
@@ -113,6 +114,24 @@ impl Sounds {
 
     /// Plays a sound that the server names.
     pub fn play(&mut self, assets: &Assets, sound: &world::Sound) -> Result<(), AudioError> {
+        self.play_named(assets, sound, 100)
+    }
+
+    /// Something happens in the animation of a player.
+    pub fn step(&mut self, assets: &Assets, name: &str, at: Vec3) -> Result<(), AudioError> {
+        match world::Sound::new(name, at, STEP_RANGE) {
+            // There are many, and nothing depends on them.
+            Ok(sound) => self.play_named(assets, &sound, 50),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn play_named(
+        &mut self,
+        assets: &Assets,
+        sound: &world::Sound,
+        priority: u8,
+    ) -> Result<(), AudioError> {
         if !self.named.contains_key(sound.name()) {
             if self.named.len() == MAX_NAMED {
                 return Ok(());
@@ -128,7 +147,7 @@ impl Sounds {
             }),
             volume: 1.0,
             group: Group::Effects,
-            priority: 100,
+            priority,
             repeat: false,
         })?;
         Ok(())

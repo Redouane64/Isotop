@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "view"
 
 [dependencies]
+animations.workspace = true
 assets.workspace = true
 audio_api.workspace = true
 camera_api.workspace = true

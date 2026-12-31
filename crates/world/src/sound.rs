@@ -7,6 +7,13 @@ use glam::Vec3;
 /// Sounds that logic can start in one step. It bounds what a server has to send.
 pub const MAX_SOUNDS: usize = 8;
 
+/// Whether a stranger's text can be the name of a file without its ending.
+pub(crate) fn is_name(name: &str, max: usize) -> bool {
+    let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    let starts = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
+    starts && name.len() <= max && name.chars().all(valid)
+}
+
 /// Something that players near it hear once.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
@@ -26,9 +33,7 @@ impl Sound {
     /// `name` is the file in the folder `sounds` without its ending. The values can
     /// come from a stranger.
     pub fn new(name: &str, place: Vec3, range: f32) -> Result<Self, String> {
-        let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
-        let starts = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
-        if !starts || name.len() > Self::MAX_NAME || !name.chars().all(valid) {
+        if !is_name(name, Self::MAX_NAME) {
             return Err(format!(
                 "the name of a sound needs small letters, digits, `-` and `_`, at most {}",
                 Self::MAX_NAME

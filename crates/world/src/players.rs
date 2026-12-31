@@ -71,3 +71,18 @@ impl World {
         Ok(())
     }
 }
+
+impl World {
+    /// Lets a player do something that others see, on top of how they move, or ends
+    /// that. The name is one of the actions beside their model. Only the last call
+    /// for a player in one step counts.
+    pub fn animate(&mut self, player: PlayerId, action: Option<&str>) {
+        self.doings.retain(|(other, _)| *other != player);
+        self.doings.push((player, action.map(Into::into)));
+    }
+
+    /// What players began to do since the last step began.
+    pub fn doings(&self) -> &[(PlayerId, Option<String>)] {
+        &self.doings
+    }
+}

@@ -10,6 +10,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+animations = { path = "crates/animations" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
 audio_mixer = { path = "crates/audio_mixer" }

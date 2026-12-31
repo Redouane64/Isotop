@@ -23,6 +23,7 @@ pub mod view;
 pub mod views;
 mod water;
 
+use animations::Look;
 use assets::Assets;
 use audio_api::Audio;
 use camera_api::{Aim, Cameras, Placement, Player};
@@ -122,15 +123,17 @@ impl Client {
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
+        let mut session = Session::new(
+            config.transport,
+            config.server,
+            config.physics,
+            config.load_map,
+        )?;
+        session.set_animations(Look::load(&config.assets).animations);
         Ok(Self {
             sounds: Sounds::new(config.audio, &config.assets)?,
             assets: Arc::new(config.assets),
-            session: Session::new(
-                config.transport,
-                config.server,
-                config.physics,
-                config.load_map,
-            )?,
+            session,
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
@@ -364,7 +367,7 @@ impl App for Client {
         }
         let screen = self.ui.begin(self.size, window.scale());
         let posed;
-        let (camera, draws) = match (&self.scene, seen) {
+        let (camera, draws) = match (&mut self.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
@@ -384,6 +387,9 @@ impl App for Client {
                 for sound in self.session.take_sounds() {
                     self.sounds.play(&self.assets, &sound)?;
                 }
+                for (sound, at) in self.session.take_steps(now) {
+                    self.sounds.step(&self.assets, &sound, at)?;
+                }
                 let made_of = |texture| scene.made_of(texture);
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
                     self.sounds.shatter(kind, at)?;
@@ -393,6 +399,8 @@ impl App for Client {
                 let view = View::new(&camera, width / height);
                 let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
                 figures.extend(placement.shows_player.then_some(own_figure));
+                scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
+                let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));
@@ -401,6 +409,7 @@ impl App for Client {
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
                 self.session.take_sounds();
+                self.session.take_steps(now);
                 self.session.take_breaks();
                 self.session.take_effects();
                 if let Some(loading) = &self.loading {

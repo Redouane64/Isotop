@@ -7,7 +7,7 @@
 use crate::functions::{Host, List, text, unexpected};
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
-use world::{Effect, EntityId, Player, PlayerId, ScreenPlace, ScreenText, Sound};
+use world::{Effect, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, Sound};
 
 /// How far away a sound is heard unless the script says so, as for doors.
 const SOUND_RANGE: f64 = 22.0;
@@ -153,6 +153,73 @@ fn players(list: &mut List) {
                     ],
                     None => vec![Value::Number(0.0), Value::Number(0.0), Value::Nothing],
                 })
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "player_animate",
+        "Lets a player do something that others see, such as waving, on top of how they \
+         move. It replaces the last one.",
+        vec![
+            player(),
+            input(
+                "action",
+                Kind::Text,
+                "One of the actions in the text file beside the model of the players. Nothing \
+                 ends the last one",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let (id, action) = match inputs {
+                [Value::Player(id), Value::Text(action)] => (*id, Some(action.as_ref())),
+                [Value::Player(id), ..] => (*id, None),
+                _ => return unexpected(),
+            };
+            host.player(id)?;
+            host.world.animate(id, action);
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "player_hold",
+        "Puts something into the hand of a player, where others see it, instead of what was \
+         there.",
+        vec![
+            player(),
+            input(
+                "item",
+                Kind::Text,
+                "`wrench` for the model `models/wrench.glb`: small letters, digits, `-` and \
+                 `_`, at most 32. Nothing takes it away",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let (id, item) = match inputs {
+                [Value::Player(id), Value::Text(item)] => (*id, Some(Item::new(item)?)),
+                [Value::Player(id), ..] => (*id, None),
+                _ => return unexpected(),
+            };
+            host.player(id)?;
+            host.world.hold(id, item);
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "player_holds",
+        "Tells what a player holds.",
+        vec![player()],
+        vec![input("item", Kind::Text, "As in `player_hold`").optional()],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => {
+                host.player(*id)?;
+                let item = host.world.held(*id);
+                let item = item.map(|item| Value::Text(item.name().into()));
+                Ok(vec![item.unwrap_or(Value::Nothing)])
             }
             _ => unexpected(),
         },

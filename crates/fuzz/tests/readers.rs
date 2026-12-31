@@ -104,8 +104,12 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build",
     ),
     (
-        "hitboxes::player_model",
+        "animations::usable",
         "leaves the file to the importer and to assets::model::Model",
+    ),
+    (
+        "animations::Look::of",
+        "leaves the files to animations::AnimationSet::change and to the importer",
     ),
     (
         "hitboxes::Body::with_file",

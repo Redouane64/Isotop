@@ -270,7 +270,7 @@ Only people editing Blender files need Blender. The finished game contains the c
 | Weight painting | Skin that bends with up to 4 bones per point |
 | Action named “walk” | Animation named “walk” |
 | Cyclic setting on an action | Looping animation |
-| Marker on an action, such as “footstep” | Event that plays a sound or runs a script |
+| Moments of an action, such as “footstep” | Events that play a sound, in [a text file](models.md#a-file-about-the-animations) beside the model |
 | Empty attached to a bone | Attachment point, such as a weapon in a hand |
 | IK, constraints and control bones | Baked into the animation, so any rig works |
 | Material color and texture | Simple engine material |
@@ -299,7 +299,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. [Weapons](https://github.com/Redouane64/Isotop/issues/38) and [judging shots by what the shooter saw](https://github.com/Redouane64/Isotop/issues/55) are still to come.
 
-Animation is a module like the others. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
+The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
 ### Keeping models light
 

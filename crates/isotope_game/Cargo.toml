@@ -21,6 +21,7 @@ soft = ["dep:render_soft"]
 luau = ["dep:script_luau"]
 
 [dependencies]
+animations.workspace = true
 assets.workspace = true
 audio_api.workspace = true
 audio_mixer.workspace = true

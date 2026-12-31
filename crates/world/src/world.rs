@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::held::Item;
 use crate::noticing::Noticed;
 use crate::screen::Screens;
 use crate::{
@@ -69,6 +70,8 @@ pub struct World {
     pub(crate) sounds: Vec<Sound>,
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) screens: Screens,
+    pub(crate) held: BTreeMap<PlayerId, Item>,
+    pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -101,6 +104,8 @@ impl World {
             sounds: Vec::new(),
             effects: Vec::new(),
             screens: Screens::default(),
+            held: BTreeMap::new(),
+            doings: Vec::new(),
             broken: HashSet::new(),
             ridden: None,
             activations: 0,
@@ -317,6 +322,7 @@ impl World {
         self.activations = 0;
         self.sounds.clear();
         self.effects.clear();
+        self.doings.clear();
         self.broken.clear();
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
@@ -366,6 +372,8 @@ impl World {
         let players = &self.players;
         self.screens
             .keep(|id| players.iter().any(|player| player.id == id));
+        self.held
+            .retain(|id, _| players.iter().any(|player| player.id == *id));
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are

@@ -1,0 +1,22 @@
+# When feet touch the ground. docs/models.md explains this file.
+
+[moves.walk]
+events = [
+    { at = 0.0, sound = "footstep" },
+    { at = 0.45, sound = "footstep" },
+]
+
+[moves.run]
+events = [
+    { at = 0.0, sound = "footstep" },
+    { at = 0.3, sound = "footstep" },
+]
+
+# What the hands do while the player carries something, or holds an item.
+[actions.carry]
+bones = ["upper_arm.L", "upper_arm.R"]
+repeats = true
+
+[actions.hold]
+bones = ["upper_arm.R"]
+repeats = true

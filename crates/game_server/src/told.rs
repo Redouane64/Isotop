@@ -3,22 +3,20 @@
 
 use crate::sounds::REPEATED;
 use game_shared::TICKS_PER_SECOND;
-use world::{ScreenPlace, ScreenText};
 
-type Written = Vec<(ScreenPlace, ScreenText)>;
-
-/// What one player was told about the texts on their screen.
+/// What one player was told about something that seldom changes, such as the texts on
+/// their screen.
 #[derive(Default)]
-pub struct Texts {
-    last: Written,
+pub struct Told<T> {
+    last: T,
     /// When that was new. `None` while there was never any.
     changed: Option<u32>,
 }
 
-impl Texts {
+impl<T: Clone + PartialEq> Told<T> {
     /// What to tell the player with the snapshot of this tick: everything, several
     /// times after a change and then once in a second, because packets get lost.
-    pub fn news(&mut self, tick: u32, now: Written) -> Option<Written> {
+    pub fn news(&mut self, tick: u32, now: T) -> Option<T> {
         if now != self.last {
             self.last = now;
             self.changed = Some(tick);

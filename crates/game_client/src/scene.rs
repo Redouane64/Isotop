@@ -5,12 +5,12 @@
 
 use crate::air::{self, Lit};
 use crate::loading::{Contents, Surface};
-use crate::model;
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
 use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
+use animations::{AnimationSet, Look};
 use assets::{Assets, Model, Texture};
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
@@ -19,7 +19,7 @@ use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +37,9 @@ pub struct Scene {
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
     model: Option<Arc<Model>>,
+    animations: Arc<AnimationSet>,
+    /// What players have held so far. Nothing is drawn for one without a model.
+    items: HashMap<String, Vec<Draw<'static>>>,
     /// What is behind everything else.
     pub sky: Option<Sky>,
     backdrop: Option<Backdrop>,
@@ -60,6 +63,16 @@ struct ShownPart {
     meshes: Vec<MeshId>,
 }
 
+/// The attachment point of the player's model that holds things.
+const GRIP: &str = "grip.R";
+/// How far something held can reach from the hand and still be drawn whenever it can be
+/// seen, in metres.
+const ITEM_REACH: f32 = 1.0;
+/// Different ones in one game. The server names them, but the player's project has to
+/// have them.
+const MAX_ITEMS: usize = 256;
+const STILL: &[Mat4] = &[Mat4::IDENTITY];
+
 /// How much of a map is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Statistics {
@@ -79,6 +92,8 @@ pub struct Posed {
     figure: Figure,
     bones: Vec<Mat4>,
     light: ModelLight,
+    /// Where the origin of what the figure holds is in the world.
+    grip: Option<Mat4>,
 }
 
 /// The camera at someone's eyes.
@@ -113,7 +128,7 @@ impl Scene {
             sky,
             solid,
             volumes,
-            player,
+            player: Look { model, animations },
         } = contents;
         let mut shown = Vec::new();
         for surface in surfaces {
@@ -130,8 +145,8 @@ impl Scene {
                 has_smaller: false,
             })?);
         }
-        let figure = match &player {
-            Some(model) => model::draws(renderer, model, &[])?,
+        let figure = match &model {
+            Some(model) => crate::model::draws(renderer, model, &[])?,
             None => figure(renderer)?,
         };
         let waters = Waters::new(volumes, &level);
@@ -169,7 +184,9 @@ impl Scene {
             air: level.air,
             shapes: Shapes::new(renderer)?,
             figure,
-            model: player,
+            model,
+            animations,
+            items: HashMap::new(),
             sky: shown_sky,
             backdrop: sky,
             visibility: Some(level.visibility),
@@ -190,6 +207,12 @@ impl Scene {
         for draw in &self.figure {
             meshes.push(draw.mesh);
             if let Material::Unlit { albedo } | Material::Model { albedo, .. } = draw.material {
+                textures.insert(albedo);
+            }
+        }
+        for draw in self.items.values().flatten() {
+            meshes.push(draw.mesh);
+            if let Material::Model { albedo, .. } = draw.material {
                 textures.insert(albedo);
             }
         }
@@ -323,6 +346,33 @@ impl Scene {
         }
     }
 
+    /// Loads the models of what the figures hold, before `draws`. Each is loaded once,
+    /// and the log says what is wrong with it.
+    pub fn load_items(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        figures: &[Figure],
+    ) -> Result<(), RenderError> {
+        for item in figures.iter().filter_map(|figure| figure.item.as_ref()) {
+            if self.items.contains_key(item.name()) || self.items.len() == MAX_ITEMS {
+                continue;
+            }
+            let name = format!("models/{}.glb", item.name());
+            let mut draws = Vec::new();
+            if let Some(model) = animations::usable(&name, assets) {
+                if model.skeleton.is_some() {
+                    tracing::warn!(name, "what players hold can't have a skeleton yet");
+                } else {
+                    let shown = crate::model::draws(renderer, &model, STILL)?;
+                    draws.extend(shown);
+                }
+            }
+            self.items.insert(item.name().into(), draws);
+        }
+        Ok(())
+    }
+
     /// Moves every figure as its animations say, and finds the light on it.
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let pose = |figure: &Figure| {
@@ -331,16 +381,22 @@ impl Scene {
             } else {
                 STANDING_HEIGHT / 2.0
             };
+            let mut grip = None;
             Posed {
                 figure: figure.clone(),
                 bones: self.model.as_ref().map_or_else(Vec::new, |model| {
                     let Some(skeleton) = &model.skeleton else {
-                        return model::still(model);
+                        return crate::model::still(model);
                     };
-                    let pose = skeleton.mixed_pose(&figure.animations);
+                    let pose = (self.animations).pose(skeleton, &figure.animations, &figure.acting);
+                    if figure.item.is_some() {
+                        let place = pose.attachment(skeleton, GRIP);
+                        grip = place.map(|place| figure.place() * place);
+                    }
                     pose.matrices(skeleton)
                 }),
                 light: self.light(figure.position + Vec3::Z * height),
+                grip,
             }
         };
         figures.iter().map(pose).collect()
@@ -397,7 +453,13 @@ impl Scene {
         let visible = view.and_then(|view| self.visible(view.eye));
         for posed in figures {
             let f = &posed.figure;
-            let (min, max) = Figure::REACH;
+            // What someone holds can reach further than they do.
+            let more = Vec3::splat(if posed.grip.is_some() {
+                ITEM_REACH
+            } else {
+                0.0
+            });
+            let (min, max) = (Figure::REACH.0 - more, Figure::REACH.1 + more);
             let box_around = (f.position + min, f.position + max);
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
@@ -416,6 +478,22 @@ impl Scene {
                         ..*part
                     }
                 }));
+                let item = f.item.as_ref().and_then(|item| self.items.get(item.name()));
+                let held = item.into_iter().flatten();
+                draws.extend(
+                    held.zip(posed.grip.into_iter().cycle())
+                        .map(|(part, place)| {
+                            let mut material = part.material;
+                            if let Material::Model { light, .. } = &mut material {
+                                *light = posed.light;
+                            }
+                            Draw {
+                                material,
+                                transform: place,
+                                ..*part
+                            }
+                        }),
+                );
                 continue;
             }
             let squash = if f.ducked {

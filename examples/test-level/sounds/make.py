@@ -66,6 +66,20 @@ def button():
         yield sound
 
 
+def footstep():
+    """A boot on stone: the heel, and then the sole."""
+    dust = noise(8, 0.75)
+    for i in range(int(RATE * 0.16)):
+        time = i / RATE
+        sound = 0.0
+        for start, loudness in ((0.0, 1.0), (0.045, 0.5)):
+            if time >= start:
+                since = time - start
+                sound += loudness * 0.6 * tone(since, 85, 45)
+                sound += loudness * 2.0 * next(dust) * math.exp(-55 * since)
+        yield sound
+
+
 def shatter(seed, seconds, crack, parts, hertz, overtones, fade):
     """A crack, and then `parts` pieces that hit the floor, ever more quietly."""
     dice = random.Random(seed)
@@ -107,6 +121,7 @@ def save(name, samples, peak):
 save("move-start", move_start(), 0.35)
 save("move-stop", move_stop(), 0.35)
 save("button", button(), 0.8)
+save("footstep", footstep(), 0.3)
 save("break-wood", shatter(4, 0.8, 0.6, 14, 210, (1, 2.3, 3.9), 45), 0.7)
 save("break-glass", shatter(5, 1.0, 0.1, 40, 2300, (1, 1.52, 2.21), 28), 0.6)
 save("break-metal", shatter(6, 1.1, 0.5, 9, 340, (1, 2.76, 5.4), 11), 0.6)

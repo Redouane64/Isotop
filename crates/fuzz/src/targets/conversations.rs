@@ -94,6 +94,7 @@ impl Client {
                 | ToClient::Sounds { .. }
                 | ToClient::Effects { .. }
                 | ToClient::Texts { .. }
+                | ToClient::Items { .. }
                 | ToClient::Bye { .. } => {}
             }
         }

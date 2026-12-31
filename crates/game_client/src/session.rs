@@ -15,9 +15,10 @@ use crate::glide::Glide;
 use crate::movers::{Break, Movers};
 use crate::news::News;
 use crate::scene::Figure;
+use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::Vec3;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
@@ -29,7 +30,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use world::{ScreenPlace, ScreenText};
+use world::{Item, ScreenPlace, ScreenText};
 
 const RESEND: Duration = Duration::from_millis(300);
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -93,6 +94,7 @@ pub struct Session {
     next_send: Duration,
     world: Option<World>,
     left: bool,
+    animations: Arc<AnimationSet>,
 }
 
 struct World {
@@ -126,8 +128,15 @@ struct World {
     usable: Option<usize>,
     /// Where the player looks, with a length of 1.
     look: Vec3,
+    set: Arc<AnimationSet>,
+    /// What others did on top of moving, by their numbers.
+    acts: BTreeMap<u8, Doings>,
+    /// What happens in animations, and when: the player, or `YOU`, and the sound.
+    steps: VecDeque<(f64, u8, String)>,
     /// What stays on the screen, and the tick from which this is known.
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
+    /// What each player holds, and the tick from which this is known.
+    items: (u32, Vec<(u8, Item)>),
 }
 
 struct Sent {
@@ -136,12 +145,43 @@ struct Sent {
     at: Duration,
 }
 
+/// What a player did on top of moving.
+#[derive(Default)]
+struct Doings {
+    acts: Acts,
+    /// Up to when `take` has told what happened.
+    told: f64,
+}
+
+impl Doings {
+    /// It began at a time. `now` is the time that is shown.
+    fn begin(&mut self, act: Act, time: f64, now: f64) {
+        /// In seconds. What is older is no news any more, as for those who join.
+        const LATE: f64 = 0.5;
+        let is_new = self.acts.last().is_none_or(|(last, _)| last != act);
+        self.acts.begin(act, time);
+        if is_new && time > now - LATE {
+            // Including what happens at its start.
+            self.told = self.told.min(time - 0.001);
+        }
+    }
+
+    /// The sounds of what happened up to a time, which can go back a little.
+    fn take(&mut self, set: &AnimationSet, time: f64) -> Vec<String> {
+        let until = self.told.max(time);
+        let sounds = self.acts.events(set, self.told, until);
+        self.told = until;
+        sounds.into_iter().map(Into::into).collect()
+    }
+}
+
 struct Predicted {
     state: PlayerState,
     touched: Touched,
     eye: Glide,
     feet: Glide,
     gait: Gait,
+    acts: Doings,
     /// The times of the last two ticks, for the animations. They are the same
     /// while the player waits for the server.
     times: (f64, f64),
@@ -193,7 +233,14 @@ impl Session {
             next_send: Duration::ZERO,
             world: None,
             left: false,
+            animations: Arc::default(),
         })
+    }
+
+    /// Says how the model of the players moves. The server has to use the same. Call
+    /// this before the first update.
+    pub fn set_animations(&mut self, animations: Arc<AnimationSet>) {
+        self.animations = animations;
     }
 
     /// The map to show and which way to look at first, once joined.
@@ -343,7 +390,11 @@ impl Session {
                     effects: News::default(),
                     usable: None,
                     look: Vec3::X,
+                    set: Arc::clone(&self.animations),
+                    acts: BTreeMap::new(),
+                    steps: VecDeque::new(),
                     texts: Default::default(),
+                    items: Default::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -376,6 +427,16 @@ impl Session {
                 Some(world),
             ) if session == world.session && tick >= world.texts.0 => {
                 world.texts = (tick, texts);
+            }
+            (
+                ToClient::Items {
+                    session,
+                    tick,
+                    items,
+                },
+                Some(world),
+            ) if session == world.session && tick >= world.items.0 => {
+                world.items = (tick, items);
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -477,6 +538,8 @@ impl Session {
             yaw,
             ducked: player.state.ducked,
             animations: player.gait.animations().playing(time),
+            acting: player.acts.acts.at(&world.set, time),
+            item: world.item(YOU),
         })
     }
 
@@ -493,10 +556,50 @@ impl Session {
         };
         let time = world.view_time(now);
         let movers = world.movers.view(world.left(now));
-        let tracks = world.others.values();
+        let tracks = world.others.iter();
         tracks
-            .filter_map(|track| between(track, time, &movers))
+            .filter_map(|(id, track)| {
+                let acts = world.acts.get(id);
+                let acting = acts.map_or_else(Vec::new, |acts| acts.acts.at(&world.set, time));
+                Some(Figure {
+                    acting,
+                    item: world.item(*id),
+                    ..between(track, time, &movers)?
+                })
+            })
             .collect()
+    }
+
+    /// The sounds of what happened in the animations of players since the last call,
+    /// such as steps, and where. Each comes once, however seldom this is called.
+    pub fn take_steps(&mut self, now: Duration) -> Vec<(String, Vec3)> {
+        let Some(world) = &mut self.world else {
+            return Vec::new();
+        };
+        let time = world.view_time(now);
+        let mut found = Vec::new();
+        for (when, id, sound) in std::mem::take(&mut world.steps) {
+            match id == YOU || when <= time {
+                true => found.push((id, sound)),
+                false => world.steps.push_back((when, id, sound)),
+            }
+        }
+        for (id, acts) in &mut world.acts {
+            let sounds = acts.take(&world.set, time).into_iter();
+            found.extend(sounds.map(|sound| (*id, sound)));
+        }
+        if let Some(player) = &mut world.player {
+            let sounds = player.acts.take(&world.set, player.times.1).into_iter();
+            found.extend(sounds.map(|sound| (YOU, sound)));
+        }
+        let movers = world.movers.view(world.left(now));
+        let place = |id| match id {
+            YOU => Some(world.player.as_ref()?.state.position),
+            _ => Some(between(world.others.get(&id)?, time, &movers)?.position),
+        };
+        let found = found.into_iter();
+        let found = found.filter_map(|(id, sound)| Some((sound, place(id)?)));
+        found.collect()
     }
 }
 
@@ -523,6 +626,8 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
         yaw: from + turn * share,
         ducked: a.player.ducked,
         animations: b.animations.playing(time),
+        acting: Vec::new(),
+        item: None,
     })
 }
 
@@ -541,6 +646,15 @@ fn holder(track: &Track, time: f64, movers: &[Vec3]) -> Option<(PlayerState, Vec
     Some((player, look.direction()))
 }
 
+/// Notes what happens on the way to the last known place. If nobody asks for it, the
+/// oldest is forgotten.
+fn remember(steps: &mut VecDeque<(f64, u8, String)>, animations: &Animations, player: u8) {
+    const MOST: usize = 256;
+    let events = animations.events().into_iter();
+    steps.extend(events.map(|(time, sound)| (time, player, sound.into())));
+    steps.drain(..steps.len().saturating_sub(MOST));
+}
+
 fn bounds(position: Vec3, ducked: bool) -> Bounds {
     let player = PlayerState {
         ducked,
@@ -550,6 +664,11 @@ fn bounds(position: Vec3, ducked: bool) -> Bounds {
 }
 
 impl World {
+    fn item(&self, player: u8) -> Option<Item> {
+        let found = self.items.1.iter().find(|(id, _)| *id == player)?;
+        Some(found.1.clone())
+    }
+
     /// This player, as shown now, and where they look.
     fn holder(&self, now: Duration) -> Option<(PlayerState, Vec3)> {
         let player = self.player.as_ref()?;
@@ -632,6 +751,7 @@ impl World {
             let time = tick_time(self.last_command);
             player.times = (player.times.1, time);
             player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
+            remember(&mut self.steps, player.gait.animations(), YOU);
             packets.push(self.input());
         }
         packets
@@ -676,6 +796,7 @@ impl World {
         let places = self.movers.places();
         self.movers.apply(physics, &snapshot);
         self.track(now, &snapshot);
+        self.act(now, &snapshot);
 
         if self.commands.is_empty() {
             self.confirmed = now;
@@ -706,10 +827,38 @@ impl World {
                     touched: Touched::default(),
                     eye,
                     feet: Glide::new(state.position),
-                    gait: Gait::new(Footing::Ground, state.ducked, time),
+                    gait: Gait::new(&self.set, Footing::Ground, state.ducked, time),
                     times: (time, time),
+                    acts: Doings::default(),
                 });
                 self.movers.show();
+            }
+        }
+    }
+
+    /// Hears what players do on top of moving.
+    fn act(&mut self, now: Duration, snapshot: &Snapshot) {
+        let shown = self.view_time(now);
+        let others = &self.others;
+        self.acts.retain(|id, _| others.contains_key(id));
+        for doing in &snapshot.doings {
+            let ago =
+                f64::from(u32::from(doing.ago) * TICKS_PER_SNAPSHOT) * f64::from(TICK_SECONDS);
+            match (doing.player, &mut self.player) {
+                (YOU, Some(player)) => {
+                    let now = player.times.1;
+                    let time = tick_time(snapshot.command) - ago;
+                    player.acts.begin(doing.act, time, now);
+                }
+                (YOU, None) => {}
+                (id, _) if others.contains_key(&id) => {
+                    let acts = self.acts.entry(id).or_insert_with(|| Doings {
+                        told: shown,
+                        ..Doings::default()
+                    });
+                    acts.begin(doing.act, tick_time(snapshot.tick) - ago, shown);
+                }
+                _ => {}
             }
         }
     }
@@ -734,8 +883,9 @@ impl World {
             }
             let animations = match track.back() {
                 Some(last) => last.animations.next(other.stride, time),
-                None => Animations::new(other.stride, time),
+                None => Animations::new(&self.set, other.stride, time),
             };
+            remember(&mut self.steps, &animations, other.id);
             track.push_back(Seen {
                 time,
                 player: *other,
