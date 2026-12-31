@@ -6,10 +6,12 @@
 use super::flat::{Drawing, Place, Shape, Side};
 use super::look::{Bounds, Look};
 use super::title;
+use super::tool::Hand;
+use editor_api::{At, Line, Mouse};
 use glam::{Vec2, Vec3};
 use map_api::Map;
 use ui_egui::egui::{
-    Align2, Color32, FontId, Mesh, Painter, Pos2, Rect, Response, Sense, Stroke, Ui,
+    Align2, Color32, FontId, Mesh, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui,
     emath::GuiRounding, vec2,
 };
 
@@ -26,7 +28,9 @@ const LIGHT: Color32 = Color32::from_rgb(255, 230, 120);
 const CAMERA: Color32 = Color32::from_rgb(255, 95, 190);
 
 /// How close to a line a click has to be, in points.
-const REACH: f32 = 5.0;
+pub const REACH: f32 = 5.0;
+/// Width of what tools draw, in points.
+pub const LINE: f32 = 2.0;
 /// Between two views.
 const GAP: f32 = 2.0;
 
@@ -38,6 +42,16 @@ pub struct Views {
     drawings: Option<[Drawing; 3]>,
     /// Kept while the map changes.
     places: [Option<Place>; 3],
+}
+
+/// What the views did in a frame.
+pub struct Shown {
+    /// The rest of the place, which is for the 3D view.
+    pub rest: Rect,
+    /// The entity that was clicked.
+    pub clicked: Option<usize>,
+    /// To draw more in front of them.
+    pub canvases: Vec<Canvas>,
 }
 
 impl Views {
@@ -60,15 +74,16 @@ impl Views {
         }
     }
 
-    /// Fills three quarters of `ui`. Returns the rest, which is for the 3D view,
-    /// and the entity that was clicked.
+    /// Fills three quarters of `ui`. If there is a `tool`, it gets the left mouse
+    /// button, and what that does is added to its list.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         map: &Map,
         look: &Look,
         selected: Option<usize>,
-    ) -> (Rect, Option<usize>) {
+        mut tool: Option<(&mut Hand, &mut Vec<Mouse>)>,
+    ) -> Shown {
         let all = ui.available_rect_before_wrap();
         let size = ((all.size() - vec2(GAP, GAP)) / 2.0).max(vec2(1.0, 1.0));
         let quarter = |column: f32, row: f32| {
@@ -79,6 +94,7 @@ impl Views {
         painter.vline(all.center().x, all.y_range(), border);
         painter.hline(all.x_range(), all.center().y, border);
         let mut clicked = None;
+        let mut canvases = Vec::new();
         let quarters = [quarter(1.0, 0.0), quarter(0.0, 1.0), quarter(1.0, 1.0)];
         let views = self.places.iter_mut().zip(self.drawings.iter().flatten());
         for ((side, rect), (place, drawing)) in Side::ALL.into_iter().zip(quarters).zip(views) {
@@ -92,12 +108,19 @@ impl Views {
             place.size = size;
             let id = ui.scope_id().with(name(side));
             let response = ui.interact(rect, id, Sense::click_and_drag());
-            move_with(ui, &response, place);
-            if response.clicked()
+            move_with(ui, &response, place, tool.is_some());
+            let reach = REACH / place.scale;
+            if let Some((hand, found)) = &mut tool {
+                let at = |p| At::Flat {
+                    point: side.deep(place.to_map(from_middle(rect, p))),
+                    along: side.along(),
+                };
+                hand.read(ui, &response, reach, at, found);
+            } else if response.clicked()
                 && let Some(at) = response.interact_pointer_pos()
             {
                 let at = place.to_map(from_middle(rect, at));
-                clicked = drawing.pick(at, REACH / place.scale, selected).or(clicked);
+                clicked = drawing.pick(at, reach, selected).or(clicked);
             }
             let canvas = Canvas {
                 painter: ui.painter().with_clip_rect(rect),
@@ -106,8 +129,13 @@ impl Views {
                 side,
             };
             canvas.draw(map, drawing, look, selected);
+            canvases.push(canvas);
         }
-        (quarter(0.0, 0.0), clicked)
+        Shown {
+            rest: quarter(0.0, 0.0),
+            clicked,
+            canvases,
+        }
     }
 }
 
@@ -124,9 +152,10 @@ fn from_middle(rect: Rect, p: Pos2) -> Vec2 {
     Vec2::new(way.x, way.y)
 }
 
-fn move_with(ui: &Ui, response: &Response, place: &mut Place) {
+fn move_with(ui: &Ui, response: &Response, place: &mut Place, has_tool: bool) {
     let way = response.drag_delta();
-    if way != vec2(0.0, 0.0) {
+    let is_for_tool = has_tool && response.dragged_by(PointerButton::Primary);
+    if !is_for_tool && way != vec2(0.0, 0.0) {
         place.drag(Vec2::new(way.x, way.y));
     }
     if let Some(pointer) = response.hover_pos() {
@@ -137,7 +166,7 @@ fn move_with(ui: &Ui, response: &Response, place: &mut Place) {
     }
 }
 
-struct Canvas {
+pub struct Canvas {
     painter: Painter,
     /// Of the view on the screen.
     middle: Pos2,
@@ -194,6 +223,14 @@ impl Canvas {
         let corner = rect.min + vec2(6.0, 4.0);
         self.painter
             .text(corner, Align2::LEFT_TOP, text, font, WORLD);
+    }
+
+    pub fn line(&self, line: &Line) {
+        let flat = line.ends.map(|p| self.side.flat(p));
+        if let Some(ends) = self.place.cut(flat) {
+            let stroke = Stroke::new(LINE, line.color);
+            self.painter.line_segment(ends.map(|p| self.at(p)), stroke);
+        }
     }
 
     fn visible(&self, p: Vec2) -> Option<Pos2> {

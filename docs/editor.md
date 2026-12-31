@@ -69,13 +69,15 @@ The window can't build maps with the mouse yet, or change properties.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 
-### Panels of modules
+### Panels, menu entries and tools of modules
 
-A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They are closed at first, and open on the right. They change things only by asking for commands. Commands from a panel reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
+A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). The menu **Modules** and the tool bar appear only if there is something in them. Click a tool to choose it, and again to put it away. Meanwhile, move the 2D views with the right or middle mouse button.
+
+Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 
 ### Why egui
 

@@ -6,7 +6,7 @@
 //! it needs none.
 //!
 //! This works on the text of the source, so it misses a button that is drawn in
-//! an unusual way. Panels of modules are not listed: they can only ask for
+//! an unusual way. What modules add is not listed: it can only ask for
 //! commands.
 
 use std::collections::BTreeSet;
@@ -43,6 +43,12 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu", "Panels", Look("opens the menu")),
     ("menu", "checkbox", Look("shows or hides a panel")),
     ("menu", "Reset layout", Look("moves the panels back")),
+    ("menu_of_modules", "Modules", Look("opens the menu")),
+    (
+        "menu_of_modules",
+        "button",
+        Look("runs whatever command a module asks for"),
+    ),
     ("projects", "Project", Look("opens the menu")),
     (
         "projects",
@@ -53,6 +59,12 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("projects", "TextEdit", Look("holds the author")),
     ("projects", "Create", Command("create-project")),
     ("show", "interact", Look("moves a 2D view, or selects")),
+    ("tool_bar", "selectable_label", Look("chooses a tool")),
+    (
+        "views",
+        "interact",
+        Look("passes the mouse on to a tool, which can only ask for commands"),
+    ),
 ];
 
 /// Functions and types of egui that react to a click or change a value.

@@ -26,6 +26,24 @@ impl Side {
             Self::Right => Vec2::new(p.y, p.z),
         }
     }
+
+    /// The axis that it looks along.
+    pub fn along(self) -> usize {
+        match self {
+            Self::Above => 2,
+            Self::Front => 1,
+            Self::Right => 0,
+        }
+    }
+
+    /// The opposite of `flat`, with 0 on the axis that it looks along.
+    pub fn deep(self, p: Vec2) -> Vec3 {
+        match self {
+            Self::Above => Vec3::new(p.x, p.y, 0.0),
+            Self::Front => Vec3::new(p.x, 0.0, p.y),
+            Self::Right => Vec3::new(0.0, p.x, p.y),
+        }
+    }
 }
 
 pub type Line = [Vec2; 2];
