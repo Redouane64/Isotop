@@ -8,6 +8,7 @@ use assets::{Importers, Material};
 use commands::{Command, Context, Error};
 use content::{Maps, left_out_scripts};
 use controls::Controls;
+use item_scripts::ItemScripts;
 use menus::Menu;
 use modules::Registry;
 use project::{
@@ -147,7 +148,7 @@ struct WriteFile {
     /// Name of the project's folder.
     folder: String,
     /// The file, such as menus/main.toml, controls/usual.toml, texts/german.toml,
-    /// settings.toml or isotope.toml, or one in scripts or view-scripts.
+    /// settings.toml or isotope.toml, or one in scripts, item-scripts or view-scripts.
     file: String,
     /// All its lines.
     lines: Vec<String>,
@@ -338,7 +339,7 @@ fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error> {
         "texts" => named(name).and_then(|()| texts::TranslationFile::read(bytes).map(drop)),
         "weapons" => content::weapon(file, bytes).map(drop),
         "materials" => material(name, bytes, &registry.take().unwrap_or_default()),
-        "scripts" | "view-scripts" => script(file, text, &mut registry),
+        "scripts" | "item-scripts" | "view-scripts" => script(file, text, &mut registry),
         _ if file == ProjectSettings::FILE => project::parse::<ProjectSettings>(bytes).map(drop),
         _ => GameSettings::read(bytes).map(drop),
     };
@@ -384,16 +385,13 @@ fn material(name: &str, bytes: &[u8], importers: &Importers) -> Result<(), proje
 /// Runs it once in its sandbox, as when the game starts.
 fn script(file: &str, text: &str, registry: &mut Registry) -> Result<(), project::Error> {
     let languages: Languages = registry.take().unwrap_or_default();
-    let mistakes = match file.starts_with("view-scripts/") {
-        true => {
-            ViewScripts::new(
-                vec![(file.into(), text.into())],
-                &languages,
-                Default::default(),
-            )
-            .1
+    let only_this = vec![(file.into(), text.into())];
+    let mistakes = match file.split_once('/') {
+        Some(("view-scripts", _)) => ViewScripts::new(only_this, &languages, Default::default()).1,
+        Some(("item-scripts", _)) => {
+            ItemScripts::new(only_this, &languages, &[], Default::default()).1
         }
-        false => {
+        _ => {
             let script = game_scripts::File {
                 name: file.into(),
                 source: text.into(),

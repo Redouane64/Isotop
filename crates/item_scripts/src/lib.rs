@@ -9,9 +9,11 @@
 //! that a script remembers is in an [`ItemState`], and all that it does in an [`Outcome`].
 //! `docs/item-scripts.md` describes them for people who write scripts.
 
+mod files;
 mod functions;
 mod state;
 
+pub use files::load;
 pub use functions::{Host, functions};
 pub use state::{Input, ItemState, MAX_ACTIONS, MAX_VALUES, Turn};
 
@@ -21,6 +23,7 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use world::Item;
 
 /// The function of a script that the engine calls.
 const STEP: &str = "step";
@@ -142,8 +145,8 @@ struct Running {
 }
 
 impl ItemScripts {
-    /// `files` have the name and the text of each script. The name is that of its item, and
-    /// the ending says which language it is in. `actions` are the names of the project's
+    /// `files` have the name and the text of each script. Without folders, the name is that
+    /// of its item, and the ending says which language it is in. `actions` are the names of the project's
     /// actions, at most [`MAX_ACTIONS`]: the first one is the lowest bit of
     /// [`Input::held`]. A script with a mistake is left out, which the errors explain.
     pub fn new(
@@ -180,7 +183,8 @@ impl ItemScripts {
         source: String,
         time: Duration,
     ) -> Result<(String, Running), Error> {
-        let item = file.rsplit_once('.').map_or(file, |(item, _)| item);
+        let item = files::item_of(file);
+        Item::new(item).map_err(|why| mistake(file, why))?;
         if let Some(other) = self.scripts.get(item) {
             let why = format!("`{item}` already has the script {}", other.file);
             return Err(mistake(file, why));

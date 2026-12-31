@@ -29,7 +29,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
-| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `weapons` or `projects`, or all `script-functions` or `view-functions` |
+| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `weapons` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
@@ -76,7 +76,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 
 These work as the commands for [maps](#change-a-map) do, with revisions and with the same kept versions.
 
-- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts`, `weapons` and `materials`, and the files directly in `scripts` and `view-scripts`. They change nothing else, and no links.
+- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts`, `weapons` and `materials`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
 - What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.

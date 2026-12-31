@@ -163,14 +163,14 @@ pub type FilePath = Checked<FilePathRule>;
 
 impl Rule for FilePathRule {
     const EXPECTED: &str = "isotope.toml, settings.toml, a file such as \"menus/main.toml\" in \
-        the folder menus, controls, texts, weapons or materials, or a file in the folder scripts \
-        or view-scripts";
+        the folder menus, controls, texts, weapons or materials, or a file in the folder scripts, \
+        item-scripts or view-scripts";
 
     fn allows(text: &str) -> bool {
         let is_known = match text.split_once('/') {
             None => ["isotope.toml", "settings.toml"].contains(&text),
             Some((_, name)) if name.contains('/') => false,
-            Some(("scripts" | "view-scripts", _)) => true,
+            Some(("scripts" | "item-scripts" | "view-scripts", _)) => true,
             Some(("menus" | "controls" | "texts" | "weapons" | "materials", name)) => {
                 name.ends_with(".toml")
             }

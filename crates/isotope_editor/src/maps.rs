@@ -125,6 +125,8 @@ pub fn load(
     mistakes.extend(more);
     let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
     mistakes.extend(mistake);
+    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    mistakes.extend(item_scripts::load(&maps, registry.slot(), &actions).1);
     let settings = settings::Settings::open(None, maps.project.as_ref());
     let mut settings = settings.unwrap_or_else(|mistake| {
         mistakes.push(mistake);

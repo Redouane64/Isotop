@@ -58,9 +58,9 @@ If the computer stops in the middle of either, the project may not open and says
 
 ### Who wins
 
-- **The project:** its own file always takes the place of a file with the same name in a package. In the same way, an entity type that one of its scripts defines takes the place of one with the same name in a package, whatever the files are called.
+- **The project:** its own file always takes the place of a file with the same name in a package. In the same way, an entity type that one of its scripts defines takes the place of one with the same name in a package, whatever the files are called. An [item script](item-scripts.md) of the project takes the place of one for the same item, also in another language.
 - **Between two packages** nobody wins. If both have a file with the same name, the project doesn't open, unless it has a file with that name itself. Many packages have a `maps/start.map`, and so do most projects. If the scripts of both define the same entity type, `install-package` refuses the second one.
-- **Limits:** a project can have 128 scripts, 16 view scripts and 128 weapons together with its packages. Its own count first. If those of a package are too many for the rest, all of that kind in this package are left out, which `compile-map` and the log say.
+- **Limits:** a project can have 128 scripts, 64 item scripts, 16 view scripts and 128 weapons together with its packages. Its own count first. If those of a package are too many for the rest, all of that kind in this package are left out, which `compile-map` and the log say.
 
 To change something in a package, make your own file with the same name. `edit-map` refuses to change a map in a package; `create-map` makes the copy.
 
@@ -100,7 +100,7 @@ Only kinds of files that the engine reads, each in its own folder:
 | `textures` | `png` |
 | `sounds` | `wav` |
 | `music` | `ogg` |
-| `scripts`, `view-scripts` | Those of the program's scripting languages, such as `luau` |
+| `scripts`, `item-scripts`, `view-scripts` | Those of the program's scripting languages, such as `luau` |
 
 There is no place for native code. A file only has to have the right name to get in, but the engine never runs it as a program, whatever it holds.
 

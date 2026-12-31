@@ -97,6 +97,8 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
     if let Some(project) = &maps.project {
         let (_, mistakes) = project.read_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
+        let (_, mistakes) = project.read_item_scripts(MAX_SOURCE_BYTES);
+        uses.mistakes.extend(mistakes);
         let (_, mistakes) = project.read_view_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
         let mut actions = BTreeSet::new();
@@ -127,6 +129,16 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
 
 fn names_of(controls: &Controls) -> impl Iterator<Item = String> {
     controls.actions().map(|(name, _)| name.to_string())
+}
+
+/// Mistakes in item scripts that show when they are loaded. Apart from [`find_uses`],
+/// because the names in such a script are still found.
+pub fn check_item_scripts(project: &Project) -> Result<Vec<project::Error>, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let maps = Maps {
+        project: Some(project.clone()),
+    };
+    Ok(item_scripts::load(&maps, registry.slot(), &[]).1)
 }
 
 /// Also if only upper and lower case differ, which has a warning of its own.
@@ -351,8 +363,10 @@ pub fn find_words(
         }
     }
     let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
+    let (item_scripts, _) = project.read_item_scripts(MAX_SOURCE_BYTES);
     let (view_scripts, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
-    for (file, source) in scripts.iter().chain(&view_scripts) {
+    let scripts = scripts.iter().chain(&item_scripts).chain(&view_scripts);
+    for (file, source) in scripts {
         for (i, line) in source.lines().enumerate() {
             let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
             // Between two quotes.

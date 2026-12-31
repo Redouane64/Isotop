@@ -1739,6 +1739,7 @@ dependencies = [
  "glam",
  "hitboxes",
  "isotope_game",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",
@@ -1892,9 +1893,13 @@ dependencies = [
 name = "item_scripts"
 version = "0.1.0"
 dependencies = [
+ "assets",
+ "content",
  "modules",
+ "project",
  "script_api",
  "script_luau",
+ "script_toy",
  "tracing",
  "tracing-subscriber",
  "world",

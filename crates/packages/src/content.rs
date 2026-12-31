@@ -34,7 +34,14 @@ const LICENSES: [&str; 2] = ["LICENSE.txt", "LICENSE.md"];
 /// Files that a package can't have. The icon is another.
 const MORE_FILES: [&str; 2] = ["fonts/interface.ttf", "settings.toml"];
 /// The folders that a server reads.
-const SERVER_FOLDERS: [&str; 5] = ["controls", "maps", "models", "scripts", "weapons"];
+const SERVER_FOLDERS: [&str; 6] = [
+    "controls",
+    "item-scripts",
+    "maps",
+    "models",
+    "scripts",
+    "weapons",
+];
 
 /// Which program gets the content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

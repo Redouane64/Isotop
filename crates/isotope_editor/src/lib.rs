@@ -117,8 +117,11 @@ pub fn context(workspace: PathBuf) -> Context {
         Workspace::new(workspace, modules::names(MODULES))
             .with_find_uses(|project, files| {
                 let outdated = import::outdated(&project.settings, files);
+                let mut broken = names::check_item_scripts(&project)?;
                 let mut uses = names::find_uses(project)?;
-                uses.mistakes.extend(outdated);
+                // Those that can't be read are in both.
+                broken.retain(|mistake| !uses.mistakes.contains(mistake));
+                uses.mistakes.extend(outdated.into_iter().chain(broken));
                 Ok(uses)
             })
             .with_packages(Box::new(move |files, settings| {

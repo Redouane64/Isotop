@@ -10,11 +10,15 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+content.workspace = true
+project.workspace = true
 script_api.workspace = true
 tracing.workspace = true
 world.workspace = true
 
 [dev-dependencies]
+assets.workspace = true
 modules.workspace = true
 script_luau.workspace = true
+script_toy.workspace = true
 tracing-subscriber.workspace = true
