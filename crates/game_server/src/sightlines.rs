@@ -11,7 +11,7 @@ use game_shared::seen::Seen;
 use game_shared::{Figure, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_visibility::Visibility;
-use physics_api::{Bounds, PlayerState};
+use physics_api::{Bounds, PlayerState, carried_reach};
 use std::collections::BTreeMap;
 use world::PlayerId;
 
@@ -38,6 +38,8 @@ pub struct Someone {
     eyes: Bounds,
     /// The same for all that others see of the player.
     body: Bounds,
+    /// The lowest that the feet can be soon.
+    feet: f32,
 }
 
 impl Someone {
@@ -60,6 +62,19 @@ impl Someone {
         };
         // Ducking takes no time.
         let eyes = [false, true].map(|ducked| PlayerState { ducked, ..*state }.eye());
+        let eyes = Bounds {
+            min: eyes[0].min(eyes[1]),
+            max: eyes[0].max(eyes[1]),
+        };
+        // Turning around takes no time either.
+        let carried = carried.map(|now| {
+            let reach = carried_reach((now.max - now.min) / 2.0);
+            let anywhere = Bounds {
+                min: eyes.min - reach,
+                max: eyes.max + reach,
+            };
+            around(now, anywhere)
+        });
         let more = if has_item { Figure::ITEM_REACH } else { 0.0 };
         let body = Bounds {
             min: state.position + Figure::REACH.0 - more,
@@ -68,11 +83,9 @@ impl Someone {
         Self {
             id,
             eye: state.eye(),
-            eyes: soon(Bounds {
-                min: eyes[0].min(eyes[1]),
-                max: eyes[0].max(eyes[1]),
-            }),
+            eyes: soon(eyes),
             body: soon(carried.into_iter().fold(body, around)),
+            feet: soon(state.bounds()).min.z,
         }
     }
 }
@@ -99,7 +112,10 @@ impl Sightlines {
                 let Some(other) = other.as_ref().filter(|other| other.id != viewer.id) else {
                     continue;
                 };
-                let Bounds { min, max } = other.body;
+                let Bounds { mut min, max } = other.body;
+                // Legs reach into the floor, but not through it. Below the map, someone
+                // could be seen past the edge of a floor, so that would hide nobody.
+                min.z = min.z.max(self.visibility.lowest().min(other.feet));
                 let pair = (viewer.id, other.id);
                 if self.visibility.shows_box(&areas, min, max) {
                     self.seen.insert(pair, tick);
@@ -127,5 +143,67 @@ fn around(a: Bounds, b: Bounds) -> Bounds {
     Bounds {
         min: a.min.min(b.min),
         max: a.max.max(b.max),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two closed rooms on a thin floor, which doesn't reach below all of the map.
+    const ROOMS: &str = "isotope-map 1
+box min -1 -1 -0.25 max 15 5 0 texture a
+box min -1 -1 4 max 15 5 5 texture a
+box min -1 -1 0 max 0 5 4 texture a
+box min 14 -1 0 max 15 5 4 texture a
+box min 0 -1 0 max 14 0 4 texture a
+box min 0 4 0 max 14 5 4 texture a
+box min 6.5 0 0 max 7.5 4 4 texture a
+box min 14 5 -0.25 max 15 9 5 texture a
+";
+
+    /// Whether someone in the first room sees a player here, who moves like this and may
+    /// carry something.
+    fn sees(map: &str, place: Vec3, velocity: Vec3, carried: Option<Bounds>) -> bool {
+        let spawns = "spawn at 2 2 0\nspawn at 12 2 0\n";
+        let map = map_text::parse(format!("{map}{spawns}").as_bytes()).unwrap();
+        let mut sightlines = Sightlines::new(Visibility::new(&map, &[]), 0.0);
+        let someone = |id, place, velocity, carried| {
+            let state = PlayerState::at(place);
+            let id = PlayerId::from_bits(id);
+            Some(Someone::new(id, &state, velocity, false, carried))
+        };
+        let viewer = someone(1, Vec3::new(2.0, 2.0, 0.0), Vec3::ZERO, None);
+        let other = someone(2, place, velocity, carried);
+        sightlines.find(2, &[viewer, other])[0] != 0
+    }
+
+    #[test]
+    fn a_thin_floor_hides_as_well_as_a_thick_one() {
+        let place = Vec3::new(12.0, 2.0, 0.0);
+        assert!(!sees(ROOMS, place, Vec3::ZERO, None));
+        // Whoever is or soon gets below the floor could be seen past its edge.
+        assert!(sees(ROOMS, place - Vec3::Z * 0.3, Vec3::ZERO, None));
+        assert!(sees(ROOMS, place, Vec3::NEG_Z * 2.0, None));
+    }
+
+    #[test]
+    fn what_someone_carries_can_come_around_a_corner_at_once() {
+        // The areas meet in the middle of the wall, at 7. The player looks away from it.
+        let place = Vec3::new(8.6, 2.0, 0.0);
+        let middle = place + Vec3::new(0.9, 0.0, 1.0);
+        let crate_behind = Bounds {
+            min: middle - 0.4,
+            max: middle + 0.4,
+        };
+        assert!(!sees(ROOMS, place, Vec3::ZERO, None));
+        assert!(!sees(ROOMS, place, Vec3::ZERO, Some(crate_behind)));
+        let near = Vec3::X * 0.5;
+        let crate_behind = Bounds {
+            min: crate_behind.min - near,
+            max: crate_behind.max - near,
+        };
+        assert!(!sees(ROOMS, place - near, Vec3::ZERO, None));
+        assert!(sees(ROOMS, place - near, Vec3::ZERO, Some(crate_behind)));
     }
 }
