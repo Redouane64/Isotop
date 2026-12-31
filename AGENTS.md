@@ -69,6 +69,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 
 ## Rules
 
+- The engine never defines the game. It offers building blocks, and each game decides what they become. See [The engine and the game](docs/architecture.md#the-engine-and-the-game), and ask its question about everything you add: would a very different game have to change the engine to get rid of this, or to do it another way? If so, it belongs in the project.
 - Everything is a module behind an interface. Game code depends on interfaces, never on an implementation such as `render_gl`. A test enforces this.
 - Every crate names its layer in its own `Cargo.toml`, as described in [Add a crate](#add-a-crate).
 - Only programs (`isotope_editor`, `isotope_game` and `isotope_server`) choose which modules are included, each in a list called `MODULES`. Each program builds to one executable, and none depends on another.
