@@ -19,7 +19,7 @@ use ui_egui::egui::Color32;
 use world::{Allows, EntityType, Error, Meaning, Property, Role, Value};
 
 /// The titles of the groups, in their order. The first one needs none.
-pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Behavior", "Links", SIDES];
+pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Links", "Behavior", SIDES];
 pub const SIDES: &str = "Sides";
 /// What people call a statement, and its icon. Others have the icon with their own name, or
 /// that of a box.

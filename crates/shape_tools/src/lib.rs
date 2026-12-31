@@ -29,7 +29,7 @@ mod volume;
 pub use group::{Group, MAX_GROUP_BYTES};
 pub use line::ShapeLine;
 
-use editor_api::egui::{Color32, Ui};
+use editor_api::egui::{Color32, Role, Ui, WidgetInfo};
 use editor_api::{ChosenTexture, Open, Request, Tools, choose_material};
 use glam::Vec3;
 use map_api::MAX_COORDINATE;
@@ -123,9 +123,13 @@ impl Shared {
     /// Returns whether people chose another one.
     fn choose_grid(&mut self, ui: &mut Ui) -> bool {
         let old = self.grid;
-        ui.weak("Grid");
+        ui.weak("Grid (m)");
         for grid in GRIDS {
-            let choice = ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));
+            // Only the title has the unit, because this row must fit into a narrow window.
+            let choice = ui.selectable_value(&mut self.grid, grid, grid.to_string());
+            let is_on = self.grid == grid;
+            let name = format!("{grid} m");
+            choice.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, &name));
             choice.on_hover_text("Sides and corners go to lines that are this far apart");
         }
         self.grid != old

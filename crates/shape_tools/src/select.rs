@@ -9,9 +9,11 @@ use crate::change::{Axes, Change, changed};
 use crate::hold::{ANGLES, Held, Settings, Things, amount, owners, place};
 use crate::light::Turning;
 use crate::line::ShapeLine;
-use crate::select_options::{change_shape, choose_angle, choose_owner, icon_button, make_volume};
+use crate::select_options::{
+    choose_angle, choose_owner, hollow, icon_button, make_volume, more, save_group, turn,
+};
 use crate::{COLOR, GROUP, Shared, edits, size};
-use editor_api::egui::{Button, TextEdit, Ui};
+use editor_api::egui::{Button, Ui};
 use editor_api::{
     Action, At, Gizmo, GizmoKind, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
 };
@@ -328,6 +330,10 @@ impl SelectTool {
             if icon_button(ui, icon, name, hint, self.settings.kind == kind).clicked() {
                 self.settings.kind = kind;
             }
+        }
+        let hint = "Shows beside the selected thing what and how large it is";
+        if icon_button(ui, Icon::Eye, "Label", hint, self.has_label).clicked() {
+            self.has_label = !self.has_label;
         }
         if things.is_some_and(|things| things.has_own_axes) {
             let is_scale = self.settings.kind == Some(GizmoKind::Scale);
@@ -650,8 +656,24 @@ impl Tool for SelectTool {
             }
         }
         let one = found.first_key_value().filter(|_| found.len() == 1);
-        let shape = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
-        if let Some((line, shape)) = &shape
+        let one = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
+        choose_owner(ui, &mut shared, open, &found, requests);
+        let shape = one.as_ref();
+        let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
+        let shape = shape.map(|(line, shape)| (*line, shape));
+        if let Some(shape) = shape {
+            hollow(ui, &mut shared, open, shape, requests);
+        }
+        let things = things.map_or(Vec::new(), |things| things.all.iter().copied().collect());
+        more(ui, |ui| {
+            if let Some(shape) = shape {
+                make_volume(ui, &mut shared, open, shape, requests);
+                ui.separator();
+            }
+            save_group(ui, &mut self.group, open, &things, requests);
+        });
+        // The mouse and Properties can do the rest too, so a narrow window may cut it off.
+        if let Some((line, shape)) = &one
             && let Some(old) = shape.angle()
         {
             // What someone writes for one shape must not count for the next.
@@ -662,45 +684,14 @@ impl Tool for SelectTool {
         } else {
             self.angle = None;
         }
-        let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
-        if let Some((line, shape)) = &shape {
-            change_shape(ui, &mut shared, open, (*line, shape), requests);
-        }
-        choose_owner(ui, &mut shared, open, &found, requests);
-        if let Some((line, shape)) = &shape {
-            make_volume(ui, &mut shared, open, (*line, shape), requests);
-        }
-        ui.add(
-            TextEdit::singleline(&mut self.group)
-                .hint_text("Group")
-                .desired_width(60.0),
-        )
-        .on_hover_text("A name for what is selected, to save it as a group");
-        let button = ui.add_enabled(!self.group.is_empty(), Button::new("Save group"));
-        let hint = "Saves what is selected under this name. The tool Place can then add it to \
-                    any map of the project.";
-        let button = button.on_disabled_hover_text("Write a name for the group first");
-        if button.on_hover_text(hint).clicked() {
-            requests.push(Request {
-                command: "save-group".into(),
-                input: json!({
-                    "folder": open.folder,
-                    "map": open.map_name,
-                    "revision": open.revision,
-                    "lines": things.map(|things| things.all.clone()),
-                    "group": format!("groups/{}.group", self.group),
-                }),
-            });
+        if let Some(shape) = shape {
+            turn(ui, &mut shared, open, shape, requests);
         }
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
             None => format!("{} selected", found.len()),
         })
         .on_hover_text("The key Delete removes what is selected");
-        let hint = "Shows beside the selected thing what and how large it is";
-        if icon_button(ui, Icon::Eye, "Label", hint, self.has_label).clicked() {
-            self.has_label = !self.has_label;
-        }
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {

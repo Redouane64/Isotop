@@ -41,8 +41,8 @@ const BOTTOM_WITH_LINE: f32 = BOTTOM - 24.0;
 const GAP: f32 = 2.0;
 
 /// Where the panels at the left begin, if the bar at the bottom has that line. They have
-/// 2, 3 and 5 tenths of the height.
-pub const ENTITIES: f32 = TOP + GAP + 0.2 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
+/// 15, 35 and 50 hundredths of the height.
+pub const ENTITIES: f32 = TOP + GAP + 0.15 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
 pub const PROPERTIES: f32 = TOP + 2.0 * GAP + 0.5 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
 
 const HALFWAY: usize = ((TOP + BOTTOM_WITH_LINE) / 2.0) as usize;
