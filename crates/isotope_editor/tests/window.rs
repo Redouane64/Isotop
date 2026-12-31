@@ -462,6 +462,23 @@ fn panels_stay_where_they_were_put() {
     reset.push((20, at(700.0, 500.0)));
     assert!(reopen(&kept, reset, "reset") == start.rgba);
 
+    // The 2D views are as they were too, also after they are switched off.
+    let views = |at| click(at, 1262.0, 14.0, MouseButton::Left);
+    let mut on = views(5);
+    on.push((10, at(700.0, 500.0)));
+    let four = reopen("", on, "views");
+    let kept_on = fs::read_to_string(&file).unwrap();
+    // The one from above fits into its place at first, which the warnings make smaller.
+    let lower = |picture: Vec<u8>| picture[360 * 1280 * 4..].to_vec();
+    let again = lower(reopen(&kept_on, Vec::new(), "views-again"));
+    assert!(again != lower(start.rgba.clone()));
+    assert!(again == lower(four));
+    let mut off = views(5);
+    off.push((10, at(700.0, 500.0)));
+    assert!(reopen(&kept_on, off, "views-off") == start.rgba);
+    let kept_off = fs::read_to_string(&file).unwrap();
+    assert!(reopen(&kept_off, Vec::new(), "views-off-again") == start.rgba);
+
     // Closed with its cross, and opened with the menu again.
     let mut close = click(5, 51.0, 39.0, MouseButton::Left);
     close.push((10, at(700.0, 500.0)));

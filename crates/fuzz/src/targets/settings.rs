@@ -161,7 +161,12 @@ fn run(input: &[u8]) -> bool {
         assert!([yaw, pitch].iter().all(|n| n.abs() <= 10.0));
     }
     let layout = read::<WindowLayout>(input);
-    if let Some(WindowLayout { closed: _, window }) = &layout {
+    if let Some(WindowLayout {
+        closed: _,
+        has_2d_views: _,
+        window,
+    }) = &layout
+    {
         let mut found = (0, Vec::new());
         check_part(window, &mut found);
         let (maps, mut panels) = found;

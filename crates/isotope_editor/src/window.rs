@@ -690,10 +690,12 @@ impl App for Editor {
             if shown.project.is_none() {
                 return shown.start_page(ui, &mut asks);
             }
-            shown.bars(ui, &mut asks, &mut views.are_on, docking, added);
+            shown.bars(ui, &mut asks, docking, added);
+            let mut views = docking.has_2d_views.then_some(&mut *views);
             docking.show(ui, &mut |ui, pane| match pane {
                 Pane::Map => {
-                    let rest = shown.views(ui, views, look, &camera, added, &mut asks);
+                    let rest =
+                        shown.views(ui, views.as_deref_mut(), look, &camera, added, &mut asks);
                     *free = rest * scale;
                 }
                 Pane::Added(i) => {
@@ -706,7 +708,7 @@ impl App for Editor {
                 _ => shown.panel(ui, pane, &mut asks),
             });
         })?;
-        let area = self.views.are_on.then(|| {
+        let area = self.docking.has_2d_views.then(|| {
             let egui::Rect { min, max } = self.free;
             [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
         });
@@ -758,7 +760,6 @@ impl Shown {
         &mut self,
         ui: &mut egui::Ui,
         asks: &mut Vec<Ask>,
-        has_views: &mut bool,
         docking: &mut Docking,
         added: &mut Added,
     ) {
@@ -769,7 +770,7 @@ impl Shown {
                 docking.menu(ui);
                 self.menu_of_modules(ui, &added.menu, asks);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.checkbox(has_views, "2D views");
+                    ui.checkbox(&mut docking.has_2d_views, "2D views");
                     self.projects(ui, asks);
                 });
             });
@@ -808,7 +809,7 @@ impl Shown {
     fn views(
         &mut self,
         ui: &mut egui::Ui,
-        views: &mut Views,
+        views: Option<&mut Views>,
         look: &Look,
         camera: &Camera,
         added: &mut Added,
@@ -823,7 +824,7 @@ impl Shown {
         let mut canvases = Vec::new();
         // Without other views, the camera also shows what is behind the panels.
         let mut whole = ui.ctx().content_rect();
-        if views.are_on {
+        if let Some(views) = views {
             let tool = added.chosen.map(|_| (&mut *hand, &mut mouse));
             let shown = views.show(ui, &map, look, self.entity, tool);
             if let Some(entity) = shown.clicked {

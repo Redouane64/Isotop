@@ -43,6 +43,7 @@ pub struct Docking {
     tree: Tree<Pane>,
     /// All that there are, also closed ones. No name is there twice.
     panels: Vec<(String, Pane)>,
+    pub has_2d_views: bool,
 }
 
 /// Where a dragged panel goes.
@@ -78,8 +79,13 @@ impl Docking {
             }
             panels.push((name, Pane::Added(i)));
         }
-        let tree = tree(kept.unwrap_or(&default_layout()), &panels);
-        Self { tree, panels }
+        let default = default_layout();
+        let kept = kept.unwrap_or(&default);
+        Self {
+            tree: tree(kept, &panels),
+            panels,
+            has_2d_views: kept.has_2d_views,
+        }
     }
 
     pub fn menu(&mut self, ui: &mut Ui) {
@@ -216,6 +222,7 @@ impl Docking {
         });
         Some(WindowLayout {
             closed: closed.map(|(name, _)| name.clone()).collect(),
+            has_2d_views: self.has_2d_views,
             window: self.part(self.tree.root()?)?,
         })
     }
@@ -280,6 +287,7 @@ fn default_layout() -> WindowLayout {
     let sized = |size, part| SizedPart { size, part };
     WindowLayout {
         closed: Vec::new(),
+        has_2d_views: false,
         window: WindowPart::Row(vec![sized(SIDE, lists), sized(1.0 - SIDE, WindowPart::Map)]),
     }
 }
@@ -534,6 +542,7 @@ mod tests {
     fn a_layout_from_another_version_shows_every_panel_once() {
         let kept = WindowLayout {
             closed: vec!["Gone".into(), "Maps".into()],
+            has_2d_views: true,
             window: WindowPart::Column(vec![
                 SizedPart {
                     size: 0.5,
@@ -552,6 +561,7 @@ mod tests {
         let docking = Docking::new(Some(&kept), ["Lamps"].into_iter());
         let layout = docking.layout().unwrap();
         assert_eq!(layout.closed, ["Maps", "Lamps"]);
+        assert!(layout.has_2d_views);
         let [left, right] = parts(&layout.window)[..] else {
             panic!("{layout:?}");
         };

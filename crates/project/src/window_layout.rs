@@ -15,6 +15,9 @@ use crate::{Error, SettingsFile, Workspace};
 pub struct WindowLayout {
     /// Panels that are not shown. They also have a place in `window`.
     pub closed: Vec<String>,
+    /// Whether the map is also shown from three more sides.
+    #[serde(default)]
+    pub has_2d_views: bool,
     /// Has the map once, and no panel twice.
     #[serde(deserialize_with = "window")]
     pub window: WindowPart,

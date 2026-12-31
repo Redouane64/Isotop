@@ -36,8 +36,6 @@ const GAP: f32 = 2.0;
 
 #[derive(Default)]
 pub struct Views {
-    /// Whether they are shown.
-    pub are_on: bool,
     /// Of the open map, once it is loaded.
     drawings: Option<[Drawing; 3]>,
     /// Kept while the map changes.

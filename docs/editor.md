@@ -39,7 +39,7 @@ The map stays in the middle. Everything around it can move, also the panels that
 | Close or open one | Click the cross in its tab, or tick it under **Panels**. It opens again where it was. |
 | Start again | **Panels**, **Reset layout** |
 
-The editor keeps the arrangement for each project, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
+The editor keeps the arrangement for each project, and whether the [2D views](#2d-views) are on, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
 
 ## 2D views
 
