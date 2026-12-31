@@ -225,3 +225,76 @@ fn rings_and_cubes_are_in_every_view() {
         }
     }
 }
+
+const CRATE: &str = "box min 1 0 0  max 2 1 1  texture crate";
+const DOOR: &str = "entity door  name hall  move \"0 0 1\"
+box min -3 0 0  max -2 0.5 2  texture metal  entity hall
+box min -2 0 0  max -1 0.5 2  texture metal  entity hall
+";
+
+fn letter(at: u32, letter: char) -> Vec<(u32, Event)> {
+    press(at, Key::Letter(letter))
+}
+
+#[test]
+fn select_moves_turns_and_scales_a_box_with_keys_and_the_mouse() {
+    let text = format!("{ROOM}{CRATE}\n");
+    let mut project = Project::with_map("select-box", &text);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(12, on("Select")));
+    events.extend(left(16, above([1.5, 0.5], false)));
+    let [x, y] = above([1.5, 0.5], false);
+    // Escape takes the first drag back.
+    let mut cancelled = drag(20, [x + 60.0, y], [x + 200.0, y]);
+    cancelled.insert(4, (24, key(Key::Escape, true)));
+    events.extend(cancelled);
+    // While the camera flies, the letter is not for the tool.
+    let [far_x, far_y] = [450.0, 150.0];
+    events.push((28, Event::PointerMoved { x: far_x, y: far_y }));
+    let right = |pressed| Event::MouseButton {
+        button: platform_api::MouseButton::Right,
+        pressed,
+    };
+    events.push((29, right(true)));
+    events.extend(letter(30, 'E'));
+    events.push((31, right(false)));
+    // By one metre on the arrow along X.
+    let metre = above([1.0, 0.0], false)[0] - above([0.0, 0.0], false)[0];
+    events.extend(drag(35, [x + 60.0, y], [x + 60.0 + metre, y]));
+    events.extend(letter(50, 'E'));
+    let [x, y] = above([2.5, 0.5], true);
+    let ring = |degrees: f32| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [x + 90.0 * cos, y - 90.0 * sin]
+    };
+    events.extend(drag(55, ring(0.0), ring(31.0)));
+    events.extend(letter(70, 'R'));
+    // The cube in the middle, twice as large for 90 points.
+    events.extend(drag(75, [x, y], [x + 90.0, y]));
+    let maps = project.maps_at(&[33, 49, 69, 90], events, "select-box");
+    let line = |i: usize| maps[i].lines().last().unwrap().to_owned();
+    assert_eq!(line(0), CRATE);
+    assert_eq!(line(1), CRATE.replace("1 0 0  max 2", "2 0 0  max 3"));
+    let turned = line(1) + "  turn 30";
+    assert_eq!(line(2), turned);
+    let large = "box min 1.5 -0.5 -0.5  max 3.5 1.5 1.5  texture crate  turn 30";
+    assert_eq!(line(3), large);
+}
+
+#[test]
+fn an_entity_from_the_list_moves_with_all_of_its_shapes() {
+    let text = format!("{ROOM}{DOOR}");
+    let mut project = Project::with_map("select-door", &text);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(12, on("Select")));
+    events.extend(left(16, on("door hall")));
+    let [x, y] = above([-2.0, 0.25], false);
+    let metre = above([1.0, 0.0], false)[0] - above([0.0, 0.0], false)[0];
+    events.extend(drag(25, [x + 60.0, y], [x + 60.0 + metre, y]));
+    events.extend(drag(45, [x + 60.0 + metre, y], [x + 60.0, y]));
+    let maps = project.maps_at(&[24, 44, 65], events, "select-door");
+    let moved = text
+        .replace("min -2 0 0  max -1", "min -1 0 0  max 0")
+        .replace("min -3 0 0  max -2", "min -2 0 0  max -1");
+    assert_eq!(maps[..], [text.clone(), moved, text]);
+}

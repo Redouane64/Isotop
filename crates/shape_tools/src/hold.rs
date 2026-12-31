@@ -57,6 +57,8 @@ pub struct Things {
     pub refusal: Option<String>,
     /// Whether they turn only by 90, 180 or 270 degrees.
     pub only_quarters: bool,
+    /// Whether they can move along other axes than those of the map.
+    pub has_own_axes: bool,
     /// In metres, along the axes of the gizmo.
     size: Vec3,
     /// Whether that is written in the map, so that it can go to the grid.
@@ -107,6 +109,7 @@ impl Things {
         Some(Self {
             of: [open.folder, open.map_name, open.revision].map(String::from),
             label: label(open, map, &lines, size),
+            has_own_axes: self::axes(&lines, open.text, Axes::Own) != Vec3::AXES,
             only_quarters: can.only_quarters,
             settings,
             lines,

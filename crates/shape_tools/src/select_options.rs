@@ -14,11 +14,11 @@ use editor_api::{Icon, Open, Request};
 use std::collections::BTreeMap;
 
 /// A small button with only an icon. Its name is for screen readers.
-pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response {
+pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, hint: &str, is_on: bool) -> Response {
     let icon = RichText::new(icon.letter()).font(Icon::font(16.0));
     let button = ui.add(Button::selectable(is_on, icon));
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
-    button
+    button.on_hover_text(hint)
 }
 
 /// Returns the new angle once the mouse lets go of it, or it was written.

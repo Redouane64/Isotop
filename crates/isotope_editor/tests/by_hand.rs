@@ -441,6 +441,8 @@ fn lines(wanted: &str) -> Vec<&'static str> {
 /// The room of a new project becomes only a floor and a ramp, as large as in the other.
 fn clear(person: &mut Person) {
     person.take("Select");
+    // The gizmo is larger than most things here, and would be in front of their edges.
+    person.press(Key::Letter('Q'));
     person.click_on("0.1 m");
     let old = person.text();
     person.key(Key::Shift, true);

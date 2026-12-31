@@ -324,23 +324,23 @@ impl SelectTool {
     }
 
     /// The buttons that choose what the gizmo does.
-    fn choose_handles(&mut self, ui: &mut Ui) {
+    fn choose_handles(&mut self, ui: &mut Ui, things: Option<&Things>) {
         for (kind, icon, name, hint) in KINDS {
-            let button = icon_button(ui, icon, name, self.settings.kind == kind);
-            if button.on_hover_text(hint).clicked() {
+            if icon_button(ui, icon, name, hint, self.settings.kind == kind).clicked() {
                 self.settings.kind = kind;
             }
         }
-        let is_scale = self.settings.kind == Some(GizmoKind::Scale);
-        let is_own = is_scale || self.settings.axes == Axes::Own;
-        let button = Button::selectable(is_own, "Own axes");
-        let hint = "Moves and turns a shape that has an angle along its own axes, not those of the \
-                    map (key X)";
-        let button = ui.add_enabled(!is_scale, button).on_hover_text(hint);
-        let button = button
-            .on_disabled_hover_text("Things always get larger or smaller along their own axes");
-        if button.clicked() {
-            self.switch_axes();
+        if things.is_some_and(|things| things.has_own_axes) {
+            let is_scale = self.settings.kind == Some(GizmoKind::Scale);
+            let is_own = is_scale || self.settings.axes == Axes::Own;
+            let button = Button::selectable(is_own, "Own axes");
+            let hint = "Moves and turns it along the axes of the shape itself, not those of the \
+                        map (key X)";
+            let button = ui.add_enabled(!is_scale, button).on_hover_text(hint);
+            let why = "A shape always gets larger or smaller along its own axes";
+            if button.on_disabled_hover_text(why).clicked() {
+                self.switch_axes();
+            }
         }
         if self.settings.kind == Some(GizmoKind::Rotate) {
             for angle in ANGLES {
@@ -348,11 +348,6 @@ impl SelectTool {
                     ui.selectable_value(&mut self.settings.angle, angle, format!("{angle}°"));
                 button.on_hover_text("Turns by steps of this angle. Shift turns freely.");
             }
-        }
-        let label = icon_button(ui, Icon::Eye, "Label", self.has_label);
-        let hint = "Shows beside the selected thing what and how large it is";
-        if label.on_hover_text(hint).clicked() {
-            self.has_label = !self.has_label;
         }
         ui.separator();
     }
@@ -628,8 +623,8 @@ impl Tool for SelectTool {
     }
 
     fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
-        self.choose_handles(ui);
         let things = self.things(open);
+        self.choose_handles(ui, things.as_deref());
         let mut shared = self.shared.borrow_mut();
         shared.choose_grid(ui);
         let found = shared.all_found(open);
@@ -672,6 +667,10 @@ impl Tool for SelectTool {
         if let Some((line, shape)) = &shape {
             change_shape(ui, &mut shared, open, (*line, shape), requests);
         }
+        choose_owner(ui, &mut shared, open, &found, requests);
+        if let Some((line, shape)) = &shape {
+            make_volume(ui, &mut shared, open, (*line, shape), requests);
+        }
         ui.add(
             TextEdit::singleline(&mut self.group)
                 .hint_text("Group")
@@ -694,15 +693,15 @@ impl Tool for SelectTool {
                 }),
             });
         }
-        choose_owner(ui, &mut shared, open, &found, requests);
-        if let Some((line, shape)) = &shape {
-            make_volume(ui, &mut shared, open, (*line, shape), requests);
-        }
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
             None => format!("{} selected", found.len()),
         })
         .on_hover_text("The key Delete removes what is selected");
+        let hint = "Shows beside the selected thing what and how large it is";
+        if icon_button(ui, Icon::Eye, "Label", hint, self.has_label).clicked() {
+            self.has_label = !self.has_label;
+        }
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {
@@ -1341,6 +1340,281 @@ mod tests {
             let found = targets(open.map.unwrap(), &mouse, &Hidden);
             let lines: Vec<_> = found.iter().map(|target| target.line).collect();
             assert_eq!(lines, [4]);
+        });
+    }
+
+    fn act(tool: &mut SelectTool, open: &Open, action: Action, at: At) -> Vec<Request> {
+        shifted(tool, open, action, at, false)
+    }
+
+    fn shifted(
+        tool: &mut SelectTool,
+        open: &Open,
+        action: Action,
+        at: At,
+        has_shift: bool,
+    ) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let mouse = Mouse {
+            action,
+            at,
+            reach: 0.01,
+            has_shift,
+        };
+        tool.mouse(&mouse, open, &mut requests);
+        requests
+    }
+
+    fn press_key(tool: &mut SelectTool, open: &Open, key: Key) -> bool {
+        tool.key(key, open, &mut Vec::new())
+    }
+
+    fn with_line(line: usize) -> SelectTool {
+        let mut tool = tool();
+        with(MAP, |open| tool.select(&[line], open));
+        tool
+    }
+
+    /// On the ring around Z of something here, seen from above.
+    fn on_ring(x: f32, y: f32, degrees: f32) -> At {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        above(x + 0.18 * cos, y + 0.18 * sin)
+    }
+
+    #[test]
+    fn an_arrow_moves_by_steps_of_the_grid_and_shift_turns_them_off() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            let edits = drag(&mut tool, open, above(2.6, 4.0), above(3.8, 4.7));
+            assert_eq!(edits[0]["insert"][0], "box min 3 0 0 max 4 8 4 texture a");
+            let mut tool = with_line(4);
+            act(&mut tool, open, Action::Press, above(2.6, 4.0));
+            let to = above(3.8, 4.7);
+            shifted(&mut tool, open, Action::Drag, to, true);
+            let (at, label) = tool.label(open).unwrap();
+            assert_eq!((at.y, label.as_str()), (4.0, "1.2 0 0 m"));
+            let mut lines = Vec::new();
+            tool.draw(open, &mut lines);
+            let right = lines.iter().map(|line| line.ends[0].x).fold(0.0, f32::max);
+            assert!((right - 4.2).abs() < 1e-4, "{right}");
+            let requests = act(&mut tool, open, Action::Release, to);
+            let moved = apply(open, &requests[0]);
+            assert!(moved.contains("box min 3.2 0 0 max 4.2 8 4 texture a\n"));
+        });
+    }
+
+    #[test]
+    fn a_ring_turns_by_steps_of_the_angle() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            assert!(press_key(&mut tool, open, Key::Letter('E')));
+            let edits = drag(
+                &mut tool,
+                open,
+                on_ring(2.5, 4.0, 0.0),
+                on_ring(2.5, 4.0, 40.0),
+            );
+            assert_eq!(
+                edits[0]["insert"][0],
+                "box min 2 0 0 max 3 8 4 texture a  turn 45"
+            );
+        });
+        // An area has no angle.
+        with(MAP, |open| {
+            let mut tool = with_line(7);
+            press_key(&mut tool, open, Key::Letter('E'));
+            assert!(tool.next_step(open).contains("only turns by 90 degrees"));
+            let to = on_ring(5.0, 5.0, 40.0);
+            assert!(drag(&mut tool, open, on_ring(5.0, 5.0, 0.0), to).is_empty());
+        });
+    }
+
+    #[test]
+    fn several_things_turn_around_their_middle() {
+        with(MAP, |open| {
+            let mut tool = tool();
+            tool.select(&[5, 6, 2], open);
+            press_key(&mut tool, open, Key::Letter('E'));
+            // They are between 1 and 5 along X.
+            let requests = drag_with(
+                &mut tool,
+                open,
+                false,
+                on_ring(3.0, 1.0, 0.0),
+                on_ring(3.0, 1.0, 92.0),
+            );
+            let turned = apply(open, &requests[0]);
+            assert!(turned.contains("spawn at 3 -1 0  facing 90\n"), "{turned}");
+            assert!(turned.contains("light at 3 3 1.5 radius 4 # lamp\n"));
+            assert!(turned.contains("light at 3 3 3 radius 4\n"));
+            assert_eq!(tool.selection(open).len(), 3);
+        });
+    }
+
+    #[test]
+    fn a_cube_resizes_a_box_by_the_grid_and_a_light_by_tenths() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            press_key(&mut tool, open, Key::Letter('R'));
+            // An arrow of 18 centimetres longer is 100 % more. This is 1.4 metres.
+            let edits = drag(&mut tool, open, above(2.6, 4.0), above(2.672, 4.0));
+            assert_eq!(
+                edits[0]["insert"][0],
+                "box min 1.75 0 0 max 3.25 8 4 texture a"
+            );
+            let mut tool = with_line(5);
+            press_key(&mut tool, open, Key::Letter('R'));
+            act(&mut tool, open, Action::Press, above(5.0, 1.0));
+            // Twice as large would be 18 centimetres.
+            act(&mut tool, open, Action::Drag, above(5.0, 1.097));
+            assert_eq!(tool.label(open).unwrap().1, "radius 6 m");
+            let expected = "light at 5 1 1.5 radius 6 # lamp";
+            assert_eq!(tool.dragged_light(open), Some((5, expected.into())));
+        });
+    }
+
+    #[test]
+    fn a_lamp_can_only_move_and_the_window_says_why() {
+        with(MAP, |open| {
+            let mut tool = with_line(5);
+            press_key(&mut tool, open, Key::Letter('E'));
+            let (gizmo, _) = tool.gizmo(open).unwrap();
+            assert_eq!(gizmo.kind, GizmoKind::Move);
+            assert!(tool.next_step(open).starts_with("The light on line 5"));
+            tool.select(&[4], open);
+            assert_eq!(tool.gizmo(open).unwrap().0.kind, GizmoKind::Rotate);
+            press_key(&mut tool, open, Key::Letter('Q'));
+            assert_eq!(tool.gizmo(open), None);
+        });
+    }
+
+    #[test]
+    fn a_turned_box_moves_along_its_own_axes() {
+        let text = MAP.replace("8 4 texture a", "8 4 texture a turn 90");
+        with(&text, |open| {
+            let mut tool = tool();
+            tool.select(&[4], open);
+            assert!(press_key(&mut tool, open, Key::Letter('X')));
+            let (gizmo, _) = tool.gizmo(open).unwrap();
+            assert!(gizmo.axes[0].distance(Vec3::Y) < 1e-6);
+            // Its own X is the Y of the map, and as long as before.
+            press_key(&mut tool, open, Key::Letter('R'));
+            let edits = drag(&mut tool, open, above(2.5, 4.1), above(2.5, 4.28));
+            assert_eq!(
+                edits[0]["insert"][0],
+                "box min 1.5 0 0 max 3.5 8 4 texture a turn 90"
+            );
+        });
+    }
+
+    #[test]
+    fn escape_cancels_every_drag_and_nothing_else() {
+        with(MAP, |open| {
+            // The arrow, the middle and an edge.
+            for from in [above(2.6, 4.0), above(2.5, 4.0), above(3.0, 6.0)] {
+                let mut tool = with_line(4);
+                assert!(!press_key(&mut tool, open, Key::Escape));
+                act(&mut tool, open, Action::Press, from);
+                act(&mut tool, open, Action::Drag, above(6.0, 4.0));
+                assert!(press_key(&mut tool, open, Key::Escape));
+                assert!(!press_key(&mut tool, open, Key::Escape));
+                act(&mut tool, open, Action::Drag, above(7.0, 4.0));
+                assert!(act(&mut tool, open, Action::Release, above(7.0, 4.0)).is_empty());
+                assert_eq!(tool.selected(open), Some(4));
+            }
+        });
+    }
+
+    #[test]
+    fn a_click_on_the_gizmo_reaches_what_is_under_it() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            let arrow = above(2.6, 4.0);
+            assert!(drag(&mut tool, open, arrow, arrow).is_empty());
+            assert_eq!(tool.selected(open), Some(3));
+            // Beside everything, it changes nothing.
+            tool.select(&[2], open);
+            let outside = MAP.replace("spawn at 1 1 0", "spawn at 20 20 0");
+            with(&outside, |open| {
+                tool.select(&[2], open);
+                let arrow = above(20.1, 20.0);
+                assert!(drag(&mut tool, open, arrow, arrow).is_empty());
+                assert_eq!(tool.selected(open), Some(2));
+            });
+        });
+    }
+
+    #[test]
+    fn what_is_not_possible_says_why_and_changes_nothing() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            act(&mut tool, open, Action::Press, above(2.6, 4.0));
+            act(&mut tool, open, Action::Drag, above(1200.0, 4.0));
+            assert!(tool.next_step(open).contains("further than 1000 m"));
+            assert!(act(&mut tool, open, Action::Release, above(1200.0, 4.0)).is_empty());
+            assert!(tool.next_step(open).contains("further than 1000 m"));
+            tool.select(&[5], open);
+            assert!(!tool.next_step(open).contains("1000 m"));
+        });
+    }
+
+    #[test]
+    fn a_second_click_selects_the_whole_entity_which_changes_together() {
+        let text = format!("{MAP}box min 6 7 2 max 7 8 3 texture a entity gate\n");
+        let mut tool = tool();
+        let moved = with(&text, |open| {
+            let door = above(6.2, 7.2);
+            for line in [10, 8, 9, 3, 10, 8] {
+                assert!(drag(&mut tool, open, door, door).is_empty());
+                assert_eq!(tool.selected(open), Some(line));
+            }
+            assert_eq!(
+                tool.label(open).unwrap().1,
+                "Door gate, 1 x 1 x 3 m, line 8"
+            );
+            // By one of its shapes, beside the gizmo.
+            let requests = drag_with(&mut tool, open, false, door, above(7.2, 7.2));
+            assert_eq!(requests.len(), 1);
+            apply(open, &requests[0])
+        });
+        let expected = text
+            .replace("origin \"7 7 1\"", "origin \"8 7 1\"")
+            .replace("min 6 7", "min 7 7")
+            .replace("max 7 8", "max 8 8");
+        assert_eq!(moved, expected);
+        // It stays selected in the new version, also with a line more in front of it.
+        with(&moved, |open| assert_eq!(tool.selection(open), [8]));
+        let longer = moved.replace("spawn", "# a door\nspawn");
+        with(&longer, |open| {
+            assert_eq!(tool.selection(open), [9]);
+            press_key(&mut tool, open, Key::Letter('E'));
+            let to = on_ring(7.5, 7.5, 45.0);
+            let requests = drag_with(&mut tool, open, false, on_ring(7.5, 7.5, 0.0), to);
+            assert_eq!(requests[0].input["edits"].as_array().unwrap().len(), 3);
+            let copy = tool.shared.borrow_mut().copy(open).unwrap();
+            let copied = apply(open, &copy);
+            assert!(copied.ends_with("entity gate-2\n"), "{copied}");
+            with(&copied, |open| {
+                assert_eq!(tool.selection(open), [12]);
+                let mut requests = Vec::new();
+                tool.delete(open, &mut requests);
+                assert_eq!(apply(open, &requests[0]), longer);
+            });
+        });
+    }
+
+    #[test]
+    fn a_drag_ends_if_someone_changed_a_shape_of_the_entity() {
+        let mut tool = tool();
+        with(MAP, |open| {
+            tool.select(&[8], open);
+            act(&mut tool, open, Action::Press, above(6.6, 7.5));
+            act(&mut tool, open, Action::Drag, above(7.6, 7.5));
+        });
+        with(&MAP.replace("max 7 8 2", "max 7 8 3"), |open| {
+            let at = above(7.6, 7.5);
+            assert!(act(&mut tool, open, Action::Release, at).is_empty());
+            assert_eq!(tool.next_step(open), CHANGED);
         });
     }
 }
