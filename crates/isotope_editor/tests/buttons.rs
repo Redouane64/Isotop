@@ -86,6 +86,11 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("field", "TextEdit", Command("edit-map")),
     ("handle", "sense", Command("edit-map")),
     ("unknown", "Remove", Command("edit-map")),
+    (
+        "open_script",
+        "Open script",
+        Look("shows the file; list-entity-types says which it is, and read-file reads it"),
+    ),
     ("menu", "MenuButton", Look("opens the menu")),
     ("links", "checkbox", Command("edit-map")),
     ("reference", "selectable_label", Command("edit-map")),

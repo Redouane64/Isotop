@@ -3137,6 +3137,7 @@ dependencies = [
  "commands",
  "editor_api",
  "modules",
+ "project",
  "serde_json",
 ]
 

@@ -25,6 +25,7 @@ mod play_menu;
 mod properties;
 mod question;
 mod ribbon;
+mod scripts;
 mod seen;
 mod tool;
 mod views;
@@ -170,7 +171,8 @@ struct Shown {
     lines: HashSet<String>,
     /// The numbers of those that changed.
     new: HashSet<usize>,
-    /// Names the version of the scripts, which bring types of entities.
+    /// Names the version of the scripts, which bring types of entities, and of the view
+    /// scripts with the choice of them.
     scripts: String,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
@@ -252,6 +254,8 @@ enum Ask {
     /// The menu entry of a module, by its number.
     OfModule(usize),
     Open(String),
+    /// Shows a text of the project in the panel for it.
+    OpenFile(String),
     ListProjects,
     OpenProject(String),
     CreateProject,
@@ -577,7 +581,7 @@ impl Editor {
             // Also counts if the map can't be read below.
             self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
             self.is_outdated |= replace(&mut shown.groups, project.group_names()?);
-            scripts = revision_of_scripts(project);
+            scripts = revision_of_scripts(project, &shown.name);
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
@@ -687,6 +691,7 @@ impl Editor {
                     changed,
                     mistakes,
                     known,
+                    view_scripts,
                 } => {
                     if let Some(last) = self.last.take() {
                         self.look = last;
@@ -698,6 +703,7 @@ impl Editor {
                     }
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.known = known;
+                    shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
                     self.take_map(map, revision, text);
                     let shown = &mut self.shown;
@@ -926,6 +932,7 @@ impl Editor {
                 shown.map = None;
                 (shown.entity, shown.line) = (None, None);
                 shown.known = Known::default();
+                shown.files.view_scripts.clear();
                 shown.list.leave_map();
                 shown.properties = Properties::default();
                 shown.lights = Lights::default();
@@ -934,6 +941,7 @@ impl Editor {
                 shown.warnings.clear();
                 self.checked_at = None;
             }
+            Ask::OpenFile(file) => self.open_file(&file),
             Ask::ListProjects => {
                 let workspace = crate::context(self.shown.workspace.clone());
                 match workspace.get::<Workspace>()?.projects() {
@@ -1151,6 +1159,10 @@ impl App for Editor {
                     let panel = &mut added.panels.0[i];
                     let mut requests = Vec::new();
                     list.show(ui, |ui| panel.draw(ui, &shown.open(), &mut requests));
+                    if let Some(entity) = panel.take_entity() {
+                        shown.choose_entity(entity);
+                        ui.ctx().request_repaint();
+                    }
                     let requests = requests.into_iter();
                     asks.extend(requests.map(|request| Ask::RunFor(i, request)));
                 }
@@ -1465,6 +1477,7 @@ impl Shown {
             Pane::Maps => self.maps(ui, asks),
             Pane::Properties => self.properties(ui),
         });
+        asks.extend(self.properties.opens.take().map(Ask::OpenFile));
     }
 
     fn maps(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -1488,10 +1501,13 @@ fn choice(ui: &mut egui::Ui, is_open: bool, name: &str, hint: &str) -> bool {
     line.clicked()
 }
 
-/// Any change of a script gives another one.
-fn revision_of_scripts(project: &Project) -> String {
+/// Any change of a script gives another one, and so does another choice of view scripts for
+/// this map.
+fn revision_of_scripts(project: &Project, map: &str) -> String {
     let (files, _) = project.read_scripts(MAX_SOURCE_BYTES);
-    revision(format!("{files:?}").as_bytes())
+    let (views, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
+    let chosen = project.settings.play(map).view_scripts;
+    revision(format!("{files:?}{views:?}{chosen:?}").as_bytes())
 }
 
 /// Returns whether that changes anything.

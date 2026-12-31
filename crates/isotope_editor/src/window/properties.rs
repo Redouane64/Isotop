@@ -43,6 +43,8 @@ pub struct Properties {
     /// The number that is being dragged, as it was before.
     dragged: Option<f64>,
     changes: Vec<Change>,
+    /// The script that someone wants to see.
+    pub opens: Option<String>,
     is_drawn: bool,
 }
 
@@ -110,10 +112,13 @@ impl Properties {
         }
         let entity = seen.entity();
         let known = seen.types.get(&entity.type_name);
-        let heading = ui.strong(&entity.type_name);
-        if let Some(known) = known {
-            heading.on_hover_text(known.description());
-        }
+        ui.horizontal_wrapped(|ui| {
+            let heading = ui.strong(&entity.type_name);
+            if let Some(known) = known {
+                heading.on_hover_text(known.description());
+            }
+            super::scripts::open_script(ui, known, &mut self.opens);
+        });
         if let Some(line) = entity.line {
             ui.weak(format!("line {line} of the map"));
         }

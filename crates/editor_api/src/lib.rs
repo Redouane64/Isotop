@@ -39,6 +39,7 @@ mod files;
 mod gizmo;
 mod icon_of;
 mod library;
+mod map_scripts;
 mod marks;
 mod names;
 
@@ -47,6 +48,7 @@ pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
 pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece};
 pub use icon_of::{icon_of, makes_sound};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
+pub use map_scripts::{MapScript, map_scripts};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
 
@@ -72,6 +74,19 @@ pub trait Panel {
     /// Runs after each command that the panel asked for, before the next frame, with what the
     /// command answered.
     fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
+
+    /// Shows this text of the project, such as `menus/main.toml`, because someone wants to
+    /// see it. Returns whether the panel can do that. The window then brings the first one
+    /// that can to the front. What people have not saved must stay.
+    fn open_file(&mut self, _file: &str, _open: &Open) -> bool {
+        false
+    }
+
+    /// The entity that someone clicked in the last `draw`, as an index into `Map::entities`.
+    /// The window then selects it.
+    fn take_entity(&mut self) -> Option<usize> {
+        None
+    }
 }
 
 /// Every panel that modules add, in the order of their registration.
