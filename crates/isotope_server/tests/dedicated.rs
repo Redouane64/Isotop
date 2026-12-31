@@ -236,10 +236,69 @@ fn a_mistake_in_a_project_is_explained() {
             .unwrap();
         assert!(!output.status.success());
         let errors = String::from_utf8_lossy(&output.stderr);
-        let last = errors.lines().last().unwrap();
-        assert_eq!(last, format!("maps/start.map, line 3: {message}"));
+        let expected = format!("maps/start.map, line 3: {message}");
+        assert!(errors.lines().any(|line| line == expected), "{errors}");
     }
     std::fs::remove_dir_all(parent).unwrap();
+}
+
+/// What the server says before it stops, after its log.
+fn refusal(folder: &str, arguments: &[&str]) -> Vec<String> {
+    let folder = std::env::temp_dir().join(format!("isotope-{folder}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let output = running::command(SERVER.as_ref(), &folder)
+        .args(arguments)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(!output.status.success());
+    let errors = String::from_utf8(output.stderr).unwrap();
+    let is_log = |line: &&str| line.contains(" INFO ") || line.contains(" ERROR ");
+    let said = errors.lines().filter(|line| !is_log(line));
+    said.map(String::from).collect()
+}
+
+#[test]
+fn a_port_in_use_is_explained() {
+    let other = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = other.local_addr().unwrap().to_string();
+    let said = refusal("port", &["--listen", &address]);
+    let expected = format!(
+        "cannot listen on {address}: another program already uses this port, perhaps another \
+         server. Stop it, or choose another port with --listen"
+    );
+    assert_eq!(said, [expected]);
+}
+
+#[test]
+fn wrong_options_are_explained() {
+    assert_eq!(
+        refusal("listen", &["--listen", "localhost"]),
+        ["--listen needs an address and a port, such as 0.0.0.0:27500, not \"localhost\""]
+    );
+    assert_eq!(
+        refusal("players", &["--players", "many"]),
+        ["--players needs a whole number, not \"many\""]
+    );
+}
+
+#[test]
+fn a_wrong_project_comes_with_what_to_do() {
+    let project = |folder| refusal("folder", &["--project", folder, "--listen", "127.0.0.1:0"]);
+    assert_eq!(
+        project("gone"),
+        [
+            "isotope.toml: the project folder does not exist",
+            "fix: correct the name of the folder, or make a project with create-project"
+        ]
+    );
+    assert_eq!(
+        project("."),
+        [
+            "isotope.toml: does not exist",
+            "fix: name the folder with this file, or make a project with create-project"
+        ]
+    );
 }
 
 #[test]

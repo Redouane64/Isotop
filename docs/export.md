@@ -59,6 +59,7 @@ What belongs to one player, such as the log, is in the [folder of the player](pr
 - The icon is square, with 32, 64, 128, 256, 512 or 1024 pixels on each side. Use 1024: smaller sizes are made from it, and Windows takes at most 256.
 - On Windows, a game opens no black window for text, and so `--help` shows nothing. A server keeps that window.
 - On Linux and macOS, the program needs permission to run. Windows can't store it, so a game for them that is exported on Windows lacks it, and the command warns about that; run `chmod +x` on it on such a system before you pack it, or players have to. A ZIP file made on Windows loses it as well. A `.tar.gz` or ZIP that stores the permission keeps it.
+- On Linux, the game needs [some system libraries](../README.md#libraries), which most desktops have. If one is missing, it says which package to install.
 - On macOS, start a server from the terminal, with `Name.app/Contents/MacOS/Name`.
 - The same program, content, title, version, author and icon give the same bytes on every computer.
 - Content can have 2 GiB.

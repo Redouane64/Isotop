@@ -116,6 +116,18 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The text of any error for whoever started the program. If it is an [`Error`], what to
+/// do about it follows on a line of its own.
+pub fn explain(error: &(dyn std::error::Error + 'static)) -> String {
+    let fix = error
+        .downcast_ref()
+        .and_then(|error: &Error| error.fix.as_ref());
+    match fix {
+        Some(fix) => format!("{error}\nfix: {fix}"),
+        None => error.to_string(),
+    }
+}
+
 /// A project whose settings are valid and whose start map exists.
 #[derive(Clone, Debug)]
 pub struct Project {
@@ -189,7 +201,11 @@ pub fn read_settings(files: &dyn Source) -> Result<ProjectSettings, Error> {
 fn read_settings_file(files: &dyn Source) -> Result<Vec<u8>, Error> {
     let file = ProjectSettings::FILE;
     let bytes = Name::new(file).and_then(|name| files.read(&name, settings::MAX_BYTES));
-    bytes.map_err(|error| in_file(file, error))
+    bytes.map_err(|error| match error {
+        assets::Error::Missing => in_file(file, error)
+            .with_fix("name the folder with this file, or make a project with create-project"),
+        _ => in_file(file, error),
+    })
 }
 
 /// Opens a project that need not be a folder, such as one that is built into the

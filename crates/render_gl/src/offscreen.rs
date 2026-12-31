@@ -4,6 +4,7 @@
 //! A context without a window, through EGL on Linux. Windows has no equivalent,
 //! so there only the window target works.
 
+use crate::context::NO_EGL;
 use khronos_egl as egl;
 use render_api::*;
 
@@ -35,8 +36,12 @@ impl Offscreen {
     pub fn create() -> Result<(glow::Context, Self), RenderError> {
         let unavailable = |e: egl::Error| RenderError::Unavailable(e.to_string());
         // SAFETY: loads the system's EGL library, whose initialisers we trust.
-        let egl = unsafe { Egl::load_required() }
-            .map_err(|e| RenderError::Unavailable(format!("cannot load EGL: {e}")))?;
+        let egl = unsafe { Egl::load_required() }.map_err(|error| {
+            RenderError::Unavailable(match error {
+                egl::LoadError::Library(_) => NO_EGL.into(),
+                error => format!("cannot use EGL: {error}"),
+            })
+        })?;
         // SAFETY: the surfaceless platform takes the default display.
         let display = unsafe {
             egl.get_platform_display(

@@ -186,14 +186,14 @@ fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
 
 /// An exported game has no console on Windows.
 #[cfg(windows)]
-fn show(error: &dyn Error) {
+fn show(text: &str) {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn MessageBoxW(owner: *mut (), text: *const u16, title: *const u16, kind: u32) -> i32;
     }
     const ERROR: u32 = 0x10;
     let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-    let text = wide(&error.to_string().replace('\0', " "));
+    let text = wide(&text.replace('\0', " "));
     let program = std::env::current_exe().unwrap_or_default();
     let name = program.file_stem().unwrap_or_default().to_string_lossy();
     // SAFETY: both texts end with a zero and outlive the call, and no owner is needed.
@@ -212,10 +212,11 @@ fn main() -> ExitCode {
     match play(&mut is_exported) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            let text = project::explain(&*error);
+            eprintln!("{text}");
             #[cfg(windows)]
             if is_exported {
-                show(&*error);
+                show(&text);
             }
             ExitCode::FAILURE
         }

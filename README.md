@@ -24,6 +24,15 @@ On Linux, building it needs a C and a C++ compiler, `pkg-config` and the headers
 
 The error `failed to find tool "c++"` means that the C++ compiler is missing. Only [Luau scripts](docs/scripts.md#building-it) need it, and programs can be built without them.
 
+<a id="libraries"></a>To run on Linux, the programs need some system libraries. Most desktops have them all; this installs what is missing:
+
+    # Fedora
+    sudo dnf install alsa-lib libglvnd-egl libstdc++ libwayland-client libwayland-egl libX11 libX11-xcb libXcursor libXi libxkbcommon libxkbcommon-x11 mesa-dri-drivers mesa-libEGL
+    # Debian and Ubuntu
+    sudo apt-get install libasound2t64 libegl1 libgl1-mesa-dri libstdc++6 libwayland-client0 libwayland-egl1 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0
+
+Before Debian 13 and Ubuntu 24.04, `libasound2t64` is called `libasound2`. If a library for the window or OpenGL is missing, the game and the editor say which package to install. Without `libasound.so.2`, which only the game needs, or `libstdc++.so.6`, the system itself stops a program with `error while loading shared libraries`. The server needs only `libstdc++`.
+
 The game itself starts in the first room:
 
     cargo run --release -p isotope_game                          # play alone
@@ -37,7 +46,7 @@ Click to look around and press Esc to free the mouse. W A S D move, Space jumps,
 
 [docs/projects.md](docs/projects.md) explains what is in it, and [docs/commands.md](docs/commands.md) what else `isotope_editor` can do. [docs/agents.md](docs/agents.md) says how to connect a coding agent to it. All programs explain their options with `--help`.
 
-Every change to the code on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond a desktop from 2022 or later), but Windows and macOS warn about them because they are not signed yet.
+Every change to the code on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond [some libraries](#libraries) that most desktops from 2022 or later have), but Windows and macOS warn about them because they are not signed yet.
 
     cargo run -p isotope_editor -- screenshot --output room.png   # draw a map without a window
     cargo test --workspace
