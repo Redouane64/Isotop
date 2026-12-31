@@ -362,6 +362,7 @@ impl Audio for Mixer {
         let rate = stream.rate();
         SoundData::check_rate(rate)?;
         let id = self.begin_stream(rate, source::room(rate), group);
+        self.take_unused();
         self.sources.push(Source::new(id, stream, repeat));
         Ok(id)
     }

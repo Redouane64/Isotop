@@ -238,7 +238,11 @@ impl Audio for Player {
         let rate = stream.rate();
         SoundData::check_rate(rate)?;
         let room = source::room(rate);
-        let id = self.feed.mixer().begin_stream(rate, room, group);
+        let mut mixer = self.feed.mixer();
+        let id = mixer.begin_stream(rate, room, group);
+        let unused = mixer.take_unused();
+        drop(mixer);
+        drop(unused);
         let feed = self.feed.clone();
         let source = Source::new(id, stream, repeat);
         let thread = std::thread::Builder::new().name("music".into());
