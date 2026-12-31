@@ -639,7 +639,7 @@ fn a_computer_without_a_screen_gets_a_sentence() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_isotope-game"))
         .current_dir(&folder)
         .env("HOME", &folder)
-        .env_remove("XDG_CONFIG_HOME")
+        .env("ISOTOPE_LOG_FOLDER", "logs")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("WAYLAND_SOCKET")
