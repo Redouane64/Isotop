@@ -143,12 +143,10 @@ fn play(mut menus: Menus) {
     ] {
         ui.event(&event);
         let screen = ui.begin(size, 1.0);
-        for did in menus.draw(&mut ui, screen, &game) {
-            if let Did::Asked(request) = did {
-                let is_for_menus =
-                    matches!(request, Request::Open(_) | Request::Back | Request::Close);
-                assert!(!is_for_menus, "{request}");
-            }
+        let did = menus.draw(&mut ui, screen, &game);
+        if let Some(Did::Asked(request)) = did.iter().find(|did| matches!(did, Did::Asked(_))) {
+            let is_for_menus = matches!(request, Request::Open(_) | Request::Back | Request::Close);
+            assert!(!is_for_menus, "{request}");
         }
         let overlay = ui.finish(renderer.as_mut()).unwrap();
         assert!(overlay.vertices.iter().all(|vertex| {

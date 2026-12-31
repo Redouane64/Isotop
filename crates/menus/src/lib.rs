@@ -10,10 +10,12 @@
 mod check;
 mod draw;
 mod file;
+mod load;
 mod style;
 
 pub use check::{Needed, check};
 pub use file::Menu;
+pub use load::load;
 pub use settings::{Setting, Value};
 
 use std::borrow::Cow;
@@ -82,7 +84,8 @@ pub struct Picture {
 /// What a person did in a menu, for the program to carry out.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Did {
-    /// Never `open`, `back` or `close`.
+    /// `open`, `back` and `close` only come after another one that the program has to
+    /// carry out before. They are for [`Menus::handle`] then.
     Asked(Request),
     Changed {
         setting: ShortName,
@@ -100,6 +103,8 @@ pub enum Did {
 pub struct Menus {
     menus: BTreeMap<String, Menu>,
     open: Vec<Open>,
+    /// Nothing is behind the first one, so it can't be closed.
+    first_stays: bool,
     /// Another screen or question is on top than in the last frame.
     is_new: bool,
     last_focus: Option<String>,
@@ -127,8 +132,20 @@ impl Menus {
         }
     }
 
+    /// Uses these from now on, and closes what is open.
+    pub fn replace(&mut self, menus: BTreeMap<String, Menu>) {
+        self.open.clear();
+        self.menus = menus;
+    }
+
     pub fn is_open(&self) -> bool {
         !self.open.is_empty()
+    }
+
+    /// Whether the menu or question on top has not been drawn yet. Until then, `ui` would
+    /// take events for what was on the screen before.
+    pub fn is_new(&self) -> bool {
+        self.is_open() && self.is_new
     }
 
     /// Whether the game should stand still, because an open menu wants it to. This is
@@ -144,8 +161,33 @@ impl Menus {
             .last()
     }
 
+    /// The pictures of the open menus, some maybe twice: see [`Menu::pictures`].
+    pub fn pictures(&self) -> impl Iterator<Item = &str> {
+        self.all_open().flat_map(Menu::pictures)
+    }
+
+    /// Every setting that a menu of the game shows, some maybe twice.
+    pub fn settings(&self) -> impl Iterator<Item = &ShortName> {
+        self.menus.values().flat_map(Menu::settings)
+    }
+
     fn all_open(&self) -> impl Iterator<Item = &Menu> {
         self.open.iter().map(|open| &self.menus[&open.name])
+    }
+
+    /// Leaves only this one open, or none. If it `stays`, people can neither close it nor
+    /// go back from it. Returns whether there is such a menu.
+    pub fn show_only(&mut self, name: Option<&str>, stays: bool) -> bool {
+        self.first_stays = stays;
+        let is_so = self.open.len() == 1 && Some(&*self.open[0].name) == name;
+        if !is_so {
+            self.open.clear();
+            self.is_new = true;
+            if let Some(name) = name {
+                self.open(name);
+            }
+        }
+        self.is_open()
     }
 
     /// Carries out `open`, `back` and `close`. Returns whether the request was one of
@@ -153,10 +195,17 @@ impl Menus {
     pub fn handle(&mut self, request: &Request) -> bool {
         match request {
             Request::Open(name) => self.open(name),
-            Request::Back => {
-                self.open.pop();
+            Request::Back | Request::Close => {
+                let least = usize::from(self.first_stays);
+                if self.open.len() <= least {
+                    return true;
+                }
+                let left = match request {
+                    Request::Back => self.open.len() - 1,
+                    _ => least,
+                };
+                self.open.truncate(left);
             }
-            Request::Close => self.open.clear(),
             _ => return false,
         }
         self.is_new = true;
@@ -244,8 +293,10 @@ impl Menus {
             });
             self.is_new |= is_answer || open.asking.is_some();
             if open.asking.is_none() {
+                let mut is_waiting = false;
                 for request in does {
-                    if !self.handle(&request) {
+                    if is_waiting || !self.handle(&request) {
+                        is_waiting = true;
                         did.push(Did::Asked(request));
                     }
                 }

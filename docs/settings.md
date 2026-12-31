@@ -2,7 +2,7 @@
 
 A setting is something that players choose for themselves, such as the volume or how difficult the game is. The engine has some, and a game can add its own. The engine shows none of them: players see those that the [menus](menus.md) of the game name, and the engine has no words for them either.
 
-**Not connected yet:** the game reads, applies and stores settings, but it doesn't open menus so far. Until then, people change the files of the engine's settings [by hand](projects.md#player-and-machine-settings). Scripts can't read settings yet.
+In a game without a menu for them, people change the files of the engine's settings [by hand](projects.md#player-and-machine-settings). Scripts can't read settings yet.
 
 ## Settings of the engine
 

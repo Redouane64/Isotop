@@ -489,6 +489,39 @@ fn a_stream_repeats_without_a_seam_and_ends_without_repeating() {
 }
 
 #[test]
+fn what_is_held_goes_on_where_it_was_and_nothing_else_waits() {
+    let mut mixer = mixer();
+    let id = mixer
+        .play_stream(counting(30_000), Group::Music, false)
+        .unwrap();
+    mixer.read_streams();
+    let last = settled(&mut mixer)[0];
+    mixer.hold(id, true);
+    mix(&mut mixer, STEP);
+    for _ in 0..100 {
+        assert_eq!(settled(&mut mixer), [0.0; 2]);
+        mixer.read_streams();
+    }
+    assert!(mixer.is_playing(id));
+    let play = steady(&mut mixer, 0.5);
+    let other = mixer.play(&play).unwrap();
+    assert!(settled(&mut mixer)[0] > 0.3);
+    mixer.stop(other);
+    settled(&mut mixer);
+    mixer.hold(id, false);
+    // One step to become silent, and three to get here.
+    let steps = (settled(&mut mixer)[0] - last) * 32768.0 / STEP as f32;
+    assert!((3.0..=5.0).contains(&steps), "{steps}");
+
+    // One that is held at once is not heard at all.
+    let mut mixer = self::mixer();
+    let play = steady(&mut mixer, 0.5);
+    let id = mixer.play(&play).unwrap();
+    mixer.hold(id, true);
+    assert_eq!(mix(&mut mixer, 4 * STEP), vec![[0.0; 2]; 4 * STEP]);
+}
+
+#[test]
 fn a_stream_that_is_read_late_goes_on_where_it_was() {
     let mut mixer = mixer();
     let mut stream = counting(30_000);

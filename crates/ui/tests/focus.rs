@@ -6,6 +6,7 @@
 use glam::{Vec2, vec2};
 use platform_api::{ControllerButton, Event, Key, MouseButton};
 use render_api::{Renderer, Target};
+use std::time::Duration;
 use ui::{Rect, Ui};
 
 struct Menu {
@@ -224,4 +225,37 @@ fn text_is_typed_where_the_caret_is() {
     menu.write("z");
     assert_eq!(menu.name, "z");
     assert_eq!(menu.chosen(), ["name"]);
+}
+
+#[test]
+fn a_held_arrow_goes_on_until_it_is_released() {
+    let direction = |button, pressed| Event::Controller { button, pressed };
+    let mut menu = Menu::new();
+    let mut now = Duration::ZERO;
+    let mut wait = |menu: &mut Menu, frames| {
+        for _ in 0..frames {
+            now += Duration::from_millis(20);
+            menu.ui.repeat(now);
+            menu.frame();
+        }
+    };
+    menu.send(&[direction(ControllerButton::Down, true)]);
+    wait(&mut menu, 10);
+    assert_eq!(menu.ui.focus(), Some("name"));
+    wait(&mut menu, 40);
+    assert_eq!(menu.ui.focus(), Some("quit"), "it stays at the end");
+    // Another arrow takes over, and the end of the first one changes nothing.
+    menu.send(&[
+        direction(ControllerButton::Up, true),
+        direction(ControllerButton::Down, false),
+    ]);
+    wait(&mut menu, 40);
+    assert_eq!(menu.ui.focus(), Some("play"));
+    menu.send(&[
+        direction(ControllerButton::Up, false),
+        direction(ControllerButton::Down, true),
+        Event::FocusLost,
+    ]);
+    wait(&mut menu, 40);
+    assert_eq!(menu.ui.focus(), Some("name"));
 }

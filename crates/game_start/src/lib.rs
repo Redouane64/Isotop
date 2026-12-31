@@ -132,7 +132,9 @@ pub fn prepare(
         (Some(folder), Some(project)) => Some(project::game_folder(folder, &project.settings.name)),
         _ => None,
     };
-    let controlled = maps.clone();
+    let (controlled, listed, chosen_for) = (maps.clone(), maps.clone(), maps.clone());
+    let start_menu = maps.project.as_ref();
+    let start_menu = start_menu.and_then(|project| project.settings.start_menu.clone());
     let mut client = Client::new(game_client::Config {
         title: maps.title().into(),
         physics,
@@ -143,6 +145,13 @@ pub fn prepare(
         load_controls: Box::new(move |map| {
             let (name, controls, _) = controls::load(controlled.project.as_ref(), map);
             PlayerControls::new(controls, name, game_folder.clone())
+        }),
+        load_menus: Box::new(move || menus::load(listed.project.as_ref()).0),
+        start_menu,
+        load_play: Box::new(move |map| match &chosen_for.project {
+            // No map has an empty name.
+            Some(project) => project.settings.play(map.unwrap_or_default()),
+            None => project::Play::default(),
         }),
         assets,
         open_renderer: Box::new(move |target| {

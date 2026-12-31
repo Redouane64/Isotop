@@ -164,6 +164,9 @@ fn play_with(
         settings: Default::default(),
         load_view_scripts: Box::new(move |_| view_scripts.take()),
         load_controls: Box::new(|_| Default::default()),
+        load_menus: Box::new(Default::default),
+        start_menu: None,
+        load_play: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();

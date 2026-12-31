@@ -4,14 +4,19 @@
 //! Which files the maps, groups, materials, models and weapons of a project name, for
 //! `check-project`, `remove-package` and `list-assets`.
 
+use std::collections::BTreeSet;
+
 use animations::AnimationSet;
 use assets::{Asset, Assets, Material, Name, Source};
+use audio_api::MusicFormats;
 use commands::Error;
-use content::Maps;
+use content::{Maps, OWN_TEXTURES};
 use controls::Controls;
 use map_api::{Brush, Format, Map};
-use project::{GroupPath, MAX_SETTINGS_BYTES, Project, Uses};
+use menus::Needed;
+use project::{GroupPath, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Uses};
 use script_api::MAX_SOURCE_BYTES;
+use settings::{GameSettings, Settings};
 use weapons::{Attack, Weapon};
 
 use crate::groups::read_group;
@@ -93,22 +98,117 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         uses.mistakes.extend(mistakes);
         let (_, mistakes) = project.read_view_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
+        let mut actions = BTreeSet::new();
         for file in controls {
-            uses.mistakes.extend(in_controls(project, &file).err());
+            match in_controls(project, &file) {
+                Ok(controls) => actions.extend(names_of(&controls)),
+                Err(error) => uses.mistakes.push(error),
+            }
         }
+        if project
+            .settings
+            .all_play()
+            .any(|play| play.controls.is_none())
+        {
+            actions.extend(names_of(&Controls::default()));
+        }
+        in_menus(
+            &mut uses,
+            project,
+            &actions,
+            &registry.take().unwrap_or_default(),
+        );
+        in_choices(&mut uses, project);
     }
     Ok(uses)
 }
 
+fn names_of(controls: &Controls) -> impl Iterator<Item = String> {
+    controls.actions().map(|(name, _)| name.to_string())
+}
+
+/// Also if only upper and lower case differ, which has a warning of its own.
+fn has_file(project: &Project, name: &str) -> bool {
+    let (Ok(name), files) = (Name::new(name), project.files()) else {
+        return false;
+    };
+    files.read(&name, 0) != Err(assets::Error::Missing) || files.real_name(&name).is_some()
+}
+
+/// The files of menus, and what they name.
+fn in_menus(uses: &mut Uses, project: &Project, actions: &BTreeSet<String>, music: &MusicFormats) {
+    let (menus, mistakes) = menus::load(Some(project));
+    uses.mistakes.extend(mistakes);
+    for (name, menu) in &menus {
+        for (line, needed) in menu.needs() {
+            let name_of_file = match needed {
+                Needed::Menu(name) => format!("menus/{name}.toml"),
+                Needed::Picture(name) => format!("textures/{name}.png"),
+                Needed::Sound(name) => format!("sounds/{name}.wav"),
+                Needed::Music(name) => format!("music/{name}.ogg"),
+                Needed::Map(name) => name.into(),
+                Needed::Setting(_) | Needed::Action(_) => continue,
+            };
+            uses.add(&format!("menus/{name}.toml"), line, name_of_file);
+        }
+    }
+    let settings = match GameSettings::of(project) {
+        Ok(settings) => Some(Settings::new(settings)),
+        Err(error) => {
+            uses.mistakes.push(error);
+            None
+        }
+    };
+    let has = |needed: Needed| match needed {
+        Needed::Menu(name) => has_file(project, &format!("menus/{name}.toml")),
+        Needed::Picture(name) => {
+            OWN_TEXTURES.contains(&name) || has_file(project, &format!("textures/{name}.png"))
+        }
+        Needed::Sound(name) => has_file(project, &format!("sounds/{name}.wav")),
+        Needed::Music(name) => {
+            let mut formats = music.0.iter();
+            formats.any(|format| has_file(project, &format!("music/{name}.{}", format.ending)))
+        }
+        Needed::Map(name) => has_file(project, name),
+        // Nobody knows those of a broken file.
+        Needed::Setting(name) => settings.as_ref().is_none_or(|all| all.get(name).is_some()),
+        Needed::Action(name) => actions.contains(name),
+    };
+    uses.mistakes.extend(menus::check(&menus, has));
+}
+
+/// The files that the settings of the project choose.
+fn in_choices(uses: &mut Uses, project: &Project) {
+    let mut names = BTreeSet::new();
+    let settings = &project.settings;
+    names.extend(settings.start_menu.iter().map(|name| ("menus", name)));
+    for play in settings.all_play() {
+        let menus = [&play.pause_menu, &play.loading_menu].into_iter();
+        names.extend(menus.flatten().map(|name| ("menus", name)));
+        names.extend(play.controls.iter().map(|name| ("controls", name)));
+    }
+    for (folder, name) in names {
+        let file = format!("{folder}/{}.toml", &**name);
+        if !has_file(project, &file) {
+            uses.mistakes.push(project::Error {
+                file: ProjectSettings::FILE.into(),
+                line: None,
+                message: format!("there is no {file}"),
+                fix: Some(format!("add {file}, or write another name")),
+            });
+        }
+        uses.add(ProjectSettings::FILE, None, file);
+    }
+}
+
 /// They name no files, but can have mistakes.
-fn in_controls(project: &Project, file: &str) -> Result<(), project::Error> {
+fn in_controls(project: &Project, file: &str) -> Result<Controls, project::Error> {
     let bytes = Name::new(file).and_then(|name| project.files().read(&name, MAX_SETTINGS_BYTES));
     let bytes = bytes.map_err(|error| mistake_in(file, error))?;
     Controls::read(&bytes).map_err(|error| project::Error {
         file: file.into(),
         ..error
-    })?;
-    Ok(())
+    })
 }
 
 fn in_map(

@@ -2,7 +2,15 @@
 
 A menu is a text file in the folder `menus` of a [project](projects.md). The engine has none of its own: the game chooses which there are, what is in them, how they look and what they do. [The settings of the project](projects.md#choices-for-all-maps-or-one) name those that open by themselves, such as when the game starts.
 
-**Not connected yet:** the crate `menus` reads and shows these files, but the game doesn't open them so far.
+They open by themselves in three places:
+
+- **Without a game:** the `start_menu`. It is always there, so neither Escape nor `close` leads out of it.
+- **While a map loads:** the `loading_menu`, until the map is there. This one stays as well. It is already open while the game connects to a server.
+- **While playing:** the `pause_menu`, when someone presses Escape.
+
+While a menu is open, the mouse is free, and nothing that someone presses reaches the game. After the last one, the game takes the mouse again. Everything else behind the menu goes on, unless the menu [`pauses`](#the-screen).
+
+Isotope reads the files again whenever the first menu opens, so you can change one while the game runs. One with a mistake is left out. The log says why, and `check-project` finds such mistakes, as well as names of missing files, settings and actions.
 
 This is a complete menu, `menus/pause.toml`:
 
@@ -63,9 +71,9 @@ A mistake, such as a setting that this page doesn't name, is reported with its l
 
 | Setting | Value | Without it |
 |---|---|---|
-| `pauses` | Whether the game stands still while the menu is open, also behind other menus opened from it. Only possible for someone who plays alone. | `false` |
+| `pauses` | Whether the game and its sounds stand still while the menu is open, also behind other menus opened from it. Only possible for someone who plays alone. | `false` |
 | `escape_closes` | Whether Escape, or the right button of a controller, goes back to the menu before | `true` |
-| `music` | A file in the folder `music`, without the ending. It also plays in menus opened from this one, unless they have their own. | |
+| `music` | A file in the folder `music`, without the ending. It also plays in menus opened from this one, unless they have their own. The music of the game waits meanwhile. | |
 | `background.color` | Lies over the game | |
 | `background.picture` | A file in the folder `textures`, without the ending. It covers the whole screen, and parts of it are cut off if the screen has another shape. | |
 | `sounds.move` | A file in the folder `sounds`, without the ending: heard when the focus moves | |
@@ -97,11 +105,11 @@ Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
 | Kind | Shows | Settings |
 |---|---|---|
 | `"text"` | A text. `\n` starts a new line. | `text` |
-| `"picture"` | A file in the folder `textures` | `picture`, and `height` if it should not be as wide as the panel |
+| `"picture"` | A file in the folder `textures`, or one of the engine's own textures | `picture`, and `height` if it should not be as wide as the panel |
 | `"space"` | Nothing | `height` |
 | `"button"` | A button | `text`, [`does`](#what-buttons-do), and maybe a question |
 | `"setting"` | A [setting](settings.md) and its value | `text`, `setting` |
-| `"key"` | An action and its key. Choosing it lets people press another key. | `action`; `text` instead of the name of the action; `waiting`, shown until a key is pressed, otherwise `...` |
+| `"key"` | An action and its [keys](controls.md). Choosing it lets people press another key, mouse button or button of a controller. Escape keeps the old one. | `action`; `text` instead of the name of the action; `waiting`, shown until a key is pressed, otherwise `...` |
 | `"saves"` | The saved games | [`does`](#saved-games), and maybe a question; `empty`, a text for when there are none |
 | `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
 
@@ -126,7 +134,7 @@ How a setting looks depends on what it is. One that is on or off has a box. A nu
 | `load`, `load NAME` | Goes on from the newest saved game, or from this one |
 | `delete NAME` | Deletes a saved game |
 | `press ACTION` | Presses the key of an action once |
-| `reset controls`, `reset settings` | Gives all keys or settings the values that the game chose |
+| `reset controls`, `reset settings` | Gives all keys, or all settings that a menu of the game shows, the values that the game chose |
 | `keep settings` | Keeps a setting that is [only being tried out](settings.md#settings-that-are-tried-out-first) |
 
 To make people confirm, add `asks` with the question, and `yes` and `no` with the two answers. `no` has the focus at first.
@@ -152,7 +160,7 @@ In the list of saved games, `load`, `save` and `delete` without a name are for t
 | `"playing"` | A game runs behind the menu |
 | `"not playing"` | None does |
 | `"has save"` | There is a saved game |
-| `"alone"` | Nobody else is in the game |
+| `"alone"` | A game runs, nobody else is in it, and nobody can join |
 
 ## Style
 
@@ -182,4 +190,17 @@ Any text can be a key instead, which the translations of the game will replace.
 
 ## For the engine
 
-`Menus` in `crates/menus` keeps the open menus. It gets everything else through its interface `Context`, and returns what people did. `menus::check` finds what menus name but the game doesn't have, such as `open` of a missing menu.
+`Menus` in `crates/menus` keeps the open menus. It gets everything else through its interface `Context`, and returns what people did. `menus::load` reads those of a project, and `menus::check` finds what they name but the game doesn't have.
+
+`Client` in `crates/game_client` shows them, and carries out `open`, `back`, `close`, `press`, `reset` and `keep`. The program around it does the rest:
+
+| Function of `Client` | What it is for |
+|---|---|
+| `open_start_menu` | Shows the start menu. Returns false if there is none that works. |
+| `take_requests` | What the program has to do now. Call it after every event and frame, because what a button does after `save` or `leave` waits for that. |
+| `ask` | For a request that comes from elsewhere, such as a script |
+| `set_saves`, `set_save_picture` | The saved games to show, and their pictures |
+| `tell` | Shows a text above everything, such as an error, for 6 seconds or until someone presses something |
+| `is_paused` | Whether the game stands still |
+
+During a pause, the client gives neither the session nor the server in the same program any time. Both see a clock that stands still, so they can't notice the pause.

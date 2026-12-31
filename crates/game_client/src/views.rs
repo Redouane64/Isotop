@@ -35,6 +35,20 @@ pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
     ui.fill(area, [217, 153, 51, 255]);
 }
 
+/// Tells the person something, above everything else.
+pub fn message(ui: &mut Ui, screen: Rect, text: &str) {
+    let style = TextStyle {
+        align: Align::Center,
+        ..Default::default()
+    };
+    let size = ui.measure(text, &style, 360.0);
+    let area = screen.shrink(MARGIN + 8.0).place(vec2(0.5, 0.0), size);
+    let back = area.shrink(-12.0);
+    ui.fill(back, [16, 18, 22, 255]);
+    ui.frame(back, 1.0, [217, 153, 51, 255]);
+    ui.text(area, text, &style);
+}
+
 /// Shows the middle of the screen, which is what the player looks at.
 pub fn crosshair(ui: &mut Ui, screen: Rect) {
     let cross = Cross {

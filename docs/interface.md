@@ -1,6 +1,6 @@
 # Text and interface
 
-The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, and the rest of the HUD, menus and console will. It looks the same with every renderer.
+The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, as do [menus](menus.md), and the rest of the HUD and the console will. It looks the same with every renderer.
 
 Nothing is kept between frames: the game says in every frame what is on the screen.
 
@@ -29,6 +29,8 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 | Keyboard | Arrow keys, Tab, Shift+Tab | Enter, Space | Escape |
 | Controller | Directional pad | Lower button | Right button |
 
+Call `ui.repeat(now)` before each frame, so that the arrow keys and the directional pad act again and again while someone holds them.
+
 `ui.is_back()` says whether someone asked to go back. `ui.set_focus("name")` moves the focus, such as to the text field of a chat that just opened.
 
 For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen. For something with a value, such as a slider, `ui.interact_steps` also counts how often the left and right keys were pressed, and `ui.drag()` says where the mouse went. `ui.interact_text` and `ui.edited_text` are a text field without a look.
@@ -37,7 +39,7 @@ For something that looks different, draw it yourself and call `ui.interact(id, r
 
 [Menus](menus.md) are made of these. Games describe them in files.
 
-The loading screen, the crosshair and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. [Menus](menus.md) will.
+The game passes events to `ui` only while a menu is open. The loading screen, the crosshair and the debug view have nothing to choose.
 
 Not there yet:
 

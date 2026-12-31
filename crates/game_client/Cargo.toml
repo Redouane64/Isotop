@@ -23,6 +23,7 @@ hitboxes.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_visibility.workspace = true
+menus.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
 platform_api.workspace = true

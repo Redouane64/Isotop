@@ -93,6 +93,11 @@ impl ProjectSettings {
         }
     }
 
+    /// What the game chose for all maps, and then for single ones.
+    pub fn all_play(&self) -> impl Iterator<Item = &Play> {
+        [&self.play].into_iter().chain(self.maps.values())
+    }
+
     /// Largest width and height of a texture in a map. Larger ones are reduced.
     pub fn texture_size(&self) -> u32 {
         self.texture_size

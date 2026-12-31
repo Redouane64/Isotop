@@ -6,6 +6,11 @@
 use crate::Rect;
 use glam::{Vec2, vec2};
 use platform_api::{ControllerButton, Event, Key, MouseButton};
+use std::time::Duration;
+
+/// How long an arrow is held until it repeats, and then the time between two.
+const REPEAT_AFTER: Duration = Duration::from_millis(400);
+const REPEAT_EVERY: Duration = Duration::from_millis(60);
 
 /// What happened to something that can have the focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,10 +70,36 @@ pub struct Input {
     /// The focus moved to something that may be out of sight.
     is_moved: bool,
     is_shift_down: bool,
+    /// The arrow that was pressed last and is still held, and when it repeats.
+    arrow: Option<(Event, Option<Duration>)>,
 }
 
 impl Input {
     pub fn event(&mut self, event: &Event) {
+        if let Some((arrow, pressed)) = arrow(event) {
+            if pressed {
+                self.arrow = Some((arrow, None));
+            } else {
+                self.arrow.take_if(|(held, _)| *held == arrow);
+            }
+        }
+        self.act(event);
+    }
+
+    pub fn repeat(&mut self, now: Duration) {
+        let Some((arrow, next)) = &mut self.arrow else {
+            return;
+        };
+        let at = *next.get_or_insert(now + REPEAT_AFTER);
+        if now >= at {
+            // Not more often than there are frames.
+            *next = Some(now + REPEAT_EVERY);
+            let arrow = *arrow;
+            self.act(&arrow);
+        }
+    }
+
+    fn act(&mut self, event: &Event) {
         match *event {
             Event::PointerMoved { x, y } => {
                 self.pointer = vec2(x, y);
@@ -128,6 +159,7 @@ impl Input {
             Event::FocusLost => {
                 self.held = None;
                 self.is_shift_down = false;
+                self.arrow = None;
             }
             _ => {}
         }
@@ -272,5 +304,28 @@ impl Input {
         if self.is_moved {
             self.focus = self.items.first().map(|item| item.id.clone());
         }
+    }
+}
+
+/// The press of an arrow or a direction of the controller, and whether this event is it
+/// or its end.
+fn arrow(event: &Event) -> Option<(Event, bool)> {
+    use ControllerButton as Pad;
+    match *event {
+        Event::Key {
+            key: key @ (Key::Up | Key::Down | Key::Left | Key::Right),
+            pressed,
+        } => Some((Event::Key { key, pressed: true }, pressed)),
+        Event::Controller {
+            button: button @ (Pad::Up | Pad::Down | Pad::Left | Pad::Right),
+            pressed,
+        } => {
+            let press = Event::Controller {
+                button,
+                pressed: true,
+            };
+            Some((press, pressed))
+        }
+        _ => None,
     }
 }

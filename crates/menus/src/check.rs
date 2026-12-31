@@ -8,9 +8,11 @@ use requests::Request;
 
 use crate::file::{Kind, Menu, Step};
 
-/// Something outside of the menus that one of them names.
+/// Something that a menu names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Needed<'a> {
+    /// Without the folder and the ending.
+    Menu(&'a str),
     /// A file in the folder `textures`, `sounds` or `music`, without its ending.
     Picture(&'a str),
     Sound(&'a str),
@@ -21,16 +23,59 @@ pub enum Needed<'a> {
     Action(&'a str),
 }
 
+impl Menu {
+    /// Everything that it names, with the lines of its parts.
+    pub fn needs(&self) -> Vec<(Option<usize>, Needed<'_>)> {
+        let mut needs = Vec::new();
+        let picture = self.background.picture.as_deref();
+        needs.extend(picture.map(Needed::Picture));
+        needs.extend(self.music.as_deref().map(Needed::Music));
+        let sounds = [&self.sounds.moved, &self.sounds.choose];
+        needs.extend(sounds.into_iter().flatten().map(|name| Needed::Sound(name)));
+        let mut needs: Vec<_> = needs.into_iter().map(|needed| (None, needed)).collect();
+        for part in self.parts() {
+            let line = Some(self.line(part));
+            let mut asked: Vec<&Request> = Vec::new();
+            match &part.get_ref().kind {
+                Kind::Picture { name, .. } => needs.push((line, Needed::Picture(name))),
+                Kind::Setting { name, .. } => needs.push((line, Needed::Setting(name))),
+                Kind::Key { action, .. } => needs.push((line, Needed::Action(action))),
+                Kind::Button { does, .. } => asked.extend(does),
+                Kind::Saves { does, .. } => {
+                    asked.extend(does.iter().filter_map(|step| match step {
+                        Step::Ask(request) => Some(request),
+                        Step::SaveIt | Step::DeleteIt => None,
+                    }))
+                }
+                Kind::Text(_) | Kind::Space(_) | Kind::Progress(_) => {}
+            }
+            needs.extend(asked.into_iter().filter_map(|request| {
+                let needed = match request {
+                    Request::Open(menu) => Needed::Menu(menu),
+                    Request::Play(Some(map)) => Needed::Map(map),
+                    Request::Press(action) => Needed::Action(action),
+                    _ => return None,
+                };
+                Some((line, needed))
+            }));
+        }
+        needs
+    }
+}
+
 /// Finds what menus name but the game doesn't have. `menus` have their names without
-/// the folder and the ending, and `has` says what there is besides them.
+/// the folder and the ending, and `has` says what there is besides them. It is also
+/// asked for menus that are missing here, because their files may have a mistake.
 pub fn check(menus: &BTreeMap<String, Menu>, has: impl Fn(Needed) -> bool) -> Vec<Error> {
     let mut mistakes = Vec::new();
     for (name, menu) in menus {
-        let mut need = |line: Option<usize>, needed: Needed| {
-            if has(needed) {
-                return;
+        for (line, needed) in menu.needs() {
+            let is_there = matches!(needed, Needed::Menu(other) if menus.contains_key(other));
+            if is_there || has(needed) {
+                continue;
             }
             let (message, fix) = match needed {
+                Needed::Menu(name) => missing_file("menus", name, "toml"),
                 Needed::Picture(name) => missing_file("textures", name, "png"),
                 Needed::Sound(name) => missing_file("sounds", name, "wav"),
                 Needed::Music(name) => missing_file("music", name, "ogg"),
@@ -42,59 +87,6 @@ pub fn check(menus: &BTreeMap<String, Menu>, has: impl Fn(Needed) -> bool) -> Ve
                 Needed::Action(name) => missing("action", name),
             };
             mistakes.push(mistake(name, line, message, fix));
-        };
-        if let Some(picture) = &menu.background.picture {
-            need(None, Needed::Picture(picture));
-        }
-        if let Some(music) = &menu.music {
-            need(None, Needed::Music(music));
-        }
-        for sound in [&menu.sounds.moved, &menu.sounds.choose]
-            .into_iter()
-            .flatten()
-        {
-            need(None, Needed::Sound(sound));
-        }
-        let mut opened = Vec::new();
-        for part in menu.parts() {
-            let line = Some(menu.line(part));
-            let does: Vec<&Request> = match &part.get_ref().kind {
-                Kind::Picture { name, .. } => {
-                    need(line, Needed::Picture(name));
-                    continue;
-                }
-                Kind::Setting { name, .. } => {
-                    need(line, Needed::Setting(name));
-                    continue;
-                }
-                Kind::Key { action, .. } => {
-                    need(line, Needed::Action(action));
-                    continue;
-                }
-                Kind::Button { does, .. } => does.iter().collect(),
-                Kind::Saves { does, .. } => {
-                    let asked = does.iter().filter_map(|step| match step {
-                        Step::Ask(request) => Some(request),
-                        Step::SaveIt | Step::DeleteIt => None,
-                    });
-                    asked.collect()
-                }
-                Kind::Text(_) | Kind::Space(_) | Kind::Progress(_) => continue,
-            };
-            for request in does {
-                match request {
-                    Request::Open(other) => opened.push((line, other)),
-                    Request::Play(Some(map)) => need(line, Needed::Map(map)),
-                    Request::Press(action) => need(line, Needed::Action(action)),
-                    _ => {}
-                }
-            }
-        }
-        for (line, other) in opened {
-            if !menus.contains_key(&**other) {
-                let (message, fix) = missing_file("menus", other, "toml");
-                mistakes.push(mistake(name, line, message, fix));
-            }
         }
     }
     mistakes

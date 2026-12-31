@@ -23,6 +23,7 @@ mod news;
 pub mod outlines;
 pub mod pieces;
 pub mod scene;
+mod screens;
 pub mod session;
 mod shapes;
 mod sky;
@@ -46,18 +47,20 @@ use hands::Hands;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
+use menus::{Did, Menu, Save, State};
 use net_api::Transport;
 use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
-use project::ShortName;
+use project::{Play, ShortName};
 use render_api::{Frame, Image, RenderError, Renderer, Target};
 use requests::Request;
 use scene::{Figure, Scene};
+use screens::{Known, Screens};
 use session::{Session, SessionError};
 use settings::Settings;
 use sounds::Sounds;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
@@ -78,6 +81,8 @@ pub use views::crosshair;
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
+/// Nobody asks for more between two frames.
+const MAX_REQUESTS: usize = 64;
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -92,6 +97,12 @@ pub type Companion = Box<dyn FnMut(Duration)>;
 pub type LoadViewScripts = Box<dyn Fn(&str) -> ViewScripts>;
 /// Loads the keys for a map, by the name a server gives, or those for all maps.
 pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
+
+/// Loads the menus of the game, by name. This happens again whenever the first one opens,
+/// so that a change of their files shows.
+pub type LoadMenus = Box<dyn Fn() -> BTreeMap<String, Menu>>;
+/// Says what the game chose for a map, by the name a server gives, or for all maps.
+pub type LoadPlay = Box<dyn Fn(Option<&str>) -> Play>;
 
 /// What stays the same from one game to the next.
 pub struct Config {
@@ -108,6 +119,10 @@ pub struct Config {
     pub settings: Settings,
     pub load_view_scripts: LoadViewScripts,
     pub load_controls: LoadControls,
+    pub load_menus: LoadMenus,
+    /// See [`Client::open_start_menu`].
+    pub start_menu: Option<ShortName>,
+    pub load_play: LoadPlay,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
 }
@@ -141,7 +156,10 @@ pub struct Client {
     load_map: Rc<LoadMap>,
     load_view_scripts: LoadViewScripts,
     load_controls: LoadControls,
+    load_play: LoadPlay,
+    start_menu: Option<ShortName>,
     game: Option<Present>,
+    clock: Clock,
     /// The window has not been told yet that a game began or ended.
     is_new: bool,
     assets: Arc<Assets>,
@@ -155,7 +173,14 @@ pub struct Client {
     debug_view: DebugView,
     camera: Chosen,
     keys: Keys,
+    screens: Screens,
+    /// Whether a menu was open when the window heard of it last.
+    has_menu: bool,
+    /// What the game asked for, in this order.
+    asked: VecDeque<Request>,
     looking: bool,
+    /// The person went to another window, and has pressed nothing in this one since.
+    is_away: bool,
     /// See [`Client::end_on_escape`].
     is_trial: bool,
     chosen: Choices,
@@ -163,8 +188,28 @@ pub struct Client {
     pitch: f32,
 }
 
+/// The time of the games, which stands still during a pause. So nothing in them notices
+/// one.
+#[derive(Default)]
+struct Clock {
+    time: Duration,
+    /// By the clock of the platform.
+    last: Duration,
+}
+
+impl Clock {
+    fn follow(&mut self, now: Duration, is_paused: bool) -> Duration {
+        let passed = now.saturating_sub(std::mem::replace(&mut self.last, now));
+        if !is_paused {
+            self.time += passed;
+        }
+        self.time
+    }
+}
+
 impl Client {
-    /// Without a game, the window stays black until [`Client::join`].
+    /// Without a game, the window stays black until [`Client::join`] or
+    /// [`Client::open_start_menu`].
     pub fn new(config: Config) -> Result<Self, Box<dyn Error>> {
         let own_font = (*Font::built_in()).clone();
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
@@ -179,7 +224,13 @@ impl Client {
             load_view_scripts: config.load_view_scripts,
             keys: Keys::new((config.load_controls)(None)),
             load_controls: config.load_controls,
+            load_play: config.load_play,
+            start_menu: config.start_menu,
+            screens: Screens::new(config.load_menus),
+            has_menu: false,
+            asked: VecDeque::new(),
             game: None,
+            clock: Clock::default(),
             is_new: true,
             sounds,
             assets: Arc::new(config.assets),
@@ -191,6 +242,7 @@ impl Client {
             debug_view: DebugView::default(),
             camera: Chosen::new(&config.cameras),
             looking: false,
+            is_away: false,
             is_trial: false,
             chosen,
             yaw: 0.0,
@@ -198,8 +250,9 @@ impl Client {
         })
     }
 
-    /// Starts to join a game, instead of the present one. What the player holds down and
-    /// the camera they chose stay. After an error, the present game goes on.
+    /// Starts to join a game, instead of the present one, and closes all menus. What the
+    /// player holds down and the camera they chose stay. After an error, everything goes
+    /// on as before.
     ///
     /// Later problems come from [`App::frame`]. If one is a [`SessionError`], only the
     /// game has ended: the client can [`leave`](Self::leave) or join another.
@@ -221,15 +274,52 @@ impl Client {
             effects: Effects::default(),
             hands: Hands::default(),
         });
+        let menu = (self.load_play)(None).loading_menu;
+        self.screens.show_only(menu.as_ref(), true);
         Ok(())
     }
 
-    /// Ends the present game, if there is one. The window stays.
+    /// Ends the present game, if there is one, and closes all menus. The window stays.
     pub fn leave(&mut self) {
         self.end_game();
+        self.screens.show_only(None, true);
         self.keys.release_all();
         self.keys.controls = (self.load_controls)(None);
         self.looking = false;
+    }
+
+    /// Shows only the menu that the project chose for the time without a game. Returns
+    /// false if there is none, or if its file has a mistake.
+    pub fn open_start_menu(&mut self) -> bool {
+        self.start_menu.is_some() && self.screens.show_only(self.start_menu.as_ref(), true)
+    }
+
+    /// The saved games that menus show, in this order. Their pictures come with
+    /// [`set_save_picture`](Self::set_save_picture).
+    pub fn set_saves(&mut self, saves: Vec<Save>) {
+        self.screens.set_saves(saves);
+    }
+
+    /// Call it after [`set_saves`](Self::set_saves), which forgets all pictures.
+    pub fn set_save_picture(&mut self, save: ShortName, picture: Image) {
+        self.screens.set_save_picture(save, picture);
+    }
+
+    /// Shows a text above everything else, for some seconds or until the person presses
+    /// something. The game can translate it.
+    pub fn tell(&mut self, text: impl Into<String>) {
+        self.screens.tell(text.into());
+    }
+
+    /// Whether the game stands still, because an open menu wants it to and the player is
+    /// alone.
+    pub fn is_paused(&self) -> bool {
+        self.scene().is_some() && self.screens.menus().pauses() && self.is_alone()
+    }
+
+    fn is_alone(&self) -> bool {
+        let game = self.game.as_ref();
+        game.is_some_and(|game| game.companion.is_some() && game.session.is_alone())
     }
 
     /// Tells the server that the player leaves, and stores their settings. What they saw
@@ -323,9 +413,82 @@ impl Client {
         self.begin(does)
     }
 
-    /// What the player asked for with keys since the last time, for the program to do.
+    /// Does what the game asks for, such as a script, in its turn: at once or in the next
+    /// frame, or [`take_requests`](Self::take_requests) returns it.
+    pub fn ask(&mut self, request: Request) {
+        if self.asked.len() < MAX_REQUESTS {
+            self.asked.push_back(request);
+        }
+    }
+
+    /// What the player asked for with keys and menus, for the program to do now. The
+    /// client does the rest by itself, such as opening a menu. If that comes later in the
+    /// list of a button, it waits until the program has taken what is before it, so call
+    /// this after every event and frame.
     pub fn take_requests(&mut self) -> Vec<Request> {
-        self.keys.take_requests()
+        let own = self.asked.iter().position(is_own);
+        let end = own.unwrap_or(self.asked.len());
+        self.asked.drain(..end).collect()
+    }
+
+    /// Does what the client can do itself, up to the first request for the program.
+    fn carry_out(&mut self) -> AppResult<()> {
+        while let Some(request) = self.asked.pop_front_if(|request| is_own(request)) {
+            match &request {
+                Request::Press(action) => self.press(action)?,
+                Request::ResetControls => self.reset_controls(),
+                Request::ResetSettings => {
+                    for name in self.screens.menus().settings() {
+                        // A menu can name one that the game doesn't have.
+                        let _ = self.chosen.settings.reset(name);
+                    }
+                }
+                Request::KeepSettings => self.chosen.settings.keep(),
+                _ => {
+                    self.screens.handle(&request);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Carries out what the person did in a menu.
+    fn act(&mut self, did: Vec<Did>, now: Duration) -> AppResult<()> {
+        for did in did {
+            match did {
+                Did::Asked(request) => self.ask(request),
+                Did::Changed { setting, value } => {
+                    let changed = self.chosen.settings.change(&setting, value, now);
+                    if let Err(error) = changed {
+                        tracing::warn!(setting = &*setting, %error, "a setting stays as it is");
+                    }
+                }
+                Did::ChangeKey(action) => self.screens.wait_for_key(&mut self.ui, action),
+                Did::Heard(sound) => self.sounds.play_menu(&self.assets, &sound)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Frees the mouse for the first menu, and takes it again after the last one.
+    fn follow_menus(&mut self, window: &mut dyn Window) {
+        let is_open = self.screens.menus().is_open();
+        if std::mem::replace(&mut self.has_menu, is_open) == is_open {
+            return;
+        }
+        self.screens.start_anew(&mut self.ui);
+        if is_open {
+            self.keys.release_all();
+        }
+        let looking = !is_open && !self.is_away;
+        match self.scene() {
+            Some(_) => self.look(window, looking),
+            // It counts as soon as there is something to see.
+            None => {
+                self.looking = looking;
+                window.capture_mouse(false);
+            }
+        }
     }
 
     /// What the player does now of the actions that only the game knows.
@@ -336,8 +499,11 @@ impl Client {
         }
     }
 
-    /// What the player notices as soon as they press a key.
+    /// What follows as soon as an action is pressed.
     fn begin(&mut self, does: Option<Does>) -> AppResult<()> {
+        for request in self.keys.take_requests() {
+            self.ask(request);
+        }
         match does.filter(|_| self.scene().is_some()) {
             Some(Does::Use) => self.sounds.use_key()?,
             Some(Does::NextCamera) => self.camera.next(),
@@ -433,6 +599,8 @@ impl Client {
             (self.yaw, self.pitch) = (yaw, pitch.clamp(-MAX_PITCH, MAX_PITCH));
             game.view_scripts = (self.load_view_scripts)(name);
             self.keys.controls = (self.load_controls)(Some(name));
+            let menu = (self.load_play)(Some(name)).loading_menu;
+            self.screens.show_only(menu.as_ref(), true);
             let loading = Loading::start(map.clone(), self.assets.clone());
             game.loading = Some(loading.map_err(|e| SessionError::Loading(e.to_string()))?);
         }
@@ -441,7 +609,11 @@ impl Client {
             if let Some(renderer) = &mut self.renderer {
                 game.scene = Some(Scene::new(renderer.as_mut(), contents)?);
             }
-            self.look(window, self.looking);
+            self.screens.show_only(None, false);
+            match self.has_menu {
+                true => self.follow_menus(window),
+                false => self.look(window, self.looking),
+            }
         } else if let Some(percent) = game.loading.as_mut().and_then(Loading::new_percent) {
             window.set_title(&format!("{} - loading {percent}%", self.title));
         }
@@ -451,6 +623,10 @@ impl Client {
     fn look(&mut self, window: &mut dyn Window, looking: bool) {
         self.looking = looking;
         window.capture_mouse(looking);
+        if self.has_menu {
+            window.set_title(&self.title);
+            return;
+        }
         let hint = match (looking, self.is_trial) {
             (true, _) => "Esc frees the mouse",
             (false, false) => "click to look around",
@@ -472,14 +648,30 @@ impl Client {
         }
     }
 
-    /// The picture without a game.
-    fn show_nothing(&mut self, window: &dyn Window) -> Result<(), RenderError> {
+    /// The picture without a game. Returns what the person did in a menu.
+    fn show_nothing(&mut self, window: &dyn Window, now: Duration) -> AppResult<Vec<Did>> {
         let Some(renderer) = &mut self.renderer else {
-            return Ok(());
+            return Ok(Vec::new());
         };
-        self.ui
+        self.sounds.refresh()?;
+        if self.font.refresh() {
+            self.ui.set_font(self.font.get().clone());
+        }
+        let screen = self
+            .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
-        let overlay = self.ui.finish(renderer.as_mut())?;
+        let known = Known {
+            state: State::default(),
+            loading: 0.0,
+            settings: &self.chosen.settings,
+            controls: &self.keys.controls,
+        };
+        let renderer = renderer.as_mut();
+        let ui = &mut self.ui;
+        let did = self
+            .screens
+            .draw(ui, screen, renderer, &self.assets, known, now)?;
+        let overlay = self.ui.finish(renderer)?;
         renderer.render(&Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
             fog: None,
@@ -489,128 +681,59 @@ impl Client {
             draws: &[],
             overlay,
         })?;
-        renderer.present()
-    }
-}
-
-/// The same command for a player who looks elsewhere but walks the same way.
-fn looking(command: Command, yaw: f32, pitch: f32) -> Command {
-    let (sin, cos) = (command.yaw - yaw).sin_cos();
-    let way = vec2(command.forward.into(), command.side.into());
-    // Diagonally, both can be at their most. No player gets faster by that.
-    let way = way.clamp_length_max(RUN.into());
-    Command {
-        forward: (way.x * cos + way.y * sin).round() as i8,
-        side: (way.y * cos - way.x * sin).round() as i8,
-        yaw,
-        pitch,
-        ..command
-    }
-}
-
-impl App for Client {
-    fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
-        let target = window.target();
-        self.size = target.size();
-        let renderer = (self.open_renderer)(target)?;
-        let info = renderer.info();
-        tracing::info!(
-            renderer = info.backend,
-            device = info.device,
-            "renderer ready"
-        );
-        self.renderer = Some(renderer);
-        self.announce(window);
-        Ok(())
+        renderer.present()?;
+        Ok(did)
     }
 
-    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
-        match event {
-            Event::Resized { width, height } => {
-                self.size = [width, height];
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(width, height)?;
-                }
-            }
-            Event::Key {
-                key: Key::Escape,
-                pressed: true,
-            } if self.is_trial && !self.looking => {
-                self.say_goodbye();
-                return Ok(Flow::Exit);
-            }
-            Event::CloseRequested => {
-                self.say_goodbye();
-                return Ok(Flow::Exit);
-            }
-            _ if self.game.is_none() => {}
-            Event::Key {
-                key: Key::Escape,
-                pressed: true,
-            } => self.look(window, false),
-            Event::Key {
-                key: DEBUG_KEY,
-                pressed: true,
-            } => self.debug_view.is_on = !self.debug_view.is_on,
-            Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
-            Event::Key { .. } | Event::MouseButton { .. } | Event::Controller { .. } => {
-                match keys::key_of(&event) {
-                    Some((key, true)) => {
-                        let does = self.keys.press(key);
-                        self.begin(does)?;
-                    }
-                    Some((key, false)) => self.keys.release(key),
-                    None => {}
-                }
-            }
-            Event::Scrolled { dy, .. } => {
-                if self.looking
-                    && let Some(key) = self.keys.turn_wheel(dy)
-                {
-                    let does = self.keys.press(key);
-                    self.keys.release(key);
-                    self.begin(does)?;
-                }
-            }
-            Event::PointerMoved { .. } | Event::Typed(_) | Event::Shortcut(_) => {}
-            Event::MouseMoved { dx, dy } => {
-                if self.looking {
-                    // Wrapping keeps the angle precise after many turns.
-                    let [turn, tilt] = self.chosen.mouse_speed;
-                    self.yaw = (self.yaw - dx * turn).rem_euclid(TAU);
-                    self.pitch = (self.pitch - dy * tilt).clamp(-MAX_PITCH, MAX_PITCH);
-                }
-            }
-            Event::FocusLost => {
-                self.keys.release_all();
-                if self.looking {
-                    self.look(window, false);
-                }
-            }
-        }
-        Ok(Flow::Continue)
-    }
-
-    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
-        self.announce(window);
-        self.chosen.apply(window, &mut self.sounds, now);
-        let command = self.command();
-        let Some(game) = &mut self.game else {
-            self.show_nothing(window)?;
-            return Ok(Flow::Continue);
+    /// Takes an event while a menu is open. Nothing of it reaches the game.
+    fn in_menu(&mut self, event: &Event) {
+        let Some((action, key)) = self.screens.event(&mut self.ui, event) else {
+            return;
         };
-        if let Some(companion) = &mut game.companion {
-            companion(now);
+        if let Err(refused) = self.change_key(&action, key) {
+            self.tell(refused.to_string());
         }
-        let last = game.session.last_command();
-        game.session.update(now, command)?;
-        if game.session.last_command() != last || game.session.is_waiting(now) {
-            self.keys.end_taps();
+    }
+
+    /// Escape was pressed while no menu is open.
+    fn pause(&mut self, window: &mut dyn Window) {
+        let name = match self.scene() {
+            Some(_) => self.session().and_then(Session::map_name),
+            None => None,
+        };
+        let menu = name.and_then(|name| (self.load_play)(Some(name)).pause_menu);
+        let is_open = menu.is_some_and(|menu| {
+            self.screens.handle(&Request::Open(menu));
+            self.screens.menus().is_open()
+        });
+        if !is_open {
+            self.look(window, false);
         }
-        self.load(window)?;
+    }
+
+    fn game_frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Vec<Did>> {
+        let is_paused = self.is_paused();
+        self.sounds.pause(is_paused);
+        let real_time = now;
+        let now = self.clock.follow(now, is_paused);
+        let command = self.command();
+        if let Some(game) = &mut self.game
+            && !is_paused
+        {
+            if let Some(companion) = &mut game.companion {
+                companion(now);
+            }
+            let last = game.session.last_command();
+            game.session.update(now, command)?;
+            if game.session.last_command() != last || game.session.is_waiting(now) {
+                self.keys.end_taps();
+            }
+            self.load(window)?;
+        }
+        let is_alone = self.is_alone();
         let seen = self.see(now);
         let (Some(renderer), Some(game)) = (&mut self.renderer, &mut self.game) else {
-            return Ok(Flow::Continue);
+            return Ok(Vec::new());
         };
         if let Some(scene) = &mut game.scene {
             scene.refresh(renderer.as_mut(), &self.assets)?;
@@ -627,8 +750,12 @@ impl App for Client {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
-                views::crosshair(&mut self.ui, screen);
-                if self.chosen.use_hint
+                let is_free = !self.screens.menus().is_open();
+                if is_free {
+                    views::crosshair(&mut self.ui, screen);
+                }
+                if is_free
+                    && self.chosen.use_hint
                     && game.session.usable().is_some()
                     && let Some(key) = self.keys.controls.now().key_that(Does::Use)
                 {
@@ -698,13 +825,35 @@ impl App for Client {
                 game.session.take_steps(now);
                 game.session.take_breaks();
                 game.session.take_effects();
-                if let Some(loading) = &game.loading {
+                if let Some(loading) = &game.loading
+                    && !self.screens.menus().is_open()
+                {
                     views::loading(&mut self.ui, screen, loading.progress());
                 }
                 (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
         };
-        self.debug_view.count_frame(now);
+        let known = Known {
+            state: State {
+                is_playing: true,
+                is_alone,
+            },
+            loading: match (&game.scene, &game.loading) {
+                (Some(_), _) => 1.0,
+                (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
+            },
+            settings: &self.chosen.settings,
+            controls: &self.keys.controls,
+        };
+        let did = self.screens.draw(
+            &mut self.ui,
+            screen,
+            renderer.as_mut(),
+            &self.assets,
+            known,
+            real_time,
+        )?;
+        self.debug_view.count_frame(real_time);
         let position = game.session.player().map(|player| player.position);
         self.debug_view.draw(&mut self.ui, screen, position);
         let overlay = self.ui.finish(renderer.as_mut())?;
@@ -718,6 +867,158 @@ impl App for Client {
             overlay,
         })?;
         renderer.present()?;
+        Ok(did)
+    }
+}
+
+/// Whether the client carries it out itself.
+fn is_own(request: &Request) -> bool {
+    match request {
+        Request::Open(_)
+        | Request::Back
+        | Request::Close
+        | Request::Press(_)
+        | Request::ResetControls
+        | Request::ResetSettings
+        | Request::KeepSettings => true,
+        Request::Play(_)
+        | Request::Join(_)
+        | Request::Leave
+        | Request::Quit
+        | Request::Save(_)
+        | Request::Load(_)
+        | Request::Delete(_) => false,
+    }
+}
+
+/// The same command for a player who looks elsewhere but walks the same way.
+fn looking(command: Command, yaw: f32, pitch: f32) -> Command {
+    let (sin, cos) = (command.yaw - yaw).sin_cos();
+    let way = vec2(command.forward.into(), command.side.into());
+    // Diagonally, both can be at their most. No player gets faster by that.
+    let way = way.clamp_length_max(RUN.into());
+    Command {
+        forward: (way.x * cos + way.y * sin).round() as i8,
+        side: (way.y * cos - way.x * sin).round() as i8,
+        yaw,
+        pitch,
+        ..command
+    }
+}
+
+impl App for Client {
+    fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        let target = window.target();
+        self.size = target.size();
+        let renderer = (self.open_renderer)(target)?;
+        let info = renderer.info();
+        tracing::info!(
+            renderer = info.backend,
+            device = info.device,
+            "renderer ready"
+        );
+        self.renderer = Some(renderer);
+        self.announce(window);
+        Ok(())
+    }
+
+    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        if let Event::Key { pressed: true, .. }
+        | Event::MouseButton { pressed: true, .. }
+        | Event::Controller { pressed: true, .. } = event
+        {
+            self.is_away = false;
+            self.screens.hide_message();
+        }
+        self.is_away |= event == Event::FocusLost;
+        match event {
+            Event::Resized { width, height } => {
+                self.size = [width, height];
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize(width, height)?;
+                }
+            }
+            Event::CloseRequested => {
+                self.say_goodbye();
+                return Ok(Flow::Exit);
+            }
+            _ if self.screens.menus().is_open() => self.in_menu(&event),
+            // So that a menu knows where it is as soon as it opens.
+            Event::PointerMoved { .. } => self.ui.event(&event),
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            } if self.is_trial && !self.looking => {
+                self.say_goodbye();
+                return Ok(Flow::Exit);
+            }
+            _ if self.game.is_none() => {}
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            } => self.pause(window),
+            Event::Key {
+                key: DEBUG_KEY,
+                pressed: true,
+            } => self.debug_view.is_on = !self.debug_view.is_on,
+            Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
+            Event::Key { .. } | Event::MouseButton { .. } | Event::Controller { .. } => {
+                match keys::key_of(&event) {
+                    Some((key, true)) => {
+                        let does = self.keys.press(key);
+                        self.begin(does)?;
+                    }
+                    Some((key, false)) => self.keys.release(key),
+                    None => {}
+                }
+            }
+            Event::Scrolled { dy, .. } => {
+                if self.looking
+                    && let Some(key) = self.keys.turn_wheel(dy)
+                {
+                    let does = self.keys.press(key);
+                    self.keys.release(key);
+                    self.begin(does)?;
+                }
+            }
+            Event::Typed(_) | Event::Shortcut(_) => {}
+            Event::MouseMoved { dx, dy } => {
+                if self.looking {
+                    // Wrapping keeps the angle precise after many turns.
+                    let [turn, tilt] = self.chosen.mouse_speed;
+                    self.yaw = (self.yaw - dx * turn).rem_euclid(TAU);
+                    self.pitch = (self.pitch - dy * tilt).clamp(-MAX_PITCH, MAX_PITCH);
+                }
+            }
+            Event::FocusLost => {
+                self.keys.release_all();
+                if self.looking {
+                    self.look(window, false);
+                }
+            }
+        }
+        self.carry_out()?;
+        self.follow_menus(window);
+        Ok(Flow::Continue)
+    }
+
+    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        self.announce(window);
+        // What had to wait for the program.
+        self.carry_out()?;
+        self.follow_menus(window);
+        self.chosen.apply(window, &mut self.sounds, now);
+        self.ui.repeat(now);
+        let music = self.screens.menus().music();
+        self.sounds.play_menu_music(&self.assets, music)?;
+        let did = match self.game {
+            Some(_) => self.game_frame(window, now)?,
+            None => self.show_nothing(window, now)?,
+        };
+        self.screens.end_frame(&mut self.ui);
+        self.act(did, now)?;
+        self.carry_out()?;
+        self.follow_menus(window);
         Ok(Flow::Continue)
     }
 

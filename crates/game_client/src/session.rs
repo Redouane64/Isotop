@@ -269,6 +269,11 @@ impl Session {
         self.world.as_ref()?.player.as_ref()?.touched.ground
     }
 
+    /// Whether nobody else was in the game at the last word of the server.
+    pub fn is_alone(&self) -> bool {
+        self.world.as_ref().is_none_or(|w| w.others.is_empty())
+    }
+
     /// Whether the connection is so bad that the player cannot move for now.
     pub fn is_waiting(&self, now: Duration) -> bool {
         self.world.as_ref().is_some_and(|w| w.is_waiting(now))

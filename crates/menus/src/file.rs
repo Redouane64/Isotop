@@ -548,6 +548,13 @@ impl Menu {
         background.into_iter().chain(parts)
     }
 
+    pub(crate) fn settings(&self) -> impl Iterator<Item = &ShortName> {
+        self.parts().filter_map(|part| match &part.get_ref().kind {
+            Kind::Setting { name, .. } => Some(name),
+            _ => None,
+        })
+    }
+
     /// Where a part is in the file, counted from 1.
     pub(crate) fn line(&self, part: &Spanned<Part>) -> usize {
         let start = part.span().start;

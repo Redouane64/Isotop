@@ -21,6 +21,7 @@ game_shared.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
 map_api.workspace = true
+menus.workspace = true
 modules.workspace = true
 net_api.workspace = true
 physics_api.workspace = true

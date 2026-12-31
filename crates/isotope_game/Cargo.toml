@@ -67,6 +67,7 @@ hitboxes.workspace = true
 isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
 map_api.workspace = true
 map_build.workspace = true
+menus.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
 platform_test.workspace = true

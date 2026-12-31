@@ -205,6 +205,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to controls::file::Controls::read",
     ),
     (
+        "isotope_editor::names::has_file",
+        "looks only whether the file is there",
+    ),
+    (
+        "menus::load::read",
+        "leaves the file to menus::file::Menu::read",
+    ),
+    (
         "isotope_editor::names::in_controls",
         "leaves the file to controls::file::Controls::read",
     ),

@@ -375,6 +375,9 @@ impl Played {
             settings: Default::default(),
             load_view_scripts: Box::new(|_| Default::default()),
             load_controls: Box::new(|_| Default::default()),
+            load_menus: Box::new(Default::default),
+            start_menu: None,
+            load_play: Box::new(|_| Default::default()),
             cameras,
         })
         .unwrap();

@@ -174,7 +174,6 @@ impl Keys {
 
     pub fn end_game(&mut self) {
         self.tapped.clear();
-        self.requests.clear();
     }
 
     pub fn release_all(&mut self) {

@@ -362,8 +362,7 @@ fn every_part_works_with_each_input_alone() {
 
         player.find(by, "menu a 0 0");
         player.choose(by);
-        assert_eq!(player.asked(), ["play"]);
-        assert!(!player.menus.is_open());
+        assert_eq!(player.asked(), ["play", "close"]);
     }
 }
 
@@ -483,6 +482,26 @@ fn menus_lie_on_one_another() {
     assert!(!player.menus.is_open());
     assert_eq!(player.asked(), [""; 0], "all of this happens in the menus");
     assert!(!player.menus.handle(&"quit".parse().unwrap()));
+}
+
+#[test]
+fn what_follows_a_request_waits_for_the_program() {
+    let does = "['open b', 'leave', 'open a', 'back']";
+    let leave = format!("[[panels]]\n{}", button("Leave", does));
+    let mut player = Player::new(&[("a", &leave), ("b", "[[panels]]")]);
+    player.choose(By::Keyboard);
+    assert_eq!(player.asked(), ["leave", "open a", "back"]);
+    assert!(player.menus.is_open());
+    // Without a game, the first menu can't be closed.
+    assert!(player.menus.show_only(Some("a"), true));
+    for request in ["back", "close", "open b", "close"] {
+        assert!(player.menus.handle(&request.parse().unwrap()));
+        assert!(player.menus.is_open());
+    }
+    player.frame();
+    assert_eq!(player.ui.focus(), Some("menu a 0 0"));
+    assert!(!player.menus.show_only(Some("missing"), true));
+    assert!(!player.menus.is_open());
 }
 
 #[test]
@@ -717,14 +736,14 @@ fn what_is_missing_is_found_with_its_line() {
         lines
     };
     assert_eq!(
-        found(|_| true),
+        found(|needed| !matches!(needed, Needed::Menu(_))),
         [
             "menus/a.toml, line 11: there is no menus/c.toml",
             "menus/a.toml, line 6: there is no menus/b.toml",
         ]
     );
     assert_eq!(
-        found(|needed| !matches!(needed, Needed::Action(_) | Needed::Map(_))),
+        found(|needed| { !matches!(needed, Needed::Action(_) | Needed::Map(_) | Needed::Menu(_)) }),
         [
             "menus/a.toml, line 10: the game has no action `jump`",
             "menus/a.toml, line 11: there is no menus/c.toml",

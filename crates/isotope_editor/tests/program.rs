@@ -415,6 +415,52 @@ fn names_with_the_wrong_case_are_reported() {
 }
 
 #[test]
+fn check_project_finds_what_is_wrong_with_menus() {
+    let agent = Agent::new("menus");
+    agent.create_game();
+    let game = agent.0.join("game");
+    let settings = fs::read_to_string(game.join("isotope.toml")).unwrap();
+    let choices = "[play]\npause_menu = 'pause'\nloading_menu = 'loading'\n\
+        [maps.'maps/a.map']\ncontrols = 'race'";
+    let settings = format!("start_menu = 'main'\n{settings}\n{choices}");
+    fs::write(game.join("isotope.toml"), settings).unwrap();
+    let pause = "music = 'song'\nbackground.picture = 'bricks'\n[[panels]]\nparts = [
+        { kind = 'setting', text = 'a', setting = 'volume' },
+        { kind = 'setting', text = 'a', setting = 'blood' },
+        { kind = 'key', action = 'jump' },
+        { kind = 'key', action = 'dance' },
+        { kind = 'button', text = 'a', does = ['open main', 'open other'] },
+        { kind = 'button', text = 'a', does = 'play maps/start.map' },
+    ]";
+    fs::create_dir_all(game.join("menus")).unwrap();
+    fs::write(game.join("menus/pause.toml"), pause).unwrap();
+    fs::write(game.join("menus/main.toml"), "pauses = 1").unwrap();
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    let warnings = checked["warnings"].as_array().unwrap().iter();
+    let mut found: Vec<_> = warnings
+        .map(|w| {
+            let file = w["file"].as_str().unwrap();
+            let line = w["line"].as_u64().unwrap_or(0);
+            format!("{file}, {line}: {}", w["message"].as_str().unwrap())
+        })
+        .collect();
+    found.sort();
+    let broken = found.iter().position(|w| w.contains("main.toml, 1"));
+    found.remove(broken.expect("it has a mistake"));
+    assert_eq!(
+        found,
+        [
+            "game/isotope.toml, 0: there is no controls/race.toml",
+            "game/isotope.toml, 0: there is no menus/loading.toml",
+            "game/menus/pause.toml, 0: there is no music/song.ogg",
+            "game/menus/pause.toml, 6: the game has no setting `blood`",
+            "game/menus/pause.toml, 8: the game has no action `dance`",
+            "game/menus/pause.toml, 9: there is no menus/other.toml",
+        ]
+    );
+}
+
+#[test]
 fn broken_links_between_entities_are_reported() {
     let agent = Agent::new("links");
     agent.create_game();
