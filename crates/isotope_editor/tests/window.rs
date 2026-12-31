@@ -1819,6 +1819,43 @@ fn an_edge_is_dragged_and_then_the_corners_behind_each_other() {
 }
 
 #[test]
+fn a_box_becomes_a_wedge_when_its_corners_meet() {
+    let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Corners")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    // From above, two are at each place.
+    events.extend(drag(20, above([3.0, 2.0], false), above([3.1, 1.1], false)));
+    events.extend([
+        (50, key(Key::Control, true)),
+        (50, Event::Shortcut('Z')),
+        (51, key(Key::Control, false)),
+    ]);
+    let mut project = Project::with_map("wedge", &text);
+    let (mut wedge, mut has_said) = (String::new(), false);
+    project.open(60, events, |project, frame, editor| {
+        let says = "Let go to make one of the corners that meet here.";
+        has_said |= editor.place_of(says).is_ok();
+        if frame == 49 {
+            wedge = project.map();
+        }
+        if let Ok(folder) = std::env::var("PICTURES")
+            && [23, 49].contains(&frame)
+        {
+            save(&picture(editor), &format!("{folder}/wedge-{frame}.png"));
+        }
+    });
+    assert!(has_said);
+    let mut corners: Vec<_> = wedge.split("  ").filter(|w| w.starts_with("at ")).collect();
+    corners.sort_unstable();
+    let expected = [
+        "at 1 1 0", "at 1 1 1", "at 1 2 0", "at 1 2 1", "at 3 1 0", "at 3 1 1",
+    ];
+    assert_eq!(corners, expected, "{wedge}");
+    assert_eq!(project.map(), text);
+}
+
+#[test]
 fn a_box_that_an_agent_changes_meanwhile_keeps_its_corners() {
     let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
     let mut events = menu(3, "View", "2D views");

@@ -265,6 +265,8 @@ spawn at 2 2 1
 box min 1 -1 0 max 2 0 1 texture crate on +z ramp fit turn 30
 hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
+water min -4 -4 -1 max 0 0 0 texture crate tile 3 current 0.5 -1 0
+ladder min 1 3 0 max 2 3.5 4 facing 90
 entity door name hall origin \"1 2 3\"
 entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
 entity trigger name name-2 target hall # here";
@@ -296,11 +298,14 @@ pub const GROUP: Target = Target {
         let text = String::from_utf8_lossy(input);
         let entities: Vec<_> = group.map().entities.iter().filter_map(|e| e.line).collect();
         let shapes = all_brushes(group.map()).filter_map(|brush| brush.line);
-        let all: Vec<_> = shapes.chain(entities.iter().copied()).collect();
+        let volumes = group.map().volumes.iter().filter_map(|volume| volume.line);
+        let all = shapes.chain(volumes).chain(entities.iter().copied());
+        let all: Vec<_> = all.collect();
         if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
             let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
             assert_eq!(saved.map().entities.len(), entities.len());
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
+            assert_eq!(saved.map().volumes.len(), group.map().volumes.len());
         }
 
         let mut types = EntityTypes::default();
@@ -320,6 +325,7 @@ pub const GROUP: Target = Target {
         check_names(&into, &map);
         assert_eq!(map.brushes.len(), group.map().brushes.len());
         assert_eq!(map.movers.len(), group.map().movers.len());
+        assert_eq!(map.volumes.len(), group.map().volumes.len());
         true
     },
 };
