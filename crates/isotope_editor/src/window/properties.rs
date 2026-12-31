@@ -468,7 +468,7 @@ impl Shown {
 
 impl Editor {
     /// Shows another version of the open map, with the same entity.
-    pub(super) fn take_map(&mut self, map: Arc<Map>, revision: String) {
+    pub(super) fn take_map(&mut self, map: Arc<Map>, revision: String, text: String) {
         let shown = &mut self.shown;
         if let Some(old) = &shown.map {
             let entity = shown.entity;
@@ -480,6 +480,7 @@ impl Editor {
         self.views.follow(&map);
         shown.map = Some(map);
         shown.map_revision = revision;
+        shown.map_text = text;
     }
 
     /// Before the window closes.
@@ -609,11 +610,11 @@ impl Editor {
             });
         }
         // So that the panel has it at once. The rest follows like any other change.
-        if let Ok((revision, _, map)) = read(self) {
+        if let Ok((revision, text, map)) = read(self) {
             if let Some(old) = &self.shown.map {
                 self.shown.known.follow(old, &map);
             }
-            self.take_map(Arc::new(map), revision);
+            self.take_map(Arc::new(map), revision, text);
         }
         self.work = None;
         self.shown.revision.clear();

@@ -222,8 +222,9 @@ fn run(
     let name = format!("isotope-panels-{}-{test}", std::process::id());
     let folder = Folder(std::env::temp_dir().join(name));
     fs::create_dir(&folder.0).unwrap();
-    let mut list = isotope_editor::MODULES.to_vec();
-    list.push(&SampleModule);
+    // Before the others, so that its tool is the first.
+    let mut list: Vec<&dyn Module> = vec![&SampleModule];
+    list.extend(isotope_editor::MODULES);
     let mut registry = modules::assemble(&list).unwrap();
     let commands = isotope_editor::commands(&mut registry).unwrap();
     let call = Call {
@@ -330,7 +331,7 @@ fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> [(u32, Event); 5] {
 
 #[test]
 fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
-    const TOOL: [f32; 2] = [123.0, 40.0];
+    const TOOL: [f32; 2] = [67.0, 40.0];
     const ABOVE: [[f32; 2]; 2] = [[950.0, 150.0], [1050.0, 250.0]];
     let mut events = Vec::new();
     // Before it is chosen, the mouse does nothing there.

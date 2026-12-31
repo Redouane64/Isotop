@@ -11,6 +11,7 @@ use map_build::{Level, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
+use shape_tools::ShapeLine;
 use std::time::Duration;
 
 const WORDS: Shape = Shape::Text(&[
@@ -160,6 +161,66 @@ fn check_edits(file: &[u8], map: &Map) {
             }
         }
     }
+}
+
+/// Moves every shape as the editor does, in the text of the map.
+pub const SHAPE_LINE: Target = Target {
+    name: "shape_line",
+    readers: &[],
+    shape: WORDS,
+    seeds,
+    max_len: 4096,
+    max_memory: 16 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
+        let text = String::from_utf8_lossy(input);
+        // Also lines that no format accepted.
+        let shapes: Vec<_> = text.lines().map(ShapeLine::new).collect();
+        let Ok(map) = map_text::parse(input) else {
+            return false;
+        };
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        for brush in all_brushes(&map) {
+            let i = brush.line.unwrap() - 1;
+            let shape = shapes[i].as_ref().expect("the line of a shape");
+            lines[i] = shape.moved(BY);
+            if let Some((min, max)) = shape.bounds()
+                && lines[i].trim_start().starts_with("box")
+            {
+                let (low, high) = brush.bounds();
+                assert!(low.abs_diff_eq(min, 0.001) && high.abs_diff_eq(max, 0.001));
+            }
+        }
+        let moved = match map_text::parse(lines.join("\n").as_bytes()) {
+            Ok(moved) => moved,
+            Err(error) => {
+                // Rounded a little differently, or too far away.
+                let is_extreme = |(min, max): (Vec3, Vec3)| {
+                    (max - min).min_element() < 0.01
+                        || min.abs().max(max.abs()).max_element() > 900.0
+                };
+                let mut shapes = all_brushes(&map).filter(|b| b.line == error.line);
+                let is_box = lines[error.line.unwrap() - 1]
+                    .trim_start()
+                    .starts_with("box");
+                assert!(!is_box || shapes.any(|b| is_extreme(b.bounds())), "{error}");
+                return true;
+            }
+        };
+        assert_eq!(all_brushes(&moved).count(), all_brushes(&map).count());
+        for (old, new) in all_brushes(&map).zip(all_brushes(&moved)) {
+            let ((min, max), (low, high)) = (old.bounds(), new.bounds());
+            let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + BY, 0.002);
+            assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
+        }
+        true
+    },
+};
+
+fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+    let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
+    map.brushes.iter().chain(moving)
 }
 
 pub const BUILD: Target = Target {

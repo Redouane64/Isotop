@@ -33,6 +33,7 @@ pub enum Key {
     Tab,
     Enter,
     Backspace,
+    Delete,
     Escape,
     /// The key that opens the console in Half-Life, left of `1`.
     Backquote,

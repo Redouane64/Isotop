@@ -875,12 +875,12 @@ fn the_map_appears_from_three_more_sides() {
 
 /// In the window with 2D views.
 const TWO_D: [f32; 2] = [1262.0, 14.0];
-const PLACE: [f32; 2] = [72.0, 40.0];
+const PLACE: [f32; 2] = [170.0, 40.0];
 /// What the tool places.
-const WHAT: [f32; 2] = [130.0, 40.0];
-const SEARCH: [f32; 2] = [150.0, 70.0];
+const WHAT: [f32; 2] = [230.0, 40.0];
+const SEARCH: [f32; 2] = [260.0, 70.0];
 /// The only one that was found.
-const FOUND: [f32; 2] = [150.0, 97.0];
+const FOUND: [f32; 2] = [260.0, 97.0];
 
 fn choose(at: u32, search: &'static str) -> Vec<(u32, Event)> {
     let mut events = click(at, WHAT[0], WHAT[1], MouseButton::Left);
@@ -958,7 +958,7 @@ fn links_are_lines_and_a_broken_one_leads_to_its_entity() {
     project.add("entity trigger  target \"hall nobody\"  min \"4 4 0\"  max \"5 5 1\"");
     let mut events = left(5, TWO_D);
     // In the list of problems.
-    events.extend(left(20, [100.0, 450.0]));
+    events.extend(left(20, [100.0, 333.0]));
     events.push((25, Event::PointerMoved { x: 700.0, y: 690.0 }));
     let mut pictures = Vec::new();
     project.open(80, events, |project, frame, editor| {
@@ -992,7 +992,7 @@ fn links_are_lines_and_a_broken_one_leads_to_its_entity() {
             .count()
     };
     assert!(blue(start) > 20, "{}", blue(start));
-    let problems = [0, 405, 230, 484];
+    let problems = [0, 290, 230, 360];
     let white = |image| count(image, problems, [200, 200, 200]);
     assert!(white(start) > 50);
     assert_eq!(white(repaired), 0);
@@ -1046,7 +1046,7 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
 
 /// The rows of the list of entities.
 fn select(at: u32, row: u32) -> Vec<(u32, Event)> {
-    click(at, 40.0, 198.0 + 26.0 * row as f32, MouseButton::Left)
+    click(at, 40.0, 219.0 + 26.0 * row as f32, MouseButton::Left)
 }
 
 /// Replaces what is in a field.
@@ -1066,19 +1066,11 @@ fn press(at: u32, wanted: Key) -> Vec<(u32, Event)> {
 }
 
 /// Of a door, in the panel with its properties.
-const MOVE_Z: [f32; 2] = [205.0, 483.0];
-const SPEED: [f32; 2] = [150.0, 509.0];
-const TOUCH: [f32; 2] = [15.0, 583.0];
+const MOVE_Z: [f32; 2] = [205.0, 497.0];
+const SPEED: [f32; 2] = [150.0, 523.0];
+const TOUCH: [f32; 2] = [15.0, 597.0];
 const PANEL: [usize; 4] = [0, 375, 230, 665];
 const RED: [u8; 3] = [255, 0, 0];
-
-fn keep(pictures: &[Image], name: &str) {
-    if let Ok(folder) = std::env::var("PICTURES") {
-        for (i, image) in pictures.iter().enumerate() {
-            save(image, &format!("{folder}/{name}-{i}.png"));
-        }
-    }
-}
 
 #[test]
 fn a_property_is_changed_in_its_line() {
@@ -1123,7 +1115,7 @@ fn a_property_is_changed_in_its_line() {
         };
         assert_eq!(project.map(), expected, "frame {frame}");
     });
-    keep(&pictures, "properties");
+    save_all(&pictures, "properties");
     let red = |i: usize| count(&pictures[i], PANEL, RED);
     assert_eq!((red(1), red(3)), (0, 0));
     assert!(red(2) > 20);
@@ -1156,7 +1148,7 @@ fn a_number_is_dragged_in_one_change() {
         let door = format!("\nentity door  name hall  move \"0 0 2\"{speed}\n");
         assert!(project.map().contains(&door), "{frame}: {}", project.map());
     });
-    keep(&pictures, "dragged");
+    save_all(&pictures, "dragged");
     assert_ne!(pictures[0].rgba, pictures[1].rgba);
     let which = json!({ "folder": "game", "map": "maps/test.map" });
     assert_eq!(project.run("undo-map", which)["can_undo"], 0);
@@ -1203,7 +1195,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
             let speed = project.map().contains(&format!("speed {speed}"));
             assert!(speed || frame < 21, "{frame}: {}", project.map());
         });
-        keep(&pictures, &format!("same-{noticed}"));
+        save_all(&pictures, &format!("same-{noticed}"));
         let red = |i: usize| count(&pictures[i], PANEL, RED);
         assert_eq!((red(0), red(2)), (0, 0));
         assert!(red(1) > 20);
@@ -1223,7 +1215,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
                 pictures.push(picture(editor));
             }
         });
-        keep(&pictures, &format!("gone-{noticed}"));
+        save_all(&pictures, &format!("gone-{noticed}"));
         assert_eq!(project.map(), without);
         let bottom = [0, 600, 1280, 720];
         assert_eq!(count(&pictures[0], bottom, RED), 0);
@@ -1242,7 +1234,7 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
         // Undo takes back what someone sees, not something before it.
         ("undo", click(30, 30.0, 14.0, MouseButton::Left)),
         // Closes the panel, also for the next window.
-        ("panels", click(30, 81.0, 362.0, MouseButton::Left)),
+        ("panels", click(30, 81.0, 376.0, MouseButton::Left)),
     ] {
         project.write_map(&format!("{MAP}{other}"));
         let mut events = select(5, 0);
@@ -1256,14 +1248,14 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
 
 #[test]
 fn links_are_chosen_from_a_list() {
-    let mut project = Project::new("links");
+    let mut project = Project::new("targets");
     project.add("entity relay  name both  target \"hall gone\"");
-    let target = [87.0, 461.0];
+    let target = [87.0, 475.0];
     let mut events = select(5, 1);
     events.extend(click(15, target[0], target[1], MouseButton::Left));
     // Both, gone and hall.
-    events.extend(click(25, target[0] - 20.0, 488.0, MouseButton::Left));
-    events.extend(click(35, target[0] - 20.0, 510.0, MouseButton::Left));
+    events.extend(click(25, target[0] - 20.0, 502.0, MouseButton::Left));
+    events.extend(click(35, target[0] - 20.0, 524.0, MouseButton::Left));
     let mut pictures = Vec::new();
     project.open(60, events, |project, frame, editor| {
         if [14, 24, 34, 59].contains(&frame) {
@@ -1278,7 +1270,7 @@ fn links_are_chosen_from_a_list() {
         let line = format!("\nentity relay  name both  target {target}\n");
         assert!(project.map().contains(&line), "{frame}: {}", project.map());
     });
-    keep(&pictures, "links");
+    save_all(&pictures, "targets");
     let red = |i: usize| count(&pictures[i], PANEL, RED);
     assert!(red(0) > 20);
     assert_eq!(red(3), 0);
@@ -1286,14 +1278,14 @@ fn links_are_chosen_from_a_list() {
 
 #[test]
 fn a_new_type_from_a_script_appears_in_the_open_window() {
-    let mut project = Project::new("script");
+    let mut project = Project::new("new-type");
     project.add("entity pillar  height 3");
     let script = project.workspace.join("game/scripts/pillar.luau");
     let about = "entity_type(\"pillar\", \"Sinks into the floor\")\n";
     let height = "property(\"height\", 2, \"How far, in metres\")\n";
     fs::create_dir_all(script.parent().unwrap()).unwrap();
     let mut events = select(5, 1);
-    events.extend(write(30, [150.0, 461.0], "2"));
+    events.extend(write(30, [150.0, 475.0], "2"));
     events.extend(press(40, Key::Enter));
     let mut pictures = Vec::new();
     project.open(80, events, |project, frame, editor| {
@@ -1309,7 +1301,7 @@ fn a_new_type_from_a_script_appears_in_the_open_window() {
         let is_there = project.map().contains("entity pillar  height 3\n");
         assert_eq!(is_there, frame < 41, "{frame}: {}", project.map());
     });
-    keep(&pictures, "script");
+    save_all(&pictures, "new-type");
     assert_ne!(pictures[2].rgba, pictures[3].rgba);
 }
 
@@ -1398,6 +1390,231 @@ fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
         scene.destroy(&mut renderer);
         assert_eq!((renderer.meshes.len(), renderer.textures.len()), (0, 0));
     }
+}
+
+const BOX: [f32; 2] = [67.0, 40.0];
+const SELECT: [f32; 2] = [121.0, 40.0];
+const FLOOR: &str = "isotope-map 1
+ambient 90 90 90
+spawn at 0 0 0
+box min -4 -3 -0.5  max 4 3 0  texture tiles
+";
+
+/// The pixel of a point in the view from above of a map around `FLOOR`. `has_result`
+/// is whether the window shows that of a command, which makes the views smaller.
+fn above([x, y]: [f32; 2], has_result: bool) -> [f32; 2] {
+    let middle = if has_result { 208.0 } else { 214.0 };
+    [1018.5 + x * 47.9, middle - y * 47.9]
+}
+
+/// The same in the view from the front, once there was a command.
+fn front([x, z]: [f32; 2]) -> [f32; 2] {
+    [493.5 + x * 58.8, 517.0 - (z + 0.25) * 58.8]
+}
+
+fn left(at: u32, [x, y]: [f32; 2]) -> Vec<(u32, Event)> {
+    click(at, x, y, MouseButton::Left)
+}
+
+/// Six frames with the left button.
+fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> Vec<(u32, Event)> {
+    let mut events = left(at, from);
+    let halfway = [0, 1].map(|i| (from[i] + to[i]) / 2.0);
+    let release = events.pop().unwrap().1;
+    for (i, [x, y]) in [halfway, to].into_iter().enumerate() {
+        events.push((at + 2 + i as u32, Event::PointerMoved { x, y }));
+    }
+    events.push((at + 5, release));
+    events
+}
+
+impl Project {
+    fn with_map(test: &str, text: &str) -> Self {
+        let project = Self::new(test);
+        fs::write(project.workspace.join("game/maps/test.map"), text).unwrap();
+        project
+    }
+
+    /// Plays the events, and returns the map before each of the frames, and at the end.
+    fn maps_at(&mut self, frames: &[u32], events: Vec<(u32, Event)>, name: &str) -> Vec<String> {
+        let mut maps = Vec::new();
+        self.open(
+            frames.last().unwrap() + 1,
+            events,
+            |project, frame, editor| {
+                if frames.contains(&frame) {
+                    maps.push(project.map());
+                    if let Ok(folder) = std::env::var("PICTURES") {
+                        save(&picture(editor), &format!("{folder}/{name}-{frame}.png"));
+                    }
+                }
+            },
+        );
+        maps
+    }
+}
+
+#[test]
+fn a_room_is_built_with_the_mouse() {
+    let mut project = Project::with_map("room", FLOOR);
+    let undo = |at| {
+        [
+            (at, key(Key::Control, true)),
+            (at, Event::Shortcut('Z')),
+            (at + 1, key(Key::Control, false)),
+        ]
+    };
+    let up = |p| above(p, true);
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, BOX));
+    // A click makes no box.
+    events.extend(left(15, above([1.0, 1.0], false)));
+    // Not quite on the grid.
+    let wall = [[-4.1, -2.9], [-3.4, 3.1]].map(|p| above(p, false));
+    events.extend(drag(20, wall[0], wall[1]));
+    // Selected, and made higher. The next ones are as high.
+    events.extend(left(35, SELECT));
+    events.extend(left(40, front([-3.75, 0.5])));
+    events.extend(drag(50, front([-3.75, 1.0]), front([-3.75, 2.1])));
+    events.extend(left(65, BOX));
+    events.extend(drag(70, up([3.5, 3.0]), up([4.0, -3.0])));
+    events.extend(drag(80, up([-3.5, -3.0]), up([3.5, -2.5])));
+    events.extend(drag(90, up([-3.5, 1.5]), up([3.5, 2.0])));
+    // The last one was in the wrong place. A corner makes the first one shorter, and
+    // that is taken back.
+    events.extend(left(100, SELECT));
+    events.extend(drag(105, up([0.0, 1.75]), up([0.0, 2.75])));
+    events.extend(left(120, up([-3.75, 0.0])));
+    events.extend(drag(125, up([-3.5, 3.0]), up([-3.0, 2.0])));
+    events.extend(undo(140));
+    // Something to delete, and to bring back. It is still selected after the undo.
+    events.push((150, key(Key::Delete, true)));
+    events.push((151, key(Key::Delete, false)));
+    // Nothing is selected any more.
+    events.push((160, key(Key::Delete, true)));
+    events.push((161, key(Key::Delete, false)));
+    events.extend(undo(170));
+
+    let frames = [19, 23, 34, 64, 99, 119, 139, 149, 159, 169, 180];
+    let maps = project.maps_at(&frames, events, "room");
+    let new = |i: usize| {
+        let lines = maps[i].strip_prefix(FLOOR).expect("the floor");
+        lines.lines().collect::<Vec<_>>()
+    };
+    assert_eq!((new(0).len(), new(1).len()), (0, 0));
+    let low = "box min -4 -3 0  max -3.5 3 1  texture concrete";
+    assert_eq!(new(2), [low]);
+    let west = low.replace("3 1", "3 2");
+    assert_eq!(new(3), [&west]);
+    let east = "box min 3.5 -3 0  max 4 3 2  texture concrete";
+    let south = "box min -3.5 -3 0  max 3.5 -2.5 2  texture concrete";
+    let wrong = "box min -3.5 1.5 0  max 3.5 2 2  texture concrete";
+    assert_eq!(new(4), [&west, east, south, wrong]);
+    let north = "box min -3.5 2.5 0  max 3.5 3 2  texture concrete";
+    let room = [&west, east, south, north];
+    assert_eq!(new(5), room);
+    let changed = "box min -4 -3 0  max -3 2 2  texture concrete";
+    assert_eq!(new(6), [changed, east, south, north]);
+    assert_eq!(new(7), room);
+    assert_eq!(new(8), room[1..]);
+    assert_eq!(new(9), room[1..]);
+    assert_eq!(new(10), room);
+}
+
+#[test]
+fn moving_a_shape_changes_only_its_numbers() {
+    // Git gives files such line ends on Windows.
+    let text = format!(
+        "{FLOOR}  box  min 1.0 1 0\tmax  2 2 1.50 texture crate fit   # keep: min 1 2 3\n\n\
+         hull at -2 -2 0  at -1 -2 0  at -2 -1 0  at -2 -2 1  texture metal  entity rock# x\n\
+         entity door  name rock\n# the end"
+    );
+    let text = text.replace('\n', "\r\n");
+    let mut project = Project::with_map("comment", &text);
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, SELECT));
+    let up = |p, has_result| above(p, has_result);
+    // The floor is also there, but larger.
+    events.extend(drag(15, up([1.5, 1.5], false), up([2.0, 1.4], false)));
+    events.extend(drag(30, up([-1.8, -1.8], true), up([-1.8, -0.8], true)));
+    let maps = project.maps_at(&[29, 44], events, "comment");
+    let moved = text.replace("min 1.0 1 0\tmax  2 2", "min 1.5 1 0\tmax  2.5 2");
+    assert_eq!(maps[0], moved);
+    let rock = "-2 -2 0  at -1 -2 0  at -2 -1 0  at -2 -2 1";
+    let there = "-2 -1 0  at -1 -1 0  at -2 0 0  at -2 -1 1";
+    assert_eq!(maps[1], moved.replace(rock, there));
+}
+
+#[test]
+fn a_map_that_an_agent_changes_during_a_drag_keeps_both_changes() {
+    const CRATE: &str = "box min 1 1 0  max 2 2 1  texture crate";
+    const OTHER: &str = "box min -2 1 0  max -1 2 1  texture metal";
+    let text = format!("{FLOOR}{CRATE}\n");
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, SELECT));
+    events.extend(drag(15, above([1.5, 1.5], false), above([2.5, 1.5], false)));
+    // The button is held for two seconds more.
+    events.last_mut().unwrap().0 += 20;
+    for (is_removed, expected) in [
+        (
+            false,
+            format!(
+                "{OTHER}\n{}",
+                CRATE.replace("min 1", "min 2").replace("max 2", "max 3")
+            ),
+        ),
+        (true, OTHER.into()),
+    ] {
+        let mut project = Project::with_map(&format!("agent-{is_removed}"), &text);
+        project.open(61, events.clone(), |project, frame, _| match frame {
+            20 => {
+                let map = json!({ "folder": "game", "map": "maps/test.map" });
+                let revision = project.run("read-map", map)["revision"].clone();
+                let edit = json!({
+                    "folder": "game", "map": "maps/test.map", "revision": revision,
+                    "edits": [{ "line": 5, "remove": u8::from(is_removed), "insert": [OTHER] }],
+                });
+                project.run("edit-map", edit);
+            }
+            39 => assert!(!project.map().contains("max 3")),
+            60 => assert_eq!(project.map(), format!("{FLOOR}{expected}\n")),
+            _ => {}
+        });
+    }
+}
+
+#[test]
+fn a_box_is_drawn_and_deleted_in_the_3d_view() {
+    // The floor is higher than where a box goes if there is nothing below it.
+    let floor = FLOOR
+        .replace("at 0 0 0", "at 0 0 0.25")
+        .replace("4 3 0 ", "4 3 0.25 ");
+    let mut project = Project::with_map("solid", &floor);
+    let mut events = left(5, BOX);
+    // On the floor, and then into the sky, where it stays as it was.
+    events.extend(drag(10, [500.0, 660.0], [800.0, 600.0]));
+    events.insert(
+        events.len() - 1,
+        (14, Event::PointerMoved { x: 900.0, y: 90.0 }),
+    );
+    events.extend(left(30, SELECT));
+    events.extend(left(35, [650.0, 560.0]));
+    events.push((45, key(Key::Backspace, true)));
+    let maps = project.maps_at(&[13, 29, 44, 60], events, "solid");
+    assert_eq!(maps[0], floor);
+    let line = maps[1].strip_prefix(&floor).unwrap();
+    let numbers: Vec<f32> = line.split(' ').filter_map(|n| n.parse().ok()).collect();
+    let [x, y, z, right, back, top] = numbers[..] else {
+        panic!("{line}");
+    };
+    assert_eq!((z, top), (0.25, 1.25));
+    assert!([x, y, right, back].iter().all(|n| n % 0.5 == 0.0) && right > x && back > y);
+    assert!(
+        x > 0.0,
+        "in front of the spawn, which looks along X: {line}"
+    );
+    assert_eq!(maps[2], maps[1]);
+    assert_eq!(maps[3], floor);
 }
 
 fn save(image: &Image, path: &str) {

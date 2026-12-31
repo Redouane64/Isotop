@@ -85,6 +85,10 @@ pub trait Tool {
     /// one. A longer list goes into a menu. Runs for every frame while the tool is
     /// chosen, also before there is a map.
     fn options(&mut self, _ui: &mut egui::Ui, _open: &Open) {}
+
+    /// Runs when someone presses the Delete key while the tool is chosen, unless they
+    /// are writing somewhere.
+    fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
 }
 
 /// Every tool that modules add, in the order of their registration.
@@ -137,8 +141,11 @@ pub struct Open<'a> {
     pub map_name: &'a str,
     /// The last version without mistakes. None until the map has been read.
     pub map: Option<&'a Map>,
+    /// The file of `map`, whose lines count from 1, as in `map_api::Brush::line`.
+    pub text: &'a str,
     /// Names the version of `map`, for `edit-map`, which refuses it if the file
-    /// has changed since.
+    /// has changed since. If that was just before the map was read, `map` can already
+    /// be newer than `text` and `revision`.
     pub revision: &'a str,
     /// Every type that an entity can have: those of modules, and those that the
     /// scripts of the project define. Empty until the map has been read.

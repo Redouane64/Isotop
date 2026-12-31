@@ -112,6 +112,7 @@ struct Shown {
     name: String,
     /// Of the version that is shown or being prepared.
     revision: String,
+    text: String,
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
     /// The numbers of those that changed.
@@ -121,6 +122,7 @@ struct Shown {
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
     map_revision: String,
+    map_text: String,
     entity: Option<usize>,
     /// About the entities of `map`.
     known: Known,
@@ -274,11 +276,13 @@ impl Editor {
                 maps: Vec::new(),
                 name: map,
                 revision: String::new(),
+                text: String::new(),
                 lines: HashSet::new(),
                 new: HashSet::new(),
                 scripts: String::new(),
                 map: None,
                 map_revision: String::new(),
+                map_text: String::new(),
                 entity: None,
                 known: Known::default(),
                 properties: Properties::default(),
@@ -366,6 +370,7 @@ impl Editor {
                 new
             };
             shown.lines = text.lines().map(String::from).collect();
+            shown.text = text.into_owned();
         }
         shown.preparing = Some("Reading the map");
         self.work = Some(Work::start(
@@ -454,8 +459,8 @@ impl Editor {
                     }
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.known = known;
-                    let revision = shown.revision.clone();
-                    self.take_map(map, revision);
+                    let (revision, text) = (shown.revision.clone(), shown.text.clone());
+                    self.take_map(map, revision, text);
                     let shown = &mut self.shown;
                     shown.changed = changed;
                     shown.warnings = mistakes;
@@ -688,6 +693,19 @@ impl App for Editor {
                 self.look_around(window, false);
                 self.held.clear();
             }
+            // Most Macs have only the other one, and call it Delete.
+            Event::Key {
+                key: Key::Delete | Key::Backspace,
+                pressed: true,
+            } if !self.look.is_on && !self.egui.is_writing() => {
+                let mut requests = Vec::new();
+                if let Some(i) = self.added.chosen {
+                    self.added.tools.0[i].delete(&self.shown.open(), &mut requests);
+                }
+                for request in requests {
+                    self.answer(window, Ask::RunWith(request))?;
+                }
+            }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
             }
@@ -866,6 +884,7 @@ impl Shown {
             folder: self.project.as_deref().unwrap_or_default(),
             map_name: &self.name,
             map: self.map.as_deref(),
+            text: &self.map_text,
             revision: &self.map_revision,
             entity_types: &self.known.types,
         }

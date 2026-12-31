@@ -419,6 +419,7 @@ fn key(code: KeyCode) -> Option<Key> {
         Tab => Key::Tab,
         Enter => Key::Enter,
         Backspace => Key::Backspace,
+        Delete => Key::Delete,
         Escape => Key::Escape,
         Backquote => Key::Backquote,
         _ => return None,
