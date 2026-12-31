@@ -160,15 +160,15 @@ def footstep(seed, hertz):
     """
     deep, high = band(seed, hertz, 500), band(seed + 1, 2 * hertz, 900)
     # How long it takes to swell, in seconds.
-    rise = 0.055
-    # What is higher than 1100 hertz fades out, or it would hiss.
-    follow = 1 - math.exp(-math.tau * 1100 / RATE)
+    rise = 0.075
+    # What is higher than 800 hertz fades out, or it would hiss.
+    follow = 1 - math.exp(-math.tau * 800 / RATE)
     dull, duller = 0.0, 0.0
-    for index in range(int(RATE * 0.2)):
+    for index in range(int(RATE * 0.24)):
         time = index / RATE
         swell = math.sin(math.pi / 2 * min(time / rise, 1)) ** 2
         fall = max(time - rise, 0)
-        sound = next(deep) * math.exp(-45 * fall) + 0.6 * next(high) * math.exp(-50 * fall)
+        sound = next(deep) * math.exp(-38 * fall) + 0.6 * next(high) * math.exp(-42 * fall)
         dull += (swell * sound - dull) * follow
         duller += (dull - duller) * follow
         yield duller
@@ -358,9 +358,9 @@ save("move-stop", move_stop(), 0.25, BOTH)
 save("button", button(), 0.6, BOTH)
 # They are heard three times a second, so they stay far behind everything else. One for each
 # foot of a runner, and a quieter one for walking.
-save("footstep", footstep(600, 420), 0.028, BOTH)
-save("footstep-right", footstep(640, 460), 0.032, BOTH)
-save("footstep-walk", footstep(680, 380), 0.018, BOTH)
+save("footstep", footstep(600, 420), 0.021, BOTH)
+save("footstep-right", footstep(640, 460), 0.0205, BOTH)
+save("footstep-walk", footstep(680, 380), 0.013, BOTH)
 save("break-wood", break_wood(), 0.5, BOTH)
 save("break-glass", break_glass(), 0.4, BOTH)
 save("break-metal", break_metal(), 0.4, BOTH)
