@@ -247,14 +247,14 @@ const EVENTS: [(&str, Happened); 13] = [
     ("stepped_on", |world, id| Ok(with(world.take_rider(id)?))),
     (SHOT, |world, id| {
         let shot = world.take_shot(id)?;
-        Ok(shot.map(|(player, damage)| vec![Value::Player(player), Value::Number(damage.into())]))
+        Ok(shot.map(|(player, damage)| vec![or_nothing(player), Value::Number(damage.into())]))
     }),
     (PLAYER_HIT, |world, id| {
         let hit = world.take_player_hit(id)?;
         Ok(hit.map(|hit| {
             vec![
                 Value::Player(hit.victim),
-                Value::Player(hit.shooter),
+                or_nothing(hit.shooter),
                 Value::Number(hit.damage.into()),
                 Value::Text(hit.part.into()),
             ]
@@ -281,6 +281,10 @@ fn alone(happened: bool) -> Option<Vec<Value>> {
 
 fn with(player: Option<PlayerId>) -> Option<Vec<Value>> {
     player.map(|player| vec![Value::Player(player)])
+}
+
+fn or_nothing(player: Option<PlayerId>) -> Value {
+    player.map_or(Value::Nothing, Value::Player)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

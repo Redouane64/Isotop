@@ -123,7 +123,7 @@ impl Server {
                     Some(hit) => hit.damage += damage,
                     None => hits.push(PlayerHit {
                         victim,
-                        shooter: player.id,
+                        shooter: Some(player.id),
                         damage,
                         part,
                     }),

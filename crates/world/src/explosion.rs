@@ -8,8 +8,14 @@ use glam::Vec3;
 use physics_api::Bounds;
 use std::mem;
 
-/// Hits that count in one step. It bounds what logic has to look at.
-const MAX_HITS: usize = 1024;
+/// Hits that count in one step, and hits at players that wait for logic. It bounds what
+/// logic has to look at.
+pub(crate) const MAX_HITS: usize = 1024;
+/// Players whose hits at one entity wait for its logic, which may never ask.
+pub(crate) const MAX_SHOOTERS: usize = 256;
+/// Lines that explosions follow in one step to find out whom they reach. One through a
+/// map with many shapes takes up to 20 microseconds.
+const MAX_LINES: usize = 1024;
 /// The speed that an explosion gives to whoever is in its middle, in metres a second.
 const PUSH: f32 = 8.0;
 /// How far its sound reaches, in metres, and how much further than its damage it is
@@ -65,11 +71,14 @@ impl World {
         };
         entity.blow.damage = (entity.blow.damage + damage).min(f32::MAX);
         entity.blow.push = (entity.blow.push + push).clamp_length_max(crate::MAX_PUSH);
-        if let Some(player) = by {
-            // What the same one did before, and logic has not asked for, is added.
-            match entity.shots.iter_mut().find(|(other, _)| *other == player) {
-                Some((_, before)) => *before += damage,
-                None => entity.shots.push((player, damage)),
+        // What the same one did before, and logic has not asked for, is added.
+        match entity.shots.iter_mut().find(|(other, _)| *other == by) {
+            Some((_, before)) => *before += damage,
+            None => {
+                if entity.shots.len() == MAX_SHOOTERS {
+                    entity.shots.remove(0);
+                }
+                entity.shots.push((by, damage));
             }
         }
         let target = Target::Entity(id);
@@ -79,16 +88,12 @@ impl World {
     /// Hits a player. They get the push at the end of this step.
     pub fn strike_player(&mut self, id: PlayerId, damage: f32, push: Vec3, by: Option<PlayerId>) {
         if self.hits.len() < MAX_HITS && self.push_player(id, push) {
-            let target = Target::Player(id);
-            self.hits.push(Hit { target, damage, by });
-            if let Some(shooter) = by {
-                self.hit_player(PlayerHit {
-                    victim: id,
-                    shooter,
-                    damage,
-                    part: "body",
-                });
-            }
+            self.hit_player(PlayerHit {
+                victim: id,
+                shooter: by,
+                damage,
+                part: "body",
+            });
         }
     }
 
@@ -131,7 +136,8 @@ impl World {
             .map(|player| (player.id, player.state.bounds()))
             .collect();
         for (player, body) in players {
-            if let Some((share, direction)) = self.reached(place, radius, &body, None) {
+            let share = share(place, radius, &body);
+            if let Some(direction) = self.reached(place, share, &body, None) {
                 // Upwards, or the ground would stop most of it at once.
                 let direction = (direction + Vec3::Z * 0.5).normalize_or_zero();
                 let push = direction * PUSH * share;
@@ -143,19 +149,22 @@ impl World {
             }
         }
         let tick = self.tick();
-        let entities: Vec<(EntityId, Bounds)> = self
+        let mut entities: Vec<(f32, EntityId, Bounds)> = self
             .by_mover
             .values()
             .filter_map(|id| {
                 let body = self.body(*id).ok()?;
                 let by = body.motion.at(tick);
                 let (min, max) = (body.bounds.min + by, body.bounds.max + by);
-                let is_there = body.is_there && !body.hidden;
-                is_there.then_some((*id, Bounds { min, max }))
+                let bounds = Bounds { min, max };
+                let share = share(place, radius, &bounds);
+                (body.is_touchable() && share > 0.0).then_some((share, *id, bounds))
             })
             .collect();
-        for (id, body) in entities {
-            if let Some((share, direction)) = self.reached(place, radius, &body, Some(id)) {
+        // The nearest first, because there can be more than `MAX_LINES` allows.
+        entities.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (share, id, body) in entities {
+            if let Some(direction) = self.reached(place, share, &body, Some(id)) {
                 let push = direction * PUSH * share;
                 self.strike(id, explosion.damage * share, push, by);
             }
@@ -170,21 +179,20 @@ impl World {
         }
     }
 
-    /// How much of an explosion gets to a body, from 0 to 1, and which way it pushes it.
-    /// `None` if it is too far away or behind something. `own` is the entity of the body.
+    /// Which way an explosion pushes a body that gets this share of it. `None` if it is
+    /// too far away or behind something. `own` is the entity of the body.
     fn reached(
-        &self,
+        &mut self,
         place: Vec3,
-        radius: f32,
+        share: f32,
         body: &Bounds,
         own: Option<EntityId>,
-    ) -> Option<(f32, Vec3)> {
-        let middle = (body.min + body.max) / 2.0;
-        let nearest = place.clamp(body.min, body.max);
-        let share = 1.0 - nearest.distance(place) / radius;
+    ) -> Option<Vec3> {
         if share <= 0.0 {
             return None;
         }
+        let middle = (body.min + body.max) / 2.0;
+        let nearest = place.clamp(body.min, body.max);
         let inside = ((body.max - body.min) / 2.0).min(Vec3::splat(INSIDE));
         let (min, max) = (body.min + inside, body.max - inside);
         // The upper and the lower part can look over or under something.
@@ -194,14 +202,27 @@ impl World {
             middle.with_z(min.z),
             middle.with_z(max.z),
         ];
+        let mut lines = self.lines;
         let physics = self.physics();
         let is_open = |to: &Vec3| {
+            if lines == MAX_LINES {
+                return false;
+            }
+            lines += 1;
             let hit = physics.as_ref().and_then(|p| p.trace(place, *to - place));
             hit.is_none_or(|hit| {
                 own.is_some() && hit.mover.and_then(|mover| self.entity_of(mover)) == own
             })
         };
         let is_reached = points.iter().any(is_open);
-        is_reached.then(|| (share, (middle - place).normalize_or(Vec3::Z)))
+        drop(physics);
+        self.lines = lines;
+        is_reached.then(|| (middle - place).normalize_or(Vec3::Z))
     }
+}
+
+/// How much of an explosion gets to a body if nothing is between them, from 0 to 1.
+fn share(place: Vec3, radius: f32, body: &Bounds) -> f32 {
+    let nearest = place.clamp(body.min, body.max);
+    (1.0 - nearest.distance(place) / radius).max(0.0)
 }

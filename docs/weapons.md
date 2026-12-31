@@ -165,6 +165,7 @@ Grenades and rockets fly from place to place, so the server moves them and every
 - Water does not slow it down.
 - It disappears outside the map, after a minute, or when 64 newer ones fly.
 - A saved game keeps it, but not who launched it.
+- If hundreds of things are near explosions in one step, only the nearest are hit.
 
 An explosion does all of its damage in its middle and less the further away something is, until nothing is left at its radius. Whoever and whatever is behind a wall is safe. It pushes players and `pushable` things away, and breaks a `breakable`, which any other damage does too, unless its `shot` is false. Players near it see a flash and feel it shake, up to 4 times as far as its radius. Its sound is heard up to 100 metres away.
 

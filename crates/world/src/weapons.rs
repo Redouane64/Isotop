@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::explosion::{Hit, MAX_HITS, Target};
 use crate::{EntityId, Error, Item, PlayerId, World};
 use std::collections::{BTreeMap, VecDeque};
-
-/// Hits at players that wait for logic. Older ones are forgotten.
-const MAX_HITS: usize = 256;
 
 /// A shot or a blow that hit a player.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerHit {
     pub victim: PlayerId,
-    pub shooter: PlayerId,
+    /// `None` if no player is behind it. They may have left.
+    pub shooter: Option<PlayerId>,
     pub damage: f32,
     /// Of the body, such as `head`, or `body` if it was no single part.
     pub part: &'static str,
@@ -65,19 +64,28 @@ impl World {
     }
 
     /// The next player who hit this entity since its logic asked, and how much damage
-    /// that did. They then count as its user.
-    pub fn take_shot(&mut self, id: EntityId) -> Result<Option<(PlayerId, f32)>, Error> {
+    /// that did. They then count as its user. `None` instead of a player is for all
+    /// hits that nobody is behind.
+    pub fn take_shot(&mut self, id: EntityId) -> Result<Option<(Option<PlayerId>, f32)>, Error> {
         let entity = self.entity_mut(id)?;
         if entity.shots.is_empty() {
             return Ok(None);
         }
         let shot = entity.shots.remove(0);
-        entity.user = Some(shot.0);
+        entity.user = shot.0.or(entity.user);
         Ok(Some(shot))
     }
 
     /// Tells every entity whose logic asks.
     pub fn hit_player(&mut self, hit: PlayerHit) {
+        if self.hits.len() >= MAX_HITS {
+            return;
+        }
+        self.hits.push(Hit {
+            target: Target::Player(hit.victim),
+            damage: hit.damage,
+            by: hit.shooter,
+        });
         if self.player_hits.last.len() == MAX_HITS {
             self.player_hits.last.pop_front();
         }
@@ -86,7 +94,7 @@ impl World {
     }
 
     /// The next hit at any player that this entity has not heard of, among the last
-    /// 256 since it was created.
+    /// 1024 since it was created.
     pub fn take_player_hit(&mut self, id: EntityId) -> Result<Option<PlayerHit>, Error> {
         let first = self.player_hits.count - self.player_hits.last.len() as u64;
         let heard = self.entity(id)?.hits_heard.max(first);
@@ -99,6 +107,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::explosion::MAX_SHOOTERS;
     use crate::{EntityType, EntityTypes};
     use glam::Vec3;
     use std::time::Duration;
@@ -134,11 +143,12 @@ mod tests {
     fn an_entity_hears_once_who_shot_it() {
         let mut world = world();
         let id = world.create("target").unwrap();
-        for (player, damage) in [(A, 1.0), (B, 5.0), (A, 2.0)] {
-            world.strike(id, damage, Vec3::ZERO, Some(player));
+        for (player, damage) in [(Some(A), 1.0), (None, 4.0), (Some(B), 5.0), (Some(A), 2.0)] {
+            world.strike(id, damage, Vec3::ZERO, player);
         }
-        assert_eq!(world.take_shot(id), Ok(Some((A, 3.0))));
-        assert_eq!(world.take_shot(id), Ok(Some((B, 5.0))));
+        assert_eq!(world.take_shot(id), Ok(Some((Some(A), 3.0))));
+        assert_eq!(world.take_shot(id), Ok(Some((None, 4.0))));
+        assert_eq!(world.take_shot(id), Ok(Some((Some(B), 5.0))));
         assert_eq!(world.take_shot(id), Ok(None));
     }
 
@@ -147,7 +157,7 @@ mod tests {
         let mut world = world();
         let hit = |damage| PlayerHit {
             victim: A,
-            shooter: B,
+            shooter: Some(B),
             damage,
             part: "head",
         };
@@ -161,9 +171,31 @@ mod tests {
             }
             assert_eq!(world.take_player_hit(id), Ok(None));
         }
+        // None of a single step is lost.
+        world.step();
         for i in 0..MAX_HITS + 3 {
             world.hit_player(hit(i as f32));
         }
-        assert_eq!(world.take_player_hit(old), Ok(Some(hit(3.0))));
+        assert_eq!(world.hits().len(), MAX_HITS);
+        assert_eq!(world.take_player_hit(old), Ok(Some(hit(0.0))));
+        world.step();
+        world.hit_player(hit(7.0));
+        assert_eq!(world.take_player_hit(new), Ok(Some(hit(1.0))));
+    }
+
+    #[test]
+    fn who_shot_long_ago_is_forgotten() {
+        let mut world = world();
+        let id = world.create("target").unwrap();
+        for player in 0..5000 {
+            world.strike(id, 1.0, Vec3::ZERO, Some(PlayerId::from_bits(player)));
+            world.step();
+        }
+        let mut last = Vec::new();
+        while let Some((player, _)) = world.take_shot(id).unwrap() {
+            last.push(player.unwrap());
+        }
+        assert_eq!(last.len(), MAX_SHOOTERS);
+        assert_eq!(last.last(), Some(&PlayerId::from_bits(4999)));
     }
 }
