@@ -79,6 +79,7 @@ pub const MODULES: &[&dyn Module] = &[
     &entity_tools::EntityToolsModule,
     &asset_browser::AssetBrowserModule,
     &project_texts::ProjectTextsModule,
+    &highlight_toml::HighlightTomlModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
