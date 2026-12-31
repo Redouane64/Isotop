@@ -46,6 +46,7 @@ impl Outlines {
             material: Material::Unlit { albedo },
             transform: *place,
             bones: &[],
+            vertices: &[],
         });
         outlines.collect()
     }

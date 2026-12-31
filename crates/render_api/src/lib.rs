@@ -76,8 +76,7 @@ impl ModelMeshData<'_> {
     /// which is at least one.
     pub fn validate(&self) -> Result<usize, RenderError> {
         check_indices(self.indices, self.vertices.len())?;
-        let last = self.vertices.iter().flat_map(|v| v.bones).max();
-        match usize::from(last.unwrap_or(0)) + 1 {
+        match bones_of(self.vertices) {
             bones if bones > MAX_BONES => Err(RenderError::InvalidData("bone past the last one")),
             bones => Ok(bones),
         }
@@ -87,6 +86,12 @@ impl ModelMeshData<'_> {
     pub fn middle(&self) -> Vec3 {
         middle(self.vertices.iter().map(|v| v.position))
     }
+}
+
+/// How many bones the vertices need, which is at least one.
+fn bones_of(vertices: &[ModelVertex]) -> usize {
+    let last = vertices.iter().flat_map(|v| v.bones).max();
+    usize::from(last.unwrap_or(0)) + 1
 }
 
 fn check_indices(indices: &[u32], vertices: usize) -> Result<(), RenderError> {
@@ -257,17 +262,35 @@ pub struct Draw<'a> {
     /// What moves the vertices that follow each bone, before `transform` does.
     /// Empty for meshes from `create_mesh`.
     pub bones: &'a [Mat4],
+    /// Used instead of the vertices of the mesh in this draw, as many and in the
+    /// same order. Empty for those of the mesh.
+    pub vertices: &'a [ModelVertex],
 }
 
 impl Draw<'_> {
-    /// Backends call this before they draw it. `bones` is what
-    /// `ModelMeshData::validate` returned, or 0 for a mesh from `create_mesh`.
-    pub fn validate(&self, bones: usize) -> Result<(), RenderError> {
+    /// Backends call this before they draw it. `vertices` is how many the mesh
+    /// has, and `bones` is what `ModelMeshData::validate` returned, or 0 for a
+    /// mesh from `create_mesh`.
+    pub fn validate(&self, vertices: usize, bones: usize) -> Result<(), RenderError> {
         if matches!(self.material, Material::Model { .. }) != (bones > 0) {
             return Err(RenderError::InvalidData("material for another mesh"));
         }
         if self.bones.len() < bones || self.bones.len() > MAX_BONES {
             return Err(RenderError::InvalidData("bone count out of range"));
+        }
+        if self.vertices.is_empty() {
+            return Ok(());
+        }
+        if bones == 0 {
+            return Err(RenderError::InvalidData("vertices for a mesh of a map"));
+        }
+        if self.vertices.len() != vertices {
+            return Err(RenderError::InvalidData(
+                "another vertex count than the mesh",
+            ));
+        }
+        if bones_of(self.vertices) > self.bones.len() {
+            return Err(RenderError::InvalidData("bone past the last one"));
         }
         Ok(())
     }
@@ -472,7 +495,7 @@ impl<'a> Frame<'a> {
     /// The order in which every backend draws, after the sky: first what is not blended, as
     /// listed. Then what is, from the furthest to the nearest. What counts is
     /// the distance from the camera to the `middle` of the mesh, wherever its
-    /// bones move it, and equally far ones stay as listed. So a blended mesh
+    /// bones or the vertices of the draw move it, and equally far ones stay as listed. So a blended mesh
     /// should be one flat piece, and not reach through another.
     ///
     /// Water is level, so whatever is on its other side is behind it, however
@@ -647,6 +670,7 @@ mod tests {
             },
             transform: Mat4::from_translation(Vec3::X * x),
             bones: &[],
+            vertices: &[],
         };
         let draws = [
             draw(1, Transparency::Blended, 2.0),
@@ -703,6 +727,7 @@ mod tests {
             },
             transform: Mat4::from_translation(place),
             bones: &[],
+            vertices: &[],
         };
         // The middles of the waters are far away, as those of large ones are.
         let draws = [

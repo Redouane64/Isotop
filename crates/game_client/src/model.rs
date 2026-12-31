@@ -66,6 +66,7 @@ pub fn draws<'a>(
             },
             transform: Mat4::IDENTITY,
             bones,
+            vertices: &[],
         })
     });
     meshes.collect()

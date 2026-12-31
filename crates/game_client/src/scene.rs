@@ -515,6 +515,7 @@ impl Scene {
                 material,
                 transform,
                 bones: &[],
+                vertices: &[],
             }));
         }
         let visible = view.and_then(|view| self.visible(view.eye));
@@ -658,6 +659,7 @@ impl Scene {
                 },
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
+                vertices: &[],
             });
         }
         draws
@@ -773,6 +775,7 @@ fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw<'static>>, RenderError
             },
             transform: Mat4::from_translation(middle.into()) * Mat4::from_scale(size.into()),
             bones: &[],
+            vertices: &[],
         });
     }
     Ok(parts)
