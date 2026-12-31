@@ -2033,6 +2033,75 @@ fn a_click_paints_the_side_under_the_pointer() {
     assert_eq!(line(4), one);
 }
 
+/// Once something was clicked with the tool Paint.
+const SIZE: [f32; 2] = [784.0, 40.0];
+const FIT: [f32; 2] = [821.0, 40.0];
+const SHIFT_U: [f32; 2] = [910.0, 40.0];
+/// While a single shape is selected.
+const SAME: [f32; 2] = [1200.0, 40.0];
+
+#[test]
+fn a_texture_is_lined_up_with_the_mouse() {
+    let block = "box min 1 1 0  max 2 2 1.0  texture crate  # a block";
+    let others = "\nwedge min -2 1 0  max -1 2 1  rises +x  texture bricks\n\
+        sphere min -2 -2 0  max -1 -1 1  texture crate\n";
+    let mut project = Project::with_map("align", &format!("{FLOOR}{block}{others}"));
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, PAINT));
+    // Shift only takes over the texture. The block then gets it.
+    events.push((15, key(Key::Shift, true)));
+    events.extend(left(15, above([-1.5, 1.5], false)));
+    events.push((19, key(Key::Shift, false)));
+    events.extend(left(25, above([1.5, 1.5], false)));
+    // Another shape under the pointer changes nothing about what is lined up.
+    let [x, y] = above([-1.5, 1.5], true);
+    events.push((35, Event::PointerMoved { x, y }));
+    events.extend(drag(40, SIZE, [SIZE[0] + 100.0, SIZE[1]]));
+    events.extend(write(55, SHIFT_U, "0.25"));
+    events.extend(press(62, Key::Enter));
+    events.extend(left(75, FIT));
+    events.extend(left(85, FIT));
+    let undo = [
+        (95, key(Key::Control, true)),
+        (95, Event::Shortcut('Z')),
+        (100, Event::Shortcut('Z')),
+        (105, Event::Shortcut('Z')),
+        (110, Event::Shortcut('Z')),
+        (111, key(Key::Control, false)),
+    ];
+    events.extend(undo);
+    // Everything made of crate is deleted together.
+    events.extend(left(120, SELECT));
+    events.extend(left(125, above([0.0, 0.0], true)));
+    events.extend(left(130, above([1.5, 1.5], true)));
+    events.extend(left(135, SAME));
+    events.push((145, key(Key::Delete, true)));
+    events.push((146, key(Key::Delete, false)));
+    let frames = [24, 39, 43, 54, 74, 84, 94, 119, 144, 155];
+    let maps = project.maps_at(&frames, events, "align");
+    let line = |i: usize| {
+        let line = maps[i].strip_prefix(FLOOR).expect("the floor");
+        line.strip_suffix(others).expect("the others")
+    };
+    assert_eq!(line(0), block);
+    let painted = "box min 1 1 0  max 2 2 1.0  texture crate  on +z bricks";
+    let with = |words: &str| format!("{painted}{words}  # a block");
+    assert_eq!(line(1), with(""));
+    assert_eq!(line(2), with(""), "while the button is held");
+    let sized = line(3).strip_prefix(painted).unwrap();
+    let sized = sized.strip_suffix("  # a block").unwrap();
+    let size: f32 = sized.strip_prefix("  tile ").unwrap().parse().unwrap();
+    assert!((2.5..=3.5).contains(&size), "{size}");
+    assert_eq!(line(4), with(&format!("{sized}  shift 0.25 0")));
+    assert_eq!(line(5), with(&format!("{sized}  shift 0.25 0  fit")));
+    assert_eq!(line(6), line(4));
+    // Each of the changes was one step.
+    assert_eq!(line(7), with(""));
+    assert_eq!(line(8), with(""));
+    let bricks = others.lines().nth(1).unwrap();
+    assert_eq!(maps[9], format!("{FLOOR}{bricks}\n"));
+}
+
 /// Clicks on a place whenever the final light is being calculated.
 struct Stopper<'a> {
     editor: Editor,

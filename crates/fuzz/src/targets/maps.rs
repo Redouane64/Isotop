@@ -173,8 +173,8 @@ fn check_edits(file: &[u8], map: &Map) {
     }
 }
 
-/// Moves and turns every shape, moves everything else with a place, and paints the sides
-/// of some shapes, as the editor does, in the text of the map.
+/// Moves and turns every shape, moves everything else with a place, and paints some
+/// shapes and lines up their textures, as the editor does, in the text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
     readers: &["editor_api::marks::marks"],
@@ -193,6 +193,7 @@ pub const SHAPE_LINE: Target = Target {
         };
         check_turns(&map, &text, &shapes);
         check_paint(&text, &map);
+        check_alignment(&text, &map);
         check_marks(&text, &map);
         check_owners(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
@@ -351,6 +352,40 @@ fn check_paint(text: &str, map: &Map) {
                 };
                 assert_eq!(painted.textures[new.paint.texture], expected);
             }
+        }
+    }
+}
+
+/// The texture of each shape can be given a size, stretched and moved.
+fn check_alignment(text: &str, map: &Map) {
+    let parsed = |line: usize, new: &str| {
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines[line - 1] = new;
+        let new = map_text::parse(lines.join("\n").as_bytes()).expect(new);
+        let brush = all_brushes(&new).find(|b| b.line == Some(line));
+        brush.unwrap().clone()
+    };
+    for brush in all_brushes(map).take(4) {
+        let line = brush.line.unwrap();
+        let shape = ShapeLine::new(text.lines().nth(line - 1).unwrap()).unwrap();
+        let fit = shape.with_fit(true);
+        assert!(ShapeLine::new(&fit).unwrap().is_fit(), "{fit}");
+        parsed(line, &fit);
+        let free = shape.with_fit(false);
+        let free = ShapeLine::new(&free).unwrap();
+        assert!(!free.is_fit(), "{}", free.text);
+        let sized = free.replaced(free.set("tile", "4"));
+        let sized = ShapeLine::new(&sized).unwrap();
+        let [still, moved] = [[0.0, 0.0], [0.25, -0.5]].map(|by| sized.with_shift(by));
+        let (still, moved) = (parsed(line, &still), parsed(line, &moved));
+        if !["box", "wedge", "hull"].contains(&shape.kind) {
+            continue;
+        }
+        for (a, b) in still.faces().iter().zip(moved.faces()) {
+            let is_near = |a: f32, b: f32| (a - b).abs() < 0.002;
+            assert!(is_near(a.paint.u.truncate().length(), 0.25));
+            assert!(is_near(b.paint.u.w, a.paint.u.w + 0.25));
+            assert!(is_near(b.paint.v.w, a.paint.v.w - 0.5));
         }
     }
 }

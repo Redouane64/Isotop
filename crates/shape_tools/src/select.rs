@@ -17,7 +17,7 @@ use glam::Vec3;
 use map_api::Map;
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 pub struct SelectTool {
@@ -125,6 +125,21 @@ impl Shared {
         let was_selected = lines.remove(&line).is_some();
         let new = (!was_selected).then_some(line);
         self.select(lines.into_keys().chain(new), open);
+    }
+
+    /// Adds every shape with the same texture as the one that was selected last.
+    fn add_same_texture(&mut self, open: &Open) {
+        let (Some(map), Some((last, text))) = (open.map, self.found(open)) else {
+            return;
+        };
+        let texture = |text| ShapeLine::new(text)?.texture();
+        let wanted = texture(text);
+        let all: Vec<&str> = open.text.lines().collect();
+        let mut lines: BTreeSet<usize> = brushes(map).filter_map(|brush| brush.line).collect();
+        lines.retain(|line| texture(all[line - 1]) == wanted);
+        lines.extend(self.all_found(open).into_keys());
+        lines.remove(&last);
+        self.select(lines.into_iter().chain([last]), open);
     }
 
     /// Selects the first of the lines that a click is on, or the one after that which
@@ -435,6 +450,16 @@ impl Tool for SelectTool {
                 }),
             });
         }
+        let last = shared
+            .found(open)
+            .and_then(|(_, text)| ShapeLine::new(text));
+        if last.is_some_and(|shape| shape.texture().is_some()) {
+            let button = ui.button("Same texture");
+            let hint = "Adds every shape with this texture to what is selected";
+            if button.on_hover_text(hint).clicked() {
+                shared.add_same_texture(open);
+            }
+        }
         choose_owner(ui, &mut shared, open, &found, requests);
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
@@ -737,6 +762,25 @@ mod tests {
             select(&mut tool, open, &places[..1]);
             drag(&mut tool, open, above(30.0, 30.0), above(30.0, 30.0));
             assert!(select(&mut tool, open, &[]).is_empty());
+        });
+    }
+
+    #[test]
+    fn shapes_with_the_same_texture_join_the_selection() {
+        let text = MAP.replace("8 4 texture a", "8 4 texture b on +x a")
+            + "sphere min 0 0 5 max 1 1 6 texture b # a\n";
+        with(&text, |open| {
+            let mut tool = tool();
+            // The lamp stays, though it has no texture.
+            select(&mut tool, open, &[(5.0, 1.0), (6.5, 7.5)]);
+            tool.shared.borrow_mut().add_same_texture(open);
+            assert_eq!(select(&mut tool, open, &[]), [3, 5, 9]);
+            assert_eq!(tool.selected(open), Some(9), "still the last one");
+            for at in [above(30.0, 30.0), above(2.5, 5.0)] {
+                drag(&mut tool, open, at, at);
+            }
+            tool.shared.borrow_mut().add_same_texture(open);
+            assert_eq!(select(&mut tool, open, &[]), [4, 10]);
         });
     }
 
