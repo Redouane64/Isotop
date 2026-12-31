@@ -5,6 +5,7 @@
 
 mod abuse;
 mod bursts;
+mod downloads;
 mod effects;
 mod flights;
 mod items;
@@ -23,6 +24,7 @@ use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use assets::Live;
 use bursts::Bursts;
+use downloads::Downloads;
 use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
@@ -64,6 +66,7 @@ use world::{
     ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
+pub use downloads::Download;
 pub use items::ItemLuggage;
 pub use saving::{SaveError, Traveler, Traveling};
 
@@ -269,6 +272,7 @@ pub struct Server {
     joined: u64,
     greetings: Limit,
     joins: Limit,
+    downloads: Downloads,
     malformed: u64,
     wave: Wave,
     flood_until: Duration,
@@ -335,6 +339,7 @@ impl Server {
             joined: 0,
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
+            downloads: Downloads::default(),
             malformed: 0,
             wave: Wave::default(),
             flood_until: Duration::ZERO,
@@ -481,10 +486,11 @@ impl Server {
 
     /// Handles what has arrived and runs the ticks that are due. `now` counts
     /// from any fixed moment. Returns how long to wait before the next call, which
-    /// is until the next tick, or less during a flood and after logic has asked the
-    /// program for something: see [`take_asks`](Self::take_asks).
+    /// is until the next tick, or less during a flood or download and after logic has asked
+    /// the program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
         self.now = now;
+        self.downloads.start_update();
         self.refresh();
         if self.receive() > FLOOD {
             self.flood_until = now + FLOOD_WATCH;
@@ -509,10 +515,10 @@ impl Server {
             }
         }
         self.next_tick = Some(next);
-        match now < self.flood_until {
-            true => next.saturating_sub(now).min(FLOOD_WAIT),
-            false => next.saturating_sub(now),
-        }
+        let flood_wait = (now < self.flood_until).then_some(FLOOD_WAIT);
+        let waits = [flood_wait, self.downloads.pause()];
+        let wait = next.saturating_sub(now);
+        waits.into_iter().flatten().fold(wait, Duration::min)
     }
 
     /// What logic asks the program to do, such as saving the game. Call it after each
@@ -573,8 +579,24 @@ impl Server {
                 let token = self.token(from, nonce, self.token_period());
                 self.greet(from, &ToClient::Challenge { nonce, token })
             }
-            ToServer::Join { nonce, token } => self.join(from, nonce, token),
-            ToServer::AskOffer { .. } | ToServer::Fetch { .. } => Err(Dropped::Unknown),
+            ToServer::Join { nonce, token } => {
+                self.check_token(from, nonce, token)?;
+                self.join(from, nonce)
+            }
+            ToServer::AskOffer { nonce, token } => {
+                self.check_token(from, nonce, token)?;
+                self.answer_offer(from, nonce)
+            }
+            ToServer::Fetch {
+                nonce,
+                token,
+                id,
+                first,
+                wanted,
+            } => {
+                self.check_token(from, nonce, token)?;
+                self.fetch(from, nonce, id, first, wanted)
+            }
             ToServer::Input {
                 session,
                 seen,
@@ -632,15 +654,20 @@ impl Server {
         hasher.finish()
     }
 
-    fn join(&mut self, from: SocketAddr, nonce: u64, token: u64) -> Result<(), Dropped> {
+    fn check_token(&self, from: SocketAddr, nonce: u64, token: u64) -> Result<(), Dropped> {
         let period = self.token_period();
         let valid = [Some(period), period.checked_sub(1)]
             .into_iter()
             .flatten()
             .any(|period| self.token(from, nonce, period) == token);
-        if !valid {
-            return Err(Dropped::Unknown);
+        match valid {
+            true => Ok(()),
+            false => Err(Dropped::Unknown),
         }
+    }
+
+    /// For someone whose token is valid.
+    fn join(&mut self, from: SocketAddr, nonce: u64) -> Result<(), Dropped> {
         let mut players = self.players.iter();
         let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
         let same = same_address.and_then(|index| self.players[index].as_ref());
