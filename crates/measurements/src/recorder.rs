@@ -19,6 +19,8 @@ pub struct Frame {
     /// Together as long as the whole frame. In the order in which they ended first.
     pub times: Vec<(&'static str, Duration)>,
     pub counts: Vec<Count>,
+    /// How often something was timed or counted, which tells what measuring costs.
+    pub calls: u64,
 }
 
 /// Measures the frames of a program, and remembers the last [`MAX_FRAMES`].
@@ -43,6 +45,7 @@ impl Recorder {
             present.open.clear();
             present.times.clear();
             present.counts.clear();
+            present.calls = 0;
         });
         // `end` closes it.
         std::mem::forget(time(name));
@@ -55,13 +58,14 @@ impl Recorder {
         };
         let began = *began;
         let first = *self.first.get_or_insert(began);
-        let (times, mut counts) = PRESENT.with_borrow_mut(|present| {
+        let (times, mut counts, calls) = PRESENT.with_borrow_mut(|present| {
             while !present.open.is_empty() {
                 present.close();
             }
             (
                 std::mem::take(&mut present.times),
                 std::mem::take(&mut present.counts),
+                present.calls,
             )
         });
         IS_ON.set(false);
@@ -81,6 +85,7 @@ impl Recorder {
             took: Duration::ZERO,
             times,
             counts,
+            calls,
         });
     }
 

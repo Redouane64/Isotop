@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+measurements.workspace = true
 script_api.workspace = true
 tracing.workspace = true
 world.workspace = true

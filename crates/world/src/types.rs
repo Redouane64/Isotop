@@ -99,6 +99,9 @@ pub struct EntityType {
     script: Option<String>,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
+    /// The module that registered it, which gets the time of the logic.
+    #[serde(skip)]
+    pub(crate) module: &'static str,
 }
 
 impl EntityType {
@@ -113,6 +116,7 @@ impl EntityType {
             icon: None,
             script: None,
             logic: None,
+            module: "world",
         }
     }
 
@@ -346,7 +350,7 @@ pub struct EntityTypes {
 }
 
 impl EntityTypes {
-    pub fn register(&mut self, entity_type: EntityType) -> Result<(), Error> {
+    pub fn register(&mut self, mut entity_type: EntityType) -> Result<(), Error> {
         let invalid = |reason| Error::InvalidType {
             type_name: entity_type.name.clone(),
             reason,
@@ -357,6 +361,9 @@ impl EntityTypes {
         match self.position(&entity_type.name) {
             Ok(_) => Err(invalid("the name is already taken".into())),
             Err(place) => {
+                if let Some(module) = measurements::module() {
+                    entity_type.module = module;
+                }
                 self.list.insert(place, entity_type);
                 Ok(())
             }

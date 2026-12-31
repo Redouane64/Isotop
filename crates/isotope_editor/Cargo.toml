@@ -101,6 +101,7 @@ audio_mixer.workspace = true
 [dev-dependencies]
 base64.workspace = true
 isotope_game = { path = "../isotope_game", default-features = false }
+measurements.workspace = true
 platform_test.workspace = true
 render_soft.workspace = true
 syn = { version = "2", features = ["full", "visit"] }

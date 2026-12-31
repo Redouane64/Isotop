@@ -78,6 +78,7 @@ struct Present {
     open: Vec<Open>,
     times: Vec<(&'static str, Duration)>,
     counts: Vec<Count>,
+    calls: u64,
 }
 
 impl Present {
@@ -125,6 +126,7 @@ pub struct Timing {
 pub fn time(name: &'static str) -> Timing {
     let place = is_on().then(|| {
         PRESENT.with_borrow_mut(|present| {
+            present.calls += 1;
             present.open.push(Open {
                 name,
                 began: Instant::now(),
@@ -172,7 +174,8 @@ fn count(name: &'static str, unit: Unit, change: impl FnOnce(u64) -> u64) {
     if !is_on() {
         return;
     }
-    PRESENT.with_borrow_mut(|Present { counts, .. }| {
+    PRESENT.with_borrow_mut(|Present { counts, calls, .. }| {
+        *calls += 1;
         match counts.iter_mut().find(|count| count.name == name) {
             Some(count) => count.value = change(count.value),
             None => counts.push(Count {

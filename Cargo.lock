@@ -1293,6 +1293,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "measurements",
  "mechanisms",
  "modules",
  "net_api",
@@ -1322,6 +1323,7 @@ dependencies = [
  "map_api",
  "map_text",
  "map_visibility",
+ "measurements",
  "mechanisms",
  "modules",
  "net_api",
@@ -1772,6 +1774,7 @@ dependencies = [
  "map_visibility",
  "material_toml",
  "mcp",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
@@ -1846,6 +1849,7 @@ dependencies = [
  "map_text",
  "map_visibility",
  "material_toml",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
@@ -1926,6 +1930,7 @@ dependencies = [
 name = "item_scripts"
 version = "0.1.0"
 dependencies = [
+ "measurements",
  "modules",
  "script_api",
  "script_luau",
@@ -2400,6 +2405,7 @@ dependencies = [
 name = "modules"
 version = "0.1.0"
 dependencies = [
+ "measurements",
  "serde_json",
  "tracing",
 ]
@@ -2964,6 +2970,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "measurements",
  "modules",
  "physics_api",
 ]
@@ -3353,6 +3360,7 @@ dependencies = [
  "glutin",
  "khronos-egl",
  "libc",
+ "measurements",
  "modules",
  "render_api",
 ]
@@ -3362,6 +3370,7 @@ name = "render_soft"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "measurements",
  "modules",
  "render_api",
 ]
@@ -4242,6 +4251,7 @@ dependencies = [
  "controls",
  "game_scripts",
  "glam",
+ "measurements",
  "modules",
  "project",
  "requests",
@@ -4769,6 +4779,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "map_api",
+ "measurements",
  "physics_api",
  "serde",
  "serde_json",

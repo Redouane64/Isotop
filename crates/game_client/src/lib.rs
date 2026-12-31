@@ -751,7 +751,7 @@ impl Client {
             .screens
             .draw(ui, screen, renderer, &self.assets, known, now)?;
         let overlay = self.ui.finish(renderer)?;
-        renderer.render(&Frame {
+        let frame = Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
             fog: None,
             area: None,
@@ -759,8 +759,8 @@ impl Client {
             sky: None,
             draws: &[],
             overlay,
-        })?;
-        renderer.present()?;
+        };
+        show(renderer, &frame)?;
         Ok(did)
     }
 
@@ -961,7 +961,7 @@ impl Client {
         let position = game.session.player().map(|player| player.position);
         self.debug_view.draw(&mut self.ui, screen, position);
         let overlay = self.ui.finish(renderer.as_mut())?;
-        renderer.render(&Frame {
+        let frame = Frame {
             camera,
             fog: game.scene.as_ref().and_then(|s| s.fog(camera.position)),
             area: None,
@@ -969,13 +969,23 @@ impl Client {
             sky: game.scene.as_ref().and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
-        })?;
-        renderer.present()?;
+        };
+        show(renderer.as_mut(), &frame)?;
         if !self.has_menu {
             self.seen_before_menus = None;
         }
         Ok(did)
     }
+}
+
+/// Draws the picture and lets the screen take it.
+fn show(renderer: &mut dyn Renderer, frame: &Frame) -> Result<(), RenderError> {
+    {
+        let _time = measurements::time(renderer.info().backend);
+        renderer.render(frame)?;
+    }
+    let _time = measurements::time(measurements::WAITING);
+    renderer.present()
 }
 
 /// Why an action can't get a key, for the player.
