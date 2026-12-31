@@ -167,7 +167,9 @@ fn read(level: &Level, solver: &Solver) -> Vec<Option<Lights>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::tests::{ball, map as with_models, slab};
     use crate::{Settings, calculate};
+    use map_visibility::Visibility;
 
     const SETTINGS: Settings = Settings {
         quality: Quality::Preview,
@@ -228,6 +230,56 @@ mod tests {
         let (_, wrong) = difference(&old, &right, &after);
         let (_, left) = difference(&shown, &right, &after);
         assert!(left < wrong / 8.0, "{left} of {wrong}");
+    }
+
+    #[test]
+    fn the_shadow_of_a_model_moves_with_the_light() {
+        let map = |light: &str| {
+            let floor = "box min -6 -6 -1 max 6 6 0 texture floor";
+            let shape = slab(Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 0.1));
+            with_models(&format!("{floor}\nmodel a at 0 0 1\n{light}"), shape)
+        };
+        let (before, after) = (
+            map("light at -2 0 3 radius 12"),
+            map("light at 2 1 3 radius 12"),
+        );
+        let old = build(&before);
+        let lit = Lit::new(&before, &[], SETTINGS.quality, &old);
+        let shown = lit.relight(&after, &[], 2, |_| true).unwrap();
+        let right = build(&after);
+        let (_, wrong) = difference(&old, &right, &after);
+        let (most, left) = difference(&shown, &right, &after);
+        assert!(wrong > 0.05 && left < wrong / 8.0, "{left} of {wrong}");
+        assert!(most < 0.1, "{most}");
+        // Another model is another map.
+        let mut other = after.clone();
+        other.models[0].position.x += 0.1;
+        assert!(lit.relight(&other, &[], 2, |_| true).is_err());
+    }
+
+    #[test]
+    fn many_models_are_little_more_work() {
+        let work = |count: i32| {
+            let place =
+                |i: i32| format!("model a at {} {} 0.5 scale 0.4\n", i % 10 - 5, i / 10 - 5);
+            let models: String = (0..count).map(place).collect();
+            let text = "sun direction 1 2 -4\nsky\nlight at 0 0 3 radius 12
+                box min -6 -6 -1 max 6 6 0 texture floor
+                box min -6 5 0 max 6 6 3 texture wall\n";
+            let map = with_models(&(text.to_owned() + &models), ball(27));
+            let level = Visibility::new(&map, &[]);
+            let solver = Solver::new(&map, &[], &[], SETTINGS.quality, &level).unwrap();
+            let mut workers = Workers {
+                threads: 2,
+                on_progress: &mut |_| true,
+                done: 0.0,
+                work: 0,
+            };
+            solver.solve(&mut workers).unwrap();
+            workers.work
+        };
+        let (without, with) = (work(0), work(100));
+        assert!(with < without * 10, "{with} instead of {without}");
     }
 
     #[test]
