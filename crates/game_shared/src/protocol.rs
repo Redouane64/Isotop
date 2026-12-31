@@ -40,7 +40,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 16;
+pub const VERSION: u16 = 17;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -98,8 +98,9 @@ pub enum ToClient {
         session: u64,
         map: String,
         checksum: u64,
-        /// Which way to look at first.
+        /// Which way to look at first, and how far up.
         yaw: f32,
+        pitch: f32,
     },
     Snapshot {
         session: u64,
@@ -788,9 +789,10 @@ impl ToClient {
                 map,
                 checksum,
                 yaw,
+                pitch,
             } => {
                 let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
-                w.u64(*checksum).f32(*yaw).text(map).0
+                w.u64(*checksum).f32(*yaw).f32(*pitch).text(map).0
             }
             Self::Snapshot { session, snapshot } => {
                 let you = &snapshot.you;
@@ -911,7 +913,7 @@ impl ToClient {
             },
             WELCOME => {
                 let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
-                let yaw = r.f32()?;
+                let (yaw, pitch) = (r.f32()?, r.pitch()?);
                 let map = r.text(MAX_NAME)?;
                 Self::Welcome {
                     nonce,
@@ -919,6 +921,7 @@ impl ToClient {
                     map: map.into(),
                     checksum,
                     yaw,
+                    pitch,
                 }
             }
             SNAPSHOT => {
@@ -1162,6 +1165,7 @@ mod tests {
                 map: "é".repeat(MAX_NAME / 2),
                 checksum: 3,
                 yaw: 0.5,
+                pitch: -0.25,
             },
             ToClient::Snapshot {
                 session: 1,

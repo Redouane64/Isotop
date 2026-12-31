@@ -19,6 +19,9 @@ const MOST_UP: f32 = 0.2;
 /// Ticks for which snapshots repeat that a button was pressed.
 const PRESS_REPEATED: u32 = 20;
 
+/// No world has so many entities.
+const NO_ENTITY: EntityId = EntityId::from_bits(u64::MAX);
+
 /// Doors, lifts and other entities with shapes: moves them as their logic says,
 /// and chooses what players have to be told about them.
 pub struct Movers {
@@ -66,6 +69,17 @@ impl Movers {
         Self {
             list: world.ids().filter_map(mover).collect(),
             queue: VecDeque::new(),
+        }
+    }
+
+    /// After the world was restored, whose entities have other ids. What the save lacks
+    /// is gone.
+    pub fn restore(&mut self, world: &World) {
+        for mover in &mut self.list {
+            mover.entity = world.entity_of(mover.index).unwrap_or(NO_ENTITY);
+            let body = world.body(mover.entity).ok().filter(|body| body.is_there);
+            let motion = body.map_or(Motion::gone(), |body| body.motion);
+            mover.place = motion.at(world.tick());
         }
     }
 

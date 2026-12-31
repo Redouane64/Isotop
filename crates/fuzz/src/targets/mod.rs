@@ -32,6 +32,7 @@ pub static TARGETS: &[Target] = &[
     maps::PHYSICS,
     entities::ENTITIES,
     saves::WORLD,
+    saves::SERVER,
     saves::FILE,
     assets::PNG,
     assets::TEXTURE,

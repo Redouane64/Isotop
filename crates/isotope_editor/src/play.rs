@@ -195,8 +195,9 @@ impl Game {
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
         server.set_weapons(loaded.weapons.clone());
-        let place = place.map(game_start::Place::from);
-        let place = place.filter(|place| server.start_first(place.eye, place.yaw));
+        if let Some(place) = place.map(game_start::Place::from) {
+            server.start_first(place.eye, place.yaw, place.pitch);
+        }
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
@@ -206,14 +207,14 @@ impl Game {
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.
-        let (player, yaw) = loop {
+        let (player, [yaw, pitch]) = loop {
             now += TICK;
             server.update(now);
             session
                 .update(now, Command::default())
                 .map_err(Error::failed)?;
-            if let (Some(player), Some((_, yaw))) = (session.player(), session.map()) {
-                break (*player, yaw);
+            if let (Some(player), Some((_, look))) = (session.player(), session.map()) {
+                break (*player, look);
             }
         };
         Ok(Self {
@@ -222,7 +223,7 @@ impl Game {
             player,
             command: Command {
                 yaw,
-                pitch: place.map_or(0.0, |place| place.pitch),
+                pitch,
                 ..Default::default()
             },
             now,

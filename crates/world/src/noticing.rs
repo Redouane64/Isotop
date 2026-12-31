@@ -13,8 +13,8 @@ const REACH: f32 = 0.05;
 pub(crate) struct Noticed {
     pub start: bool,
     pub arrival: Option<Motion>,
-    touching: Vec<PlayerId>,
-    riding: Vec<PlayerId>,
+    pub touching: Vec<PlayerId>,
+    pub riding: Vec<PlayerId>,
 }
 
 /// What an entity can notice without looking at every step. Each function compares

@@ -272,11 +272,6 @@ impl Client {
         self.is_trial = true;
     }
 
-    /// How far up the player looks, in radians.
-    pub fn look_up(&mut self, pitch: f32) {
-        self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
-    }
-
     /// What the window is called.
     pub fn title(&self) -> &str {
         &self.title
@@ -372,9 +367,10 @@ impl Client {
         };
         if game.scene.is_none()
             && game.loading.is_none()
-            && let (Some((map, yaw)), Some(name)) = (game.session.map(), game.session.map_name())
+            && let (Some((map, [yaw, pitch])), Some(name)) =
+                (game.session.map(), game.session.map_name())
         {
-            self.yaw = yaw;
+            (self.yaw, self.pitch) = (yaw, pitch.clamp(-MAX_PITCH, MAX_PITCH));
             game.view_scripts = (self.load_view_scripts)(name);
             let loading = Loading::start(map.clone(), self.assets.clone());
             game.loading = Some(loading.map_err(|e| SessionError::Loading(e.to_string()))?);
@@ -525,7 +521,8 @@ impl App for Client {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.
                     self.yaw = (self.yaw - dx * self.mouse_speed).rem_euclid(TAU);
-                    self.look_up(self.pitch - dy * self.mouse_speed);
+                    let pitch = self.pitch - dy * self.mouse_speed;
+                    self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
                 }
             }
             Event::FocusLost => {

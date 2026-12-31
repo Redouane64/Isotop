@@ -134,8 +134,15 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     server.set_player_body(hitboxes::Body::load(&assets));
     server.set_weapons(maps.weapons().0);
     let start = Instant::now();
+    let mut has_warned = false;
     loop {
         let wait = server.update(start.elapsed());
+        let asks = server.take_asks();
+        if !asks.is_empty() && !std::mem::replace(&mut has_warned, true) {
+            tracing::warn!(
+                "this server can't save or load games or change the map, as a script wants"
+            );
+        }
         std::thread::sleep(wait);
     }
 }

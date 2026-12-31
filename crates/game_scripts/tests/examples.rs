@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
+use world::{Ask, EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -84,6 +84,63 @@ const fn example(function: &'static str, code: &'static str, works: fn(&After) -
 }
 
 const EXAMPLES: &[Example] = &[
+    example(
+        "save_game",
+        r#"-- A checkpoint, which works once.
+state("reached", false, "Whether someone was here")
+
+function touched(self, player)
+	if not get(self, "reached") then
+		set(self, "reached", true)
+		save_game("checkpoint")
+	end
+end
+
+function used(self)
+	save_game("by-hand")
+end"#,
+        |after| after.world.asks() == [Ask::Save("by-hand".into())],
+    ),
+    example(
+        "load_game",
+        r#"-- Whoever uses it goes on from the last saved game.
+function used(self)
+	load_game()
+end"#,
+        |after| after.world.asks() == [Ask::Load(None)],
+    ),
+    example(
+        "change_map",
+        r#"function used(self)
+	change_map("maps/cellar.map", "stairs")
+end"#,
+        |after| {
+            let (map, place) = ("maps/cellar.map".into(), Some("stairs".into()));
+            after.world.asks() == [Ask::ChangeMap { map, place }]
+        },
+    ),
+    example(
+        "keep",
+        r#"function used(self)
+	keep("coins", (kept("coins") or 0) + 1)
+	keep("last-coin", place(self))
+end"#,
+        |after| {
+            let kept = after.world.kept();
+            kept["coins"] == 1.0.into() && kept.contains_key("last-coin")
+        },
+    ),
+    example(
+        "kept",
+        r#"function activated(self)
+	if kept("has-key") then
+		activate(find("gate"))
+	else
+		log("the gate stays closed")
+	end
+end"#,
+        |after| after.says("the gate stays closed") && after.offset("gate") == Vec3::ZERO,
+    ),
     example(
         "activate",
         r#"function used(self)

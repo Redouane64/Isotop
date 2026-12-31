@@ -6,8 +6,8 @@
 use physics_api::{Bounds, Motion, PlayerState};
 use std::time::Duration;
 use world::{
-    Body, EntityId, EntityType, EntityTypes, Error, Explosion, Item, MapEntity, Player, PlayerId,
-    Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+    Ask, Body, EntityId, EntityType, EntityTypes, Error, Explosion, Item, MAX_KEPT, MapEntity,
+    Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -144,15 +144,13 @@ fn a_world_comes_back_as_it_was() {
         assert_eq!(world.music().unwrap().name(), "wild");
     }
 
-    // It still flies in the same way, but nobody knows who launched it.
+    // It still flies in the same way, but whoever launched it has left.
     let [flying] = after.flying() else {
         panic!("{:?}", after.flying());
     };
-    let nobodys = Projectile {
-        by: None,
-        ..grenade()
-    };
-    assert_eq!(*flying.projectile(), nobodys);
+    let by = flying.projectile().by;
+    assert!(by.is_some() && by != Some(PLAYER));
+    assert_eq!(*flying.projectile(), Projectile { by, ..grenade() });
     assert_eq!(flying.path(), before.flying()[0].path());
     let blow = after.take_blow(a).unwrap();
     assert_eq!(blow.unwrap().damage, 3.0);
@@ -223,6 +221,113 @@ fn players_have_left_a_restored_world() {
     // Its logic puts it down when it sees that they have left.
     let carrier = after.body(a).unwrap().carried_by.unwrap();
     assert_eq!(after.player(carrier), None);
+}
+
+#[test]
+fn a_player_can_come_back_with_another_number() {
+    const OTHER: PlayerId = PlayerId::from_bits(2);
+    const BACK: PlayerId = PlayerId::from_bits(9);
+    let player = |id| Player::new(id, PlayerState::at(Vec3::ZERO), Vec3::X);
+    let mut before = new_world();
+    before.set_players(vec![player(PLAYER), player(OTHER)]);
+    let [a, b, c] = ["a", "b", "c"].map(|name| find(&before, name));
+    before.press(a, PLAYER).unwrap();
+    before.press(b, OTHER).unwrap();
+    for id in [a, b] {
+        assert_eq!(before.take_press(id), Ok(true));
+    }
+    before.body_mut(c).unwrap().carried_by = Some(PLAYER);
+    before.hold(PLAYER, Some(Item::new("lamp").unwrap()));
+    let text = ScreenText::new("You win").unwrap();
+    before.write(ScreenPlace::Top, Some(text), Some(PLAYER));
+    before.launch(grenade()).unwrap();
+    assert_eq!(before.take_touch(a), Ok(Some(PLAYER)));
+    before.strike(c, 3.0, Vec3::Y, Some(PLAYER));
+    before.strike(c, 4.0, Vec3::Y, Some(OTHER));
+    before.strike(c, 5.0, Vec3::Y, None);
+    // Only `b` has heard of the first hit.
+    before.strike_player(PLAYER, 6.0, Vec3::Y, Some(OTHER));
+    let hit = before.take_player_hit(b).unwrap().unwrap();
+    before.strike_player(PLAYER, 7.0, Vec3::Y, Some(PLAYER));
+
+    let saved = before.save_with(&[(PLAYER, Some(a))]);
+    let mut after = new_world();
+    assert_eq!(after.restore_with(&saved, &[BACK]), Ok(vec![Some(a)]));
+    assert_eq!(after.save_with(&[(BACK, Some(a))]), saved);
+    after.set_players(vec![player(BACK)]);
+    assert_eq!(after.user(a), Ok(Some(BACK)));
+    assert_eq!(after.user(b), Ok(None));
+    assert_eq!(after.body(c).unwrap().carried_by, Some(BACK));
+    assert_eq!(after.held(BACK).unwrap().name(), "lamp");
+    assert_eq!(after.written(BACK).len(), 1);
+    assert_eq!(after.flying()[0].projectile().by, Some(BACK));
+    assert_eq!(after.take_touch(a), Ok(None));
+    // The other one has let go.
+    assert_eq!(after.take_release(b), Ok(true));
+    assert_eq!(after.take_release(a), Ok(false));
+    after.release(a).unwrap();
+    assert_eq!(after.take_release(a), Ok(true));
+    assert_eq!(after.take_shot(c), Ok(Some((Some(BACK), 3.0))));
+    let (other, damage) = after.take_shot(c).unwrap().unwrap();
+    assert!(damage == 4.0 && after.player(other.unwrap()).is_none());
+    assert_eq!(after.take_shot(c), Ok(Some((None, 5.0))));
+
+    let mut damage = |id| after.take_player_hit(id).unwrap().map(|hit| hit.damage);
+    assert_eq!(
+        [damage(a), damage(a), damage(a)],
+        [Some(6.0), Some(7.0), None]
+    );
+    assert_eq!([damage(b), damage(b)], [Some(7.0), None]);
+    assert_eq!((hit.victim, hit.damage), (PLAYER, 6.0));
+}
+
+#[test]
+fn a_weapon_is_not_saved() {
+    let mut before = new_world();
+    before.set_weapons([("pistol".into(), Item::new("gun").unwrap())].into());
+    before.arm(PLAYER, Some("pistol")).unwrap();
+    let mut after = new_world();
+    let saved = before.save_with(&[(PLAYER, None)]);
+    after.restore_with(&saved, &[PLAYER]).unwrap();
+    assert_eq!((after.weapon(PLAYER), after.held(PLAYER)), (None, None));
+}
+
+#[test]
+fn a_game_keeps_a_few_small_values() {
+    let mut world = new_world();
+    world.keep("coins", Some(2.0.into())).unwrap();
+    world.keep("coins", Some(3.0.into())).unwrap();
+    assert_eq!(world.kept()["coins"], 3.0.into());
+    world.keep("coins", None).unwrap();
+    assert!(world.kept().is_empty());
+    let entity = find(&world, "a");
+    for (name, value) in [
+        ("A", 1.0.into()),
+        ("a", f64::NAN.into()),
+        ("a", "é".repeat(129).as_str().into()),
+        ("a", entity.into()),
+    ] {
+        let kept = world.keep(name, Some(value));
+        assert!(matches!(kept, Err(Error::CantKeep(_))), "{name}");
+    }
+    for i in 0..MAX_KEPT {
+        world.keep(&format!("v{i}"), Some(true.into())).unwrap();
+    }
+    assert!(world.keep("more", Some(true.into())).is_err());
+    world.keep("v0", Some(false.into())).unwrap();
+}
+
+#[test]
+fn logic_can_only_ask_for_a_few_things_at_once() {
+    let mut world = new_world();
+    for _ in 0..3 {
+        world.ask(Ask::Load(None));
+    }
+    assert_eq!(world.take_asks(), [Ask::Load(None)]);
+    for i in 0..1000 {
+        world.ask(Ask::Save(i.to_string()));
+    }
+    assert!(world.asks().len() < 20);
 }
 
 #[test]

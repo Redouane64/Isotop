@@ -25,7 +25,9 @@ world.workspace = true
 
 [dev-dependencies]
 map_text.workspace = true
+mechanisms.workspace = true
 modules.workspace = true
 net_memory.workspace = true
 physics_classic.workspace = true
+pushables.workspace = true
 tracing-subscriber.workspace = true

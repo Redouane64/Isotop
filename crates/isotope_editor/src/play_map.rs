@@ -109,10 +109,7 @@ pub fn play_map() -> Command {
                 ..Options::with_settings(maps)?
             };
             let client = game_start::start(&mut registry, options, |_| {});
-            let mut client = client.map_err(Error::failed)?;
-            if let Some(together) = &together {
-                client.look_up(together.pitch);
-            }
+            let client = client.map_err(Error::failed)?;
             let tried = play(&mut registry, client, [1280, 720])?;
             together
                 .map_or(Ok(()), Together::end)

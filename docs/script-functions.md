@@ -40,6 +40,23 @@ function used(self)
 end
 ```
 
+## change_map
+
+`change_map(map, place?)`
+
+Ends this map after this step and starts another. The player takes along what they hold, but not a weapon, and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `map` | text | Its file, such as `maps/next.map` |
+| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given |
+
+```luau
+function used(self)
+	change_map("maps/cellar.map", "stairs")
+end
+```
+
 ## create
 
 `create(type, name?) -> entity`
@@ -263,6 +280,48 @@ function tick(self)
 end
 ```
 
+## keep
+
+`keep(name, value?)`
+
+Keeps a value for the whole game: on the next maps, and in saved games. All scripts share these values, up to 256.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Up to 32 small letters, digits, `-` and `_` |
+| `value` | any value, optional | A number, a vector, true or false, or a text of up to 256 bytes. Forgets the name unless given |
+
+```luau
+function used(self)
+	keep("coins", (kept("coins") or 0) + 1)
+	keep("last-coin", place(self))
+end
+```
+
+## kept
+
+`kept(name) -> value?`
+
+Tells a value that `keep` has kept, on this map or an earlier one.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Up to 32 small letters, digits, `-` and `_` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | Nothing if there is none |
+
+```luau
+function activated(self)
+	if kept("has-key") then
+		activate(find("gate"))
+	else
+		log("the gate stays closed")
+	end
+end
+```
+
 ## launch
 
 `launch(model, from, speed, damage, radius?, seconds?, bounces?, falls?, sound?, player?)`
@@ -310,6 +369,23 @@ links("target", "What it opens")
 
 function activated(self)
 	log(`it opens {get(self, "target")}`)
+end
+```
+
+## load_game
+
+`load_game(name?)`
+
+Goes on from a saved game after this step, for example when the player has died. Only for someone who plays alone. If there is no such game, nothing happens.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text, optional | The newest unless given |
+
+```luau
+-- Whoever uses it goes on from the last saved game.
+function used(self)
+	load_game()
 end
 ```
 
@@ -794,6 +870,32 @@ function timer(self)
 	else
 		move_to(self, vector.zero, 1)
 	end
+end
+```
+
+## save_game
+
+`save_game(name)`
+
+Saves the game after this step, instead of what was saved under the same name. Only for someone who plays alone. On a server for several players it does nothing.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | The game chooses it, such as `quick` |
+
+```luau
+-- A checkpoint, which works once.
+state("reached", false, "Whether someone was here")
+
+function touched(self, player)
+	if not get(self, "reached") then
+		set(self, "reached", true)
+		save_game("checkpoint")
+	end
+end
+
+function used(self)
+	save_game("by-hand")
 end
 ```
 
