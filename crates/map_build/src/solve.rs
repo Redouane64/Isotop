@@ -20,7 +20,7 @@ use crate::workers::{MAX_WORK, TOO_CROWDED, Workers};
 use crate::{Quality, spread};
 use assets::Transparency;
 use glam::{Vec2, Vec3};
-use map_api::{Brush, Face, Map, Volume};
+use map_api::{Brush, Face, Light, Map, Volume};
 use map_visibility::{Areas, Visibility};
 use std::collections::HashMap;
 use std::f32::consts::SQRT_2;
@@ -602,6 +602,30 @@ impl<'a> Solver<'a> {
             *light *= *light;
         }
         Ok(lights)
+    }
+
+    /// The direct light of a few lights, whether the map has them or not, at every
+    /// point of the sheets. Sheets that meet may differ a little there.
+    pub fn lights_alone(
+        &self,
+        lights: &[Light],
+        workers: &mut Workers,
+    ) -> Result<Vec<Option<Lights>>, &'static str> {
+        let lamp = |light| {
+            let mut lamp = Lamp::new(light, &self.scene.solid, &mut workers.work);
+            lamp.look(self.visibility);
+            lamp
+        };
+        let lamps: Vec<Lamp> = lights.iter().map(lamp).collect();
+        let found = self.lamps_light(workers, |sheet| sheet.lamps, &lamps)?;
+        let sheets = self.sheets.iter().zip(found);
+        let fine = sheets.map(|(sheet, lights)| {
+            let lights = lights?;
+            let points = 0..sheet.grid.count();
+            let blend = |i| sheet.lamps.blend(&lights, sheet.fine_place(i));
+            Some(points.map(blend).collect())
+        });
+        Ok(fine.collect())
     }
 
     /// Everywhere that two sheets look like one surface.

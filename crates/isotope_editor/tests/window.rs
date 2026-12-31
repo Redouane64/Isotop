@@ -1817,6 +1817,116 @@ fn a_click_paints_the_side_under_the_pointer() {
     assert_eq!(line(4), one);
 }
 
+/// Clicks on a place whenever the final light is being calculated.
+struct Stopper<'a> {
+    editor: Editor,
+    project: &'a mut Project,
+    /// Whatever the window said, once each.
+    states: Vec<String>,
+    is_stopped: bool,
+}
+
+impl App for Stopper<'_> {
+    fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        self.editor.start(window)
+    }
+
+    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.editor.event(window, event)
+    }
+
+    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        self.editor.frame(window, now)?;
+        let state = self.editor.state();
+        if state.contains('%') && !self.is_stopped {
+            for (_, event) in click(0, 232.0, 706.0, MouseButton::Left) {
+                self.editor.event(window, event)?;
+                self.editor.frame(window, now)?;
+            }
+            self.is_stopped = !self.editor.is_loading();
+            if self.is_stopped {
+                self.states.push(self.editor.state());
+                self.project.write_map(MAP);
+            }
+        }
+        if self.states.last() != Some(&state) {
+            self.states.push(state);
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn is_loading(&self) -> bool {
+        self.editor.is_loading()
+    }
+}
+
+#[test]
+fn the_final_light_can_be_stopped() {
+    let mut project = Project::new("stop");
+    // This takes seconds, also on a fast computer.
+    let mut slow = MAP.replace("max 8 8 0", "max 80 80 0");
+    for i in 0..400 {
+        let (x, y) = (i % 20 * 4, i / 20 * 4);
+        slow += &format!("light at {x} {y} 3 radius 12\n");
+        slow += &format!(
+            "box min {x} {} 0 max {} {} 2 texture wall\n",
+            y + 1,
+            x + 1,
+            y + 2
+        );
+    }
+    project.write_map(&slow);
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let commands = isotope_editor::commands(&mut registry).unwrap();
+    let workspace = project.workspace.clone();
+    let editor = Editor::open(&mut registry, commands, Some("game".into()), workspace).unwrap();
+    let mut app = Stopper {
+        editor,
+        project: &mut project,
+        states: Vec::new(),
+        is_stopped: false,
+    };
+    let platform = Scripted {
+        frame_time: Duration::from_millis(100),
+        frames: 10,
+        events: Vec::new(),
+        scale: 1.0,
+    };
+    let options = WindowOptions {
+        title: String::new(),
+        width: 1280,
+        height: 720,
+    };
+    Box::new(platform).run(options, &mut app).unwrap();
+    let states = app.states;
+    let stopped = states.iter().position(|state| state.starts_with("Stopped"));
+    let stopped = stopped.unwrap_or_else(|| panic!("{states:?}"));
+    assert!(!states[..stopped].contains(&"Ready".into()), "{states:?}");
+    // The next change is prepared as always.
+    assert_eq!(states.last().unwrap(), "Ready", "{states:?}");
+}
+
+#[test]
+fn a_warning_leads_to_shapes_that_flicker() {
+    let mut project = Project::new("flicker");
+    project.add("box min 5 5 0  max 6 6 1  texture metal");
+    project.add("box min 5.5 5 0  max 6.5 6 1  texture wall");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let mut events = left(5, [60.0, 684.0]);
+    events.extend(left(20, [200.0, 684.0]));
+    let mut pictures = Vec::new();
+    project.open(40, events, |_, frame, editor| {
+        if [4, 19, 39].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    save_all(&pictures, "flicker");
+    let [_, before, after] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(before, after) > 50_000);
+}
+
 fn save(image: &Image, path: &str) {
     let file = fs::File::create(path).unwrap();
     let mut encoder = png::Encoder::new(file, image.width, image.height);

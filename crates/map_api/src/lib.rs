@@ -69,7 +69,7 @@ pub struct Backdrop {
 
 /// A lamp. All light in a map is linear, so that light from two lamps can be
 /// added up, and 1 shows textures as they are. It can be more.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Light {
     pub position: Vec3,
     /// How bright it makes something that is right next to it.
@@ -83,7 +83,7 @@ pub struct Light {
 }
 
 /// Where a spotlight shines.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cone {
     /// 1 long.
     pub direction: Vec3,
