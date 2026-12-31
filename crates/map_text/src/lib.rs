@@ -10,6 +10,7 @@ mod hull;
 mod models;
 mod shapes;
 mod statements;
+mod sweeps;
 mod values;
 
 pub use edit::{kind, option, with_option, with_property};
@@ -21,6 +22,7 @@ use glam::Vec3;
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
 use paths::{MIN_RADIUS, Path, Point};
+use statements::listed;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -105,19 +107,28 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     let text = std::str::from_utf8(bytes).map_err(|_| whole("the file is not UTF-8 text"))?;
     let mut map = Map::default();
     let mut parts = Vec::new();
+    // What follows a path, which can come later in the file.
+    let mut following = Vec::new();
     let mut has_header = false;
     for (i, line) in text.lines().enumerate() {
         let mut words = Words(without_comment(line));
         let Some(first) = words.next() else {
             continue;
         };
-        let result = if has_header {
+        let result = if statement(first).is_some_and(Statement::follows_path) && has_header {
+            following.push((i + 1, first, words));
+            continue;
+        } else if has_header {
             read_statement(&mut map, &mut parts, i + 1, first, &mut words)
         } else {
             has_header = true;
             header(first, &mut words)
         };
         result.map_err(|mistake| mistake.on(i + 1))?;
+    }
+    for (line, first, mut words) in following {
+        let result = read_statement(&mut map, &mut parts, line, first, &mut words);
+        result.map_err(|mistake| mistake.on(line))?;
     }
     if !has_header {
         return Err(MapError {
@@ -342,16 +353,16 @@ fn read_statement(
         "ladder" => ladder(map, line, known, words),
         "water" => water(map, line, known, words),
         "path" => path(map, line, known, words),
-        "model" => models::model(map, parts, line, known, words),
+        "model" | "repeat-model" => models::model(map, parts, line, known, words),
         _ => {
             let kind = shapes::kind(kind).ok_or_else(unknown)?;
-            let (mut brushes, entity) = kind.make(known, map, words)?;
+            let of_entities = parts.iter().filter(|p| matches!(p.what, Part::Brush(_)));
+            let used = map.brushes.len() + of_entities.count();
+            let (mut brushes, entity) = kind.make(known, map, words, used)?;
             for brush in &mut brushes {
                 brush.line = Some(line);
             }
-            let of_entities = parts.iter().filter(|p| matches!(p.what, Part::Brush(_)));
-            let of_entities = of_entities.count();
-            if map.brushes.len() + of_entities + brushes.len() > MAX_BRUSHES {
+            if used + brushes.len() > MAX_BRUSHES {
                 return Err("too many shapes".into());
             }
             match entity {
@@ -621,6 +632,34 @@ fn path(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Res
         path,
     });
     Ok(())
+}
+
+/// The path that a statement follows, as an index into `Map::paths`.
+fn find_path(map: &Map, words: &mut Words) -> Result<usize, Mistake> {
+    let name = words.word("the name of the path")?;
+    let found = map.paths.iter().position(|path| path.name == name);
+    found.ok_or_else(|| {
+        let names: Vec<&str> = map.paths.iter().map(|path| path.name.as_str()).collect();
+        let fix = match names[..] {
+            [] => format!("add one, such as: path {name} at 0 0 0 at 9 0 0"),
+            _ => format!("the map has {}", listed(&names, "and")),
+        };
+        Mistake::new(format!("there is no path {name:?}"), fix)
+    })
+}
+
+/// Whether a line that needs so many shapes or models can have them.
+fn check_room(needed: usize, used: usize, most: usize, what: &str) -> Result<(), Mistake> {
+    if used + needed <= most {
+        return Ok(());
+    }
+    Err(Mistake::new(
+        format!(
+            "this line needs {needed} {what}, but a map can have {most}, and other lines have \
+             {used}"
+        ),
+        "use a part of the path, with from and to, or fewer along it",
+    ))
 }
 
 fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {

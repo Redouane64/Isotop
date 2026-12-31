@@ -6,7 +6,9 @@
 use crate::edit::{Written, edited, quoted, replaced, split, written};
 use crate::models::check_model_name;
 use crate::statements::listed;
-use crate::{Setting, Words, check_name, kind, shapes, with_property, without_comment};
+use crate::{
+    Setting, Statement, Words, check_name, kind, shapes, statement, with_property, without_comment,
+};
 use map_api::{MAX_FACES, MAX_VALUE};
 use world::{Meaning, Property, Value};
 
@@ -236,7 +238,7 @@ fn words(setting: &Setting, value: Option<&str>) -> Result<Option<Vec<String>>, 
     let allows = &setting.property.allows;
     if allows.meaning == Some(Meaning::Material) {
         check_name("a texture", words[0])?;
-    } else if name == "path" {
+    } else if name == "path" || statement(name).is_some_and(Statement::follows_path) {
         check_name("a path", words[0])?;
     } else if allows.meaning == Some(Meaning::Model) {
         check_model_name(words[0]).map_err(|mistake| mistake.message)?;

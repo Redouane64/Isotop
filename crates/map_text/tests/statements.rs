@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 15] = [
+const LINES: [&str; 18] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -24,10 +24,16 @@ const LINES: [&str; 15] = [
     "ladder min 0 0 0 max 1 1 1 facing 0",
     "water min 0 0 0 max 1 1 1 texture a",
     "path a at 0 0 0 at 9 0 0 at 9 9 0",
+    "sweep rails min -1 0 max 1 1 texture a",
+    "repeat rails every 2 min -1 -1 -1 max 1 1 1 texture a",
+    "repeat-model rails every 2 model barrel",
 ];
 
 fn parse(line: &str) -> Result<String, String> {
-    let file = format!("isotope-map 1\nspawn at 0 0 0\nentity door name hall\n{line}");
+    let file = format!(
+        "isotope-map 1\nspawn at 0 0 0\nentity door name hall\n{line}\n\
+         path rails at 0 0 0 at 9 0 0 at 9 9 0"
+    );
     let map = map_text::parse(file.as_bytes()).map_err(|error| error.message)?;
     Ok(format!("{map:?}"))
 }
@@ -104,6 +110,7 @@ fn everything_is_described() {
             Value::Bool(_) => 0,
             Value::Vector(_) => 3,
             _ if property.name == "shift" => 2,
+            _ if statement.name == "sweep" && ["min", "max"].contains(&property.name.as_str()) => 2,
             _ => 1,
         };
         assert_eq!(*words, expected, "{name}");
@@ -125,7 +132,11 @@ fn the_defaults_are_those_of_the_parser() {
         if setting.is_required {
             assert!(with_value(line, name, None).is_err(), "{line}, {name}");
             // Something to begin with that works.
-            let start = if default.is_empty() { "a" } else { &default };
+            let start = match default.as_str() {
+                "" if statement.follows_path() && name == statement.name => "rails",
+                "" => "a",
+                default => default,
+            };
             let line = with(line, name, Some(start));
             parse(&line).unwrap_or_else(|error| panic!("{line}: {error}"));
             continue;
@@ -142,8 +153,8 @@ fn the_defaults_are_those_of_the_parser() {
 fn what_is_required_is_what_the_parser_needs() {
     for (line, statement, setting) in all().filter(|(_, _, setting)| setting.words > 0) {
         let name = setting.property.name.as_str();
-        // The name of the color of `ambient`, of the file of `model` and of the name of
-        // `path` is the statement itself.
+        // The name of the color of `ambient`, of the file of `model` and of the name of a
+        // path is the statement itself.
         let Some(value) = read_value(line, name).filter(|_| statement.name != name) else {
             assert!(!setting.is_required || statement.name == name);
             continue;
@@ -175,7 +186,7 @@ fn the_parser_takes_every_choice_and_nothing_else() {
             }
             continue;
         };
-        let step = if setting.is_whole { 1.0 } else { 0.0005 };
+        let step = if setting.is_whole { 1.0 } else { 0.001 };
         for (number, is_allowed) in [
             (min, true),
             (max, true),

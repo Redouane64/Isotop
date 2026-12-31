@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The statement that places a model from a file.
+//! The statements that place a model from a file, once or along a path.
 
-use crate::shapes::{Rotation, angle};
-use crate::{EntityPart, Mistake, Part, Statement, Words, check_name, need};
+use crate::shapes::{Rotation, angle, distance, every};
+use crate::{
+    EntityPart, Mistake, Part, Statement, Words, check_name, check_room, find_path, need, sweeps,
+};
 use glam::{Mat3, Vec3};
 use map_api::*;
 
@@ -15,12 +17,23 @@ pub(crate) fn model(
     known: &Statement,
     words: &mut Words,
 ) -> Result<(), Mistake> {
-    let name = words.word("the name of the model")?;
-    check_model_name(name)?;
+    let path = match known.follows_path() {
+        true => Some(find_path(map, words)?),
+        false => None,
+    };
+    let mut name = None;
+    if path.is_none() {
+        name = Some(model_name(words)?);
+    }
+    let (mut from, mut to, mut spacing) = (None, None, None);
     let (mut position, mut scale, mut solid, mut entity) = (None, 1.0, Solid::default(), None);
     let (mut turn, mut pitch, mut roll) = (0.0, 0.0, 0.0);
     while let Some(value) = known.next(words)? {
         match value {
+            "model" if path.is_some() => name = Some(model_name(words)?),
+            "from" => from = Some(distance(words, "from")?),
+            "to" => to = Some(distance(words, "to")?),
+            "every" => spacing = Some(every(words)?),
             "at" => position = Some(words.point("at")?),
             "turn" => turn = angle(words, "turn")?,
             "pitch" => pitch = angle(words, "pitch")?,
@@ -35,30 +48,58 @@ pub(crate) fn model(
             _ => return Err(known.unknown(value)),
         }
     }
-    let position = need(position, "at")?;
-    if map.models.len() == MAX_MODELS {
-        return Err("too many models".into());
+    let name = need(name, "model")?;
+    let own = Rotation::degrees(turn, pitch, roll);
+    let mut places = Vec::new();
+    let used = map.models.len();
+    if let Some(path) = path {
+        let (on, from_path) = (&map.paths[path], position.unwrap_or(Vec3::ZERO));
+        let check = |count| check_room(count, used, MAX_MODELS, "models");
+        for distance in sweeps::places(on, [from, to], spacing, check)? {
+            let (place, rotation) = sweeps::rotation(&on.path, distance)?;
+            let position = place + rotation.apply(from_path);
+            if position.abs().max_element() > MAX_COORDINATE {
+                return Err("too far from the middle of the map".into());
+            }
+            places.push((
+                position,
+                Vec3::AXES.map(|axis| rotation.apply(own.apply(axis))),
+            ));
+        }
+    } else {
+        if used == MAX_MODELS {
+            return Err("too many models".into());
+        }
+        let position = need(position, "at")?;
+        places.push((position, Vec3::AXES.map(|axis| own.apply(axis))));
     }
-    let rotation = Rotation::degrees(turn, pitch, roll);
-    if let Some(entity) = entity {
-        parts.push(EntityPart {
-            line,
-            entity,
-            what: Part::Model(map.models.len()),
+    for (position, axes) in places {
+        if let Some(entity) = &entity {
+            parts.push(EntityPart {
+                line,
+                entity: entity.clone(),
+                what: Part::Model(map.models.len()),
+            });
+        }
+        map.models.push(PlacedModel {
+            line: Some(line),
+            name: name.into(),
+            position,
+            rotation: Mat3::from_cols_array_2d(&axes.map(Vec3::into)),
+            scale,
+            solid,
+            mover: None,
+            shape: None,
+            brushes: Vec::new(),
         });
     }
-    map.models.push(PlacedModel {
-        line: Some(line),
-        name: name.into(),
-        position,
-        rotation: Mat3::from_cols_array_2d(&Vec3::AXES.map(|axis| rotation.apply(axis).into())),
-        scale,
-        solid,
-        mover: None,
-        shape: None,
-        brushes: Vec::new(),
-    });
     Ok(())
+}
+
+fn model_name<'a>(words: &mut Words<'a>) -> Result<&'a str, Mistake> {
+    let name = words.word("the name of the model")?;
+    check_model_name(name)?;
+    Ok(name)
 }
 
 /// Whether a map can call a model so.

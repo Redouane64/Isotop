@@ -4,6 +4,8 @@
 //! Paths that something can follow at an even speed: straight from point to point, with
 //! each corner rounded by a part of a circle. A corner lies in the plane of its three
 //! points, so paths can also go up and down.
+//!
+//! `f64::sin` differs between systems, and maps must not, so this uses `libm`.
 
 use glam::{DVec3, Vec3};
 use std::fmt;
@@ -54,6 +56,8 @@ pub struct Part {
 /// A part of a circle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bend {
+    /// Which of the points it is at. They count from 0.
+    pub point: usize,
     pub radius: f64,
     /// How far it turns, in radians.
     pub angle: f64,
@@ -138,6 +142,7 @@ impl Path {
                     start,
                     length: radius * corner.angle,
                     bend: Some(Bend {
+                        point: next,
                         radius,
                         angle: corner.angle,
                         inward: corner.inward,
@@ -218,9 +223,9 @@ impl Part {
         let Some(Bend { radius, inward, .. }) = self.bend else {
             return (self.from + self.forward * along, self.forward);
         };
-        let (sin, cos) = (along / radius).sin_cos();
+        let (sin, cos) = libm::sincos(along / radius);
         // 1 - cos, with all digits also where a large circle has hardly turned.
-        let half = (along / radius / 2.0).sin();
+        let half = libm::sin(along / radius / 2.0);
         let aside = 2.0 * half * half;
         let place = self.from + (self.forward * sin + inward * aside) * radius;
         (place, self.forward * cos + inward * sin)
@@ -232,7 +237,7 @@ impl Part {
         let Some(Bend { radius, inward, .. }) = self.bend else {
             return way.dot(self.forward).clamp(0.0, self.length);
         };
-        let angle = way.dot(self.forward).atan2(radius - way.dot(inward));
+        let angle = libm::atan2(way.dot(self.forward), radius - way.dot(inward));
         let along = angle * radius;
         if (0.0..=self.length).contains(&along) {
             return along;
@@ -255,7 +260,7 @@ fn corners(points: &[Point], ways: &[Way], is_closed: bool) -> Result<Vec<Corner
         let (before, after) = (&ways[(i + count - 1) % count], &ways[i]);
         let sin = before.forward.cross(after.forward).length();
         let cos = before.forward.dot(after.forward);
-        let angle = sin.atan2(cos);
+        let angle = libm::atan2(sin, cos);
         if angle > MAX_TURN.to_radians() {
             return Err(Error::TurnsBack { point: i });
         }

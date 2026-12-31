@@ -11,3 +11,4 @@ layer = "core"
 
 [dependencies]
 glam.workspace = true
+libm.workspace = true
