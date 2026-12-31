@@ -120,6 +120,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the mouse with places and shapes that map_text checked",
     ),
     (
+        "shape_tools::light::Turning::drag",
+        "compares the mouse with shapes that map_text checked",
+    ),
+    (
         "shape_tools::aim::brushes",
         "takes a checked map, and only looks for shapes",
     ),
