@@ -152,6 +152,21 @@ fn a_game_that_crashes_leaves_the_editor_working() {
 
 #[test]
 fn a_game_that_cannot_start_says_why() {
+    // The game is the real program, whose log does not belong with those of whoever
+    // tests this. Only a program of its own can have another environment.
+    const ALONE: &str = "ISOTOPE_WINDOW_TEST";
+    if std::env::var_os(ALONE).is_none() {
+        let name = format!("isotope-window-logs-{}", std::process::id());
+        let logs = std::env::temp_dir().join(name);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_game_that_cannot_start_says_why"])
+            .env(ALONE, "")
+            .env("ISOTOPE_LOG_FOLDER", &logs)
+            .status();
+        assert!(status.unwrap().success());
+        fs::remove_dir_all(logs).unwrap();
+        return;
+    }
     let mut project = Project::new("play");
     project.write_map(&MAP.replace("light", "lamp"));
     let start = vec![(22, key(Key::Function(5), true))];

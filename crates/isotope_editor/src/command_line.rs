@@ -239,10 +239,14 @@ pub fn wrong(field: &str, expected: &str, found: &str) -> Error {
 pub fn or_crashed(json: bool, answer: impl FnOnce() -> Answer) -> Answer {
     // Nothing that the crash left half done is used afterwards.
     std::panic::catch_unwind(AssertUnwindSafe(answer)).unwrap_or_else(|_| {
+        let fix = match diagnostics::crash_report() {
+            Some(path) => format!("read the crash report {}", path.display()),
+            None => "read standard error, which says what happened".into(),
+        };
         let error = json!({
             "error": "crashed",
             "message": "the program crashed, which is a mistake in Isotope",
-            "fix": "read the newest crash report in the folder logs",
+            "fix": fix,
         });
         Answer {
             // The crash report has already told people.

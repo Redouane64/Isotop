@@ -18,10 +18,10 @@ fn start_log() -> Result<(), Error> {
     diagnostics::init(diagnostics::Config {
         program: "isotope-editor",
         version: env!("CARGO_PKG_VERSION"),
-        directory: "logs".into(),
+        user_folder: project::user_folder(),
         console: "warn",
     })
-    .map_err(|error| Error::failed(format!("cannot write a log to the folder logs: {error}")))?;
+    .map_err(Error::failed)?;
     Ok(())
 }
 
@@ -73,7 +73,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 height: 720,
                 icon: None,
             };
-            platform.run(window, &mut editor).map_err(Error::failed)?;
+            let result = platform.run(window, &mut editor);
+            let logged = result.inspect_err(|error| tracing::error!(%error, "stopped"));
+            logged.map_err(Error::failed)?;
             Ok(Answer::text(String::new()))
         }
     }

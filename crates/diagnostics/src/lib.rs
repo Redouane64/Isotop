@@ -22,11 +22,18 @@ const MAX_FILES_PER_KIND: usize = 10;
 const HISTORY_LINES: usize = 200;
 /// Overrides `Config::console`, for example `debug` or `render_gl=trace,info`.
 const CONSOLE_VARIABLE: &str = "ISOTOPE_LOG";
+/// Names the folder for logs and crash reports. Empty counts as not set.
+const FOLDER_VARIABLE: &str = "ISOTOPE_LOG_FOLDER";
+const FOLDER: &str = "logs";
+
+static CRASH_REPORT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 pub struct Config {
     pub program: &'static str,
     pub version: &'static str,
-    pub directory: PathBuf,
+    /// Where this person's files belong. The log goes into its folder `logs`, unless the
+    /// person chose another. `None` if the system does not say.
+    pub user_folder: Option<PathBuf>,
     /// The least important level shown in the console, such as `info`.
     pub console: &'static str,
 }
@@ -48,6 +55,11 @@ impl Diagnostics {
     pub fn set_fact(&self, name: &str, value: impl Into<String>) {
         lock(&self.facts).insert(name.into(), value.into());
     }
+}
+
+/// The newest crash report of this run, if there is one.
+pub fn crash_report() -> Option<PathBuf> {
+    lock(&CRASH_REPORT).clone()
 }
 
 /// A panic elsewhere must not stop us from logging it.
@@ -137,20 +149,55 @@ fn stamp() -> String {
     format!("{:013}-{}", now.as_millis(), std::process::id())
 }
 
+fn choose_folder(user_folder: Option<PathBuf>) -> io::Result<PathBuf> {
+    let chosen = std::env::var_os(FOLDER_VARIABLE).filter(|folder| !folder.is_empty());
+    let known = chosen
+        .map(PathBuf::from)
+        .or_else(|| Some(user_folder?.join(FOLDER)));
+    // Whole, because messages show it.
+    let folder = std::path::absolute(known.as_deref().unwrap_or(FOLDER.as_ref()))?;
+    // The current folder can be a project from a stranger.
+    if known.is_none() && folder.is_symlink() {
+        return Err(io::Error::other(format!(
+            "the log can't be written to {}, because that is a link. Set {FOLDER_VARIABLE} to \
+             the folder to use",
+            folder.display()
+        )));
+    }
+    Ok(folder)
+}
+
+fn create_log(directory: &Path, prefix: &str) -> io::Result<(PathBuf, File)> {
+    fs::create_dir_all(directory)?;
+    remove_old(directory, prefix)?;
+    let path = directory.join(format!("{prefix}{}.jsonl", stamp()));
+    let file = File::create_new(&path)?;
+    Ok((path, file))
+}
+
+/// Unlike `fs::write`, this never replaces a file or follows a link.
+fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    File::create_new(path)?.write_all(text.as_bytes())
+}
+
 /// Call once, first thing in `main`.
 pub fn init(config: Config) -> io::Result<Diagnostics> {
     let Config {
         program,
         version,
-        directory,
+        user_folder,
         console,
     } = config;
-    fs::create_dir_all(&directory)?;
-    let log_prefix = format!("{program}-log-");
-    remove_old(&directory, &log_prefix)?;
-    let log_path = directory.join(format!("{log_prefix}{}.jsonl", stamp()));
+    let directory = choose_folder(user_folder)?;
+    let created = create_log(&directory, &format!("{program}-log-"));
+    let (log_path, file) = created.map_err(|error| {
+        io::Error::other(format!(
+            "the log can't be written to {}: {error}. Set {FOLDER_VARIABLE} to use another folder",
+            directory.display()
+        ))
+    })?;
     let file = CappedFile {
-        file: File::create_new(&log_path)?,
+        file,
         left: MAX_FILE_BYTES,
     };
     let file = FileWriter(Arc::new(Mutex::new(file)));
@@ -208,10 +255,16 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
 
         let prefix = format!("{program}-crash-");
         let path = directory.join(format!("{prefix}{}.txt", stamp()));
-        let saved = remove_old(&directory, &prefix).and_then(|()| fs::write(&path, report));
+        let saved = remove_old(&directory, &prefix).and_then(|()| write_new(&path, &report));
         match saved {
-            Ok(()) => eprintln!("A crash report was saved to {}", path.display()),
-            Err(e) => eprintln!("The crash report could not be saved: {e}"),
+            Ok(()) => {
+                eprintln!("A crash report was saved to {}", path.display());
+                *lock(&CRASH_REPORT) = Some(path);
+            }
+            Err(e) => eprintln!(
+                "The crash report could not be saved to {}: {e}",
+                path.display()
+            ),
         }
     }));
     tracing::info!(program, version, os = std::env::consts::OS, "started");

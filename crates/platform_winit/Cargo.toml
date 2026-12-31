@@ -16,5 +16,8 @@ render_api.workspace = true
 tracing.workspace = true
 winit.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit.workspace = true

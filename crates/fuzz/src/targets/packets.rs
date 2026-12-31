@@ -290,6 +290,9 @@ pub fn to_client() -> Vec<ToClient> {
                 ),
             ],
         },
-        ToClient::Bye { session: 5 },
+        ToClient::Bye {
+            session: 5,
+            reason: Farewell::Silent,
+        },
     ]
 }

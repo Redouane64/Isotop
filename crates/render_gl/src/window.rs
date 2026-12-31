@@ -3,14 +3,17 @@
 
 //! A context that draws to a window: WGL on Windows, CGL on macOS, EGL elsewhere.
 
+use crate::context::NO_EGL;
 use glutin::config::{ConfigSurfaceTypes, ConfigTemplateBuilder};
 use glutin::context::{
     ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext, Version,
 };
 use glutin::display::{Display, DisplayApiPreference, GetGlDisplay, GlDisplay};
+use glutin::error::{Error, ErrorKind};
 use glutin::surface::{GlSurface, Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface};
 use render_api::*;
 use std::ffi::CString;
+use std::fmt;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -39,7 +42,18 @@ impl Windowed {
         width: u32,
         height: u32,
     ) -> Result<(glow::Context, Self), RenderError> {
-        let unavailable = |e: glutin::error::Error| RenderError::Unavailable(e.to_string());
+        let too_old = |why: &dyn fmt::Display| {
+            RenderError::Unavailable(format!(
+                "{why}. It needs OpenGL 3.1, which a newer graphics driver may have"
+            ))
+        };
+        let unavailable = |error: Error| too_old(&error);
+        let no_display = |error: Error| match error.error_kind() {
+            ErrorKind::NotFound if cfg!(target_os = "linux") => {
+                RenderError::Unavailable(NO_EGL.into())
+            }
+            _ => unavailable(error),
+        };
         let no_handle = |e| RenderError::Unavailable(format!("the window has no handle: {e}"));
         let raw_window = window.window_handle().map_err(no_handle)?.as_raw();
         let raw_display = window.display_handle().map_err(no_handle)?.as_raw();
@@ -57,7 +71,7 @@ impl Windowed {
         // SAFETY: `Windowed` keeps the window, and with it both handles, alive for
         // longer than everything created from them here.
         unsafe {
-            let display = Display::new(raw_display, api).map_err(unavailable)?;
+            let display = Display::new(raw_display, api).map_err(no_display)?;
             // The renderer draws to its own framebuffer, so the window needs no
             // depth buffer.
             let template = ConfigTemplateBuilder::new()
@@ -70,9 +84,7 @@ impl Windowed {
                 .find_configs(template)
                 .map_err(unavailable)?
                 .next()
-                .ok_or_else(|| {
-                    RenderError::Unavailable("no OpenGL config fits the window".into())
-                })?;
+                .ok_or_else(|| too_old(&"it can't draw to this window"))?;
 
             // macOS has nothing between 2.1 and 3.2; older cards stop at 3.1.
             let context = [(3, 2), (3, 1)]

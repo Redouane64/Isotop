@@ -31,6 +31,7 @@ impl Agent {
         ] {
             command.env(variable, self.0.join("settings"));
         }
+        command.env_remove("ISOTOPE_LOG_FOLDER");
         command
     }
 
