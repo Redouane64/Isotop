@@ -4,9 +4,11 @@
 //! Opens the window without a screen, while others change the map.
 
 mod connection;
+mod editor;
 
-use commands::{Call, Command, Commands, Context};
+use commands::{Command, Commands, Context};
 use connection::Connection;
+use editor::*;
 use game_client::loading::Contents;
 use game_client::scene::{Scene, camera};
 use glam::Vec3;
@@ -31,236 +33,6 @@ use std::sync::Mutex;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use ui_egui::Egui;
-
-const MAP: &str = "isotope-map 1
-ambient 90 90 90
-spawn at 2 2 0  facing 90
-box min 0 0 -0.2  max 8 8 0  texture ground
-box min 0 8 0  max 8 8.2 3  texture wall
-light at 4 4 3  color 255 255 255  brightness 1  radius 12
-entity door  name hall  move \"0 0 2\"
-box min 1 6 0  max 2 6.2 2  texture metal  entity hall
-";
-
-/// Of the part that no panel covers.
-const MIDDLE: [f32; 2] = [760.0, 360.0];
-
-struct Project {
-    workspace: PathBuf,
-    commands: Commands,
-    context: Context,
-    /// How often the window drew.
-    drawn: u32,
-}
-
-impl Project {
-    fn new(test: &str) -> Self {
-        let name = format!("isotope-window-{}-{test}", std::process::id());
-        let workspace = std::env::temp_dir().join(name);
-        fs::create_dir(&workspace).unwrap();
-        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
-        let commands = isotope_editor::commands(&mut registry).unwrap();
-        let context = isotope_editor::context(workspace.clone());
-        let mut project = Self {
-            workspace,
-            commands,
-            context,
-            drawn: 0,
-        };
-        project.run(
-            "create-project",
-            json!({ "folder": "game", "author": "Ada" }),
-        );
-        let lines: Vec<_> = MAP.lines().collect();
-        project.run(
-            "create-map",
-            json!({ "folder": "game", "map": "maps/test.map", "lines": lines }),
-        );
-        let settings = project.workspace.join("game/isotope.toml");
-        let text = fs::read_to_string(&settings).unwrap();
-        let text = text.replace("maps/start.map", "maps/test.map");
-        fs::write(settings, text).unwrap();
-        project
-    }
-
-    fn run(&mut self, command: &str, input: Value) -> Value {
-        let call = Call {
-            command,
-            input,
-            confirmed: false,
-        };
-        self.commands.run(&mut self.context, call).unwrap()
-    }
-
-    fn map(&self) -> String {
-        fs::read_to_string(self.workspace.join("game/maps/test.map")).unwrap()
-    }
-
-    fn write_map(&self, text: &str) {
-        fs::write(self.workspace.join("game/maps/test.map"), text).unwrap();
-    }
-
-    /// As an agent would, from outside the window.
-    fn add(&mut self, line: &str) {
-        let map = json!({ "folder": "game", "map": "maps/test.map" });
-        let read = self.run("read-map", map);
-        let end = read["line_count"].as_u64().unwrap() + 1;
-        self.run(
-            "edit-map",
-            json!({
-                "folder": "game", "map": "maps/test.map", "revision": read["revision"],
-                "edits": [{ "line": end, "insert": [line] }],
-            }),
-        );
-    }
-
-    /// Ten frames for each second. `at` runs before each frame.
-    fn open(
-        &mut self,
-        frames: u32,
-        events: Vec<(u32, Event)>,
-        at: impl FnMut(&mut Project, u32, &mut Editor),
-    ) {
-        self.open_with(Some("game"), frames, events, at);
-    }
-
-    fn open_with(
-        &mut self,
-        project: Option<&str>,
-        frames: u32,
-        events: Vec<(u32, Event)>,
-        at: impl FnMut(&mut Project, u32, &mut Editor),
-    ) {
-        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
-        let commands = isotope_editor::commands(&mut registry).unwrap();
-        let workspace = self.workspace.clone();
-        let project = project.map(String::from);
-        let editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
-        let mut watched = Watched {
-            editor,
-            frame: 0,
-            has_news: false,
-            project: self,
-            at,
-        };
-        let platform = Scripted {
-            frame_time: Duration::from_millis(100),
-            frames,
-            events,
-            scale: 1.0,
-        };
-        let options = WindowOptions {
-            title: String::new(),
-            width: 1280,
-            height: 720,
-        };
-        Box::new(platform).run(options, &mut watched).unwrap();
-    }
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.workspace);
-    }
-}
-
-/// Draws only when a real window would.
-struct Watched<'a, F> {
-    editor: Editor,
-    frame: u32,
-    has_news: bool,
-    project: &'a mut Project,
-    at: F,
-}
-
-impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
-    fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
-        self.editor.start(window)
-    }
-
-    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
-        self.has_news = true;
-        self.editor.event(window, event)
-    }
-
-    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
-        if !self.editor.is_loading() {
-            (self.at)(self.project, self.frame, &mut self.editor);
-            self.frame += 1;
-        }
-        let must_draw = self.editor.rest(now)?.is_zero();
-        if std::mem::take(&mut self.has_news) || must_draw {
-            self.project.drawn += 1;
-            return self.editor.frame(window, now);
-        }
-        Ok(Flow::Continue)
-    }
-
-    fn is_loading(&self) -> bool {
-        self.editor.is_loading()
-    }
-}
-
-fn picture(editor: &mut Editor) -> Image {
-    editor.capture().unwrap().unwrap()
-}
-
-/// Says where two pictures differ, without all of their pixels.
-fn assert_same(a: &Image, b: &Image) {
-    assert_same_from(0, a, b);
-}
-
-/// The same below a row.
-fn assert_same_from(top: usize, a: &Image, b: &Image) {
-    /// Nobody can see it. The renderer once drew single pixels of the same text with
-    /// a difference of 1, depending on which letters had been needed first.
-    const INVISIBLE: u8 = 2;
-    let far = |(a, b): (&[u8], &[u8])| {
-        let channels = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
-        channels.max().unwrap_or_default()
-    };
-    let width = a.width as usize;
-    let pixels = a.rgba.chunks(4).zip(b.rgba.chunks(4)).map(far).enumerate();
-    let other = pixels.skip(top * width).filter(|(_, far)| *far > INVISIBLE);
-    let other: Vec<_> = other.map(|(i, far)| (i % width, i / width, far)).collect();
-    let (x, y) = (other.iter().map(|at| at.0), other.iter().map(|at| at.1));
-    assert!(
-        other.is_empty(),
-        "{} pixels differ, by up to {:?}, x {:?} to {:?}, y {:?} to {:?}",
-        other.len(),
-        other.iter().map(|at| at.2).max(),
-        x.clone().min(),
-        x.max(),
-        y.clone().min(),
-        y.max()
-    );
-}
-
-/// Of the part that shows the map: how many pixels differ.
-fn difference(a: &Image, b: &Image) -> usize {
-    let mut count = 0;
-    for y in 60..600 {
-        for x in 300..1280 {
-            let i = (y * a.width as usize + x) * 4;
-            let far = |c: usize| a.rgba[i + c].abs_diff(b.rgba[i + c]) > 12;
-            count += usize::from((0..3).any(far));
-        }
-    }
-    count
-}
-
-fn click(at: u32, x: f32, y: f32, button: MouseButton) -> Vec<(u32, Event)> {
-    let press = |pressed| Event::MouseButton { button, pressed };
-    vec![
-        (at, Event::PointerMoved { x, y }),
-        (at + 1, press(true)),
-        (at + 2, press(false)),
-    ]
-}
-
-fn key(key: Key, pressed: bool) -> Event {
-    Event::Key { key, pressed }
-}
 
 #[test]
 fn a_change_from_outside_appears_and_can_be_taken_back() {
@@ -1294,22 +1066,6 @@ fn select(at: u32, row: u32) -> Vec<(u32, Event)> {
     click(at, 40.0, 219.0 + 26.0 * row as f32, MouseButton::Left)
 }
 
-/// Replaces what is in a field.
-fn write(at: u32, [x, y]: [f32; 2], text: &'static str) -> Vec<(u32, Event)> {
-    let mut events = click(at, x, y, MouseButton::Left);
-    events.extend([
-        (at + 3, key(Key::Control, true)),
-        (at + 3, Event::Shortcut('A')),
-        (at + 3, key(Key::Control, false)),
-    ]);
-    events.extend(text.chars().map(|c| (at + 4, Event::Typed(c))));
-    events
-}
-
-fn press(at: u32, wanted: Key) -> Vec<(u32, Event)> {
-    vec![(at, key(wanted, true)), (at, key(wanted, false))]
-}
-
 /// Of a door, in the panel with its properties.
 const MOVE_Z: [f32; 2] = [205.0, 497.0];
 const SPEED: [f32; 2] = [150.0, 523.0];
@@ -1674,48 +1430,6 @@ fn above([x, y]: [f32; 2], has_result: bool) -> [f32; 2] {
 /// The same in the view from the front, once there was a command.
 fn front([x, z]: [f32; 2]) -> [f32; 2] {
     [493.5 + x * 58.8, 517.0 - (z + 0.25) * 58.8]
-}
-
-fn left(at: u32, [x, y]: [f32; 2]) -> Vec<(u32, Event)> {
-    click(at, x, y, MouseButton::Left)
-}
-
-/// Six frames with the left button.
-fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> Vec<(u32, Event)> {
-    let mut events = left(at, from);
-    let halfway = [0, 1].map(|i| (from[i] + to[i]) / 2.0);
-    let release = events.pop().unwrap().1;
-    for (i, [x, y]) in [halfway, to].into_iter().enumerate() {
-        events.push((at + 2 + i as u32, Event::PointerMoved { x, y }));
-    }
-    events.push((at + 5, release));
-    events
-}
-
-impl Project {
-    fn with_map(test: &str, text: &str) -> Self {
-        let project = Self::new(test);
-        fs::write(project.workspace.join("game/maps/test.map"), text).unwrap();
-        project
-    }
-
-    /// Plays the events, and returns the map before each of the frames, and at the end.
-    fn maps_at(&mut self, frames: &[u32], events: Vec<(u32, Event)>, name: &str) -> Vec<String> {
-        let mut maps = Vec::new();
-        self.open(
-            frames.last().unwrap() + 1,
-            events,
-            |project, frame, editor| {
-                if frames.contains(&frame) {
-                    maps.push(project.map());
-                    if let Ok(folder) = std::env::var("PICTURES") {
-                        save(&picture(editor), &format!("{folder}/{name}-{frame}.png"));
-                    }
-                }
-            },
-        );
-        maps
-    }
 }
 
 #[test]
@@ -2232,14 +1946,6 @@ fn a_warning_leads_to_shapes_that_flicker() {
         panic!("{} pictures", pictures.len());
     };
     assert!(difference(before, after) > 50_000);
-}
-
-fn save(image: &Image, path: &str) {
-    let file = fs::File::create(path).unwrap();
-    let mut encoder = png::Encoder::new(file, image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&image.rgba).unwrap();
 }
 
 /// Which text came first depends on how fast the map loads.
