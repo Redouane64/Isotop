@@ -78,7 +78,7 @@ pub fn choose_model(ui: &mut Ui, id: &str, open: &Open, name: &mut String) -> bo
     // Its details come with it.
     open.library.model_picture(name);
     let field = TextEdit::singleline(name).hint_text("Name of a model");
-    let field = field.id(ui.id().with(id)).desired_width(BUTTON_WIDTH);
+    let field = field.id(ui.scope_id().with(id)).desired_width(BUTTON_WIDTH);
     let hint = "Such as chair for models/chair.glb";
     ui.add(field).on_hover_text(hint).changed()
 }
