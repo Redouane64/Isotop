@@ -152,9 +152,35 @@ pub const TEXT: Target = Target {
     },
 };
 
-/// An entity gets another value for one of its properties, and only for that.
+/// An entity gets another value for one of its properties, and only for that. The same
+/// goes for options of lights, the sky and the sun.
 fn check_edits(file: &[u8], map: &Map) {
     let lines: Vec<&str> = std::str::from_utf8(file).unwrap().lines().collect();
+    for (statement, name, value) in [
+        ("ambient", "ambient", "1 2 3"),
+        ("light", "color", "1 2 3"),
+        ("light", "brightness", "7"),
+        ("sky", "texture", "dunes"),
+        ("sun", "direction", "0 0 -1"),
+    ] {
+        let mut same = lines.iter();
+        let Some(line) = same.find(|line| map_text::kind(line) == Some(statement)) else {
+            continue;
+        };
+        let new = map_text::with_option(line, name, Some(value)).unwrap();
+        let expected: Vec<&str> = value.split(' ').collect();
+        assert_eq!(map_text::option(&new, name), Some(expected));
+        let file = format!("isotope-map 1\nspawn at 0 0 0\n{new}");
+        map_text::parse(file.as_bytes()).unwrap();
+        for other in ["at", "radius", "toward", "color", "top"] {
+            if other != name {
+                let old = map_text::option(line, other);
+                assert_eq!(map_text::option(&new, other), old);
+            }
+        }
+        let back = map_text::with_option(&new, name, None).unwrap();
+        assert_eq!(map_text::option(&back, name), None);
+    }
     for entity in map.entities.iter().take(4) {
         let line = lines[entity.line.unwrap() - 1];
         for (i, (name, _)) in entity.properties.iter().enumerate().take(4) {

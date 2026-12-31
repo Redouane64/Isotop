@@ -10,13 +10,13 @@ use crate::maps::maps_of;
 use commands::Call;
 use map_api::{Entity, Map};
 use project::revision;
-use serde_json::json;
+use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
-    self, Color32, CursorIcon, Id, Key, Label, PopupCloseBehavior, Response, RichText, ScrollArea,
-    Sense, TextEdit, vec2,
+    self, CursorIcon, Id, Key, Label, PopupCloseBehavior, Response, RichText, ScrollArea, Sense,
+    TextEdit,
 };
 use world::{EntityTypes, Error, Property, Role, Value};
 
@@ -454,54 +454,13 @@ fn find_again(old: &[Entity], i: usize, new: &[Entity]) -> Option<usize> {
         .or_else(|| only(&|other| is_alone && other.type_name == entity.type_name))
 }
 
-/// What the map says about a light. It changes nothing.
-fn light(ui: &mut egui::Ui, line: usize, map: &str) {
-    ui.strong("light");
-    ui.weak(format!("line {line} of the map"));
-    let text = map.lines().nth(line - 1).unwrap_or_default();
-    for (name, default, unit) in [
-        ("color", "255 255 255", ""),
-        ("brightness", "1", ""),
-        ("radius", "", " m"),
-    ] {
-        ui.horizontal(|ui| {
-            ui.label(name);
-            let value = light_option(text, name).unwrap_or(default.into());
-            if name == "color" {
-                let parts = value
-                    .split(' ')
-                    .map(|n| n.parse::<f32>().unwrap_or(0.0) as u8);
-                if let [r, g, b] = parts.collect::<Vec<_>>()[..] {
-                    let (place, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(place, 2.0, Color32::from_rgb(r, g, b));
-                }
-            }
-            ui.label(value + unit);
-        });
-    }
-}
-
-/// The words after a name in the line of a light. The last one counts, as in the game.
-fn light_option(line: &str, name: &str) -> Option<String> {
-    let (statement, _) = line.split_once('#').unwrap_or((line, ""));
-    let words: Vec<&str> = statement.split_whitespace().collect();
-    let start = words.iter().rposition(|word| *word == name)? + 1;
-    let count = if name == "color" { 3 } else { 1 };
-    Some(words.get(start..start + count)?.join(" "))
-}
-
 impl Shown {
     pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
+        if self.light(ui) {
+            return;
+        }
         let Some((map, entity)) = self.map.as_ref().zip(self.entity) else {
-            let line = self.line.zip(self.map.as_ref()).filter(|(line, map)| {
-                let mut lights = map.lights.iter();
-                lights.any(|light| light.line == Some(*line))
-            });
-            match line {
-                Some((line, _)) => light(ui, line, &self.map_text),
-                None => drop(ui.weak("Click an entity to see its properties.")),
-            }
+            ui.weak("Click an entity or a light to see its properties.");
             return;
         };
         let types = &self.known.types;
@@ -532,6 +491,7 @@ impl Editor {
     /// Before the window closes or the game starts. Returns what could not be written.
     pub(super) fn finish_writing(&mut self) -> Option<String> {
         self.shown.properties.is_drawn = false;
+        self.shown.lights.is_drawn = false;
         self.write_properties()
     }
 
@@ -567,7 +527,8 @@ impl Editor {
             });
             draft.problem = Some(problem);
         }
-        refused
+        let lost = self.write_lights();
+        refused.or(lost)
     }
 
     fn write(&mut self, change: &Change) -> Result<(), String> {
@@ -590,10 +551,40 @@ impl Editor {
             }
             (text, _) => text.as_deref(),
         };
+        self.edit_newest(|properties, file, map| {
+            let entity = find_again(&change.map.entities, change.entity, &map.entities);
+            let entity = entity.map(|i| &map.entities[i]).ok_or(
+                "someone changed the map, and this entity is no longer there, or can't be told \
+                 from others",
+            )?;
+            let now = value(entity, property);
+            if now != change.before.as_deref() {
+                if let Some(draft) = properties.drafts.get_mut(property) {
+                    draft.before = now.map(String::from);
+                }
+                let now = now.unwrap_or("its default");
+                return Err(format!(
+                    "Someone else changed this to {now} meanwhile. Do it again to replace that, \
+                     or press Escape in the field to keep it."
+                ));
+            }
+            let line = entity.line.unwrap_or_default();
+            let old = file.lines().nth(line.saturating_sub(1)).unwrap_or_default();
+            let new = map_text::with_property(old, property, text)?;
+            Ok(json!({ "line": line, "remove": 1, "insert": [new] }))
+        })
+    }
+
+    /// Changes the newest version of the map, in one step to undo. `edit` finds what to
+    /// change there, again if someone else changes the map at the same moment.
+    pub(super) fn edit_newest(
+        &mut self,
+        mut edit: impl FnMut(&mut Properties, &str, &Map) -> Result<Json, String>,
+    ) -> Result<(), String> {
         let mut tries = 0..TRIES;
         loop {
             tries.next();
-            match self.try_to_write(change, text) {
+            match self.try_to_edit(&mut edit) {
                 Err(Refused { is_too_old, .. }) if is_too_old && !tries.is_empty() => {}
                 Err(refused) => return Err(refused.message),
                 Ok(()) => return Ok(()),
@@ -601,7 +592,10 @@ impl Editor {
         }
     }
 
-    fn try_to_write(&mut self, change: &Change, text: Option<&str>) -> Result<(), Refused> {
+    fn try_to_edit(
+        &mut self,
+        edit: &mut impl FnMut(&mut Properties, &str, &Map) -> Result<Json, String>,
+    ) -> Result<(), Refused> {
         let shown = &self.shown;
         let project = shown.project.clone().unwrap_or_default();
         let name = shown.name.clone();
@@ -612,33 +606,12 @@ impl Editor {
             Ok((revision(&file), String::from_utf8_lossy(&file).into(), map))
         };
         let (old_revision, file, map) = read(self)?;
-        let property = &change.property;
-        let entity = find_again(&change.map.entities, change.entity, &map.entities);
-        let entity = entity.map(|i| &map.entities[i]).ok_or_else(|| {
-            let message = "someone changed the map, and this entity is no longer there, or \
-                           can't be told from others";
-            Refused::from(String::from(message))
-        })?;
-        let now = value(entity, property);
-        if now != change.before.as_deref() {
-            if let Some(draft) = self.shown.properties.drafts.get_mut(property) {
-                draft.before = now.map(String::from);
-            }
-            let now = now.unwrap_or("its default");
-            let message = format!(
-                "Someone else changed this to {now} meanwhile. Do it again to replace that, or \
-                 press Escape in the field to keep it."
-            );
-            return Err(message.into());
-        }
-        let line = entity.line.unwrap_or_default();
-        let old = file.lines().nth(line.saturating_sub(1)).unwrap_or_default();
-        let new = map_text::with_property(old, property, text)?;
+        let edit = edit(&mut self.shown.properties, &file, &map)?;
         let input = json!({
             "folder": project,
             "map": name,
             "revision": old_revision,
-            "edits": [{ "line": line, "remove": 1, "insert": [new] }],
+            "edits": [edit],
         });
         let call = Call {
             command: COMMAND,
@@ -700,16 +673,6 @@ mod tests {
             }
         };
         text.split(", ").map(line).collect()
-    }
-
-    #[test]
-    fn a_light_says_what_counts() {
-        let line = "light at 1 2 3 color 1 2 3  color 255 240\t9.5 radius 4 # brightness 3";
-        let option = |name| light_option(line, name);
-        assert_eq!(option("color").as_deref(), Some("255 240 9.5"));
-        assert_eq!(option("radius").as_deref(), Some("4"));
-        assert_eq!(option("brightness"), None);
-        assert_eq!(light_option("light color 1", "color"), None);
     }
 
     #[test]

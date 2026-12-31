@@ -8,6 +8,7 @@ mod bars;
 mod docking;
 mod flat;
 mod follow;
+mod light;
 mod links;
 mod look;
 mod pictures;
@@ -28,6 +29,7 @@ use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
+use light::Lights;
 use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map, Mover};
@@ -155,6 +157,7 @@ struct Shown {
     /// About the entities of `map`.
     known: Known,
     properties: Properties,
+    lights: Lights,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
     /// How many changes can be taken back, and made again.
@@ -255,6 +258,8 @@ impl Opened {
 }
 
 const FINAL_LIGHT: &str = "Preparing the final light";
+/// While someone still changes a light.
+const DRAFT: &str = "Showing what you change";
 const NO_AGENTS: &str = "Agents can't connect.";
 
 impl Editor {
@@ -328,6 +333,7 @@ impl Editor {
                 follows_line: false,
                 known: Known::default(),
                 properties: Properties::default(),
+                lights: Lights::default(),
                 changed: None,
                 steps: (0, 0),
                 broken: None,
@@ -588,9 +594,10 @@ impl Editor {
                 }
                 News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
+                    let is_draft = self.work.as_ref().is_some_and(|work| work.is_draft);
                     let problems = contents.problems().into_iter();
                     let problems = problems.map(|(file, error)| format!("{file}: {error}"));
-                    if matches!(quality, Quality::Preview) {
+                    if matches!(quality, Quality::Preview) && !is_draft {
                         shown.warnings.extend(problems.map(Warning::from));
                     }
                     if let Some(renderer) = &mut self.renderer {
@@ -606,6 +613,14 @@ impl Editor {
                         shown.preparing = None;
                         self.work = None;
                     }
+                    if is_draft {
+                        shown.preparing = Some(DRAFT);
+                        self.work = None;
+                    }
+                }
+                // Writing the change says what is wrong with it.
+                News::Failed(_) if self.work.as_ref().is_some_and(|work| work.is_draft) => {
+                    self.work = None;
                 }
                 News::Failed(error) => {
                     shown.broken = Some(error);
@@ -768,6 +783,7 @@ impl Editor {
                 (shown.entity, shown.line) = (None, None);
                 shown.known = Known::default();
                 shown.properties = Properties::default();
+                shown.lights = Lights::default();
                 shown.changed = None;
                 shown.broken = None;
                 shown.warnings.clear();
@@ -972,6 +988,7 @@ impl App for Editor {
         renderer.present()?;
         // Before a click elsewhere counts, such as on Undo.
         let refused = self.write_properties();
+        self.show_draft()?;
         for ask in asks {
             self.answer(window, ask)?;
         }
@@ -1075,6 +1092,9 @@ impl Shown {
                 ui.ctx().request_repaint();
             }
             self.line = line;
+            if line.is_some() && mouse.iter().any(is_click) {
+                self.lights.world = None;
+            }
         } else {
             self.line = None;
         }
@@ -1151,9 +1171,13 @@ impl Shown {
     fn entities(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
         let height = ui.text_style_height(&egui::TextStyle::Button);
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
-        list.show_rows(ui, height, map.entities.len(), |ui, rows| {
+        let count = map.entities.len();
+        list.show_rows(ui, height, count + light::ROWS, |ui, rows| {
             for i in rows {
-                let entity = &map.entities[i];
+                let Some(entity) = map.entities.get(i) else {
+                    self.world_light_row(ui, i - count);
+                    continue;
+                };
                 let is_open = self.entity == Some(i);
                 let text = RichText::new(title(entity));
                 if ui.selectable_label(is_open, text).clicked() {
@@ -1194,6 +1218,7 @@ impl Shown {
 
     fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
         self.entity = Some(entity);
+        self.lights.world = None;
         let mover = map.movers.iter().find(|mover| mover.entity == entity);
         if let Some(mover) = mover {
             asks.push(Ask::LookAt(mover.bounds()));
