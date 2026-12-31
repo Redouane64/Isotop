@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 use weapons::Gun;
-use world::{Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
+use world::{Burst, Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -274,18 +274,16 @@ pub fn to_client() -> Vec<ToClient> {
                         bounces: true,
                     },
                 ),
-                (
-                    ProjectileId(2),
-                    Flight::End {
-                        tick: 61,
-                        part: 0,
-                        explosion: Some(Blast {
-                            place: Vec3::ONE,
-                            radius: 5.0,
-                        }),
-                    },
-                ),
+                (ProjectileId(2), Flight::End { tick: 61, part: 0 }),
             ],
+        },
+        ToClient::Bursts {
+            session: 5,
+            bursts: vec![ShownBurst {
+                tick: 62,
+                number: 1,
+                burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
+            }],
         },
         ToClient::Bye { session: 5 },
     ]

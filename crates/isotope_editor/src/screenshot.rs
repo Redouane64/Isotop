@@ -233,7 +233,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 .load_items(renderer.as_mut(), &loaded.assets, now.figure.as_slice())
                 .map_err(Error::failed)?;
             scene
-                .load_projectiles(renderer.as_mut(), &loaded.assets, &now.flights)
+                .load_flights(renderer.as_mut(), &loaded.assets, &now.flights)
                 .map_err(Error::failed)?;
         }
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {

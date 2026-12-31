@@ -160,8 +160,10 @@ impl Server {
                 position: player.state.eye(),
                 velocity: direction * flight.speed,
                 by: Some(player.id),
+                owner: None,
                 falls,
                 bounces: flight.bounces,
+                after_ticks: None,
                 damage: flight.damage,
                 explosion,
             });

@@ -62,8 +62,10 @@ fn grenade() -> Projectile {
         position: Vec3::ONE,
         velocity: Vec3::new(5.5, 0.0, 1.0),
         by: Some(PLAYER),
+        owner: None,
         falls: true,
         bounces: true,
+        after_ticks: None,
         damage: 2.5,
         explosion: Some(Explosion {
             after_ticks: Some(90),
@@ -91,6 +93,14 @@ fn used_world() -> World {
     let late = world.create("thing").unwrap();
     world.set_name(late, "a").unwrap();
     world.strike(a, 3.0, Vec3::Y, None);
+    // This one ends before the save, and `a` has not heard of it.
+    let ended = Projectile {
+        owner: Some(a),
+        after_ticks: Some(1),
+        explosion: None,
+        ..grenade()
+    };
+    world.launch(ended).unwrap();
     world.launch(grenade()).unwrap();
     let motion = Motion::new(Vec3::ZERO, Vec3::Z, 1, 100).unwrap();
     let body = world.body_mut(a).unwrap();
@@ -154,6 +164,10 @@ fn a_world_comes_back_as_it_was() {
     };
     assert_eq!(*flying.projectile(), nobodys);
     assert_eq!(flying.path(), before.flying()[0].path());
+    let end = after.take_flight_end(a).unwrap();
+    assert!(end.is_some());
+    assert_eq!(before.take_flight_end(a), Ok(end));
+    assert_eq!(after.take_flight_end(a), Ok(None));
     let blow = after.take_blow(a).unwrap();
     assert_eq!(blow.unwrap().damage, 3.0);
     assert_eq!(before.take_blow(a), Ok(blow));
@@ -196,6 +210,26 @@ fn what_waits_for_logic_still_waits() {
         after.body_mut(a).unwrap().blocked = false;
         after = restored(&after.save());
     }
+}
+
+#[test]
+fn what_flies_keeps_its_owner_unless_they_are_gone() {
+    let mut before = new_world();
+    let [c, b] = ["c", "b"].map(|name| find(&before, name));
+    for owner in [c, b] {
+        let owner = Some(owner);
+        before.launch(Projectile { owner, ..grenade() }).unwrap();
+    }
+    before.remove(b).unwrap();
+    let saved = before.save();
+    let after = restored(&saved);
+    let owners = after.flying().iter().map(|f| f.projectile().owner);
+    assert_eq!(owners.collect::<Vec<_>>(), [Some(c), None]);
+
+    let owner = |bits: u64| [&[1], &bits.to_le_bytes()[..]].concat();
+    let bad = replace(&saved, &owner(c.to_bits()), &owner(c.to_bits() + 1));
+    let never = Error::BadSave("it refers to an entity that never existed");
+    assert_eq!(new_world().restore(&bad), Err(never));
 }
 
 #[test]

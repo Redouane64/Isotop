@@ -5,11 +5,11 @@ use crate::explosion::{Blow, Exploded, Hit};
 use crate::held::Item;
 use crate::music::Track;
 use crate::noticing::Noticed;
-use crate::projectile::Projectiles;
+use crate::projectile::{FlightNews, Projectiles};
 use crate::screen::Screens;
 use crate::weapons::Hits;
 use crate::{
-    Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
+    Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value,
 };
 use glam::Vec3;
@@ -57,6 +57,7 @@ pub(crate) struct Entity {
     pub(crate) hits_heard: u64,
     /// What hit it since its logic asked.
     pub(crate) blow: Blow,
+    pub(crate) flight_news: FlightNews,
 }
 
 impl Entity {
@@ -81,6 +82,7 @@ impl Entity {
             shots: Vec::new(),
             hits_heard: 0,
             blow: Blow::default(),
+            flight_news: FlightNews::default(),
         }
     }
 
@@ -125,6 +127,7 @@ pub struct World {
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sounds: Vec<Sound>,
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
+    pub(crate) bursts: Vec<Burst>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
     pub(crate) weapons: BTreeMap<String, Item>,
@@ -138,7 +141,7 @@ pub struct World {
     pub(crate) projectiles: Projectiles,
     pub(crate) explosions: Vec<Exploded>,
     pub(crate) hits: Vec<Hit>,
-    /// What explosions have followed during this step.
+    /// How many were followed during this step, to find out what is near a place.
     pub(crate) lines: usize,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
@@ -171,6 +174,7 @@ impl World {
             physics: None,
             sounds: Vec::new(),
             effects: Vec::new(),
+            bursts: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
             weapons: BTreeMap::new(),
@@ -380,6 +384,7 @@ impl World {
         self.activations = 0;
         self.sounds.clear();
         self.effects.clear();
+        self.bursts.clear();
         self.doings.clear();
         self.armings.clear();
         self.broken.clear();

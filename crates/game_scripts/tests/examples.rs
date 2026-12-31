@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
+use world::{Burst, EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -47,6 +47,7 @@ struct After {
     sounds: Vec<String>,
     /// What was shown, and whether only to the player who uses the entity.
     effects: Vec<(EffectKind, bool)>,
+    bursts: Vec<Burst>,
     /// What players were made to do.
     doings: Vec<Option<String>>,
     /// Whether the player who uses the entity got the pistol.
@@ -214,13 +215,25 @@ end"#,
         r#"function used(self)
 	local player = user(self)
 	if player then
-		-- A grenade that explodes after half a second.
+		-- A ball that bounces for half a second.
 		local _, eyes = player_place(player)
 		local speed = player_speed(player) + player_look(player) * 12
-		launch("grenade", eyes, speed, 100, 5, 0.5, true, true, "explosion", player)
+		launch("ball", eyes, speed, 0.5, true, true, player, self)
 	end
+end
+
+function flight_hit(self, flight, place, entity, player)
+	play_sound("bounce", place)
+end
+
+function flight_ended(self, flight, place)
+	play_sound("pop", place)
 end"#,
-        |after| after.sounds == ["explosion"] && after.world.flying().is_empty(),
+        |after| {
+            let (pop, bounces) = after.sounds.split_last().unwrap();
+            let is_right = pop == "pop" && !bounces.is_empty();
+            is_right && bounces.iter().all(|sound| sound == "bounce")
+        },
     ),
     example(
         "log",
@@ -569,6 +582,20 @@ end"#,
         },
     ),
     example(
+        "burst",
+        r#"function used(self)
+	-- Fireworks: one as usual, and a green one above.
+	burst(place(self), 2)
+	burst(place(self) + vector.create(0, 0, 3), 4, { vector.create(200, 255, 200), vector.create(0, 90, 0) })
+end"#,
+        |after| {
+            let middle = Vec3::new(-2.5, 0.0, 1.0);
+            let green = [[200, 255, 200], [0, 90, 0]];
+            let green = Burst::new(middle + Vec3::Z * 3.0, 4.0, &green);
+            after.bursts == [Burst::new(middle, 2.0, &[]).unwrap(), green.unwrap()]
+        },
+    ),
+    example(
         "shake_screen",
         r#"function used(self)
 	-- Felt up to 40 metres away.
@@ -583,6 +610,18 @@ end"#,
             };
             after.effects == [(shake, false)]
         },
+    ),
+    example(
+        "reach",
+        r#"function used(self)
+	-- A gust pushes everyone near, more the closer they are.
+	local _, _, near, shares = reach(self, 5)
+	for i, player in near do
+		push(player, vector.create(0, 0, 8 * shares[i]))
+	end
+	log(`it lifted {#near}`)
+end"#,
+        |after| after.says("it lifted 1"),
     ),
     example(
         "show_message",
@@ -666,6 +705,7 @@ fn run(example: &Example) -> After {
     let mut doings = Vec::new();
     let mut armed = false;
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
+    let mut bursts = Vec::new();
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
@@ -673,6 +713,7 @@ fn run(example: &Example) -> After {
             armed |= world.weapon(PLAYER) == Some("pistol");
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
             doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
+            bursts.extend(world.bursts());
             for (effect, player) in world.effects() {
                 let is_theirs = *player == Some(PLAYER);
                 effects.push((effect.kind().clone(), is_theirs));
@@ -693,6 +734,7 @@ fn run(example: &Example) -> After {
         log,
         sounds,
         effects,
+        bursts,
         doings,
         armed,
         broken,

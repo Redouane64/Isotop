@@ -78,8 +78,10 @@ fn used_world() -> World {
         position: Vec3::new(3.5, 0.5, 2.0),
         velocity: Vec3::X,
         by: None,
+        owner: None,
         falls: true,
         bounces: true,
+        after_ticks: None,
         damage: 1.0,
         explosion: Some(Explosion {
             after_ticks: Some(3),
@@ -88,6 +90,16 @@ fn used_world() -> World {
             sound: Some("bang".into()),
         }),
     };
+    // One that ends, of which its owner has not heard, and one that flies on.
+    for after in [1, 9] {
+        let ball = Projectile {
+            owner: Some(own),
+            after_ticks: Some(after),
+            explosion: None,
+            ..grenade.clone()
+        };
+        world.launch(ball).unwrap();
+    }
     world.launch(grenade).unwrap();
     world.step();
     world

@@ -12,7 +12,8 @@
 
 use crate::LoadMap;
 use crate::arms::{Arms, SAME};
-use crate::flights::{Explosion, Flights, Projectile};
+use crate::burst::{Bursts, SeenBurst};
+use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::movers::{Break, Movers};
 use crate::news::News;
@@ -148,6 +149,7 @@ struct World {
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
     flights: Flights,
+    bursts: Bursts,
 }
 
 struct Sent {
@@ -400,6 +402,7 @@ impl Session {
                     arms: Arms::new(Arc::clone(&self.weapons)),
                     music: Default::default(),
                     flights: Flights::default(),
+                    bursts: Bursts::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -461,6 +464,11 @@ impl Session {
                 for (id, flight) in flights {
                     world.flights.hear(world.snapshot_tick, id, flight);
                 }
+            }
+            (ToClient::Bursts { session, bursts }, Some(world)) if session == world.session => {
+                bursts
+                    .into_iter()
+                    .for_each(|shown| world.bursts.hear(shown));
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -579,12 +587,10 @@ impl Session {
         world.map_or_else(Vec::new, |world| world.flights.at(world.view_time(now)))
     }
 
-    /// The explosions that can be seen now.
-    pub fn explosions(&self, now: Duration) -> Vec<Explosion> {
+    /// The bursts that can be seen now.
+    pub fn bursts(&self, now: Duration) -> Vec<SeenBurst> {
         let world = self.world.as_ref();
-        world.map_or_else(Vec::new, |world| {
-            world.flights.explosions(world.view_time(now))
-        })
+        world.map_or_else(Vec::new, |world| world.bursts.at(world.view_time(now)))
     }
 
     /// What broke since the last call, and since this player joined.
@@ -851,6 +857,7 @@ impl World {
         }
         self.snapshot_tick = snapshot.tick;
         self.flights.forget(snapshot.tick);
+        self.bursts.forget(snapshot.tick);
         self.usable = snapshot.usable.map(usize::from);
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();

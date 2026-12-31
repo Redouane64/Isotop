@@ -148,7 +148,7 @@ impl Scripted {
                     tries: 0,
                 };
                 self.call(call, world, &mut state, &mut running)?;
-                if ![SHOT, PLAYER_HIT].contains(&function) {
+                if ![SHOT, PLAYER_HIT, FLIGHT_HIT, FLIGHT_ENDED].contains(&function) {
                     break;
                 }
             }
@@ -225,17 +225,18 @@ impl Scripted {
 }
 
 const TICK: &str = "tick";
-/// Weapons can hit more often than there are steps, so all hits of a step are told at
-/// once.
+/// More of these can happen than there are steps, so all of a step are told at once.
 const SHOT: &str = "shot";
 const PLAYER_HIT: &str = "player_hit";
+const FLIGHT_HIT: &str = "flight_hit";
+const FLIGHT_ENDED: &str = "flight_ended";
 
 /// `None` if it did not happen, or else what the function gets after the entity.
 type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Error>;
 
 /// The functions that a script can define, and when they are called. Of several
 /// players who touch something in one step, each gets a step of their own.
-const EVENTS: [(&str, Happened); 13] = [
+const EVENTS: [(&str, Happened); 15] = [
     ("started", |world, id| Ok(alone(world.take_start(id)?))),
     ("changed", |world, id| Ok(alone(world.take_change(id)?))),
     ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
@@ -259,6 +260,22 @@ const EVENTS: [(&str, Happened); 13] = [
                 Value::Text(hit.part.into()),
             ]
         }))
+    }),
+    (FLIGHT_HIT, |world, id| {
+        let hit = world.take_flight_hit(id)?;
+        Ok(hit.map(|hit| {
+            vec![
+                Value::Number(hit.flight.0.into()),
+                Value::Vector(hit.place),
+                hit.entity.map_or(Value::Nothing, Value::Entity),
+                or_nothing(hit.player),
+            ]
+        }))
+    }),
+    // After the hits, one of which may be why it ended.
+    (FLIGHT_ENDED, |world, id| {
+        let end = world.take_flight_end(id)?;
+        Ok(end.map(|(flight, place)| vec![Value::Number(flight.0.into()), Value::Vector(place)]))
     }),
     ("used", |world, id| {
         Ok(alone(world.take_press(id)? && world.get(id, USE)?))

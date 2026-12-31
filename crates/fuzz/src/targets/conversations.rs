@@ -124,6 +124,7 @@ impl Client {
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
                 | ToClient::Flights { .. }
+                | ToClient::Bursts { .. }
                 | ToClient::Bye { .. } => {}
             }
         }

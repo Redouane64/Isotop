@@ -6,9 +6,9 @@
 
 mod air;
 mod arms;
+pub mod burst;
 mod cameras;
 pub mod effects;
-mod fire;
 pub mod flights;
 mod glide;
 pub mod hands;
@@ -483,7 +483,7 @@ impl App for Client {
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
                 self.flights.follow(&self.session, now);
-                scene.load_projectiles(renderer.as_mut(), &self.assets, &self.flights)?;
+                scene.load_flights(renderer.as_mut(), &self.assets, &self.flights)?;
                 let item = own_figure.item.as_ref();
                 self.hands
                     .follow(item, self.session.armed(), self.yaw, self.pitch, now);

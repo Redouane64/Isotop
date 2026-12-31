@@ -6,9 +6,10 @@
 
 use crate::functions::{Host, List, steps, text, unexpected};
 use glam::Vec3;
-use script_api::{Kind, Parameter, Value};
+use script_api::{Kind, MAX_LIST, Parameter, Value};
 use world::{
-    Effect, EntityId, Explosion, Item, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Sound,
+    Burst, Effect, EntityId, Item, Player, PlayerId, Projectile, Reached, ScreenPlace, ScreenText,
+    Sound,
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
@@ -16,6 +17,8 @@ const SOUND_RANGE: f64 = 22.0;
 /// How far from the middle of the map a line can go, on each axis. What was
 /// removed is further away.
 const MAX_LINE: f32 = map_api::MAX_COORDINATE;
+/// How far `reach` can look, in metres.
+const MAX_RADIUS: f32 = 50.0;
 
 impl Host {
     fn player(&self, id: PlayerId) -> Result<&Player, String> {
@@ -29,6 +32,23 @@ impl Host {
         let middle = (body.bounds.min + body.bounds.max) / 2.0;
         Ok(middle + body.motion.at(self.world.tick()))
     }
+
+    /// What the input `name` stands for: a place, or an entity that is there.
+    fn place_of(&self, value: &Value, name: &str) -> Result<Vec3, String> {
+        match value {
+            Value::Vector(place) => Ok(*place),
+            Value::Entity(id) => self.place(*id),
+            _ => Err(format!("`{name}` must be: vector or entity")),
+        }
+    }
+}
+
+/// Whom something reached, and the shares they get of it.
+fn lists<T>(reached: Vec<Reached<T>>, value: fn(T) -> Value) -> (Value, Value) {
+    let reached = reached.into_iter().take(MAX_LIST);
+    let shares = |reached: Reached<T>| (value(reached.who), Value::Number(reached.share.into()));
+    let (who, shares) = reached.map(shares).unzip();
+    (Value::List(who), Value::List(shares))
 }
 
 pub fn define(list: &mut List) {
@@ -417,6 +437,64 @@ fn space(list: &mut List) {
         },
     );
     list.while_running(
+        "reach",
+        "Finds the players and entities near a place that nothing hides, the nearest first. All \
+         scripts together can follow 1024 lines in a step to find out what is hidden, 1 to 4 for \
+         most bodies, and then nothing else is found.",
+        vec![
+            input(
+                "place",
+                Kind::Any,
+                "A place in the world, or an entity with shapes, for the middle of where it is \
+                 now. Its own shapes then hide nothing",
+            ),
+            input(
+                "radius",
+                Kind::Number,
+                "How close the nearest part of their body has to be, in metres, up to 50",
+            ),
+        ],
+        vec![
+            input(
+                "entities",
+                Kind::List(&Kind::Entity),
+                "Those with shapes, at most 1000. Also the one given as `place`",
+            ),
+            input(
+                "entity_shares",
+                Kind::List(&Kind::Number),
+                "One for each of them: from 1 right at the place to 0 at the radius",
+            ),
+            input("players", Kind::List(&Kind::Player), "At most 1000"),
+            input(
+                "player_shares",
+                Kind::List(&Kind::Number),
+                "One for each of them",
+            ),
+        ],
+        |host, inputs| {
+            let [at, Value::Number(radius)] = inputs else {
+                return unexpected();
+            };
+            let place = host.place_of(at, "place")?;
+            let radius = *radius as f32;
+            if !(radius > 0.0 && radius <= MAX_RADIUS) {
+                return Err(format!(
+                    "`radius` is from more than 0 to {MAX_RADIUS} metres"
+                ));
+            }
+            let through = match at {
+                Value::Entity(id) => Some(*id),
+                _ => None,
+            };
+            let players = host.world.reach_players(place, radius, through);
+            let entities = host.world.reach_entities(place, radius, through);
+            let (entities, entity_shares) = lists(entities, Value::Entity);
+            let (players, player_shares) = lists(players, Value::Player);
+            Ok(vec![entities, entity_shares, players, player_shares])
+        },
+    );
+    list.while_running(
         "play_sound",
         "Plays a sound of the project once, for every player near it. All scripts together can \
          start 8 in a step, and more are left out.",
@@ -444,11 +522,7 @@ fn space(list: &mut List) {
             let [Value::Text(sound), at, distance] = inputs else {
                 return unexpected();
             };
-            let place = match at {
-                Value::Vector(place) => *place,
-                Value::Entity(id) => host.place(*id)?,
-                _ => return Err("`at` must be: vector or entity".into()),
-            };
+            let place = host.place_of(at, "at")?;
             let distance = match distance {
                 Value::Number(distance) => *distance,
                 _ => SOUND_RANGE,
@@ -464,15 +538,15 @@ fn flight(list: &mut List) {
     let input = Parameter::new;
     list.while_running(
         "launch",
-        "Lets something fly, such as a grenade or a rocket. The first thing that it hits ends its \
-         flight, unless it bounces, and it ends after a minute at the latest. 64 can fly at once, \
-         and then the oldest disappears.",
+        "Lets something fly, such as a ball or a paper plane. The first thing that it hits ends \
+         its flight, unless it bounces, and it ends after a minute at the latest. What it does \
+         besides is up to its owner. 64 can fly at once, and then the oldest ends.",
         vec![
             input(
                 "model",
                 Kind::Text,
-                "`grenade` for the model `models/grenade.glb`: small letters, digits, `-` and \
-                 `_`, at most 32. Its front, -Y, points where it flies",
+                "`ball` for the model `models/ball.glb`: small letters, digits, `-` and `_`, at \
+                 most 32. Its front, -Y, points where it flies",
             ),
             input("from", Kind::Vector, "Where it starts, outside all shapes"),
             input(
@@ -481,97 +555,86 @@ fn flight(list: &mut List) {
                 "In metres per second, at most 200 in all",
             ),
             input(
-                "damage",
-                Kind::Number,
-                "What it does to whatever it hits, or in the middle of its explosion if it has a \
-                 `radius`. Up to 1000",
-            ),
-            input(
-                "radius",
-                Kind::Number,
-                "How far its explosion reaches in metres, up to 50. It does not explode unless \
-                 given",
-            )
-            .optional(),
-            input(
                 "seconds",
                 Kind::Number,
-                "When it explodes by itself. Only a hit sets it off unless given",
+                "When its flight ends by itself. After a minute unless given",
             )
             .optional(),
             input(
                 "bounces",
                 Kind::Bool,
-                "It bounces and comes to rest. Then it needs `seconds` to explode. No unless given",
+                "It bounces off whatever it hits, and comes to rest. No unless given",
             )
             .optional(),
             input("falls", Kind::Bool, "Yes unless given").optional(),
             input(
-                "sound",
-                Kind::Text,
-                "That of the explosion, as in `play_sound`",
+                "player",
+                Kind::Player,
+                "Whom it passes through for the first quarter of a second, because they launch it",
             )
             .optional(),
             input(
-                "player",
-                Kind::Player,
-                "Who launches it, for `shot` and `player_hit`. It passes through them for the first \
-                 quarter of a second",
+                "owner",
+                Kind::Entity,
+                "Whose script hears of it, with `flight_hit` and `flight_ended`",
             )
             .optional(),
         ],
-        vec![],
+        vec![input(
+            "flight",
+            Kind::Number,
+            "Its number, which `flight_hit` and `flight_ended` get. No other flight has it",
+        )],
         |host, inputs| {
             let [
                 Value::Text(model),
                 Value::Vector(position),
                 Value::Vector(velocity),
-                Value::Number(damage),
-                radius,
                 seconds,
                 bounces,
                 falls,
-                sound,
                 player,
+                owner,
             ] = inputs
             else {
                 return unexpected();
             };
-            let damage = *damage as f32;
-            let bounces = *bounces == Value::Bool(true);
             let after_ticks = match seconds {
                 Value::Number(seconds) => Some(steps(&host.world, *seconds)? as u32),
                 _ => None,
             };
-            let explosion = match radius {
-                Value::Number(_) if bounces && after_ticks.is_none() => {
-                    return Err("what bounces needs `seconds` to explode".into());
+            let owner = match owner {
+                Value::Entity(id) => {
+                    host.world.name(*id).map_err(text)?;
+                    Some(*id)
                 }
-                Value::Number(radius) => Some(Explosion {
-                    after_ticks,
-                    radius: *radius as f32,
-                    damage,
-                    sound: match sound {
-                        Value::Text(sound) => Some(sound.to_string()),
-                        _ => None,
-                    },
-                }),
-                _ if after_ticks.is_some() => return Err("`seconds` needs a `radius`".into()),
                 _ => None,
             };
-            host.world.launch(Projectile {
+            let flight = host.world.launch(Projectile {
                 model: Item::new(model)?,
                 position: *position,
                 velocity: *velocity,
                 by: host.optional_player(player)?,
+                owner,
                 falls: *falls != Value::Bool(false),
-                bounces,
-                damage: if explosion.is_some() { 0.0 } else { damage },
-                explosion,
+                bounces: *bounces == Value::Bool(true),
+                after_ticks,
+                damage: 0.0,
+                explosion: None,
             })?;
-            Ok(vec![])
+            Ok(vec![Value::Number(flight.0.into())])
         },
     );
+}
+
+/// Red, green and blue as maps write them.
+fn rgb(color: Vec3) -> Result<[u8; 3], String> {
+    // False for what is not a number.
+    let is_right = |part: &f32| (0.0..=255.0).contains(part);
+    match color.to_array() {
+        parts if parts.iter().all(is_right) => Ok(parts.map(|part| part.round() as u8)),
+        _ => Err("a color has red, green and blue from 0 to 255".into()),
+    }
 }
 
 /// What players see besides the world.
@@ -600,11 +663,45 @@ fn screen(list: &mut List) {
             let [Value::Vector(color), Value::Number(seconds), player] = inputs else {
                 return unexpected();
             };
-            if color.min_element() < 0.0 || color.max_element() > 255.0 {
-                return Err("a color has red, green and blue from 0 to 255".into());
-            }
-            let color = color.to_array().map(|part| part.round() as u8);
-            host.show(Effect::flash(color, *seconds as f32)?, player)
+            host.show(Effect::flash(rgb(*color)?, *seconds as f32)?, player)
+        },
+    );
+    list.while_running(
+        "burst",
+        "Shows glowing pieces that fly apart from a place and shrink, for less than a second. \
+         Everyone sees them, but they touch nothing and make no sound. 64 can be seen at once.",
+        vec![
+            input("place", Kind::Vector, "Where in the world it begins"),
+            input(
+                "size",
+                Kind::Number,
+                "How far the pieces fly, in metres, up to 50",
+            ),
+            input(
+                "colors",
+                Kind::List(&Kind::Vector),
+                "1 to 3, from the hottest in the middle to the coldest: red, green and blue from \
+                 0 to 255. From light yellow to dark red unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Vector(place), Value::Number(size), colors] = inputs else {
+                return unexpected();
+            };
+            let colors = match colors {
+                Value::List(colors) if !colors.is_empty() => colors.iter(),
+                Value::List(_) => return Err("`colors` needs 1 to 3 colors".into()),
+                _ => [].iter(),
+            };
+            let colors = colors.map(|color| match color {
+                Value::Vector(color) => rgb(*color),
+                _ => Err("a color must be: vector".into()),
+            });
+            let colors = colors.collect::<Result<Vec<_>, _>>()?;
+            host.world.burst(Burst::new(*place, *size as f32, &colors)?);
+            Ok(vec![])
         },
     );
     list.while_running(

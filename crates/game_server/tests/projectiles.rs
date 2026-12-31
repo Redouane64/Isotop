@@ -39,8 +39,10 @@ fn grenade() -> Projectile {
         position: Vec3::Z,
         velocity: Vec3::new(9.0, 3.0, 4.0),
         by: None,
+        owner: None,
         falls: true,
         bounces: true,
+        after_ticks: None,
         damage: 0.0,
         explosion: Some(Explosion {
             after_ticks: Some(180),
@@ -190,6 +192,148 @@ fn a_wall_protects_and_distance_helps() {
     assert_eq!(world.take_blow(near), Ok(None));
     world.step();
     assert!(world.hits().is_empty() && world.explosions().is_empty());
+}
+
+#[test]
+fn an_owner_hears_of_every_hit_and_the_end() {
+    let mut world = world(
+        "box min -3 4 0 max -2 5 1 texture a entity owner
+        entity thing name owner
+        box min 2 -1 0 max 3 1 3 texture a entity target
+        entity thing name target",
+    );
+    let [owner, target] = ["owner", "target"].map(|name| world.find(name).next().unwrap());
+    let ball = |bounces, after_ticks| Projectile {
+        owner: Some(owner),
+        bounces,
+        after_ticks,
+        explosion: None,
+        ..rocket(Vec3::X * 60.0)
+    };
+    let first = world.launch(ball(false, None)).unwrap();
+    let second = world.launch(ball(true, Some(9))).unwrap();
+    let mut hits = Vec::new();
+    for _ in 0..12 {
+        world.step();
+        hits.extend(world.take_flight_hit(owner).unwrap());
+    }
+    let near = |place: Vec3| place.distance(Vec3::new(1.95, 0.0, 1.0)) < 0.01;
+    let flights: Vec<_> = hits.iter().map(|hit| hit.flight).collect();
+    assert_eq!(flights, [first, second]);
+    assert!(
+        hits.iter()
+            .all(|hit| near(hit.place) && hit.entity == Some(target) && hit.player.is_none())
+    );
+    // The one that bounced ended on its way back, by itself.
+    let (id, place) = world.take_flight_end(owner).unwrap().unwrap();
+    assert!(id == first && near(place));
+    let (id, place) = world.take_flight_end(owner).unwrap().unwrap();
+    assert!(id == second && (-3.0..1.9).contains(&place.x), "{place}");
+    assert_eq!(world.take_flight_end(owner), Ok(None));
+    // Hits do nothing by themselves.
+    assert_eq!(world.take_blow(target), Ok(None));
+    assert!(world.bursts().is_empty() && world.sounds().is_empty());
+
+    // Players are hit too, without a push. A target that is gone is not named.
+    world.set_players(vec![player(OTHER, Vec3::ZERO)]);
+    let from = |y, velocity| Projectile {
+        position: Vec3::new(-2.0, y, 1.0),
+        velocity,
+        ..ball(false, None)
+    };
+    world.launch(from(0.0, Vec3::X * 120.0)).unwrap();
+    world.launch(from(-0.9, Vec3::X * 200.0)).unwrap();
+    for _ in 0..3 {
+        world.step();
+    }
+    assert_eq!(world.players()[0].push, Vec3::ZERO);
+    let saved = world.save();
+    world.remove(target).unwrap();
+    let hit = world.take_flight_hit(owner).unwrap().unwrap();
+    assert_eq!((hit.entity, hit.player), (None, Some(OTHER)));
+    let hit = world.take_flight_hit(owner).unwrap().unwrap();
+    assert_eq!((hit.entity, hit.player), (None, None));
+
+    // What waits is saved, but the player has left.
+    let mut later = self::world(
+        "box min -3 4 0 max -2 5 1 texture a entity owner
+        entity thing name owner
+        box min 2 -1 0 max 3 1 3 texture a entity target
+        entity thing name target",
+    );
+    later.restore(&saved).unwrap();
+    let hit = later.take_flight_hit(owner).unwrap().unwrap();
+    assert!(hit.player.is_some() && hit.player != Some(OTHER));
+    let hit = later.take_flight_hit(owner).unwrap().unwrap();
+    assert_eq!(hit.entity, Some(target));
+
+    // Nobody hears it when the owner is gone.
+    world.launch(ball(false, None)).unwrap();
+    world.remove(owner).unwrap();
+    for _ in 0..9 {
+        world.step();
+    }
+    assert!(world.flying().is_empty());
+}
+
+#[test]
+fn an_owner_hears_of_those_that_leave_or_make_room() {
+    let mut world = world("");
+    let owner = world.create("thing").unwrap();
+    let up = Projectile {
+        owner: Some(owner),
+        explosion: None,
+        ..rocket(Vec3::Z * 200.0)
+    };
+    for _ in 0..MAX_PROJECTILES + 1 {
+        world.launch(up.clone()).unwrap();
+    }
+    let (_, place) = world.take_flight_end(owner).unwrap().unwrap();
+    assert_eq!(place, up.position);
+    for _ in 0..310 {
+        world.step();
+    }
+    let mut ended = 0;
+    while let Some((_, place)) = world.take_flight_end(owner).unwrap() {
+        assert_eq!(place.z, 1000.0);
+        ended += 1;
+    }
+    assert_eq!(ended, MAX_PROJECTILES);
+}
+
+#[test]
+fn an_entity_hides_neither_itself_nor_what_it_reaches() {
+    // A barrel of three shapes beside each other, a wall, and something behind it.
+    let mut world = world(
+        "box min -1 -1 0 max -0.3 1 1 texture a entity barrel
+        box min -0.3 -1 0 max 0.3 1 1 texture a entity barrel
+        box min 0.3 -1 0 max 1 1 1 texture a entity barrel
+        entity thing name barrel
+        box min 2 -1 0 max 2.2 1 1 texture a entity near
+        entity thing name near
+        box min -2.5 -9 0 max -2 9 9 texture a
+        box min -3 -1 0 max -2.8 1 1 texture a entity hidden
+        entity thing name hidden",
+    );
+    let [barrel, near] = ["barrel", "near"].map(|name| world.find(name).next().unwrap());
+    world.set_players(vec![
+        player(OTHER, Vec3::new(3.5, 0.0, 0.0)),
+        player(THROWER, Vec3::new(0.0, 1.5, 0.0)),
+        player(PlayerId::from_bits(3), Vec3::new(-4.0, 0.0, 0.0)),
+    ]);
+    let middle = Vec3::Z * 0.5;
+    let found = world.reach_entities(middle, 5.0, Some(barrel));
+    let shares: Vec<_> = found.iter().map(|found| (found.who, found.share)).collect();
+    assert_eq!(shares, [(barrel, 1.0), (near, 0.6)]);
+    // The player behind the low thing is seen above it, but the one behind the wall
+    // is not.
+    let found = world.reach_players(middle, 5.0, Some(barrel));
+    let found: Vec<_> = found.iter().map(|found| found.who).collect();
+    assert_eq!(found, [THROWER, OTHER]);
+    // Its other shapes are in the way of a place in its middle.
+    let found = world.reach_entities(middle, 5.0, None);
+    assert_eq!(found.iter().map(|f| f.who).collect::<Vec<_>>(), [barrel]);
+    assert!(world.reach_entities(middle, 1.9, Some(barrel)).len() == 1);
 }
 
 #[test]

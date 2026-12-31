@@ -40,6 +40,26 @@ function used(self)
 end
 ```
 
+## burst
+
+`burst(place, size, colors?)`
+
+Shows glowing pieces that fly apart from a place and shrink, for less than a second. Everyone sees them, but they touch nothing and make no sound. 64 can be seen at once.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | vector | Where in the world it begins |
+| `size` | number | How far the pieces fly, in metres, up to 50 |
+| `colors` | list of vectors, optional | 1 to 3, from the hottest in the middle to the coldest: red, green and blue from 0 to 255. From light yellow to dark red unless given |
+
+```luau
+function used(self)
+	-- Fireworks: one as usual, and a green one above.
+	burst(place(self), 2)
+	burst(place(self) + vector.create(0, 0, 3), 4, { vector.create(200, 255, 200), vector.create(0, 90, 0) })
+end
+```
+
 ## create
 
 `create(type, name?) -> entity`
@@ -265,32 +285,42 @@ end
 
 ## launch
 
-`launch(model, from, speed, damage, radius?, seconds?, bounces?, falls?, sound?, player?)`
+`launch(model, from, speed, seconds?, bounces?, falls?, player?, owner?) -> flight`
 
-Lets something fly, such as a grenade or a rocket. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. 64 can fly at once, and then the oldest disappears.
+Lets something fly, such as a ball or a paper plane. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. What it does besides is up to its owner. 64 can fly at once, and then the oldest ends.
 
 | Input | Value | Description |
 | --- | --- | --- |
-| `model` | text | `grenade` for the model `models/grenade.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies |
+| `model` | text | `ball` for the model `models/ball.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies |
 | `from` | vector | Where it starts, outside all shapes |
 | `speed` | vector | In metres per second, at most 200 in all |
-| `damage` | number | What it does to whatever it hits, or in the middle of its explosion if it has a `radius`. Up to 1000 |
-| `radius` | number, optional | How far its explosion reaches in metres, up to 50. It does not explode unless given |
-| `seconds` | number, optional | When it explodes by itself. Only a hit sets it off unless given |
-| `bounces` | yes or no, optional | It bounces and comes to rest. Then it needs `seconds` to explode. No unless given |
+| `seconds` | number, optional | When its flight ends by itself. After a minute unless given |
+| `bounces` | yes or no, optional | It bounces off whatever it hits, and comes to rest. No unless given |
 | `falls` | yes or no, optional | Yes unless given |
-| `sound` | text, optional | That of the explosion, as in `play_sound` |
-| `player` | player, optional | Who launches it, for `shot` and `player_hit`. It passes through them for the first quarter of a second |
+| `player` | player, optional | Whom it passes through for the first quarter of a second, because they launch it |
+| `owner` | entity, optional | Whose script hears of it, with `flight_hit` and `flight_ended` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `flight` | number | Its number, which `flight_hit` and `flight_ended` get. No other flight has it |
 
 ```luau
 function used(self)
 	local player = user(self)
 	if player then
-		-- A grenade that explodes after half a second.
+		-- A ball that bounces for half a second.
 		local _, eyes = player_place(player)
 		local speed = player_speed(player) + player_look(player) * 12
-		launch("grenade", eyes, speed, 100, 5, 0.5, true, true, "explosion", player)
+		launch("ball", eyes, speed, 0.5, true, true, player, self)
 	end
+end
+
+function flight_hit(self, flight, place, entity, player)
+	play_sound("bounce", place)
+end
+
+function flight_ended(self, flight, place)
+	play_sound("pop", place)
 end
 ```
 
@@ -747,6 +777,35 @@ end
 
 function timer(self)
 	log("nobody knows when")
+end
+```
+
+## reach
+
+`reach(place, radius) -> entities, entity_shares, players, player_shares`
+
+Finds the players and entities near a place that nothing hides, the nearest first. All scripts together can follow 1024 lines in a step to find out what is hidden, 1 to 4 for most bodies, and then nothing else is found.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | any value | A place in the world, or an entity with shapes, for the middle of where it is now. Its own shapes then hide nothing |
+| `radius` | number | How close the nearest part of their body has to be, in metres, up to 50 |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entities` | list of entities | Those with shapes, at most 1000. Also the one given as `place` |
+| `entity_shares` | list of numbers | One for each of them: from 1 right at the place to 0 at the radius |
+| `players` | list of players | At most 1000 |
+| `player_shares` | list of numbers | One for each of them |
+
+```luau
+function used(self)
+	-- A gust pushes everyone near, more the closer they are.
+	local _, _, near, shares = reach(self, 5)
+	for i, player in near do
+		push(player, vector.create(0, 0, 8 * shares[i]))
+	end
+	log(`it lifted {#near}`)
 end
 ```
 

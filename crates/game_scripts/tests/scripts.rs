@@ -13,7 +13,7 @@ use physics_api::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use world::{Item, MapEntity, Player, PlayerHit, PlayerId, Vec3, World};
+use world::{Item, MapEntity, Player, PlayerHit, PlayerId, Projectile, Vec3, World};
 
 /// For tests of something else than time.
 const NO_HURRY: Times = Times {
@@ -940,13 +940,79 @@ fn a_script_can_only_give_weapons_that_there_are() {
 }
 
 #[test]
+fn a_script_hears_of_what_it_launched() {
+    let script = "entity_type('thrower', 'x')
+        state('heard', '', 'x')
+        state('flight', -1, 'x')
+        local function hear(self, text) set(self, 'heard', get(self, 'heard') .. text) end
+        function activated(self)
+            local function throw(way, seconds)
+                return launch('ball', vector.create(0, 0, 1), way, seconds, false, false, nil, self)
+            end
+            local first = throw(vector.create(60, 0, 0))
+            local second = throw(vector.create(-60, 0, 0), 0.05)
+            hear(self, `{second - first} `)
+            set(self, 'flight', first)
+        end
+        function flight_hit(self, flight, place, entity, player)
+            hear(self, `hit {flight == get(self, 'flight')} {place.x > 1.5} {entity} {player_place(player).x} `)
+        end
+        function flight_ended(self, flight, place)
+            hear(self, `end {flight - get(self, 'flight')} {place.x < 0} `)
+        end
+        function player_hit(self) hear(self, 'wrong') end";
+    let mut world = world(&[("thrower.luau", script)]);
+    let id = world.create("thrower").unwrap();
+    world.set_players(vec![player(1, [2.0, 0.0, 0.0])]);
+    world.activate(id).unwrap();
+    for _ in 0..10 {
+        world.step();
+    }
+    let heard = world.get::<String>(id, "heard").unwrap();
+    assert_eq!(heard, "1 hit true true nil 2 end 0 false end 1 true ");
+    assert_eq!(world.players()[0].push, Vec3::ZERO);
+}
+
+#[test]
+fn wrong_flights_bursts_and_places_are_mistakes() {
+    for (code, why) in [
+        (
+            "launch('a b', vector.zero, vector.zero)",
+            "needs small letters",
+        ),
+        (
+            "launch('a', vector.zero, vector.create(201, 0, 0))",
+            "at most 200 metres a second",
+        ),
+        ("launch('a', vector.zero, vector.zero, -1)", "negative"),
+        (
+            "local gate = find('gate') remove(gate) launch('a', vector.zero, vector.zero, 1, true, true, nil, gate)",
+            "no longer exists",
+        ),
+        ("reach(vector.zero, 51)", "to 50 metres"),
+        ("reach(vector.zero, 0)", "to 50 metres"),
+        ("reach('here', 5)", "`place` must be: vector or entity"),
+        ("burst(vector.zero, 51)", "to 50 metres"),
+        ("burst(vector.zero, 1, {})", "1 to 3 colors"),
+        (
+            "burst(vector.zero, 1, { vector.create(0, 0, 256) })",
+            "from 0 to 255",
+        ),
+        (
+            "local c = vector.zero burst(c, 1, { c, c, c, c })",
+            "3 colors at most",
+        ),
+    ] {
+        let mistake = mistake(code);
+        assert!(mistake.contains(why), "{code}: {mistake}");
+    }
+}
+
+#[test]
 fn a_script_hears_of_hits_that_no_player_is_behind() {
     let script = "entity_type('trap', 'x')
         state('heard', '', 'x')
         local function hear(self, text) set(self, 'heard', get(self, 'heard') .. text) end
-        function activated(self)
-            launch('dart', vector.create(0, 0, 1), vector.create(60, 0, 0), 30)
-        end
         function shot(self, player, damage) hear(self, `shot {player} {damage} `) end
         function player_hit(self, victim, shooter, damage, part)
             hear(self, `{player_place(victim).x} {shooter} {damage} {part} `)
@@ -954,7 +1020,19 @@ fn a_script_hears_of_hits_that_no_player_is_behind() {
     let mut world = world(&[("trap.luau", script)]);
     let id = world.create("trap").unwrap();
     world.set_players(vec![player(1, [2.0, 0.0, 0.0])]);
-    world.activate(id).unwrap();
+    let dart = Projectile {
+        model: Item::new("dart").unwrap(),
+        position: Vec3::Z,
+        velocity: Vec3::X * 60.0,
+        by: None,
+        owner: None,
+        falls: true,
+        bounces: false,
+        after_ticks: None,
+        damage: 30.0,
+        explosion: None,
+    };
+    world.launch(dart).unwrap();
     for _ in 0..10 {
         world.step();
     }

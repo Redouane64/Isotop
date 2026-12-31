@@ -32,8 +32,10 @@ fn grenade(velocity: Vec3) -> Projectile {
         position: Vec3::Z,
         velocity,
         by: None,
+        owner: None,
         falls: true,
         bounces: true,
+        after_ticks: None,
         damage: 0.0,
         explosion: Some(Explosion {
             after_ticks: Some(180),
@@ -108,7 +110,7 @@ fn a_player_sees_grenades_where_they_were_on_a_bad_connection() {
     let mut session = game.session();
     let mut paths: Vec<(u32, Path)> = Vec::new();
     let mut before: Vec<(u32, Vec3)> = Vec::new();
-    let (mut compared, mut wrong, mut explosions) = (0, 0, 0);
+    let (mut compared, mut wrong, mut bursts) = (0, 0, 0);
     for _ in 0..12 * TICKS_PER_SECOND {
         game.step();
         session.update(game.now, Command::default()).unwrap();
@@ -136,14 +138,14 @@ fn a_player_sees_grenades_where_they_were_on_a_bad_connection() {
             let last = before.iter().find(|(other, _)| other == id);
             assert!(last.is_none_or(|(_, last)| last.distance(*seen) < 0.35));
         }
-        explosions += session.explosions(game.now).len();
+        bursts += session.bursts(game.now).len();
         before = now;
     }
     println!("{wrong} of {compared} wrong, and {} paths", paths.len());
     assert!(compared > 2000, "{compared}");
     // After more losses in a row than there is time for.
     assert!(wrong * 200 < compared, "{wrong} of {compared}");
-    assert!(explosions > 12 * 40, "{explosions}");
+    assert!(bursts > 12 * 40, "{bursts}");
 }
 
 #[test]

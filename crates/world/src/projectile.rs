@@ -5,10 +5,11 @@
 //! no entities, because they need no name, no logic and no shapes of the map.
 
 use crate::trace::enter;
-use crate::{EntityId, Item, PlayerId, Sound, World};
+use crate::{EntityId, Error, Item, PlayerId, Sound, World};
 use glam::Vec3;
 use map_api::MAX_COORDINATE;
 use physics_api::{Contact, Motion};
+use std::collections::VecDeque;
 use std::mem;
 
 /// At once. When there are more, the oldest disappear.
@@ -39,6 +40,9 @@ const MAX_BOUNCES: usize = 4;
 /// one tick, in metres.
 const HELD: f32 = 0.03;
 const LIFTED: f32 = 0.15;
+/// Hits, and also ends, that wait for the logic of one owner, which may never ask. The
+/// oldest are forgotten.
+pub(crate) const MAX_WAITING: usize = 256;
 
 /// Something to launch with [`World::launch`].
 #[derive(Clone, Debug, PartialEq)]
@@ -50,9 +54,13 @@ pub struct Projectile {
     pub velocity: Vec3,
     /// Who launched it. It passes through them at first.
     pub by: Option<PlayerId>,
+    /// The entity whose logic hears of its hits and its end.
+    pub owner: Option<EntityId>,
     pub falls: bool,
     /// Otherwise the first thing that it hits ends its flight.
     pub bounces: bool,
+    /// Ticks until it ends by itself.
+    pub after_ticks: Option<u32>,
     /// What each hit does, without the explosion.
     pub damage: f32,
     pub explosion: Option<Explosion>,
@@ -169,6 +177,31 @@ impl Path {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProjectileId(pub u32);
 
+/// Something that flies hit something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlightHit {
+    pub flight: ProjectileId,
+    pub place: Vec3,
+    /// Neither this nor a player for the map itself.
+    pub entity: Option<EntityId>,
+    /// They may have left.
+    pub player: Option<PlayerId>,
+}
+
+/// What an entity launched has done since its logic asked.
+#[derive(Default)]
+pub(crate) struct FlightNews {
+    pub hits: VecDeque<FlightHit>,
+    pub ends: VecDeque<(ProjectileId, Vec3)>,
+}
+
+fn remember<T>(waiting: &mut VecDeque<T>, new: T) {
+    if waiting.len() == MAX_WAITING {
+        waiting.pop_front();
+    }
+    waiting.push_back(new);
+}
+
 /// A projectile on its way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flying {
@@ -223,15 +256,22 @@ pub(crate) fn is_in_map(place: Vec3) -> bool {
     place.abs().cmple(Vec3::splat(MAX_COORDINATE)).all()
 }
 
+/// What leaves the map ends a little outside.
+fn within_map(place: Vec3) -> Vec3 {
+    let most = Vec3::splat(MAX_COORDINATE);
+    place.clamp(-most, most)
+}
+
 impl World {
     /// Lets something fly from the next step on, or from this one if logic calls it.
     /// Beyond [`MAX_PROJECTILES`] the oldest disappears.
     pub fn launch(&mut self, projectile: Projectile) -> Result<ProjectileId, String> {
         projectile.check()?;
-        let all = &mut self.projectiles;
-        if all.list.len() >= MAX_PROJECTILES {
-            all.list.remove(0);
+        if self.projectiles.list.len() >= MAX_PROJECTILES {
+            let oldest = self.projectiles.list.remove(0);
+            self.tell_end(&oldest, oldest.path.at(self.tick().into()));
         }
+        let all = &mut self.projectiles;
         let id = ProjectileId(all.next);
         all.next = all.next.wrapping_add(1);
         let since = self.tick();
@@ -264,16 +304,15 @@ impl World {
         let list = mem::take(&mut self.projectiles.list);
         let mut left = Vec::with_capacity(list.len());
         for mut flying in list {
-            match self.advance(&mut flying) {
-                None => left.push(flying),
-                Some((End::Vanishes, _)) => {}
-                Some((End::Explodes, parts)) => {
-                    let place = flying.path.at(parts as f64 / PARTS as f64);
-                    if let Some(explosion) = &flying.launch.explosion {
-                        self.explode(flying.id, parts, place, explosion, flying.launch.by);
-                    }
-                }
+            let Some((end, parts)) = self.advance(&mut flying) else {
+                left.push(flying);
+                continue;
+            };
+            let place = flying.path.at(parts as f64 / PARTS as f64);
+            if let (End::Explodes, Some(explosion)) = (end, &flying.launch.explosion) {
+                self.explode(flying.id, parts, place, explosion, flying.launch.by);
             }
+            self.tell_end(&flying, place);
         }
         self.projectiles.list = left;
     }
@@ -303,6 +342,7 @@ impl World {
             parts += passed;
             let velocity = flying.path.velocity_at(parts as f64 / PARTS as f64);
             self.hit(&flying.launch, &obstacle, velocity.normalize_or_zero());
+            self.tell_hit(flying, &obstacle, place);
             if !flying.launch.bounces {
                 flying.path = Path::new(place, Vec3::ZERO, 0.0, parts);
                 let end = match flying.launch.explosion {
@@ -331,7 +371,8 @@ impl World {
         if after.is_some_and(|after| age >= after) {
             return Some((End::Explodes, end));
         }
-        (age >= self.longest_flight()).then_some((End::Vanishes, end))
+        let is_over = flying.launch.after_ticks.is_some_and(|after| age >= after);
+        (is_over || age >= self.longest_flight()).then_some((End::Vanishes, end))
     }
 
     /// In ticks.
@@ -407,6 +448,44 @@ impl World {
                 self.strike(entity, launch.damage, push, launch.by);
             }
         }
+    }
+
+    fn tell_hit(&mut self, flying: &Flying, obstacle: &Obstacle, place: Vec3) {
+        if let Some(news) = self.news_for(flying) {
+            let hit = FlightHit {
+                flight: flying.id,
+                place: within_map(place),
+                entity: obstacle.entity,
+                player: obstacle.player,
+            };
+            remember(&mut news.hits, hit);
+        }
+    }
+
+    fn tell_end(&mut self, flying: &Flying, place: Vec3) {
+        if let Some(news) = self.news_for(flying) {
+            remember(&mut news.ends, (flying.id, within_map(place)));
+        }
+    }
+
+    /// `None` if nobody owns it, or its owner is gone.
+    fn news_for(&mut self, flying: &Flying) -> Option<&mut FlightNews> {
+        let owner = self.entity_mut(flying.launch.owner?).ok()?;
+        Some(&mut owner.flight_news)
+    }
+
+    /// The next hit of something that this entity owns, since its logic asked.
+    pub fn take_flight_hit(&mut self, id: EntityId) -> Result<Option<FlightHit>, Error> {
+        let hit = self.entity_mut(id)?.flight_news.hits.pop_front();
+        Ok(hit.map(|hit| FlightHit {
+            entity: hit.entity.filter(|entity| self.contains(*entity)),
+            ..hit
+        }))
+    }
+
+    /// The next thing that this entity owns and that flies no more, and where it ended.
+    pub fn take_flight_end(&mut self, id: EntityId) -> Result<Option<(ProjectileId, Vec3)>, Error> {
+        Ok(self.entity_mut(id)?.flight_news.ends.pop_front())
     }
 
     /// How far a mover gets in the tick after this one.

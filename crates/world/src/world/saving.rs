@@ -5,17 +5,17 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
-use crate::projectile::is_in_map;
+use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::{
-    Blow, Body, EntityId, Error, Explosion, Flying, Item, MAX_PROJECTILES, Path, PlayerId,
-    Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+    Blow, Body, EntityId, Error, Explosion, FlightHit, Flying, Item, MAX_PROJECTILES, Path,
+    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
 };
 use glam::Vec3;
 use physics_api::Motion;
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// Numbers in properties can't count steps any further.
 const MAX_STEPS: u64 = 1 << 53;
@@ -95,11 +95,25 @@ impl World {
             w.f32(entity.blow.damage);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
+            let news = &entity.flight_news;
+            w.count(news.hits.len());
+            for hit in &news.hits {
+                w.u32(hit.flight.0);
+                w.vec3(hit.place);
+                w.entity(hit.entity.filter(|id| self.contains(*id)));
+                w.bool(hit.player.is_some());
+            }
+            w.count(news.ends.len());
+            for (flight, place) in &news.ends {
+                w.u32(flight.0);
+                w.vec3(*place);
+            }
         }
         w.u32(self.projectiles.next);
         w.count(self.projectiles.list.len());
         for flying in &self.projectiles.list {
             w.flying(flying);
+            w.entity(flying.launch.owner.filter(|id| self.contains(*id)));
         }
         w.0
     }
@@ -196,13 +210,17 @@ impl World {
         if !r.0.is_empty() {
             return Err(Error::BadSave("something follows after its end"));
         }
-        let mut values = slots.iter().flat_map(|slot| &slot.entity);
-        if !values.all(|entity| {
-            entity.values.iter().all(|value| match value {
-                Value::Entity(Some(id)) => was_given(&slots, *id),
-                _ => true,
-            })
-        }) {
+        let entities = slots.iter().flat_map(|slot| &slot.entity);
+        let mut named = entities.flat_map(|entity| {
+            let values = entity.values.iter().filter_map(|value| match value {
+                Value::Entity(id) => *id,
+                _ => None,
+            });
+            let hits = entity.flight_news.hits.iter();
+            values.chain(hits.filter_map(|hit| hit.entity))
+        });
+        let mut owners = flying.iter().filter_map(|flying| flying.launch.owner);
+        if !named.all(|id| was_given(&slots, id)) || !owners.all(|id| was_given(&slots, id)) {
             return Err(Error::BadSave("it refers to an entity that never existed"));
         }
 
@@ -287,21 +305,24 @@ impl World {
             return Err(Error::BadSave("what hit an entity is wrong"));
         }
         entity.body = r.option(|r| self.read_body(r))?;
+        entity.flight_news = read_flight_news(r)?;
         Ok(entity)
     }
 
     /// `now` is the tick of the save.
     fn read_flying(&self, r: &mut Reader, now: u32) -> Result<Flying, Error> {
         const WRONG: Error = Error::BadSave("something that flies is wrong");
-        let flying = Flying {
+        let mut flying = Flying {
             id: ProjectileId(r.u32()?),
             launch: Projectile {
                 model: Item::new(r.text()?).map_err(|_| WRONG)?,
                 position: r.vec3()?,
                 velocity: r.vec3()?,
                 by: None,
+                owner: None,
                 falls: r.bool()?,
                 bounces: r.bool()?,
+                after_ticks: r.option(Reader::u32)?,
                 damage: r.f32()?,
                 explosion: r.option(|r| {
                     Ok(Explosion {
@@ -322,6 +343,7 @@ impl World {
             since: r.u32()?,
             rests: r.bool()?,
         };
+        flying.launch.owner = r.entity()?;
         flying.launch.check().map_err(|_| WRONG)?;
         let path = &flying.path;
         // The time is limited too, so no place gets out of the reach of numbers.
@@ -349,6 +371,27 @@ impl World {
             ..*self.body(id)?
         })
     }
+}
+
+fn read_flight_news(r: &mut Reader) -> Result<FlightNews, Error> {
+    let hits = r.list(|r| {
+        Ok(FlightHit {
+            flight: ProjectileId(r.u32()?),
+            place: r.vec3()?,
+            entity: r.entity()?,
+            player: r.bool()?.then_some(LEFT),
+        })
+    })?;
+    let ends = r.list(|r| Ok((ProjectileId(r.u32()?), r.vec3()?)))?;
+    let ended = ends.iter().map(|(_, place)| *place);
+    let mut places = hits.iter().map(|hit| hit.place).chain(ended);
+    if hits.len() > MAX_WAITING || ends.len() > MAX_WAITING || !places.all(is_in_map) {
+        return Err(Error::BadSave("what flew for an entity is wrong"));
+    }
+    Ok(FlightNews {
+        hits: hits.into(),
+        ends: ends.into(),
+    })
 }
 
 /// Whether an entity has this id or had it once, so that no later one gets it.
@@ -417,9 +460,12 @@ impl Writer {
             }
             Value::Entity(id) => {
                 self.0.push(4);
-                self.option(*id, |w, id| w.u64(id.to_bits()));
+                self.entity(*id);
             }
         }
+    }
+    fn entity(&mut self, id: Option<EntityId>) {
+        self.option(id, |w, id| w.u64(id.to_bits()));
     }
     fn motion(&mut self, motion: Motion) {
         self.vec3(motion.end());
@@ -438,6 +484,7 @@ impl Writer {
         self.vec3(launch.velocity);
         self.bool(launch.falls);
         self.bool(launch.bounces);
+        self.option(launch.after_ticks, Self::u32);
         self.f32(launch.damage);
         self.option(launch.explosion.as_ref(), |w, explosion| {
             w.option(explosion.after_ticks, Self::u32);
@@ -524,9 +571,12 @@ impl<'a> Reader<'a> {
             [1] => Value::Number(f64::from_bits(self.u64()?)),
             [2] => self.text()?.into(),
             [3] => Value::Vector(self.vec3()?),
-            [4] => Value::Entity(self.option(|r| Ok(EntityId::from_bits(r.u64()?)))?),
+            [4] => Value::Entity(self.entity()?),
             _ => return Err(Error::BadSave("a value is of no known kind")),
         })
+    }
+    fn entity(&mut self) -> Result<Option<EntityId>, Error> {
+        self.option(|r| Ok(EntityId::from_bits(r.u64()?)))
     }
     fn motion(&mut self) -> Result<Motion, Error> {
         let to = self.vec3()?;
