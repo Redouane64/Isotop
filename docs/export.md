@@ -44,7 +44,7 @@ The command refuses what [`build-package`](packages.md#build-one) refuses, such 
 
 The game opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows `--listen`, `--map`, `--players`, `--licenses` and `--help`.
 
-What belongs to one player, such as the log, is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its key, `server.key`, in the folder where it is started.
+What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its key, `server.key`, in the folder where it is started.
 
 `LICENSES.txt` and `--licenses` show the licenses of Isotope and of everything in the program, then the name, author and license of your game with your `LICENSE.txt`, and those of every package. The license of Isotope asks you to pass its notice on, so don't remove the file.
 

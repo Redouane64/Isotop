@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -27,6 +28,15 @@ impl Agent {
         let info = reader.next_frame(&mut rgba).unwrap();
         assert_eq!((info.width, info.height), (1280, 720));
         rgba
+    }
+
+    fn log_folder(&self) -> PathBuf {
+        let user = match () {
+            _ if cfg!(target_os = "macos") => "settings/Library/Application Support/Isotope",
+            _ if cfg!(windows) => "settings/Isotope",
+            _ => "settings/isotope",
+        };
+        self.0.join(user).join("logs")
     }
 }
 
@@ -1954,7 +1964,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         assert!(!agent.0.join("other").join(file).exists());
     }
 
-    for log in fs::read_dir(agent.0.join("logs")).unwrap() {
+    for log in fs::read_dir(agent.log_folder()).unwrap() {
         let log = fs::read_to_string(log.unwrap().path()).unwrap();
         assert!(
             !log.contains(&mcp.connection.secret),
@@ -2043,4 +2053,67 @@ fn list_texts_shows_what_a_language_lacks() {
     let arabic = list(&["--language", "ar"]);
     let language = json!([{ "language": "ar", "name": null, "missing": texts.len() }]);
     assert_eq!(arabic["languages"], language);
+}
+
+#[test]
+fn logs_go_to_the_folder_of_the_user_or_the_one_they_chose() {
+    let agent = Agent::new("logs");
+    let files = |folder: PathBuf| fs::read_dir(folder).map_or(0, |files| files.count());
+    let run = |chosen: &str| {
+        let mut command = agent.command(&["list-projects"]);
+        command.env("ISOTOPE_LOG_FOLDER", chosen);
+        command.output().unwrap()
+    };
+    agent.done(&["list-projects"]);
+    assert_eq!(files(agent.log_folder()), 1);
+    assert!(run("").status.success());
+    assert_eq!(files(agent.log_folder()), 2);
+    assert!(!agent.0.join("logs").exists());
+
+    assert!(run("mine/logs").status.success());
+    assert_eq!(files(agent.0.join("mine/logs")), 1);
+    fs::write(agent.0.join("file"), "").unwrap();
+    let output = run("file");
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr).unwrap();
+    // Its start can be written in other ways, such as without the links of macOS.
+    let folder = PathBuf::from(agent.0.file_name().unwrap()).join("file");
+    let folder = format!("{}: ", folder.display());
+    assert!(error.contains("the log can't be written to "), "{error}");
+    assert!(error.contains(&folder), "{error}");
+    assert_eq!(files(agent.log_folder()), 2);
+}
+
+/// A project from a stranger can have any link in it.
+#[test]
+#[cfg(unix)]
+fn logs_do_not_follow_a_link_in_the_current_folder() {
+    let agent = Agent::new("log-link");
+    let elsewhere = agent.0.join("elsewhere");
+    let files = || fs::read_dir(&elsewhere).unwrap().count();
+    fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, agent.0.join("logs")).unwrap();
+    agent.done(&["list-projects"]);
+    assert_eq!(files(), 0);
+    assert_eq!(fs::read_dir(agent.log_folder()).unwrap().count(), 1);
+
+    // The system names no folder for the user.
+    let homeless = || {
+        let mut command = agent.command(&["list-projects"]);
+        command.env_remove("HOME").env_remove("XDG_CONFIG_HOME");
+        command
+    };
+    let output = homeless().output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("ISOTOPE_LOG_FOLDER"), "{error}");
+    assert_eq!(files(), 0);
+
+    // Whoever names the link wants it.
+    let output = homeless().env("ISOTOPE_LOG_FOLDER", "logs").output();
+    assert!(output.unwrap().status.success());
+    assert_eq!(files(), 1);
+    fs::remove_file(agent.0.join("logs")).unwrap();
+    assert!(homeless().status().unwrap().success());
+    assert_eq!(fs::read_dir(agent.0.join("logs")).unwrap().count(), 1);
 }

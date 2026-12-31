@@ -144,7 +144,7 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 [Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md).
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md). The [logs](commands.md#logs-and-crash-reports) are there too.
 
 Write paths of Windows in single quotes, because `\` has a meaning in others:
 

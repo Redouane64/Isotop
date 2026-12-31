@@ -2214,6 +2214,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "commands",
+ "diagnostics",
  "getrandom 0.3.4",
  "httparse",
  "modules",

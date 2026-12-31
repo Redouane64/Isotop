@@ -449,7 +449,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 - Logs and reports stay on the player’s computer. Nothing is sent anywhere unless a game adds that and the player agrees.
 - Personal data is kept out of logs, because players share them when asking for help.
 - Text from servers and other players cannot forge log entries, and a log file stops growing at 10 MB.
-- The 10 newest logs and 10 newest crash reports of each program are kept.
+- The 10 newest logs and 10 newest crash reports of each program are kept, in a [folder of the user](commands.md#logs-and-crash-reports) and not in the project, which could have a link that leads elsewhere.
 
 The first version catches failures in our own Rust code. A crash inside a graphics driver ends the program before a report can be written, so a small separate watcher process will be added to catch those.
 

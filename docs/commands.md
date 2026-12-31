@@ -161,7 +161,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 
 Without `--json`, results are readable text on standard output, and errors go to standard error.
 
-With `--json`, standard output holds one line of JSON and nothing else: the result, or the error if the exit code is not 0. Warnings of the program itself go to standard error. The full log is in the folder `logs` of the current folder. `--help` is always text; `list-commands` gives the same facts as JSON.
+With `--json`, standard output holds one line of JSON and nothing else: the result, or the error if the exit code is not 0. Warnings of the program itself go to standard error. The full log is in the [folder for logs](#logs-and-crash-reports). `--help` is always text; `list-commands` gives the same facts as JSON.
 
 | Exit code | Meaning | `error` in JSON |
 |---|---|---|
@@ -169,12 +169,32 @@ With `--json`, standard output holds one line of JSON and nothing else: the resu
 | 1 | The command failed | `failed` |
 | 2 | The command or its input is wrong | `unknown_command` or `invalid_input` |
 | 3 | The user must confirm first | `needs_confirmation` |
-| 101 | The program crashed. The crash report is in `logs`. | `crashed` |
+| 101 | The program crashed. The error names the [crash report](#logs-and-crash-reports). | `crashed` |
 
     $ isotope-editor compile-map --folder my-game --json
     {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge, ladder or entity"}
 
 Every error has a `message`. `file` (from the workspace), `line` and `fix` are there when they are known. `invalid_input` has `problems` instead: a list with the `field`, what was `expected` and what was `found`.
+
+## Logs and crash reports
+
+The editor, the game and the server write their logs and crash reports to one folder:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\Isotope\logs` |
+| macOS | `~/Library/Application Support/Isotope/logs` |
+| Linux | `~/.config/isotope/logs`, or `isotope/logs` in `$XDG_CONFIG_HOME` if that is set |
+
+An [exported game](export.md) has its own folder `logs`, in its folder under `games` beside this one.
+
+To use another folder, name it in `ISOTOPE_LOG_FOLDER`. This also works for exported games:
+
+    ISOTOPE_LOG_FOLDER=my-logs isotope-server
+
+If the system names no folder for your files, the programs use `logs` in the current folder. They refuse if that is a link, because the current folder can be a project from a stranger, and the link could lead anywhere.
+
+`ISOTOPE_LOG=debug` shows more in the console. The files have those messages anyway.
 
 ## Licenses
 
