@@ -341,3 +341,36 @@ fn everybody_sees_each_change_once() {
     assert_eq!(settings.changed(&mut one), ["text-size"]);
     assert_eq!(settings.changed(&mut two).len(), settings.list().count());
 }
+
+/// Two games can run at once, and both write to the files for all games.
+#[test]
+fn two_programs_that_store_something_lose_nothing() {
+    let temp = Temp::new("two-programs");
+    temp.write("player.toml", "");
+    let mut settings = Settings::open(Some(&temp.user()), None).unwrap();
+    settings.set("volume", Value::Number(0.5)).unwrap();
+    let other = project::lock_folder(&temp.user()).unwrap();
+    let saving = std::thread::spawn(move || settings.save());
+    // Until it waits for the other program.
+    std::thread::sleep(Duration::from_millis(300));
+    temp.write("player.toml", "invert_mouse = true\n");
+    drop(other);
+    saving.join().unwrap();
+    let text = temp.read("player.toml");
+    assert!(text.contains("invert_mouse = true"), "{text}");
+    assert!(text.contains("0.5"), "{text}");
+}
+
+/// Some editors on Windows begin a file with this sign.
+#[test]
+fn a_file_with_a_byte_order_mark_stays_whole() {
+    let temp = Temp::new("mark");
+    temp.write("player.toml", "\u{feff}# mine\r\ninvert_mouse = true\r\n");
+    let mut settings = Settings::open(Some(&temp.user()), None).unwrap();
+    settings.set("invert-mouse", Value::Switch(false)).unwrap();
+    settings.save();
+    assert_eq!(
+        temp.read("player.toml"),
+        "\u{feff}# mine\r\ninvert_mouse = false\r\n"
+    );
+}

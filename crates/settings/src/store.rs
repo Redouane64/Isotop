@@ -79,6 +79,9 @@ fn read(folder: &Path, file: &str) -> Result<String, String> {
 }
 
 fn write(folder: &Path, file: &str, home: Home, new: &[&mut Known]) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|error| error.kind().to_string())?;
+    // Before reading, or what another program writes in between would be gone.
+    let _lock = project::lock_folder(folder);
     let old = read(folder, file)?;
     let mut text = old.clone();
     for known in new {
@@ -95,10 +98,7 @@ fn write(folder: &Path, file: &str, home: Home, new: &[&mut Known]) -> Result<()
         Home::Game => Ok(()),
     }
     .map_err(|error| error.to_string())?;
-    let written = std::fs::create_dir_all(folder).and_then(|()| {
-        let _lock = project::lock_folder(folder);
-        project::replace_file(&folder.join(file), bytes)
-    });
+    let written = project::replace_file(&folder.join(file), bytes);
     written.map_err(|error| error.kind().to_string())
 }
 
