@@ -20,8 +20,9 @@ enum Name {
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 10] = [
-    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops",
+const VALUES: [&str; 13] = [
+    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops", "tile",
+    "tile-v", "wrap",
 ];
 
 pub struct ShapeLine<'a> {
@@ -37,6 +38,10 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<SidePaint>,
+    /// Each `fit`, with the spaces before it.
+    fits: Vec<Range<usize>>,
+    /// Both numbers after each `shift`.
+    shifts: Vec<[Range<usize>; 2]>,
     /// Where the name of the entity that a shape belongs to is written, with quotes.
     owner: Option<Range<usize>>,
     /// The same for the value of each property of an entity.
@@ -74,12 +79,15 @@ impl<'a> ShapeLine<'a> {
                 end: words.text.trim_end().len(),
                 texture: None,
                 sides: Vec::new(),
+                fits: Vec::new(),
+                shifts: Vec::new(),
                 owner: None,
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owner) = (None, Vec::new(), None);
+        let (mut fits, mut shifts) = (Vec::new(), Vec::new());
         loop {
             let start = words.at;
             let Some(word) = words.next() else {
@@ -104,6 +112,8 @@ impl<'a> ShapeLine<'a> {
                             }
                         }
                         "entity" => owner = Some(words.name()),
+                        "fit" => fits.push(start..words.at),
+                        "shift" => shifts.push([words.next()?, words.next()?]),
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -126,6 +136,8 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
+            fits,
+            shifts,
             owner,
             properties: Vec::new(),
         })
@@ -265,6 +277,54 @@ impl<'a> ShapeLine<'a> {
             edits.push((old.end..old.end, format!("  on {side} {texture}")));
         }
         Some(self.replaced(edits))
+    }
+
+    /// Of the whole shape. Single sides can have others.
+    pub fn texture(&self) -> Option<&'a str> {
+        Some(&self.text[self.texture.clone()?])
+    }
+
+    /// Whether the texture is stretched over each side. The last word about its size
+    /// counts.
+    pub fn is_fit(&self) -> bool {
+        let sizes = self.values.iter();
+        let sizes = sizes.filter(|(name, _)| ["tile", "tile-v", "wrap"].contains(name));
+        let last = sizes.map(|(_, place)| place.start).max();
+        self.fits.last().is_some_and(|fit| Some(fit.start) > last)
+    }
+
+    /// Without it, the size counts that the line had before.
+    pub fn with_fit(&self, is_fit: bool) -> String {
+        if is_fit == self.is_fit() {
+            return self.text.into();
+        }
+        let old = self.fits.iter().map(|place| (place.clone(), String::new()));
+        let new = is_fit.then(|| (self.end..self.end, "  fit".into()));
+        self.replaced(old.chain(new).collect())
+    }
+
+    /// By how many copies the texture is moved to the left and up.
+    pub fn shift(&self) -> Option<[f64; 2]> {
+        let Some([u, v]) = self.shifts.last() else {
+            return Some([0.0; 2]);
+        };
+        let read = |place: &Range<usize>| self.text[place.clone()].parse().ok();
+        Some([read(u)?, read(v)?])
+    }
+
+    /// What is as it was stays as it was written.
+    pub fn with_shift(&self, new: [f64; 2]) -> String {
+        let old = self.shift();
+        if old == Some(new) {
+            return self.text.into();
+        }
+        let Some(places) = self.shifts.last() else {
+            let [u, v] = new.map(number);
+            return self.replaced(vec![(self.end..self.end, format!("  shift {u} {v}"))]);
+        };
+        let changed = (0..2).filter(|&i| old.is_none_or(|old| old[i] != new[i]));
+        let edits = changed.map(|i| (places[i].clone(), number(new[i])));
+        self.replaced(edits.collect())
     }
 
     /// Calls each side that has its own texture by another name.
@@ -550,6 +610,43 @@ mod tests {
         assert_eq!(painted.unwrap(), "box min 0 0 0 max 1 1 1 texture c");
         for nothing in ["", "a b"] {
             assert_eq!(ShapeLine::new(line).unwrap().painted(None, nothing), None);
+        }
+    }
+
+    #[test]
+    fn a_texture_is_lined_up_in_its_words() {
+        const BOX: &str = "box min 0 0 0 max 1 1 1 texture fit";
+        for (line, is_fit, other) in [
+            ("tile 3  fit # fit", true, "tile 3 # fit"),
+            ("fit tile 3 fit", true, "tile 3"),
+            ("fit tile 3 on +x fit#", false, "tile 3 on +x fit  fit#"),
+            (
+                "fit wrap 2 entity \"fit\"",
+                false,
+                "wrap 2 entity \"fit\"  fit",
+            ),
+            ("fit tile-v 2", false, "tile-v 2  fit"),
+            ("on +y shift ", false, "on +y shift  fit "),
+        ] {
+            let line = format!("{BOX} {line}");
+            let shape = ShapeLine::new(&line).unwrap();
+            assert_eq!(shape.is_fit(), is_fit, "{line}");
+            assert_eq!(shape.with_fit(is_fit), line);
+            assert_eq!(shape.with_fit(!is_fit), format!("{BOX} {other}"));
+        }
+        for (line, new, expected) in [
+            ("# shift 1 1", [0.5, 0.0], " shift 0.5 0 # shift 1 1"),
+            (
+                "shift 1 1 shift 0.50 +2 fit",
+                [0.5, 0.1 + 0.2],
+                "shift 1 1 shift 0.50 0.3 fit",
+            ),
+            ("shift 0.50 1e0", [0.5, 1.0], "shift 0.50 1e0"),
+        ] {
+            let shifted = ShapeLine::new(&format!("{BOX} {line}"))
+                .unwrap()
+                .with_shift(new);
+            assert_eq!(shifted, format!("{BOX} {expected}"));
         }
     }
 

@@ -201,10 +201,13 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Make a box | Choose **Box** and drag from one corner to the other. In a 2D view, the box is as deep as the last one that you made or changed, and at the same place; the first goes from 0 to 1. In the 3D view, it stands on the surface where you start. |
 | Choose its texture | Write the name next to **Texture**, or click **In this map** to choose one that the map already has |
 | Paint a side | Choose **Paint** and a texture, and click the side in the 3D view. In a 2D view, it is the one that faces you. With **Whole shape**, all sides get the texture. |
+| Take over a texture | With **Paint**, hold Shift and click a side that has it |
+| Line up a texture | With **Paint**, click the shape, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. **Fit** stretches the texture over each side once. |
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
 | Select several | [Hold Shift](#change-several-things-together) and click them |
+| Select all with the same texture | Select one and click **Same texture**. What was selected already stays so. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
 | Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
@@ -212,7 +215,9 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
-Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole.
+Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Same texture** looks only at the texture of the whole shape, not at those of single sides.
+
+**Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own. While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
 
 All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 

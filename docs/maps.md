@@ -62,7 +62,7 @@ All these shapes also take:
 - `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
-- `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels.
+- `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels. The tool **Paint** of the editor [changes these with the mouse](editor.md#build-with-the-mouse).
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
