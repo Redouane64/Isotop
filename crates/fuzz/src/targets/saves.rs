@@ -4,18 +4,17 @@
 //! Saved games: the files, and the worlds in them with everything that the engine puts
 //! into a map.
 
+use super::scripts::item_scripts;
 use crate::{Shape, Target};
 use game_server::{Config, ItemLuggage, Luggage, Server, Traveler, Traveling};
 use game_shared::protocol::{ToClient, ToServer};
-use item_scripts::{ItemScripts, Times, Turn};
+use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Motion, PlayerState};
 use project::{Line, ShortName, Version};
 use saves::{Info, Picture};
-use script_api::Languages;
-use script_luau::LuauModule;
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
@@ -171,12 +170,7 @@ fn new_server() -> (Server, Connected) {
     let rifle = Weapon::read(rifle, 60).unwrap();
     server.set_weapons([("rifle".into(), rifle)].into());
     let script = "state('on', 0) state('new', 3) function step() end";
-    let files = ["rifle", "lamp"].map(|item| (format!("{item}.luau"), script.into()));
-    let mut registry = modules::assemble(&[&LuauModule]).unwrap();
-    let languages = registry.slot::<Languages>();
-    let (scripts, errors) = ItemScripts::new(files.into(), languages, &[], Times::default());
-    assert!(errors.is_empty(), "{errors:?}");
-    server.set_item_scripts(scripts);
+    server.set_item_scripts(item_scripts(&["rifle", "lamp"], script, &[]));
     (server, connected)
 }
 

@@ -8,17 +8,16 @@
 //! hostile side writes in what it was sent, as an attacker would.
 
 use super::packets::{command, given, to_client, to_server};
+use super::scripts::item_scripts;
 use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
 use game_server::{Config, Server};
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
-use item_scripts::{ItemScripts, Times};
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use script_api::Languages;
 use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -184,13 +183,8 @@ fn run_server(input: &[u8]) -> bool {
     });
     server.set_weapons(weapons.collect());
     let actions = ["flare", "open-map"].map(String::from);
-    let files = vec![("a.luau".into(), ITEM_SCRIPT.into())];
-    let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
-    let languages = registry.slot::<Languages>();
-    let (scripts, errors) = ItemScripts::new(files, languages, &actions, Times::default());
-    assert!(errors.is_empty(), "{errors:?}");
+    server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
     server.set_actions(actions);
-    server.set_item_scripts(scripts);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {

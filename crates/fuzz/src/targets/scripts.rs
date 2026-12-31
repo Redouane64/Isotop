@@ -520,6 +520,23 @@ pub const ITEM: Target = Target {
     run: run_in_a_hand,
 };
 
+/// The same script for each of these items.
+pub fn item_scripts(items: &[&str], source: &str, actions: &[String]) -> ItemScripts {
+    let mut registry = assemble(&[&script_luau::LuauModule]).unwrap();
+    let files = items.iter().map(|item| {
+        let file = file_name().replacen('a', item, 1);
+        (file, source.to_string())
+    });
+    let (scripts, errors) = ItemScripts::new(
+        files.collect(),
+        registry.slot(),
+        actions,
+        Default::default(),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    scripts
+}
+
 fn run_in_a_hand(input: &[u8]) -> bool {
     let mut registry = assemble(&[&script_luau::LuauModule]).unwrap();
     let source = String::from_utf8_lossy(input).into();
