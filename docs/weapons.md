@@ -107,7 +107,7 @@ A [text of a script](scripts.md#players) at the bottom right moves up to make ro
 
 ## Examples
 
-`examples/test-level/weapons` has these weapons and the pistol from above, with models, sounds and actions. They hang in the bunker of its map, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range to try them, with a target that tells the damage of each hit.
+`examples/test-level` has these weapons and the pistol from above, with models, sounds and actions, but builds them from scripts alone: one for each in `item-scripts`, and `scripts/weapons.luau` for what they do. They hang in the bunker of its map, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range to try them, with a target that tells the damage of each hit.
 
 A shotgun:
 

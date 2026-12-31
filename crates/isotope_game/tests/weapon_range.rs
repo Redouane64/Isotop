@@ -110,12 +110,15 @@ fn try_guns(network: Network) {
 
     let mut game = on_range("shotgun", network, 1);
     assert!(!game.is_broken("range-stone"));
+    // Close enough that pellets hit it wherever chance sends them.
+    game.walk(vec3(-3.0, 6.5, 0.0));
+    game.stand(0.5);
     game.fire(vec3(-5.0, 6.0, 0.5));
     game.stand(1.0);
     assert!(game.is_broken("range-stone"));
     game.messages(0);
     // From close by, where all pellets hit.
-    game.walk(vec3(1.6, 4.4, 0.0));
+    game.walk(vec3(-3.0, 4.4, 0.0));
     game.walk(vec3(-5.1, 4.4, 0.0));
     game.walk(vec3(-5.1, 6.4, 0.0));
     game.stand(0.5);
@@ -164,6 +167,26 @@ fn try_grenade(network: Network) {
 }
 
 #[test]
+fn a_grenade_lifts_players_who_are_too_close() {
+    let mut game = on_range("grenade", Network::default(), 1);
+    // Straight down, almost.
+    game.fire(game.at(0) + vec3(-0.2, 0.0, 0.0));
+    game.stand(2.0);
+    assert!(game.messages(0).is_empty());
+    let mut highest = 0.0_f32;
+    for _ in 0..90 {
+        game.stand(0.02);
+        highest = highest.max(game.at(0).z);
+    }
+    assert!(highest > 0.3, "{highest}");
+    let messages = game.messages(0);
+    let damage = messages
+        .iter()
+        .find_map(|m| m.strip_prefix("Yourself, body: "));
+    assert!(damage.unwrap().parse::<u32>().unwrap() > 40, "{messages:?}");
+}
+
+#[test]
 fn every_weapon_fires_with_the_click_on_a_slow_connection() {
     let [_, slow] = networks();
     for (weapon, left) in [
@@ -185,6 +208,81 @@ fn every_weapon_fires_with_the_click_on_a_slow_connection() {
         // The server agrees.
         assert_eq!(game.number("ready"), ready, "{weapon}");
         assert!(is_left(&game), "{weapon}");
+    }
+}
+
+/// How many ticks later the magazine has another number, while the player holds these keys.
+fn until_the_magazine_changes(game: &mut Game, held: &[&str]) -> u32 {
+    let before = game.number("magazine");
+    game.players[0].hold(held);
+    let change = (1..300).find(|_| {
+        game.step_first(Command::default());
+        game.number("magazine") != before
+    });
+    change.expect("nothing changes")
+}
+
+fn empty_the_magazine(game: &mut Game) {
+    while game.number("magazine") > 0.0 {
+        until_the_magazine_changes(game, &["fire"]);
+        game.players[0].hold(&[]);
+        game.stand(0.3);
+    }
+}
+
+#[test]
+fn a_pistol_keeps_its_pace_and_reloads() {
+    for network in networks() {
+        let mut game = on_range("pistol", network, 1);
+        let left = |game: &Game| (game.number("magazine"), game.number("spare"));
+        assert_eq!(until_the_magazine_changes(&mut game, &["fire"]), 1);
+        // One press is one shot.
+        for _ in 0..60 {
+            game.step_first(Command::default());
+        }
+        assert_eq!(left(&game), (16.0, 34.0));
+
+        // One that comes too early counts if it is held, and else it doesn't.
+        game.players[0].hold(&[]);
+        game.stand(0.1);
+        assert_eq!(until_the_magazine_changes(&mut game, &["fire"]), 1);
+        game.players[0].hold(&[]);
+        game.stand(0.1);
+        assert_eq!(until_the_magazine_changes(&mut game, &["fire"]), 12);
+        game.players[0].hold(&[]);
+        game.stand(0.1);
+        game.players[0].hold(&["fire"]);
+        game.stand(0.1);
+        game.players[0].hold(&[]);
+        game.stand(0.5);
+        assert_eq!(left(&game), (14.0, 34.0));
+
+        // Nothing stops a reload, and it takes only what is missing.
+        game.players[0].hold(&["reload"]);
+        game.stand(0.1);
+        assert_eq!(until_the_magazine_changes(&mut game, &["fire"]), 85);
+        game.stand(0.5);
+        assert_eq!(left(&game), (17.0, 31.0));
+        game.players[0].hold(&[]);
+        game.stand(0.1);
+
+        // An empty one reloads with a press, once for each magazine.
+        for spare in [14.0, 0.0] {
+            empty_the_magazine(&mut game);
+            until_the_magazine_changes(&mut game, &["fire"]);
+            game.players[0].hold(&[]);
+            game.stand(0.3);
+            assert_eq!(game.number("spare"), spare);
+        }
+        // Then it only clicks.
+        empty_the_magazine(&mut game);
+        game.players[0].take_sounds();
+        game.players[0].hold(&["fire", "reload"]);
+        game.stand(0.5);
+        let sounds = game.players[0].take_sounds();
+        let names: Vec<_> = sounds.iter().map(|sound| sound.name()).collect();
+        assert_eq!(names, ["click"]);
+        assert_eq!(left(&game), (0.0, 0.0));
     }
 }
 

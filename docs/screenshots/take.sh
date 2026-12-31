@@ -165,7 +165,7 @@ shot --folder test-level --output weapon.png --moves '[
     { "seconds": 1.6, "forward": 1, "facing": 35 },
     { "seconds": 0.55, "forward": 1, "facing": 20 },
     { "seconds": 0.6, "facing": 183, "pitch": -4 },
-    { "seconds": 0.05, "fire": true }
+    { "seconds": 0.05, "actions": ["fire"] }
 ]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
