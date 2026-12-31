@@ -54,6 +54,12 @@ pub trait Files {
     /// been read. After a command of a panel, the next frame already has the new text.
     fn read(&self, file: &str) -> Option<Result<&FileText, &str>>;
 
+    /// The view scripts that run on the open map in the game of each player, once it has
+    /// been read. For the scripts of its entities, see [`map_scripts`](crate::map_scripts).
+    fn view_scripts(&self) -> &[TextFile] {
+        &[]
+    }
+
     /// What players see of a file, as it was saved last. It is drawn beside the window, once
     /// for each change of a file. Ask for one in each frame, because the others are forgotten.
     fn picture(&self, wanted: &PictureOf) -> FilePicture<'_>;

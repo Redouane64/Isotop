@@ -44,7 +44,7 @@ mod tests {
             (area.property("sound", "", ""), Icon::Area),
             (new().property("sound", "", "").activatable(), Icon::Sound),
             (new().property("sound", 1.0, "").activatable(), Icon::Zap),
-            (new().with_script("scripts/a.luau"), Icon::Script),
+            (new().with_script("scripts/a"), Icon::Script),
             (new(), Icon::Bricks),
         ] {
             assert_eq!(icon_of(Some(&known)), expected);

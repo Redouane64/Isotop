@@ -21,7 +21,9 @@ const RENDERER: &str = "soft";
 
 #[derive(Default)]
 pub struct ProjectFiles {
-    /// Whether the last frame asked for any of this.
+    /// Those of the open map. They come with the map, so they stay when nothing is in view.
+    pub view_scripts: Vec<TextFile>,
+    /// Whether the last frame asked for any of the rest.
     is_in_view: bool,
     list: Option<Vec<TextFile>>,
     problem: Option<String>,
@@ -69,6 +71,10 @@ impl Files for ProjectFiles {
         self.asked.borrow_mut().insert(file.into());
         let text = self.texts.get(file)?.as_ref()?;
         Some(text.as_ref().map_err(String::as_str))
+    }
+
+    fn view_scripts(&self) -> &[TextFile] {
+        &self.view_scripts
     }
 
     fn picture(&self, wanted: &PictureOf) -> FilePicture<'_> {
@@ -145,7 +151,10 @@ impl ProjectFiles {
         let was_in_view = std::mem::replace(&mut self.is_in_view, self.has_asked.take());
         if !self.is_in_view {
             if was_in_view {
-                *self = Self::default();
+                *self = Self {
+                    view_scripts: std::mem::take(&mut self.view_scripts),
+                    ..Self::default()
+                };
             }
             return Ok(false);
         }

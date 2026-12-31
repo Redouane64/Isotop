@@ -5,11 +5,11 @@
 
 use crate::maps::load_parts;
 use commands::{Command, Context, Error};
+use editor_api::{MapScript, map_scripts};
 use map_api::Format;
 use project::split_package;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use world::EntityType;
 
 /// Entities of one script. `count` also has the others.
 const MAX_ENTITIES: usize = 50;
@@ -122,25 +122,24 @@ fn list_scripts(context: &Context, input: WhichMap) -> Result<ScriptList, Error>
     let (types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(view_mistakes);
 
-    let used = |found: &EntityType| {
-        let file = ScriptFile::new(found.script()?);
-        let own = || (map.entities.iter()).filter(|entity| entity.type_name == found.name());
-        let entities = own().take(MAX_ENTITIES).map(|entity| Entity {
+    let used = |script: MapScript| {
+        let own = script.entities.iter().map(|&i| &map.entities[i]);
+        let entities = own.take(MAX_ENTITIES).map(|entity| Entity {
             name: (entity.properties.iter())
                 .find(|(property, _)| property == "name")
                 .map(|(_, name)| name.clone()),
             line: entity.line,
         });
-        let script = UsedScript {
-            file,
-            type_name: found.name().into(),
-            description: found.description().into(),
-            count: own().count(),
+        UsedScript {
+            file: ScriptFile::new(script.file),
+            type_name: script.entity_type.name().into(),
+            description: script.entity_type.description().into(),
+            count: script.entities.len(),
             entities: entities.collect(),
-        };
-        (script.count > 0).then_some(script)
+        }
     };
-    let scripts: Vec<UsedScript> = types.iter().filter_map(used).collect();
+    let scripts = map_scripts(&types, &map).into_iter().map(used);
+    let scripts: Vec<UsedScript> = scripts.collect();
     let view_scripts: Vec<_> = view_scripts.files().map(ScriptFile::new).collect();
     let mistakes = mistakes.into_iter().map(|error| Mistake {
         file: ScriptFile::new(&error.file),

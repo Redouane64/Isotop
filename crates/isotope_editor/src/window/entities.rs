@@ -449,6 +449,15 @@ impl Shown {
         self.list.last = self.selected().map(|item| (item, self.name_of(item, map)));
     }
 
+    /// For another panel, so the list then shows where it is.
+    pub(super) fn choose_entity(&mut self, entity: usize) {
+        let map = self.map.clone();
+        if let Some(map) = map.filter(|map| entity < map.entities.len()) {
+            self.choose(Item::Entity(entity), &map);
+            self.list.last = None;
+        }
+    }
+
     fn choose_nothing(&mut self) {
         self.list.holds = true;
         self.selection.clear();
@@ -519,9 +528,7 @@ impl Shown {
             part.header_response.on_hover_text(hint);
         });
         if let Some(entity) = clicked {
-            self.choose(Item::Entity(entity), map);
-            // It can be anywhere in the list.
-            self.list.last = None;
+            self.choose_entity(entity);
         }
     }
 }
