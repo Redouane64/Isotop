@@ -61,7 +61,10 @@ impl Table {
             false => "Click to show these rows",
         };
         let header = header.on_hover_text(hint);
-        header.widget_info(|| WidgetInfo::selected(Kind::Button, ui.is_enabled(), is_open, title));
+        // There can also be a button with this title, such as Place in the tool bar.
+        let called = format!("{title} rows");
+        header
+            .widget_info(|| WidgetInfo::selected(Kind::Button, ui.is_enabled(), is_open, &called));
         match is_open {
             true => self.closed.remove(title),
             false => self.closed.insert(title.into()),

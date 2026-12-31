@@ -81,9 +81,9 @@ fn a_box_and_one_of_its_sides_are_changed() {
     events.extend(write(30, on("max: Z"), "2.5"));
     events.extend(press(38, Key::Enter));
     // Both groups above the sides, whose rows are closed at first.
-    events.extend(left(45, FIRST_GROUP));
-    events.extend(left(55, on("Look")));
-    events.extend(left(65, on("Sides")));
+    events.extend(left(45, on("Place rows")));
+    events.extend(left(55, on("Look rows")));
+    events.extend(left(65, on("Sides rows")));
     events.extend(write(75, on("+x tile: value"), "0.5"));
     events.extend(press(83, Key::Enter));
     let (map, refused) = play(&mut project, events, "box");
@@ -135,7 +135,7 @@ fn what_someone_typed_for_a_lamp_moves_along_with_it() {
     let mut project = Project::with_map("properties-dragged", ROOM);
     let mut events = start();
     events.extend(select(20, LAMP));
-    events.extend(left(28, FIRST_GROUP));
+    events.extend(left(28, on("Place rows")));
     // Without Enter.
     events.extend(write(35, on("brightness: value"), "7"));
     events.extend(drag(45, above(LAMP, false), above([1.0, -1.0], false)));
@@ -155,7 +155,7 @@ fn a_mistake_is_named_if_something_else_is_selected() {
     let mut project = Project::with_map("properties-mistake", ROOM);
     let mut events = start();
     events.extend(select(20, LAMP));
-    events.extend(left(28, FIRST_GROUP));
+    events.extend(left(28, on("Place rows")));
     events.extend(write(35, on("brightness: value"), "much"));
     events.extend(select(45, BOX));
     let (map, refused) = play(&mut project, events, "mistake");

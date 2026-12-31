@@ -157,7 +157,7 @@ fn a_ring_follows_the_form_while_someone_changes_the_radius() {
     events.extend(left(10, on("Select")));
     events.extend(left(20, at(LAMP)));
     // Closes the group above.
-    events.extend(left(25, FIRST_GROUP));
+    events.extend(left(25, on("Place rows")));
     // Written, but not yet confirmed.
     events.extend(write(30, on("radius: value"), "1.5"));
     let found = play(&mut project, &[29, 45], events, "guides-form");

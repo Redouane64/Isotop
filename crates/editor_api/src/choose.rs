@@ -5,9 +5,9 @@
 
 use crate::{MapMaterial, Open};
 use egui::{
-    Align2, Color32, FontId, Label, Popup, PopupCloseBehavior, Rect, Response, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, Vec2, load::SizedTexture, pos2,
-    vec2,
+    Align2, Color32, FontId, Label, Popup, PopupCloseBehavior, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo,
+    WidgetText, load::SizedTexture, pos2, vec2,
 };
 
 /// The side of the square that a picture in a list fits into.
@@ -160,12 +160,11 @@ fn button(ui: &mut Ui, open: &Open, name: &str, (width, empty): (f32, &str)) -> 
         }
     }
     let rest = Rect::from_min_max(pos2(square.right() + 4.0, place.top()), place.max);
-    let text = Label::new(text).truncate().selectable(false);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.add(text)
-        })
-    });
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), text.text()));
+    let wrap = Some(TextWrapMode::Truncate);
+    let text = WidgetText::from(text).into_galley(ui, wrap, rest.width(), TextStyle::Body);
+    let at = pos2(rest.left(), rest.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, look.text_color());
     let hint = "Click to choose another one by its picture";
     button.on_hover_ui(|ui| match name {
         "" => drop(ui.label(hint)),

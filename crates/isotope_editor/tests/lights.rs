@@ -89,14 +89,14 @@ fn a_lamp_becomes_a_colored_spotlight_that_points_at_a_wall() {
     events.extend(press(48, Key::Tab));
     events.push((49, Event::Typed('3')));
     events.extend(press(51, Key::Enter));
-    events.extend(left(55, FIRST_GROUP));
+    events.extend(left(55, on("Place rows")));
     events.extend(write(60, on("cone: value"), "90"));
     events.extend(press(68, Key::Enter));
     events.extend(left(75, on("color: picker")));
     // All that the button is held for is one change.
     events.extend(drag(85, [200.0, 300.0], PICKED));
     events.extend(press(95, Key::Escape));
-    events.extend(left(100, FIRST_GROUP));
+    events.extend(left(100, on("Place rows")));
     events.extend(left(105, on("shines: value")));
     events.extend(left(110, on("all directions")));
     let mut pictures: Vec<Image> = Vec::new();
@@ -134,7 +134,7 @@ fn a_light_is_seen_before_the_map_changes() {
     let text = format!("{ROOM}{LAMP}");
     let mut project = Project::with_map("held", &text);
     let mut events = select_lamp();
-    events.extend(left(30, FIRST_GROUP));
+    events.extend(left(30, on("Place rows")));
     events.extend(hold(40, BRIGHTNESS, 100.0));
     // Escape leaves it as it was.
     events.extend(hold(80, BRIGHTNESS, 100.0));
@@ -247,7 +247,7 @@ fn an_agent_and_a_person_change_lights_at_once() {
     let text = format!("{ROOM}{LAMP}");
     let mut project = Project::with_map("both", &text);
     let mut events = select_lamp();
-    events.extend(left(30, FIRST_GROUP));
+    events.extend(left(30, on("Place rows")));
     events.extend(hold(40, BRIGHTNESS, 100.0));
     events.extend(hold(80, BRIGHTNESS, 100.0));
     events.extend(hold(120, BRIGHTNESS, 100.0));

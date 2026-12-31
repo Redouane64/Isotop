@@ -45,9 +45,6 @@ const GAP: f32 = 2.0;
 pub const ENTITIES: f32 = TOP + GAP + 0.2 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
 pub const PROPERTIES: f32 = TOP + 2.0 * GAP + 0.5 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
 
-/// The title of the first group in the panel Properties. The tool bar also says "Place".
-pub const FIRST_GROUP: [f32; 2] = [100.0, PROPERTIES + 79.0];
-
 const HALFWAY: usize = ((TOP + BOTTOM_WITH_LINE) / 2.0) as usize;
 /// What is surely inside of each view of the map, as left, top, right and bottom. With
 /// the 2D views, the one in 3D is as large as the others.
