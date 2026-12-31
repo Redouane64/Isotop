@@ -20,6 +20,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-projects` | Lists the folders of your projects |
 | `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, and about [Blender files](models.md#from-blender) that need to be imported |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one. Those of [packages](packages.md) can only be read. |
+| `list-things`, `find-in-map` | Say [what is in a map and what is where](#ask-what-is-in-a-map), as data |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
 | `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
@@ -49,6 +50,22 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
 `isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`. `--map machines` is another, with a door, a lift and buttons, and `--map lights` shows sunlight, lamps and spotlights.
+
+## Ask what is in a map
+
+    isotope-editor list-things --folder my-game --kind entity --type door
+    isotope-editor find-in-map --folder my-game --at '[4, 2, 1]'
+    isotope-editor find-in-map --folder my-game --from '[4, 2, 1]' --toward '[0, 0, 3]'
+    isotope-editor find-in-map --folder my-game --box '[[0, 0, 0], [4, 4, 3]]'
+
+- `list-things` finds things by what they are. `--kind`, `--type`, `--name`, `--material`, `--lines`, `--inside` and `--belongs-to` can be combined. `--kind shape` stands for every solid shape.
+- Each thing has its line, its values, and its `bounds`, `middle` and `size` after it was turned. Entities also have the lines of their shapes, what they refer to, what refers to them, and their problems. What is empty is left out.
+- `--details` adds what counts for everything that the lines don't say.
+- It lists 200 things at most, or fewer if they are long. `next` is the `--skip` for the rest.
+- `find-in-map` finds things by where they are. `--at` says what a point is in, the floor below, what is above, how far it is to something solid in six directions, whether a standing player fits there with the feet at that point, and the 10 nearest things.
+- `--from` with `--toward` or `--direction` says what a straight line meets, in order, with the point, the distance, the side and the material. It goes on behind solid things. `is_solid` is false for water, ladders and the areas of entities. With `--toward`, it ends there, so no solid hit means that nothing is in the way.
+- `--box` says what is in a space.
+- Shapes of entities, such as doors, count where the map puts them, and name their `entity`.
 
 ## Change a map
 

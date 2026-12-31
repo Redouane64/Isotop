@@ -1668,6 +1668,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "edit-file",
         "edit-map",
         "export-game",
+        "find-in-map",
         "import-models",
         "inspect-package",
         "install-package",
@@ -1682,6 +1683,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-projects",
         "list-scripts",
         "list-texts",
+        "list-things",
         "place-group",
         "read-file",
         "read-map",
@@ -1853,11 +1855,14 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "list-packages",
             "list-scripts",
             "list-texts",
+            "list-things",
             "read-map",
             "run-game",
         ] {
             mcp.refused(command, json!({ "folder": folder }));
         }
+        let at = json!({ "folder": folder, "at": [0, 0, 0] });
+        mcp.refused("find-in-map", at);
         for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
             mcp.refused(command, change(command, folder, "maps/start.map"));
         }
@@ -1896,6 +1901,9 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     ] {
         mcp.refused("compile-map", json!({ "folder": "game", "map": map }));
         mcp.refused("read-map", json!({ "folder": "game", "map": map }));
+        mcp.refused("list-things", json!({ "folder": "game", "map": map }));
+        let at = json!({ "folder": "game", "map": map, "at": [0, 0, 0] });
+        mcp.refused("find-in-map", at);
         for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
             mcp.refused(command, change(command, "game", map));
         }

@@ -10,10 +10,12 @@ mod edited;
 mod events;
 mod exports;
 mod files;
+mod find;
 mod groups;
 pub mod import;
 mod installs;
 mod library;
+mod links;
 mod maps;
 mod menu_picture;
 mod models;
@@ -30,6 +32,7 @@ pub mod serve;
 mod small_pictures;
 pub mod terminal;
 mod texts;
+mod things;
 mod together;
 mod trial;
 pub mod view;
@@ -102,6 +105,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(files::commands()).chain(menu_picture::commands());
     let own = own.chain(texts::commands()).chain(renames::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
+    let own = own.chain(things::commands()).chain(find::commands());
     for command in own.chain(view::commands()) {
         commands.register(command)?;
     }
