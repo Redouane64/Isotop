@@ -188,12 +188,27 @@ impl Marks {
         pointer: Pos2,
         is_selected: impl Fn(&Mark) -> bool,
     ) -> Option<&Mark> {
-        let seen = self.seen(sight);
-        let found = under(&seen, pointer);
+        let mut found = under(&self.seen(sight), pointer);
+        found.retain(|shown| can_be_selected(shown.mark.thing));
         let last = found.iter().position(|shown| is_selected(&shown.mark));
         let next = last.map_or(0, |i| (i + 1) % found.len());
         found.get(next).map(|shown| &shown.mark)
     }
+}
+
+/// Ladders have no line to select. The sun needs a row in the list of entities first.
+fn can_be_selected(thing: Thing) -> bool {
+    !matches!(thing, Thing::Ladder(_) | Thing::Sun)
+}
+
+/// Where a line of a map is in another version of it. None if it is gone.
+pub fn follow_line(line: usize, old: &str, new: &str) -> Option<usize> {
+    let text = old.lines().nth(line.checked_sub(1)?)?;
+    let same = new.lines().enumerate().filter(|(_, other)| *other == text);
+    let same = same.map(|(i, _)| i + 1).min_by_key(|i| i.abs_diff(line));
+    // Or someone changed it in its place.
+    let is_in_place = || old.lines().count() == new.lines().count();
+    same.or_else(|| is_in_place().then_some(line))
 }
 
 /// The marks under the pointer from the closest one, and then areas by their outlines.
@@ -364,4 +379,19 @@ fn faces_toward((min, max): (Vec3, Vec3), sight: &Sight) -> impl Iterator<Item =
             corner
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_is_found_again_in_another_version() {
+        let old = "a\nlight 1\nb\nlight 1\nc";
+        let find = |line, new| follow_line(line, old, new);
+        assert_eq!(find(2, old), Some(2));
+        assert_eq!(find(4, "new\na\nlight 1\nb\nlight 1\nc"), Some(5));
+        assert_eq!(find(2, "a\nlight 2\nb\nlight 2\nc"), Some(2));
+        assert_eq!(find(2, "a\nb\nc"), None);
+    }
 }

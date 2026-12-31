@@ -24,7 +24,7 @@ use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
-use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools};
+use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
@@ -1058,8 +1058,8 @@ impl Shown {
             None => Vec::new(),
         };
         let sight = Sight::new(camera, whole);
+        let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
         if let Some(i) = added.chosen {
-            let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
             let reach = sight.reach(REACH);
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
@@ -1080,7 +1080,20 @@ impl Shown {
             }
             self.line = line;
         } else {
-            self.line = None;
+            self.follows_line = false;
+            if view.clicked()
+                && let Some(at) = view.interact_pointer_pos()
+                && let Some(mark) = self.marks.pick(&sight, at, |mark| self.is_selected(mark))
+            {
+                (self.entity, self.line) = match mark.thing {
+                    Thing::Entity(i) => (Some(i), mark.line),
+                    _ => (None, mark.line),
+                };
+                ui.ctx().request_repaint();
+            }
+            if let Some(i) = self.entity {
+                self.line = map.entities[i].line;
+            }
         }
         let painter = ui.painter().with_clip_rect(rest);
         let pointer = ui.input(|input| {
@@ -1170,10 +1183,17 @@ impl Shown {
             for i in rows {
                 let entity = &map.entities[i];
                 let is_open = self.entity == Some(i);
-                let text = RichText::new(title(entity));
-                if ui.selectable_label(is_open, text).clicked() {
+                let has_shapes = map.movers.iter().any(|mover| mover.entity == i);
+                let row = if has_shapes || place(entity).is_some() {
+                    ui.selectable_label(is_open, title(entity))
+                } else {
+                    let note = RichText::new("no place").weak();
+                    let row = ui.selectable_label(is_open, (title(entity), note));
+                    row.on_hover_text("The map says no place for it, so no view shows it")
+                };
+                if row.clicked() {
                     if is_open {
-                        self.entity = None;
+                        (self.entity, self.line) = (None, None);
                     } else {
                         self.select(i, map, asks);
                     }

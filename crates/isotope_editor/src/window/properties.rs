@@ -4,11 +4,13 @@
 //! The panel with the properties of the selected entity. Each change becomes one
 //! `edit-map`, made on the newest version of the map, whoever changed that meanwhile.
 
+use super::marks::follow_line;
 use super::{Editor, Shown, entity_on, title};
 use crate::blocks::written;
 use crate::maps::maps_of;
 use commands::Call;
-use map_api::{Entity, Map};
+use glam::Vec3;
+use map_api::{Entity, Map, Spawn};
 use project::revision;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -482,6 +484,15 @@ fn light(ui: &mut egui::Ui, line: usize, map: &str) {
     }
 }
 
+/// What the map says about a player start. It changes nothing.
+fn player_start(ui: &mut egui::Ui, line: usize, start: &Spawn) {
+    ui.strong("player start");
+    ui.weak(format!("line {line} of the map"));
+    let Vec3 { x, y, z } = start.position;
+    ui.label(format!("at {x} {y} {z}"));
+    ui.label(format!("facing {}°", start.yaw.to_degrees().round()));
+}
+
 /// The words after a name in the line of a light. The last one counts, as in the game.
 fn light_option(line: &str, name: &str) -> Option<String> {
     let (statement, _) = line.split_once('#').unwrap_or((line, ""));
@@ -494,13 +505,19 @@ fn light_option(line: &str, name: &str) -> Option<String> {
 impl Shown {
     pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
         let Some((map, entity)) = self.map.as_ref().zip(self.entity) else {
-            let line = self.line.zip(self.map.as_ref()).filter(|(line, map)| {
+            let line = self.line.zip(self.map.as_ref());
+            let start = line.and_then(|(line, map)| {
+                let mut starts = map.spawns.iter();
+                Some((line, starts.find(|start| start.line == Some(line))?))
+            });
+            let light_line = line.filter(|(line, map)| {
                 let mut lights = map.lights.iter();
                 lights.any(|light| light.line == Some(*line))
             });
-            match line {
-                Some((line, _)) => light(ui, line, &self.map_text),
-                None => drop(ui.weak("Click an entity to see its properties.")),
+            match (light_line, start) {
+                (Some((line, _)), _) => light(ui, line, &self.map_text),
+                (_, Some((line, start))) => player_start(ui, line, start),
+                _ => drop(ui.weak("Click an entity to see its properties.")),
             }
             return;
         };
@@ -519,6 +536,10 @@ impl Editor {
             let on_line = |line| entity_on(old, line) == entity;
             shown.follows_line |= shown.line.is_some_and(on_line);
             shown.entity = entity.and_then(|i| find_again(&old.entities, i, &map.entities));
+            shown.line = match entity {
+                Some(_) => shown.entity.and_then(|i| map.entities[i].line),
+                None => (shown.line).and_then(|line| follow_line(line, &shown.map_text, &text)),
+            };
             if let Some(lost) = shown.properties.follow(old, &map) {
                 shown.refused = Some(lost);
             }

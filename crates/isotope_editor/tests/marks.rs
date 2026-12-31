@@ -16,7 +16,12 @@ use std::fs;
 use std::path::Path;
 
 const AREA: [u8; 3] = [80, 170, 255];
+const SELECTED: [u8; 3] = [255, 135, 50];
 const LADDER: [u8; 3] = [70, 205, 195];
+/// The panel with the properties.
+const PROPERTIES: [usize; 4] = [0, 405, 230, 690];
+/// The row of the first entity in the list.
+const FIRST_ROW: [usize; 4] = [6, 214, 226, 236];
 /// The 3D view, without the panels and bars around it.
 const VIEW: [usize; 4] = [240, 70, 1280, 680];
 
@@ -59,6 +64,22 @@ fn on_screen(p: Vec3) -> [f32; 2] {
         half[0] * (1.0 + across(right)),
         half[1] * (1.0 - across(up)),
     ]
+}
+
+/// Clicks once, waits, and returns the picture from before and after that.
+fn pictures(project: &mut Project, at: [f32; 2], name: &str) -> [Image; 2] {
+    let mut pictures = Vec::new();
+    project.open(20, left(10, at), |_, frame, editor| {
+        if [9, 19].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/{name}-{i}.png"));
+        }
+    }
+    pictures.try_into().ok().unwrap()
 }
 
 fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
@@ -108,22 +129,67 @@ fn everything_with_a_place_and_no_shape_has_a_mark() {
 #[test]
 fn a_type_of_a_script_and_all_others_are_shown_without_a_tool() {
     let mut project = project("marks-shown");
-    let mut pictures = Vec::new();
-    project.open(12, Vec::new(), |_, frame, editor| {
-        if frame == 11 {
-            pictures.push(picture(editor));
-        }
-    });
-    if let Ok(folder) = std::env::var("PICTURES") {
-        save(&pictures[0], &format!("{folder}/marks-shown.png"));
-    }
-    let see = |at: [f32; 3], color| count(&pictures[0], around(on_screen(at.into())), color);
+    let [picture, _] = pictures(&mut project, [700.0, 650.0], "marks-shown");
+    let see = |at: [f32; 3], color| count(&picture, around(on_screen(at.into())), color);
     // The light has its own colour, and the bell the one of sounds.
     assert!(see([6.0, -1.5, 2.5], [255, 0, 255]) > 30);
     assert!(see([6.0, 0.4, 1.0], [200, 140, 255]) > 30);
     assert!(see([6.0, -3.0, 0.5], [95, 215, 120]) > 30);
     // Areas also have an outline.
     for color in [AREA, LADDER] {
-        assert!(count(&pictures[0], VIEW, color) > 100);
+        assert!(count(&picture, VIEW, color) > 100);
     }
+}
+
+#[test]
+fn a_click_on_a_mark_selects_it_without_a_tool() {
+    let mut project = project("marks-select");
+    let ring = |image: &Image, at| count(image, around(at), SELECTED);
+    let text = |image: &Image| count(image, PROPERTIES, [200, 200, 200]);
+    let chosen_row = |image: &Image| count(image, FIRST_ROW, [0, 92, 128]);
+
+    let light = on_screen(Vec3::new(6.0, -1.5, 2.5));
+    let [before, after] = pictures(&mut project, light, "marks-light");
+    assert_eq!(count(&before, VIEW, SELECTED), 0);
+    assert!(ring(&after, light) > 30);
+    // Its colour, in the panel.
+    assert!(count(&after, PROPERTIES, [255, 0, 255]) > 100);
+
+    let start = on_screen(Vec3::new(6.0, -3.0, 0.5));
+    let [before, after] = pictures(&mut project, start, "marks-start");
+    assert!(ring(&after, start) > 30);
+    assert!(text(&after) > text(&before) + 50);
+
+    let middle = on_screen(Vec3::new(8.0, 2.0, 1.25));
+    let edge = on_screen(Vec3::new(7.0, 1.6, 2.0));
+    for (at, name) in [(middle, "marks-area"), (edge, "marks-edge")] {
+        let [before, after] = pictures(&mut project, at, name);
+        assert!(ring(&after, middle) > 30);
+        assert!(text(&after) > text(&before) + 50);
+        assert_eq!(chosen_row(&before), 0);
+        assert!(chosen_row(&after) > 500, "{}", chosen_row(&after));
+    }
+    // Inside of the area, away from its lines and its mark.
+    let inside = on_screen(Vec3::new(7.0, 1.8, 0.9));
+    let [_, after] = pictures(&mut project, inside, "marks-inside");
+    assert_eq!(count(&after, VIEW, SELECTED), 0);
+}
+
+#[test]
+fn what_is_selected_stays_so_while_the_map_changes() {
+    let mut project = project("marks-follow");
+    let light = on_screen(Vec3::new(6.0, -1.5, 2.5));
+    let mut last = None;
+    project.open(60, left(10, light), |project, frame, editor| {
+        if frame == 20 {
+            let map = project.map().replace("light", "# a lamp\nlight");
+            project.write_map(&map);
+        }
+        if frame == 59 {
+            last = Some(picture(editor));
+        }
+    });
+    let last = last.unwrap();
+    assert!(count(&last, around(light), SELECTED) > 30);
+    assert!(count(&last, PROPERTIES, [255, 0, 255]) > 100);
 }
