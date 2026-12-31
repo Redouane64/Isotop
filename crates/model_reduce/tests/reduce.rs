@@ -273,6 +273,66 @@ fn a_straight_limb_can_still_bend() {
     assert!(gone < 0.01, "{gone} m");
 }
 
+/// It lies flat, so nothing but the shapes shows where it needs points. Waves run
+/// through one half of it.
+#[test]
+fn a_flat_cloth_can_still_fold() {
+    const SIDE: u32 = 60;
+    let mut cloth = ball(4, false);
+    cloth.meshes.truncate(1);
+    let mesh = &mut cloth.meshes[0];
+    let places = (0..=SIDE).flat_map(|y| (0..=SIDE).map(move |x| [x, y]));
+    let points = places.map(|place| {
+        let [x, y] = place.map(|n| n as f32 / SIDE as f32);
+        Point {
+            position: [x, y, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+        }
+    });
+    mesh.points = points.collect();
+    mesh.skins = vec![Skin::one(0); mesh.points.len()];
+    let squares = (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| y * (SIDE + 1) + x));
+    let triangles = squares.flat_map(|at| {
+        let up = at + SIDE + 1;
+        [[at, at + 1, up + 1], [at, up + 1, up]]
+    });
+    mesh.triangles = triangles.collect();
+    let mut skeleton = Skeleton::still();
+    for frame in 0..20 {
+        skeleton.shapes.push(Shape {
+            name: format!("cloth {frame}"),
+            rest: 0.0,
+        });
+        let offsets = mesh.points.iter().zip(0..).map(|(at, point)| {
+            let [x, ..] = at.position;
+            let height = 0.1 * (0.5 - x).max(0.0);
+            let (sin, cos) = (x * 40.0 + frame as f32 / 3.0).sin_cos();
+            Offset {
+                point,
+                position: [0.0, 0.0, height * sin],
+                normal: [-height * 40.0 * cos, 0.0, 0.0],
+            }
+        });
+        mesh.shapes.push(offsets.collect());
+    }
+    cloth.skeleton = Some(skeleton);
+    let light = reduce(&cloth, 400).unwrap();
+    let (old, new) = (&cloth.meshes[0], &light.meshes[0]);
+    // It is still smooth, so its triangles share points.
+    assert!(new.points.len() < new.triangles.len());
+    let mut gone = Vec::new();
+    for frame in 0..20 {
+        let mut weights = [0.0; 20];
+        weights[frame] = 1.0;
+        let after = new.shaped(&weights);
+        let before = old.shaped(&weights).into_iter().step_by(7);
+        gone.extend(before.map(|p| off(&p, new, &after).0));
+    }
+    let gone = most(gone);
+    assert!(gone < 0.005, "{gone} m");
+}
+
 #[test]
 fn a_flat_model_is_reduced_and_stays_flat() {
     let light = reduce(&ball(100, true), 1000).unwrap();

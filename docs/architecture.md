@@ -366,6 +366,8 @@ Further tests on simple models covered the other kinds and automatic reduction:
 
 `reduce-model` was tried on the default player, split into 261,856 triangles with small waves. With 5,000 triangles left, 99% of the checked points were within 6 mm of the old surface at one moment of each animation, and within 0.012 of their old place on the texture. Over 18 slightly different models, the worst figures were 8 mm and 0.019. The triangles are chosen by [meshoptimizer](https://github.com/zeux/meshoptimizer), which is widely used, keeps the edges of textures together and counts what bones do. Its C++ would make the programs need more than a clean system has, so we use a [port to Rust](https://crates.io/crates/meshopt-pure) without unsafe code in the parts that we use. The port is young, so its version is fixed. It chose the same triangles as the C++ version in all 72 cases that we compared.
 
+What shapes do counts too, so a cloth that lies flat at rest keeps the points where it folds later. Three cloths from Blender, recorded with 5,000 to 8,160 triangles and reduced to 1,500, were on average 1.6 to 5 times as close to the original as when only the shape at rest counted. With a simple face, reduced from 101,760 triangles to 5,000, the shape that lost most was 3.5 times as close.
+
 Detailed models with thin parts will lose more in reduction than this smooth head did.
 
 ## Sharing and reuse
