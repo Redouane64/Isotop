@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -27,6 +27,12 @@ pub trait Source: Send + Sync {
     /// are left out. Fails if there are more than `max` others.
     fn list(&self, _folder: &Name, _max: usize) -> Result<Vec<Entry>, Error> {
         Err(Error::Other("can't be listed".into()))
+    }
+
+    /// What a file is really called, if its name differs from this one only in
+    /// upper and lower case. `None` also if there is one with exactly this name.
+    fn real_name(&self, _name: &Name) -> Option<String> {
+        None
     }
 }
 
@@ -91,6 +97,10 @@ impl Source for Sources {
         let entries = found.ok_or(Error::Missing)?.into_iter();
         Ok(entries.map(|(name, kind)| Entry { name, kind }).collect())
     }
+
+    fn real_name(&self, name: &Name) -> Option<String> {
+        self.0.iter().find_map(|source| source.real_name(name))
+    }
 }
 
 impl fmt::Debug for Sources {
@@ -149,107 +159,20 @@ pub fn list_names<'a>(
     }
 }
 
-/// A folder of loose files, such as a project. It can come from a stranger:
-/// nothing outside it is read, not even through a link inside it.
-pub struct Folder(PathBuf);
-
-impl Folder {
-    pub fn open(path: &Path) -> std::io::Result<Self> {
-        // Without links, so that other paths can be compared with it.
-        path.canonicalize().map(Self)
-    }
-
-    /// Where a file or folder is, after following links.
-    fn find(&self, name: &Name) -> Result<PathBuf, Error> {
-        let found = self.0.join(name.as_str()).canonicalize();
-        let found = found.map_err(|error| reason(&error))?;
-        if !found.starts_with(&self.0) {
-            let message = "is a link to somewhere outside its folder";
-            return Err(Error::Other(message.into()));
-        }
-        match is_spelled_so(&self.0, name).map_err(|error| reason(&error))? {
-            true => Ok(found),
-            false => Err(Error::Missing),
-        }
-    }
-
-    fn kind(&self, entry: &fs::DirEntry, name: &str) -> std::io::Result<EntryKind> {
-        let kind = entry.file_type()?;
-        let is_link_to_file = || {
-            let found = Name::new(name).and_then(|name| self.find(&name));
-            found.is_ok_and(|found| found.is_file())
-        };
-        Ok(if kind.is_dir() {
-            EntryKind::Folder
-        } else if kind.is_file() || kind.is_symlink() && is_link_to_file() {
-            EntryKind::File
-        } else {
-            EntryKind::Other
-        })
-    }
-}
-
-impl Source for Folder {
-    fn read(&self, name: &Name, max: usize) -> Result<Vec<u8>, Error> {
-        read_file(&self.find(name)?, max)
-    }
-
-    fn stamp(&self, name: &Name) -> Option<Stamp> {
-        let found = fs::metadata(self.0.join(name.as_str())).ok()?;
-        Some((found.modified().ok()?, found.len()))
-    }
-
-    fn list(&self, folder: &Name, max: usize) -> Result<Vec<Entry>, Error> {
-        let path = self.find(folder)?;
-        if !path.is_dir() {
-            return Err(Error::Other("is not a folder".into()));
-        }
-        let fail = |error: std::io::Error| reason(&error);
-        let mut entries = Vec::new();
-        for entry in fs::read_dir(path).map_err(fail)? {
-            let entry = entry.map_err(fail)?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            if entries.len() == max {
-                return Err(too_many(max));
-            }
-            let kind = self.kind(&entry, &format!("{folder}/{name}"));
-            let kind = kind.map_err(fail)?;
-            entries.push(Entry { name, kind });
-        }
-        Ok(entries)
-    }
-}
-
-/// Windows and macOS also find `Brick.PNG` by the name `brick.png`. A game made
-/// there would then miss it on Linux, so it is missing everywhere.
-fn is_spelled_so(folder: &Path, name: &Name) -> std::io::Result<bool> {
-    let mut path = folder.to_path_buf();
-    for part in name.as_str().split('/') {
-        let mut found = false;
-        for entry in fs::read_dir(&path)? {
-            found |= entry?.file_name() == part;
-        }
-        if !found {
-            return Ok(false);
-        }
-        path.push(part);
-    }
-    Ok(true)
-}
-
 pub fn read_file(path: &Path, max: usize) -> Result<Vec<u8>, Error> {
     let found = fs::metadata(path).map_err(|error| reason(&error))?;
     // Opening a pipe or a device could wait forever.
     if !found.is_file() {
         return Err(Error::Other("is not a file".into()));
     }
+    let file = File::open(path).map_err(|error| reason(&error))?;
+    read_open(file, max)
+}
+
+pub fn read_open(file: File, max: usize) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(max as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| reason(&error))?;
+    let read = file.take(max as u64 + 1).read_to_end(&mut bytes);
+    read.map_err(|error| reason(&error))?;
     match bytes.len() <= max {
         true => Ok(bytes),
         false => Err(too_large(max)),
@@ -260,12 +183,12 @@ fn too_large(max: usize) -> Error {
     Error::Other(format!("is larger than {max} bytes").into())
 }
 
-fn too_many(max: usize) -> Error {
+pub fn too_many(max: usize) -> Error {
     Error::Other(format!("has more than {max} files").into())
 }
 
 /// The system's own message can hold more than the kind says, such as a path.
-fn reason(error: &std::io::Error) -> Error {
+pub fn reason(error: &std::io::Error) -> Error {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => Error::Missing,
         kind => Error::Unreadable(kind.to_string()),

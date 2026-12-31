@@ -5,13 +5,13 @@
 //! It is a folder, or whatever else [`assets::Source`] can read.
 //!
 //! A project can come from a stranger: opening one never reads outside its
-//! folder. This holds for a folder that stays as it is: a program that swaps
-//! files for links at the same time already runs on this computer.
+//! folder, even while another program swaps files in it for links.
 
 mod commands;
 mod create;
 mod last_view;
 mod maps;
+mod names;
 mod private;
 mod settings;
 mod values;
@@ -19,16 +19,16 @@ mod window_layout;
 mod workspace;
 
 use std::fmt;
-use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::Path;
 
 use assets::{Entry, Folder, Name, Source, Sources};
 
-pub use commands::commands;
+pub use commands::{Warning, commands};
 pub use create::{NewProject, create};
 pub use last_view::LastView;
 pub use maps::{Step, revision};
+pub use names::{FindUses, Uses};
 pub use settings::{
     Budget, HARD_LIMIT, MachineSettings, ModelBudgets, ModelType, PlayerSettings, ProjectSettings,
     SettingsFile, cache_folder, load, parse, user_folder,
@@ -112,20 +112,29 @@ pub struct Project {
 /// Opens the project in `folder`. `modules` are the names of those built into
 /// the program, which must include all that the project needs.
 pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
+    open_files(&find_folder(folder)?, modules)
+}
+
+fn find_folder(folder: &Path) -> Result<Folder, Error> {
     let file = ProjectSettings::FILE;
-    let fail = |error: std::io::Error| match error.kind() {
+    Folder::open(folder).map_err(|error| match error.kind() {
         ErrorKind::NotFound => Error::new(file, None, "the project folder does not exist")
             .with_fix("correct the name of the folder, or make a project with create-project"),
         _ => Error::new(file, None, reason(&error)),
-    };
-    let folder = folder.canonicalize().map_err(fail)?;
-    let files = Folder::open(&folder).map_err(fail)?;
-    let project = open_from(vec![Box::new(files)], modules)?;
+    })
+}
+
+fn open_files(files: &Folder, modules: &[&str]) -> Result<Project, Error> {
+    let project = open_from(vec![Box::new(files.clone())], modules)?;
+    let dir = files.dir();
+    let dir = dir.map_err(|error| Error::new(ProjectSettings::FILE, None, reason(&error)))?;
     for name in FOLDERS {
-        match resolve(&folder, name) {
-            Ok(path) if !path.is_dir() => return Err(Error::new(name, None, "is not a folder")),
-            Err(Problem::Other(message)) => return Err(Error::new(name, None, message)),
-            Ok(_) | Err(Problem::Missing) => {}
+        match files.find(name) {
+            Ok(place) if !dir.is_dir(&place) => {
+                return Err(Error::new(name, None, "is not a folder"));
+            }
+            Ok(_) | Err(assets::Error::Missing) => {}
+            Err(error) => return Err(in_file(name, error)),
         }
     }
     Ok(project)
@@ -139,7 +148,7 @@ pub fn open_from(sources: Vec<Box<dyn Source>>, modules: &[&str]) -> Result<Proj
     let read = |name: &str, max| Name::new(name).and_then(|name| files.read(&name, max));
     let file = ProjectSettings::FILE;
     let bytes = read(file, settings::MAX_BYTES);
-    let bytes = bytes.map_err(|error| Error::new(file, None, error.to_string()))?;
+    let bytes = bytes.map_err(|error| in_file(file, error))?;
     let settings: ProjectSettings = parse(&bytes)?;
 
     let at = |span: std::ops::Range<usize>, message| {
@@ -177,8 +186,12 @@ pub fn open_from(sources: Vec<Box<dyn Source>>, modules: &[&str]) -> Result<Proj
     };
     let map = &settings.start_map;
     read(map.get_ref(), map_api::MAX_FILE_BYTES).map_err(|error| {
-        at(map.span(), format!("{:?}: {error}", &**map.get_ref()))
-            .with_fix("name a map that is in the maps folder")
+        let name: &str = map.get_ref();
+        let real = Name::new(name).ok().and_then(|name| files.real_name(&name));
+        at(map.span(), format!("{name:?}: {error}")).with_fix(match real {
+            Some(real) => format!("the file is called {real:?}: {}", names::SAME_CASE),
+            None => "name a map that is in the maps folder".into(),
+        })
     })?;
     Ok(Project {
         files,
@@ -221,7 +234,7 @@ impl Project {
                 .with_fix(format!("name {}", MapPath::EXPECTED))
         })?;
         let found = Name::new(&name).and_then(|name| self.files.read(&name, max));
-        found.map_err(|error| Error::new(&name, None, error.to_string()))
+        found.map_err(|error| in_file(&name, error))
     }
 
     /// The name and text of each file in the folder for scripts, in the order of
@@ -293,64 +306,12 @@ impl Project {
     }
 }
 
-enum Problem {
-    Missing,
-    Other(String),
-}
-
-/// Follows links, and refuses to end outside the folder.
-fn resolve(folder: &Path, path: &str) -> Result<PathBuf, Problem> {
-    let found = folder.join(path).canonicalize();
-    let found = found.map_err(|error| match error.kind() {
-        ErrorKind::NotFound => Problem::Missing,
-        _ => Problem::Other(reason(&error)),
-    })?;
-    if !found.starts_with(folder) {
-        let message = "is a link to somewhere outside the project folder";
-        return Err(Problem::Other(message.into()));
-    }
-    Ok(found)
-}
-
-fn find_file(folder: &Path, path: &str) -> Result<PathBuf, String> {
-    match resolve(folder, path) {
-        Ok(found) => Ok(found),
-        Err(Problem::Missing) => Err("does not exist".into()),
-        Err(Problem::Other(message)) => Err(message),
-    }
-    .and_then(|found| is_file(&found).map(|()| found))
-}
-
-/// Opening a pipe or a device could wait forever.
-fn is_file(path: &Path) -> Result<(), String> {
-    match fs::metadata(path) {
-        Ok(found) if found.is_file() => Ok(()),
-        Ok(_) => Err("is not a file".into()),
-        Err(error) => Err(reason(&error)),
-    }
-}
-
-fn read_inside(folder: &Path, path: &str, max: usize) -> Result<Vec<u8>, Error> {
-    let found = find_file(folder, path).map_err(|message| Error::new(path, None, message))?;
-    read(&found, path, max)
+fn in_file(name: &str, error: assets::Error) -> Error {
+    Error::new(name, None, error.to_string())
 }
 
 fn text(bytes: Vec<u8>) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".into())
-}
-
-/// `name` is what errors call the file.
-fn read(path: &Path, name: &str, max: usize) -> Result<Vec<u8>, Error> {
-    let fail = |message: String| Error::new(name, None, message);
-    is_file(path).map_err(fail)?;
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(max as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| fail(reason(&error)))?;
-    if bytes.len() > max {
-        return Err(fail(format!("is larger than {max} bytes")));
-    }
-    Ok(bytes)
 }
 
 /// The system's own message can hold more than the kind says, such as a path.

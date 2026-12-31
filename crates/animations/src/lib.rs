@@ -20,7 +20,7 @@ use std::sync::Arc;
 pub const PLAYER_MODEL: &str = "models/player.glb";
 
 /// Far more than the text file about a model needs.
-const MAX_FILE_BYTES: usize = 64 * 1024;
+pub const MAX_FILE_BYTES: usize = 64 * 1024;
 /// Longer fades would not fit into what the server tells about them, in seconds.
 pub const MAX_FADE: f64 = 0.5;
 /// In metres a second.
@@ -135,6 +135,11 @@ impl AnimationSet {
     pub fn change(&mut self, file: &[u8]) -> Result<(), project::Error> {
         *self = file::changed(self, file)?;
         Ok(())
+    }
+
+    /// The names of the models that lend their animations.
+    pub fn shared(&self) -> &[String] {
+        &self.shared
     }
 
     /// Takes the lengths of the animations from the model. Returns what it lacks.

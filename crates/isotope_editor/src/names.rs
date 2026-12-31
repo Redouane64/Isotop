@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Which files the maps, materials, models and weapons of a project name, for
+//! `check-project`.
+
+use animations::AnimationSet;
+use assets::{Asset, Assets, Material};
+use commands::Error;
+use content::Maps;
+use map_api::{Brush, Format};
+use project::{Project, Uses};
+use weapons::{Attack, Weapon};
+
+use crate::packs::mistake_in;
+
+/// Far more than a folder needs.
+const MAX_FILES: usize = 10_000;
+
+pub fn find_uses(project: Project) -> Result<Uses, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let format = registry.take().map_err(Error::failed)?;
+    let mut uses = Uses::default();
+    let mut files_in = |folder: &str, ending: &str| match project.names_in(folder, MAX_FILES) {
+        Ok(mut names) => {
+            names.retain(|name| name.ends_with(ending));
+            names
+        }
+        Err(message) => {
+            uses.mistakes.push(project::Error {
+                file: folder.into(),
+                line: None,
+                message,
+                fix: None,
+            });
+            Vec::new()
+        }
+    };
+    let materials = files_in("materials", ".toml");
+    let animations = files_in("models", ".animations.toml");
+    let map_names = project.map_names();
+    let maps = Maps {
+        project: Some(project),
+    };
+    let assets = maps.assets(registry.take().unwrap_or_default());
+
+    match map_names {
+        Ok(names) => {
+            for file in names {
+                let read = in_map(&mut uses, &maps, &assets, format, &file);
+                uses.mistakes.extend(read.err());
+            }
+        }
+        Err(error) => uses.mistakes.push(error),
+    }
+    for file in materials {
+        let material = assets.load::<Material>(&file);
+        match material.problem() {
+            Some(error) => uses.mistakes.push(mistake_in(&file, error)),
+            None => {
+                let texture = &material.get().texture;
+                uses.add(&file, None, format!("textures/{texture}.png"));
+            }
+        }
+    }
+    for file in animations {
+        let read = in_animations(&mut uses, &assets, &file);
+        uses.mistakes.extend(read.err());
+    }
+    let (weapons, mistakes) = maps.weapons();
+    uses.mistakes.extend(mistakes);
+    for (name, weapon) in weapons {
+        in_weapon(&mut uses, &format!("weapons/{name}.toml"), &weapon);
+    }
+    Ok(uses)
+}
+
+fn in_map(
+    uses: &mut Uses,
+    maps: &Maps,
+    assets: &Assets,
+    format: Format,
+    file: &str,
+) -> Result<(), project::Error> {
+    let map = (format.parse)(&maps.read(file)?).map_err(|error| project::Error {
+        file: file.into(),
+        line: error.line,
+        message: error.message,
+        fix: error.fix,
+    })?;
+    let mut add = |line, texture: &str| {
+        let material = format!("materials/{texture}.toml");
+        // A material hides a texture with the same name.
+        if assets.read(&material, Material::MAX_FILE_BYTES) == Err(assets::Error::Missing) {
+            uses.add(file, line, material);
+            uses.add(file, line, format!("textures/{texture}.png"));
+        }
+    };
+    // The first line with each texture is enough.
+    let mut lines = vec![None; map.textures.len()];
+    let movers = map.movers.iter().flat_map(|mover| &mover.brushes);
+    for brush in map.brushes.iter().chain(movers) {
+        for face in Brush::faces(brush) {
+            let line = &mut lines[face.paint.texture];
+            *line = line.or(brush.line);
+        }
+    }
+    for (texture, line) in map.textures.iter().zip(lines) {
+        add(line, texture);
+    }
+    if let Some(texture) = &map.backdrop.texture {
+        add(None, texture);
+    }
+    for entity in map.entities.iter().filter(|e| e.type_name == "music") {
+        for (_, track) in entity.properties.iter().filter(|(name, _)| name == "track") {
+            uses.add(file, entity.line, format!("music/{track}.ogg"));
+        }
+    }
+    Ok(())
+}
+
+fn in_animations(uses: &mut Uses, assets: &Assets, file: &str) -> Result<(), project::Error> {
+    let bytes = assets.read(file, animations::MAX_FILE_BYTES);
+    let bytes = bytes.map_err(|error| mistake_in(file, error))?;
+    let mut set = AnimationSet::default();
+    set.change(&bytes).map_err(|error| project::Error {
+        file: file.into(),
+        ..error
+    })?;
+    for lender in set.shared() {
+        uses.add(file, None, lender.clone());
+    }
+    Ok(())
+}
+
+fn in_weapon(uses: &mut Uses, file: &str, weapon: &Weapon) {
+    uses.add(file, None, format!("models/{}.glb", weapon.model.name()));
+    let explosion = match &weapon.attack {
+        Attack::Projectile(flight) | Attack::Thrown(flight) => flight.explosion.as_ref(),
+        Attack::Bullets { .. } | Attack::Melee { .. } => None,
+    };
+    let sounds = &weapon.sounds;
+    let sounds = [&sounds.fire, &sounds.empty, &sounds.reload].into_iter();
+    for sound in sounds.chain(explosion.map(|e| &e.sound)).flatten() {
+        uses.add(file, None, format!("sounds/{sound}.wav"));
+    }
+}

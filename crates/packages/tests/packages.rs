@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::Write;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -145,7 +145,7 @@ fn a_package_holds_what_was_packed() {
     assert_eq!(built.left_out, ["models/car.blend", "models/tools/car.py"]);
 
     folder.write("shared.package", &built.bytes);
-    let file = Package::open(&folder.join("shared.package"), SCRIPTS).unwrap();
+    let file = Package::open(File::open(folder.join("shared.package")).unwrap(), SCRIPTS).unwrap();
     let memory = Package::from_bytes(built.bytes, SCRIPTS).unwrap();
     let list = |files: Vec<(&Name, u64)>| -> Vec<(String, u64)> {
         let files = files.into_iter();

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
 use crate::values::{FolderName, Line, MapPath, ModelPath, Number, Version, number_within};
-use crate::{Error, read};
+use crate::{Error, in_file};
 
 /// Far more than any settings need.
 pub const MAX_BYTES: usize = 64 * 1024;
@@ -57,6 +57,11 @@ impl ProjectSettings {
     pub fn texture_size(&self) -> u32 {
         self.texture_size
             .map_or(HARD_LIMIT.texture_size, |size| size.0)
+    }
+
+    /// The models that it names.
+    pub(crate) fn model_names(&self) -> impl Iterator<Item = &str> {
+        self.model_types.keys().map(|name| &**name)
     }
 
     /// Which budget the model with this name has, unless the project leaves it open.
@@ -257,7 +262,10 @@ pub fn load<S: SettingsFile + Default>(folder: &Path) -> Result<S, Error> {
     let path = folder.join(S::FILE);
     match path.try_exists() {
         Ok(false) => Ok(S::default()),
-        _ => parse(&read(&path, S::FILE, MAX_BYTES)?),
+        _ => {
+            let bytes = assets::read_file(&path, MAX_BYTES);
+            parse(&bytes.map_err(|error| in_file(S::FILE, error))?)
+        }
     }
 }
 

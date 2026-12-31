@@ -29,6 +29,7 @@
 
 mod cache;
 mod engine_file;
+mod folder;
 mod importer;
 mod live;
 mod loader;
@@ -45,6 +46,7 @@ mod source;
 mod texture;
 
 pub use cache::Cache;
+pub use folder::Folder;
 pub use importer::{Importer, Importers};
 pub use live::{Assets, Handle};
 pub use material::{Material, Transparency};
@@ -55,7 +57,7 @@ pub use playback::{Clip, Playback, Playing};
 pub use pose::Pose;
 pub use skeleton::{Animation, Attachment, Bone, Skeleton, Skin, Track, Transform, Values};
 pub use sound::Sound;
-pub use source::{Embedded, Entry, EntryKind, Folder, Source, Sources, Stamp, list_names};
+pub use source::{Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file};
 pub use texture::Texture;
 
 use std::fmt;

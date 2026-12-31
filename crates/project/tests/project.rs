@@ -107,6 +107,7 @@ fn a_new_project_can_be_played() {
             "author": "Ada \"A\" # Lovelace",
             "license": "MIT",
             "start_map": "maps/start.map",
+            "warnings": [],
         })
     );
 
@@ -517,6 +518,37 @@ fn a_project_that_is_not_complete_is_refused() {
     assert_eq!(check(), "game/sounds: is not a folder");
     fs::remove_file(folder.join("isotope.toml")).unwrap();
     assert_eq!(check(), "game/isotope.toml: does not exist");
+}
+
+#[test]
+fn a_name_in_the_settings_needs_the_case_of_the_file() {
+    let temp = Temp::new("case");
+    let folder = game_with(&temp, "maps/start.map", "maps/Start.map");
+    let check = || run(&temp, "check-project", json!({ "folder": "game" }));
+    let Err(commands::Error::Failed { fix, .. }) = check() else {
+        panic!("a start map with a wrong name was found");
+    };
+    let fix = fix.unwrap();
+    assert!(fix.contains("called \"maps/start.map\""), "{fix}");
+
+    let settings = folder.join("isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let types = "\n[model_types]\n\"models/guard.glb\" = \"character\"\n\
+        \"models/chair.glb\" = \"small_prop\"\n\"models/gone.glb\" = \"small_prop\"\n";
+    let text = text.replace("Start.map", "start.map") + types;
+    fs::write(settings, text).unwrap();
+    for model in ["Guard.glb", "chair.glb"] {
+        fs::write(folder.join("models").join(model), "").unwrap();
+    }
+    assert_eq!(
+        check().unwrap()["warnings"],
+        json!([{
+            "file": "game/isotope.toml",
+            "line": null,
+            "message": "names \"models/guard.glb\", but the file is called \"models/Guard.glb\"",
+            "fix": "use the same upper and lower case in both",
+        }])
+    );
 }
 
 #[test]

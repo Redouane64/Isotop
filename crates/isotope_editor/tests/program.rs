@@ -320,6 +320,81 @@ fn errors_name_the_file_the_line_and_a_fix() {
 }
 
 #[test]
+fn names_with_the_wrong_case_are_reported() {
+    let agent = Agent::new("case");
+    agent.create_game();
+    let game = agent.0.join("game");
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -1 -1 -1 max 1 1 0 texture wall\n\
+        box min -1 -1 2 max 1 1 3 texture grass\nbox min -1 -1 4 max 1 1 5 texture lava\n\
+        entity music name song track theme";
+    let weapon = "kind = \"melee\"\nmodel = \"axe\"\nsounds.fire = \"swing\"";
+    for (file, text) in [
+        ("maps/case.map", map),
+        ("maps/broken.map", "isotope-map 1\nbax"),
+        ("materials/wall.toml", "texture = \"stone\""),
+        // `wall` is the material, so this does not matter.
+        ("textures/WALL.png", ""),
+        ("textures/Stone.png", ""),
+        ("textures/Grass.png", ""),
+        ("music/Theme.ogg", ""),
+        ("models/a.animations.toml", "share = [\"models/b.glb\"]"),
+        ("models/B.glb", ""),
+        ("weapons/axe.toml", weapon),
+        ("models/axe.glb", ""),
+        ("sounds/Swing.wav", ""),
+    ] {
+        fs::write(game.join(file), text).unwrap();
+    }
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    let warnings = checked["warnings"].as_array().unwrap().iter();
+    let warnings: Vec<_> = warnings
+        .map(|w| (w["file"].clone(), w["line"].clone(), w["message"].clone()))
+        .collect();
+    let case = |file: &str, line: Option<usize>, name: &str, real: &str| {
+        let message = format!("names {name:?}, but the file is called {real:?}");
+        (json!(format!("game/{file}")), json!(line), json!(message))
+    };
+    let expected = [
+        (
+            json!("game/maps/broken.map"),
+            json!(2),
+            json!("unknown statement \"bax\""),
+        ),
+        case(
+            "maps/case.map",
+            Some(4),
+            "textures/grass.png",
+            "textures/Grass.png",
+        ),
+        case(
+            "maps/case.map",
+            Some(6),
+            "music/theme.ogg",
+            "music/Theme.ogg",
+        ),
+        case(
+            "materials/wall.toml",
+            None,
+            "textures/stone.png",
+            "textures/Stone.png",
+        ),
+        case(
+            "models/a.animations.toml",
+            None,
+            "models/b.glb",
+            "models/B.glb",
+        ),
+        case(
+            "weapons/axe.toml",
+            None,
+            "sounds/swing.wav",
+            "sounds/Swing.wav",
+        ),
+    ];
+    assert_eq!(warnings, expected);
+}
+
+#[test]
 fn broken_links_between_entities_are_reported() {
     let agent = Agent::new("links");
     agent.create_game();

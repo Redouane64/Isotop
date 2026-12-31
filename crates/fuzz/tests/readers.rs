@@ -104,6 +104,7 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::source::Sources::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
+    ("assets::source::read_open", "copies files as they are"),
     (
         "content::maps::parse",
         "leaves the map to its format and to physics_api::check_spawns",
@@ -217,6 +218,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "game_start::local_server",
         "leaves the map to game_server and physics_classic",
     ),
+    (
+        "isotope_editor::names::in_animations",
+        "leaves the file to animations::AnimationSet::change",
+    ),
+    (
+        "isotope_editor::names::in_map",
+        "leaves the map to map_text",
+    ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
     (
@@ -227,10 +236,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "net_memory::Network::send_from",
         "copies packets as they are",
-    ),
-    (
-        "project::read",
-        "leaves the file to project::settings::parse or map_text",
     ),
     (
         "project::open_from",

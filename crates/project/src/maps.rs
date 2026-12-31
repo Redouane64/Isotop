@@ -11,16 +11,15 @@
 //! A program that is stopped between two files can leave a version of a change
 //! that was never made, or already taken back. `Kept::steps` finds them.
 
-use std::fs;
-use std::path::PathBuf;
-
-use assets::EntryKind;
+use assets::{EntryKind, Folder};
+use cap_std::fs::Dir;
 use sha2::{Digest, Sha256};
 
 use crate::commands::field;
 use crate::private::{PRIVATE, Writer, make_folder};
 use crate::values::MapPath;
-use crate::{Error, FolderName, Project, Workspace, find_file, read, reason};
+use crate::workspace::new_place;
+use crate::{Error, FolderName, Project, Workspace, in_file, reason};
 
 const MAX_MAPS: usize = 1000;
 /// Folders inside `maps`, counting itself.
@@ -90,12 +89,12 @@ impl Workspace {
     /// Adds a map to a project. Never changes a file that exists.
     pub fn create_map(&self, folder: &str, map: &str, text: &[u8]) -> Result<(), commands::Error> {
         let name: MapPath = field("map", map)?;
-        let (_, place) = self.open_place(folder)?;
+        let (_, files) = self.open_files(folder)?;
         let failed = |message: String| Error::new(&name, None, message).inside(folder);
         // Git keeps no empty folders.
-        make_folder(&place, "maps").map_err(failed)?;
-        let writer = Writer::new(&place).map_err(failed)?;
-        let place = self.new_place("map", &format!("{folder}/{}", &*name))?;
+        let writer = Writer::new(&files).map_err(failed)?;
+        make_folder(&writer.dir, "maps").map_err(failed)?;
+        let place = new_place(&files, &name, &name).map_err(|error| error.inside(folder))?;
         writer.write(&place, text).map_err(failed)?;
         Ok(())
     }
@@ -110,7 +109,7 @@ impl Workspace {
     ) -> Result<(), commands::Error> {
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
-        let writer = Writer::new(&kept.place).map_err(fail)?;
+        let writer = Writer::new(&kept.files).map_err(fail)?;
         let old = kept.read()?;
         if revision(&old) != old_revision {
             let error = fail("has changed since you read it".into());
@@ -119,12 +118,16 @@ impl Workspace {
         if old == text {
             return Ok(());
         }
-        kept.steps(&old).and_then(Steps::clean).map_err(fail)?;
+        kept.steps(&old)
+            .and_then(|steps| steps.clean(&kept.dir))
+            .map_err(fail)?;
         let replaced = kept.replace(&writer, &old, text, Step::Undo);
         replaced.map_err(fail)?;
         // What was undone belongs to a version that is now gone.
         for (_, _, file) in kept.versions(Step::Redo).map_err(fail)? {
-            fs::remove_file(file).map_err(|error| fail(reason(&error)))?;
+            kept.dir
+                .remove_file(file)
+                .map_err(|error| fail(reason(&error)))?;
         }
         kept.forget_oldest().map_err(fail)?;
         Ok(())
@@ -140,7 +143,7 @@ impl Workspace {
     ) -> Result<Vec<u8>, commands::Error> {
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
-        let writer = Writer::new(&kept.place).map_err(fail)?;
+        let writer = Writer::new(&kept.files).map_err(fail)?;
         let now = kept.read()?;
         let steps = kept.steps(&now).map_err(fail)?;
         let Some((_, follows, file)) = steps.of(step).last().cloned() else {
@@ -151,12 +154,14 @@ impl Workspace {
             let fix = "change it with edit-map instead";
             return Err(fail(message.into()).with_fix(fix).into());
         }
-        steps.clean().map_err(fail)?;
-        let text = read(&file, &kept.map, map_api::MAX_FILE_BYTES)
-            .map_err(|error| error.inside(folder))?;
+        steps.clean(&kept.dir).map_err(fail)?;
+        let text = kept.files.read_path(&file, map_api::MAX_FILE_BYTES);
+        let text = text.map_err(|error| in_file(&kept.map, error).inside(folder))?;
         let replaced = kept.replace(&writer, &now, &text, step.back());
         replaced.map_err(fail)?;
-        fs::remove_file(file).map_err(|error| fail(reason(&error)))?;
+        kept.dir
+            .remove_file(file)
+            .map_err(|error| fail(reason(&error)))?;
         Ok(text)
     }
 
@@ -169,8 +174,8 @@ impl Workspace {
     }
 }
 
-/// The number, the revision that it can replace, and the file.
-type Version = (u32, String, PathBuf);
+/// The number, the revision that it can replace, and the file, from the project.
+type Version = (u32, String, String);
 
 /// The versions to go to from the present one, the oldest first.
 struct Steps {
@@ -188,17 +193,18 @@ impl Steps {
         }
     }
 
-    fn clean(self) -> Result<(), String> {
+    fn clean(self, dir: &Dir) -> Result<(), String> {
         let mut files = self.left_over.iter().map(|(.., file)| file);
-        files.try_for_each(|file| fs::remove_file(file).map_err(|error| reason(&error)))
+        files.try_for_each(|file| dir.remove_file(file).map_err(|error| reason(&error)))
     }
 }
 
 /// One map and its kept versions.
 struct Kept {
     project: Project,
-    /// Where the project is, without links.
-    place: PathBuf,
+    files: Folder,
+    /// The same folder as `files`.
+    dir: Dir,
     /// Of the project, for errors.
     folder: String,
     map: MapPath,
@@ -208,10 +214,13 @@ impl Kept {
     fn open(workspace: &Workspace, folder: &str, map: &str) -> Result<Self, commands::Error> {
         let map: MapPath = field("map", map)?;
         let folder: FolderName = field("folder", folder)?;
-        let (project, place) = workspace.open_place(&folder)?;
+        let (project, files) = workspace.open_files(&folder)?;
+        let dir = files.dir();
+        let dir = dir.map_err(|error| Error::new(&folder, None, reason(&error)))?;
         Ok(Self {
             project,
-            place,
+            files,
+            dir,
             folder: folder.to_string(),
             map,
         })
@@ -227,28 +236,33 @@ impl Kept {
     }
 
     /// Makes the folders that are missing.
-    fn versions_folder(&self, step: Step) -> Result<PathBuf, String> {
-        let private = make_folder(&self.place, PRIVATE)?;
-        let history = make_folder(&private, "history")?;
-        let map = make_folder(&history, &self.map.replace('/', "%2F"))?;
-        make_folder(&map, step.name())
+    fn versions_folder(&self, step: Step) -> Result<String, String> {
+        let map = self.map.replace('/', "%2F");
+        let mut path = String::from(PRIVATE);
+        for inner in ["history", &map, step.name()] {
+            make_folder(&self.dir, &path)?;
+            path = format!("{path}/{inner}");
+        }
+        make_folder(&self.dir, &path)?;
+        Ok(path)
     }
 
     /// The oldest first.
     fn versions(&self, step: Step) -> Result<Vec<Version>, String> {
-        let entries = fs::read_dir(self.versions_folder(step)?).map_err(|e| reason(&e))?;
+        let folder = self.versions_folder(step)?;
+        let entries = self.dir.read_dir(&folder).map_err(|e| reason(&e))?;
         let mut versions = Vec::new();
         for entry in entries {
             let entry = entry.map_err(|error| reason(&error))?;
             // A project from a stranger could have a link here.
             let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
             let name = entry.file_name();
-            let parts = name.to_str().and_then(|name| name.split_once('-'));
-            if let Some((number, follows)) = parts
+            if let Some(name) = name.to_str()
+                && let Some((number, follows)) = name.split_once('-')
                 && let Ok(number) = number.parse()
                 && is_file
             {
-                versions.push((number, follows.into(), entry.path()));
+                versions.push((number, follows.into(), format!("{folder}/{name}")));
             }
         }
         versions.sort();
@@ -288,11 +302,11 @@ impl Kept {
         let last = self.versions(step)?.pop();
         let number = last.map_or(1, |(number, ..)| number.saturating_add(1));
         let name = format!("{number:06}-{}", revision(new));
-        let version = self.versions_folder(step)?.join(name);
-        let place = find_file(&self.place, &self.map)?;
-        writer.write(&version, old)?;
+        let version = format!("{}/{name}", self.versions_folder(step)?);
+        let place = self.files.find(&self.map).map_err(|e| e.to_string())?;
+        writer.write(version.as_ref(), old)?;
         writer.write(&place, new).inspect_err(|_| {
-            let _ = fs::remove_file(&version);
+            let _ = self.dir.remove_file(&version);
         })
     }
 
@@ -300,9 +314,13 @@ impl Kept {
         let mut bytes = 0;
         let versions = self.versions(Step::Undo)?;
         for (i, (_, _, file)) in versions.iter().rev().enumerate() {
-            bytes += fs::metadata(file).map_err(|error| reason(&error))?.len();
+            bytes += self
+                .dir
+                .symlink_metadata(file)
+                .map_err(|error| reason(&error))?
+                .len();
             if i >= MAX_STEPS || bytes > MAX_KEPT_BYTES {
-                fs::remove_file(file).map_err(|error| reason(&error))?;
+                self.dir.remove_file(file).map_err(|error| reason(&error))?;
             }
         }
         Ok(())
