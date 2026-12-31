@@ -90,6 +90,7 @@ pub fn start(
     let cameras = cameras(registry, &options.maps)?;
     let maps = Rc::new(options.maps);
     let (weapons, _) = maps.weapons();
+    let (view_scripts, _) = view_scripts::load(&maps, registry);
     let mut companion: Option<Companion> = None;
     let (transport, server) = if let Some(connect) = &options.connect {
         let OnlineNetwork(network) = registry.take()?;
@@ -142,6 +143,7 @@ pub fn start(
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
         use_hint: options.player.use_hint,
         weapons,
+        view_scripts,
         cameras,
     })?;
     Ok(client)

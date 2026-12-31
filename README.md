@@ -65,6 +65,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
 | `weapons` | What [weapons](docs/weapons.md) are and the rules of firing them |
 | `game_scripts` | Lets [scripts](docs/scripts.md) define what entities do |
+| `view_scripts` | Runs the [scripts that draw](docs/view-scripts.md) on the screen of each player |
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `packages` | Puts a project into [one file](docs/packages.md) to share, and reads it |

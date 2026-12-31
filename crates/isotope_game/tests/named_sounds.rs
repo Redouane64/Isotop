@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! What players hear when logic on the server plays a sound by its name, or their weapon
-//! fires.
+//! fires, or when a view script plays one.
 
 use assets::{Assets, Folder};
 use audio_api::*;
@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use view_scripts::{Times, ViewScripts};
 use weapons::Weapon;
 use world::{EntityType, EntityTypes, Sound};
 
@@ -115,6 +116,17 @@ fn play(
     pictures: u32,
     events: &[(u32, Event)],
 ) -> Recording {
+    play_with(ViewScripts::default(), map, delay, ticks, pictures, events)
+}
+
+fn play_with(
+    view_scripts: ViewScripts,
+    map: &'static [u8],
+    delay: Duration,
+    ticks: u32,
+    pictures: u32,
+    events: &[(u32, Event)],
+) -> Recording {
     let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
     let mut types: EntityTypes = registry.take().unwrap();
     types.register(siren()).unwrap();
@@ -154,6 +166,7 @@ fn play(
         })),
         mouse_sensitivity: 1.0,
         use_hint: true,
+        view_scripts,
         weapons,
         cameras: Default::default(),
     })
@@ -197,6 +210,28 @@ fn a_sound_by_name_is_played_from_its_file_once() {
     assert_eq!(recording.played.len(), 2 * count(button));
     assert!(recording.muffled.iter().all(|muffled| *muffled == 0.0));
     assert!(recording.music.is_empty());
+}
+
+#[test]
+fn a_view_script_plays_a_sound_for_the_player_alone() {
+    const EMPTY: &[u8] = b"isotope-map 1
+spawn at 0 0 0
+box min -9 -9 -1 max 9 9 0 texture concrete";
+    let source = "local done
+    function draw()
+        if not done then play_sound('button') end
+        done = true
+    end";
+    let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
+    let times = Times {
+        step: Duration::from_secs(9),
+        call: Duration::from_secs(9),
+    };
+    let files = vec![("a.luau".into(), source.into())];
+    let (scripts, errors) = ViewScripts::new(files, registry.slot(), times);
+    assert!(errors.is_empty(), "{errors:?}");
+    let recording = play_with(scripts, EMPTY, Duration::ZERO, 60, 4, &[]);
+    assert_eq!(recording.played, [(recording.lengths[3], None)]);
 }
 
 #[test]

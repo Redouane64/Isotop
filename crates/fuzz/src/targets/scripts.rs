@@ -10,7 +10,10 @@ use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter,
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, World};
+use view_scripts::{Ammunition, Form, Known, Times, ViewScripts};
+use world::{
+    Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, ScreenPlace, ScreenText, World,
+};
 
 const LIMITS: Limits = Limits {
     time: Duration::from_millis(20),
@@ -360,6 +363,90 @@ fn run_in_world(input: &[u8]) -> bool {
         }
         if let Ok(body) = world.body(id) {
             assert!(body.motion.at(world.tick()).is_finite());
+        }
+    }
+    errors.is_empty()
+}
+
+const DISPLAY: &str = r##"local calls , before = 0 , nil
+function draw ( )
+calls += 1
+local magazine , spare , reloading = own_ammunition ( )
+if magazine then
+draw_box ( "bottom" , 124 , 14 , 0 , 0 , vector.zero , 0.5 )
+draw_box ( "bottom right" , 12 * magazine , spare , -5 , -2 , vector.create ( 217 , 153 , 51 ) )
+end
+if reloading or time ( ) % 1 < 0.5 then draw_text ( "middle" , own_weapon ( ) or "none" , 0 , 60 , 16 ) end
+local score = shown_text ( "top right" )
+if score then draw_text ( "top" , score , 0 , 40 , 48 , vector.create ( 255 , 220 , 0 ) ) end
+local speed = vector.magnitude ( own_speed ( ) + own_place ( ) )
+if before ~= magazine then play_sound ( "few-left" ) end
+before = magazine
+log ( `{ speed } in { calls }` )
+end
+"##;
+
+pub const VIEW: Target = Target {
+    name: "view-script",
+    readers: &[],
+    shape: Shape::Text(&[
+        "nil",
+        "1e308",
+        "-1",
+        "0/0",
+        "\"\"",
+        "\"a\"",
+        "\"top\"",
+        "\"middle\"",
+        "while true do",
+        "for i = 1 , 1000 do",
+        "end",
+        "(",
+        ")",
+        "draw",
+        "draw_text",
+        "draw_box",
+        "own_ammunition ( )",
+        "own_place ( )",
+        "shown_text",
+        "play_sound",
+        "log",
+        "vector.zero",
+        "string.rep(\"a\",150)",
+        "string.rep(\"\\n\",5)",
+    ]),
+    seeds: || vec![DISPLAY.into()],
+    max_len: 64 << 10,
+    max_memory: 32 << 20,
+    max_time: Duration::from_secs(10),
+    run: run_beside_the_picture,
+};
+
+fn run_beside_the_picture(input: &[u8]) -> bool {
+    let mut registry = assemble(&[&script_luau::LuauModule]).unwrap();
+    let source = String::from_utf8_lossy(input).into();
+    let files = vec![(file_name(), source)];
+    let (mut scripts, errors) = ViewScripts::new(files, registry.slot(), Times::default());
+    let known = Known {
+        weapon: Some("pistol".into()),
+        ammunition: Some(Ammunition {
+            magazine: 7,
+            spare: 21,
+            is_reloading: false,
+        }),
+        texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
+        ..Default::default()
+    };
+    for second in 0..3 {
+        scripts.run(known.clone(), Duration::from_secs(second));
+        assert!(scripts.take_sounds().len() <= 4);
+        assert!(scripts.shapes().count() <= 256);
+        for shape in scripts.shapes() {
+            assert!(shape.offset.is_finite());
+            match shape.form {
+                Form::Text { size, .. } => assert!((8.0..=64.0).contains(&size)),
+                Form::Box { size } => assert!(size.is_finite() && size.min_element() >= 0.0),
+            }
         }
     }
     errors.is_empty()

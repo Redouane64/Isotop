@@ -354,15 +354,20 @@ entity trigger name area min \"0 0 0\" max \"1 1 1\" target \"hall hal area\"";
 fn scripts_that_are_left_out_are_reported() {
     let agent = Agent::new("scripts");
     agent.create_game();
-    fs::write(agent.0.join("game/scripts/lamp.unknown"), "").unwrap();
+    let files = ["game/scripts/lamp.unknown", "game/view-scripts/bar.unknown"];
+    for file in files {
+        fs::write(agent.0.join(file), "").unwrap();
+    }
     let compiled = agent.done(&["compile-map", "--folder", "game"]);
-    let warning = json!({
-        "file": "game/scripts/lamp.unknown",
-        "line": null,
-        "message": "no language in this build reads this file",
-        "fix": null,
-    });
-    assert_eq!(compiled["warnings"], json!([warning]));
+    let warning = |file| {
+        json!({
+            "file": file,
+            "line": null,
+            "message": "no language in this build reads this file",
+            "fix": null,
+        })
+    };
+    assert_eq!(compiled["warnings"], json!(files.map(warning)));
 }
 
 #[test]
@@ -570,6 +575,38 @@ fn pictures_show_a_game_that_plays() {
     assert_eq!(changed(&shut, &agent.picture("a-shut.png")), 0);
     let lift = at_rest("lift.png", "[2, 3, 2]", "-30");
     assert!(changed(&lift, &agent.picture("a-lift.png")) > 10_000);
+}
+
+#[test]
+fn a_picture_shows_what_view_scripts_draw() {
+    let agent = Agent::new("view-scripts");
+    agent.create_game();
+    let script = "function draw()
+        draw_box('top left', 100, 50, 0, 0, vector.create(own_speed().x > 1 and 255 or 0, 0, 0))
+    end";
+    fs::write(agent.0.join("game/view-scripts/box.luau"), script).unwrap();
+    agent.done(&[
+        "screenshot",
+        "--folder",
+        "game",
+        "--renderer",
+        "soft",
+        "--output",
+        "runs.png",
+        "--moves",
+        r#"[{ "seconds": 0.5 }, { "seconds": 0.5, "forward": 1 }]"#,
+        "--also",
+        r#"[{ "after": 1, "output": "stands.png" },
+            { "after": 1, "output": "side.png", "position": [0, -2, 1] }]"#,
+    ]);
+    let color = |file| {
+        let place = (40 * 1280 + 60) * 4;
+        agent.picture(file)[place..place + 3].to_vec()
+    };
+    assert_eq!(color("runs.png"), [255, 0, 0]);
+    assert_eq!(color("stands.png"), [0, 0, 0]);
+    // Nobody looks from there.
+    assert_ne!(color("side.png"), [0, 0, 0]);
 }
 
 #[test]
@@ -1102,6 +1139,8 @@ fn agents_learn_what_maps_can_be_built_from() {
 
     let guide = agent.done(&["show-guide", "--topic", "script-functions"]);
     assert!(guide["text"].as_str().unwrap().contains("## entity_type"));
+    let guide = agent.done(&["show-guide", "--topic", "view-functions"]);
+    assert!(guide["text"].as_str().unwrap().contains("## draw_text"));
     let map = agent.done(&["read-map", "--from", "2", "--to", "3"]);
     assert_eq!(map["lines"].as_array().unwrap().len(), 2);
 }

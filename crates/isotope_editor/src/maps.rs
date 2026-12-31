@@ -20,6 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Instant;
+use view_scripts::ViewScripts;
 use weapons::Weapon;
 use world::{EntityTypes, World};
 
@@ -72,6 +73,7 @@ pub struct Loaded {
     pub assets: Assets,
     pub entity_types: EntityTypes,
     pub weapons: BTreeMap<String, Weapon>,
+    pub view_scripts: ViewScripts,
     /// The scripts and weapons that were left out.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
@@ -110,7 +112,9 @@ pub fn load(
     let (map, checksum) = loaded?;
     // A program may have no importers.
     let assets = maps.assets(registry.take().unwrap_or_default());
+    let (view_scripts, more) = view_scripts::load(&maps, &mut registry);
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
+    mistakes.extend(more);
     let (weapons, more) = maps.weapons();
     mistakes.extend(more);
     Ok(Loaded {
@@ -122,6 +126,7 @@ pub fn load(
         assets,
         entity_types,
         weapons,
+        view_scripts,
         mistakes,
         registry,
     })

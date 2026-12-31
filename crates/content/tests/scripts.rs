@@ -55,6 +55,18 @@ fn a_project_defines_types_in_its_folder() {
         ]
     );
 
+    // What a server runs doesn't change with the scripts for the view, not even with
+    // broken ones.
+    let view = folder.join("view-scripts");
+    fs::write(view.join("lamp.toy"), b"entity_type \"lamp\" \"Shines\"").unwrap();
+    fs::write(view.join("bad.toy"), b"fail oh no").unwrap();
+    let (types, same) = entity_types(open(), toy);
+    assert!(types.get("lamp").is_none() && types.get("bell").is_some());
+    assert_eq!(same.len(), errors.len());
+    let (files, _) = open().read_view_scripts(100);
+    let names: Vec<_> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["view-scripts/bad.toy", "view-scripts/lamp.toy"]);
+
     // A program without the language says so.
     let (types, errors) = entity_types(open(), &[]);
     assert_eq!(types.iter().count(), 0);

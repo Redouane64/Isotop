@@ -95,6 +95,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         companion: None,
         mouse_sensitivity: 3.0,
         use_hint: true,
+        view_scripts: Default::default(),
         weapons: Default::default(),
         cameras: Default::default(),
     })?;

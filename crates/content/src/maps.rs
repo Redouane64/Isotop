@@ -53,27 +53,12 @@ impl Maps {
             return (types, Vec::new());
         };
         let languages: Languages = registry.take().unwrap_or_default();
-        let (scripts, mut errors) = project.read_scripts(MAX_SOURCE_BYTES);
+        let (scripts, errors) = project.read_scripts(MAX_SOURCE_BYTES);
         let files = scripts.into_iter();
         let files = files.map(|(name, source)| game_scripts::File { name, source });
         let mistakes =
             game_scripts::register(files.collect(), languages, Default::default(), &mut types);
-        errors.extend(mistakes.into_iter().map(|error| Error {
-            message: error.problem.to_string(),
-            file: error.file,
-            line: error.line,
-            fix: None,
-        }));
-        for Error {
-            file,
-            line,
-            message,
-            ..
-        } in &errors
-        {
-            tracing::warn!(script = file, line, error = message, "left out a script");
-        }
-        (types, errors)
+        (types, left_out_scripts(errors, mistakes))
     }
 
     /// The weapons of the project, by name. One with a mistake is left out, which the
@@ -132,6 +117,26 @@ impl Maps {
             None => Ok(built_in(name)?.to_vec()),
         }
     }
+}
+
+/// Adds the mistakes in scripts to those with their files, and writes all to the log.
+pub fn left_out_scripts(mut errors: Vec<Error>, mistakes: Vec<script_api::Error>) -> Vec<Error> {
+    errors.extend(mistakes.into_iter().map(|error| Error {
+        message: error.problem.to_string(),
+        file: error.file,
+        line: error.line,
+        fix: None,
+    }));
+    for Error {
+        file,
+        line,
+        message,
+        ..
+    } in &errors
+    {
+        tracing::warn!(script = file, line, error = message, "left out a script");
+    }
+    errors
 }
 
 /// Reads `weapons/<name>.toml`.
