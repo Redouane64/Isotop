@@ -660,6 +660,29 @@ fn a_limited_workspace_reaches_only_one_project() {
     assert!(!temp.join("other/a.png").exists());
 }
 
+#[test]
+fn a_damaged_layout_is_left_out() {
+    let temp = Temp::new("layout");
+    let folder = game_with(&temp, "maps/start.map", "maps/start.map");
+    let workspace = Workspace::new(temp.to_path_buf(), Vec::new());
+    fs::create_dir(folder.join(".isotope")).unwrap();
+    let kept = |text: &str| {
+        fs::write(folder.join(".isotope/window-layout.toml"), text).unwrap();
+        workspace.window_layout("game")
+    };
+    kept("closed = []\nwindow = \"map\"").unwrap();
+    let nested = |depth: usize| {
+        let (start, end) = ("{ row = [{ size = 1, part = ", " }] }");
+        let (start, end) = (start.repeat(depth), end.repeat(depth));
+        format!("closed = []\nwindow = {start}\"map\"{end}")
+    };
+    kept(&nested(3)).unwrap();
+    let deep = format!("closed = []\n[window{}]\n", ".row".repeat(10_000));
+    for text in [&nested(1500), &deep, "closed = []\nwindow = { row = [] }"] {
+        assert_eq!(kept(text), None);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn links_cannot_lead_out_of_a_project() {
