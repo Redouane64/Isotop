@@ -17,10 +17,14 @@ use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, Physica
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, WindowId};
 
+mod clipboard;
+mod composing;
 #[cfg(target_os = "linux")]
 mod libraries;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod wayland_clipboard;
 
 /// Pixels for each step of a wheel, about three lines of text.
 const LINE: f32 = 50.0;
@@ -98,6 +102,8 @@ struct Desktop {
     window: Arc<winit::window::Window>,
     captured: bool,
     pointer: PointerShape,
+    clipboard: clipboard::Clipboard,
+    composition: composing::Composition,
 }
 
 impl Window for Desktop {
@@ -155,6 +161,22 @@ impl Window for Desktop {
 
     fn is_full_screen(&self) -> bool {
         self.window.fullscreen().is_some()
+    }
+
+    fn clipboard(&mut self) -> Option<String> {
+        self.clipboard.text(&self.window)
+    }
+
+    fn set_clipboard(&mut self, text: &str) {
+        self.clipboard.set_text(&self.window, text);
+    }
+
+    fn set_caret(&mut self, place: Option<[f32; 4]>) {
+        self.composition.set_caret(&self.window, place);
+    }
+
+    fn composing(&self) -> Option<Composing> {
+        self.composition.now().cloned()
     }
 }
 
@@ -218,6 +240,8 @@ impl ApplicationHandler for Runner<'_> {
             window: Arc::new(window),
             captured: false,
             pointer: PointerShape::default(),
+            clipboard: Default::default(),
+            composition: Default::default(),
         };
         let result = self.app.start(&mut window).map(|()| Flow::Continue);
         self.window = Some(window);
@@ -249,6 +273,10 @@ impl ApplicationHandler for Runner<'_> {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                let composition = self.window.as_ref().map(|window| &window.composition);
+                if pressed && composition.is_some_and(|c| c.takes(&event.logical_key)) {
+                    return;
+                }
                 if pressed {
                     let text = event.text.as_deref().unwrap_or_default();
                     for c in typed(self.modifiers, code, text) {
@@ -288,6 +316,17 @@ impl ApplicationHandler for Runner<'_> {
                     return;
                 };
                 Event::Shortcut(letter)
+            }
+            WindowEvent::Ime(event) => {
+                let Some(window) = &mut self.window else {
+                    return;
+                };
+                let finished = window.composition.change(event);
+                self.has_news = true;
+                for c in finished {
+                    self.send(event_loop, Event::Typed(c));
+                }
+                return;
             }
             // The window can keep its size in pixels, so `Resized` may not come.
             WindowEvent::ScaleFactorChanged { .. } => {
@@ -329,6 +368,9 @@ impl ApplicationHandler for Runner<'_> {
                 let had_focus = std::mem::replace(&mut self.has_focus, has_focus);
                 if has_focus || !had_focus {
                     return;
+                }
+                if let Some(window) = &mut self.window {
+                    window.composition.forget();
                 }
                 Event::FocusLost
             }
@@ -404,14 +446,16 @@ fn typed(modifiers: ModifiersState, code: KeyCode, text: &str) -> Vec<char> {
     text.chars().filter(allowed).collect()
 }
 
-/// The letter that a key stands for while Control is held. `on_key` is what is on it.
+/// The letter that a key stands for while Control is held, or Command on macOS. `on_key`
+/// is what is on it.
 fn shortcut(modifiers: ModifiersState, code: KeyCode, on_key: &Logical) -> Option<char> {
     let Logical::Character(text) = on_key else {
         return None;
     };
     let c = text.chars().next()?;
+    let is_command = cfg!(target_os = "macos") && modifiers.super_key();
     // Together with Alt, it types characters on some keyboards.
-    if !modifiers.control_key() || modifiers.alt_key() || !c.is_alphabetic() {
+    if !(modifiers.control_key() || is_command) || modifiers.alt_key() || !c.is_alphabetic() {
         return None;
     }
     match key(code) {
@@ -561,6 +605,10 @@ mod tests {
         let shift = ModifiersState::SHIFT;
         assert_eq!(with(control | shift, KeyY, "z"), Some('Z'));
         assert_eq!(with(shift, KeyY, "z"), None);
+        let (command, on_macos) = (ModifiersState::SUPER, cfg!(target_os = "macos"));
+        assert_eq!(with(command, KeyY, "z"), on_macos.then_some('Z'));
+        assert_eq!(with(command | shift, KeyZ, "я"), on_macos.then_some('Z'));
+        assert_eq!(with(command | ModifiersState::ALT, KeyQ, "q"), None);
         assert_eq!(with(control | ModifiersState::ALT, KeyQ, "q"), None);
         let named = Logical::Named(winit::keyboard::NamedKey::Tab);
         assert_eq!(shortcut(control, KeyCode::Tab, &named), None);
