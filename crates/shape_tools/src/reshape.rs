@@ -22,7 +22,9 @@ pub fn only(mut solids: Vec<Solid>) -> Result<Solid, &'static str> {
         (Some(_), false) => {
             Err("It is made of several parts, so its corners can't move. Click another shape.")
         }
-        (None, _) => Err("Only solid shapes have corners that move. Click another one."),
+        (None, _) => {
+            Err("Only solid shapes that follow no path have corners that move. Click another one.")
+        }
     }
 }
 

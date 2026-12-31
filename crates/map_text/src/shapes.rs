@@ -5,7 +5,7 @@
 //! wedges.
 
 use crate::{
-    DEFAULT_TILE, Mistake, Statement, Words, check_room, corners, curves, find_path, hull, need,
+    DEFAULT_TILE, Mistake, Statement, Words, check_room, corners, curves, follow, hull, need,
     sweeps, texture_index,
 };
 use glam::{DVec3, Vec2, Vec3, Vec4};
@@ -102,16 +102,16 @@ pub struct Options<'a> {
 }
 
 impl Kind {
-    /// Returns the shapes, and the name of the entity they belong to, if any.
+    /// `used` is how many shapes other lines have. Returns the shapes, and the name of the entity they belong to, if any.
     pub(crate) fn make<'a>(
         &self,
         known: &Statement,
         map: &mut Map,
         words: &mut Words<'a>,
-        used: usize,
+        (line, used): (usize, usize),
     ) -> Result<(Vec<Brush>, Option<String>), Mistake> {
         let path = match known.follows_path() {
-            true => Some(find_path(map, words)?),
+            true => Some(follow(map, line, words)?),
             false => None,
         };
         let is_sweep = known.name == "sweep";

@@ -5,7 +5,7 @@
 
 use crate::aim::brushes;
 use crate::change::with_shapes;
-use crate::group::{bounds, copies};
+use crate::group::{bounds, copies, with_paths};
 use crate::line::{ShapeLine, without_comment};
 use crate::owner::{Owner, given};
 use crate::{Shared, edit, edits};
@@ -212,7 +212,7 @@ impl Shared {
         let chosen: BTreeSet<usize> = self.all_found(open).into_keys().collect();
         let all = with_shapes(map, &chosen);
         let (min, max) = bounds(map, &all)?;
-        let lines: Vec<usize> = all.into_iter().collect();
+        let lines: Vec<usize> = with_paths(map, &all).into_iter().collect();
         // Without what the computer can't write exactly, such as 0.1.
         let steps = ((max.x - min.x) / self.grid - 0.001).ceil().max(1.0);
         let by = Vec3::X * steps * self.grid;

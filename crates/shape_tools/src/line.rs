@@ -41,6 +41,9 @@ const VALUES: [&str; 18] = [
     "scale",
 ];
 
+/// What follows a path. Its points are seen from there, so they stay when it moves.
+pub const FOLLOWERS: [&str; 3] = ["sweep", "repeat", "repeat-model"];
+
 pub struct ShapeLine<'a> {
     pub text: &'a str,
     /// Such as `box`.
@@ -54,7 +57,7 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<OnSide>,
-    /// Where the name of a path is written.
+    /// Where the name of a path is written, its own or that of the one it follows.
     path: Option<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
@@ -138,9 +141,11 @@ impl<'a> ShapeLine<'a> {
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
+        let follows = FOLLOWERS.contains(&kind);
         // The name of a model or path can be any word, also `at`.
         let name = match kind {
             "model" | "path" => Some(words.next()?),
+            _ if follows => Some(words.next()?),
             _ => None,
         };
         let (mut points, mut values) = (Vec::new(), Vec::new());
@@ -152,6 +157,16 @@ impl<'a> ShapeLine<'a> {
                 break;
             };
             let name = match &text[word] {
+                "min" | "max" | "at" if follows => {
+                    for _ in 0..if kind == "sweep" { 2 } else { 3 } {
+                        words.next()?;
+                    }
+                    continue;
+                }
+                "model" if follows => {
+                    words.next()?;
+                    continue;
+                }
                 "min" => Name::Min,
                 "max" => Name::Max,
                 "at" => Name::At,
@@ -200,7 +215,7 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
-            path: name.filter(|_| kind == "path"),
+            path: name.filter(|_| kind != "model"),
             owners,
             fits,
             shifts,
@@ -329,7 +344,12 @@ impl<'a> ShapeLine<'a> {
         self.replaced(edits)
     }
 
-    /// Gives a path another name.
+    /// Whether it follows a path, and so has no place of its own.
+    pub fn follows_path(&self) -> bool {
+        FOLLOWERS.contains(&self.kind)
+    }
+
+    /// Gives a path another name, or lets something follow the one with this name.
     pub fn with_path_name(&self, name: &str) -> String {
         let edit = self.path.clone().map(|place| (place, name.into()));
         self.replaced(edit.into_iter().collect())

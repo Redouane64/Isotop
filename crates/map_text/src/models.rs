@@ -5,7 +5,7 @@
 
 use crate::shapes::{Rotation, angle, distance, every};
 use crate::{
-    EntityPart, Mistake, Part, Statement, Words, check_name, check_room, find_path, need, sweeps,
+    EntityPart, Mistake, Part, Statement, Words, check_name, check_room, follow, need, sweeps,
 };
 use glam::{Mat3, Vec3};
 use map_api::*;
@@ -18,7 +18,7 @@ pub(crate) fn model(
     words: &mut Words,
 ) -> Result<(), Mistake> {
     let path = match known.follows_path() {
-        true => Some(find_path(map, words)?),
+        true => Some(follow(map, line, words)?),
         false => None,
     };
     let mut name = None;

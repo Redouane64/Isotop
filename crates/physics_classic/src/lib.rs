@@ -387,7 +387,8 @@ impl Solid {
 }
 
 fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32) {
-    if planes.iter().all(|p| p.normal.dot(normal) < 0.9999) {
+    // On a slope of half a degree, a player already gets 3 mm above its upper end.
+    if planes.iter().all(|p| p.normal.dot(normal) < 0.999_999) {
         planes.push(Plane { normal, distance });
     }
 }

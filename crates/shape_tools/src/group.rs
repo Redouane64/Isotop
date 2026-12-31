@@ -32,7 +32,7 @@ pub struct Group {
 
 impl Group {
     /// Makes the file of a group from these lines of a map. Shapes and models bring their
-    /// entity.
+    /// entity, and what follows a path brings the path.
     pub fn save(
         lines: &[usize],
         map: &Map,
@@ -47,6 +47,7 @@ impl Group {
         let owners = moving(map).filter(|(line, _)| is_on(*line, &lines));
         let owners: Vec<_> = owners.filter_map(|(_, entity)| entity.line).collect();
         lines.extend(owners);
+        let lines = with_paths(map, &lines);
         let origin = bounds(map, &lines).map_or(Vec3::ZERO, |(min, max)| {
             let middle = ((min + max) / 2.0 / GRID).round() * GRID;
             middle.with_z(min.z)
@@ -122,7 +123,7 @@ impl Group {
 }
 
 /// Lines of one map for use in the same or another one. Entities and paths get names that
-/// are still free there, and what refers to an entity inside of these lines follows.
+/// are still free there, and what refers to them inside of these lines follows.
 pub fn copies(
     lines: &[usize],
     (from, text): (&Map, &str),
@@ -145,11 +146,10 @@ pub fn copies_with<'a>(
     paths.new.clear();
     let own_paths = from.paths.iter().filter(|path| is_on(path.line, &lines));
     own_paths.for_each(|path| paths.add(&path.name, MAX_PATH_BASE));
-    let path_names = from
-        .paths
-        .iter()
-        .map(|path| (path.line, path.name.as_str()));
-    let path_names: HashMap<_, _> = path_names.collect();
+    let path_names = from.paths.iter().map(|path| (path.line, &path.name));
+    let followers = from.followers.iter();
+    let followers = followers.map(|f| (f.line, &from.paths[f.path].name));
+    let path_names: HashMap<_, _> = path_names.chain(followers).collect();
     let names = entities;
     names.new.clear();
     let entities = from.entities.iter().filter(|e| is_on(e.line, &lines));
@@ -176,7 +176,10 @@ pub fn copies_with<'a>(
         let Some(shape) = ShapeLine::new(line) else {
             return line.into();
         };
-        let line = shape.moved_with_others(by);
+        let mut line = shape.moved_with_others(by);
+        if let Some(new) = path_names.get(&Some(i)).and_then(|old| paths.get(old)) {
+            line = ShapeLine::new(&line).map_or(line.clone(), |shape| shape.with_path_name(new));
+        }
         let Some(shape) = ShapeLine::new(&line) else {
             return line;
         };
@@ -195,9 +198,6 @@ pub fn copies_with<'a>(
                 Some((i, new))
             });
             return shape.with_values(new.collect());
-        }
-        if let Some(new) = path_names.get(&Some(i)).and_then(|old| paths.get(old)) {
-            return shape.with_path_name(new);
         }
         let owner = owners.get(&Some(i)).copied().flatten();
         match owner.and_then(|owner| names.get(owner)) {
@@ -297,6 +297,12 @@ impl<'a> Free<'a> {
 pub fn name_of(properties: &[(String, String)]) -> Option<&str> {
     let (_, name) = properties.iter().find(|(property, _)| property == "name")?;
     Some(name.as_str()).filter(|name| !name.is_empty())
+}
+
+/// These lines and those of the paths that they follow.
+pub fn with_paths(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
+    let followed = lines.iter().filter_map(|line| map.followed_by(*line)?.line);
+    followed.chain(lines.iter().copied()).collect()
 }
 
 /// The line of everything that moves with an entity, and that entity.
@@ -466,6 +472,41 @@ mod tests {
             "isotope-map 1\nspawn at 0 0 0\n{long}{}",
             placed[0]
         ));
+    }
+
+    #[test]
+    fn what_follows_a_path_brings_it_and_goes_with_it() {
+        let text = "isotope-map 1\nspawn at 9 9 0\n\
+            sweep rails min -1 0 max 1 0.2 texture at on +z a entity tram # road\n\
+            repeat rails every 2 min 0 0 0 max 1 1 1 texture a\n\
+            repeat-model rails model at every 2 at 0 2 0\n\
+            path rails at -4 0 0 at 4 0 0\nentity door name tram\n";
+        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT).unwrap();
+        // Only the path has a place.
+        let expected = text.replace("-4 0 0 at 4 0 0", "-4.5 -0.5 0 at 3.5 -0.5 0");
+        assert!(file.lines().skip(1).eq(expected.lines().skip(2)), "{file}");
+        let placed = read(&file).unwrap().placed(Vec3::X, &map(text), &types());
+        let expected = [
+            "sweep rails-2 min -1 0 max 1 0.2 texture at on +z a entity tram-2 # road",
+            "repeat rails-2 every 2 min 0 0 0 max 1 1 1 texture a",
+            "repeat-model rails-2 model at every 2 at 0 2 0",
+            "path rails-2 at -3.5 -0.5 0 at 4.5 -0.5 0",
+            "entity door name tram-2",
+        ];
+        assert_eq!(placed, expected);
+        map(&format!("{text}{}", placed.join("\n")));
+
+        let copied = crate::alter::copied(
+            &BTreeSet::from([4]),
+            (&map(text), text),
+            Vec3::X,
+            1,
+            &types(),
+        );
+        assert_eq!(
+            copied.unwrap(),
+            [expected[1], "path rails-2 at -3 0 0 at 5 0 0"]
+        );
     }
 
     #[test]

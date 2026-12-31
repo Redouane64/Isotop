@@ -377,9 +377,11 @@ impl Line {
     fn hits(&self, opened: &Opened, things: &[Thing]) -> Vec<Hit> {
         let mut parts: Vec<Part> = things
             .iter()
-            .flat_map(|thing| match thing.model {
-                Some(model) => self.seen(thing, model).into_iter().collect(),
-                None => self.through(thing).collect::<Vec<_>>(),
+            .flat_map(|thing| match thing.models[..] {
+                [] => self.through(thing).collect::<Vec<_>>(),
+                ref models => (models.iter())
+                    .filter_map(|model| self.seen(thing, model))
+                    .collect(),
             })
             .collect();
         parts.sort_by(|a, b| a.enter.total_cmp(&b.enter));
@@ -488,7 +490,7 @@ impl Line {
     fn hit(&self, opened: &Opened, part: Part) -> Hit {
         let (side, texture) = match part.side {
             // A model has no sides that a map can name.
-            _ if part.thing.model.is_some() => (None, None),
+            _ if !part.thing.models.is_empty() => (None, None),
             SideThere::Face(face) => (face.side.as_deref().map(String::from), Some(face.paint)),
             SideThere::Normal(normal) => {
                 let axis = (0..3).find(|i| normal[*i] != 0.0).unwrap_or(0);

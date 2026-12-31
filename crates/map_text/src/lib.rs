@@ -358,7 +358,7 @@ fn read_statement(
             let kind = shapes::kind(kind).ok_or_else(unknown)?;
             let of_entities = parts.iter().filter(|p| matches!(p.what, Part::Brush(_)));
             let used = map.brushes.len() + of_entities.count();
-            let (mut brushes, entity) = kind.make(known, map, words, used)?;
+            let (mut brushes, entity) = kind.make(known, map, words, (line, used))?;
             for brush in &mut brushes {
                 brush.line = Some(line);
             }
@@ -634,18 +634,23 @@ fn path(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Res
     Ok(())
 }
 
-/// The path that a statement follows, as an index into `Map::paths`.
-fn find_path(map: &Map, words: &mut Words) -> Result<usize, Mistake> {
+/// Reads which path a statement follows. Returns its index in `Map::paths`.
+fn follow(map: &mut Map, line: usize, words: &mut Words) -> Result<usize, Mistake> {
     let name = words.word("the name of the path")?;
     let found = map.paths.iter().position(|path| path.name == name);
-    found.ok_or_else(|| {
+    let path = found.ok_or_else(|| {
         let names: Vec<&str> = map.paths.iter().map(|path| path.name.as_str()).collect();
         let fix = match names[..] {
             [] => format!("add one, such as: path {name} at 0 0 0 at 9 0 0"),
             _ => format!("the map has {}", listed(&names, "and")),
         };
         Mistake::new(format!("there is no path {name:?}"), fix)
-    })
+    })?;
+    map.followers.push(Follower {
+        line: Some(line),
+        path,
+    });
+    Ok(path)
 }
 
 /// Whether a line that needs so many shapes or models can have them.
