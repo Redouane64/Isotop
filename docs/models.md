@@ -75,9 +75,9 @@ The settings also describe the [types](projects.md#model-types) and the [limits 
       triangles: 261856
     ...
 
-- **Triangles:** points are left out, first where that changes the shape, the light, the texture and the bending least. Those that stay keep their place, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
+- **Triangles:** points are left out, first where that changes the shape, the light, the texture, the bending and the shape keys least. Those that stay keep their place, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
 - **Textures:** halved until they fit.
-- **Bones, shape keys and animations:** kept. A model with too many bones is refused, because removing some could break its animations. Points are left out as the model looks without its shape keys: where it is flat then, few are left to bend.
+- **Bones, shape keys and animations:** kept. A model with too many bones is refused, because removing some could break its animations. A cloth that lies flat keeps points where it folds later.
 - **Within the limits:** no file is written, because the model can be used as it is.
 
 The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 96 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
