@@ -14,6 +14,7 @@ mod outbox;
 mod saving;
 mod sharing;
 mod sight;
+mod sightlines;
 mod sounds;
 mod steps;
 mod told;
@@ -35,6 +36,7 @@ use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
 use map_api::Map;
+use map_visibility::Visibility;
 use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
@@ -43,6 +45,7 @@ use physics_api::{Bounds, Command, Motion, PlayerState};
 use saving::Newcomer;
 use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
+use sightlines::{Sightlines, Someone};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
@@ -247,6 +250,8 @@ pub struct Server {
     flights: Flights,
     bursts: Bursts,
     sharing: Sharing,
+    /// `None` if everyone sees everyone.
+    sightlines: Option<Sightlines>,
     /// What a line can hit of players.
     body: Arc<PlayerBody>,
     /// Where `body` comes from, and which version of it that is.
@@ -317,6 +322,7 @@ impl Server {
             transport,
             physics: shared,
             world,
+            sightlines: None,
             body: Arc::default(),
             look: None,
             spawns: spawns.collect(),
@@ -336,6 +342,13 @@ impl Server {
             now: Duration::ZERO,
             next_tick: None,
         })
+    }
+
+    /// From now on, players are told nothing about others who are behind walls. `reach` is
+    /// how far their cameras can be from their eyes, in metres. If it isn't finite,
+    /// everyone sees everyone, as without this.
+    pub fn hide_unseen(&mut self, visibility: Visibility, reach: f32) {
+        self.sightlines = Some(Sightlines::new(visibility, reach));
     }
 
     /// Says what the players look like. Until then, they are simple figures.
@@ -1078,9 +1091,37 @@ impl Server {
         }
     }
 
-    /// The other players that this one can see, with a bit for each place in `players`.
-    fn seen_by(&self, viewer: usize) -> u32 {
-        !(1 << viewer)
+    /// The other players that each one can see, with a bit for each place in `players`.
+    fn seen_by_each(&mut self) -> Vec<u32> {
+        let Some(sightlines) = &mut self.sightlines else {
+            return (0..self.players.len())
+                .map(|viewer| !(1 << viewer))
+                .collect();
+        };
+        let carried = self.movers.carried(&self.world);
+        let carried = carried.filter_map(|(mover, by)| {
+            let body = self.world.body(self.movers.entity(mover.into())?).ok()?;
+            let place = body.motion.end();
+            let bounds = Bounds {
+                min: body.bounds.min + place,
+                max: body.bounds.max + place,
+            };
+            Some((by, bounds))
+        });
+        let carried: Vec<(PlayerId, Bounds)> = carried.collect();
+        let someone = |player: &Player| {
+            let carried = carried.iter().find(|(by, _)| *by == player.id);
+            Someone::new(
+                player.id,
+                &player.state,
+                sightlines::velocity(player.track.iter()),
+                self.world.held(player.id).is_some(),
+                carried.map(|(_, bounds)| *bounds),
+            )
+        };
+        let players = self.players.iter();
+        let players: Vec<_> = players.map(|p| p.as_ref().map(someone)).collect();
+        sightlines.find(self.tick, &players)
     }
 
     /// The sounds in the animations of all players since the last snapshot, and whose they
@@ -1136,7 +1177,7 @@ impl Server {
             .iter()
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
-        let seen: Vec<u32> = (0..self.players.len()).map(|id| self.seen_by(id)).collect();
+        let seen = self.seen_by_each();
         let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
@@ -1158,17 +1199,6 @@ impl Server {
             let is_shown = |mover: u16| shown.iter().any(|(other, _)| *other == mover);
             let hidden = carried.iter().map(|(mover, _)| *mover);
             let hidden: Vec<u16> = hidden.filter(|mover| !is_shown(*mover)).collect();
-            let known = others.iter().fold(0, |known, other| known | 1 << other.id);
-            let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
-            let ears = player.state.eye();
-            let heard = player.unseen.hear(self.tick, ears, known, by_others);
-            for steps in heard.chunks(MAX_STEPS) {
-                let message = ToClient::Steps {
-                    session: player.session,
-                    steps: steps.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
             let base = player.known.base(self.tick);
             let before = |id| base?.others.iter().find(|other| other.id == id);
             let changes = others.iter().map(|now| Change::new(before(now.id), now));
@@ -1195,6 +1225,7 @@ impl Server {
             player.add_shared(&mut snapshot, &mut news, 4);
             player.add_motions(&mut snapshot, &moved, &hidden);
             player.add_shared(&mut snapshot, &mut news, 1);
+            let known = others.iter().fold(0, |known, other| known | 1 << other.id);
             player.known.send(Sent {
                 tick: self.tick,
                 others,
@@ -1211,6 +1242,9 @@ impl Server {
             packets.push((player.address, message));
             outbox.add_effects(session, &self.effects.shown_to(player.id));
             outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
+            let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
+            let steps = player.unseen.hear(self.tick, eye, known, by_others);
+            outbox.add_steps(session, steps, eye);
             outbox.add_flights(session, &flights, self.tick, eye);
             outbox.add_bursts(session, bursts, eye);
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {

@@ -33,6 +33,8 @@ const MAX_PLANES: usize = 24;
 /// Samples on a plane, and the closest that they are, in metres.
 const SAMPLES: f64 = 512.0;
 const MIN_STEP: f64 = 0.2;
+/// How far inside of the map its outer sides are checked for openings, in metres.
+const INSIDE: f64 = 1e-3;
 /// Openings on one plane. More are joined.
 const MAX_PIECES: usize = 16;
 /// How often a sample may be compared with a shape, for the whole map. That is
@@ -85,6 +87,9 @@ pub struct Split {
     /// For each area, whether players can be there.
     pub areas: Vec<bool>,
     pub openings: Vec<Opening>,
+    /// Whether walls cover all of each outer side of the map: the lowest x, y and z, and
+    /// then the highest.
+    pub closed: [bool; 6],
 }
 
 pub fn split(bounds: (DVec3, DVec3), occluders: &[&Brush], space: &Space) -> Split {
@@ -192,18 +197,15 @@ struct Splitter<'a> {
 impl Splitter<'_> {
     fn split(&mut self, bounds: (DVec3, DVec3)) -> Split {
         let axes = [DVec3::X, DVec3::Y, DVec3::Z].into_iter();
-        let walls = axes.flat_map(|normal| {
-            [
-                Plane {
-                    normal,
-                    distance: bounds.0.dot(normal),
-                },
-                Plane {
-                    normal: -normal,
-                    distance: -bounds.1.dot(normal),
-                },
-            ]
+        let low = axes.clone().map(|normal| Plane {
+            normal,
+            distance: bounds.0.dot(normal),
         });
+        let high = axes.map(|normal| Plane {
+            normal: -normal,
+            distance: -bounds.1.dot(normal),
+        });
+        let walls: Vec<Plane> = low.chain(high).collect();
         let inside = |p: &DVec3| p.cmpge(bounds.0).all() && p.cmple(bounds.1).all();
         let mut reached = self.space.reached(PLACES);
         let mut unused = self.space.unused(PLACES);
@@ -211,7 +213,7 @@ impl Splitter<'_> {
         unused.retain(inside);
         let mut waiting = VecDeque::from([Cell {
             parent: None,
-            planes: walls.collect(),
+            planes: walls.clone(),
             solids: (0..self.solids.len()).collect(),
             reached,
             unused,
@@ -245,10 +247,22 @@ impl Splitter<'_> {
             }
         }
         let openings = openings(&nodes, &holes);
+        let whole = Cell {
+            parent: None,
+            solids: (0..self.solids.len()).collect(),
+            planes: walls.clone(),
+            reached: Vec::new(),
+            unused: Vec::new(),
+        };
+        let closed = std::array::from_fn(|side| {
+            let inside = walls[side].back_by(-INSIDE);
+            self.holes(&whole, &inside).is_empty()
+        });
         Split {
             nodes,
             areas,
             openings,
+            closed,
         }
     }
 

@@ -57,6 +57,8 @@ const REMEMBERED: usize = 32;
 /// How far in the past other players are shown, in seconds. It covers one lost
 /// snapshot in a row and some unevenness.
 const VIEW_DELAY: f64 = 0.1;
+/// For how long others go on without news, in seconds. It covers two more lost snapshots.
+const MAX_GUESS: f64 = 0.07;
 /// A change in height within one tick that must be a step and not a ramp.
 const STEP: f32 = 0.14;
 const MAX_PACKETS: usize = 256;
@@ -803,7 +805,20 @@ impl Session {
 
 /// Another player at a time. `movers` are where the movers are shown.
 fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
-    seen::between(track, time, |seen| seen.carried(|mover| movers[mover]))
+    let at = |time| seen::between(track, time, |seen| seen.carried(|mover| movers[mover]));
+    let mut figure = at(time)?;
+    let mut latest = track.iter().rev();
+    if let (Some(last), Some(before)) = (latest.next(), latest.next())
+        && time > last.time
+        && last.player.jumps == before.player.jumps
+    {
+        // Snapshots got lost. The player goes on for a moment instead of stopping and
+        // jumping ahead, but not down through the floor.
+        let way = figure.position - at(before.time)?.position;
+        let share = (time - last.time).min(MAX_GUESS) / (last.time - before.time);
+        figure.position += way.with_z(0.0) * share as f32;
+    }
+    Some(figure)
 }
 
 /// Another player who carries something, and where they look.

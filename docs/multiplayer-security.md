@@ -68,6 +68,19 @@ Players see others a moment in the past: as long as packets take there and back,
 - **Whoever is hit** may have just reached cover: with 100 ms there and back, whoever aims still sees them where they were 0.2 seconds ago. This is the price for finding what players aim at.
 - **A changed client** can choose any moment in that half second, for each command. It can hit someone who took cover up to half a second ago, as a player with a slow connection can. It cannot choose where anyone was.
 
+## Who is told where others are
+
+Without a limit, a changed game could show players through walls. So `isotope-server` tells a player nothing about others who are behind walls: neither their place, nor what they do, hold or carry. When it starts, it finds out [what can be seen from where](architecture.md#drawing-only-what-can-be-seen), which takes some seconds at most, and the log says how long it took.
+
+- **Sooner rather than later:** it shows whoever could come into sight within 0.3 seconds, from how fast both move, and half a second longer than needed. So nobody appears late at a corner while packets take less than about 0.2 seconds there and back. Someone who starts from a stand right beside a corner is known to be fast only once their first packets arrive.
+- **By areas:** the server knows which parts of the map see each other, such as rooms, and not every line. A cheater still learns about players who are around the corner in a room that they see a part of. An open landscape with a few houses is almost one area, and hides few. Doors hide nobody, even while they are closed, and nor does anything that can be seen through.
+- **Cameras:** one that follows the player sees around corners, so the server counts from everywhere that the [cameras of the project](projects.md#project-settings) can get. A first person game keeps the most secret. If the server doesn't have a camera that the project names, it shows everyone and logs a warning.
+- **Open edges:** close to a side of the map that walls don't close completely, everyone sees a player.
+- **Steps:** the game of each player makes the sounds of the [animations](models.md#a-file-about-the-animations) of those it knows about. Of someone who is hidden and within 14 metres, the server sends the sounds and where they were, but not whose they are. A changed client could show those places.
+- **What still gives a place away:** sounds, things that fly and bursts are told to everyone near enough or to all, as they are without this. Everyone also knows whether anyone else plays.
+
+A server inside the game, for a game that someone plays alone or that the editor starts, hides nobody. A program of your own calls `Server::hide_unseen`.
+
 ## What the log says
 
 A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. The server never logs addresses, and nothing logs keys.
@@ -79,6 +92,7 @@ A wave of dropped packets gives one event, `dropped packets`, with its length in
 - Reading or changing the traffic, or acting for another player, even for someone who sees all of their packets.
 - A false server, for players who have the fingerprint or were on the real one before.
 - Moving or firing faster by sending more commands.
+- Seeing players through walls that hide whole rooms, on a dedicated server, [with some exceptions](#who-is-told-where-others-are).
 - Losing players to 100,000 junk packets per second, which the tests try.
 
 ## What it does not protect against

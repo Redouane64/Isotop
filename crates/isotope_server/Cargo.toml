@@ -19,6 +19,9 @@ default = ["luau"]
 luau = ["dep:script_luau"]
 
 [dependencies]
+assets.workspace = true
+camera_api.workspace = true
+cameras.workspace = true
 content.workspace = true
 controls.workspace = true
 ctrlc.workspace = true
@@ -28,6 +31,8 @@ game_shared.workspace = true
 hitboxes.workspace = true
 map_api.workspace = true
 map_text.workspace = true
+map_visibility.workspace = true
+material_toml.workspace = true
 mechanisms.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true

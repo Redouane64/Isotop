@@ -341,6 +341,71 @@ fn the_items_of_a_project_do_what_their_scripts_say() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+/// A changed client could show others through walls, so it isn't told about them. Glass
+/// hides nobody.
+#[test]
+fn players_behind_walls_are_kept_secret_but_not_behind_glass() {
+    let parent = std::env::temp_dir().join(format!("isotope-walls-{}", std::process::id()));
+    let write = |file: &str, text: &str| {
+        let file = parent.join("game").join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write(
+        "isotope.toml",
+        "format = 1\nname = 'Walls'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
+        start_map = 'maps/start.map'\ncameras = ['first_person', 'follow']\n",
+    );
+    // Two closed rooms, with a wall between them.
+    let map = "isotope-map 1
+        spawn at 4 4 0
+        spawn at 16 4 0
+        box min -1 -1 -1 max 21 9 0 texture a
+        box min -1 -1 4 max 21 9 5 texture a
+        box min -1 -1 0 max 0 9 4 texture a
+        box min 20 -1 0 max 21 9 4 texture a
+        box min 0 -1 0 max 20 0 4 texture a
+        box min 0 8 0 max 20 9 4 texture a
+        box min 9.5 0 0 max 10.5 8 4 texture pane";
+    write("maps/start.map", map);
+    for (transparency, is_seen) in [("none", false), ("blended", true)] {
+        let material = format!("texture = 'a'\ntransparency = '{transparency}'\n");
+        write("materials/pane.toml", &material);
+        let arguments = ["--project", "game", "--key-folder", "."];
+        let (server, address) = start(SERVER.as_ref(), &parent, &arguments);
+        let [mut a, mut b] = [(); 2].map(|_| {
+            let load_map = |_: &str| {
+                let checksum = game_shared::checksum(map.as_bytes());
+                Ok(((map_text::FORMAT.parse)(map.as_bytes())?, checksum))
+            };
+            let transport = connect(&parent, address);
+            Session::new(
+                transport,
+                address,
+                physics_classic::BACKEND,
+                Box::new(load_map),
+            )
+            .unwrap()
+        });
+        let begin = Instant::now();
+        let (mut met, mut saw) = (0, false);
+        // A second after each knows that the other is there.
+        while met < 200 {
+            let now = begin.elapsed();
+            assert!(now < Duration::from_secs(60), "they never met");
+            for player in [&mut a, &mut b] {
+                player.update(now, Input::default()).unwrap();
+                saw |= !player.figures(now).is_empty();
+            }
+            met += u32::from(!a.is_alone() && !b.is_alone());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(server);
+        assert_eq!(saw, is_seen, "{transparency}");
+    }
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
 #[test]
 fn a_mistake_in_a_project_is_explained() {
     let parent = std::env::temp_dir().join(format!("isotope-wrong-{}", std::process::id()));

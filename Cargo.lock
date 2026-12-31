@@ -1319,6 +1319,7 @@ dependencies = [
  "item_scripts",
  "map_api",
  "map_text",
+ "map_visibility",
  "mechanisms",
  "modules",
  "net_api",
@@ -1840,6 +1841,7 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "map_visibility",
  "material_toml",
  "mechanisms",
  "menus",
@@ -1881,6 +1883,9 @@ dependencies = [
 name = "isotope_server"
 version = "0.1.0"
 dependencies = [
+ "assets",
+ "camera_api",
+ "cameras",
  "commands",
  "content",
  "controls",
@@ -1893,6 +1898,8 @@ dependencies = [
  "isotope_editor",
  "map_api",
  "map_text",
+ "map_visibility",
+ "material_toml",
  "mechanisms",
  "model_gltf",
  "modules",

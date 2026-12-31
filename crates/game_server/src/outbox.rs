@@ -27,13 +27,14 @@ const MAX_PACKETS: usize = 4;
 /// Ticks after which something counts as never told. Clients forget what flies when they
 /// hear nothing of it for twice as long.
 const FORGOTTEN: u32 = 2 * TICKS_PER_SECOND;
-const KINDS: usize = 7;
+const KINDS: usize = 8;
 
 /// Something that is told several times, by what no other one has.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Thing {
     Effect(u32, u8),
     Sound(u32, u8),
+    Step(u32, u8),
     /// With its start, because each bounce begins another one.
     Path(ProjectileId, u32, u8),
     End(ProjectileId),
@@ -104,6 +105,17 @@ impl Outbox {
         self.add_all(MAX_SOUNDS, sounds, |sounds| ToClient::Sounds {
             session,
             sounds: sounds.into_iter().map(Heard::to_played).collect(),
+        });
+    }
+
+    pub fn add_steps(&mut self, session: u64, steps: &[Step], ears: Vec3) {
+        let steps = steps.iter().map(|step| {
+            let thing = Thing::Step(step.tick, step.number);
+            (thing, step.place.distance(ears), step)
+        });
+        self.add_all(MAX_STEPS, steps, |steps| ToClient::Steps {
+            session,
+            steps: steps.into_iter().cloned().collect(),
         });
     }
 
@@ -220,8 +232,9 @@ fn kind(message: &ToClient) -> usize {
         ToClient::Music { .. } => 2,
         ToClient::Effects { .. } => 3,
         ToClient::Sounds { .. } => 4,
-        ToClient::Flights { .. } => 5,
-        _ => 6,
+        ToClient::Steps { .. } => 5,
+        ToClient::Flights { .. } => 6,
+        _ => 7,
     }
 }
 
