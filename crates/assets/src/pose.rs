@@ -42,11 +42,10 @@ impl Pose {
                 *bone = *other;
             }
         }
-        let shapes = self.shapes.iter_mut().zip(&other.shapes);
-        for (index, (weight, other)) in shapes.enumerate() {
-            if !animation.shapes.iter().any(|t| t.shape as usize == index) {
-                *weight = *other;
-            }
+        let own = std::mem::replace(&mut self.shapes, other.shapes.clone());
+        for track in &animation.shapes {
+            let shape = track.shape as usize;
+            self.shapes[shape] = own[shape];
         }
     }
 
