@@ -9,6 +9,7 @@ use assets::{
     Animation, Asset, Attachment, Bone, Importers, Model, Skeleton, Skin, Texture, Track,
     Transform, Values,
 };
+use game_client::item_file::ItemPlace;
 use game_shared::Figure;
 use game_shared::gait::IDLE;
 use glam::{Mat4, Quat, Vec3};
@@ -508,5 +509,47 @@ pub const ANIMATIONS: Target = Target {
         }
         assert!(acts.events(&set, 0.0, 9.0).len() < 1000);
         true
+    },
+};
+
+/// The text file about something to hold.
+pub const ITEM: Target = Target {
+    name: "item",
+    readers: &["game_client::item_file::ItemPlace::parse"],
+    shape: Shape::Text(&[
+        "=",
+        "[",
+        "]",
+        ",",
+        "place",
+        "turn",
+        "0.5",
+        "-1",
+        "nan",
+        "inf",
+        "1e400",
+        "\"1\"",
+        "9223372036854775808",
+    ]),
+    seeds: || {
+        vec![
+            "place = [ 0.2 , 0.5 , -0.3 ]\nturn = -20\n".into(),
+            "turn = 1.5\n".into(),
+        ]
+    },
+    max_len: 1024,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| match ItemPlace::parse(input) {
+        Err(error) => {
+            assert!(!error.message.is_empty() && error.message.chars().count() <= 700);
+            assert!(!error.message.contains(char::is_control));
+            false
+        }
+        Ok(ItemPlace { place, turn }) => {
+            assert!(place.abs().max_element() <= 1.0 && place.y >= 0.1);
+            assert!(turn.abs() <= 180.0);
+            true
+        }
     },
 };

@@ -129,7 +129,14 @@ In code, `Pose::attachment` finds a point by its name.
 
 The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`.
 
-Everyone else sees it, and the player too with a camera that shows them. In first person there are no hands to see yet.
+Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, and moves up when it is taken and down when it is put away. The light on it is that on the player, and it never goes into a wall.
+
+`models/wrench.item.toml` says where `models/wrench.glb` is in first person. Both lines can be left out, and these are the values without the file, which suit a tool that is held upright:
+
+    place = [0.28, 0.5, -0.33]  # Its origin, in metres from the eyes: to the right, ahead and up.
+    turn = 35                   # To the left, in degrees. At 0, its front points ahead.
+
+The first and the last number of `place` go from -1 to 1, the second from 0.1 to 1, and `turn` from -180 to 180. If the file has a mistake, the log says so and nothing in it counts. Models and files are read once for each map that is opened.
 
 A player who holds something does the [action](#a-file-about-the-animations) `hold` as long as no script starts another one, and a player who [carries](maps.md#things-to-push-and-carry) something does `carry`. Without these actions, the arms go on as usual.
 

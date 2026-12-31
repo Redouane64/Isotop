@@ -8,6 +8,8 @@ mod air;
 mod cameras;
 pub mod effects;
 mod glide;
+pub mod hands;
+pub mod item_file;
 pub mod loading;
 pub mod model;
 pub mod movers;
@@ -31,6 +33,7 @@ use cameras::Chosen;
 use content::Found;
 use effects::Effects;
 use glam::{Vec3, vec2};
+use hands::Hands;
 use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
@@ -109,6 +112,7 @@ pub struct Client {
     pieces: Pieces,
     effects: Effects,
     camera: Chosen,
+    hands: Hands,
     held: HashSet<Key>,
     /// The left mouse button is held.
     fires: bool,
@@ -148,6 +152,7 @@ impl Client {
             pieces: Pieces::default(),
             effects: Effects::default(),
             camera: Chosen::new(&config.cameras),
+            hands: Hands::default(),
             held: HashSet::new(),
             fires: false,
             looking: false,
@@ -405,11 +410,17 @@ impl App for Client {
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
-                figures.extend(placement.shows_player.then_some(own_figure));
+                let own = std::slice::from_ref(&own_figure);
+                scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
+                let item = own_figure.item.as_ref();
+                self.hands.follow(item, self.yaw, self.pitch, now);
+                let held = scene.held_draws(&self.hands, &own_figure, eye, &placement, &camera);
+                figures.extend(placement.shows_player.then_some(own_figure));
                 let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
+                draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));
                 (camera, draws)
             }

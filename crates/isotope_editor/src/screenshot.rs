@@ -11,6 +11,7 @@ use commands::{Context, Error, Pictures};
 use content::Found;
 use game_client::crosshair;
 use game_client::effects::Effects;
+use game_client::hands::Hands;
 use game_client::loading::Contents;
 use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
@@ -244,7 +245,10 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             )?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
-            game.play(held, |session, time| {
+            game.play(held, |session, command, time| {
+                let figure = session.own_figure(time, command.yaw);
+                let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
+                now.hands.follow(item, command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
                 now.pieces
                     .follow(session, time, |texture| scene.made_of(texture));
@@ -287,6 +291,7 @@ struct Now {
     movers: Vec<Vec3>,
     /// The player, once there is one.
     figure: Option<Figure>,
+    hands: Hands,
     /// Of what broke.
     pieces: Pieces,
     effects: Effects,
@@ -308,6 +313,7 @@ impl Now {
             time,
             movers: Vec::new(),
             figure: None,
+            hands: Hands::default(),
             pieces: Pieces::default(),
             effects: Effects::default(),
             texts: Vec::new(),
@@ -414,6 +420,9 @@ fn take(
     let posed = scene.pose(figure.as_slice());
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
+    if let Some(figure) = &now.figure {
+        draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
+    }
     if let (Some((body, outlines)), Some(figure)) = (outlines, &figure) {
         draws.extend(outlines.draws(&body.places(figure)));
     }

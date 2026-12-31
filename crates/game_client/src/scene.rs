@@ -4,6 +4,8 @@
 //! What the player sees: the map, and the other players.
 
 use crate::air::{self, Lit};
+use crate::hands::Hands;
+use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
@@ -12,6 +14,7 @@ use crate::view::View;
 use crate::water::{self, Waters};
 use animations::{AnimationSet, Look};
 use assets::{Assets, Model, Texture};
+use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
@@ -39,7 +42,7 @@ pub struct Scene {
     model: Option<Arc<Model>>,
     animations: Arc<AnimationSet>,
     /// What players have held so far. Nothing is drawn for one without a model.
-    items: HashMap<String, Vec<Draw<'static>>>,
+    items: HashMap<String, ShownItem>,
     /// What is behind everything else.
     pub sky: Option<Sky>,
     backdrop: Option<Backdrop>,
@@ -52,6 +55,14 @@ pub struct Scene {
     waters: Waters,
 }
 
+struct ShownItem {
+    draws: Vec<Draw<'static>>,
+    /// The corners of the box around it.
+    bounds: [Vec3; 2],
+    /// In first person.
+    place: ItemPlace,
+}
+
 struct ShownPart {
     /// Kept because a material that changes can need other meshes.
     part: Part,
@@ -61,6 +72,22 @@ struct ShownPart {
     lit: Option<Lit>,
     lightmap: TextureId,
     meshes: Vec<MeshId>,
+}
+
+impl ShownItem {
+    fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
+        self.draws.iter().map(move |part| {
+            let mut material = part.material;
+            if let Material::Model { light: old, .. } = &mut material {
+                *old = light;
+            }
+            Draw {
+                material,
+                transform: place,
+                ..*part
+            }
+        })
+    }
 }
 
 /// The attachment point of the player's model that holds things.
@@ -210,7 +237,7 @@ impl Scene {
                 textures.insert(albedo);
             }
         }
-        for draw in self.items.values().flatten() {
+        for draw in self.items.values().flat_map(|item| &item.draws) {
             meshes.push(draw.mesh);
             if let Material::Model { albedo, .. } = draw.material {
                 textures.insert(albedo);
@@ -359,16 +386,20 @@ impl Scene {
                 continue;
             }
             let name = format!("models/{}.glb", item.name());
-            let mut draws = Vec::new();
+            let mut shown = ShownItem {
+                draws: Vec::new(),
+                bounds: [Vec3::ZERO; 2],
+                place: ItemPlace::load(item.name(), assets),
+            };
             if let Some(model) = animations::usable(&name, assets) {
                 if model.skeleton.is_some() {
                     tracing::warn!(name, "what players hold can't have a skeleton yet");
                 } else {
-                    let shown = crate::model::draws(renderer, &model, STILL)?;
-                    draws.extend(shown);
+                    shown.draws = crate::model::draws(renderer, &model, STILL)?;
+                    shown.bounds = model.bounds().map(Vec3::from);
                 }
             }
-            self.items.insert(item.name().into(), draws);
+            self.items.insert(item.name().into(), shown);
         }
         Ok(())
     }
@@ -376,11 +407,6 @@ impl Scene {
     /// Moves every figure as its animations say, and finds the light on it.
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let pose = |figure: &Figure| {
-            let height = if figure.ducked {
-                DUCKED_HEIGHT / 2.0
-            } else {
-                STANDING_HEIGHT / 2.0
-            };
             let mut grip = None;
             Posed {
                 figure: figure.clone(),
@@ -395,7 +421,7 @@ impl Scene {
                     }
                     pose.matrices(skeleton)
                 }),
-                light: self.light(figure.position + Vec3::Z * height),
+                light: self.light_on(figure),
                 grip,
             }
         };
@@ -479,21 +505,9 @@ impl Scene {
                     }
                 }));
                 let item = f.item.as_ref().and_then(|item| self.items.get(item.name()));
-                let held = item.into_iter().flatten();
-                draws.extend(
-                    held.zip(posed.grip.into_iter().cycle())
-                        .map(|(part, place)| {
-                            let mut material = part.material;
-                            if let Material::Model { light, .. } = &mut material {
-                                *light = posed.light;
-                            }
-                            Draw {
-                                material,
-                                transform: place,
-                                ..*part
-                            }
-                        }),
-                );
+                if let (Some(item), Some(grip)) = (item, posed.grip) {
+                    draws.extend(item.draws(grip, posed.light));
+                }
                 continue;
             }
             let squash = if f.ducked {
@@ -510,6 +524,35 @@ impl Scene {
             }));
         }
         draws
+    }
+
+    /// What a player holds, in first person, to draw together with `draws`. Nothing if
+    /// the camera is not at their eyes. `figure` is the player as others see them.
+    pub fn held_draws(
+        &self,
+        hands: &Hands,
+        figure: &Figure,
+        eye: Vec3,
+        placement: &Placement,
+        camera: &Camera,
+    ) -> Vec<Draw<'static>> {
+        let is_first_person = placement.position == eye && !placement.shows_player;
+        let item = hands.item().filter(|_| is_first_person);
+        let Some(item) = item.and_then(|item| self.items.get(item.name())) else {
+            return Vec::new();
+        };
+        let (playing, set) = (&figure.animations, &self.animations);
+        let place = hands.place(camera, &item.place, item.bounds, playing, set);
+        item.draws(place, self.light_on(figure)).collect()
+    }
+
+    fn light_on(&self, figure: &Figure) -> ModelLight {
+        let height = if figure.ducked {
+            DUCKED_HEIGHT
+        } else {
+            STANDING_HEIGHT
+        };
+        self.light(figure.position + Vec3::Z * height / 2.0)
     }
 
     /// The light on a model whose middle is at a place.
