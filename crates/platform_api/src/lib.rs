@@ -221,6 +221,8 @@ pub struct Icon {
 pub enum PlatformError {
     /// There is no screen to open a window on, for example.
     Unavailable(String),
+    /// The window was open, and the system took it away.
+    Lost,
     App(Box<dyn Error>),
 }
 
@@ -228,6 +230,7 @@ impl fmt::Display for PlatformError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(why) => write!(f, "cannot open a window: {why}"),
+            Self::Lost => f.write_str("the connection to the screen was lost"),
             Self::App(error) => error.fmt(f),
         }
     }

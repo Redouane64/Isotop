@@ -11,6 +11,14 @@ use render_api::*;
 
 pub const BACKEND: Backend = Backend { name: "gl", create };
 
+/// What to say when the library that gives access to OpenGL can't be opened.
+pub const NO_EGL: &str = if cfg!(target_os = "linux") {
+    "the system is missing libEGL.so.1. It is in the package libegl1 on Debian and Ubuntu, \
+     and in libglvnd-egl on Fedora"
+} else {
+    "the system has no library called EGL"
+};
+
 pub struct GlModule;
 
 impl Module for GlModule {

@@ -73,7 +73,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 height: 720,
                 icon: None,
             };
-            platform.run(window, &mut editor).map_err(Error::failed)?;
+            let result = platform.run(window, &mut editor);
+            let logged = result.inspect_err(|error| tracing::error!(%error, "stopped"));
+            logged.map_err(Error::failed)?;
             Ok(Answer::text(String::new()))
         }
     }
