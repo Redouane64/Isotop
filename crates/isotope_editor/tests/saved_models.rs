@@ -22,8 +22,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const DRUM: &[u8] = include_bytes!("../../../examples/showcase/models/drum.glb");
-const PLAYER: &[u8] = include_bytes!("../../../examples/showcase/models/player.glb");
+const DRUM: &[u8] = include_bytes!("../../../test-files/models/drum.glb");
+const PLAYER: &[u8] = include_bytes!("../../../test-files/models/player.glb");
 /// Slow computers can take this long for each step.
 const LATE: Duration = Duration::from_secs(120);
 

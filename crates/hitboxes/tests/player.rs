@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The hitboxes of the default player, `examples/test-level/models/player.glb`.
+//! The hitboxes of the default player, `test-files/models/player.glb`.
 
 use assets::{Assets, Clip, Embedded, Importers, Model, Offset, Playing, Shape};
 use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
 use hitboxes::{Body, BodyPart, Hit};
 
-const PLAYER: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
+const PLAYER: &[u8] = include_bytes!("../../../test-files/models/player.glb");
 const ANIMATIONS: [&str; 14] = [
     "idle",
     "walk",
@@ -33,7 +33,7 @@ fn assets(files: &'static [(&'static str, &'static [u8])]) -> Assets {
 }
 
 fn player() -> (std::sync::Arc<Model>, Body) {
-    const BOXES: &[u8] = include_bytes!("../../../examples/test-level/models/player.hitboxes.toml");
+    const BOXES: &[u8] = include_bytes!("../../../test-files/models/player.hitboxes.toml");
     let assets = assets(&[
         ("models/player.glb", PLAYER),
         ("models/player.hitboxes.toml", BOXES),

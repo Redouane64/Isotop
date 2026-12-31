@@ -6,7 +6,7 @@ use music_ogg::{Music, OggModule};
 
 /// A tone of 440 Hz with one channel, for 0.2 seconds.
 const BEEP: &[u8] = include_bytes!("beep.ogg");
-const THEME: &[u8] = include_bytes!("../../../examples/test-level/music/theme.ogg");
+const THEME: &[u8] = include_bytes!("../../../test-files/music/theme.ogg");
 
 fn all(music: &mut dyn Stream) -> Vec<[i16; 2]> {
     let mut out = Vec::new();

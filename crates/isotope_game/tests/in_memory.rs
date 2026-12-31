@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! `examples/test-level` played from memory, as an exported game does.
+//! A project played from memory, as an exported game does.
 #![cfg(feature = "luau")]
 
 use assets::{Embedded, Entry, Error, Folder, Name, Source, Stamp};
@@ -11,11 +11,49 @@ use modules::Module;
 use platform_api::{Platform, WindowOptions};
 use platform_test::Scripted;
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
+/// Something of each kind that a game reads.
+const FILES: &[(&str, &[u8])] = &[
+    (
+        "isotope.toml",
+        b"format = 1\nname = \"Small\"\nversion = \"1.0.0\"\nauthor = \"Ada\"\nlicense = \"MIT\"\n\
+          start_map = \"maps/start.map\"",
+    ),
+    (
+        "maps/start.map",
+        b"isotope-map 1
+spawn at 0 0 0
+box min -9 -9 -1 max 9 9 0 texture pane
+entity bell",
+    ),
+    ("materials/pane.toml", b"texture = \"glass\""),
+    (
+        "textures/glass.png",
+        include_bytes!("../../../test-files/textures/glass.png"),
+    ),
+    (
+        "scripts/bell.luau",
+        b"entity_type('bell', 'Rings') function tick(self) play_sound('button', self) end",
+    ),
+    (
+        "sounds/button.wav",
+        include_bytes!("../../../test-files/sounds/button.wav"),
+    ),
+    (
+        "models/player.glb",
+        include_bytes!("../../../test-files/models/player.glb"),
+    ),
+    (
+        "models/player.hitboxes.toml",
+        include_bytes!("../../../test-files/models/player.hitboxes.toml"),
+    ),
+    (
+        "weapons/pistol.toml",
+        b"kind = \"bullets\"\nmodel = \"pistol\"",
+    ),
+];
 const MODULES: &[&dyn Module] = &[
     &render_soft::SoftModule,
     &Scripted {
@@ -68,7 +106,7 @@ fn play(source: impl Source + 'static) -> BTreeMap<String, Vec<u8>> {
         project: Some(project),
     };
     let (types, mistakes) = maps.entity_types(&mut modules::assemble(MODULES).unwrap());
-    assert!(types.get("target").is_some() && mistakes.is_empty());
+    assert!(types.get("bell").is_some() && mistakes.is_empty());
     assert!(maps.weapons().0.contains_key("pistol"));
 
     let mut registry = modules::assemble(MODULES).unwrap();
@@ -90,37 +128,20 @@ fn play(source: impl Source + 'static) -> BTreeMap<String, Vec<u8>> {
     std::mem::take(&mut found.lock().unwrap())
 }
 
-/// All files in a folder, named from the project.
-fn files(folder: &Path, prefix: &str, files: &mut Vec<(&'static str, &'static [u8])>) {
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        let name = format!("{prefix}{}", path.file_name().unwrap().to_str().unwrap());
-        match path.is_dir() {
-            true => self::files(&path, &format!("{name}/"), files),
-            false => files.push((name.leak(), std::fs::read(path).unwrap().leak())),
-        }
-    }
-}
-
 #[test]
 fn a_project_in_memory_plays_as_it_does_from_its_folder() {
-    let mut in_memory = Vec::new();
-    files(Path::new(FOLDER), "", &mut in_memory);
-    let from_memory = play(Embedded(in_memory.leak()));
-    for name in [
-        "isotope.toml",
-        "maps/start.map",
-        "scripts/target.luau",
-        "weapons/pistol.toml",
-        "materials/wall.toml",
-        "textures/wall.png",
-        "models/player.glb",
-        "models/player.hitboxes.toml",
-        "sounds/button.wav",
-    ] {
-        assert!(from_memory.contains_key(name), "{name}");
+    let from_memory = play(Embedded(FILES));
+    for (name, _) in FILES {
+        assert!(from_memory.contains_key(*name), "{name}");
     }
-    let from_folder = play(Folder::open(Path::new(FOLDER)).unwrap());
+    let folder = std::env::temp_dir().join(format!("isotope-in-memory-{}", std::process::id()));
+    for (name, bytes) in FILES {
+        let file = folder.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+    let from_folder = play(Folder::open(&folder).unwrap());
+    std::fs::remove_dir_all(folder).unwrap();
     let names = |found: &BTreeMap<String, _>| found.keys().cloned().collect::<Vec<_>>();
     assert_eq!(names(&from_memory), names(&from_folder));
     assert!(from_memory == from_folder, "the contents differ");

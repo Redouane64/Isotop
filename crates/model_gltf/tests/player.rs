@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The default player, `examples/test-level/models/player.glb`.
+//! The default player, `test-files/models/player.glb`.
 
 use assets::{Animation, Clip, Importers, Model, Playback, Playing};
 use glam::{Mat4, Quat, Vec3};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 
-const FILE: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
+const FILE: &[u8] = include_bytes!("../../../test-files/models/player.glb");
 const FRAME: f32 = 1.0 / 30.0;
 
 fn player() -> Model {

@@ -321,36 +321,6 @@ fn the_list_of_functions_is_up_to_date() {
 }
 
 #[test]
-fn the_speed_of_the_test_level_is_shown() {
-    let speed = include_str!("../../../examples/test-level/view-scripts/speed.luau");
-    let mut scripts = scripts(&[speed]);
-    let mut show = |second, speed| {
-        let known = Known {
-            speed,
-            ..Default::default()
-        };
-        scripts.run(known, Duration::from_secs(second));
-        let forms: Vec<_> = scripts.shapes().cloned().collect();
-        let [_, Shape { form: bar, .. }, mark, Shape { form: text, .. }] = &forms[..] else {
-            panic!("{forms:?}");
-        };
-        match (bar, text) {
-            (Form::Box { size }, Form::Text { text, .. }) => {
-                (size.x, mark.offset.x, text.as_str().to_string())
-            }
-            other => panic!("{other:?}"),
-        }
-    };
-    // Falling does not count.
-    assert_eq!(
-        show(0, vec3(0.0, 6.0, -9.0)),
-        (70.0, 70.0, "6.0 m/s".into())
-    );
-    assert_eq!(show(1, vec3(3.0, 0.0, 0.0)), (35.0, 70.0, "3.0 m/s".into()));
-    assert_eq!(show(2, vec3(50.0, 0.0, 0.0)).0, 140.0);
-}
-
-#[test]
 fn the_example_in_the_guide_works() {
     let guide = include_str!("../../../docs/view-scripts.md").replace("\r\n", "\n");
     let code = guide.split("```luau\n").nth(1).unwrap();

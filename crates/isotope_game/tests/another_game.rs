@@ -54,7 +54,7 @@ const FILES: &[(&str, &[u8])] = &[
     ),
     (
         "models/player.glb",
-        include_bytes!("../../../examples/test-level/models/player.glb"),
+        include_bytes!("../../../test-files/models/player.glb"),
     ),
     (
         "music/theme.ogg",

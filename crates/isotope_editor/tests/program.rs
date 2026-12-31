@@ -869,7 +869,7 @@ fn a_player_sees_what_they_hold_the_same_way_every_time() {
     end";
     fs::create_dir_all(agent.0.join("game/scripts")).unwrap();
     fs::write(agent.0.join("game/scripts/giver.luau"), script).unwrap();
-    let wrench = include_bytes!("../../../examples/test-level/models/wrench.glb");
+    let wrench = include_bytes!("../../../test-files/models/wrench.glb");
     fs::create_dir_all(agent.0.join("game/models")).unwrap();
     fs::write(agent.0.join("game/models/wrench.glb"), wrench).unwrap();
     let take = |name: &str| {
@@ -929,16 +929,25 @@ fn a_player_is_seen_from_elsewhere_and_breaks_things() {
     assert!(r > g + 40 && g > b, "{r} {g} {b}");
 }
 
-/// Without mistakes, and nothing in it is skipped.
+/// The only test that may look at the examples, because people change them all the
+/// time: each map can be opened, whatever is in it.
 #[test]
-fn the_example_projects_work() {
-    let agent = Agent::new("example");
+fn every_map_of_the_examples_opens() {
+    let agent = Agent::new("examples");
     let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    for folder in ["showcase", "test-level"] {
-        let project = ["--workspace", examples, "--folder", folder];
-        let compiled = agent.done(&[&["compile-map"], &project[..]].concat());
-        assert_eq!(compiled["warnings"], json!([]));
+    let mut opened = 0;
+    for project in fs::read_dir(examples).unwrap() {
+        let project = project.unwrap();
+        let folder = project.file_name().into_string().unwrap();
+        for map in fs::read_dir(project.path().join("maps")).unwrap() {
+            let map = format!("maps/{}", map.unwrap().file_name().to_str().unwrap());
+            let project = ["--workspace", examples, "--folder", &folder];
+            let fast = ["--map", &map, "--quality", "preview"];
+            agent.done(&[&["compile-map"], &project[..], &fast].concat());
+            opened += 1;
+        }
     }
+    assert!(opened > 0);
 }
 
 #[test]
@@ -1020,7 +1029,7 @@ fn a_model_can_be_looked_at() {
     agent.create_game();
     let models = agent.0.join("game/models");
     fs::create_dir_all(&models).unwrap();
-    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
     fs::write(models.join("drum.glb"), drum).unwrap();
     fs::write(models.join("half.glb"), &drum[..drum.len() / 2]).unwrap();
 
@@ -1036,7 +1045,7 @@ fn a_model_can_be_looked_at() {
     agent.done(&[&below[..], &["--pitch", "60", "--facing=-90"]].concat());
     assert!(agent.picture("game/front.png") != agent.picture("game/below.png"));
 
-    let plant = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let plant = include_bytes!("../../../test-files/models/plant.glb");
     fs::write(models.join("plant.glb"), plant).unwrap();
     let saved = agent.done(&args("models/plant.glb", "game/still.png"));
     assert_eq!(saved["bones"], 5);
@@ -1682,7 +1691,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     ];
     assert_eq!(names, checked);
 
-    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
     for folder in ["game", "other"] {
         fs::create_dir_all(agent.0.join(folder).join("models")).unwrap();
         fs::write(agent.0.join(folder).join("models/drum.glb"), drum).unwrap();

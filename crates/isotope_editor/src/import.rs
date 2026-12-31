@@ -520,7 +520,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     /// A character with 1498 triangles and 22 bones.
-    const PLAYER: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
+    const PLAYER: &[u8] = include_bytes!("../../../test-files/models/player.glb");
     const SETTINGS: &str = "format = 1\nname = \"Game\"\nversion = \"1.0.0\"\nauthor = \"Ada\"\n\
         license = \"MIT\"\nstart_map = \"maps/start.map\"\n";
 

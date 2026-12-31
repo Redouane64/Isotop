@@ -1388,23 +1388,27 @@ fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
         meshes: HashSet::new(),
         textures: HashSet::new(),
     };
-    // Crossfire has a sky from a picture and the default player.
-    let examples = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples"));
-    for (folder, map) in [
-        ("test-level", "maps/start.map"),
-        ("crossfire", "maps/start.map"),
-    ] {
-        let names = modules::names(isotope_editor::MODULES);
-        let project = project::open(&examples.join(folder), &names).unwrap();
-        let maps = content::Maps {
-            project: Some(project),
-        };
-        let importers = modules::assemble(isotope_editor::MODULES)
-            .unwrap()
-            .take()
-            .unwrap();
-        let assets = maps.assets(importers);
-        let map = map_text::parse(&maps.read(map).unwrap()).unwrap();
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
+    let importers = modules::assemble(isotope_editor::MODULES)
+        .unwrap()
+        .take()
+        .unwrap();
+    let folder = assets::Folder::open(files.as_ref()).unwrap();
+    let assets = assets::Assets::new(vec![Box::new(folder)], importers, None);
+    // With a sky from a picture, water, things that move and the default player.
+    let map = map_text::parse(
+        b"isotope-map 1
+sky texture glass
+sun direction 1 1 -1
+spawn at 0 0 0
+box min -4 -4 -0.5  max 4 4 0  texture glass
+box min -4 4 0  max 4 4.5 3  texture bricks
+water min 4 -4 -2  max 8 4 -0.5  texture water
+entity door name gate
+box min -1 2 0  max 1 2.2 2  texture crate  entity gate",
+    )
+    .unwrap();
+    for _ in 0..2 {
         let settings = map_build::Settings::new(map_build::Quality::Preview);
         let contents = Contents::load(&map, &assets, settings, |_| true).unwrap();
         let scene = Scene::new(&mut renderer, contents).unwrap();

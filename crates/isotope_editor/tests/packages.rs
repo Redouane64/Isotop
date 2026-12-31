@@ -120,26 +120,19 @@ fn a_package_is_the_same_on_every_system() {
 }
 
 #[test]
-fn a_new_project_and_the_examples_can_be_packed() {
-    let agent = Agent::new("packages-examples");
+fn a_new_project_can_be_packed() {
+    let agent = Agent::new("packages-new");
     agent.create_game();
-    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let mut folders = vec!["game"];
-    for name in ["game-modes", "menus", "showcase", "test-level"] {
-        copy(&examples.join(name), &agent.0.join(name));
-        folders.push(name);
-    }
-    for folder in folders {
-        let output = format!("{folder}.package");
-        let built = agent.done(&["build-package", "--folder", folder, "--output", &output]);
-        let (_, found) = inspect(&agent, &output);
-        assert_eq!(found["problems"], json!([]), "{folder}");
-        assert_eq!(found["files"], built["files"]);
-        if folder == "test-level" {
-            let left_out = built["left_out"].as_array().unwrap();
-            assert!(left_out.contains(&json!("models/player.blend")), "{built}");
-        }
-    }
+    let built = agent.done(&[
+        "build-package",
+        "--folder",
+        "game",
+        "--output",
+        "game.package",
+    ]);
+    let (_, found) = inspect(&agent, "game.package");
+    assert_eq!(found["problems"], json!([]));
+    assert_eq!(found["files"], built["files"]);
 }
 
 /// As docs/menus.md describes it.
@@ -147,8 +140,8 @@ fn a_new_project_and_the_examples_can_be_packed() {
 fn another_game_can_use_the_menus_of_the_example_as_a_package() {
     let agent = Agent::new("packages-menus");
     agent.create_game();
-    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    copy(&examples.join("menus"), &agent.0.join("menus"));
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("../isotope_game/tests/projects");
+    copy(&projects.join("menus"), &agent.0.join("menus"));
     let package = ["--output", "menus.package"];
     agent.done(&[&["build-package", "--folder", "menus"], &package[..]].concat());
     let package = ["--package", "menus.package"];
@@ -251,9 +244,11 @@ fn a_project_that_would_not_work_for_others_is_not_packed() {
         fs::remove_file(small.join(file)).unwrap();
     }
 
-    // Not a file that the engine reads, so it is not packed and no mistake.
+    // Not files that the engine reads, so they are not packed and no mistake.
+    write(&small, "models/chair.blend", b"for Blender");
     write(&small, "scripts/notes.txt", b"to do");
-    assert_eq!(agent.done(&BUILD)["left_out"], json!(["scripts/notes.txt"]));
+    let left_out = json!(["models/chair.blend", "scripts/notes.txt"]);
+    assert_eq!(agent.done(&BUILD)["left_out"], left_out);
     let first = fs::read(agent.0.join("new.package")).unwrap();
     let (code, error) = agent.json(&BUILD);
     assert_eq!((code, &error["file"]), (1, &json!("new.package")));

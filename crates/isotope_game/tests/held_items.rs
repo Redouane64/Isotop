@@ -20,11 +20,11 @@ use world::Item;
 const FILES: &[(&str, &[u8])] = &[
     (
         "models/player.glb",
-        include_bytes!("../../../examples/test-level/models/player.glb"),
+        include_bytes!("../../../test-files/models/player.glb"),
     ),
     (
         "models/wrench.glb",
-        include_bytes!("../../../examples/test-level/models/wrench.glb"),
+        include_bytes!("../../../test-files/models/wrench.glb"),
     ),
 ];
 
