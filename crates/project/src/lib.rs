@@ -291,7 +291,7 @@ pub fn open_from(
 impl Project {
     /// The cameras that players can choose from, starting with the first, or
     /// `None` if the settings leave that open. `known` are the names of those that
-    /// the program has. A server has none and never asks.
+    /// the program has.
     pub fn cameras(&self, known: &[&str]) -> Result<Option<Vec<&str>>, Error> {
         let Some(cameras) = &self.cameras else {
             return Ok(None);

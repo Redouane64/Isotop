@@ -10,7 +10,7 @@ mod shell;
 
 use assets::Assets;
 use audio_api::Audio;
-use camera_api::{Cameras, FIRST_PERSON};
+use camera_api::Cameras;
 use content::Maps;
 use controls::PlayerControls;
 use game_client::{Client, Companion, LoadMap};
@@ -404,15 +404,14 @@ fn serve(
     Ok((server, address))
 }
 
-/// Those that the project allows. That is first person only unless it says
-/// otherwise, because its maps and rules may count on it.
+/// Those that the project allows.
 fn cameras(registry: &mut Registry, maps: &Maps) -> Result<Cameras, Box<dyn Error>> {
     let cameras: Cameras = registry.take().unwrap_or_default();
     let allowed = match &maps.project {
         Some(project) => project.cameras(&cameras.names())?,
         None => None,
     };
-    Ok(cameras.only(&allowed.unwrap_or(vec![FIRST_PERSON.name]))?)
+    Ok(cameras.allowed(allowed)?)
 }
 
 /// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also
