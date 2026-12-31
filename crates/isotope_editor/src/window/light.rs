@@ -238,8 +238,12 @@ fn color_and_brightness(ui: &mut egui::Ui, draft: &mut Draft) {
 /// `map` says where a new spotlight can shine.
 fn lamp(ui: &mut egui::Ui, draft: &mut Draft, map: &Map) {
     color_and_brightness(ui, draft);
-    let hint = "Where its light ends";
-    number(ui, draft, "radius", 1.0, (0.01..=FAR, 0.1, " m"), hint);
+    ui.horizontal(|ui| {
+        let hint = "Where its light ends";
+        number(ui, draft, "radius", 1.0, (0.01..=FAR, 0.1, " m"), hint);
+        let hint = "How large the shining ball is. A larger one has softer shadows.";
+        number(ui, draft, "size", 0.1, (0.0..=10.0, 0.01, " m"), hint);
+    });
     let is_spot = draft.get("toward").is_some();
     ui.horizontal_wrapped(|ui| {
         let all = ui.radio(!is_spot, "All directions");

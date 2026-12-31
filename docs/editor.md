@@ -122,6 +122,7 @@ Choose **Select** and click the mark of a [light](#move-lights-player-starts-and
 |---|---|
 | Choose a color | Click the color, and then click or drag in the field that opens |
 | Change a number | Drag it to the left or right, or click it, write, and press Enter. Escape leaves it as it was. |
+| Make its shadows softer | Give it a larger `size`: the radius of the shining ball |
 | Make a spotlight | Click **Spotlight**. It shines on what is below at first. `toward` is the place that it points to, and `cone` how wide it shines. **All directions** removes both. |
 | Add the sun, the sky or ambient light | Click its gray row, which begins with **+** |
 | Turn the sun | `compass` is where it stands: 0 is north, which is +Y, and 90 is east. `height` goes from 0 at the horizon to 90 straight above. The sky must be open for it. |
@@ -226,6 +227,7 @@ Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 | Select one | Click its mark. Marks come before shapes, and another click selects what is under it. |
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
+| Turn a player start | Select it and drag **Angle**, or click it to write one. 0 looks towards +X, and 90 towards +Y. |
 | Make water or a ladder of a box | Select it and click **Make water** or **Make ladder**: see [below](#water-and-ladders) |
 | Delete it | Select it and press Delete, or Backspace |
 
@@ -293,7 +295,7 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Select several | [Hold Shift](#change-several-things-together) and click them |
 | Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
-| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
+| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above. For any other angle, drag **Angle**, or click it to write one. Resize the shape first, because the mouse can't do that while it has an angle. Go back to 0 for that. |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
 | Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
 | Cut a shape in two | Choose **Cut**, click the shape if it is not selected yet, and drag a line across it in a 2D view. [More about it](#cut-at-any-angle) |

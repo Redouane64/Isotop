@@ -2009,16 +2009,9 @@ fn text_looks_the_same_whatever_was_written_before() {
     }
 }
 
-/// Once a single shape is selected.
-const MAKE: [f32; 2] = [886.0, OPTIONS];
-/// In the list below it.
-const BUTTON: [f32; 2] = [880.0, OPTIONS + 52.0];
-const DOOR: [f32; 2] = [880.0, OPTIONS + 76.0];
-const LIFT: [f32; 2] = [880.0, OPTIONS + 100.0];
-
-fn make(at: u32, wanted: [f32; 2]) -> Vec<(u32, Event)> {
-    let mut events = left(at, MAKE);
-    events.extend(left(at + 5, wanted));
+fn make(at: u32, wanted: &'static str) -> Vec<(u32, Event)> {
+    let mut events = left(at, on("Make entity"));
+    events.extend(left(at + 5, on(wanted)));
     events
 }
 
@@ -2039,14 +2032,14 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
     events.extend(left(60, on("Select")));
     events.extend(left(65, up([2.25, 0.0])));
     events.extend(drag(70, front([2.25, 1.0]), front([2.25, 2.0])));
-    events.extend(make(85, DOOR));
+    events.extend(make(85, "door"));
     events.extend(left(105, up([-2.0, 0.0])));
     events.extend(left(110, on("0.25 m")));
     events.extend(drag(115, front([-2.0, 1.0]), front([-2.0, 0.25])));
-    events.extend(make(130, LIFT));
+    events.extend(make(130, "lift"));
     events.extend(left(150, TOUCH));
     events.extend(left(160, up([0.75, 1.5])));
-    events.extend(make(165, BUTTON));
+    events.extend(make(165, "button"));
     events.extend(left(185, [87.0, PROPERTIES + 111.0]));
     // In its list of targets.
     events.extend(left(190, [65.0, PROPERTIES + 139.0]));
