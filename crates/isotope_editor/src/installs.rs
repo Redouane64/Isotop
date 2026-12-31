@@ -4,6 +4,7 @@
 //! Commands that put packages into a project and take them out.
 
 use crate::command_line::wrong;
+use crate::groups::read_group;
 use crate::packs::{Needed, needs, problems, script_endings};
 use commands::{Command, Context, Error};
 use content::Maps;
@@ -11,8 +12,8 @@ use map_api::Format;
 use modules::Registry;
 use packages::{Change, Package, in_package};
 use project::{
-    FolderName, Project, ProjectSettings, SettingsFile, Use, UsedPackage, Warning, Workspace,
-    is_from_package, package_file,
+    FolderName, GroupPath, Project, ProjectSettings, SettingsFile, Use, UsedPackage, Warning,
+    Workspace, is_from_package, package_file,
 };
 use schemars::JsonSchema;
 use script_api::MAX_SOURCE_BYTES;
@@ -22,6 +23,8 @@ use std::sync::Arc;
 
 /// Users of a package that a question to the person names. The result has all.
 const MAX_SHOWN: usize = 20;
+/// What a file uses that can't be read.
+const UNKNOWN: &str = "something unknown, because of a mistake there";
 
 pub fn commands() -> [Command; 3] {
     [
@@ -33,8 +36,8 @@ pub fn commands() -> [Command; 3] {
         ),
         Command::may_need_confirmation(
             "remove-package",
-            "Takes a package out of a project. The user must confirm it if maps, materials, \
-             models, scripts or other packages still use it.",
+            "Takes a package out of a project. The user must confirm it if maps, groups, \
+             materials, models, scripts or other packages still use it.",
             remove_package,
         ),
         Command::read_only(
@@ -117,6 +120,7 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
 /// with the rest.
 fn misfit(project: Project) -> Result<Option<project::Error>, Error> {
     let mut problems = Vec::from_iter(project.map_names().err());
+    problems.extend(project.group_names().err());
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let maps = Maps {
         project: Some(project),
@@ -248,8 +252,7 @@ fn users(project: Project, rest: Option<Project>, name: &FolderName) -> Result<V
     for mistake in found.mistakes {
         // Nobody can repair those in a package, and `install-package` checks them.
         if !is_from_package(&mistake.file) && project.package_of(&mistake.file).is_none() {
-            let message = "something unknown, because of a mistake there";
-            add(&mistake.file, mistake.line, message.into());
+            add(&mistake.file, mistake.line, UNKNOWN.into());
         }
     }
     for Use { file, line, name } in found.uses {
@@ -259,11 +262,26 @@ fn users(project: Project, rest: Option<Project>, name: &FolderName) -> Result<V
     }
     let mut registry: Registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let format: Format = registry.take().map_err(Error::failed)?;
-    for map in project.map_names()? {
-        let Some(file) = own.place_outside(&map) else {
-            continue;
-        };
-        let Ok(map) = (format.parse)(&project.read_map(&map)?) else {
+    let mut names_or_none = |names: Result<Vec<String>, project::Error>| {
+        names.unwrap_or_else(|error| {
+            add(&error.file, None, UNKNOWN.into());
+            Vec::new()
+        })
+    };
+    let map_names = names_or_none(project.map_names());
+    let group_names = names_or_none(project.group_names());
+    let mut maps = Vec::new();
+    for file in map_names {
+        let map = (format.parse)(&project.read_map(&file)?);
+        maps.extend(map.ok().map(|map| (file, map)));
+    }
+    for file in group_names {
+        let group = GroupPath::new(&file).map(|name| read_group(&project, &name, format));
+        let group = group.and_then(Result::ok);
+        maps.extend(group.map(|group| (file, group.map().clone())));
+    }
+    for (file, map) in maps {
+        let Some(file) = own.place_outside(&file) else {
             continue;
         };
         for entity in &map.entities {
