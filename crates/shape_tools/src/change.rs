@@ -305,13 +305,13 @@ impl Step {
 }
 
 /// Something on a line of the map.
-struct Thing<'a> {
-    shape: ShapeLine<'a>,
+pub struct Thing<'a> {
+    pub shape: ShapeLine<'a>,
     /// What the map read there, and what the game knows about it.
-    entity: Option<(&'a Entity, &'a [Property])>,
+    pub entity: Option<(&'a Entity, &'a [Property])>,
 }
 
-fn things<'a>(
+pub fn things<'a>(
     lines: &BTreeSet<usize>,
     (map, text): (&'a Map, &'a str),
     types: &'a EntityTypes,
@@ -344,7 +344,7 @@ fn things<'a>(
 
 /// What a value of an entity says about places and directions.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Says {
+pub enum Says {
     /// A corner of its area.
     Corner,
     Place,
@@ -505,7 +505,7 @@ impl Thing<'_> {
     }
 
     /// Which of its values matter here, by their numbers in the line.
-    fn values(&self) -> Vec<(usize, Says)> {
+    pub fn values(&self) -> Vec<(usize, Says)> {
         let Some((entity, known)) = self.entity else {
             return Vec::new();
         };
@@ -534,7 +534,7 @@ impl Thing<'_> {
     }
 
     /// Directions that its line leaves out, so that it has those of its type.
-    fn defaults(&self) -> impl Iterator<Item = (&Property, Says)> {
+    pub fn defaults(&self) -> impl Iterator<Item = (&Property, Says)> {
         let entity = self.entity.into_iter();
         entity.flat_map(|(entity, known)| {
             let is_written = |name: &str| entity.properties.iter().any(|(other, _)| other == name);
@@ -790,7 +790,7 @@ fn with_angle(shape: &ShapeLine, name: &str, old: f64, new: f64) -> Vec<Edit> {
 }
 
 /// With four digits if it is almost that.
-fn angle_text(angle: f64) -> String {
+pub fn angle_text(angle: f64) -> String {
     let short = (angle * 1e4).round() / 1e4;
     number(if (short - angle).abs() < 2e-6 {
         short

@@ -10,6 +10,7 @@ use crate::change::{
 };
 use crate::group::bounds;
 use crate::line::{ShapeLine, number};
+use crate::pull::{Pull, pulls};
 use editor_api::{Gizmo, GizmoKind, Motion, Mouse, Open, Part};
 use glam::{Quat, Vec3};
 use map_api::Map;
@@ -53,6 +54,8 @@ pub struct Things {
     /// None if they have no place.
     pub middle: Option<Vec3>,
     pub gizmo: Option<Gizmo>,
+    /// The handles for single values, if this is only one thing.
+    pub pulls: Vec<Pull>,
     /// Why the gizmo is not of the kind that people chose.
     pub refusal: Option<String>,
     /// Whether they turn only by 90, 180 or 270 degrees.
@@ -111,6 +114,7 @@ impl Things {
             label: label(open, map, &lines, size),
             has_own_axes: self::axes(&lines, open.text, Axes::Own) != Vec3::AXES,
             only_quarters: can.only_quarters,
+            pulls: pulls(open, &lines, &all, middle),
             settings,
             lines,
             all,

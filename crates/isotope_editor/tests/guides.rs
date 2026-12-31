@@ -60,6 +60,13 @@ fn is_purple_at(image: &Image, [x, y]: [f32; 2]) -> bool {
     purple(image, [x - 2, y - 2, x + 3, y + 3]) > 0
 }
 
+/// Whether a handle of the tool is there.
+fn is_orange_at(image: &Image, [x, y]: [f32; 2]) -> bool {
+    let i = (y.round() as usize * 1280 + x.round() as usize) * 4;
+    let [r, g, b] = [0, 1, 2].map(|c| image.rgba[i + c]);
+    r > 240 && (120..150).contains(&g) && b < 70
+}
+
 /// Plays the events, and returns a picture and the map before each of the frames.
 fn play(
     project: &mut Project,
@@ -103,7 +110,8 @@ fn a_spotlight_shows_where_it_shines_and_turns_by_its_handle() {
     let [(before, _), (selected, _), (held, old), (after, new)] = &found[..] else {
         panic!("{} pictures", found.len());
     };
-    let circle = at([LAMP[0], LAMP[1] - 2.5]);
+    // Beside the squares of the tool.
+    let circle = at([LAMP[0] + 1.5, LAMP[1] - 2.0]);
     for view in [ABOVE, FRONT, RIGHT, IN_3D] {
         let [before, selected] = [before, selected].map(|image| purple(image, view));
         assert!(selected > before + 200, "{before}, {selected}, {view:?}");
@@ -161,11 +169,52 @@ fn a_ring_follows_the_form_while_someone_changes_the_radius() {
     // Written, but not yet confirmed.
     events.extend(write(30, on("radius: value"), "1.5"));
     let found = play(&mut project, &[29, 45], events, "guides-form");
-    let ring = |radius: f32| at([LAMP[0], LAMP[1] - radius]);
+    let ring = |radius: f32| at([LAMP[0] + radius * 0.6, LAMP[1] - radius * 0.8]);
     let [(before, _), (held, map)] = &found[..] else {
         panic!("{} pictures", found.len());
     };
     assert!(is_purple_at(before, ring(2.5)) && !is_purple_at(before, ring(1.5)));
     assert!(!is_purple_at(held, ring(2.5)) && is_purple_at(held, ring(1.5)));
     assert_eq!(map, ROOM);
+}
+
+#[test]
+fn the_square_on_the_circle_of_a_lamp_changes_its_radius() {
+    let mut project = Project::with_map("guides-radius", ROOM);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(20, at(LAMP)));
+    let below = |radius: f32| at([LAMP[0], LAMP[1] - radius]);
+    let mut pull = drag(40, below(2.5), below(1.6));
+    let release = pull.pop().unwrap().1;
+    events.extend(pull);
+    events.push((60, release));
+    let found = play(&mut project, &[39, 59, 90], events, "guides-radius");
+    let [(selected, _), (held, old), (_, new)] = &found[..] else {
+        panic!("{} pictures", found.len());
+    };
+    assert!(is_orange_at(selected, below(2.5)) && !is_orange_at(selected, below(1.5)));
+    assert!(is_orange_at(held, below(1.5)) && !is_orange_at(held, below(2.5)));
+    // The circle follows too.
+    let beside = |radius: f32| at([LAMP[0] + radius * 0.6, LAMP[1] - radius * 0.8]);
+    assert!(is_purple_at(selected, beside(2.5)) && is_purple_at(held, beside(1.5)));
+    assert_eq!(old, ROOM);
+    assert_eq!(*new, ROOM.replace("radius 2.5", "radius 1.5"));
+    let which = json!({ "folder": "game", "map": "maps/test.map" });
+    assert_eq!(project.run("undo-map", which)["can_undo"], 0);
+    assert_eq!(project.map(), ROOM);
+}
+
+#[test]
+fn the_label_hides_no_square_that_shows_a_direction() {
+    let map = "isotope-map 1\nspawn at -1 0 0\n\
+        box min -4 -3 -0.5  max 4 3 0  texture tiles\nbox min -4 3 0  max 4 3.2 3  texture tiles\n";
+    let mut project = Project::with_map("guides-facing", map);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(20, at(LAMP)));
+    let found = play(&mut project, &[39], events, "guides-facing");
+    // It is a little further to the right than the red arrow, and as high.
+    let [x, y] = at(LAMP);
+    assert!((110..125).any(|by| is_orange_at(&found[0].0, [x + by as f32, y + 3.0])));
 }

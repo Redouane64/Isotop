@@ -5,7 +5,7 @@
 
 use super::tool::Sight;
 use super::views::{Canvas, REACH};
-use editor_api::{Action, Eye, Form, Gizmo, Mouse, Part, Piece};
+use editor_api::{Action, Eye, Form, Gizmo, Handle, Home, Mouse, Part, Piece};
 use glam::Vec3;
 use ui_egui::egui::{
     Color32, CursorIcon, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2,
@@ -27,6 +27,7 @@ const LABEL: Color32 = Color32::from_rgba_premultiplied(18, 19, 22, 235);
 pub struct InFront {
     pub gizmo: Option<(Gizmo, Option<Part>)>,
     pub label: Option<(Vec3, String)>,
+    pub handles: Vec<Handle>,
 }
 
 impl InFront {
@@ -72,6 +73,15 @@ impl InFront {
             let pieces = gizmo.pieces(eye, reach, lit);
             for pieces in pieces.chunk_by(|a, b| a.part == b.part) {
                 covered |= draw(painter, pieces, &on_screen);
+            }
+        }
+        // The label must not hide one that shows a direction, right past the arrows.
+        for handle in &self.handles {
+            if let Some(Home::Direction(from)) = handle.home
+                && let Some(at) = handle.seen(eye, reach)
+                && let (Some(from), Some(at)) = (on_screen(from), on_screen(at))
+            {
+                covered |= Rect::from_two_pos(from, at).expand(super::guides::HANDLE);
             }
         }
         if let Some((at, text)) = &self.label
