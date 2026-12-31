@@ -17,7 +17,7 @@ The module `net_noise` wraps the transport of a program (`net_api::Secure`), so 
 
 ## How players know the server
 
-A server keeps its secret key in `server.key`, in the folder where it was started, and makes one if there is none. On Linux and macOS only its owner can read it, and the server warns if others can; on Windows the rights of the folder decide. Keep the file secret and take it along when the server moves. At every start, the server logs the fingerprint of the key, which is no secret.
+A server keeps its secret key in `server.key`, in the [folder of whoever runs it](projects.md#player-and-machine-settings), and makes one if there is none. An exported server has its own, in its folder under `games`. `--key-folder` chooses another folder. The server never takes a key from the current folder by itself, because that can be a project from a stranger, who then knows the key; it only warns that one is there. If yours is there from an older version, move it or start with `--key-folder .`, or players are warned about a new key. On Linux and macOS only its owner can read it, and the server warns if others can; on Windows the rights of the folder decide. Keep the file secret and take it along when the server moves. At every start, the server logs the fingerprint of the key, which is no secret.
 
 - **With the fingerprint:** `isotope-game --connect example.org#FINGERPRINT` only joins the server with that key.
 - **Without it:** the first time, the player gets whoever answers. The game remembers the key in `known-servers`, beside the player's settings, and refuses another key at the same address later. It says so, and how to accept the new key if whoever runs the server confirms it. This is how SSH does it.
