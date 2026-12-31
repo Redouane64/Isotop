@@ -62,6 +62,16 @@ fn commands() -> Commands {
             }
             Ok(input)
         }),
+        Command::may_need_confirmation("clear", "Removes all.", |context, _: Text, confirmed| {
+            let pair = context.get_mut::<Pair>()?;
+            if pair.0 > 0 && !confirmed {
+                return Err(Error::NeedsConfirmation {
+                    command: "clear".into(),
+                    reason: Some(format!("there are {}", pair.0)),
+                });
+            }
+            Ok(std::mem::take(pair).0)
+        }),
         Command::changes_project("add", "Adds one.", move |context, input: Text| {
             let mut total = total.lock().unwrap();
             let pair = context.get_mut::<Pair>()?;
@@ -402,6 +412,25 @@ fn a_command_can_find_out_that_someone_has_to_confirm_it() {
         assert!(question.answer(true));
         let result = call.join().unwrap();
         assert_eq!(result["structuredContent"]["text"], "used");
+    });
+}
+
+#[test]
+fn an_answer_counts_only_for_what_the_person_was_told() {
+    let (session, questions) = session_with_person();
+    std::thread::scope(|scope| {
+        session.call("add", json!({}));
+        let call = scope.spawn(|| session.call("clear", json!({})));
+        let question = questions.recv_timeout(SOON).unwrap();
+        assert_eq!(question.input[0], r#"reason: "there are 1""#);
+        // Meanwhile, the agent makes it worse.
+        session.call("add", json!({}));
+        assert!(question.answer(true));
+        let question = questions.recv_timeout(SOON).unwrap();
+        assert_eq!(question.input[0], r#"reason: "there are 2""#);
+        assert!(!call.is_finished());
+        assert!(question.answer(true));
+        assert_eq!(call.join().unwrap()["content"][0]["text"], "2");
     });
 }
 

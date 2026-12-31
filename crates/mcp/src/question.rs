@@ -105,6 +105,8 @@ pub struct Wanted {
     pub command: String,
     pub description: String,
     pub input: Vec<String>,
+    /// The whole reason, if the command does not always need a confirmation.
+    pub reason: Option<String>,
     /// How the agent names its call.
     pub id: Value,
 }
@@ -189,6 +191,7 @@ mod tests {
             command: "delete".into(),
             description: "Deletes.".into(),
             input: Vec::new(),
+            reason: None,
             id: json!(1),
         };
         let soon = || Instant::now() + Duration::from_secs(60);

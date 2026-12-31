@@ -38,7 +38,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 Commands reach only the open project. Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
 
-A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). No command needs this so far, but one from a module can.
+A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `remove-package` needs it if something still uses the package, and commands of modules can need it too.
 
 These limits hold for this connection. Many agents can also run programs and change files by themselves; what they may do there is up to the agent's own settings.
 
@@ -49,7 +49,7 @@ When an agent calls a command that can't be undone, the program asks you first. 
 - **In the window of the editor**, the question appears near the bottom, in front of everything else. Click **Allow** or **Refuse**. The buttons only work after a moment, so that you don't hit them while you click something else. If you come from another program, the first click only brings the window back. No key allows anything.
 - **In the terminal** where you started `--mcp`, write the word with the number that it shows, such as `yes 1`, and press Enter. Enter alone does nothing, and any other text refuses. What an agent wrote starts with `|`.
 
-The agent gets your answer, which counts for that one call only. These also mean no: 50 seconds without an answer, a closed window, an agent that cancels its call, and a program that has no terminal, such as one that an agent or a script started.
+The agent gets your answer, which counts for that one call only. If the reason for the question has changed meanwhile, for example because more maps now use a package, the program asks you again. These also mean no: 50 seconds without an answer, a closed window, an agent that cancels its call, and a program that has no terminal, such as one that an agent or a script started.
 
 There is one question at a time. Other commands go on meanwhile, but another one that needs your permission is refused at once. After a question that you did not allow, 5 seconds pass before there can be another. If an agent keeps asking, turn the connection off.
 
@@ -69,7 +69,7 @@ Whoever has the secret can use the connection until you turn it off. Don't put i
 
 ## For developers
 
-`Server::answer_next` in the crate `mcp` gives each question to the program, which shows it and answers it later. Dropping a `Question` means that there is nobody to ask. In `crates/isotope_editor/src`, `window/question.rs` asks in the window, and `terminal.rs` in the terminal. When the person has answered, the same request is read again, with their permission beside it.
+`Server::answer_next` in the crate `mcp` gives each question to the program, which shows it and answers it later. Dropping a `Question` means that there is nobody to ask. In `crates/isotope_editor/src`, `window/question.rs` asks in the window, and `terminal.rs` in the terminal. When the person has answered, the same request is read again, with their permission beside it if the command still gives the same reason.
 
 The crate `mcp` implements version 2026-07-28 of the [specification](https://modelcontextprotocol.io/specification/2026-07-28), and the handshake of 2025-11-25 and 2025-06-18 for older agents. It offers tools and nothing else. Each request gets one JSON answer; there are no streams, because nothing is sent later.
 

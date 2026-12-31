@@ -390,13 +390,14 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
                 }
                 if *permission == Permission::Unasked {
                     // It can contain names that the agent chose, as the input does.
-                    if let Some(reason) = reason {
+                    if let Some(reason) = &reason {
                         shown.splice(..0, lines(&json!({ "reason": reason })));
                     }
                     *wanted = info.map(|info| Wanted {
                         command,
                         description: info.description.clone(),
                         input: shown,
+                        reason,
                         id: Value::Null,
                     });
                 }
