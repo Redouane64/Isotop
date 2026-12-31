@@ -5,6 +5,7 @@
 
 mod abuse;
 mod effects;
+mod flights;
 mod movers;
 mod sounds;
 mod told;
@@ -12,6 +13,7 @@ mod told;
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts};
 use effects::Effects;
+use flights::Flights;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
 use game_shared::seen::{Seen, between};
@@ -204,6 +206,7 @@ pub struct Server {
     movers: Movers,
     sounds: Sounds,
     effects: Effects,
+    flights: Flights,
     /// What shots at players can hit.
     body: PlayerBody,
     spawns: Vec<Spawn>,
@@ -258,6 +261,7 @@ impl Server {
             movers: Movers::new(&world),
             sounds: Sounds::default(),
             effects: Effects::default(),
+            flights: Flights::default(),
             transport,
             physics: shared,
             world,
@@ -649,6 +653,7 @@ impl Server {
         self.world.step();
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
+        self.flights.step(self.tick, &self.world);
         self.act();
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
@@ -921,6 +926,7 @@ impl Server {
             .iter()
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
+        let flights = self.flights.news(self.tick, &self.world);
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -953,6 +959,13 @@ impl Server {
             if !effects.is_empty() {
                 let session = player.session;
                 packets.push((player.address, ToClient::Effects { session, effects }));
+            }
+            for flights in flights.chunks(MAX_FLIGHTS) {
+                let message = ToClient::Flights {
+                    session: player.session,
+                    flights: flights.to_vec(),
+                };
+                packets.push((player.address, message));
             }
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
                 let message = ToClient::Texts {

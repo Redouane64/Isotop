@@ -4,10 +4,12 @@
 //! What scripts can find out about players and the space around them, and how they
 //! reach players.
 
-use crate::functions::{Host, List, text, unexpected};
+use crate::functions::{Host, List, steps, text, unexpected};
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
-use world::{Effect, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, Sound};
+use world::{
+    Effect, EntityId, Explosion, Item, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Sound,
+};
 
 /// How far away a sound is heard unless the script says so, as for doors.
 const SOUND_RANGE: f64 = 22.0;
@@ -33,6 +35,7 @@ pub fn define(list: &mut List) {
     players(list);
     riders(list);
     space(list);
+    flight(list);
     screen(list);
 }
 
@@ -417,6 +420,119 @@ fn space(list: &mut List) {
     );
 }
 
+fn flight(list: &mut List) {
+    let input = Parameter::new;
+    list.while_running(
+        "launch",
+        "Lets something fly, such as a grenade or a rocket. The first thing that it hits ends its \
+         flight, unless it bounces, and it ends after a minute at the latest. 64 can fly at once, \
+         and then the oldest disappears.",
+        vec![
+            input(
+                "model",
+                Kind::Text,
+                "`grenade` for the model `models/grenade.glb`: small letters, digits, `-` and \
+                 `_`, at most 32. Its front, -Y, points where it flies",
+            ),
+            input("from", Kind::Vector, "Where it starts, outside all shapes"),
+            input(
+                "speed",
+                Kind::Vector,
+                "In metres per second, at most 200 in all",
+            ),
+            input(
+                "damage",
+                Kind::Number,
+                "What it does to whatever it hits, or in the middle of its explosion if it has a \
+                 `radius`. Up to 1000",
+            ),
+            input(
+                "radius",
+                Kind::Number,
+                "How far its explosion reaches in metres, up to 50. It does not explode unless \
+                 given",
+            )
+            .optional(),
+            input(
+                "seconds",
+                Kind::Number,
+                "When it explodes by itself. Only a hit sets it off unless given",
+            )
+            .optional(),
+            input(
+                "bounces",
+                Kind::Bool,
+                "It bounces and comes to rest. Then it needs `seconds` to explode. No unless given",
+            )
+            .optional(),
+            input("falls", Kind::Bool, "Yes unless given").optional(),
+            input(
+                "sound",
+                Kind::Text,
+                "That of the explosion, as in `play_sound`",
+            )
+            .optional(),
+            input(
+                "player",
+                Kind::Player,
+                "Who launches it. It passes through them for the first quarter of a second",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [
+                Value::Text(model),
+                Value::Vector(position),
+                Value::Vector(velocity),
+                Value::Number(damage),
+                radius,
+                seconds,
+                bounces,
+                falls,
+                sound,
+                player,
+            ] = inputs
+            else {
+                return unexpected();
+            };
+            let damage = *damage as f32;
+            let bounces = *bounces == Value::Bool(true);
+            let after_ticks = match seconds {
+                Value::Number(seconds) => Some(steps(&host.world, *seconds)? as u32),
+                _ => None,
+            };
+            let explosion = match radius {
+                Value::Number(_) if bounces && after_ticks.is_none() => {
+                    return Err("what bounces needs `seconds` to explode".into());
+                }
+                Value::Number(radius) => Some(Explosion {
+                    after_ticks,
+                    radius: *radius as f32,
+                    damage,
+                    sound: match sound {
+                        Value::Text(sound) => Some(sound.to_string()),
+                        _ => None,
+                    },
+                }),
+                _ if after_ticks.is_some() => return Err("`seconds` needs a `radius`".into()),
+                _ => None,
+            };
+            host.world.launch(Projectile {
+                model: Item::new(model)?,
+                position: *position,
+                velocity: *velocity,
+                by: host.optional_player(player)?,
+                falls: *falls != Value::Bool(false),
+                bounces,
+                damage: if explosion.is_some() { 0.0 } else { damage },
+                explosion,
+            })?;
+            Ok(vec![])
+        },
+    );
+}
+
 /// What players see besides the world.
 fn screen(list: &mut List) {
     let input = Parameter::new;
@@ -548,7 +664,7 @@ fn screen(list: &mut List) {
                 Value::Text(text) if !text.is_empty() => Some(ScreenText::new(text)?),
                 _ => None,
             };
-            let player = host.shown_to(player)?;
+            let player = host.optional_player(player)?;
             host.world.write(place, text, player);
             Ok(vec![])
         },
@@ -558,12 +674,12 @@ fn screen(list: &mut List) {
 impl Host {
     /// Shows it to one player, or to everyone for `Nothing`.
     fn show(&mut self, effect: Effect, player: &Value) -> Result<Vec<Value>, String> {
-        let player = self.shown_to(player)?;
+        let player = self.optional_player(player)?;
         self.world.show(effect, player);
         Ok(vec![])
     }
 
-    fn shown_to(&self, player: &Value) -> Result<Option<PlayerId>, String> {
+    fn optional_player(&self, player: &Value) -> Result<Option<PlayerId>, String> {
         Ok(match player {
             Value::Player(id) => Some(self.player(*id)?.id),
             _ => None,

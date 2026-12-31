@@ -96,6 +96,7 @@ impl Client {
                 | ToClient::Texts { .. }
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
+                | ToClient::Flights { .. }
                 | ToClient::Bye { .. } => {}
             }
         }

@@ -13,7 +13,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use world::{Effect, ScreenPlace, ScreenText, Sound};
+use world::{Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -230,6 +230,36 @@ pub fn to_client() -> Vec<ToClient> {
             ]
             .map(|(place, text)| (place, ScreenText::new(text).unwrap()))
             .to_vec(),
+        },
+        ToClient::Flights {
+            session: 5,
+            flights: vec![
+                (
+                    ProjectileId(1),
+                    Flight::Path {
+                        path: Path {
+                            from: Vec3::new(1.0, 2.0, 3.0),
+                            velocity: Vec3::new(0.2, 0.0, 0.1),
+                            fall: 0.005,
+                            start: 60,
+                            part: 128,
+                        },
+                        model: Item::new("grenade").unwrap(),
+                        bounces: true,
+                    },
+                ),
+                (
+                    ProjectileId(2),
+                    Flight::End {
+                        tick: 61,
+                        part: 0,
+                        explosion: Some(Blast {
+                            place: Vec3::ONE,
+                            radius: 5.0,
+                        }),
+                    },
+                ),
+            ],
         },
         ToClient::Bye { session: 5 },
     ]

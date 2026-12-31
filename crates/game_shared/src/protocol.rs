@@ -14,8 +14,8 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds, Effects, Texts, Items and Music when
-//!                         there are any
+//!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music and
+//!                         Flights when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -33,10 +33,13 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound, Track};
+use world::{
+    Effect, EffectKind, Item, MAX_SOUNDS, Path, Projectile, ProjectileId, ScreenPlace, ScreenText,
+    Sound, Track,
+};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 15;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -56,6 +59,8 @@ pub const YOU: u8 = u8::MAX;
 pub const MAX_PRESSES: usize = 4;
 /// Effects in one packet. More messages of the greatest length would not fit.
 pub const MAX_EFFECTS: usize = 5;
+/// Flights in one packet. A server sends several packets if there are more.
+pub const MAX_FLIGHTS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -130,6 +135,12 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         track: Option<Track>,
+    },
+    /// What became of things that fly, each in several packets, because some get lost.
+    /// At most [`MAX_FLIGHTS`].
+    Flights {
+        session: u64,
+        flights: Vec<(ProjectileId, Flight)>,
     },
     Bye {
         session: u64,
@@ -260,6 +271,32 @@ pub struct Shown {
     pub effect: Effect,
 }
 
+/// What became of something that flies.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flight {
+    /// It takes this path, until it is told another one or that it ended.
+    Path {
+        path: Path,
+        model: Item,
+        /// As in `world::Projectile`.
+        bounces: bool,
+    },
+    /// Nobody sees it any more, from this tick and this many 256ths of a tick on.
+    End {
+        tick: u32,
+        part: u8,
+        explosion: Option<Blast>,
+    },
+}
+
+/// How an explosion looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blast {
+    pub place: Vec3,
+    /// How far it does damage, in metres.
+    pub radius: f32,
+}
+
 /// Why a packet was not understood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
@@ -329,6 +366,32 @@ impl Writer {
         match motion.path() {
             Some((from, start, ticks)) => w.u8(1).vec3(from).u32(start).u32(ticks),
             None => w.u8(0),
+        }
+    }
+    fn flight(self, (id, flight): &(ProjectileId, Flight)) -> Self {
+        let w = self.u32(id.0);
+        match flight {
+            Flight::Path {
+                path,
+                model,
+                bounces,
+            } => {
+                let w = w.u8(u8::from(*bounces)).u32(path.start).u8(path.part);
+                let w = w.vec3(path.from).vec3(path.velocity).f32(path.fall);
+                w.text(model.name())
+            }
+            Flight::End {
+                tick,
+                part,
+                explosion,
+            } => {
+                let w = w.u8(2 + u8::from(explosion.is_some()));
+                let w = w.u32(*tick).u8(*part);
+                match explosion {
+                    Some(blast) => w.vec3(blast.place).f32(blast.radius),
+                    None => w,
+                }
+            }
         }
     }
 }
@@ -411,6 +474,39 @@ impl<'a> Reader<'a> {
         };
         motion.ok_or(Invalid::Malformed)
     }
+    fn flight(&mut self) -> Result<(ProjectileId, Flight), Invalid> {
+        let id = ProjectileId(self.u32()?);
+        let kind = self.flags(3)?;
+        let (tick, part) = (self.u32()?, self.u8()?);
+        let flight = match kind {
+            0 | 1 => Flight::Path {
+                path: Path {
+                    start: tick,
+                    part,
+                    from: self.vec3()?,
+                    velocity: self.vec3()?,
+                    fall: self.f32()?,
+                },
+                model: Item::new(self.text(Item::MAX_NAME)?).map_err(|_| Invalid::Malformed)?,
+                bounces: kind == 1,
+            },
+            _ => {
+                let blast = |r: &mut Self| {
+                    let (place, radius) = (r.vec3()?, r.f32()?);
+                    let is_right = radius > 0.0 && radius <= Projectile::MAX_RADIUS;
+                    is_right
+                        .then_some(Blast { place, radius })
+                        .ok_or(Invalid::Malformed)
+                };
+                Flight::End {
+                    tick,
+                    part,
+                    explosion: (kind == 3).then(|| blast(self)).transpose()?,
+                }
+            }
+        };
+        Ok((id, flight))
+    }
     fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
         let v = self.u8()?;
         if v & !known == 0 {
@@ -459,6 +555,7 @@ const EFFECTS: u8 = 134;
 const TEXTS: u8 = 135;
 const ITEMS: u8 = 136;
 const MUSIC: u8 = 137;
+const FLIGHTS: u8 = 138;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -683,6 +780,11 @@ impl ToClient {
                 let name = track.as_ref().map_or("", Track::name);
                 Writer::new(MUSIC).u64(*session).u32(*tick).text(name).0
             }
+            Self::Flights { session, flights } => {
+                let w = Writer::new(FLIGHTS).u64(*session);
+                let w = w.u8(flights.len() as u8);
+                flights.iter().fold(w, Writer::flight).0
+            }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
     }
@@ -863,6 +965,12 @@ impl ToClient {
                     name => Some(Track::new(name).map_err(|_| Invalid::Malformed)?),
                 },
             },
+            FLIGHTS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_FLIGHTS)?;
+                let flights = (0..count).map(|_| r.flight()).collect::<Result<_, _>>()?;
+                Self::Flights { session, flights }
+            }
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -1001,8 +1109,83 @@ mod tests {
                 tick: 8,
                 track: None,
             },
+            flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
+            flights(vec![end(None), end(Some(5.0))]),
             ToClient::Bye { session: 3 },
         ]
+    }
+
+    fn flight() -> Flight {
+        Flight::Path {
+            path: Path {
+                from: Vec3::new(1.0, -2.0, 3.0),
+                velocity: Vec3::new(0.1, 0.0, -0.2),
+                fall: 0.005,
+                start: 1000,
+                part: 255,
+            },
+            model: Item::new(&"m".repeat(Item::MAX_NAME)).unwrap(),
+            bounces: true,
+        }
+    }
+
+    fn end(radius: Option<f32>) -> Flight {
+        let place = Vec3::new(1.0, -2.0, 3.0);
+        Flight::End {
+            tick: 7,
+            part: 8,
+            explosion: radius.map(|radius| Blast { place, radius }),
+        }
+    }
+
+    fn flights(flights: Vec<Flight>) -> ToClient {
+        ToClient::Flights {
+            session: 1,
+            flights: (0..).map(ProjectileId).zip(flights).collect(),
+        }
+    }
+
+    #[test]
+    fn flights_that_no_server_can_tell_are_refused() {
+        let decode = |flight| ToClient::decode(&flights(vec![flight]).encode());
+        for radius in [f32::NAN, 0.0, -1.0, 51.0] {
+            assert!(decode(end(Some(radius))).is_err(), "{radius}");
+        }
+        for bad in [f32::NAN, f32::INFINITY, 1e9] {
+            let Flight::Path {
+                path,
+                model,
+                bounces,
+            } = flight()
+            else {
+                unreachable!()
+            };
+            let paths = [
+                Path {
+                    from: Vec3::X * bad,
+                    ..path
+                },
+                Path {
+                    velocity: Vec3::Y * bad,
+                    ..path
+                },
+                Path { fall: bad, ..path },
+            ];
+            for path in paths {
+                let model = model.clone();
+                assert!(
+                    decode(Flight::Path {
+                        path,
+                        model,
+                        bounces
+                    })
+                    .is_err()
+                );
+            }
+        }
+        let mut packet = flights(vec![flight()]).encode();
+        *packet.last_mut().unwrap() = b'/';
+        assert!(ToClient::decode(&packet).is_err());
     }
 
     fn texts(text: &str) -> ToClient {

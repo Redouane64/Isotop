@@ -7,6 +7,8 @@
 mod air;
 mod cameras;
 pub mod effects;
+mod fire;
+pub mod flights;
 mod glide;
 pub mod hands;
 pub mod item_file;
@@ -32,6 +34,7 @@ use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use content::Found;
 use effects::Effects;
+use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
 use loading::Loading;
@@ -110,6 +113,7 @@ pub struct Client {
     loading: Option<Loading>,
     scene: Option<Scene>,
     pieces: Pieces,
+    flights: Shown,
     effects: Effects,
     camera: Chosen,
     hands: Hands,
@@ -150,6 +154,7 @@ impl Client {
             loading: None,
             scene: None,
             pieces: Pieces::default(),
+            flights: Shown::default(),
             effects: Effects::default(),
             camera: Chosen::new(&config.cameras),
             hands: Hands::default(),
@@ -413,6 +418,8 @@ impl App for Client {
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
+                self.flights.follow(&self.session, now);
+                scene.load_projectiles(renderer.as_mut(), &self.assets, &self.flights)?;
                 let item = own_figure.item.as_ref();
                 self.hands.follow(item, self.yaw, self.pitch, now);
                 let held = scene.held_draws(&self.hands, &own_figure, eye, &placement, &camera);
@@ -422,6 +429,7 @@ impl App for Client {
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));
+                draws.extend(scene.flight_draws(Some(&view), &self.flights));
                 (camera, draws)
             }
             _ => {

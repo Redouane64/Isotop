@@ -118,6 +118,25 @@ A grenade that explodes after 3 seconds. The player has 5 and never reloads:
 - Firing an empty weapon reloads it if there is spare ammunition. Otherwise it clicks.
 - Nothing stops a reload, and firing does nothing until it ends. What was left in the magazine is kept.
 
+## Things that fly
+
+Grenades and rockets fly from place to place, so the server moves them and everyone sees them. Weapons don't launch them yet, but a script can, with [`launch`](script-functions.md#launch).
+
+- A thing flies with its front ahead, or tumbles if it bounces. The model is one from the folder `models`, without a skeleton, and gets the light of the place where it is. For hits, it is a box of 10 centimetres, whatever the model looks like.
+- It hits walls, everything in the map that has shapes, and players. It passes through whoever launched it for the first quarter of a second. Later, they can be hit too.
+- One that bounces loses speed each time until it lies on the floor. A lift takes it along, and it falls when what it lies on is gone.
+- Water does not slow it down.
+- It disappears outside the map, after a minute, or when 64 newer ones fly.
+- A saved game keeps it, but not who launched it.
+
+An explosion does all of its damage in its middle and less the further away something is, until nothing is left at its radius. Whoever and whatever is behind a wall is safe. It pushes players and `pushable` things away, and breaks a `breakable`, which any other damage does too. Players near it see a flash and feel it shake, up to 4 times as far as its radius. Its sound is heard up to 100 metres away.
+
+Players have no health yet, so damage does nothing to them but push.
+
 ## For programs
 
 The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a weapon that a player has, and `Gun::step` moves it on by one tick. `directions` says where the pellets of a shot fly, from the tick and the number of the player. Server and client get the same results from the same input on every system, so a client can show a shot before the server confirms it.
+
+`World::launch` in the crate `world` lets a `Projectile` fly. After each step, `World::hits` lists who and what was hit, how much damage it was, and who launched it. The logic of an entity gets its own with `World::take_blow`, and `World::strike` and `World::strike_player` are for other weapons that hit something.
+
+A server does not send where things are, but the path of each from its last bounce on: `world::Path`. Clients calculate the rest. They show it a tenth of a second late, as they do with other players, so that they know of most bounces before they show them.

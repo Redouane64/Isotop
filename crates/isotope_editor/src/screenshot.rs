@@ -11,6 +11,7 @@ use commands::{Context, Error, Pictures};
 use content::Found;
 use game_client::crosshair;
 use game_client::effects::Effects;
+use game_client::flights::Shown;
 use game_client::hands::Hands;
 use game_client::loading::Contents;
 use game_client::outlines::Outlines;
@@ -222,6 +223,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             scene
                 .load_items(renderer.as_mut(), &loaded.assets, now.figure.as_slice())
                 .map_err(Error::failed)?;
+            scene
+                .load_projectiles(renderer.as_mut(), &loaded.assets, &now.flights)
+                .map_err(Error::failed)?;
         }
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
             let shot = &shots[i].2;
@@ -250,6 +254,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
                 now.hands.follow(item, command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
+                now.flights.follow(session, time);
                 now.pieces
                     .follow(session, time, |texture| scene.made_of(texture));
             })?;
@@ -294,6 +299,7 @@ struct Now {
     hands: Hands,
     /// Of what broke.
     pieces: Pieces,
+    flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
     /// Whether the use key is held, if it reaches something.
@@ -315,6 +321,7 @@ impl Now {
             figure: None,
             hands: Hands::default(),
             pieces: Pieces::default(),
+            flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
             usable: None,
@@ -420,6 +427,7 @@ fn take(
     let posed = scene.pose(figure.as_slice());
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
+    draws.extend(scene.flight_draws(Some(&view), &now.flights));
     if let Some(figure) = &now.figure {
         draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
     }

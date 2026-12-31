@@ -208,6 +208,19 @@ end"#,
         )
     },
     example(
+        "launch",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		-- A grenade that explodes after half a second.
+		local _, eyes = player_place(player)
+		local speed = player_speed(player) + player_look(player) * 12
+		launch("grenade", eyes, speed, 100, 5, 0.5, true, true, "explosion", player)
+	end
+end"#,
+        |after| after.sounds == ["explosion"] && after.world.flying().is_empty(),
+    ),
+    example(
         "log",
         r#"function used(self)
 	log("someone used it")
