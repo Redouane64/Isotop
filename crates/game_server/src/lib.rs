@@ -22,7 +22,7 @@ use game_shared::seen::{Seen, between};
 use game_shared::{
     Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use hitboxes::{Body as PlayerBody, Hit};
 use map_api::{Map, Spawn};
 use movers::Movers;
@@ -31,7 +31,7 @@ use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, PlayerState};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -207,6 +207,22 @@ pub struct PlayerHit {
     pub hit: Hit,
 }
 
+/// Someone whom several lines can hit. Their pose is only calculated once.
+struct Target {
+    player: PlayerId,
+    figure: Figure,
+    places: OnceCell<Vec<Mat4>>,
+}
+
+fn targets(figures: impl Iterator<Item = (PlayerId, Figure)>) -> Vec<Target> {
+    let target = |(player, figure)| Target {
+        player,
+        figure,
+        places: OnceCell::new(),
+    };
+    figures.map(target).collect()
+}
+
 pub struct Server {
     transport: Box<dyn Transport>,
     /// The world only looks around in it.
@@ -331,7 +347,8 @@ impl Server {
         to: Vec3,
         except: Option<PlayerId>,
     ) -> Option<PlayerHit> {
-        self.trace_figures(self.figures(), from, to, except)
+        let others = self.figures().filter(|(id, _)| Some(*id) != except);
+        self.trace_targets(&targets(others), from, to)
     }
 
     /// The same, but with the others where this player saw them at the last command
@@ -345,34 +362,23 @@ impl Server {
     ) -> Option<PlayerHit> {
         let mut players = self.players.iter().flatten();
         let view = players.find(|p| p.id == player)?.view;
-        self.trace_as_seen(player, view, from, to)
+        self.trace_targets(&self.targets_as_seen(player, view), from, to)
     }
 
-    /// With the others where this player saw them at `view`.
-    fn trace_as_seen(
-        &self,
-        player: PlayerId,
-        view: f64,
-        from: Vec3,
-        to: Vec3,
-    ) -> Option<PlayerHit> {
+    /// The others where this player saw them at `view`.
+    fn targets_as_seen(&self, player: PlayerId, view: f64) -> Vec<Target> {
         // Clients show movers where they are when the command runs, and those on
         // them there too.
         let place = |mover| self.movers.place(mover).unwrap_or_default();
         let figures = self.figures_at(view, |seen| seen.carried(place));
-        self.trace_figures(figures, from, to, Some(player))
+        targets(figures.filter(|(id, _)| *id != player))
     }
 
-    fn trace_figures(
-        &self,
-        figures: impl Iterator<Item = (PlayerId, Figure)>,
-        from: Vec3,
-        to: Vec3,
-        except: Option<PlayerId>,
-    ) -> Option<PlayerHit> {
-        let others = figures.filter(|(id, _)| Some(*id) != except);
-        let hits = others.filter_map(|(player, figure)| {
-            let hit = self.body.trace(&figure, from, to)?;
+    fn trace_targets(&self, targets: &[Target], from: Vec3, to: Vec3) -> Option<PlayerHit> {
+        let hits = targets.iter().filter_map(|target| {
+            let body = &self.body;
+            let hit = body.trace_again(&target.figure, &target.places, from, to)?;
+            let player = target.player;
             Some(PlayerHit { player, hit })
         });
         hits.min_by(|a, b| a.hit.share.total_cmp(&b.hit.share))

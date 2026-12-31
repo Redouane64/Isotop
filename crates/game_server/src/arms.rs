@@ -110,13 +110,14 @@ impl Server {
                 return self.launch(player, weapon, flight, true, ways(1, 0.0));
             }
         };
+        let targets = self.targets_as_seen(player.id, player.view);
         // Of all pellets together.
         let mut hits: Vec<PlayerHit> = Vec::new();
         for direction in ways {
             let by = direction * range;
             let wall = self.physics.borrow().trace(from, by);
             let free = wall.map_or(1.0, |wall| wall.share);
-            let hit = self.trace_as_seen(player.id, player.view, from, from + by);
+            let hit = self.trace_targets(&targets, from, from + by);
             if let Some(found) = hit.filter(|found| found.hit.share < free) {
                 let (victim, part) = (found.player, part_name(found.hit.part));
                 match (hits.iter_mut()).find(|hit| (hit.victim, hit.part) == (victim, part)) {
