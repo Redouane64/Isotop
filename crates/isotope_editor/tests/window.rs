@@ -411,6 +411,124 @@ fn panels_stay_where_they_were_put() {
     assert!(reopen("", close, "opened") == start.rgba);
 }
 
+#[test]
+fn a_project_that_nothing_can_be_written_to_is_still_shown() {
+    let mut project = Project::new("read-only");
+    let private = project.workspace.join("game/.isotope");
+    let _ = fs::remove_dir_all(&private);
+    // As good as no permission, which would not stop an administrator.
+    fs::write(private, "").unwrap();
+    let mut seen = None;
+    project.open(10, Vec::new(), |_, frame, editor| {
+        if frame == 9 {
+            seen = Some(picture(editor));
+        }
+    });
+    // Textures that are missing, on the floor and the wall.
+    let pink = count(&seen.unwrap(), [300, 60, 1280, 600], [160, 0, 160]);
+    assert!(pink > 5000, "{pink}");
+}
+
+#[test]
+fn a_window_that_closes_at_once_keeps_the_last_change() {
+    let mut project = Project::new("closes");
+    let button = |button, pressed| Event::MouseButton { button, pressed };
+    let at = |[x, y]: [f32; 2]| Event::PointerMoved { x, y };
+    let events = vec![
+        (10, at([30.0, 170.0])),
+        (11, button(MouseButton::Left, true)),
+        (12, at([300.0, 300.0])),
+        (13, at([1010.0, 370.0])),
+        (14, button(MouseButton::Left, false)),
+        (15, at(MIDDLE)),
+        (15, button(MouseButton::Right, true)),
+        (15, Event::MouseMoved { dx: 300.0, dy: 0.0 }),
+        (15, Event::CloseRequested),
+    ];
+    let mut start = String::new();
+    let folder = project.workspace.join("game/.isotope");
+    let read = |file: &str| fs::read_to_string(folder.join(file));
+    project.open(30, events, |_, frame, _| {
+        assert!(frame < 16);
+        if frame == 9 {
+            start = read("last-view.toml").unwrap();
+        }
+    });
+    let layout = read("window-layout.toml").expect("the panel that moved");
+    let (left, _) = layout.split_once("\"map\"").unwrap();
+    assert!(!left.contains("Entities"), "{layout}");
+    assert_ne!(read("last-view.toml").unwrap(), start);
+}
+
+#[test]
+fn projects_are_made_and_opened_from_the_window() {
+    let mut project = Project::new("projects");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let write = |at, text: &'static str| text.chars().map(move |c| (at, Event::Typed(c)));
+    const MENU: [f32; 2] = [1160.0, 14.0];
+    let mut events = left(5, MENU);
+    events.extend(left(12, [1000.0, 97.0]));
+    events.extend(write(16, "new"));
+    // Without an author, it is refused, and the menu still has the folder.
+    let create = [927.0, 145.0];
+    events.extend(left(20, create));
+    events.extend(left(25, MENU));
+    events.extend(left(30, [1000.0, 121.0]));
+    events.extend(write(34, "Ada"));
+    events.extend(left(36, create));
+    // Back to the first one.
+    events.extend(left(60, MENU));
+    events.extend(left(65, [1000.0, 42.0]));
+    events.push((70, Event::PointerMoved { x: 700.0, y: 500.0 }));
+    let new = project.workspace.join("new");
+    let mut pictures = Vec::new();
+    project.open(90, events, |_, frame, editor| {
+        if [4, 11, 24, 35, 59, 64, 89].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        assert_eq!(new.join("isotope.toml").exists(), frame > 38, "{frame}");
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/projects-{i}.png"));
+        }
+    }
+    assert!(difference(&pictures[0], &pictures[4]) > 5000);
+    let bottom = [0, 640, 1280, 720];
+    assert!(count(&pictures[2], bottom, [255, 0, 0]) > 20);
+    assert_eq!(count(&pictures[4], bottom, [255, 0, 0]), 0);
+    assert_eq!(difference(&pictures[0], &pictures[6]), 0);
+    // What the window keeps belongs to the project that was open.
+    let view = |folder: &str| {
+        let file = project
+            .workspace
+            .join(folder)
+            .join(".isotope/last-view.toml");
+        fs::read_to_string(file).unwrap()
+    };
+    assert!(view("new").contains("maps/start.map"));
+    assert!(view("game").contains("maps/test.map"));
+}
+
+#[test]
+fn a_tiny_window_with_every_view_still_works() {
+    let mut project = Project::new("tiny");
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    for (i, [width, height]) in [[1, 1], [40, 720], [1280, 30], [1280, 720]]
+        .into_iter()
+        .enumerate()
+    {
+        events.push((10 + 3 * i as u32, Event::Resized { width, height }));
+    }
+    let mut pictures = Vec::new();
+    project.open(30, events, |_, frame, editor| {
+        if [9, 29].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    assert_eq!(difference(&pictures[0], &pictures[1]), 0);
+}
+
 /// How many pixels of a part of the picture have about this color.
 fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
     let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));

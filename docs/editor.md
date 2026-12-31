@@ -19,6 +19,8 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Open another map | Click it in the list |
+| Open another project | Click it under **Project**, which lists those in the same workspace |
+| Make a project | Click **Project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
 | Look at an entity | Click it in the list. That shows its properties, and moves the camera to it if it has shapes. |
 
 ## Arrange the panels
@@ -73,7 +75,7 @@ A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its 
 
 ### Panels of modules
 
-A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They are closed at first, and open on the right. They change things only by asking for commands. The bottom of the window shows the result or the error of the last command, whichever button it came from.
+A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They are closed at first, and open on the right. They change things only by asking for commands. Commands from a panel reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 
 ### Why egui
 

@@ -8,9 +8,17 @@ use serde::{Deserialize, Serialize};
 use crate::values::{Checked, Rule};
 use crate::{NewProject, Workspace, create};
 
-/// `create-project` and `check-project`.
-pub fn commands() -> [Command; 2] {
+/// `list-projects`, `create-project` and `check-project`.
+pub fn commands() -> [Command; 3] {
     [
+        Command::read_only(
+            "list-projects",
+            "Lists the folders of the projects that commands can reach.",
+            |context, _: ListProjects| {
+                let projects = context.get::<Workspace>()?.projects()?;
+                Ok(Projects { projects })
+            },
+        ),
         Command::changes_project(
             "create-project",
             "Creates a project with a map to walk around in. Never changes an existing folder.",
@@ -22,6 +30,15 @@ pub fn commands() -> [Command; 2] {
             check_project,
         ),
     ]
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ListProjects {}
+
+#[derive(Serialize, JsonSchema)]
+struct Projects {
+    /// Names of their folders.
+    projects: Vec<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
