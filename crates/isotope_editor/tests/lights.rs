@@ -218,6 +218,19 @@ fn the_sun_is_added_turned_and_removed() {
 }
 
 #[test]
+fn a_number_that_is_not_confirmed_does_not_keep_the_sun() {
+    let text = format!("{ROOM}sun direction 0 0 -1\n");
+    let mut project = Project::with_map("sun-written", &text);
+    let mut events = left(10, on("Sun"));
+    events.extend(write(20, HEIGHT, "80"));
+    events.extend(left(35, on("Remove")));
+    project.open(50, events, |_, frame, editor| {
+        assert_eq!(editor.refused(), None, "{frame}");
+    });
+    assert_eq!(undo_all(&mut project), [&text, ROOM]);
+}
+
+#[test]
 fn the_sky_gets_other_colors_and_a_picture() {
     let sky = "sky  color 100 150 200 # mild";
     let text = format!("{ROOM}{sky}\n");

@@ -368,7 +368,9 @@ fn sky(ui: &mut egui::Ui, draft: &mut Draft, open: &Open) {
 /// The line that counts, and what it says.
 pub fn find_world<'a>(text: &'a str, wanted: &str) -> Option<(usize, &'a str)> {
     let lines = text.lines().enumerate();
-    let same = lines.filter(|(_, line)| kind(line) == Some(wanted));
+    // It runs in every frame, and only a few lines need a closer look.
+    let same = lines.filter(|(_, line)| line.trim_start().starts_with(wanted));
+    let same = same.filter(|(_, line)| kind(line) == Some(wanted));
     same.last().map(|(i, line)| (i + 1, line))
 }
 
@@ -467,6 +469,10 @@ impl Shown {
         let button = ui.button("Remove");
         let hint = "Takes it out of the map. You can add it again in the list of entities.";
         if button.on_hover_text(hint).clicked() {
+            // What someone wrote just before no longer matters.
+            let is_of_other =
+                |change: &Change| !matches!(change, Change::Values(draft) if draft.line == line);
+            self.lights.changes.retain(is_of_other);
             let text = text.into();
             self.lights.changes.push(Change::Remove { line, text });
             self.lights.world = None;
@@ -491,7 +497,7 @@ impl Shown {
         };
         let label = ui.selectable_label(is_open, label);
         if label.on_hover_text(hint).clicked() {
-            self.entity = None;
+            (self.entity, self.line) = (None, None);
             self.lights.world = (!is_open).then_some(kind);
             if !is_there {
                 self.lights.changes.push(Change::Add { kind, text });
@@ -570,7 +576,11 @@ impl Editor {
             return Ok(());
         }
         let mut lines: Vec<&str> = shown.map_text.lines().collect();
-        lines[line - 1] = &new;
+        // Something else could have been written since the last frame.
+        let Some(old) = lines.get_mut(line - 1) else {
+            return Ok(());
+        };
+        *old = &new;
         self.work = Some(Work::draft(
             shown.workspace.clone(),
             project.clone(),
