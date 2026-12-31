@@ -6,6 +6,7 @@
 use crate::command_line::wrong;
 use crate::groups::read_group;
 use crate::packs::{Needed, needs, problems, script_endings};
+use assets::{Folder, Name, Source};
 use commands::{Command, Context, Error};
 use content::Maps;
 use map_api::Format;
@@ -91,6 +92,9 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
     let mut change = Change::new(&files).map_err(in_folder)?;
     let (replaced, all) = change.check(open()?, &bytes, &endings).map_err(in_folder)?;
 
+    if let Some(problem) = hidden_texture(&files, &open()?) {
+        return Err(in_source(problem).into());
+    }
     let (others, _) = change.without(&about.name, &endings).map_err(in_folder)?;
     let is_needed = |other: &UsedPackage| about.packages.contains_key(&other.name);
     let needed = others.into_iter().filter(is_needed).collect();
@@ -113,6 +117,30 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
         author: about.author.to_string(),
         license: about.license.to_string(),
         file: format!("{folder}/{}", package_file(&about.name)),
+    })
+}
+
+/// A material goes before a texture with its name. So one in a package would silently
+/// replace a texture of the project that has no material.
+fn hidden_texture(project: &Folder, package: &Package<Arc<[u8]>>) -> Option<project::Error> {
+    let has = |name: &str| Name::new(name).is_ok_and(|name| project.stamp(&name).is_some());
+    let names: BTreeSet<&str> = package.files().map(|(name, _)| name.as_str()).collect();
+    names.iter().find_map(|material| {
+        let name = material.strip_prefix("materials/")?.strip_suffix(".toml")?;
+        let texture = format!("textures/{name}.png");
+        // With a texture too, the project replaces only the picture of that material.
+        if names.contains(&*texture) || !has(&texture) || has(material) {
+            return None;
+        }
+        let message = format!("would be shown instead of the project's own {texture}");
+        Some(project::Error {
+            file: material.to_string(),
+            line: None,
+            message,
+            fix: Some(format!(
+                "give the project a {material}, or rename its texture"
+            )),
+        })
     })
 }
 

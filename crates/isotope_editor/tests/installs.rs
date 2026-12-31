@@ -267,8 +267,23 @@ fn the_project_wins_and_packages_that_do_not_fit_are_refused() {
         .map(|name| (&**name, "isotope-group 1\nentity lamp\n"));
     package(&agent, "many", "1.0.0", &many.collect::<Vec<_>>());
     assert_eq!(refused("many")["file"], "game/packages/many.package/groups");
+    // Walls with the project's own picture would suddenly look different.
+    write(&agent, "game/textures/moss.png", "never read here");
+    let material = ("materials/moss.toml", "texture = \"crate\"\n");
+    package(&agent, "moss", "1.0.0", &[material]);
+    let error = refused("moss");
+    assert_eq!(error["file"], "moss.package/materials/moss.toml");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("textures/moss.png")
+    );
     fs::write(agent.0.join("text.package"), "not a package").unwrap();
     assert_eq!(refused("text")["file"], "text.package");
+    // With a material of its own, the project wins as usual.
+    write(&agent, "game/materials/moss.toml", "texture = \"moss\"\n");
+    assert_eq!(install(&agent, "moss").0, 0);
 }
 
 #[test]

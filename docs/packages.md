@@ -48,6 +48,7 @@ A project uses the files of its packages as its own, by the same names: a map wr
 
 - Other content with the name and the version of a package that the project has. A package with another version replaces the old one, newer or not.
 - A package that needs others which are not there in exactly that version, and a version that doesn't suit the packages which need it. The error names both. To change two packages that belong together, remove the one that needs the other, and then install both.
+- A package with a material that the project would then show instead of its own texture with the same name
 - Two packages with the same file or the same entity type, as [below](#who-wins)
 - More than 64 packages, or more scripts and weapons than [a project can have](#who-wins)
 
