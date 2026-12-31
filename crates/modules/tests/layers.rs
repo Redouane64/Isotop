@@ -74,14 +74,17 @@ fn contents(metadata: &Value, name: &str) -> BTreeSet<String> {
     found
 }
 
-/// The way in for coding agents. Exported games are `isotope_game` as well.
+/// The way in for coding agents, and egui with the panels that use it. Exported
+/// games are `isotope_game` as well.
 #[test]
-fn only_the_editor_contains_mcp() {
+fn only_the_editor_contains_mcp_and_panels() {
     let metadata = metadata();
-    let contains = |program| contents(&metadata, program).contains("mcp");
-    assert!(contains("isotope_editor"));
-    assert!(!contains("isotope_game"));
-    assert!(!contains("isotope_server"));
+    for name in ["mcp", "editor_api"] {
+        let contains = |program| contents(&metadata, program).contains(name);
+        assert!(contains("isotope_editor"), "{name}");
+        assert!(!contains("isotope_game"), "{name}");
+        assert!(!contains("isotope_server"), "{name}");
+    }
 }
 
 #[test]

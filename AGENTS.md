@@ -124,6 +124,13 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 2. Add the module, behind a Cargo feature, to `MODULES` in `crates/isotope_editor/src/lib.rs` and `crates/isotope_game/src/lib.rs`.
 3. Pass `crates/isotope_editor/tests/backends.rs`, which compares it with `soft`.
 
+## Add a panel to the editor
+
+1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
+2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
+
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `crates/isotope_editor/tests/panels.rs` has a complete example.
+
 ## Add a function for scripts
 
 Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown.
