@@ -100,6 +100,42 @@ def shatter(seed, seconds, crack, parts, hertz, overtones, fade):
         yield sound
 
 
+def shot(seed, seconds, hertz, crack, boom):
+    """A bang: `crack` and `boom` are how fast its sharp and its deep part die away."""
+    sharp, deep = noise(seed, 0.15), noise(seed + 1, 0.88)
+    for i in range(int(RATE * seconds)):
+        time = i / RATE
+        # The pitch falls as the air calms down.
+        thump = math.sin(math.tau * hertz * (time + 0.03 * (1 - math.exp(-30 * time))))
+        sound = next(sharp) * math.exp(-crack * time) + 3 * next(deep) * math.exp(-boom * time)
+        yield math.tanh(1.5 * (sound + thump * math.exp(-1.5 * boom * time)))
+
+
+def swish(seed, seconds, softness):
+    """Something moves fast through the air."""
+    air = noise(seed, softness)
+    slower = 0.0
+    for i in range(int(RATE * seconds)):
+        value = next(air)
+        # Without its deepest part, which would sound like wind.
+        slower += (value - slower) * 0.03
+        yield (value - slower) * math.sin(math.pi * (i / RATE / seconds) ** 0.7) ** 2
+
+
+def clicks(seed, seconds, parts):
+    """Metal on metal: each part is when, how loud and how high."""
+    hiss = noise(seed, 0.4)
+    for i in range(int(RATE * seconds)):
+        time = i / RATE
+        sound = 0.0
+        for start, loudness, hertz in parts:
+            if time >= start:
+                since = time - start
+                ring = tone(since, hertz, 60) + 0.6 * tone(since, 2.76 * hertz, 90)
+                sound += loudness * (ring + 1.5 * next(hiss) * math.exp(-120 * since))
+        yield sound
+
+
 def save(name, samples, peak):
     """`peak` is from 0 to 1."""
     samples = list(samples)
@@ -126,3 +162,23 @@ save("break-wood", shatter(4, 0.8, 0.6, 14, 210, (1, 2.3, 3.9), 45), 0.7)
 save("break-glass", shatter(5, 1.0, 0.1, 40, 2300, (1, 1.52, 2.21), 28), 0.6)
 save("break-metal", shatter(6, 1.1, 0.5, 9, 340, (1, 2.76, 5.4), 11), 0.6)
 save("break-stone", shatter(7, 0.9, 0.85, 20, 95, (1, 1.7), 55), 0.7)
+save("pistol-shot", shot(9, 0.35, 150, 45, 16), 0.45)
+save("shotgun-shot", shot(11, 0.7, 85, 28, 8), 0.55)
+save("explosion", shot(13, 1.8, 45, 14, 3), 0.6)
+save("swing", swish(15, 0.25, 0.6), 0.35)
+save("throw", swish(16, 0.35, 0.8), 0.3)
+save("click", clicks(17, 0.12, [(0.0, 1, 1700), (0.03, 0.4, 2300)]), 0.35)
+# The magazine goes out and in, and the slide jumps forward.
+save(
+    "pistol-reload",
+    clicks(18, 1.3, [(0.1, 0.6, 900), (0.7, 1, 700), (1.1, 0.7, 1300), (1.18, 1, 1000)]),
+    0.4,
+)
+# Three shells, and then the pump.
+save(
+    "shotgun-reload",
+    clicks(
+        19, 2.2, [(0.2, 0.6, 600), (0.7, 0.6, 640), (1.2, 0.6, 610), (1.75, 1, 420), (1.95, 1, 520)]
+    ),
+    0.4,
+)

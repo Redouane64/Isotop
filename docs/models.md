@@ -156,6 +156,10 @@ Crossfire, Showcase and the test level use the same default player. It stands ab
 | `death` | 1.4 | no | falling on the back, and then lying there |
 | `carry` | 1 | yes | both arms, while carrying something |
 | `hold` | 1 | yes | the right arm, while holding something |
+| `fire` | 0.33 | no | the right arm: a short kick after a shot |
+| `swing` | 0.47 | no | the right arm: a blow with something long |
+| `throw` | 0.6 | no | the right arm: over the shoulder |
+| `reload` | 1.5 | no | both arms: the left hand gets a magazine from the hip |
 
 Its [attachment points](#attachment-points) are `grip.L` and `grip.R`, in the palms.
 
