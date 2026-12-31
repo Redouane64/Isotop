@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_isotope-server");
+/// The key is where the test finds it.
+const KEY_HERE: &[&str] = &["--key-folder", "."];
 
 /// A player on the built-in map.
 fn session(folder: &Path, address: SocketAddr) -> Session {
@@ -38,7 +40,7 @@ fn session(folder: &Path, address: SocketAddr) -> Session {
 #[test]
 fn two_players_meet_on_the_dedicated_server() {
     let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
-    let (server, address) = start(SERVER.as_ref(), &folder);
+    let (server, address) = start(SERVER.as_ref(), &folder, KEY_HERE);
 
     let (mut a, mut b) = (session(&folder, address), session(&folder, address));
     let start = Instant::now();
@@ -72,7 +74,7 @@ fn a_server_that_is_stopped_tells_its_players() {
     for signal in ["INT", "TERM"] {
         let name = format!("isotope-stopped-{signal}-{}", std::process::id());
         let folder = std::env::temp_dir().join(name);
-        let (mut server, address) = start(SERVER.as_ref(), &folder);
+        let (mut server, address) = start(SERVER.as_ref(), &folder, KEY_HERE);
         let mut session = session(&folder, address);
         let start = Instant::now();
         let mut is_sent = false;
@@ -103,10 +105,38 @@ fn a_server_that_is_stopped_tells_its_players() {
     }
 }
 
+/// The current folder can be a project from a stranger, who has a copy of the key in it.
+#[test]
+fn a_key_in_the_current_folder_is_not_used() {
+    let folder = std::env::temp_dir().join(format!("isotope-key-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let planted = ServerKey::load(&folder).unwrap().fingerprint();
+    let (server, address) = start(SERVER.as_ref(), &folder, &[]);
+    let user_folder = folder.join(match () {
+        _ if cfg!(target_os = "macos") => "settings/Library/Application Support/Isotope",
+        _ if cfg!(windows) => "settings/Isotope",
+        _ => "settings/isotope",
+    });
+    assert!(user_folder.join("server.key").exists());
+    assert_ne!(
+        ServerKey::load(&user_folder).unwrap().fingerprint(),
+        planted
+    );
+    let mut session = session(&user_folder, address);
+    let start = Instant::now();
+    while session.player().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(60), "nobody joined");
+        session.update(start.elapsed(), Input::default()).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(server);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_player_does_not_join_a_server_with_another_key() {
     let folder = std::env::temp_dir().join(format!("isotope-false-{}", std::process::id()));
-    let (server, address) = start(SERVER.as_ref(), &folder);
+    let (server, address) = start(SERVER.as_ref(), &folder, KEY_HERE);
     let mut session = Session::new(
         connect_to(&ServerKey::random().unwrap(), address),
         address,
@@ -139,7 +169,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
     /// Slower than this is not a flood: the system could keep it all for a tick.
     const DEADLINE: Duration = Duration::from_secs(20);
     let folder = std::env::temp_dir().join(format!("isotope-flood-{}", std::process::id()));
-    let (server, address) = start(SERVER.as_ref(), &folder);
+    let (server, address) = start(SERVER.as_ref(), &folder, KEY_HERE);
     let over = Arc::new(AtomicBool::new(false));
     let stop = over.clone();
     let flood = move || {
@@ -269,6 +299,31 @@ fn a_port_in_use_is_explained() {
          server. Stop it, or choose another port with --listen"
     );
     assert_eq!(said, [expected]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_without_a_place_for_its_key_says_so() {
+    let folder = std::env::temp_dir().join(format!("isotope-homeless-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let output = command(SERVER.as_ref(), &folder)
+        .args(["--listen", "127.0.0.1:0"])
+        .env_remove("HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .unwrap();
+    let has_key = folder.join("server.key").exists();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(!output.status.success() && !has_key);
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        errors
+            .lines()
+            .last()
+            .unwrap()
+            .ends_with("Choose one with --key-folder"),
+        "{errors}"
+    );
 }
 
 #[test]

@@ -44,7 +44,7 @@ pub struct OnlineNetwork(pub Box<dyn Network>);
 
 /// Encrypts and authenticates what goes through another transport.
 pub trait Secure {
-    /// For a server. Its key is in this folder, and is made if there is none.
+    /// For a server. Its key is in this folder. Both are made if they are missing.
     /// Also returns the key's fingerprint, which players can check.
     fn host(
         &self,
