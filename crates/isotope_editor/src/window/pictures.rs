@@ -4,12 +4,19 @@
 //! The materials and models of the project with small pictures, for whatever shows them. A
 //! thread reads the files, one at a time, and only while something asks for them.
 
+use super::hearing::Hearing;
+use super::limits::Limits;
+use super::listing::Listing;
+use super::model_view::ModelViews;
 use crate::library;
 use crate::maps::load_parts;
 use crate::small_pictures::{Small, small_model};
 use assets::{Assets, Material, Name, Source, Sources, Stamp, Transparency};
 use commands::{Context, Error};
-use editor_api::{Details, Library, MapMaterial, MapModel, ModelDetails};
+use editor_api::{
+    Asset, AssetKind, Details, Library, MapMaterial, MapModel, MissingAsset, ModelDetails,
+    ModelLimits, ModelParts, ModelView, PlayingSound, SoundDetails,
+};
 use packages::LOCK;
 use project::{MAX_SETTINGS_BYTES, Workspace};
 use render_api::Renderers;
@@ -75,6 +82,10 @@ pub struct Pictures {
     /// What was asked for in this frame.
     asked: RefCell<Keys>,
     is_in_view: Cell<bool>,
+    listing: Listing,
+    limits: Limits,
+    views: ModelViews,
+    hearing: Hearing,
 }
 
 struct Work {
@@ -137,6 +148,50 @@ impl Library for Pictures {
             About::Material(_) => None,
         }
     }
+
+    fn model_limits(&self, model: &str) -> Option<&ModelLimits> {
+        self.limits.of(model)
+    }
+
+    fn model_view(&self, view: &ModelView) -> Option<SizedTexture> {
+        self.views.picture(view)
+    }
+
+    fn model_parts(&self, model: &str) -> Option<&ModelParts> {
+        self.views.parts(model)
+    }
+
+    fn assets(&self) -> Option<&[Asset]> {
+        self.listing.assets()
+    }
+
+    fn assets_problem(&self) -> Option<&str> {
+        self.listing.problem()
+    }
+
+    fn missing_assets(&self) -> &[MissingAsset] {
+        self.listing.missing()
+    }
+
+    fn sound_details(&self, kind: AssetKind, name: &str) -> Option<&SoundDetails> {
+        self.listing.sound_details(kind, name)
+    }
+
+    fn play_sound(&self, kind: AssetKind, name: &str) {
+        self.hearing.play(kind, name);
+    }
+
+    fn stop_sound(&self) {
+        self.hearing.stop();
+    }
+
+    fn playing_sound(&self) -> Option<PlayingSound<'_>> {
+        self.hearing.playing()
+    }
+
+    fn sound_problem(&self) -> Option<&str> {
+        self.hearing.problem()
+    }
 }
 
 impl Pictures {
@@ -161,7 +216,10 @@ impl Pictures {
 
     /// Takes over what is ready. Returns whether there was anything.
     pub fn follow(&mut self) -> bool {
-        let mut is_new = false;
+        let mut is_new = self.listing.follow();
+        is_new |= self.limits.follow();
+        is_new |= self.views.follow();
+        is_new |= self.hearing.follow();
         while let Some(work) = &self.work {
             match work.news.try_recv() {
                 Ok(News::Names(names)) => self.names = Some(names),
@@ -186,6 +244,10 @@ impl Pictures {
 
     /// Before a frame.
     pub fn upload(&mut self, context: &egui::Context) {
+        self.listing.upload(context);
+        self.limits.upload(context);
+        self.views.upload(context);
+        self.hearing.upload(context);
         for (key, picture) in self.new.drain(..) {
             let handle = context.load_texture(&key.1, picture.image, TextureOptions::LINEAR);
             self.shown.insert(key, (handle, picture.about));
@@ -194,10 +256,15 @@ impl Pictures {
 
     /// After a frame. Goes on with what panels asked for in it, and ends if none did.
     pub fn go_on(&mut self, workspace: &Path, project: &str) -> std::io::Result<()> {
+        self.listing.go_on(workspace, project)?;
+        self.limits.go_on(workspace, project)?;
+        self.views.go_on(workspace, project)?;
+        self.hearing.go_on(workspace, project)?;
         let asked = self.asked.take();
         if !self.is_in_view.take() {
-            if self.work.is_some() {
-                *self = Self::default();
+            if self.work.take().is_some() {
+                (self.names, self.stopped) = (None, None);
+                (self.shown, self.wanted, self.new) = Default::default();
             }
             return Ok(());
         }
@@ -221,10 +288,15 @@ impl Pictures {
     pub fn is_loading(&self) -> bool {
         let is_ready = |key: &Key| self.shown.contains_key(key);
         let has_files = |names: &Names| names.materials.is_ok();
-        self.work.is_some()
-            && self.stopped.is_none()
-            && self.names.as_ref().is_none_or(has_files)
-            && (self.names.is_none() || !self.wanted.iter().all(is_ready))
+        let is_busy = self.listing.is_loading()
+            || self.limits.is_loading()
+            || self.views.is_loading()
+            || self.hearing.is_loading();
+        is_busy
+            || self.work.is_some()
+                && self.stopped.is_none()
+                && self.names.as_ref().is_none_or(has_files)
+                && (self.names.is_none() || !self.wanted.iter().all(is_ready))
     }
 }
 
