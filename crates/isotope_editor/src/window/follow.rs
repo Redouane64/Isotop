@@ -26,7 +26,7 @@ pub enum News {
         map: Arc<Map>,
         /// The first shape on one of the new lines.
         changed: Option<Bounds>,
-        /// Scripts that were left out.
+        /// Scripts and models that were left out.
         mistakes: Vec<String>,
         known: Known,
     },
@@ -310,6 +310,15 @@ mod tests {
         let more = moved + "box min 5 5 0 max 6 6 1 texture crate\n";
         let [first, full] = places(&prepare_all(&workspace, &more, &last));
         assert_ne!(first, full);
+        let news = prepare_all(&workspace, &(more + "model gone at 1 1 0\n"), &last);
+        let mistakes = news.iter().find_map(|news| match news {
+            News::Map { mistakes, .. } => Some(mistakes),
+            _ => None,
+        });
+        let [mistake] = &mistakes.unwrap()[..] else {
+            panic!("{mistakes:?}");
+        };
+        assert!(mistake.contains("models/gone.glb"), "{mistake}");
         fs::remove_dir_all(workspace).unwrap();
     }
 }

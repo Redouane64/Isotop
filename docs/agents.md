@@ -32,6 +32,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
+- It can place [models](maps.md#models): `list-assets` with the kind `model` says how large each is, a line such as `model chair at 1 2 0` places one, and `compile-map` lists those whose file is missing, with their lines.
 - It can do the same with menus, controls, settings, translations, scripts, weapons, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like.
 - It can translate a game: [`list-texts`](translations.md#find-what-is-missing) says what is missing.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.

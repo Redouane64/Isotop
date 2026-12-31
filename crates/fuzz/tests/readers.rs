@@ -108,6 +108,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build::flickers",
     ),
     (
+        "isotope_editor::maps::other_problems",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
         "editor_api::names::new_name",
         "compares the names in a map that map_text::parse accepted",
     ),

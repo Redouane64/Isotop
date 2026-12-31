@@ -119,6 +119,10 @@ impl<'a> ShapeLine<'a> {
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
+        // The name of a model can be any word, also `at`.
+        if kind == "model" {
+            words.next()?;
+        }
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
         let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
