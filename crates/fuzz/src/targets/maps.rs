@@ -8,7 +8,7 @@ use assets::{Asset, Transparency};
 use editor_api::{Thing, marks};
 use glam::Vec3;
 use map_api::*;
-use map_build::{Level, Part, Quality, Settings, Surface};
+use map_build::{Level, Lit, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
@@ -337,8 +337,11 @@ pub const BUILD: Target = Target {
     name: "map_build",
     readers: &[
         "map_build::build",
+        "map_build::file::describe",
         "map_build::flicker::flickers",
         "map_build::lamps::all",
+        "map_build::relight::Lit::new",
+        "map_build::relight::Lit::relight",
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
         "map_build::solve::Water::all",
@@ -378,6 +381,14 @@ pub const BUILD: Target = Target {
         let mut waters = level.parts.iter().filter_map(|p| p.water);
         assert!(waters.all(|water| map.volumes[water].water().is_some()));
         assert!(Level::decode(&level.encode()).is_ok());
+        let lit = Lit::new(&map, &surfaces, settings.quality, &level);
+        let mut moved = map;
+        for light in &mut moved.lights {
+            light.position.x += 0.5;
+        }
+        if let Ok(level) = lit.relight(&moved, &surfaces, settings.threads, |_| true) {
+            check_level(&level);
+        }
         true
     },
 };

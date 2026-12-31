@@ -9,7 +9,7 @@ use animations::Look;
 use assets::{Assets, Error, Material, Texture, Transparency};
 use content::Found;
 use map_api::{Brush, Map, Volume};
-use map_build::{Level, Quality, Settings};
+use map_build::{Level, Lit, Quality, Settings};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::thread::JoinHandle;
@@ -45,7 +45,39 @@ impl Contents {
         map: &Map,
         assets: &Assets,
         settings: Settings,
+        on_progress: impl FnMut(f32) -> bool,
+    ) -> Result<Self, String> {
+        Self::load_with(map, assets, on_progress, |looks, on_progress| {
+            let level = map_build::light(map, looks, settings, assets, on_progress);
+            level.map_err(|error| error.to_string())
+        })
+    }
+
+    /// Nearly the same in much less time, from the light before some lights moved.
+    /// Fails if anything else is different, too.
+    pub fn relight(
+        map: &Map,
+        assets: &Assets,
+        before: &Lit,
+        threads: usize,
+        on_progress: impl FnMut(f32) -> bool,
+    ) -> Result<Self, String> {
+        Self::load_with(map, assets, on_progress, |looks, on_progress| {
+            let level = before.relight(map, looks, threads, on_progress);
+            level.map_err(String::from)
+        })
+    }
+
+    /// What `relight` needs later. `map` and `quality` are those that were loaded.
+    pub fn lit(&self, map: &Map, quality: Quality) -> Lit {
+        Lit::new(map, &looks(&self.surfaces), quality, &self.level)
+    }
+
+    fn load_with(
+        map: &Map,
+        assets: &Assets,
         mut on_progress: impl FnMut(f32) -> bool,
+        light: impl FnOnce(&[map_build::Surface], &mut dyn FnMut(f32) -> bool) -> Result<Level, String>,
     ) -> Result<Self, String> {
         let mut surfaces = Vec::new();
         let mut bytes = 0;
@@ -67,13 +99,11 @@ impl Contents {
         if bytes > MAX_TEXTURE_BYTES {
             return Err(TOO_MANY_TEXTURES.into());
         }
-        let looks = surfaces.iter();
-        let looks = looks.map(|s| map_build::Surface::new(s.material.get(), s.texture.get()));
-        let looks: Vec<_> = looks.collect();
+        let looks = looks(&surfaces);
         let see_through: Vec<bool> = looks.iter().map(|look| look.is_see_through()).collect();
-        let level = map_build::light(map, &looks, settings, assets, |share| {
+        let level = light(&looks, &mut |share| {
             on_progress(TEXTURE_SHARE + share * (1.0 - TEXTURE_SHARE))
-        });
+        })?;
         let solid = map.brushes.iter();
         let solid = solid.filter(|brush| map_visibility::hides(brush, &see_through));
         Ok(Self {
@@ -82,7 +112,7 @@ impl Contents {
             surfaces,
             player: Look::load(assets),
             sky,
-            level: level.map_err(|error| error.to_string())?,
+            level,
         })
     }
 
@@ -108,6 +138,12 @@ impl Contents {
         }
         problems
     }
+}
+
+fn looks(surfaces: &[Surface]) -> Vec<map_build::Surface> {
+    let looks = surfaces.iter();
+    let looks = looks.map(|s| map_build::Surface::new(s.material.get(), s.texture.get()));
+    looks.collect()
 }
 
 /// A map that is being prepared. The work stops soon after this is dropped.

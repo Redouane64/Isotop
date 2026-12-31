@@ -270,7 +270,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
 }
 
 /// Says which shapes flicker, the worst first.
-fn flickers(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
+pub fn flickers(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
     let found = map_build::flickers(map, &contents.see_through(), &contents.level.visibility);
     let warning = |line, message| Warning {
         file: file.into(),

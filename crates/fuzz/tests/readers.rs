@@ -55,6 +55,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to content::parse",
     ),
     (
+        "isotope_editor::maps::flickers",
+        "leaves the map to map_build::flickers",
+    ),
+    (
         "isotope_editor::window::links::Known::arrows",
         "compares the names in a map that map_text::parse accepted",
     ),
@@ -171,6 +175,14 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "game_client::air::Lit::new",
         "takes a level that Level::decode checked",
+    ),
+    (
+        "game_client::loading::Contents::lit",
+        "leaves the map to map_build::relight",
+    ),
+    (
+        "game_client::loading::Contents::relight",
+        "leaves the map to map_build::relight",
     ),
     (
         "game_client::loading::Contents::load",

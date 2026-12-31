@@ -25,6 +25,15 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Make a project | Click **Project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
 | Look at an entity | Click it in the list. That shows its [properties](#change-an-entity), and moves the camera to it if it has shapes. |
 
+## While the light is calculated
+
+The final light of a large map takes a while. You can go on working meanwhile, and a new change starts it again.
+
+- If only lights changed, you see them in their new place in less than a second in a map such as `examples/test-level`. Until the final light is ready, two things stay as they were: the light that other surfaces reflect, and the light on whatever moves.
+- After any other change, a coarse light comes first.
+- The bottom of the window says how much of the final light is done. **Stop** ends the work, and the window then says that the light is not final. The next change starts it again, and so does opening the project again.
+- With the final light, **Warnings** at the bottom also lists shapes that flicker because their faces are in the same place. Click one to move the camera there. [`compile-map`](commands.md) lists the same ones, and says if the map is open to the outside.
+
 ## Try out the map
 
 Press F5, or click **Play**. The game opens in a window of its own, on the open map and where the camera is. If the camera is closer to the floor than the eyes of a player, you stand on that floor. If there is no room, such as in a wall or outside, you appear at a player start.
@@ -171,7 +180,7 @@ The window can't cut at an angle yet.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `trial.rs` starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `trial.rs` starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

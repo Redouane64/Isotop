@@ -20,7 +20,7 @@ use crate::serve::serve;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
-use follow::{News, Work};
+use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
@@ -98,6 +98,7 @@ pub struct Editor {
     shown: Shown,
     scene: Option<Scene>,
     work: Option<Work>,
+    last_light: LastLight,
     agents: Option<Agents>,
     /// This program, which can also play.
     program: PathBuf,
@@ -146,8 +147,10 @@ struct Shown {
     refused: Option<String>,
     /// The last command, and what it answered.
     result: Option<(String, String)>,
-    warnings: Vec<String>,
+    warnings: Vec<Warning>,
     preparing: Option<&'static str>,
+    /// How much of the final light is calculated, meanwhile.
+    percent: Option<u32>,
     agents: &'static str,
     /// Whether someone tries out a map.
     is_playing: bool,
@@ -186,6 +189,7 @@ enum Ask {
     OpenProject(String),
     CreateProject,
     LookAt(Bounds),
+    StopLight,
     LetAgentsConnect(bool),
 }
 
@@ -228,6 +232,7 @@ impl Opened {
     }
 }
 
+const FINAL_LIGHT: &str = "Preparing the final light";
 const NO_AGENTS: &str = "Agents can't connect.";
 
 impl Editor {
@@ -306,11 +311,13 @@ impl Editor {
                 result: None,
                 warnings: Vec::new(),
                 preparing: None,
+                percent: None,
                 agents: NO_AGENTS,
                 is_playing: false,
             },
             scene: None,
             work: None,
+            last_light: LastLight::default(),
             agents: None,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
@@ -329,6 +336,11 @@ impl Editor {
     /// What went wrong last, as the bottom of the window says it.
     pub fn refused(&self) -> Option<&str> {
         self.shown.refused.as_deref()
+    }
+
+    /// What it is doing, as the bottom of the window says it.
+    pub fn state(&self) -> String {
+        self.shown.doing()
     }
 
     /// The last picture, for tests and coding agents.
@@ -442,6 +454,7 @@ impl Editor {
             project.clone(),
             shown.name.clone(),
             shown.new.clone(),
+            self.last_light.clone(),
         )?);
         Ok(true)
     }
@@ -527,14 +540,15 @@ impl Editor {
                     self.take_map(map, revision, text);
                     let shown = &mut self.shown;
                     shown.changed = changed;
-                    shown.warnings = mistakes;
+                    shown.warnings = mistakes.into_iter().map(Warning::from).collect();
                     shown.preparing = Some("Preparing a preview");
                 }
+                News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
                     let problems = contents.problems().into_iter();
                     let problems = problems.map(|(file, error)| format!("{file}: {error}"));
                     if matches!(quality, Quality::Preview) {
-                        shown.warnings.extend(problems);
+                        shown.warnings.extend(problems.map(Warning::from));
                     }
                     if let Some(renderer) = &mut self.renderer {
                         let renderer = renderer.as_mut();
@@ -544,7 +558,7 @@ impl Editor {
                         }
                     }
                     shown.broken = None;
-                    shown.preparing = Some("Preparing the final light");
+                    shown.preparing = Some(FINAL_LIGHT);
                     if matches!(quality, Quality::Full) {
                         shown.preparing = None;
                         self.work = None;
@@ -557,6 +571,9 @@ impl Editor {
                 }
             }
         }
+        let is_final = self.shown.preparing == Some(FINAL_LIGHT);
+        let percent = self.work.as_ref().filter(|_| is_final).map(Work::percent);
+        is_new |= replace(&mut self.shown.percent, percent);
         let Some(agents) = &self.agents else {
             return Ok(is_new);
         };
@@ -705,6 +722,11 @@ impl Editor {
                     self.look.at(map, bounds);
                     self.views.look_at(bounds);
                 }
+            }
+            Ask::StopLight => {
+                self.work = None;
+                self.shown.percent = None;
+                self.shown.preparing = Some("Stopped before the final light");
             }
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
         }
@@ -923,7 +945,7 @@ impl Shown {
         if !added.tools.0.is_empty() {
             Panel::top("tools").show(ui, |ui| self.tool_bar(ui, added, asks));
         }
-        Panel::bottom("state").show(ui, |ui| self.state(ui));
+        Panel::bottom("state").show(ui, |ui| self.state(ui, asks));
     }
 
     fn play_button(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -1159,7 +1181,15 @@ impl Shown {
         }
     }
 
-    fn state(&self, ui: &mut egui::Ui) {
+    fn doing(&self) -> String {
+        let doing = self.preparing.unwrap_or("Ready");
+        match self.percent {
+            Some(percent) => format!("{doing}: {percent}%"),
+            None => doing.into(),
+        }
+    }
+
+    fn state(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         self.errors(ui);
         if let Some((command, result)) = &self.result {
             ui.collapsing(format!("Result of {command}"), |ui| {
@@ -1173,13 +1203,23 @@ impl Shown {
                 let list = ScrollArea::vertical().max_height(120.0);
                 list.show(ui, |ui| {
                     for warning in &self.warnings {
-                        ui.label(warning);
+                        let Some(place) = warning.place else {
+                            ui.label(&warning.text);
+                            continue;
+                        };
+                        if ui.selectable_label(false, &warning.text).clicked() {
+                            asks.push(Ask::LookAt(place));
+                        }
                     }
                 });
             });
         }
         ui.horizontal(|ui| {
-            ui.label(self.preparing.unwrap_or("Ready"));
+            ui.label(self.doing());
+            // As high as the text, so that nothing moves.
+            if self.percent.is_some() && ui.small_button("Stop").clicked() {
+                asks.push(Ask::StopLight);
+            }
             if self.is_playing {
                 ui.strong("The game is running");
             }
