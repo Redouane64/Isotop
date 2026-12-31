@@ -358,6 +358,7 @@ mod tests {
             folder: "game",
             map_name: "maps/start.map",
             map: Some(&map),
+            text: "",
             revision: "1",
             entity_types: &types,
         };
@@ -464,6 +465,7 @@ mod tests {
             folder: "",
             map_name: "",
             map: None,
+            text: "",
             revision: "",
             entity_types: &types,
         };
