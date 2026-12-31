@@ -341,7 +341,7 @@ impl Project {
     /// The name and text of each file in the folder for scripts, and what is wrong
     /// with the others. Its own come first, and then those of each package, in the
     /// order of their names. A file of a package has a name such as
-    /// `packages/props.package/scripts/club.luau`, which [`is_from_package`] knows.
+    /// `packages/props.package/scripts/lamp.script`, which [`is_from_package`] knows.
     /// Names that start with a dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
         self.read_folder("scripts", MAX_SCRIPTS, max_bytes, text)
