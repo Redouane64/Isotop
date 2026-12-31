@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use crate::commands::field;
 use crate::values::NewFilePath;
-use crate::{Error, FolderName, Problem, Project, open, reason, resolve};
+use crate::{
+    Error, FolderName, Problem, Project, ProjectSettings, SettingsFile, open, reason, resolve,
+};
 
 /// What commands work on. The program puts one in the `commands::Context`. It
 /// does not tell where its folder is, so that no command can go around the limits.
@@ -49,6 +51,25 @@ impl Workspace {
         }
         self.project = Some(name);
         Ok(())
+    }
+
+    /// The folders of all projects that commands may reach, also of those with
+    /// mistakes.
+    pub fn projects(&self) -> Result<Vec<String>, commands::Error> {
+        let fail = |error| Error::new("the folder with the projects", None, reason(&error));
+        let mut projects = Vec::new();
+        for entry in fs::read_dir(&self.folder).map_err(fail)? {
+            let name = entry.map_err(fail)?.file_name();
+            let name = name.to_str().and_then(FolderName::new);
+            if let Some(name) = name
+                && let Ok(folder) = self.folder_of(&name)
+                && folder.join(ProjectSettings::FILE).is_file()
+            {
+                projects.push(name.to_string());
+            }
+        }
+        projects.sort();
+        Ok(projects)
     }
 
     /// Where a project is or would be, if commands may reach it.

@@ -43,6 +43,15 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu", "Panels", Look("opens the menu")),
     ("menu", "checkbox", Look("shows or hides a panel")),
     ("menu", "Reset layout", Look("moves the panels back")),
+    ("projects", "Project", Look("opens the menu")),
+    (
+        "projects",
+        "selectable_label",
+        Look("shows another project; every command takes any project"),
+    ),
+    ("projects", "TextEdit", Look("holds the new folder")),
+    ("projects", "TextEdit", Look("holds the author")),
+    ("projects", "Create", Command("create-project")),
     ("show", "interact", Look("moves a 2D view, or selects")),
 ];
 
@@ -51,6 +60,7 @@ const WAYS: &[&str] = &[
     "button",
     "small_button",
     "menu_button",
+    "MenuButton",
     "checkbox",
     "radio",
     "radio_value",

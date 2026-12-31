@@ -443,6 +443,56 @@ fn a_window_that_closes_at_once_keeps_the_last_change() {
 }
 
 #[test]
+fn projects_are_made_and_opened_from_the_window() {
+    let mut project = Project::new("projects");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let write = |at, text: &'static str| text.chars().map(move |c| (at, Event::Typed(c)));
+    const MENU: [f32; 2] = [1160.0, 14.0];
+    let mut events = left(5, MENU);
+    events.extend(left(12, [1000.0, 97.0]));
+    events.extend(write(16, "new"));
+    // Without an author, it is refused, and the menu still has the folder.
+    let create = [927.0, 145.0];
+    events.extend(left(20, create));
+    events.extend(left(25, MENU));
+    events.extend(left(30, [1000.0, 121.0]));
+    events.extend(write(34, "Ada"));
+    events.extend(left(36, create));
+    // Back to the first one.
+    events.extend(left(60, MENU));
+    events.extend(left(65, [1000.0, 42.0]));
+    events.push((70, Event::PointerMoved { x: 700.0, y: 500.0 }));
+    let new = project.workspace.join("new");
+    let mut pictures = Vec::new();
+    project.open(90, events, |_, frame, editor| {
+        if [4, 11, 24, 35, 59, 64, 89].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        assert_eq!(new.join("isotope.toml").exists(), frame > 38, "{frame}");
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/projects-{i}.png"));
+        }
+    }
+    assert!(difference(&pictures[0], &pictures[4]) > 5000);
+    let bottom = [0, 640, 1280, 720];
+    assert!(count(&pictures[2], bottom, [255, 0, 0]) > 20);
+    assert_eq!(count(&pictures[4], bottom, [255, 0, 0]), 0);
+    assert_eq!(difference(&pictures[0], &pictures[6]), 0);
+    // What the window keeps belongs to the project that was open.
+    let view = |folder: &str| {
+        let file = project
+            .workspace
+            .join(folder)
+            .join(".isotope/last-view.toml");
+        fs::read_to_string(file).unwrap()
+    };
+    assert!(view("new").contains("maps/start.map"));
+    assert!(view("game").contains("maps/test.map"));
+}
+
+#[test]
 fn a_tiny_window_with_every_view_still_works() {
     let mut project = Project::new("tiny");
     let mut events = click(5, 1262.0, 14.0, MouseButton::Left);

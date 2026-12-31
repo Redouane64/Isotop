@@ -641,12 +641,16 @@ fn a_limited_workspace_reaches_only_one_project() {
         .unwrap();
     }
     fs::write(temp.join("file"), "").unwrap();
+    fs::create_dir(temp.join("pictures")).unwrap();
+    let list = run(&temp, "list-projects", json!({})).unwrap();
+    assert_eq!(list, json!({ "projects": ["game", "other"] }));
     let mut workspace = Workspace::new(temp.to_path_buf(), vec![]);
     for wrong in ["gone", "file", "", ".", "..", "game/maps"] {
         workspace.limit_to(wrong).unwrap_err();
     }
     workspace.open("other").unwrap();
     workspace.limit_to("game").unwrap();
+    assert_eq!(workspace.projects().unwrap(), ["game"]);
     workspace.open("game").unwrap();
     let error = workspace.open("other").unwrap_err().to_string();
     assert_eq!(error, "other: is outside the open project");

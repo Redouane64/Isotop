@@ -17,6 +17,7 @@ Then play it with `isotope-game --project my-game`.
 | Command | What it does |
 |---|---|
 | `create-project` | Creates a project with a map to walk around in |
+| `list-projects` | Lists the folders of your projects |
 | `check-project` | Checks its settings, its folders and that the start map exists |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |

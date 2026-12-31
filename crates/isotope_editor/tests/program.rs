@@ -1310,6 +1310,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-entity-types",
         "list-maps",
         "list-materials",
+        "list-projects",
         "read-map",
         "redo-map",
         "reduce-model",
