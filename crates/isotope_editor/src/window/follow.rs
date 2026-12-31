@@ -96,9 +96,13 @@ impl Work {
     ) -> Result<Self, Error> {
         Self::spawn(true, move |news, on_progress| {
             let context = crate::context(workspace);
-            let loaded = load(&context, Some(project), Some(map));
+            let loaded = load(&context, Some(project), Some(map.clone()));
             let assets = loaded.map_err(|error| error.to_string())?.assets;
-            let map = map_text::parse(text.as_bytes()).map_err(|error| error.to_string())?;
+            let parsed = map_text::parse(text.as_bytes());
+            let mut parsed = parsed.map_err(|error| error.to_string())?;
+            // Without their shapes, models would lose their shadows meanwhile.
+            content::place_models(&mut parsed, &assets, &map);
+            let map = parsed;
             let contents = match relit(&map, &assets, &last_light, on_progress) {
                 Some(contents) => contents,
                 None => {
