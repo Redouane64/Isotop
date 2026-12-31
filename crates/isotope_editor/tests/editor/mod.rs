@@ -7,6 +7,7 @@
 
 use commands::{Call, Commands, Context};
 use isotope_editor::window::Editor;
+use modules::Module;
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
 };
@@ -141,7 +142,20 @@ impl Project {
         events: Vec<(u32, Event)>,
         at: impl FnMut(&mut Project, u32, &mut Editor),
     ) {
-        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        self.open_adding(&[], project, frames, events, at);
+    }
+
+    /// With more modules than the editor has.
+    pub fn open_adding(
+        &mut self,
+        added: &[&dyn Module],
+        project: Option<&str>,
+        frames: u32,
+        events: Vec<(u32, Event)>,
+        at: impl FnMut(&mut Project, u32, &mut Editor),
+    ) {
+        let list = [isotope_editor::MODULES, added].concat();
+        let mut registry = modules::assemble(&list).unwrap();
         let commands = isotope_editor::commands(&mut registry).unwrap();
         let workspace = self.workspace.clone();
         let project = project.map(String::from);

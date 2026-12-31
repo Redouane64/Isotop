@@ -10,6 +10,7 @@ mod docking;
 mod files;
 mod flat;
 mod follow;
+mod gizmo;
 mod guides;
 mod light;
 mod links;
@@ -39,6 +40,7 @@ use files::ProjectFiles;
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
+use gizmo::InFront;
 use glam::Vec3;
 use light::Lights;
 use links::Known;
@@ -1193,6 +1195,7 @@ impl App for Editor {
             // The agent may be gone.
             let _ = wanted.answer.send(answer);
         }
+        window.set_pointer(self.egui.pointer_shape());
         renderer.render(&frame)?;
         renderer.present()?;
         // Before a click elsewhere counts, such as on Undo.
@@ -1255,6 +1258,7 @@ impl Shown {
         asks: &mut Vec<Ask>,
     ) -> egui::Rect {
         let mut rest = ui.available_rect_before_wrap();
+        let everything = rest;
         let Some(map) = self.map.clone() else {
             return rest;
         };
@@ -1283,6 +1287,7 @@ impl Shown {
             None => Vec::new(),
         };
         let mut handles = Vec::new();
+        let mut in_front = InFront::default();
         let sight = Sight::new(camera, whole);
         let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
         if let Some(i) = added.chosen {
@@ -1297,6 +1302,10 @@ impl Shown {
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
             tool.handles(&open, &mut handles);
+            in_front = InFront {
+                gizmo: tool.gizmo(&open),
+                label: tool.label(&open),
+            };
             let line = tool.selected(&open);
             self.lights.dragged = tool.dragged_light(&open);
             let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
@@ -1332,9 +1341,10 @@ impl Shown {
             let pointer = &input.pointer;
             pointer.hover_pos().filter(|_| !pointer.any_down())
         });
-        let pointer = pointer.filter(|_| ui.rect_contains_pointer(rest) && !look.is_on);
+        let pointer = pointer.filter(|_| ui.rect_contains_pointer(everything) && !look.is_on);
+        let in_3d = pointer.filter(|at| rest.contains(*at));
         self.marks
-            .draw(&painter, &sight, |mark| self.is_selected(mark), pointer);
+            .draw(&painter, &sight, |mark| self.is_selected(mark), in_3d);
         if let Some(guides) = self.guides(&map) {
             guides.draw(&painter, &sight, &canvases);
         }
@@ -1352,6 +1362,7 @@ impl Shown {
                 canvas.point(at, |painter, at| guides::handle(painter, at, color));
             }
         }
+        in_front.draw(ui, &painter, &sight, &canvases, pointer);
         rest
     }
 

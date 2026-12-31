@@ -8,11 +8,11 @@ mod icons;
 
 use egui::epaint::{ClippedShape, ImageData, Primitive};
 use egui::{
-    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, LayerId, Modifiers, Order,
-    PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2,
-    vec2,
+    ClippedPrimitive, ColorImage, CursorIcon, FontData, FontDefinitions, FontFamily, LayerId,
+    Modifiers, Order, PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta,
+    ViewportId, pos2, vec2,
 };
-use platform_api::{Event, Key, MouseButton};
+use platform_api::{Event, Key, MouseButton, PointerShape};
 use render_api::{
     Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureData, TextureId, Wrap,
 };
@@ -40,6 +40,7 @@ pub struct Egui {
     /// The pictures of egui, whole, because renderers can't change part of one.
     pictures: Pictures,
     overlay: Overlay,
+    pointer_shape: PointerShape,
     /// The texts of the last frame with their places in pixels, if someone watches them.
     places: Vec<(String, Rect)>,
 }
@@ -70,6 +71,7 @@ impl Default for Egui {
             due: None,
             pictures: HashMap::new(),
             overlay: Overlay::default(),
+            pointer_shape: PointerShape::default(),
             places: Vec::new(),
         }
     }
@@ -223,6 +225,7 @@ impl Egui {
         let window = input.viewports.entry(ViewportId::ROOT).or_default();
         window.native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, content);
+        self.pointer_shape = pointer_shape(output.platform_output.cursor_icon);
         self.places =
             output
                 .platform_output
@@ -254,6 +257,11 @@ impl Egui {
             }
         }
         Ok(&self.overlay)
+    }
+
+    /// What the last frame wants the pointer to look like, for `Window::set_pointer`.
+    pub fn pointer_shape(&self) -> PointerShape {
+        self.pointer_shape
     }
 
     /// The last frame, as `show` returned it.
@@ -399,6 +407,17 @@ fn translated(key: Key) -> Option<egui::Key> {
         | Key::PageDown => return None,
     };
     egui::Key::from_name(&name)
+}
+
+fn pointer_shape(icon: CursorIcon) -> PointerShape {
+    match icon {
+        CursorIcon::Text => PointerShape::Text,
+        CursorIcon::Grab => PointerShape::Grab,
+        CursorIcon::Grabbing => PointerShape::Grabbing,
+        CursorIcon::ResizeHorizontal | CursorIcon::ResizeColumn => PointerShape::ResizeHorizontal,
+        CursorIcon::ResizeVertical | CursorIcon::ResizeRow => PointerShape::ResizeVertical,
+        _ => PointerShape::Arrow,
+    }
 }
 
 #[cfg(test)]
