@@ -88,9 +88,9 @@ fn a_key_of_the_game_empties_the_hands() {
     assert_eq!(game.item(), None);
 }
 
-/// Alone, and with 100 ms there and back.
+/// Alone, and with 200 ms there and back.
 fn networks() -> [Network; 2] {
-    [0, 50].map(|delay| Network::with_faults(Duration::from_millis(delay), 0))
+    [0, 100].map(|delay| Network::with_faults(Duration::from_millis(delay), 0))
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn a_pistol_keeps_its_pace_and_reloads() {
 
 #[test]
 fn a_shot_at_another_player_is_told_with_a_slow_connection() {
-    let network = Network::with_faults(Duration::from_millis(50), 0);
+    let network = Network::with_faults(Duration::from_millis(100), 0);
     let mut game = on_range("pistol", network, 2);
     // The other one is still where they started, at the far end.
     let other = game.players[0].figures(game.now)[0].position;
