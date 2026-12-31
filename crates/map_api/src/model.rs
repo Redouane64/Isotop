@@ -424,13 +424,13 @@ mod tests {
     fn a_barrel_has_no_corners_to_bump_into() {
         let ring = [
             [1.0, 0.0],
-            [0.7071, 0.7071],
+            [0.7, 0.7],
             [0.0, 1.0],
-            [-0.7071, 0.7071],
+            [-0.7, 0.7],
             [-1.0, 0.0],
-            [-0.7071, -0.7071],
+            [-0.7, -0.7],
             [0.0, -1.0],
-            [0.7071, -0.7071],
+            [0.7, -0.7],
         ];
         let points = ring.map(|[x, y]| [Vec3::new(x, y, 0.0), Vec3::new(x, y, 2.0)]);
         let reach = Reach::of(points.into_iter().flatten()).unwrap();
