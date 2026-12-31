@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// An empty folder that is deleted afterwards, with the settings of nobody.
 struct Agent(PathBuf);
@@ -641,6 +642,45 @@ fn a_picture_shows_the_effects_that_the_player_sees() {
 }
 
 #[test]
+fn a_player_sees_what_they_hold_the_same_way_every_time() {
+    let agent = Agent::new("holds");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\nentity giver";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let script = "entity_type('giver', 'Lets players hold things')
+    function tick(self)
+        for _, player in players() do player_hold(player, 'wrench') end
+    end";
+    fs::create_dir_all(agent.0.join("game/scripts")).unwrap();
+    fs::write(agent.0.join("game/scripts/giver.luau"), script).unwrap();
+    let wrench = include_bytes!("../../../examples/test-level/models/wrench.glb");
+    fs::create_dir_all(agent.0.join("game/models")).unwrap();
+    fs::write(agent.0.join("game/models/wrench.glb"), wrench).unwrap();
+    let take = |name: &str| {
+        let moves = r#"[{ "seconds": 0.5, "forward": 1 }, { "seconds": 0.05, "facing": 40 }]"#;
+        let output = format!("{name}.png");
+        let also = json!([
+            { "after": 0, "output": format!("{name}-before.png") },
+            { "after": 1, "output": format!("{name}-ahead.png") },
+        ]);
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        let rest = ["--output", &output, "--moves", moves, "--also"];
+        agent.done(&[&args[..], &rest, &[&also.to_string()]].concat());
+        ["-before", "-ahead", ""].map(|end| agent.picture(&format!("{name}{end}.png")))
+    };
+    let pictures = take("first");
+    assert!(pictures == take("second"));
+    // The handle is the only red thing here.
+    let red = pictures.map(|picture| {
+        let is_red = |p: &&[u8; 4]| p[0] > 40 && p[1] < p[0] / 2;
+        picture.as_chunks::<4>().0.iter().filter(is_red).count()
+    });
+    assert_eq!(red[0], 0);
+    assert!(red[1] > 5000 && red[2] > 5000, "{red:?}");
+}
+
+#[test]
 fn a_player_is_seen_from_elsewhere_and_breaks_things() {
     let agent = Agent::new("breaks");
     agent.create_game();
@@ -1069,6 +1109,10 @@ fn agents_learn_what_maps_can_be_built_from() {
 /// The program, while it lets agents connect to the project `game`.
 struct Mcp {
     program: Child,
+    connection: Connection,
+}
+
+struct Connection {
     url: String,
     secret: String,
 }
@@ -1082,15 +1126,31 @@ impl Mcp {
         output.read_line(&mut line).unwrap();
         let value: Value = serde_json::from_str(&line).unwrap();
         let text = |name: &str| value[name].as_str().unwrap().to_string();
-        Self {
-            program,
+        let connection = Connection {
             url: text("url"),
             secret: text("secret"),
+        };
+        Self {
+            program,
+            connection,
         }
     }
 
     /// The result that the protocol wraps, and its first text as JSON.
     fn call(&self, command: &str, input: Value) -> (Value, Value) {
+        self.connection.call(command, input).expect("an answer")
+    }
+
+    fn refused(&self, command: &str, input: Value) -> Value {
+        let (result, error) = self.call(command, input.clone());
+        assert_eq!(result["isError"], true, "{command} {input}");
+        error
+    }
+}
+
+impl Connection {
+    /// Nothing if the program stops before it has answered.
+    fn call(&self, command: &str, input: Value) -> Option<(Value, Value)> {
         let params = json!({ "name": command, "arguments": input });
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
         let body = body.to_string();
@@ -1103,22 +1163,16 @@ impl Mcp {
             self.secret,
             body.len()
         );
-        let mut stream = TcpStream::connect(host).unwrap();
-        stream.write_all(request.as_bytes()).unwrap();
+        let mut stream = TcpStream::connect(host).ok()?;
+        stream.write_all(request.as_bytes()).ok()?;
         let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let (_, body) = answer.split_once("\r\n\r\n").unwrap();
-        let body: Value = serde_json::from_str(body).unwrap();
+        stream.read_to_string(&mut answer).ok()?;
+        let (_, body) = answer.split_once("\r\n\r\n")?;
+        let body: Value = serde_json::from_str(body).ok()?;
         let result = body["result"].clone();
         let text = result["content"][0]["text"].as_str().expect("a result");
         let text = serde_json::from_str(text).unwrap();
-        (result, text)
-    }
-
-    fn refused(&self, command: &str, input: Value) -> Value {
-        let (result, error) = self.call(command, input.clone());
-        assert_eq!(result["isError"], true, "{command} {input}");
-        error
+        Some((result, text))
     }
 }
 
@@ -1127,6 +1181,115 @@ impl Drop for Mcp {
         let _ = self.program.kill();
         let _ = self.program.wait();
     }
+}
+
+/// Every version that a map has had since the last one that was thrown away.
+struct Versions {
+    all: Vec<String>,
+    now: usize,
+}
+
+#[test]
+fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
+    let agent = Agent::new("stopped");
+    agent.create_game();
+    let (map, new) = ("maps/start.map", "maps/new.map");
+    let file = |name: &str| agent.0.join("game").join(name);
+    // So large that writing it takes a while.
+    let start = fs::read_to_string(file(map)).unwrap() + &"# a long comment\n".repeat(20_000);
+    // Git can give the first map other line ends on Windows.
+    let start = start.replace("\r\n", "\n");
+    fs::write(file(map), &start).unwrap();
+    let whole: Vec<&str> = start.lines().collect();
+    let mut versions = Versions {
+        all: vec![start.clone()],
+        now: 0,
+    };
+    let input = json!({ "folder": "game", "map": map });
+    let started = Instant::now();
+    let mut stops = 0;
+    // Four at least, also where programs start slowly.
+    while started.elapsed() < Duration::from_secs(12) || stops < 4 {
+        let mut mcp = Mcp::start(&agent);
+
+        // The map is as it was before the last change, or as it was to become.
+        let found = fs::read_to_string(file(map)).unwrap();
+        let near = versions.now.saturating_sub(1)..versions.all.len();
+        let now = near.rev().find(|&i| versions.all[i] == found);
+        versions.now = now.unwrap_or_else(|| panic!("half a map after {stops} stops"));
+        // All the way back and forward would take too long.
+        let steps = versions.now.min(2);
+        for (command, back) in [("undo-map", true), ("redo-map", false)] {
+            for step in 1..=steps {
+                let (result, answer) = mcp.call(command, input.clone());
+                assert_eq!(result["isError"], false, "{command}, {stops}: {answer}");
+                let left = if back { step } else { steps - step };
+                let found = fs::read_to_string(file(map)).unwrap();
+                assert!(found == versions.all[versions.now - left], "{command}");
+            }
+        }
+        if let Ok(found) = fs::read_to_string(file(new)) {
+            assert!(found == start, "half a new map after {stops} stops");
+            fs::remove_file(file(new)).unwrap();
+        }
+
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        // Longer each time, so that slow computers also get to the later commands.
+        let most = 60_000 * (1 + stops % 5);
+        let delay = Duration::from_micros(u64::from(nanos.subsec_nanos()) / 1000 % most);
+        let Mcp {
+            program,
+            connection,
+        } = &mut mcp;
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(delay);
+                program.kill().unwrap();
+            });
+            for turn in 0.. {
+                let answer = match turn % 6 {
+                    0 => {
+                        let _ = fs::remove_file(file(new));
+                        let input = json!({ "folder": "game", "map": new, "lines": whole });
+                        connection.call("create-map", input)
+                    }
+                    3 => {
+                        versions.now -= 1;
+                        connection.call("undo-map", input.clone())
+                    }
+                    4 => {
+                        versions.now += 1;
+                        connection.call("redo-map", input.clone())
+                    }
+                    _ => {
+                        let line = format!("# {stops} {turn}");
+                        let old = &versions.all[versions.now];
+                        let edit = json!({
+                            "folder": "game", "map": map,
+                            "revision": project::revision(old.as_bytes()),
+                            "edits": [{ "line": 2, "insert": [line] }],
+                        });
+                        let (first, rest) = old.split_once('\n').unwrap();
+                        let new = format!("{first}\n{line}\n{rest}");
+                        versions.all.truncate(versions.now + 1);
+                        versions.all.push(new);
+                        versions.now += 1;
+                        connection.call("edit-map", edit)
+                    }
+                };
+                let Some((result, answer)) = answer else {
+                    break;
+                };
+                assert_eq!(result["isError"], false, "{stops}: {answer}");
+            }
+        });
+        stops += 1;
+    }
+    agent.done(&["undo-map", "--folder", "game", "--map", map]);
+    let left = fs::read_dir(file(".isotope")).unwrap();
+    let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    left.sort();
+    assert_eq!(left, [".gitignore", "history", "lock"]);
 }
 
 #[test]
@@ -1151,6 +1314,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-entity-types",
         "list-maps",
         "list-materials",
+        "list-projects",
         "read-map",
         "redo-map",
         "reduce-model",
@@ -1321,6 +1485,9 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
 
     for log in fs::read_dir(agent.0.join("logs")).unwrap() {
         let log = fs::read_to_string(log.unwrap().path()).unwrap();
-        assert!(!log.contains(&mcp.secret), "the secret is in a log");
+        assert!(
+            !log.contains(&mcp.connection.secret),
+            "the secret is in a log"
+        );
     }
 }

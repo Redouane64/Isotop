@@ -8,14 +8,16 @@
 //! [`World::step`] at a fixed rate.
 //!
 //! All state is plain data ([`Value`]), never hidden inside the logic, so it can
-//! be saved, sent over the network and shown to scripts and editors. Entities
-//! with shapes in the map also have a [`Body`].
+//! be saved with [`World::save`], sent over the network and shown to scripts and
+//! editors. Entities with shapes in the map also have a [`Body`].
 //!
 //! Entities start each other by name: see [`World::activate_linked`]. Players use
 //! them with a key: see [`World::take_press`] and [`World::take_release`]. Logic
 //! can look around with [`World::trace`] and make itself heard with
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
-//! [`World::write`] leaves a text on their screens, such as a score.
+//! [`World::write`] leaves a text on their screens, such as a score. [`World::arm`]
+//! gives them a weapon. [`World::launch`] lets something fly, such as a rocket, and
+//! [`World::hits`] tells whom it hit.
 //!
 //! ```
 //! use std::time::Duration;
@@ -44,32 +46,38 @@
 mod body;
 mod effect;
 mod error;
+mod explosion;
 mod held;
 mod links;
 mod map;
 mod music;
 mod noticing;
 mod players;
+mod projectile;
 mod screen;
 mod sound;
 mod trace;
 mod types;
 mod using;
 mod value;
+mod weapons;
 mod world;
 
 pub use body::Body;
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
+pub use explosion::{Blow, Exploded, Hit, Target};
 pub use glam::Vec3;
 pub use held::Item;
 pub use links::MAX_LINKED;
-pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};
+pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
 pub use players::{Player, PlayerId};
+pub use projectile::{Explosion, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use screen::{ScreenPlace, ScreenText};
-pub use sound::{MAX_SOUNDS, Sound};
+pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
+pub use weapons::PlayerHit;
 pub use world::{MAX_ENTITIES, MAX_PUSH, World};

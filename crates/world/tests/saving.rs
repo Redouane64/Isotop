@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What a saved world keeps, and what `World::restore` refuses.
+
+use physics_api::{Bounds, Motion, PlayerState};
+use std::time::Duration;
+use world::{
+    Body, EntityId, EntityType, EntityTypes, Error, Explosion, Item, MapEntity, Player, PlayerId,
+    Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+};
+
+const PLAYER: PlayerId = PlayerId::from_bits(1);
+
+fn thing() -> EntityType {
+    EntityType::new("thing", "")
+        .property("open", false, "")
+        .property("speed", 2.0, "")
+        .property("text", "", "")
+        .property("place", Vec3::ZERO, "")
+        .property("friend", None, "")
+}
+
+/// A new world of one map: a `thing` for each of these names, all with shapes.
+fn world_of(entity_type: EntityType, names: &[&str]) -> World {
+    let mut types = EntityTypes::default();
+    types.register(entity_type).unwrap();
+    let mut world = World::new(types, Duration::from_millis(10));
+    let entities = names.iter().enumerate().map(|(i, name)| MapEntity {
+        type_name: "thing",
+        properties: vec![("name", *name)],
+        body: Some(body(i)),
+    });
+    let warnings = world.create_from_map(&entities.collect::<Vec<_>>());
+    assert_eq!(warnings.total, 0);
+    world
+}
+
+fn new_world() -> World {
+    world_of(thing(), &["a", "b", "c"])
+}
+
+fn body(mover: usize) -> Body {
+    let min = Vec3::X * mover as f32;
+    let max = min + Vec3::ONE;
+    Body::new(mover, Bounds { min, max })
+}
+
+fn find(world: &World, name: &str) -> EntityId {
+    world.find(name).next().unwrap()
+}
+
+fn restored(saved: &[u8]) -> World {
+    let mut world = new_world();
+    world.restore(saved).unwrap();
+    world
+}
+
+fn grenade() -> Projectile {
+    Projectile {
+        model: Item::new("grenade").unwrap(),
+        position: Vec3::ONE,
+        velocity: Vec3::new(5.5, 0.0, 1.0),
+        by: Some(PLAYER),
+        falls: true,
+        bounces: true,
+        damage: 2.5,
+        explosion: Some(Explosion {
+            after_ticks: Some(90),
+            radius: 4.5,
+            damage: 60.0,
+            sound: Some("bang".into()),
+        }),
+    }
+}
+
+/// A world where something of everything has happened, and `b` was removed.
+fn used_world() -> World {
+    let mut world = new_world();
+    world.seed_random(7);
+    world.random();
+    let [a, b, c] = ["a", "b", "c"].map(|name| find(&world, name));
+    world.set(a, "open", true).unwrap();
+    world.set(a, "speed", -0.5).unwrap();
+    world.set(a, "text", "é\0").unwrap();
+    world.set(a, "place", Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    world.set(a, "friend", c).unwrap();
+    world.set(c, "friend", b).unwrap();
+    world.remove(b).unwrap();
+    world.create("thing").unwrap();
+    let late = world.create("thing").unwrap();
+    world.set_name(late, "a").unwrap();
+    world.strike(a, 3.0, Vec3::Y, None);
+    world.launch(grenade()).unwrap();
+    let motion = Motion::new(Vec3::ZERO, Vec3::Z, 1, 100).unwrap();
+    let body = world.body_mut(a).unwrap();
+    body.motion = motion;
+    body.hidden = true;
+    body.loose = true;
+    body.is_there = false;
+    body.pressed = Some(3);
+    for (id, track) in [(c, "wild"), (a, "calm")] {
+        let track = Track::new(track).unwrap();
+        world.set_music(id, Some(track)).unwrap();
+    }
+    let text = ScreenText::new("2 : 1").unwrap();
+    world.write(ScreenPlace::Top, Some(text), None);
+    world.step();
+    world.step();
+    world
+}
+
+#[test]
+fn a_world_comes_back_as_it_was() {
+    let mut before = used_world();
+    let gone: EntityId = before
+        .get(find(&before, "c"), "friend")
+        .map(Option::unwrap)
+        .unwrap();
+    let mut after = restored(&before.save());
+    assert_eq!(after.save(), before.save());
+
+    assert_eq!(after.steps(), 2);
+    assert_eq!(after.count(), 4);
+    assert!(after.ids().eq(before.ids()));
+    assert!(after.find("a").eq(before.find("a")));
+    assert_eq!(after.find("a").count(), 2);
+    assert_eq!(after.find("b").count(), 0);
+    for id in before.ids() {
+        assert_eq!(after.name(id), before.name(id));
+        assert!(after.values(id).unwrap().eq(before.values(id).unwrap()));
+        assert_eq!(after.body(id), before.body(id));
+    }
+    let (a, c) = (find(&after, "a"), find(&after, "c"));
+    assert_eq!(after.get(a, "friend"), Ok(Some(c)));
+    assert_eq!((after.entity_of(0), after.entity_of(1)), (Some(a), None));
+    assert_eq!(after.music(), before.music());
+    assert_eq!(after.written(PLAYER), before.written(PLAYER));
+    assert_eq!(after.written(PLAYER).len(), 1);
+
+    assert_eq!(after.music().unwrap().name(), "calm");
+    for world in [&mut before, &mut after] {
+        world.set_music(a, None).unwrap();
+        assert_eq!(world.music().unwrap().name(), "wild");
+    }
+
+    // It still flies in the same way, but nobody knows who launched it.
+    let [flying] = after.flying() else {
+        panic!("{:?}", after.flying());
+    };
+    let nobodys = Projectile {
+        by: None,
+        ..grenade()
+    };
+    assert_eq!(*flying.projectile(), nobodys);
+    assert_eq!(flying.path(), before.flying()[0].path());
+    let blow = after.take_blow(a).unwrap();
+    assert_eq!(blow.unwrap().damage, 3.0);
+    assert_eq!(before.take_blow(a), Ok(blow));
+
+    // What comes later is the same too, and nobody gets the id of what was removed.
+    assert_eq!(after.random(), before.random());
+    after.remove(c).unwrap();
+    before.remove(c).unwrap();
+    for _ in 0..2 {
+        let new = after.create("thing").unwrap();
+        assert_eq!(Ok(new), before.create("thing"));
+        assert_ne!(new, gone);
+    }
+    assert!(!after.contains(gone));
+}
+
+#[test]
+fn what_waits_for_logic_still_waits() {
+    let mut before = new_world();
+    let a = find(&before, "a");
+    let arrived = Motion::new(Vec3::ZERO, Vec3::Z, 0, 1).unwrap();
+    before.body_mut(a).unwrap().motion = arrived;
+    before.body_mut(a).unwrap().blocked = true;
+    before.step();
+    before.activate(a).unwrap();
+    before.press(a, PLAYER).unwrap();
+    before.release(a).unwrap();
+    before.mark_changed(a).unwrap();
+
+    let mut after = restored(&before.save());
+    // Everything is told once, before or after it was saved.
+    for is_new in [true, false] {
+        assert_eq!(after.take_start(a), Ok(is_new));
+        assert_eq!(after.take_arrival(a), Ok(is_new));
+        assert_eq!(after.take_activation(a), Ok(is_new));
+        assert_eq!(after.take_press(a), Ok(is_new));
+        assert_eq!(after.take_release(a), Ok(is_new));
+        assert_eq!(after.take_blocked(a), Ok(is_new));
+        assert_eq!(after.take_change(a), Ok(is_new));
+        after.body_mut(a).unwrap().blocked = false;
+        after = restored(&after.save());
+    }
+}
+
+#[test]
+fn players_have_left_a_restored_world() {
+    let mut before = new_world();
+    let state = PlayerState::at(Vec3::ZERO);
+    let players = || vec![Player::new(PLAYER, state, Vec3::X)];
+    before.set_players(players());
+    let a = find(&before, "a");
+    before.press(a, PLAYER).unwrap();
+    assert_eq!(before.take_press(a), Ok(true));
+    before.body_mut(a).unwrap().carried_by = Some(PLAYER);
+    before.hold(PLAYER, Some(Item::new("lamp").unwrap()));
+    let text = ScreenText::new("You win").unwrap();
+    before.write(ScreenPlace::Top, Some(text), Some(PLAYER));
+
+    let mut after = restored(&before.save());
+    // Someone else with the same number.
+    after.set_players(players());
+    assert_eq!(after.take_press(a), Ok(false));
+    assert_eq!(after.take_release(a), Ok(true));
+    assert_eq!(after.user(a), Ok(None));
+    assert_eq!(after.held(PLAYER), None);
+    assert_eq!(after.written(PLAYER), []);
+    // Its logic puts it down when it sees that they have left.
+    let carrier = after.body(a).unwrap().carried_by.unwrap();
+    assert_eq!(after.player(carrier), None);
+}
+
+#[test]
+fn a_type_can_change_a_little() {
+    let saved = used_world().save();
+    let changed = EntityType::new("thing", "")
+        .property("place", Vec3::ZERO, "")
+        .state("count", 5.0, "New")
+        .property("speed", 2.0, "");
+    let names = ["a", "b", "c"];
+    let mut world = world_of(changed, &names);
+    world.restore(&saved).unwrap();
+    let a = find(&world, "a");
+    let values: Vec<_> = world.values(a).unwrap().map(|(_, v)| v.clone()).collect();
+    assert_eq!(
+        values,
+        [
+            Vec3::new(1.0, 2.0, 3.0).into(),
+            5.0.into(),
+            Value::Number(-0.5)
+        ]
+    );
+
+    let other_kind = EntityType::new("thing", "").property("speed", "fast", "");
+    let wrong = Error::WrongKind {
+        property: "speed".into(),
+        holds: "text",
+    };
+    assert_eq!(world_of(other_kind, &names).restore(&saved), Err(wrong));
+
+    let mut types = EntityTypes::default();
+    types.register(EntityType::new("other", "")).unwrap();
+    let mut world = World::new(types, Duration::from_millis(10));
+    let unknown = Error::UnknownType("thing".into());
+    assert_eq!(world.restore(&saved), Err(unknown));
+}
+
+#[test]
+fn shapes_that_the_map_lacks_are_refused() {
+    let saved = used_world().save();
+    let mut world = world_of(thing(), &["a", "b"]);
+    let lacks = Error::BadSave("the map lacks the shapes of an entity");
+    assert_eq!(world.restore(&saved), Err(lacks));
+}
+
+/// The save with the only place that has these bytes changed.
+fn replace(saved: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let places: Vec<_> = (0..=saved.len() - old.len())
+        .filter(|at| saved[*at..].starts_with(old))
+        .collect();
+    let [at] = places[..] else {
+        panic!("{places:?}");
+    };
+    [&saved[..at], new, &saved[at + old.len()..]].concat()
+}
+
+#[test]
+fn ids_that_nobody_had_are_neither_saved_nor_restored() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    world.set(a, "friend", b).unwrap();
+    let saved = world.save();
+    let never = Error::BadSave("it refers to an entity that never existed");
+    for (index, generation) in [(3u64, 0u64), (1, 1), (u32::MAX.into(), 0)] {
+        let bits = index << 32 | generation;
+        // A value begins with its kind, and an optional one with a 1.
+        let value = |bits: u64| [&[4, 1][..], &bits.to_le_bytes()].concat();
+        let bad = replace(&saved, &value(b.to_bits()), &value(bits));
+        assert_eq!(new_world().restore(&bad), Err(never.clone()));
+
+        world.set(a, "friend", EntityId::from_bits(bits)).unwrap();
+        assert_eq!(
+            restored(&world.save()).get(a, "friend"),
+            Ok(None::<EntityId>)
+        );
+    }
+}
+
+#[test]
+fn music_needs_an_entity_that_plays_it() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    for id in [a, b] {
+        let track = Track::new("wild").unwrap();
+        world.set_music(id, Some(track)).unwrap();
+    }
+    let saved = world.save();
+    let entry = |bits: u64| [&bits.to_le_bytes(), &4u32.to_le_bytes()[..], b"wild"].concat();
+    let wrong = Error::BadSave("the entity that plays its music is wrong");
+    for bits in [a.to_bits(), a.to_bits() + 1, u64::MAX] {
+        let bad = replace(&saved, &entry(b.to_bits()), &entry(bits));
+        assert_eq!(new_world().restore(&bad), Err(wrong.clone()));
+    }
+    world.remove(a).unwrap();
+    world.remove(b).unwrap();
+    assert_eq!(world.music(), None);
+    assert_eq!(restored(&world.save()).music(), None);
+    let track = Track::new("wild").unwrap();
+    assert_eq!(world.set_music(a, Some(track)), Err(Error::Removed(a)));
+}
+
+#[test]
+fn values_that_no_world_holds_are_refused() {
+    let mut world = new_world();
+    let a = find(&world, "a");
+    world.set(a, "speed", 1234.5).unwrap();
+    world.body_mut(a).unwrap().motion = Motion::still(Vec3::X * 77.25);
+    let saved = world.save();
+    let not_finite = Error::NotFinite {
+        property: "speed".into(),
+    };
+    let number = 1234.5f64.to_le_bytes();
+    let bad = replace(&saved, &number, &f64::NAN.to_le_bytes());
+    assert_eq!(new_world().restore(&bad), Err(not_finite));
+    for far in [f32::NAN, 1e30] {
+        let bad = replace(&saved, &77.25f32.to_le_bytes(), &far.to_le_bytes());
+        let too_far = Error::BadSave("a motion leads too far away");
+        assert_eq!(new_world().restore(&bad), Err(too_far));
+    }
+}
+
+#[test]
+fn damaged_bytes_change_nothing() {
+    let saved = used_world().save();
+    let new = new_world().save();
+    let mut world = new_world();
+    for length in 0..saved.len() {
+        assert!(world.restore(&saved[..length]).is_err(), "{length}");
+    }
+    let longer = [&saved[..], &[0]].concat();
+    assert!(world.restore(&longer).is_err());
+    assert_eq!(world.save(), new);
+
+    let mut refused = 0;
+    for at in 0..saved.len() {
+        for change in [1, 0x80, 0xff] {
+            let mut bad = saved.clone();
+            bad[at] ^= change;
+            let mut world = new_world();
+            match world.restore(&bad) {
+                Ok(()) => assert_eq!(restored(&world.save()).save(), world.save()),
+                Err(_) => {
+                    refused += 1;
+                    assert_eq!(world.save(), new, "byte {at}");
+                }
+            }
+        }
+    }
+    assert!(refused > saved.len());
+}

@@ -127,9 +127,16 @@ In code, `Pose::attachment` finds a point by its name.
 
 ### Things to hold
 
-The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`.
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`, and [weapons](weapons.md) beside it.
 
-Everyone else sees it, and the player too with a camera that shows them. In first person there are no hands to see yet.
+Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and a [weapon](weapons.md) moves with each shot and reload. The light on it is that on the player, and it never goes into a wall.
+
+`models/wrench.item.toml` says where `models/wrench.glb` is in first person. Both lines can be left out, and these are the values without the file, which suit a tool that is held upright:
+
+    place = [0.28, 0.5, -0.33]  # Its origin, in metres from the eyes: to the right, ahead and up.
+    turn = 35                   # To the left, in degrees. At 0, its front points ahead.
+
+The first and the last number of `place` go from -1 to 1, the second from 0.1 to 1, and `turn` from -180 to 180. If the file has a mistake, the log says so and nothing in it counts. Models and files are read once for each map that is opened.
 
 A player who holds something does the [action](#a-file-about-the-animations) `hold` as long as no script starts another one, and a player who [carries](maps.md#things-to-push-and-carry) something does `carry`. Without these actions, the arms go on as usual.
 
@@ -149,6 +156,10 @@ Crossfire, Showcase and the test level use the same default player. It stands ab
 | `death` | 1.4 | no | falling on the back, and then lying there |
 | `carry` | 1 | yes | both arms, while carrying something |
 | `hold` | 1 | yes | the right arm, while holding something |
+| `fire` | 0.33 | no | the right arm: a short kick after a shot |
+| `swing` | 0.47 | no | the right arm: a blow with something long |
+| `throw` | 0.6 | no | the right arm: over the shoulder |
+| `reload` | 1.5 | no | both arms: the left hand gets a magazine from the hip |
 
 Its [attachment points](#attachment-points) are `grip.L` and `grip.R`, in the palms.
 

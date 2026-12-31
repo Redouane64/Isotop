@@ -3,9 +3,10 @@
 
 //! The camera of the window, which flies through walls.
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use map_api::{Brush, Map};
 use platform_api::Key;
+use project::{LastView, MapPath};
 use std::collections::HashSet;
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -43,6 +44,27 @@ impl Look {
         }
     }
 
+    pub fn again(view: &LastView) -> Self {
+        Self {
+            eye: DVec3::new(view.x, view.y, view.z).as_vec3(),
+            yaw: view.yaw as f32,
+            pitch: (view.pitch as f32).clamp(-MAX_PITCH, MAX_PITCH),
+            is_on: false,
+        }
+    }
+
+    pub fn to_keep(&self, map: MapPath) -> LastView {
+        let DVec3 { x, y, z } = self.eye.as_dvec3();
+        LastView {
+            map,
+            x,
+            y,
+            z,
+            yaw: self.yaw.rem_euclid(TAU).into(),
+            pitch: self.pitch.into(),
+        }
+    }
+
     pub fn turn(&mut self, dx: f32, dy: f32) {
         self.yaw = (self.yaw - dx * TURN).rem_euclid(TAU);
         self.pitch = (self.pitch - dy * TURN).clamp(-MAX_PITCH, MAX_PITCH);
@@ -54,9 +76,8 @@ impl Look {
             is_held(plus) - is_held(minus)
         };
         let right = Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.0);
-        let way = forward(self.yaw, self.pitch) * axis('W', 'S')
-            + right * axis('D', 'A')
-            + Vec3::Z * axis('E', 'Q');
+        let way =
+            self.forward() * axis('W', 'S') + right * axis('D', 'A') + Vec3::Z * axis('E', 'Q');
         let speed = match held.contains(&Key::Shift) {
             true => FAST,
             false => SPEED,
@@ -64,6 +85,10 @@ impl Look {
         // After a pause, it must not jump.
         let passed = passed.as_secs_f32().min(0.1);
         self.eye += way.normalize_or_zero() * speed * passed;
+    }
+
+    pub fn forward(&self) -> Vec3 {
+        forward(self.yaw, self.pitch)
     }
 
     /// Moves to where most of the box can be seen, with nothing in between.

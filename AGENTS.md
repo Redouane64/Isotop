@@ -82,7 +82,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
-- Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it.
+- Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it. `crates/isotope_editor/tests/buttons.rs` lists the buttons with their commands.
 
 ## Add a crate
 
@@ -123,6 +123,13 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.
 2. Add the module, behind a Cargo feature, to `MODULES` in `crates/isotope_editor/src/lib.rs` and `crates/isotope_game/src/lib.rs`.
 3. Pass `crates/isotope_editor/tests/backends.rs`, which compares it with `soft`.
+
+## Add a panel to the editor
+
+1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
+2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
+
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `crates/isotope_editor/tests/panels.rs` has a complete example.
 
 ## Add a function for scripts
 

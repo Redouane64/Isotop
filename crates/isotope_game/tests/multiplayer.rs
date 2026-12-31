@@ -32,6 +32,7 @@ const STILL: Command = Command {
     duck: false,
     use_key: false,
     fire: false,
+    reload: false,
 };
 
 fn load_map() -> LoadMap {
@@ -465,7 +466,13 @@ fn sending_more_commands_does_not_make_a_player_faster() {
             player.send(ToServer::Input {
                 session,
                 last,
-                commands: vec![walk; commands_per_tick as usize],
+                commands: vec![
+                    Given {
+                        command: walk,
+                        view: Moment::default()
+                    };
+                    commands_per_tick as usize
+                ],
             });
             game.step(&mut []).unwrap();
         }
@@ -579,6 +586,7 @@ fn play_with(
         })),
         mouse_sensitivity,
         use_hint: true,
+        weapons: Default::default(),
         cameras: Default::default(),
     })
     .unwrap();
@@ -730,6 +738,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         })),
         mouse_sensitivity: 3.0,
         use_hint: true,
+        weapons: Default::default(),
         cameras: Default::default(),
     })
     .unwrap()

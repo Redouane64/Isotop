@@ -12,6 +12,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       music/            music, described in assets.md
       fonts/            interface.ttf, described in interface.md
       scripts/          entity types, described in scripts.md
+      weapons/          weapons, described in weapons.md
       .gitignore        leaves out logs and Blender's backups
       .gitattributes    lets Git convert line ends between systems
 
@@ -23,6 +24,7 @@ The [command line](commands.md) offers these:
 
 | Command | Input | What it does |
 |---|---|---|
+| `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
 | `check-project` | `folder` | Checks the settings, the folders and that the start map exists |
 

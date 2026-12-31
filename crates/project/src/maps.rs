@@ -7,29 +7,26 @@
 //! folders for each map: `undo` and `redo`. The name of a kept file holds its
 //! number and the revision of the map that it can replace. If the map has another
 //! revision by now, someone else changed it, and undoing would lose their work.
+//!
+//! A program that is stopped between two files can leave a version of a change
+//! that was never made, or already taken back. `Kept::steps` finds them.
 
-use std::fs::{self, File};
-use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::fs;
+use std::path::PathBuf;
 
 use sha2::{Digest, Sha256};
 
 use crate::commands::field;
+use crate::private::{PRIVATE, Writer, make_folder};
 use crate::values::MapPath;
 use crate::{Error, FolderName, Problem, Project, Workspace, find_file, read, reason, resolve};
 
-/// The folder for what belongs to one copy of a project and not into Git.
-const PRIVATE: &str = ".isotope";
 const MAX_MAPS: usize = 1000;
 /// Folders inside `maps`, counting itself.
 const MAX_DEPTH: usize = 8;
 /// Versions of one map that can be undone, and their bytes together.
 const MAX_STEPS: usize = 100;
 const MAX_KEPT_BYTES: u64 = 64 << 20;
-
-/// The window of the editor and an agent can change maps from two threads.
-static CHANGING: Mutex<()> = Mutex::new(());
 
 /// Tells versions of a file apart. Any change gives another one.
 pub fn revision(bytes: &[u8]) -> String {
@@ -108,11 +105,10 @@ impl Workspace {
         let failed = |message: String| Error::new(&name, None, message).inside(folder);
         // Git keeps no empty folders.
         make_folder(&project.folder, "maps").map_err(failed)?;
-        self.write_new(&[crate::NewFile {
-            input: "map".into(),
-            path: format!("{folder}/{}", &*name),
-            bytes: text.to_vec(),
-        }])
+        let writer = Writer::new(&project).map_err(failed)?;
+        let place = self.new_place("map", &format!("{folder}/{}", &*name))?;
+        writer.write(&place, text).map_err(failed)?;
+        Ok(())
     }
 
     /// Replaces a map if it still has this revision, and keeps the old version.
@@ -123,9 +119,9 @@ impl Workspace {
         old_revision: &str,
         text: &[u8],
     ) -> Result<(), commands::Error> {
-        let _alone = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
+        let writer = Writer::new(&kept.project).map_err(fail)?;
         let old = kept.read()?;
         if revision(&old) != old_revision {
             let error = fail("has changed since you read it".into());
@@ -134,7 +130,9 @@ impl Workspace {
         if old == text {
             return Ok(());
         }
-        kept.replace(&old, text, Step::Undo).map_err(fail)?;
+        kept.steps(&old).and_then(Steps::clean).map_err(fail)?;
+        let replaced = kept.replace(&writer, &old, text, Step::Undo);
+        replaced.map_err(fail)?;
         // What was undone belongs to a version that is now gone.
         for (_, _, file) in kept.versions(Step::Redo).map_err(fail)? {
             fs::remove_file(file).map_err(|error| fail(reason(&error)))?;
@@ -151,21 +149,24 @@ impl Workspace {
         map: &str,
         step: Step,
     ) -> Result<Vec<u8>, commands::Error> {
-        let _alone = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
-        let Some((_, follows, file)) = kept.versions(step).map_err(fail)?.pop() else {
+        let writer = Writer::new(&kept.project).map_err(fail)?;
+        let now = kept.read()?;
+        let steps = kept.steps(&now).map_err(fail)?;
+        let Some((_, follows, file)) = steps.of(step).last().cloned() else {
             return Err(fail(format!("has nothing to {}", step.name())).into());
         };
-        let now = kept.read()?;
         if revision(&now) != follows {
             let message = "was changed in another way since, which this would lose";
             let fix = "change it with edit-map instead";
             return Err(fail(message.into()).with_fix(fix).into());
         }
+        steps.clean().map_err(fail)?;
         let text = read(&file, &kept.map, map_api::MAX_FILE_BYTES)
             .map_err(|error| error.inside(folder))?;
-        kept.replace(&now, &text, step.back()).map_err(fail)?;
+        let replaced = kept.replace(&writer, &now, &text, step.back());
+        replaced.map_err(fail)?;
         fs::remove_file(file).map_err(|error| fail(reason(&error)))?;
         Ok(text)
     }
@@ -173,16 +174,36 @@ impl Workspace {
     /// How many changes of a map can be undone, and how many made again.
     pub fn map_steps(&self, folder: &str, map: &str) -> Result<(usize, usize), commands::Error> {
         let kept = Kept::open(self, folder, map)?;
-        let count = |step| match kept.versions(step) {
-            Ok(versions) => Ok(versions.len()),
-            Err(message) => Err(kept.error(message).inside(folder)),
-        };
-        Ok((count(Step::Undo)?, count(Step::Redo)?))
+        let steps = kept.steps(&kept.read()?);
+        let steps = steps.map_err(|message| kept.error(message).inside(folder))?;
+        Ok((steps.undo.len(), steps.redo.len()))
     }
 }
 
 /// The number, the revision that it can replace, and the file.
 type Version = (u32, String, PathBuf);
+
+/// The versions to go to from the present one, the oldest first.
+struct Steps {
+    undo: Vec<Version>,
+    redo: Vec<Version>,
+    /// From a program that was stopped.
+    left_over: Vec<Version>,
+}
+
+impl Steps {
+    fn of(&self, step: Step) -> &[Version] {
+        match step {
+            Step::Undo => &self.undo,
+            Step::Redo => &self.redo,
+        }
+    }
+
+    fn clean(self) -> Result<(), String> {
+        let mut files = self.left_over.iter().map(|(.., file)| file);
+        files.try_for_each(|file| fs::remove_file(file).map_err(|error| reason(&error)))
+    }
+}
 
 /// One map and its kept versions.
 struct Kept {
@@ -215,11 +236,6 @@ impl Kept {
     /// Makes the folders that are missing.
     fn versions_folder(&self, step: Step) -> Result<PathBuf, String> {
         let private = make_folder(&self.project.folder, PRIVATE)?;
-        match File::create_new(private.join(".gitignore")) {
-            Ok(mut file) => file.write_all(b"*\n").map_err(|error| reason(&error))?,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(reason(&error)),
-        }
         let history = make_folder(&private, "history")?;
         let map = make_folder(&history, &self.map.replace('/', "%2F"))?;
         make_folder(&map, step.name())
@@ -246,30 +262,44 @@ impl Kept {
         Ok(versions)
     }
 
+    /// What can be undone and made again if the map has these contents.
+    fn steps(&self, now: &[u8]) -> Result<Steps, String> {
+        let now = revision(now);
+        let [mut undo, mut redo] = [self.versions(Step::Undo)?, self.versions(Step::Redo)?];
+        let mut left_over = Vec::new();
+        // Whether the map has a version that one of them can replace. Nothing
+        // newer than that one ever happened.
+        let mut fits = |versions: &mut Vec<Version>| {
+            let last = versions.iter().rposition(|(_, follows, _)| *follows == now);
+            if let Some(last) = last {
+                left_over.extend(versions.split_off(last + 1));
+            }
+            last.is_some()
+        };
+        match (fits(&mut undo), fits(&mut redo)) {
+            // The other way ends here. If neither fits, someone else changed the map.
+            (true, false) => redo.clear(),
+            (false, true) => undo.clear(),
+            _ => {}
+        }
+        Ok(Steps {
+            undo,
+            redo,
+            left_over,
+        })
+    }
+
     /// Writes the map, after keeping its old version for a step back from the new
     /// one.
-    fn replace(&self, old: &[u8], new: &[u8], step: Step) -> Result<(), String> {
+    fn replace(&self, writer: &Writer, old: &[u8], new: &[u8], step: Step) -> Result<(), String> {
         let last = self.versions(step)?.pop();
         let number = last.map_or(1, |(number, ..)| number.saturating_add(1));
         let name = format!("{number:06}-{}", revision(new));
         let version = self.versions_folder(step)?.join(name);
-        write(&version, old)?;
-        self.write_map(new).inspect_err(|_| {
-            let _ = fs::remove_file(&version);
-        })
-    }
-
-    /// Nobody ever reads half a map.
-    fn write_map(&self, text: &[u8]) -> Result<(), String> {
         let place = find_file(&self.project.folder, &self.map)?;
-        let folder = make_folder(&self.project.folder, PRIVATE)?;
-        let new = folder.join(format!("new-{}", std::process::id()));
-        // Left over from a program with the same number that was stopped.
-        let _ = fs::remove_file(&new);
-        write(&new, text)?;
-        fs::rename(&new, place).map_err(|error| {
-            let _ = fs::remove_file(&new);
-            format!("could not be written ({})", reason(&error))
+        writer.write(&version, old)?;
+        writer.write(&place, new).inspect_err(|_| {
+            let _ = fs::remove_file(&version);
         })
     }
 
@@ -283,31 +313,5 @@ impl Kept {
             }
         }
         Ok(())
-    }
-}
-
-/// Writes a new file, all of it or nothing.
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let fail = |error| format!("could not be written ({})", reason(&error));
-    let mut file = File::create_new(path).map_err(fail)?;
-    file.write_all(bytes).map_err(|error| {
-        let _ = fs::remove_file(path);
-        fail(error)
-    })
-}
-
-/// A folder directly inside another, made if it is missing. Refuses links, which
-/// could lead out of the project.
-fn make_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
-    let path = parent.join(name);
-    match fs::create_dir(&path) {
-        Err(error) if error.kind() != ErrorKind::AlreadyExists => {
-            return Err(format!("needs the folder {name}: {}", reason(&error)));
-        }
-        _ => {}
-    }
-    match fs::symlink_metadata(&path) {
-        Ok(found) if found.is_dir() => Ok(path),
-        _ => Err(format!("needs a folder {name}, but that is something else")),
     }
 }

@@ -11,8 +11,8 @@ const REACH: f32 = 0.05;
 /// What an entity has been told about, so that it hears of everything once.
 #[derive(Default)]
 pub(crate) struct Noticed {
-    start: bool,
-    arrival: Option<Motion>,
+    pub start: bool,
+    pub arrival: Option<Motion>,
     touching: Vec<PlayerId>,
     riding: Vec<PlayerId>,
 }

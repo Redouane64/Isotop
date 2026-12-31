@@ -19,6 +19,7 @@ physics_api.workspace = true
 project.workspace = true
 script_api.workspace = true
 tracing.workspace = true
+weapons.workspace = true
 world.workspace = true
 
 [dev-dependencies]

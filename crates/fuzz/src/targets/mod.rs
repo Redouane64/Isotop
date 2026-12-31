@@ -11,9 +11,11 @@ mod interface;
 mod maps;
 mod models;
 mod packets;
+mod saves;
 mod scripts;
 mod settings;
 mod sounds;
+mod weapons;
 
 use crate::Target;
 
@@ -24,6 +26,7 @@ pub static TARGETS: &[Target] = &[
     maps::LEVEL,
     maps::PHYSICS,
     entities::ENTITIES,
+    saves::WORLD,
     assets::PNG,
     assets::TEXTURE,
     assets::MATERIAL_FILE,
@@ -35,6 +38,8 @@ pub static TARGETS: &[Target] = &[
     models::MODEL,
     models::HITBOXES,
     models::ANIMATIONS,
+    weapons::WEAPON,
+    models::ITEM,
     sounds::WAV,
     sounds::SOUND,
     sounds::MUSIC,

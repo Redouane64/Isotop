@@ -11,6 +11,8 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
+use crate::arms::{Arms, SAME};
+use crate::flights::{Explosion, Flights, Projectile};
 use crate::glide::Glide;
 use crate::movers::{Break, Movers};
 use crate::news::News;
@@ -18,18 +20,19 @@ use crate::scene::Figure;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
+use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::Vec3;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
-use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched, carried_place};
+use physics_api::{Bounds, Command, Physics, PlayerState, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
-use std::f32::consts::{PI, TAU};
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use weapons::Weapon;
 use world::{Item, ScreenPlace, ScreenText};
 
 const RESEND: Duration = Duration::from_millis(300);
@@ -95,6 +98,7 @@ pub struct Session {
     world: Option<World>,
     left: bool,
     animations: Arc<AnimationSet>,
+    weapons: Arc<BTreeMap<String, Weapon>>,
 }
 
 struct World {
@@ -121,9 +125,12 @@ struct World {
     snapshot_tick: u32,
     /// The server's clock minus ours, in seconds.
     clock: f64,
+    /// The moment at which the others were shown last, by the server's clock.
+    shown: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
-    sounds: News<world::Sound>,
+    /// With the command of this player that caused it, as in `Played`.
+    sounds: News<(Option<u32>, world::Sound)>,
     effects: News<world::Effect>,
     usable: Option<usize>,
     /// Where the player looks, with a length of 1.
@@ -137,13 +144,15 @@ struct World {
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
-    /// And what music plays.
+    arms: Arms,
+    /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
+    flights: Flights,
 }
 
 struct Sent {
     number: u32,
-    command: Command,
+    given: Given,
     at: Duration,
 }
 
@@ -184,6 +193,10 @@ struct Predicted {
     feet: Glide,
     gait: Gait,
     acts: Doings,
+    /// The last command that began something in `acts` before the server said so.
+    foretold: Option<u32>,
+    /// What the server said last that this player does.
+    told: Act,
     /// The times of the last two ticks, for the animations. They are the same
     /// while the player waits for the server.
     times: (f64, f64),
@@ -191,29 +204,6 @@ struct Predicted {
 
 /// Where another player was.
 type Track = VecDeque<Seen>;
-
-struct Seen {
-    /// By the server's clock, in seconds.
-    time: f64,
-    player: Other,
-    /// The mover under the player, and where that was.
-    riding: Option<(usize, Vec3)>,
-    /// How the player got here.
-    animations: Animations,
-}
-
-impl Seen {
-    /// How far the mover has taken the player since, unless it was or is hidden.
-    fn carried(&self, place: impl Fn(usize) -> Vec3) -> Vec3 {
-        let gone = Motion::gone().end();
-        match self.riding {
-            Some((mover, before)) if before != gone && place(mover) != gone => {
-                place(mover) - before
-            }
-            _ => Vec3::ZERO,
-        }
-    }
-}
 
 impl Session {
     pub fn new(
@@ -236,7 +226,15 @@ impl Session {
             world: None,
             left: false,
             animations: Arc::default(),
+            weapons: Arc::default(),
         })
+    }
+
+    /// The weapons of the project, by name, to know at once what the player's own does.
+    /// Of any other, the player hears from the server. Call this before the first
+    /// update.
+    pub fn set_weapons(&mut self, weapons: BTreeMap<String, Weapon>) {
+        self.weapons = Arc::new(weapons);
     }
 
     /// Says how the model of the players moves. The server has to use the same. Call
@@ -293,6 +291,7 @@ impl Session {
             return Err(SessionError::Lost);
         }
         let packets = world.run_ticks(now, command);
+        world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
         }
@@ -386,6 +385,7 @@ impl Session {
                     next_tick: now,
                     snapshot_tick: 0,
                     clock: 0.0,
+                    shown: 0.0,
                     others: BTreeMap::new(),
                     movers,
                     sounds: News::default(),
@@ -397,7 +397,9 @@ impl Session {
                     steps: VecDeque::new(),
                     texts: Default::default(),
                     items: Default::default(),
+                    arms: Arms::new(Arc::clone(&self.weapons)),
                     music: Default::default(),
+                    flights: Flights::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -407,9 +409,11 @@ impl Session {
                 for Played {
                     tick,
                     number,
+                    command,
                     sound,
                 } in sounds
                 {
+                    let sound = (command, sound);
                     world.sounds.hear(world.snapshot_tick, tick, number, sound);
                 }
             }
@@ -436,10 +440,12 @@ impl Session {
                     session,
                     tick,
                     items,
+                    weapon,
                 },
                 Some(world),
             ) if session == world.session && tick >= world.items.0 => {
                 world.items = (tick, items);
+                world.arms.weapon = weapon;
             }
             (
                 ToClient::Music {
@@ -450,6 +456,11 @@ impl Session {
                 Some(world),
             ) if session == world.session && tick >= world.music.0 => {
                 world.music = (tick, track);
+            }
+            (ToClient::Flights { session, flights }, Some(world)) if session == world.session => {
+                for (id, flight) in flights {
+                    world.flights.hear(world.snapshot_tick, id, flight);
+                }
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -503,11 +514,17 @@ impl Session {
         self.world.as_ref().map(|w| (&*w.map, &w.movers))
     }
 
-    /// What the server let this player hear since the last call, besides what
-    /// follows from the movers.
+    /// What this player hears since the last call, besides what follows from the movers:
+    /// their own weapon at once, and the rest when the server says so.
     pub fn take_sounds(&mut self) -> Vec<world::Sound> {
-        let world = self.world.as_mut();
-        world.map_or_else(Vec::new, |world| world.sounds.take())
+        let Some(world) = &mut self.world else {
+            return Vec::new();
+        };
+        let mut sounds = world.sounds.take();
+        sounds.retain(|(command, sound)| {
+            command.is_none_or(|command| !world.arms.has_sounded(command, sound.name()))
+        });
+        sounds.into_iter().map(|(_, sound)| sound).collect()
     }
 
     /// What the server showed this player since the last call.
@@ -527,9 +544,47 @@ impl Session {
         self.world.as_ref().map_or(&[], |world| &world.texts.1)
     }
 
+    /// The name of the weapon that this player has.
+    pub fn weapon(&self) -> Option<&str> {
+        self.world.as_ref()?.arms.name()
+    }
+
+    /// Its state after the last command of this player, as predicted. If this client
+    /// doesn't know the weapon, it is the state that the server sent last. After a change
+    /// of the weapon, this and the name can arrive one after the other.
+    pub fn gun(&self) -> Option<&OwnGun> {
+        self.world.as_ref()?.arms.gun.as_ref()
+    }
+
+    /// The weapon that this player has, and its state as predicted. `None` also if this
+    /// client doesn't know the weapon.
+    pub fn armed(&self) -> Option<(&Weapon, &OwnGun)> {
+        self.world.as_ref()?.arms.armed()
+    }
+
+    /// The number of the last command that this player gave. An update doesn't always
+    /// need one.
+    pub fn last_command(&self) -> u32 {
+        self.world.as_ref().map_or(0, |world| world.last_command)
+    }
+
     /// The music that plays now.
     pub fn music(&self) -> Option<&world::Track> {
         self.world.as_ref()?.music.1.as_ref()
+    }
+
+    /// Things that fly, where they should be drawn now.
+    pub fn projectiles(&self, now: Duration) -> Vec<Projectile> {
+        let world = self.world.as_ref();
+        world.map_or_else(Vec::new, |world| world.flights.at(world.view_time(now)))
+    }
+
+    /// The explosions that can be seen now.
+    pub fn explosions(&self, now: Duration) -> Vec<Explosion> {
+        let world = self.world.as_ref();
+        world.map_or_else(Vec::new, |world| {
+            world.flights.explosions(world.view_time(now))
+        })
     }
 
     /// What broke since the last call, and since this player joined.
@@ -621,32 +676,9 @@ impl Session {
     }
 }
 
-/// A player at a time, between the two known ones around it. `movers`
-/// are where the movers are shown.
+/// Another player at a time. `movers` are where the movers are shown.
 fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
-    let after = track
-        .iter()
-        .position(|seen| seen.time > time)
-        .unwrap_or(track.len());
-    let a = track.get(after.saturating_sub(1))?;
-    let b = track.get(after).unwrap_or(a);
-    let share = if b.time > a.time {
-        ((time - a.time) / (b.time - a.time)).clamp(0.0, 1.0) as f32
-    } else {
-        0.0
-    };
-    // The short way around.
-    let (from, to) = (a.player.yaw.radians(), b.player.yaw.radians());
-    let turn = (to - from + PI).rem_euclid(TAU) - PI;
-    let shown = |seen: &Seen| seen.player.position + seen.carried(|mover| movers[mover]);
-    Some(Figure {
-        position: shown(a).lerp(shown(b), share),
-        yaw: from + turn * share,
-        ducked: a.player.ducked,
-        animations: b.animations.playing(time),
-        acting: Vec::new(),
-        item: None,
-    })
+    seen::between(track, time, |seen| seen.carried(|mover| movers[mover]))
 }
 
 /// Another player who carries something, and where they look.
@@ -749,9 +781,11 @@ impl World {
                 continue;
             };
             self.last_command += 1;
+            // The player aimed at what was on the screen before this command.
+            let view = Moment::new(self.shown);
             self.commands.push_back(Sent {
                 number: self.last_command,
-                command,
+                given: Given { command, view },
                 at: now,
             });
             let physics = self.physics.as_mut();
@@ -770,6 +804,17 @@ impl World {
             player.times = (player.times.1, time);
             player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
             remember(&mut self.steps, player.gait.animations(), YOU);
+            if let Some(signs) = self.arms.foretell(self.last_command, &command) {
+                if let Some(name) = signs.sound
+                    && let Ok(sound) = world::Sound::new(name, player.state.eye(), signs.range)
+                {
+                    self.sounds.add((None, sound));
+                }
+                let action = signs.action.and_then(|name| self.set.action_number(name));
+                if let Some(action) = action {
+                    player.foretell(action, self.last_command);
+                }
+            }
             packets.push(self.input());
         }
         packets
@@ -784,7 +829,7 @@ impl World {
                 .commands
                 .iter()
                 .skip(skip)
-                .map(|sent| sent.command)
+                .map(|sent| sent.given)
                 .collect(),
         }
     }
@@ -805,6 +850,7 @@ impl World {
             return; // Overtaken by a newer one, or nonsense.
         }
         self.snapshot_tick = snapshot.tick;
+        self.flights.forget(snapshot.tick);
         self.usable = snapshot.usable.map(usize::from);
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();
@@ -813,6 +859,8 @@ impl World {
         let physics = self.physics.as_mut();
         let places = self.movers.places();
         self.movers.apply(physics, &snapshot);
+        let carries = self.movers.carried().iter().any(|(_, by)| *by == YOU);
+        (self.arms).confirm(snapshot.tick, snapshot.gun, carries);
         self.track(now, &snapshot);
         self.act(now, &snapshot);
 
@@ -830,7 +878,8 @@ impl World {
             let physics = self.physics.as_mut();
             self.movers.advance(physics, sent.number, &mut state);
             self.physics
-                .move_player(&mut state, &sent.command, &obstacles, TICK_SECONDS);
+                .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
+            self.arms.step(&sent.given.command);
         }
         match &mut self.player {
             Some(player) => {
@@ -848,6 +897,8 @@ impl World {
                     gait: Gait::new(&self.set, Footing::Ground, state.ducked, time),
                     times: (time, time),
                     acts: Doings::default(),
+                    foretold: None,
+                    told: Act::default(),
                 });
                 self.movers.show();
             }
@@ -864,9 +915,8 @@ impl World {
                 f64::from(u32::from(doing.ago) * TICKS_PER_SNAPSHOT) * f64::from(TICK_SECONDS);
             match (doing.player, &mut self.player) {
                 (YOU, Some(player)) => {
-                    let now = player.times.1;
                     let time = tick_time(snapshot.command) - ago;
-                    player.acts.begin(doing.act, time, now);
+                    player.hear(doing.act, time, snapshot.command);
                 }
                 (YOU, None) => {}
                 (id, _) if others.contains_key(&id) => {
@@ -915,6 +965,33 @@ impl World {
 }
 
 impl Predicted {
+    /// Begins an action with a command, before the server says so.
+    fn foretell(&mut self, action: u8, command: u32) {
+        let last = self.acts.acts.last().map(|(act, _)| act);
+        let number = last.unwrap_or_default().number.wrapping_add(1);
+        let time = self.times.1;
+        self.acts.begin(Act { action, number }, time, time);
+        self.foretold = Some(command);
+    }
+
+    /// The server says what this player did last, until this command.
+    fn hear(&mut self, act: Act, time: f64, command: u32) {
+        let is_new = act != std::mem::replace(&mut self.told, act);
+        if let Some(foretold) = self.foretold {
+            // The server can run it a little later than expected.
+            if command < foretold || !is_new && command < foretold + SAME {
+                return;
+            }
+            self.foretold = None;
+            let last = self.acts.acts.last().map(|(act, _)| act.action);
+            if last == Some(act.action) {
+                self.acts.acts.renumber(act.number);
+                return;
+            }
+        }
+        self.acts.begin(act, time, self.times.1);
+    }
+
     fn eye_of(state: &PlayerState) -> Vec3 {
         state.position + Vec3::Z * state.eye_height()
     }

@@ -76,6 +76,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                     let clear = [0.0; 3];
                     let frame = Frame {
                         camera,
+                        area: None,
                         clear,
                         sky: None,
                         fog: scene.fog(eye),

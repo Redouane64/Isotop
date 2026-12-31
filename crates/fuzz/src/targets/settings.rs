@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! The settings of a project, which can come from a stranger, and those of a
-//! person and a computer, which use the same reader.
+//! person, a computer and a window of the editor, which use the same reader.
 
 use crate::{Shape, Target};
 use project::{
-    Budget, Error, HARD_LIMIT, MachineSettings, PlayerSettings, ProjectSettings, SettingsFile,
-    parse,
+    Budget, Error, HARD_LIMIT, LastView, MachineSettings, PlayerSettings, ProjectSettings,
+    SettingsFile, WindowLayout, WindowPart, parse,
 };
 use std::time::Duration;
 
@@ -53,6 +53,22 @@ bones = 6_4
 "models/a" = "small_prop"
 "#;
 
+const LAST_VIEW: &str = r#"map = "maps/a"
+x = -2.5
+y = 4
+z = 1_0
+yaw = 3.1
+pitch = -1.5
+"#;
+
+const WINDOW_LAYOUT: &str = r#"closed = ["a"]
+window = { row = [
+{ size = 0.2 , part = { column = [
+{ size = 0.5 , part = { tabs = { open = "a" , panels = ["a", "b"] } } },
+{ size = 1.0 , part = { tabs = { open = "c" , panels = ["c"] } } } ] } },
+{ size = 0.8 , part = "map" } ] }
+"#;
+
 pub const SETTINGS: Target = Target {
     name: "settings",
     readers: &["project::settings::parse"],
@@ -77,6 +93,9 @@ pub const SETTINGS: Target = Target {
         "start_map",
         "cameras",
         "triangles",
+        "\"map\"",
+        "row",
+        "tabs",
         "mouse_sensitivity",
         "renderer",
         "\"maps/../../secret\"",
@@ -103,6 +122,8 @@ pub const SETTINGS: Target = Target {
             SMALL.into(),
             "mouse_sensitivity = 5\n".into(),
             "renderer = \"soft\"\n".into(),
+            LAST_VIEW.into(),
+            WINDOW_LAYOUT.into(),
         ]
     },
     // The largest file that is read, and some that are not.
@@ -125,7 +146,45 @@ fn run(input: &[u8]) -> bool {
     if let Some(renderer) = machine.as_ref().and_then(|m| m.renderer.as_ref()) {
         check_line(renderer);
     }
-    project.is_some() || player.is_some() || machine.is_some()
+    let view = read::<LastView>(input);
+    if let Some(LastView {
+        map,
+        x,
+        y,
+        z,
+        yaw,
+        pitch,
+    }) = &view
+    {
+        check_map(map);
+        assert!([x, y, z].iter().all(|n| n.abs() <= 100_000.0));
+        assert!([yaw, pitch].iter().all(|n| n.abs() <= 10.0));
+    }
+    let layout = read::<WindowLayout>(input);
+    if let Some(WindowLayout { closed: _, window }) = &layout {
+        let mut found = (0, Vec::new());
+        check_part(window, &mut found);
+        let (maps, mut panels) = found;
+        let count = panels.len();
+        panels.sort_unstable();
+        panels.dedup();
+        assert_eq!((maps, panels.len()), (1, count));
+    }
+    project.is_some() || player.is_some() || machine.is_some() || view.is_some() || layout.is_some()
+}
+
+/// Adds the maps and the panels in it.
+fn check_part<'a>(part: &'a WindowPart, found: &mut (usize, Vec<&'a str>)) {
+    match part {
+        WindowPart::Map => found.0 += 1,
+        WindowPart::Tabs { open: _, panels } => found.1.extend(panels.iter().map(|p| &**p)),
+        WindowPart::Row(parts) | WindowPart::Column(parts) => {
+            for part in parts {
+                assert!(part.size > 0.0 && part.size <= 1.0);
+                check_part(&part.part, found);
+            }
+        }
+    }
 }
 
 fn read<S: SettingsFile>(input: &[u8]) -> Option<S> {
@@ -152,6 +211,14 @@ fn check_line(text: &str) {
     assert!((1..=100).contains(&text.chars().count()) && !text.contains(char::is_control));
 }
 
+fn check_map(name: &str) {
+    let map = name.strip_prefix("maps/").unwrap();
+    assert!(!map.contains(['\\', ':']) && !map.contains(char::is_control));
+    for name in map.split('/') {
+        assert!(!name.is_empty() && !name.starts_with('.') && !name.ends_with(['.', ' ']));
+    }
+}
+
 fn check_project(settings: &ProjectSettings) {
     for text in [&settings.name, &settings.author, &settings.license] {
         check_line(text);
@@ -160,11 +227,7 @@ fn check_project(settings: &ProjectSettings) {
     modules.for_each(|module| check_line(module.get_ref()));
     assert_eq!(settings.version.split('.').count(), 3);
 
-    let map = settings.start_map.get_ref().strip_prefix("maps/").unwrap();
-    assert!(!map.contains(['\\', ':']) && !map.contains(char::is_control));
-    for name in map.split('/') {
-        assert!(!name.is_empty() && !name.starts_with('.') && !name.ends_with(['.', ' ']));
-    }
+    check_map(settings.start_map.get_ref());
 
     assert!((1..=HARD_LIMIT.texture_size).contains(&settings.texture_size()));
 

@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Players in `examples/test-level`: whether they can get everywhere, and never
-//! get stuck or out.
+//! Players in `examples/test-level`: whether they can get everywhere, never get stuck
+//! or out, and can try the weapons.
 
+use content::Maps;
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
-use isotope_game::local_server;
+use isotope_game::{MODULES, local_server};
 use net_memory::Network;
 use physics_api::{Command, Wet};
 use std::f32::consts::FRAC_PI_2;
+use std::path::Path;
 use std::time::Duration;
+use world::EffectKind;
 
 const MAP: &[u8] = include_bytes!("../../../examples/test-level/maps/start.map");
+const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
 const PLAYERS: usize = 8;
 
 struct Game {
@@ -27,15 +31,19 @@ struct Game {
 impl Game {
     /// Each player starts at another spawn, in the order of the map.
     fn new(players: usize) -> Self {
+        Self::on(Network::default(), players)
+    }
+
+    fn on(network: Network, players: usize) -> Self {
         let parsed = || map_text::parse(MAP).unwrap();
-        let network = Network::default();
         let physics = physics_classic::BACKEND;
-        let mut registry =
-            modules::assemble(&[&mechanisms::MechanismsModule, &pushables::PushablesModule])
-                .unwrap();
-        let types = registry.take().unwrap();
-        let (server, address) =
+        let project = Some(project::open(Path::new(FOLDER), &[]).unwrap());
+        let maps = Maps { project };
+        let (types, mistakes) = maps.entity_types(&mut modules::assemble(MODULES).unwrap());
+        assert!(mistakes.is_empty(), "{mistakes:?}");
+        let (mut server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
+        server.set_weapons(maps.weapons().0);
         let mut game = Self {
             network,
             server,
@@ -46,8 +54,15 @@ impl Game {
             let load_map = move |_: &str| Ok((parsed(), 1));
             let transport = Box::new(game.network.endpoint());
             let session = Session::new(transport, address, physics, Box::new(load_map));
-            game.players.push(session.unwrap());
+            let mut session = session.unwrap();
+            session.set_weapons(maps.weapons().0);
+            game.players.push(session);
             for _ in 0..10 {
+                game.step(|_, _| Command::default());
+            }
+            let index = game.players.len() - 1;
+            while game.players[index].player().is_none() {
+                assert!(game.now < Duration::from_secs(9), "nobody can join");
                 game.step(|_, _| Command::default());
             }
         }
@@ -66,11 +81,19 @@ impl Game {
         }
     }
 
+    /// Only the first player does something.
+    fn step_first(&mut self, command: Command) {
+        self.step(|player, _| match player {
+            0 => command,
+            _ => Command::default(),
+        });
+    }
+
     fn at(&self, player: usize) -> Vec3 {
         self.players[player].player().unwrap().position
     }
 
-    /// The only player walks straight to a place.
+    /// The first player walks straight to a place.
     fn walk(&mut self, to: Vec3) {
         for _ in 0..8 * TICKS_PER_SECOND {
             let way = to - self.at(0);
@@ -79,9 +102,9 @@ impl Game {
             }
             // Slowly at the end, to stop there.
             let speed = (way.truncate().length() * 40.0).clamp(15.0, 127.0);
-            self.step(|_, at| Command {
+            self.step_first(Command {
                 forward: speed as i8,
-                yaw: (to.y - at.y).atan2(to.x - at.x),
+                yaw: way.y.atan2(way.x),
                 ..Default::default()
             });
         }
@@ -130,20 +153,66 @@ impl Game {
         wet.expect("the player is in the water")
     }
 
-    /// Looks at a place from where the player is, and presses the use key.
+    /// Looks at a place from where the first player is, and presses the use key.
     fn press(&mut self, target: Vec3) {
         self.stand(0.5);
+        let use_key = Command {
+            use_key: true,
+            ..self.aim(target)
+        };
+        self.tap(use_key);
+    }
+
+    /// The same with the left mouse button.
+    fn fire(&mut self, target: Vec3) {
+        let fire = Command {
+            fire: true,
+            ..self.aim(target)
+        };
+        self.tap(fire);
+    }
+
+    fn aim(&self, target: Vec3) -> Command {
         let way = target - (self.at(0) + Vec3::Z * 1.63);
-        for use_key in [true, false] {
+        Command {
+            yaw: way.y.atan2(way.x),
+            pitch: way.z.atan2(way.truncate().length()),
+            ..Default::default()
+        }
+    }
+
+    /// The first player does this for a moment, and lets go.
+    fn tap(&mut self, command: Command) {
+        let released = Command {
+            use_key: false,
+            fire: false,
+            ..command
+        };
+        for command in [command, released] {
             for _ in 0..6 {
-                self.step(|_, _| Command {
-                    yaw: way.y.atan2(way.x),
-                    pitch: way.z.atan2(way.truncate().length()),
-                    use_key,
-                    ..Default::default()
-                });
+                self.step_first(command);
             }
         }
+    }
+
+    /// Messages on the screen of a player since the last call.
+    fn messages(&mut self, player: usize) -> Vec<String> {
+        let effects = self.players[player].take_effects().into_iter();
+        let texts = effects.filter_map(|effect| match effect.kind() {
+            EffectKind::Message(text) => Some(text.clone()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    /// The first player walks from the bunker to the range.
+    fn walk_to_range(&mut self) {
+        self.walk(vec3(-23.0, -3.0, 0.0));
+        self.walk(vec3(-16.0, -3.0, 0.0));
+        self.walk(vec3(-13.0, 0.0, 0.0));
+        self.walk(vec3(-11.0, 4.4, 0.0));
+        self.walk(vec3(1.6, 4.4, 0.0));
+        self.walk(RANGE);
     }
 
     fn stand(&mut self, seconds: f32) {
@@ -385,6 +454,176 @@ fn a_crate_leads_onto_the_shelf_of_the_control_room() {
     }
     let at = game.at(0);
     assert!((at.z - 5.2).abs() < 0.03, "{at}");
+}
+
+/// Behind the stripes of the range.
+const RANGE: Vec3 = vec3(1.6, 6.8, 0.0);
+const TARGET: Vec3 = vec3(-7.9, 6.7, 1.5);
+
+/// Where a weapon hangs in the bunker.
+fn rack(weapon: &str) -> Vec3 {
+    let y = match weapon {
+        "pistol" => -1.4,
+        "shotgun" => -2.3,
+        "crowbar" => -3.2,
+        "grenade" => -4.1,
+        _ => panic!("no rack for {weapon}"),
+    };
+    vec3(-25.9, y, 1.35)
+}
+
+/// The first player is on the range with a weapon from the bunker.
+fn on_range(weapon: &str, network: Network, players: usize) -> Game {
+    let mut game = Game::on(network, players);
+    let rack = rack(weapon);
+    game.walk(vec3(-24.8, rack.y, 0.0));
+    game.press(rack);
+    game.stand(0.3);
+    assert_eq!(game.players[0].weapon(), Some(weapon));
+    game.walk_to_range();
+    game.stand(0.5);
+    game
+}
+
+#[test]
+fn the_racks_give_weapons_and_take_them_back() {
+    let mut game = Game::new(1);
+    let holds = |game: &Game| {
+        let world = game.server.world();
+        let player = world.players()[0].id;
+        world.held(player).map(|item| item.name().to_string())
+    };
+    for weapon in ["pistol", "shotgun", "crowbar", "grenade"] {
+        let rack = rack(weapon);
+        game.walk(vec3(-24.8, rack.y, 0.0));
+        for expected in [Some(weapon), None, Some(weapon)] {
+            game.press(rack);
+            game.stand(0.2);
+            assert_eq!(game.players[0].weapon(), expected);
+            assert_eq!(holds(&game).as_deref(), expected);
+        }
+    }
+    // The wrench replaces a weapon.
+    game.walk(vec3(-24.8, 0.0, 0.0));
+    for expected in [Some("wrench"), None] {
+        game.press(vec3(-25.9, 0.0, 1.35));
+        game.stand(0.2);
+        assert_eq!(game.players[0].weapon(), None);
+        assert_eq!(holds(&game).as_deref(), expected);
+    }
+}
+
+/// Alone, and with 100 ms there and back.
+fn networks() -> [Network; 2] {
+    [0, 50].map(|delay| Network::with_faults(Duration::from_millis(delay), 0))
+}
+
+#[test]
+fn guns_break_things_on_the_range_and_the_target_tells_the_damage() {
+    networks().into_iter().for_each(try_guns);
+}
+
+fn try_guns(network: Network) {
+    let mut game = on_range("pistol", network.clone(), 1);
+    assert!(!game.is_broken("range-glass"));
+    game.fire(vec3(-5.4, 7.5, 0.9));
+    game.stand(0.5);
+    assert!(game.is_broken("range-glass"));
+    game.fire(TARGET);
+    game.stand(0.5);
+    assert_eq!(game.messages(0), ["Target: 8"]);
+
+    let mut game = on_range("shotgun", network, 1);
+    assert!(!game.is_broken("range-stone"));
+    game.fire(vec3(-5.0, 6.0, 0.5));
+    game.stand(1.0);
+    assert!(game.is_broken("range-stone"));
+    game.messages(0);
+    // From close by, where all pellets hit.
+    game.walk(vec3(1.6, 4.4, 0.0));
+    game.walk(vec3(-5.1, 4.4, 0.0));
+    game.walk(vec3(-5.1, 6.4, 0.0));
+    game.stand(0.5);
+    game.fire(TARGET);
+    game.stand(0.5);
+    assert_eq!(game.messages(0), ["Target: 40"]);
+}
+
+#[test]
+fn a_crowbar_breaks_what_is_close() {
+    networks().into_iter().for_each(try_crowbar);
+}
+
+fn try_crowbar(network: Network) {
+    let mut game = on_range("crowbar", network, 1);
+    game.walk(vec3(-4.4, 6.8, 0.0));
+    game.walk(vec3(-4.7, 7.6, 0.0));
+    game.stand(0.5);
+    assert!(!game.is_broken("range-glass"));
+    game.fire(vec3(-5.4, 7.6, 1.2));
+    game.stand(0.5);
+    assert!(game.is_broken("range-glass") && !game.is_broken("range-wood"));
+}
+
+#[test]
+fn a_grenade_breaks_things_on_the_range_and_hits_the_target() {
+    networks().into_iter().for_each(try_grenade);
+}
+
+fn try_grenade(network: Network) {
+    let mut game = on_range("grenade", network, 1);
+    game.fire(TARGET);
+    game.stand(2.0);
+    let names = ["range-wood", "range-glass", "range-metal", "range-stone"];
+    assert!(!names.iter().any(|name| game.is_broken(name)));
+    assert!(game.messages(0).is_empty());
+    game.stand(1.5);
+    assert!(names.iter().any(|name| game.is_broken(name)));
+    assert!(game.moved("range-crate") > 0.05);
+    let messages = game.messages(0);
+    let [message] = &messages[..] else {
+        panic!("{messages:?}");
+    };
+    let damage = message.strip_prefix("Target: ").unwrap();
+    assert!((1..=100).contains(&damage.parse::<u32>().unwrap()));
+}
+
+#[test]
+fn every_weapon_fires_with_the_click_on_a_slow_connection() {
+    let [_, slow] = networks();
+    for (weapon, left) in [
+        ("pistol", 16),
+        ("shotgun", 7),
+        ("crowbar", 0),
+        ("grenade", 4),
+    ] {
+        let mut game = on_range(weapon, slow.clone(), 1);
+        let gun = |game: &Game| game.players[0].gun().unwrap().gun;
+        let ready = gun(&game).ready;
+        game.step_first(Command {
+            fire: true,
+            ..Command::default()
+        });
+        assert_ne!(gun(&game).ready, ready, "{weapon}");
+        assert_eq!(gun(&game).magazine, left, "{weapon}");
+        game.stand(0.3);
+        // The server agrees.
+        assert_ne!(gun(&game).ready, ready, "{weapon}");
+        assert_eq!(gun(&game).magazine, left, "{weapon}");
+    }
+}
+
+#[test]
+fn a_shot_at_another_player_is_told_with_a_slow_connection() {
+    let network = Network::with_faults(Duration::from_millis(50), 0);
+    let mut game = on_range("pistol", network, 2);
+    // The other one is still where they started, at the far end of the walkway.
+    let other = game.players[0].figures(game.now)[0].position;
+    assert!(other.distance(vec3(12.6, 7.0, 0.0)) < 0.1, "{other}");
+    game.fire(other + Vec3::Z * 1.1);
+    game.stand(0.5);
+    assert_eq!(game.messages(0), ["Player, chest: 8"]);
+    assert!(game.messages(1).is_empty());
 }
 
 /// The same numbers every time.

@@ -187,8 +187,19 @@ impl Movers {
     fn separate(&mut self, before: &[Vec3], around: &mut Around) {
         let gone = Motion::gone().end();
         let loose = around.loose;
+        let has_moved = |list: &[Mover], n: usize| list[loose[n]].place != before[n];
+        let find_moved = |list: &[Mover]| -> Vec<usize> {
+            (0..loose.len()).filter(|n| has_moved(list, *n)).collect()
+        };
+        let mut moved = find_moved(&self.list);
         for (n, &a) in loose.iter().enumerate() {
-            for (m, &b) in loose.iter().enumerate().skip(n + 1) {
+            // Nearly all of them lie still, and are not in each other.
+            let others: Vec<usize> = match has_moved(&self.list, n) {
+                true => (n + 1..loose.len()).collect(),
+                false => moved.iter().copied().filter(|m| *m > n).collect(),
+            };
+            for m in others {
+                let b = loose[m];
                 let places = [self.list[a].place, self.list[b].place];
                 if places == [before[n], before[m]] || places.contains(&gone) {
                     continue;
@@ -217,6 +228,7 @@ impl Movers {
                     self.go_back(a, before[n], around);
                     self.go_back(b, before[m], around);
                 }
+                moved = find_moved(&self.list);
             }
         }
     }

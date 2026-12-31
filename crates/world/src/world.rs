@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::explosion::{Blow, Exploded, Hit};
 use crate::held::Item;
 use crate::music::Track;
 use crate::noticing::Noticed;
+use crate::projectile::Projectiles;
 use crate::screen::Screens;
+use crate::weapons::Hits;
 use crate::{
     Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value,
@@ -16,6 +19,8 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+
+mod saving;
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
@@ -46,6 +51,56 @@ pub(crate) struct Entity {
     /// Another entity changed a property since its logic asked.
     pub(crate) changed: bool,
     pub(crate) noticed: Noticed,
+    /// Who hit it since its logic asked, if a player did, and how much damage that did.
+    pub(crate) shots: Vec<(Option<PlayerId>, f32)>,
+    /// How many of the hits at players it has heard of.
+    pub(crate) hits_heard: u64,
+    /// What hit it since its logic asked.
+    pub(crate) blow: Blow,
+}
+
+impl Entity {
+    /// Without a name, and with default properties.
+    fn new(type_index: usize, entity_type: &EntityType, order: u64) -> Self {
+        let properties = entity_type.properties().iter();
+        Self {
+            type_index,
+            name: String::new(),
+            values: properties.map(|p| p.default.clone()).collect(),
+            body: None,
+            order,
+            failing: false,
+            activated: false,
+            pressed: false,
+            released: false,
+            holders: 0,
+            user: None,
+            blocked: false,
+            changed: false,
+            noticed: Noticed::default(),
+            shots: Vec::new(),
+            hits_heard: 0,
+            blow: Blow::default(),
+        }
+    }
+
+    /// Writes the property at this place in the list of its type.
+    fn write(&mut self, place: usize, property: &str, value: Value) -> Result<(), Error> {
+        let current = &mut self.values[place];
+        if std::mem::discriminant(current) != std::mem::discriminant(&value) {
+            return Err(Error::WrongKind {
+                property: property.into(),
+                holds: current.kind(),
+            });
+        }
+        if !value.is_finite() {
+            return Err(Error::NotFinite {
+                property: property.into(),
+            });
+        }
+        *current = value;
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -72,8 +127,19 @@ pub struct World {
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
-    pub(crate) music: Option<Track>,
+    pub(crate) weapons: BTreeMap<String, Item>,
+    /// Who has which weapon.
+    pub(crate) armed: BTreeMap<PlayerId, String>,
+    pub(crate) armings: Vec<PlayerId>,
+    pub(crate) player_hits: Hits,
+    /// What entities play. Only the last one is heard.
+    pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
+    pub(crate) projectiles: Projectiles,
+    pub(crate) explosions: Vec<Exploded>,
+    pub(crate) hits: Vec<Hit>,
+    /// What explosions have followed during this step.
+    pub(crate) lines: usize,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -107,8 +173,16 @@ impl World {
             effects: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
-            music: None,
+            weapons: BTreeMap::new(),
+            armed: BTreeMap::new(),
+            armings: Vec::new(),
+            player_hits: Hits::default(),
+            music: Vec::new(),
             doings: Vec::new(),
+            projectiles: Projectiles::default(),
+            explosions: Vec::new(),
+            hits: Vec::new(),
+            lines: 0,
             broken: HashSet::new(),
             ridden: None,
             activations: 0,
@@ -141,22 +215,10 @@ impl World {
             index,
             generation: slot.generation,
         };
-        let properties = self.types.list[type_index].properties();
+        let entity_type = &self.types.list[type_index];
         slot.entity = Some(Entity {
-            type_index,
-            name: String::new(),
-            values: properties.iter().map(|p| p.default.clone()).collect(),
-            body: None,
-            order: self.next_order,
-            failing: false,
-            activated: false,
-            pressed: false,
-            released: false,
-            holders: 0,
-            user: None,
-            blocked: false,
-            changed: false,
-            noticed: Noticed::default(),
+            hits_heard: self.player_hits.count,
+            ..Entity::new(type_index, entity_type, self.next_order)
         });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
@@ -168,6 +230,7 @@ impl World {
         self.set_name(id, "")?;
         let order = self.entity(id)?.order;
         self.by_order.remove(&order);
+        self.music.retain(|(other, _)| *other != id);
         let slot = &mut self.slots[id.index as usize];
         slot.entity = None;
         // A slot that has used every generation is retired, so no id ever repeats.
@@ -281,20 +344,7 @@ impl World {
         let value = value.into();
         let entity = entity_mut(&mut self.slots, id)?;
         let index = self.types.list[entity.type_index].index_of(property)?;
-        let current = &mut entity.values[index];
-        if std::mem::discriminant(current) != std::mem::discriminant(&value) {
-            return Err(Error::WrongKind {
-                property: property.into(),
-                holds: current.kind(),
-            });
-        }
-        if !value.is_finite() {
-            return Err(Error::NotFinite {
-                property: property.into(),
-            });
-        }
-        *current = value;
-        Ok(())
+        entity.write(index, property, value)
     }
 
     pub fn body(&self, id: EntityId) -> Result<&Body, Error> {
@@ -320,13 +370,17 @@ impl World {
     /// Logic may create and remove any entity, including its own. If it fails,
     /// the other entities still run. The first [`MAX_WARNINGS`] failures are
     /// logged, and then only how many more there were. Logic must not call
-    /// `step` itself, which would never end.
+    /// `step` itself, which would never end. What flies moves after the logic.
     pub fn step(&mut self) {
         self.activations = 0;
         self.sounds.clear();
         self.effects.clear();
         self.doings.clear();
+        self.armings.clear();
         self.broken.clear();
+        self.explosions.clear();
+        self.hits.clear();
+        self.lines = 0;
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
@@ -355,6 +409,7 @@ impl World {
             }
         }
         self.ridden = None;
+        self.fly();
         self.steps += 1;
         // Ever more rarely, so that failing again and again can't fill the log.
         let left_out = self.failures.saturating_sub(MAX_WARNINGS);
@@ -375,8 +430,9 @@ impl World {
         let players = &self.players;
         self.screens
             .keep(|id| players.iter().any(|player| player.id == id));
-        self.held
-            .retain(|id, _| players.iter().any(|player| player.id == *id));
+        let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
+        self.held.retain(|id, _| is_there(id));
+        self.armed.retain(|id, _| is_there(id));
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are

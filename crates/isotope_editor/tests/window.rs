@@ -167,6 +167,25 @@ fn picture(editor: &mut Editor) -> Image {
     editor.capture().unwrap().unwrap()
 }
 
+/// Says where two pictures differ, without all of their pixels.
+fn assert_same(a: &Image, b: &Image) {
+    let pixels = a.rgba.chunks(4).zip(b.rgba.chunks(4)).enumerate();
+    let other: Vec<_> = pixels
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| (i % a.width as usize, i / a.width as usize))
+        .collect();
+    let (x, y) = (other.iter().map(|at| at.0), other.iter().map(|at| at.1));
+    assert!(
+        other.is_empty(),
+        "{} pixels differ, x {:?} to {:?}, y {:?} to {:?}",
+        other.len(),
+        x.clone().min(),
+        x.max(),
+        y.clone().min(),
+        y.max()
+    );
+}
+
 /// Of the part that shows the map: how many pixels differ.
 fn difference(a: &Image, b: &Image) -> usize {
     let mut count = 0;
@@ -290,6 +309,327 @@ fn the_right_button_looks_around_and_keys_fly() {
     assert!(difference(turned, flown) > 5000);
     // The key was released with the mouse, as far as the camera knows.
     assert_eq!(difference(flown, end), 0);
+}
+
+#[test]
+fn a_new_window_opens_where_the_last_one_was() {
+    let mut project = Project::new("again");
+    let lines: Vec<_> = MAP.lines().collect();
+    let other = json!({ "folder": "game", "map": "maps/other.map", "lines": lines });
+    project.run("create-map", other);
+    let [x, y] = MIDDLE;
+    let right = |pressed| Event::MouseButton {
+        button: MouseButton::Right,
+        pressed,
+    };
+    // The first map in the list, which is not the start map.
+    let mut events = click(5, 60.0, 58.0, MouseButton::Left);
+    events.extend([
+        (20, Event::PointerMoved { x, y }),
+        (21, right(true)),
+        (21, Event::MouseMoved { dx: 300.0, dy: 9.0 }),
+        (21, key(Key::Letter('W'), true)),
+        (25, right(false)),
+    ]);
+    let mut pictures = Vec::new();
+    // Nothing tells the window that it ends, as if it was stopped.
+    project.open(40, events, |_, frame, editor| {
+        if [4, 39].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    let file = project.workspace.join("game/.isotope/last-view.toml");
+    let kept = fs::read_to_string(&file).unwrap();
+    assert!(kept.contains("\"maps/other.map\""), "{kept}");
+
+    let mut reopen = |text: &str| {
+        fs::write(&file, text).unwrap();
+        let mut again = None;
+        project.open(10, Vec::new(), |_, frame, editor| {
+            if frame == 9 {
+                again = Some(picture(editor));
+            }
+        });
+        again.unwrap()
+    };
+    let [start, left] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(start, left) > 5000);
+    assert_eq!(difference(&reopen(&kept), left), 0);
+    let gone = kept.replace("other", "gone");
+    assert_eq!(difference(&reopen(&gone), start), 0);
+    assert_eq!(difference(&reopen(&kept[..kept.len() / 2]), start), 0);
+}
+
+#[test]
+fn panels_stay_where_they_were_put() {
+    let mut project = Project::new("layout");
+    let left = |pressed| Event::MouseButton {
+        button: MouseButton::Left,
+        pressed,
+    };
+    let at = |x, y| Event::PointerMoved { x, y };
+    // The list of entities goes to the right of the map.
+    let events = vec![
+        (10, at(30.0, 170.0)),
+        (11, left(true)),
+        (12, at(300.0, 300.0)),
+        (13, at(1010.0, 370.0)),
+        (14, left(false)),
+        (15, at(700.0, 500.0)),
+    ];
+    let mut pictures = Vec::new();
+    project.open(30, events, |_, frame, editor| {
+        if [9, 29].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    let file = project.workspace.join("game/.isotope/window-layout.toml");
+    let kept = fs::read_to_string(&file).unwrap();
+
+    let mut reopen = |text: &str, events, name: &str| {
+        fs::write(&file, text).unwrap();
+        let mut again = None;
+        project.open(30, events, |_, frame, editor| {
+            if frame == 29 {
+                again = Some(picture(editor));
+            }
+        });
+        let again = again.unwrap();
+        if let Ok(folder) = std::env::var("PICTURES") {
+            save(&again, &format!("{folder}/layout-{name}.png"));
+        }
+        again
+    };
+    let [start, moved] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(start, moved) > 5000);
+    assert_same(&reopen(&kept, Vec::new(), "again"), moved);
+    let half = &kept[..kept.len() / 2];
+    assert_same(&reopen(half, Vec::new(), "damaged"), start);
+    let two_maps = "closed = []\nwindow = { row = [{ size = 1, part = \"map\" }, \
+                    { size = 1, part = \"map\" }] }\n";
+    assert_same(&reopen(two_maps, Vec::new(), "two-maps"), start);
+
+    let mut reset = click(5, 596.0, 14.0, MouseButton::Left);
+    reset.extend(click(10, 600.0, 128.0, MouseButton::Left));
+    // Away from everything that lights up.
+    reset.push((20, at(700.0, 500.0)));
+    assert_same(&reopen(&kept, reset, "reset"), start);
+
+    // Closed with its cross, and opened with the menu again.
+    let mut close = click(5, 51.0, 39.0, MouseButton::Left);
+    close.push((10, at(700.0, 500.0)));
+    let closed = reopen("", close.clone(), "closed");
+    assert!(closed.rgba != start.rgba);
+    close.extend(click(11, 596.0, 14.0, MouseButton::Left));
+    close.extend(click(14, 590.0, 42.0, MouseButton::Left));
+    close.extend(click(18, 700.0, 500.0, MouseButton::Left));
+    assert_same(&reopen("", close, "opened"), start);
+}
+
+#[test]
+fn a_project_that_nothing_can_be_written_to_is_still_shown() {
+    let mut project = Project::new("read-only");
+    let private = project.workspace.join("game/.isotope");
+    let _ = fs::remove_dir_all(&private);
+    // As good as no permission, which would not stop an administrator.
+    fs::write(private, "").unwrap();
+    let mut seen = None;
+    project.open(10, Vec::new(), |_, frame, editor| {
+        if frame == 9 {
+            seen = Some(picture(editor));
+        }
+    });
+    // Textures that are missing, on the floor and the wall.
+    let pink = count(&seen.unwrap(), [300, 60, 1280, 600], [160, 0, 160]);
+    assert!(pink > 5000, "{pink}");
+}
+
+#[test]
+fn a_window_that_closes_at_once_keeps_the_last_change() {
+    let mut project = Project::new("closes");
+    let button = |button, pressed| Event::MouseButton { button, pressed };
+    let at = |[x, y]: [f32; 2]| Event::PointerMoved { x, y };
+    let events = vec![
+        (10, at([30.0, 170.0])),
+        (11, button(MouseButton::Left, true)),
+        (12, at([300.0, 300.0])),
+        (13, at([1010.0, 370.0])),
+        (14, button(MouseButton::Left, false)),
+        (15, at(MIDDLE)),
+        (15, button(MouseButton::Right, true)),
+        (15, Event::MouseMoved { dx: 300.0, dy: 0.0 }),
+        (15, Event::CloseRequested),
+    ];
+    let mut start = String::new();
+    let folder = project.workspace.join("game/.isotope");
+    let read = |file: &str| fs::read_to_string(folder.join(file));
+    project.open(30, events, |_, frame, _| {
+        assert!(frame < 16);
+        if frame == 9 {
+            start = read("last-view.toml").unwrap();
+        }
+    });
+    let layout = read("window-layout.toml").expect("the panel that moved");
+    let (left, _) = layout.split_once("\"map\"").unwrap();
+    assert!(!left.contains("Entities"), "{layout}");
+    assert_ne!(read("last-view.toml").unwrap(), start);
+}
+
+#[test]
+fn projects_are_made_and_opened_from_the_window() {
+    let mut project = Project::new("projects");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let write = |at, text: &'static str| text.chars().map(move |c| (at, Event::Typed(c)));
+    const MENU: [f32; 2] = [1160.0, 14.0];
+    let mut events = left(5, MENU);
+    events.extend(left(12, [1000.0, 97.0]));
+    events.extend(write(16, "new"));
+    // Without an author, it is refused, and the menu still has the folder.
+    let create = [927.0, 145.0];
+    events.extend(left(20, create));
+    events.extend(left(25, MENU));
+    events.extend(left(30, [1000.0, 121.0]));
+    events.extend(write(34, "Ada"));
+    events.extend(left(36, create));
+    // Back to the first one.
+    events.extend(left(60, MENU));
+    events.extend(left(65, [1000.0, 42.0]));
+    events.push((70, Event::PointerMoved { x: 700.0, y: 500.0 }));
+    let new = project.workspace.join("new");
+    let mut pictures = Vec::new();
+    project.open(90, events, |_, frame, editor| {
+        if [4, 11, 24, 35, 59, 64, 89].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        assert_eq!(new.join("isotope.toml").exists(), frame > 38, "{frame}");
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/projects-{i}.png"));
+        }
+    }
+    assert!(difference(&pictures[0], &pictures[4]) > 5000);
+    let bottom = [0, 640, 1280, 720];
+    assert!(count(&pictures[2], bottom, [255, 0, 0]) > 20);
+    assert_eq!(count(&pictures[4], bottom, [255, 0, 0]), 0);
+    assert_eq!(difference(&pictures[0], &pictures[6]), 0);
+    // What the window keeps belongs to the project that was open.
+    let view = |folder: &str| {
+        let file = project
+            .workspace
+            .join(folder)
+            .join(".isotope/last-view.toml");
+        fs::read_to_string(file).unwrap()
+    };
+    assert!(view("new").contains("maps/start.map"));
+    assert!(view("game").contains("maps/test.map"));
+}
+
+#[test]
+fn a_tiny_window_with_every_view_still_works() {
+    let mut project = Project::new("tiny");
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    for (i, [width, height]) in [[1, 1], [40, 720], [1280, 30], [1280, 720]]
+        .into_iter()
+        .enumerate()
+    {
+        events.push((10 + 3 * i as u32, Event::Resized { width, height }));
+    }
+    let mut pictures = Vec::new();
+    project.open(30, events, |_, frame, editor| {
+        if [9, 29].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    assert_eq!(difference(&pictures[0], &pictures[1]), 0);
+}
+
+/// How many pixels of a part of the picture have about this color.
+fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
+    let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+    let is_near = |&(x, y): &(usize, usize)| {
+        let i = (y * image.width as usize + x) * 4;
+        (0..3).all(|c| image.rgba[i + c].abs_diff(color[c]) < 30)
+    };
+    places.filter(is_near).count()
+}
+
+#[test]
+fn the_map_appears_from_three_more_sides() {
+    const ABOVE: [usize; 4] = [770, 60, 1270, 350];
+    const FRONT: [usize; 4] = [250, 390, 750, 660];
+    const RIGHT: [usize; 4] = [770, 390, 1270, 660];
+    const WORLD: [u8; 3] = [158, 162, 170];
+    const ENTITY: [u8; 3] = [80, 170, 255];
+    const SELECTED: [u8; 3] = [255, 135, 50];
+    /// In the view from above.
+    const DOOR: [f32; 2] = [930.0, 117.0];
+    let mut project = Project::new("views");
+    project.add("entity stop  name far  origin \"7 4 1\"");
+    let mut events = click(10, 1262.0, 14.0, MouseButton::Left);
+    events.extend(click(20, DOOR[0], DOOR[1], MouseButton::Left));
+    // The wheel, and then a pull.
+    events.push((40, Event::Scrolled { dx: 0.0, dy: 200.0 }));
+    events.push((
+        60,
+        Event::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        },
+    ));
+    events.push((
+        61,
+        Event::PointerMoved {
+            x: DOOR[0] + 60.0,
+            y: DOOR[1] + 50.0,
+        },
+    ));
+    events.push((
+        62,
+        Event::MouseButton {
+            button: MouseButton::Left,
+            pressed: false,
+        },
+    ));
+    events.extend(click(70, 1262.0, 14.0, MouseButton::Left));
+    let mut pictures = Vec::new();
+    project.open(81, events, |_, frame, editor| {
+        if [9, 19, 39, 59, 69, 80].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/views-{i}.png"));
+        }
+    }
+    let [alone, four, selected, zoomed, pulled, end] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    for view in [ABOVE, FRONT, RIGHT] {
+        assert_eq!(count(alone, view, ENTITY), 0);
+        assert!(count(four, view, WORLD) > 300);
+        assert!(count(four, view, ENTITY) > 50);
+        assert_eq!(count(four, view, SELECTED), 0);
+        assert!(count(selected, view, SELECTED) > 50);
+    }
+    // Only the view with the pointer moves.
+    assert!(count(zoomed, ABOVE, SELECTED) > count(selected, ABOVE, SELECTED) * 3 / 2);
+    assert_eq!(
+        count(zoomed, FRONT, SELECTED),
+        count(selected, FRONT, SELECTED)
+    );
+    let before = [770, 60, 1270, 140];
+    assert!(count(zoomed, before, SELECTED) > 50);
+    assert_eq!(count(pulled, before, SELECTED), 0);
+    assert!(count(pulled, ABOVE, SELECTED) > 50);
+    // The click also moved the camera, as one in the list does.
+    assert!(difference(alone, end) > 5000);
+    assert_eq!(count(end, FRONT, SELECTED), 0);
 }
 
 #[test]

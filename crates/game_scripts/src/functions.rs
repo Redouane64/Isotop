@@ -686,7 +686,7 @@ fn engine(list: &mut List) {
 }
 
 /// Seconds as a number of steps, which can be far too large to count to.
-fn steps(world: &World, seconds: f64) -> Result<f64, String> {
+pub(crate) fn steps(world: &World, seconds: f64) -> Result<f64, String> {
     match seconds >= 0.0 {
         true => Ok((seconds / world.step_length().as_secs_f64())
             .round()

@@ -4,6 +4,10 @@
 //! What the player sees: the map, and the other players.
 
 use crate::air::{self, Lit};
+use crate::fire::Fire;
+use crate::flights::Shown;
+use crate::hands::Hands;
+use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
 use crate::pieces::{Kind, Pieces};
 use crate::shapes::Shapes;
@@ -12,6 +16,7 @@ use crate::view::View;
 use crate::water::{self, Waters};
 use animations::{AnimationSet, Look};
 use assets::{Assets, Model, Texture};
+use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use map_api::{Brush, Map};
@@ -23,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
+use world::Item;
 
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
@@ -33,13 +39,15 @@ pub struct Scene {
     air: Air,
     /// What broken pieces look like.
     shapes: Shapes,
+    /// What explosions look like.
+    fire: Fire,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
     model: Option<Arc<Model>>,
     animations: Arc<AnimationSet>,
-    /// What players have held so far. Nothing is drawn for one without a model.
-    items: HashMap<String, Vec<Draw<'static>>>,
+    /// What players have held and what has flown so far. Nothing is drawn for one without a model.
+    items: HashMap<String, ShownItem>,
     /// What is behind everything else.
     pub sky: Option<Sky>,
     backdrop: Option<Backdrop>,
@@ -52,6 +60,14 @@ pub struct Scene {
     waters: Waters,
 }
 
+struct ShownItem {
+    draws: Vec<Draw<'static>>,
+    /// The corners of the box around it.
+    bounds: [Vec3; 2],
+    /// In first person.
+    place: ItemPlace,
+}
+
 struct ShownPart {
     /// Kept because a material that changes can need other meshes.
     part: Part,
@@ -61,6 +77,22 @@ struct ShownPart {
     lit: Option<Lit>,
     lightmap: TextureId,
     meshes: Vec<MeshId>,
+}
+
+impl ShownItem {
+    fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
+        self.draws.iter().map(move |part| {
+            let mut material = part.material;
+            if let Material::Model { light: old, .. } = &mut material {
+                *old = light;
+            }
+            Draw {
+                material,
+                transform: place,
+                ..*part
+            }
+        })
+    }
 }
 
 /// The attachment point of the player's model that holds things.
@@ -183,6 +215,7 @@ impl Scene {
             pages,
             air: level.air,
             shapes: Shapes::new(renderer)?,
+            fire: Fire::new(renderer)?,
             figure,
             model,
             animations,
@@ -200,6 +233,8 @@ impl Scene {
         let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
         let mut meshes = self.shapes.meshes();
         textures.insert(self.shapes.shard);
+        meshes.push(self.fire.mesh);
+        textures.extend(self.fire.colors);
         textures.extend(self.pages);
         for part in &self.parts {
             meshes.extend(&part.meshes);
@@ -210,7 +245,7 @@ impl Scene {
                 textures.insert(albedo);
             }
         }
-        for draw in self.items.values().flatten() {
+        for draw in self.items.values().flat_map(|item| &item.draws) {
             meshes.push(draw.mesh);
             if let Material::Model { albedo, .. } = draw.material {
                 textures.insert(albedo);
@@ -354,21 +389,50 @@ impl Scene {
         assets: &Assets,
         figures: &[Figure],
     ) -> Result<(), RenderError> {
-        for item in figures.iter().filter_map(|figure| figure.item.as_ref()) {
+        let items = figures.iter().filter_map(|figure| figure.item.as_ref());
+        self.load_models(renderer, assets, items)
+    }
+
+    /// The same for things that fly, before `flight_draws`.
+    pub fn load_projectiles(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        shown: &Shown,
+    ) -> Result<(), RenderError> {
+        let shown = shown.projectiles.iter();
+        let models = shown.map(|(projectile, _)| &projectile.model);
+        self.load_models(renderer, assets, models)
+    }
+
+    fn load_models<'a>(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        items: impl Iterator<Item = &'a Item>,
+    ) -> Result<(), RenderError> {
+        for item in items {
             if self.items.contains_key(item.name()) || self.items.len() == MAX_ITEMS {
                 continue;
             }
             let name = format!("models/{}.glb", item.name());
-            let mut draws = Vec::new();
+            let mut shown = ShownItem {
+                draws: Vec::new(),
+                bounds: [Vec3::ZERO; 2],
+                place: ItemPlace::load(item.name(), assets),
+            };
             if let Some(model) = animations::usable(&name, assets) {
                 if model.skeleton.is_some() {
-                    tracing::warn!(name, "what players hold can't have a skeleton yet");
+                    tracing::warn!(
+                        name,
+                        "what players hold and what flies can't have a skeleton yet"
+                    );
                 } else {
-                    let shown = crate::model::draws(renderer, &model, STILL)?;
-                    draws.extend(shown);
+                    shown.draws = crate::model::draws(renderer, &model, STILL)?;
+                    shown.bounds = model.bounds().map(Vec3::from);
                 }
             }
-            self.items.insert(item.name().into(), draws);
+            self.items.insert(item.name().into(), shown);
         }
         Ok(())
     }
@@ -376,11 +440,6 @@ impl Scene {
     /// Moves every figure as its animations say, and finds the light on it.
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let pose = |figure: &Figure| {
-            let height = if figure.ducked {
-                DUCKED_HEIGHT / 2.0
-            } else {
-                STANDING_HEIGHT / 2.0
-            };
             let mut grip = None;
             Posed {
                 figure: figure.clone(),
@@ -395,7 +454,7 @@ impl Scene {
                     }
                     pose.matrices(skeleton)
                 }),
-                light: self.light(figure.position + Vec3::Z * height),
+                light: self.light_on(figure),
                 grip,
             }
         };
@@ -479,21 +538,9 @@ impl Scene {
                     }
                 }));
                 let item = f.item.as_ref().and_then(|item| self.items.get(item.name()));
-                let held = item.into_iter().flatten();
-                draws.extend(
-                    held.zip(posed.grip.into_iter().cycle())
-                        .map(|(part, place)| {
-                            let mut material = part.material;
-                            if let Material::Model { light, .. } = &mut material {
-                                *light = posed.light;
-                            }
-                            Draw {
-                                material,
-                                transform: place,
-                                ..*part
-                            }
-                        }),
-                );
+                if let (Some(item), Some(grip)) = (item, posed.grip) {
+                    draws.extend(item.draws(grip, posed.light));
+                }
                 continue;
             }
             let squash = if f.ducked {
@@ -512,9 +559,63 @@ impl Scene {
         draws
     }
 
+    /// What a player holds, in first person, to draw together with `draws`. Nothing if
+    /// the camera is not at their eyes. `figure` is the player as others see them.
+    pub fn held_draws(
+        &self,
+        hands: &Hands,
+        figure: &Figure,
+        eye: Vec3,
+        placement: &Placement,
+        camera: &Camera,
+    ) -> Vec<Draw<'static>> {
+        let is_first_person = placement.position == eye && !placement.shows_player;
+        let item = hands.item().filter(|_| is_first_person);
+        let Some(item) = item.and_then(|item| self.items.get(item.name())) else {
+            return Vec::new();
+        };
+        let (playing, set) = (&figure.animations, &self.animations);
+        let place = hands.place(camera, &item.place, item.bounds, playing, set);
+        item.draws(place, self.light_on(figure)).collect()
+    }
+
+    fn light_on(&self, figure: &Figure) -> ModelLight {
+        let height = if figure.ducked {
+            DUCKED_HEIGHT
+        } else {
+            STANDING_HEIGHT
+        };
+        self.light(figure.position + Vec3::Z * height / 2.0)
+    }
+
     /// The light on a model whose middle is at a place.
     fn light(&self, at: Vec3) -> ModelLight {
         air::model_light(self.air.light(at))
+    }
+
+    /// Things that fly and explosions, to draw together with `draws`, which describes
+    /// `view`.
+    pub fn flight_draws(&self, view: Option<&View>, shown: &Shown) -> Vec<Draw<'static>> {
+        let visible = view.and_then(|view| self.visible(view.eye));
+        let may_show = |at: Vec3, reach: f32| {
+            view.is_none_or(|view| self.may_show(view, visible, (at - reach, at + reach)))
+        };
+        let mut draws = Vec::new();
+        for (projectile, turned) in &shown.projectiles {
+            let at = projectile.position;
+            if let Some(model) = self.items.get(projectile.model.name())
+                && may_show(at, ITEM_REACH)
+            {
+                let place = Mat4::from_rotation_translation(*turned, at);
+                draws.extend(model.draws(place, self.light(at)));
+            }
+        }
+        for explosion in &shown.explosions {
+            if may_show(explosion.place, explosion.radius) {
+                draws.extend(self.fire.draws(explosion));
+            }
+        }
+        draws
     }
 
     /// The broken pieces, to draw together with `draws`, which describes `view`.
@@ -701,7 +802,7 @@ pub(crate) fn single_color(
 }
 
 /// One metre wide around the origin, each side in the shade for its axis.
-fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
+pub(crate) fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
     let half = Vec3::splat(0.5);
     add_box(&mut vertices, &mut indices, -half, half);

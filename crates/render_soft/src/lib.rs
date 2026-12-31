@@ -236,17 +236,21 @@ enum Light<'a> {
 struct Raster<'a> {
     width: u32,
     height: u32,
+    /// Where the camera's picture is: left, top, width and height.
+    area: [u32; 4],
     color: &'a mut [u8],
     depth: &'a mut [f32],
 }
 
 impl Raster<'_> {
     fn triangle(&mut self, tri: [Corner; 3], paint: &Paint) {
-        let size = Vec2::new(self.width as f32, self.height as f32);
+        let [left, top, width, height] = self.area;
+        let start = Vec2::new(left as f32, top as f32);
+        let size = Vec2::new(width as f32, height as f32);
         // x, y in pixels; z = depth; w = 1/w for perspective correction.
         let p = tri.map(|c| {
             let ndc = c.clip.truncate() / c.clip.w;
-            let screen = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size;
+            let screen = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size + start;
             Vec4::new(screen.x, screen.y, ndc.z, 1.0 / c.clip.w)
         });
         // Two triangles that share an edge calculate it in the same direction, and with
@@ -282,11 +286,11 @@ impl Raster<'_> {
             uv_right += tri[i].uv * right;
             uv_down += tri[i].uv * down;
         }
-        let bound = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
-        let x0 = bound(p[0].x.min(p[1].x).min(p[2].x), self.width);
-        let x1 = bound(p[0].x.max(p[1].x).max(p[2].x).ceil(), self.width);
-        let y0 = bound(p[0].y.min(p[1].y).min(p[2].y), self.height);
-        let y1 = bound(p[0].y.max(p[1].y).max(p[2].y).ceil(), self.height);
+        let bound = |v: f32, min: u32, size: u32| v.clamp(min as f32, (min + size) as f32) as u32;
+        let x0 = bound(p[0].x.min(p[1].x).min(p[2].x), left, width);
+        let x1 = bound(p[0].x.max(p[1].x).max(p[2].x).ceil(), left, width);
+        let y0 = bound(p[0].y.min(p[1].y).min(p[2].y), top, height);
+        let y1 = bound(p[0].y.max(p[1].y).max(p[2].y).ceil(), top, height);
         for y in y0..y1 {
             for x in x0..x1 {
                 let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -421,13 +425,15 @@ impl Renderer for Soft {
         self.depth.fill(1.0);
 
         let cam = &frame.camera;
-        let aspect = self.width as f32 / self.height as f32;
+        let area = frame.area_in(self.width, self.height);
+        let aspect = area[2] as f32 / area[3] as f32;
         let view_proj = Mat4::perspective_rh(cam.fov_y, aspect, cam.near, cam.far) * cam.view();
         let textures = &self.textures;
         let texture = |id| textures.get(&id).ok_or(RenderError::UnknownTexture(id));
         let mut raster = Raster {
             width: self.width,
             height: self.height,
+            area,
             color: &mut self.color,
             depth: &mut self.depth,
         };

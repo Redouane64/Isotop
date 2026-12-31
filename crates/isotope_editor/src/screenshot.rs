@@ -11,6 +11,8 @@ use commands::{Context, Error, Pictures};
 use content::Found;
 use game_client::crosshair;
 use game_client::effects::Effects;
+use game_client::flights::Shown;
+use game_client::hands::Hands;
 use game_client::loading::Contents;
 use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
@@ -27,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
 use ui::{Font, Ui};
+use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
@@ -221,6 +224,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             scene
                 .load_items(renderer.as_mut(), &loaded.assets, now.figure.as_slice())
                 .map_err(Error::failed)?;
+            scene
+                .load_projectiles(renderer.as_mut(), &loaded.assets, &now.flights)
+                .map_err(Error::failed)?;
         }
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
             let shot = &shots[i].2;
@@ -244,8 +250,13 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             )?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
-            game.play(held, |session, time| {
+            game.play(held, |session, command, time| {
+                let figure = session.own_figure(time, command.yaw);
+                let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
+                now.hands
+                    .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
+                now.flights.follow(session, time);
                 now.pieces
                     .follow(session, time, |texture| scene.made_of(texture));
             })?;
@@ -287,10 +298,14 @@ struct Now {
     movers: Vec<Vec3>,
     /// The player, once there is one.
     figure: Option<Figure>,
+    hands: Hands,
     /// Of what broke.
     pieces: Pieces,
+    flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    /// The weapon of the player, if it needs ammunition.
+    gun: Option<Gun>,
     /// Whether the use key is held, if it reaches something.
     usable: Option<bool>,
     /// By the clock of the effects.
@@ -308,9 +323,12 @@ impl Now {
             time,
             movers: Vec::new(),
             figure: None,
+            hands: Hands::default(),
             pieces: Pieces::default(),
+            flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            gun: None,
             usable: None,
             clock: Duration::ZERO,
         })
@@ -333,6 +351,7 @@ impl Now {
         self.movers = game.session.movers(now);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
+        self.gun = views::loaded_gun(&game.session);
         self.figure = game.session.own_figure(now, self.yaw);
     }
 }
@@ -398,7 +417,10 @@ fn take(
             if let Some(is_held) = now.usable {
                 views::use_hint(ui, screen, is_held);
             }
-            views::texts(ui, screen, &now.texts);
+            let taken = now
+                .gun
+                .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
+            views::texts(ui, screen, &now.texts, taken);
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }
@@ -414,12 +436,17 @@ fn take(
     let posed = scene.pose(figure.as_slice());
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
+    draws.extend(scene.flight_draws(Some(&view), &now.flights));
+    if let Some(figure) = &now.figure {
+        draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
+    }
     if let (Some((body, outlines)), Some(figure)) = (outlines, &figure) {
         draws.extend(outlines.draws(&body.places(figure)));
     }
     let overlay = ui.finish(renderer).map_err(Error::failed)?;
     let frame = Frame {
         camera,
+        area: None,
         clear: [0.0; 3],
         sky: scene.sky,
         fog: scene.fog(camera.position),

@@ -82,6 +82,7 @@ impl Game {
                 near: 0.1,
                 far: 10.0,
             },
+            area: None,
             clear: [0.0; 3],
             sky: None,
             fog: None,

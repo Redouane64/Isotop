@@ -532,7 +532,9 @@ impl Renderer for GlRenderer {
         frame.overlay.validate()?;
         let gl = &self.gl;
         let cam = &frame.camera;
-        let aspect = self.width as f32 / self.height as f32;
+        let area = frame.area_in(self.width as u32, self.height as u32);
+        let [left, top, width, height] = area.map(|n| n as i32);
+        let aspect = width as f32 / height as f32;
         // OpenGL's clip-space depth runs from -1 to 1.
         let view_proj = Mat4::perspective_rh_gl(cam.fov_y, aspect, cam.near, cam.far) * cam.view();
         let texture = |id| {
@@ -545,7 +547,8 @@ impl Renderer for GlRenderer {
         // SAFETY: all objects come from this renderer's own tables.
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
-            gl.viewport(0, 0, self.width, self.height);
+            // OpenGL counts from the bottom.
+            gl.viewport(left, self.height - top - height, width, height);
             gl.enable(glow::DEPTH_TEST);
             gl.enable(glow::CULL_FACE);
             gl.color_mask(true, true, true, true);
@@ -671,6 +674,7 @@ impl Renderer for GlRenderer {
                 gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }
             gl.bind_vertex_array(None);
+            gl.viewport(0, 0, self.width, self.height);
         }
         let size = [self.width, self.height];
         self.overlay.draw(gl, frame.overlay, size, texture)?;

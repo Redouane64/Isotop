@@ -8,7 +8,7 @@ isotope-map 1
 # Seen from above, north (+y) is up. Every area has a comment of its own below.
 #
 #              stairs === WALKWAY ======+--------------+
-#     +---------+                       | CONTROL ROOM |
+#     +---------+  RANGE below it       | CONTROL ROOM |
 #     | BUNKER gate        YARD         | above, STORE |
 #     |         |                      door  and lift  |
 #     +--+   +--+ ~~~~~~ CHANNEL ~~~~~~ #-----+   +----+
@@ -17,7 +17,7 @@ isotope-map 1
 #        +--------------+        +----------------+
 #
 # x goes from -26 in the bunker to 24 in the store, y from -15 in the pump room
-# to 8 at the walkway. The walkway and the control room are 3.2 metres high.
+# to 8 at the walkway. Weapons hang in the bunker, to try on the range. The walkway and the control room are 3.2 metres high.
 
 ambient 24 26 32
 sky color 150 180 225  brightness 1.6
@@ -189,6 +189,29 @@ box min 12.7 5.5 2.35  max 13.3 5.54 2.40  texture plate
 box min 12.7 5.5 2.65  max 13.3 5.54 2.70  texture plate
 box min 12.7 5.5 2.95  max 13.3 5.54 3.00  texture plate
 
+# ---- Range: below the walkway, x -8 to 1, with the stairs to stop what misses ----
+
+# Players shoot to the west from behind the stripes. What breaks is gone for good.
+# Between the things is room for grenades, so that they get close to the target.
+box min 1 5.7 0       max 1.1 7.9 0.02     texture stripes tile 1
+box min -4.6 6.6 2.94  max -3.8 7.2 3      texture lamp
+light at -4.2 6.9 2.6  color 255 226 184  brightness 2  radius 8
+entity breakable  name range-wood
+entity breakable  name range-glass
+entity breakable  name range-metal
+entity breakable  name range-stone
+box min -6.7 7.2 0     max -6 7.9 0.7      texture crate fit     entity range-wood
+box min -5.4 7.3 0     max -5.35 7.9 1.7   texture glass tile 2  entity range-glass
+box min -6.7 5.7 0     max -6.2 6.2 0.8    texture metal tile 1  entity range-metal
+box min -5.4 5.8 0     max -4.9 6.2 0.9    texture concrete tile 1  entity range-stone
+entity pushable  name range-crate
+box min -3.2 7.2 0     max -2.5 7.9 0.7    texture planks fit    entity range-crate
+
+# Writes on the screen what each hit does, also one on another player.
+entity target  name range-target
+box min -8 6.3 1.1     max -7.92 7.1 1.9   texture stripes fit   entity range-target
+box min -7.92 6.55 1.35  max -7.88 6.85 1.65  texture lamp fit   entity range-target
+
 # ---- Bunker: x -26 to -14.8, y -5 to 5 ----
 
 box min -26.4 -5.4 -0.5  max -14.8 5.4 0   texture floor
@@ -221,6 +244,24 @@ light at -12.8 0 5.2  color 255 90 60  brightness 3  radius 8  toward -13.4 0 0 
 # A wrench to hold, and to put back.
 entity rack  name rack  item wrench
 box min -26 -0.4 1.1  max -25.92 0.4 1.6   texture stripes fit  entity rack
+
+# Weapons in the same way, for the range in the yard. Each board shows a rough shape.
+entity rack  name pistol-rack  weapon pistol
+entity rack  name shotgun-rack  weapon shotgun
+entity rack  name crowbar-rack  weapon crowbar
+entity rack  name grenade-rack  weapon grenade
+box min -26 -1.8 1.1  max -25.92 -1 1.6    texture planks fit  entity pistol-rack
+box min -25.92 -1.54 1.38  max -25.88 -1.26 1.45  texture metal  entity pistol-rack
+box min -25.92 -1.54 1.24  max -25.88 -1.46 1.38  texture metal  entity pistol-rack
+box min -26 -2.7 1.1  max -25.92 -1.9 1.6  texture planks fit  entity shotgun-rack
+box min -25.92 -2.45 1.34  max -25.88 -1.95 1.4  texture metal  entity shotgun-rack
+box min -25.92 -2.65 1.26  max -25.88 -2.45 1.38  texture crate  entity shotgun-rack
+box min -26 -3.6 1.1  max -25.92 -2.8 1.6  texture planks fit  entity crowbar-rack
+box min -25.92 -3.5 1.33  max -25.88 -2.9 1.37  texture metal  entity crowbar-rack
+box min -25.92 -2.94 1.25  max -25.88 -2.9 1.33  texture metal  entity crowbar-rack
+box min -26 -4.5 1.1  max -25.92 -3.7 1.6  texture planks fit  entity grenade-rack
+cylinder min -25.92 -4.17 1.26  max -25.84 -4.03 1.4  texture metal  entity grenade-rack
+box min -25.9 -4.12 1.4  max -25.86 -4.08 1.46  texture metal  entity grenade-rack
 
 # Turns the music on, which is off at first, and off again.
 entity music  name theme  track theme  on false

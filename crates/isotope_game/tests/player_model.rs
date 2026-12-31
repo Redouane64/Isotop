@@ -43,6 +43,7 @@ const WALK: Command = Command {
     duck: false,
     use_key: false,
     fire: false,
+    reload: false,
 };
 
 /// On Windows, OpenGL only draws to windows, and tests have none.
@@ -83,6 +84,7 @@ impl Studio {
         let draws = self.scene.draws(None, &posed, &[], Duration::ZERO);
         let frame = Frame {
             camera: camera(at + vec3(0.0, -3.0, 1.0), PI / 2.0, 0.0),
+            area: None,
             clear: [0.0; 3],
             sky: None,
             fog: None,

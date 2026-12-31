@@ -33,12 +33,10 @@ pub fn music() -> EntityType {
             return Ok(());
         }
         world.set(id, "playing", wanted.clone())?;
-        if !wanted.is_empty() {
-            world.set_music(Some(Track::new(&wanted).map_err(Error::Logic)?));
-        } else if world.music().is_some_and(|track| track.name() == playing) {
-            // Another one may have begun meanwhile.
-            world.set_music(None);
-        }
-        Ok(())
+        let track = match wanted.is_empty() {
+            true => None,
+            false => Some(Track::new(&wanted).map_err(Error::Logic)?),
+        };
+        world.set_music(id, track)
     })
 }

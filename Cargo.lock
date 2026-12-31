@@ -216,11 +216,14 @@ dependencies = [
  "map_build",
  "map_text",
  "map_visibility",
+ "mechanisms",
+ "modules",
  "net_api",
  "net_memory",
  "net_noise",
  "physics_api",
  "physics_classic",
+ "pushables",
  "render_api",
  "render_soft",
  "world",
@@ -510,6 +513,7 @@ dependencies = [
  "script_api",
  "script_toy",
  "tracing",
+ "weapons",
  "world",
 ]
 
@@ -797,6 +801,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor_api"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "map_api",
+ "serde_json",
+]
+
+[[package]]
 name = "egui"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -813,6 +826,18 @@ dependencies = [
  "profiling",
  "smallvec",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "egui_tiles"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad6c2b2093a44ff741890b8ca68a9d989c7d2eaf65ddebf5b9698901a60d7888"
+dependencies = [
+ "ahash",
+ "egui",
+ "itertools",
+ "log",
 ]
 
 [[package]]
@@ -1068,6 +1093,7 @@ dependencies = [
  "syn 2.0.119",
  "texture_png",
  "ui",
+ "weapons",
  "world",
 ]
 
@@ -1091,9 +1117,12 @@ dependencies = [
  "net_api",
  "physics_api",
  "platform_api",
+ "project",
  "render_api",
+ "serde",
  "tracing",
  "ui",
+ "weapons",
  "world",
 ]
 
@@ -1140,6 +1169,7 @@ dependencies = [
  "siphasher",
  "tracing",
  "tracing-subscriber",
+ "weapons",
  "world",
 ]
 
@@ -1153,6 +1183,7 @@ dependencies = [
  "net_api",
  "physics_api",
  "siphasher",
+ "weapons",
  "world",
 ]
 
@@ -1437,6 +1468,8 @@ dependencies = [
  "commands",
  "content",
  "diagnostics",
+ "editor_api",
+ "egui_tiles",
  "game_client",
  "game_server",
  "game_shared",
@@ -1469,10 +1502,12 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "texture_png",
  "tracing",
  "ui",
  "ui_egui",
+ "weapons",
  "world",
 ]
 
@@ -1521,6 +1556,7 @@ dependencies = [
  "texture_png",
  "tracing",
  "ui",
+ "weapons",
  "world",
 ]
 
@@ -3833,6 +3869,18 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "weapons"
+version = "0.1.0"
+dependencies = [
+ "game_shared",
+ "glam",
+ "libm",
+ "project",
+ "serde",
+ "world",
 ]
 
 [[package]]

@@ -50,6 +50,7 @@ music_ogg.workspace = true
 sound_wav.workspace = true
 texture_png.workspace = true
 ui.workspace = true
+weapons.workspace = true
 world.workspace = true
 
 [dev-dependencies]

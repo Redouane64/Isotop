@@ -1,0 +1,4 @@
+# Where the pistol is in first person. docs/models.md explains this file.
+
+place = [0.19, 0.48, -0.27]
+turn = 6

@@ -263,6 +263,37 @@ function tick(self)
 end
 ```
 
+## launch
+
+`launch(model, from, speed, damage, radius?, seconds?, bounces?, falls?, sound?, player?)`
+
+Lets something fly, such as a grenade or a rocket. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. 64 can fly at once, and then the oldest disappears.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `model` | text | `grenade` for the model `models/grenade.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies |
+| `from` | vector | Where it starts, outside all shapes |
+| `speed` | vector | In metres per second, at most 200 in all |
+| `damage` | number | What it does to whatever it hits, or in the middle of its explosion if it has a `radius`. Up to 1000 |
+| `radius` | number, optional | How far its explosion reaches in metres, up to 50. It does not explode unless given |
+| `seconds` | number, optional | When it explodes by itself. Only a hit sets it off unless given |
+| `bounces` | yes or no, optional | It bounces and comes to rest. Then it needs `seconds` to explode. No unless given |
+| `falls` | yes or no, optional | Yes unless given |
+| `sound` | text, optional | That of the explosion, as in `play_sound` |
+| `player` | player, optional | Who launches it, for `shot` and `player_hit`. It passes through them for the first quarter of a second |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		-- A grenade that explodes after half a second.
+		local _, eyes = player_place(player)
+		local speed = player_speed(player) + player_look(player) * 12
+		launch("grenade", eyes, speed, 100, 5, 0.5, true, true, "explosion", player)
+	end
+end
+```
+
 ## links
 
 `links(property, description)`
@@ -435,6 +466,28 @@ function used(self)
 end
 ```
 
+## player_arm
+
+`player_arm(player, weapon?)`
+
+Gives a player a weapon of the project, instead of the one from before: into their hand, loaded, and with the spare ammunition that belongs to it at the start.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `weapon` | text, optional | `pistol` for the file `weapons/pistol.toml`. Nothing takes their weapon away |
+
+```luau
+-- A pistol to take.
+function used(self)
+	local player = user(self)
+	if player then
+		player_arm(player, "pistol")
+		remove(self)
+	end
+end
+```
+
 ## player_hold
 
 `player_hold(player, item?)`
@@ -579,6 +632,33 @@ function tick(self)
 		if liquid == "slime" and eyes == 0 then
 			log(`{feet} metres deep, and can breathe`)
 		end
+	end
+end
+```
+
+## player_weapon
+
+`player_weapon(player) -> weapon?`
+
+Tells which weapon a player has.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `weapon` | text, optional | As in `player_arm` |
+
+```luau
+-- A crate with more ammunition.
+function used(self)
+	local player = user(self)
+	local weapon = player and player_weapon(player)
+	if weapon then
+		player_arm(player, weapon)
+	else
+		log("nothing to load")
 	end
 end
 ```
@@ -941,7 +1021,7 @@ end
 
 `user(entity) -> player?`
 
-Tells which player used, touched or activated an entity last, also through a button or other entities in between.
+Tells which player used, touched, shot or activated an entity last, also through a button or other entities in between.
 
 | Input | Value | Description |
 | --- | --- | --- |

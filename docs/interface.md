@@ -73,6 +73,10 @@ The engine's fonts are part of the program, 197 KB in all, so nothing has to be 
 
 Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale.
 
+## Ammunition
+
+`views::ammunition` in `crates/game_client` draws [what is left in the weapon](weapons.md#ammunition-on-the-screen) at the bottom right. It returns the height that it needs, and `views::texts` leaves that free.
+
 ## Effects
 
 Scripts can [flash and shake the view and write messages](scripts.md#players). `Effects` in `crates/game_client` draws them: flashes below the crosshair, and messages above them, in the upper middle.

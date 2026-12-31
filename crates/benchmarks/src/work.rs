@@ -12,8 +12,10 @@ use game_client::session::Session;
 use game_client::view::View;
 use game_server::{Config, Server};
 use game_shared::gait::{IDLE, Stride};
-use game_shared::protocol::{Angle, MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
+use game_shared::protocol::{
+    Angle, Given, MAX_PLAYERS, Moment, Other, Snapshot, ToClient, ToServer,
+};
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
 use glam::Vec3;
 use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
@@ -50,6 +52,7 @@ fn command(player: usize, tick: u32) -> Command {
         duck: tick / 100 % 3 == 2,
         use_key: false,
         fire: false,
+        reload: false,
     }
 }
 
@@ -170,7 +173,12 @@ pub fn messages() -> Box<dyn FnMut()> {
     let input = ToServer::Input {
         session: 7,
         last: 100,
-        commands: (0..8).map(|tick| command(1, tick)).collect(),
+        commands: (0..8)
+            .map(|tick| Given {
+                command: command(1, tick),
+                view: Moment::new(tick_time(tick)),
+            })
+            .collect(),
     };
     let snapshot = ToClient::Snapshot {
         session: 7,
@@ -178,6 +186,7 @@ pub fn messages() -> Box<dyn FnMut()> {
             usable: None,
             carried: Vec::new(),
             doings: Vec::new(),
+            gun: None,
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),
@@ -188,6 +197,7 @@ pub fn messages() -> Box<dyn FnMut()> {
                     yaw: Angle::new(1.0),
                     pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
+                    jumps: 0,
                     riding: None,
                     stride: Stride::default(),
                 })
@@ -297,6 +307,43 @@ pub fn multiplayer() -> Box<dyn FnMut()> {
     Box::new(move || play(5 * TICKS_PER_SECOND))
 }
 
+/// A server with 600 crates in stacks that nobody touches, and four trains that each
+/// carry one more and push another along, for five seconds.
+pub fn resting() -> Box<dyn FnMut()> {
+    let map = map_text::parse(map::crates().as_bytes()).unwrap();
+    let modules: [&dyn modules::Module; 2] =
+        [&mechanisms::MechanismsModule, &pushables::PushablesModule];
+    let config = Config {
+        map: &map,
+        map_name: "crates".into(),
+        map_checksum: 1,
+        max_players: 1,
+        entity_types: modules::assemble(&modules).unwrap().take().unwrap(),
+    };
+    let endpoint = Box::new(Network::default().endpoint());
+    let mut server = Server::new(endpoint, physics_classic::BACKEND, config).unwrap();
+    let mut tick = 0;
+    let mut run = move |seconds: u32| {
+        for _ in 0..seconds * TICKS_PER_SECOND {
+            tick += 1;
+            server.update(TICK * tick);
+        }
+        let world = server.world();
+        let place = |name: &str| {
+            let id = world.find(name).next().unwrap();
+            world.body(id).unwrap().motion.at(world.tick())
+        };
+        (place("still"), place("rider"), place("pushed"))
+    };
+    let before = run(1);
+    Box::new(move || {
+        let after = run(5);
+        assert_eq!(before.0, after.0);
+        assert!(after.1.x > before.1.x + 5.0, "{after:?}");
+        assert!(after.2.x > before.2.x + 5.0, "{after:?}");
+    })
+}
+
 /// As many pieces as there can be fall onto a field with thousands of shapes and
 /// come to rest, in three seconds.
 pub fn pieces_field() -> Box<dyn FnMut()> {
@@ -393,6 +440,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
             renderer
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
+                    area: None,
                     clear: [0.0; 3],
                     sky: None,
                     fog: None,
@@ -429,6 +477,7 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
             let clear = [0.0; 3];
             let frame = Frame {
                 camera,
+                area: None,
                 clear,
                 sky: None,
                 fog: None,

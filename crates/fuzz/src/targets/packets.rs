@@ -13,7 +13,8 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use world::{Effect, ScreenPlace, ScreenText, Sound};
+use weapons::Gun;
+use world::{Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -107,6 +108,15 @@ pub fn command() -> Command {
         duck: false,
         use_key: true,
         fire: true,
+        reload: true,
+    }
+}
+
+pub fn given() -> Given {
+    let view = Moment::new(1.0);
+    Given {
+        command: command(),
+        view,
     }
 }
 
@@ -117,12 +127,12 @@ pub fn to_server() -> Vec<ToServer> {
         ToServer::Input {
             session: 5,
             last: 3,
-            commands: vec![command(); 3],
+            commands: vec![given(); 3],
         },
         ToServer::Input {
             session: 5,
             last: 19,
-            commands: vec![command(); MAX_COMMANDS],
+            commands: vec![given(); MAX_COMMANDS],
         },
         ToServer::Bye { session: 5 },
     ]
@@ -142,6 +152,7 @@ pub fn to_client() -> Vec<ToClient> {
                     yaw: Angle::new(3.0),
                     pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
+                    jumps: id % 4,
                     riding: (id % 3 == 0).then_some(0),
                     stride: Stride::default(),
                 })
@@ -168,6 +179,19 @@ pub fn to_client() -> Vec<ToClient> {
                 },
                 ago: 3,
             }],
+            gun: (others > 0).then_some(OwnGun {
+                gun: Gun {
+                    magazine: 3,
+                    spare: 20,
+                    ready: 9,
+                    reloaded: (others > 2).then_some(90),
+                    released: true,
+                },
+                tick: 5,
+                player: 1,
+                arming: 1,
+                threw: false,
+            }),
         },
     };
     vec![
@@ -179,9 +203,19 @@ pub fn to_client() -> Vec<ToClient> {
             checksum: 0,
             yaw: 0.5,
         },
+        // Before the snapshots, so that a client goes on with the weapon in them.
+        ToClient::Items {
+            session: 5,
+            tick: 6,
+            items: vec![
+                (YOU, Item::new("pistol").unwrap()),
+                (1, Item::new("wrench").unwrap()),
+            ],
+            weapon: Some(("pistol".into(), 1)),
+        },
         snapshot(2, 0),
         snapshot(4, 2),
-        snapshot(6, MAX_PLAYERS as u8),
+        snapshot(6, MAX_PLAYERS as u8 - 1),
         ToClient::Refused {
             nonce: 7,
             reason: Refusal::Full,
@@ -192,6 +226,7 @@ pub fn to_client() -> Vec<ToClient> {
                 .map(|number| Played {
                     tick: 6,
                     number,
+                    command: Some(number.into()).filter(|command| *command != 0),
                     sound: Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
                 })
                 .collect(),
@@ -221,6 +256,36 @@ pub fn to_client() -> Vec<ToClient> {
             ]
             .map(|(place, text)| (place, ScreenText::new(text).unwrap()))
             .to_vec(),
+        },
+        ToClient::Flights {
+            session: 5,
+            flights: vec![
+                (
+                    ProjectileId(1),
+                    Flight::Path {
+                        path: Path {
+                            from: Vec3::new(1.0, 2.0, 3.0),
+                            velocity: Vec3::new(0.2, 0.0, 0.1),
+                            fall: 0.005,
+                            start: 60,
+                            part: 128,
+                        },
+                        model: Item::new("grenade").unwrap(),
+                        bounces: true,
+                    },
+                ),
+                (
+                    ProjectileId(2),
+                    Flight::End {
+                        tick: 61,
+                        part: 0,
+                        explosion: Some(Blast {
+                            place: Vec3::ONE,
+                            radius: 5.0,
+                        }),
+                    },
+                ),
+            ],
         },
         ToClient::Bye { session: 5 },
     ]

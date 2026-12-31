@@ -641,12 +641,16 @@ fn a_limited_workspace_reaches_only_one_project() {
         .unwrap();
     }
     fs::write(temp.join("file"), "").unwrap();
+    fs::create_dir(temp.join("pictures")).unwrap();
+    let list = run(&temp, "list-projects", json!({})).unwrap();
+    assert_eq!(list, json!({ "projects": ["game", "other"] }));
     let mut workspace = Workspace::new(temp.to_path_buf(), vec![]);
     for wrong in ["gone", "file", "", ".", "..", "game/maps"] {
         workspace.limit_to(wrong).unwrap_err();
     }
     workspace.open("other").unwrap();
     workspace.limit_to("game").unwrap();
+    assert_eq!(workspace.projects().unwrap(), ["game"]);
     workspace.open("game").unwrap();
     let error = workspace.open("other").unwrap_err().to_string();
     assert_eq!(error, "other: is outside the open project");
@@ -658,6 +662,29 @@ fn a_limited_workspace_reaches_only_one_project() {
         write(path).unwrap_err();
     }
     assert!(!temp.join("other/a.png").exists());
+}
+
+#[test]
+fn a_damaged_layout_is_left_out() {
+    let temp = Temp::new("layout");
+    let folder = game_with(&temp, "maps/start.map", "maps/start.map");
+    let workspace = Workspace::new(temp.to_path_buf(), Vec::new());
+    fs::create_dir(folder.join(".isotope")).unwrap();
+    let kept = |text: &str| {
+        fs::write(folder.join(".isotope/window-layout.toml"), text).unwrap();
+        workspace.window_layout("game")
+    };
+    kept("closed = []\nwindow = \"map\"").unwrap();
+    let nested = |depth: usize| {
+        let (start, end) = ("{ row = [{ size = 1, part = ", " }] }");
+        let (start, end) = (start.repeat(depth), end.repeat(depth));
+        format!("closed = []\nwindow = {start}\"map\"{end}")
+    };
+    kept(&nested(3)).unwrap();
+    let deep = format!("closed = []\n[window{}]\n", ".row".repeat(10_000));
+    for text in [&nested(1500), &deep, "closed = []\nwindow = { row = [] }"] {
+        assert_eq!(kept(text), None);
+    }
 }
 
 #[cfg(unix)]
@@ -831,6 +858,55 @@ fn changes_of_a_map_are_undone_one_by_one() {
     assert_eq!(now(), text(6));
 }
 
+#[test]
+fn a_change_that_was_cut_off_does_not_stop_undo() {
+    let temp = Temp::new("cut-off");
+    let folder = game_with(&temp, "maps/start.map", "maps/start.map");
+    let workspace = Workspace::new(temp.to_path_buf(), Vec::new());
+    let map = "maps/start.map";
+    let change = |old: &[u8], to: &[u8]| {
+        workspace
+            .change_map("game", map, &revision(old), to)
+            .unwrap();
+    };
+    let step = |step| workspace.step_map("game", map, step);
+    let steps = || workspace.map_steps("game", map).unwrap();
+    let history = folder.join(".isotope/history/maps%2Fstart.map");
+    let keep = |name: &str, follows: &[u8], old: &[u8]| {
+        fs::write(history.join(format!("{name}-{}", revision(follows))), old).unwrap();
+    };
+    let start = fs::read(folder.join(map)).unwrap();
+    change(&start, b"one");
+
+    // Stopped before the change itself, and in the middle of a file.
+    keep("undo/000002", b"two", b"one");
+    fs::write(folder.join(".isotope/new"), "tw").unwrap();
+    assert_eq!(steps(), (1, 0));
+    assert_eq!(step(Step::Undo).unwrap(), start);
+    assert_eq!(steps(), (0, 1));
+
+    // Stopped after undoing, before the version that was used is gone.
+    keep("undo/000001", b"one", &start);
+    assert_eq!(steps(), (0, 1));
+    let error = step(Step::Undo).unwrap_err().to_string();
+    assert!(error.contains("nothing to undo"), "{error}");
+    assert_eq!(step(Step::Redo).unwrap(), b"one");
+    assert_eq!(step(Step::Undo).unwrap(), start);
+    assert_eq!(steps(), (0, 1));
+    assert_eq!(step(Step::Redo).unwrap(), b"one");
+
+    // Stopped after a change, before what was undone earlier is gone.
+    keep("redo/000001", b"earlier", b"other");
+    assert_eq!(steps().1, 0);
+    let error = step(Step::Redo).unwrap_err().to_string();
+    assert!(error.contains("nothing to redo"), "{error}");
+
+    // Someone else's change is still a reason to refuse.
+    fs::write(folder.join(map), "by hand").unwrap();
+    let error = step(Step::Undo).unwrap_err().to_string();
+    assert!(error.contains("another way"), "{error}");
+}
+
 #[cfg(unix)]
 #[test]
 fn old_versions_of_maps_cannot_lead_out_of_a_project() {
@@ -851,6 +927,13 @@ fn old_versions_of_maps_cannot_lead_out_of_a_project() {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 
     fs::remove_file(&private).unwrap();
+    fs::create_dir(&private).unwrap();
+    symlink(outside.join("made"), private.join("lock")).unwrap();
+    let changed = workspace.change_map("game", map, &revision(&old), b"new");
+    changed.unwrap_err();
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+
+    fs::remove_file(private.join("lock")).unwrap();
     let secret = temp.join("secret");
     fs::write(&secret, "secret").unwrap();
     let undo = private.join("history/maps%2Fstart.map/undo");

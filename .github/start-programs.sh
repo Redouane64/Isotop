@@ -98,17 +98,25 @@ fi
 start isotope-server "hello from ada" "$programs/isotope-server" --project my-game --listen 127.0.0.1:0
 
 if [ "$RUNNER_OS" = Windows ]; then
-  # Without a graphics driver, as here, Windows offers only OpenGL 1.1. The game
-  # can open its window and ask for more, but not draw.
-  timeout 30 "$programs/isotope-game" 2>game.log || true
-  cat game.log
-  if ! grep -q "needs OpenGL 3.1 .* found 1.1" game.log || ls logs/*crash* 2>/dev/null; then
-    echo "::error::isotope-game did not get as far as asking for OpenGL"
-    exit 1
-  fi
+  # Without a graphics driver, as here, Windows offers only OpenGL 1.1. The programs
+  # can open their window and ask for more, but not draw.
+  asks_for_opengl() {
+    local name=$1
+    shift
+    timeout 30 "$programs/$name" "$@" 2>"$name.log" || true
+    cat "$name.log"
+    if ! grep -q "needs OpenGL 3.1 .* found 1.1" "$name.log" || ls logs/*crash* 2>/dev/null; then
+      echo "::error::$name did not get as far as asking for OpenGL"
+      exit 1
+    fi
+  }
+  asks_for_opengl isotope-game
+  asks_for_opengl isotope-editor --edit my-game
 else
   start isotope-game "map ready to draw" "$programs/isotope-game"
   start isotope-game "hello from ada" "$programs/isotope-game" --project my-game
+  # Its console has only warnings unless it is told otherwise.
+  ISOTOPE_LOG=info start isotope-editor "map ready to draw" "$programs/isotope-editor" --edit my-game
 fi
 if [ "$RUNNER_OS" = macOS ]; then
   # Command+Q, the Dock and logging out all end a program the way this does,

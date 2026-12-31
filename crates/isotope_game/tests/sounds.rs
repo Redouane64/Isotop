@@ -214,6 +214,7 @@ fn listen_through(
         })),
         mouse_sensitivity: 1.0,
         use_hint: true,
+        weapons: Default::default(),
         cameras: Default::default(),
     })
     .unwrap();

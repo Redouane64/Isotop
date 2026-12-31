@@ -8,6 +8,7 @@
 mod file;
 mod fit;
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use animations::{AnimationSet, Look, PLAYER_MODEL};
@@ -170,11 +171,23 @@ impl Body {
 
     /// The first hitbox on the straight way from `from` to `to`.
     pub fn trace(&self, figure: &Figure, from: Vec3, to: Vec3) -> Option<Hit> {
+        self.trace_again(figure, &OnceCell::new(), from, to)
+    }
+
+    /// The same, for many ways to the same figure. `places` keeps what
+    /// [`Self::places`] found, which costs the most.
+    pub fn trace_again(
+        &self,
+        figure: &Figure,
+        places: &OnceCell<Vec<Mat4>>,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<Hit> {
         // Much cheaper than finding out how the bones are.
         let (min, max) = Figure::REACH;
         let near = from - figure.position;
         enters(near, to - from, min, max)?;
-        let places = self.places(figure);
+        let places = places.get_or_init(|| self.places(figure));
         let hits = self.hitboxes.iter().zip(places);
         let hits = hits.filter_map(|(hitbox, place)| {
             let to_bone = place.inverse();

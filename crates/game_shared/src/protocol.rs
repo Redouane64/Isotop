@@ -14,8 +14,8 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds, Effects, Texts, Items and Music when
-//!                         there are any
+//!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music and
+//!                         Flights when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -26,16 +26,21 @@
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
 //! every version, so that different versions can tell each other so.
 
+use crate::MAX_REWIND;
 use crate::gait::Stride;
 use animations::Act;
 use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound, Track};
+use weapons::{Event, Gun, Weapon};
+use world::{
+    Effect, EffectKind, Item, MAX_SOUNDS, Path, Projectile, ProjectileId, ScreenPlace, ScreenText,
+    Sound, Track, is_name,
+};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 16;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -55,6 +60,8 @@ pub const YOU: u8 = u8::MAX;
 pub const MAX_PRESSES: usize = 4;
 /// Effects in one packet. More messages of the greatest length would not fit.
 pub const MAX_EFFECTS: usize = 5;
+/// Flights in one packet. A server sends several packets if there are more.
+pub const MAX_FLIGHTS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -69,7 +76,7 @@ pub enum ToServer {
         session: u64,
         /// The number of the last command. The ones before it count down.
         last: u32,
-        commands: Vec<Command>,
+        commands: Vec<Given>,
     },
     Bye {
         session: u64,
@@ -123,12 +130,20 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         items: Vec<(u8, Item)>,
+        /// The name of this player's own weapon, and its `OwnGun::arming`.
+        weapon: Option<(String, u8)>,
     },
     /// What plays now. The one with the latest tick counts.
     Music {
         session: u64,
         tick: u32,
         track: Option<Track>,
+    },
+    /// What became of things that fly, each in several packets, because some get lost.
+    /// At most [`MAX_FLIGHTS`].
+    Flights {
+        session: u64,
+        flights: Vec<(ProjectileId, Flight)>,
     },
     Bye {
         session: u64,
@@ -139,6 +154,41 @@ pub enum ToClient {
 pub enum Refusal {
     Full,
     Version,
+}
+
+/// A command, and what the player saw when giving it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Given {
+    pub command: Command,
+    /// The moment at which the other players were shown.
+    pub view: Moment,
+}
+
+/// A time of the server's clock in two bytes: in 512ths of a second, which start again
+/// every 128 seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moment(u16);
+
+impl Moment {
+    const PARTS: f64 = 512.0;
+
+    pub fn new(seconds: f64) -> Self {
+        Self((seconds * Self::PARTS).round() as i64 as u16)
+    }
+
+    /// In seconds. A client can say anything, so it is never later than `now`, nor
+    /// more than `MAX_REWIND` before.
+    pub fn seconds(self, now: f64) -> f64 {
+        let later = self.0.wrapping_sub(Self::new(now).0) as i16;
+        let parts = (now * Self::PARTS).round() + f64::from(later);
+        (parts / Self::PARTS).clamp(now - MAX_REWIND, now)
+    }
+
+    /// Up to an earlier one, or the most or least that fits.
+    fn since(self, earlier: Self) -> u8 {
+        let parts = self.0.wrapping_sub(earlier.0) as i16;
+        parts.clamp(0, u8::MAX.into()) as u8
+    }
 }
 
 /// The world as one player needs to know it.
@@ -163,6 +213,53 @@ pub struct Snapshot {
     /// What some of the players did last, such as reloading. Who never did anything is
     /// not sent, and more than fit take turns.
     pub doings: Vec<Doing>,
+    /// The weapon of this player, after `command`.
+    pub gun: Option<OwnGun>,
+}
+
+/// What a client needs to know to go on with its own weapon as the server will.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnGun {
+    pub gun: Gun,
+    /// The last one that [`Gun::step`] got. See [`next_gun_tick`].
+    pub tick: u32,
+    /// The number of this player for [`weapons::directions`].
+    pub player: u8,
+    /// Differs from that of the weapon before, so that it is clear which name belongs
+    /// to this.
+    pub arming: u8,
+    /// The button that is held threw something, so it doesn't fire.
+    pub threw: bool,
+}
+
+impl OwnGun {
+    /// Goes on by one command, in this tick of the server. Whoever carries something
+    /// has no hand free.
+    pub fn step(
+        &mut self,
+        weapon: &Weapon,
+        now: u32,
+        command: &Command,
+        carries: bool,
+    ) -> Option<Event> {
+        self.tick = next_gun_tick(self.tick, now);
+        self.threw = command.fire && (self.threw || carries);
+        let fires = command.fire && !self.threw;
+        let reloads = command.reload && !carries;
+        self.gun.step(weapon, self.tick, fires, reloads)
+    }
+}
+
+/// How many ticks a weapon can catch up on. As many commands can run at once when
+/// packets come in bunches.
+const MAX_GUN_DELAY: u32 = 7;
+
+/// The tick for [`Gun::step`] with the next command of a player, after the one before
+/// and in this tick of the server. Every command takes a tick, as for whoever gives it,
+/// but the time of the server is the limit. So it doesn't help to send more commands.
+pub fn next_gun_tick(last: u32, now: u32) -> u32 {
+    let delay = now.wrapping_sub(last).saturating_sub(1);
+    now.wrapping_sub(delay.min(MAX_GUN_DELAY))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +278,8 @@ pub struct Other {
     pub yaw: Angle,
     pub pitch: Angle,
     pub ducked: bool,
+    /// Goes up when the player is put somewhere at once, and starts again after 3.
+    pub jumps: u8,
     /// The mover this player stands on.
     pub riding: Option<u16>,
     pub stride: Stride,
@@ -210,6 +309,8 @@ impl Angle {
 pub struct Played {
     pub tick: u32,
     pub number: u8,
+    /// The command with which the player who gets this caused it, if they did.
+    pub command: Option<u32>,
     pub sound: Sound,
 }
 
@@ -220,6 +321,32 @@ pub struct Shown {
     pub tick: u32,
     pub number: u8,
     pub effect: Effect,
+}
+
+/// What became of something that flies.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flight {
+    /// It takes this path, until it is told another one or that it ended.
+    Path {
+        path: Path,
+        model: Item,
+        /// As in `world::Projectile`.
+        bounces: bool,
+    },
+    /// Nobody sees it any more, from this tick and this many 256ths of a tick on.
+    End {
+        tick: u32,
+        part: u8,
+        explosion: Option<Blast>,
+    },
+}
+
+/// How an explosion looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blast {
+    pub place: Vec3,
+    /// How far it does damage, in metres.
+    pub radius: f32,
 }
 
 /// Why a packet was not understood.
@@ -286,11 +413,57 @@ impl Writer {
             EffectKind::Message(text) => w.u8(2).text(text),
         }
     }
+    fn gun(self, own: Option<OwnGun>) -> Self {
+        let Some(OwnGun {
+            gun,
+            tick,
+            player,
+            arming,
+            threw,
+        }) = own
+        else {
+            return self.u8(0);
+        };
+        let flags = 1 | u8::from(gun.released) << 1 | u8::from(gun.reloaded.is_some()) << 2;
+        let flags = flags | u8::from(threw) << 3;
+        let w = self.u8(flags).u8(player).u8(arming).u32(tick);
+        let w = w.u16(gun.magazine).u16(gun.spare).u32(gun.ready);
+        match gun.reloaded {
+            Some(end) => w.u32(end),
+            None => w,
+        }
+    }
     fn motion(self, motion: Motion) -> Self {
         let w = self.vec3(motion.end());
         match motion.path() {
             Some((from, start, ticks)) => w.u8(1).vec3(from).u32(start).u32(ticks),
             None => w.u8(0),
+        }
+    }
+    fn flight(self, (id, flight): &(ProjectileId, Flight)) -> Self {
+        let w = self.u32(id.0);
+        match flight {
+            Flight::Path {
+                path,
+                model,
+                bounces,
+            } => {
+                let w = w.u8(u8::from(*bounces)).u32(path.start).u8(path.part);
+                let w = w.vec3(path.from).vec3(path.velocity).f32(path.fall);
+                w.text(model.name())
+            }
+            Flight::End {
+                tick,
+                part,
+                explosion,
+            } => {
+                let w = w.u8(2 + u8::from(explosion.is_some()));
+                let w = w.u32(*tick).u8(*part);
+                match explosion {
+                    Some(blast) => w.vec3(blast.place).f32(blast.radius),
+                    None => w,
+                }
+            }
         }
     }
 }
@@ -364,6 +537,30 @@ impl<'a> Reader<'a> {
         };
         effect.map_err(|_| Invalid::Malformed)
     }
+    fn gun(&mut self) -> Result<Option<OwnGun>, Invalid> {
+        let flags = self.flags(15)?;
+        if flags & 1 == 0 {
+            return match flags {
+                0 => Ok(None),
+                _ => Err(Invalid::Malformed),
+            };
+        }
+        let (player, arming, tick) = (self.u8()?, self.u8()?, self.u32()?);
+        let gun = Gun {
+            magazine: self.u16()?,
+            spare: self.u16()?,
+            ready: self.u32()?,
+            reloaded: (flags & 4 != 0).then(|| self.u32()).transpose()?,
+            released: flags & 2 != 0,
+        };
+        Ok(Some(OwnGun {
+            gun,
+            tick,
+            player,
+            arming,
+            threw: flags & 8 != 0,
+        }))
+    }
     fn motion(&mut self) -> Result<Motion, Invalid> {
         let to = self.vec3()?;
         let motion = if self.flags(1)? != 0 {
@@ -372,6 +569,39 @@ impl<'a> Reader<'a> {
             Some(Motion::still(to)).filter(|m| m.end() == to)
         };
         motion.ok_or(Invalid::Malformed)
+    }
+    fn flight(&mut self) -> Result<(ProjectileId, Flight), Invalid> {
+        let id = ProjectileId(self.u32()?);
+        let kind = self.flags(3)?;
+        let (tick, part) = (self.u32()?, self.u8()?);
+        let flight = match kind {
+            0 | 1 => Flight::Path {
+                path: Path {
+                    start: tick,
+                    part,
+                    from: self.vec3()?,
+                    velocity: self.vec3()?,
+                    fall: self.f32()?,
+                },
+                model: Item::new(self.text(Item::MAX_NAME)?).map_err(|_| Invalid::Malformed)?,
+                bounces: kind == 1,
+            },
+            _ => {
+                let blast = |r: &mut Self| {
+                    let (place, radius) = (r.vec3()?, r.f32()?);
+                    let is_right = radius > 0.0 && radius <= Projectile::MAX_RADIUS;
+                    is_right
+                        .then_some(Blast { place, radius })
+                        .ok_or(Invalid::Malformed)
+                };
+                Flight::End {
+                    tick,
+                    part,
+                    explosion: (kind == 3).then(|| blast(self)).transpose()?,
+                }
+            }
+        };
+        Ok((id, flight))
     }
     fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
         let v = self.u8()?;
@@ -421,6 +651,7 @@ const EFFECTS: u8 = 134;
 const TEXTS: u8 = 135;
 const ITEMS: u8 = 136;
 const MUSIC: u8 = 137;
+const FLIGHTS: u8 = 138;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -447,8 +678,19 @@ impl ToServer {
             } => {
                 let w = Writer::new(INPUT).u64(*session).u32(*last);
                 let w = w.u8(commands.len() as u8);
+                // One byte reaches back half a second from the last one, and the server
+                // goes no further.
+                let w = match commands.split_last() {
+                    Some((last, before)) => {
+                        let w = w.u16(last.view.0);
+                        let before = before.iter();
+                        before.fold(w, |w, given| w.u8(last.view.since(given.view)))
+                    }
+                    None => w,
+                };
                 commands
                     .iter()
+                    .map(|given| given.command)
                     .fold(w, |w, c| {
                         w.u8(c.forward as u8)
                             .u8(c.side as u8)
@@ -457,7 +699,8 @@ impl ToServer {
                             .u8(u8::from(c.jump)
                                 | u8::from(c.duck) << 1
                                 | u8::from(c.use_key) << 2
-                                | u8::from(c.fire) << 3)
+                                | u8::from(c.fire) << 3
+                                | u8::from(c.reload) << 4)
                     })
                     .0
             }
@@ -489,12 +732,20 @@ impl ToServer {
             INPUT => {
                 let (session, last) = (r.u64()?, r.u32()?);
                 let count = r.count(MAX_COMMANDS)?;
+                let mut views = Vec::with_capacity(count);
+                if count > 0 {
+                    let last = r.u16()?;
+                    for _ in 1..count {
+                        views.push(Moment(last.wrapping_sub(r.u8()?.into())));
+                    }
+                    views.push(Moment(last));
+                }
                 let mut commands = Vec::with_capacity(count);
-                for _ in 0..count {
+                for view in views {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(15)?;
-                    commands.push(Command {
+                    let flags = r.flags(31)?;
+                    let command = Command {
                         forward,
                         side,
                         yaw,
@@ -503,7 +754,9 @@ impl ToServer {
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
                         fire: flags & 8 != 0,
-                    });
+                        reload: flags & 16 != 0,
+                    };
+                    commands.push(Given { command, view });
                 }
                 Self::Input {
                     session,
@@ -550,7 +803,8 @@ impl ToClient {
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
                 let w = w.u8(snapshot.others.len() as u8);
                 let w = snapshot.others.iter().fold(w, |w, o| {
-                    let flags = u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1;
+                    let flags =
+                        u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1 | o.jumps << 2;
                     let w = w.u8(o.id).vec3(o.position).angle(o.yaw).angle(o.pitch);
                     let mut w = w.u8(flags);
                     w.0.extend(o.stride.to_bytes());
@@ -571,18 +825,19 @@ impl ToClient {
                 let w = carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by));
                 let w = w.u8(snapshot.doings.len() as u8);
                 let doings = snapshot.doings.iter();
-                doings
-                    .fold(w, |w, doing| {
-                        let Act { action, number } = doing.act;
-                        w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
-                    })
-                    .0
+                let w = doings.fold(w, |w, doing| {
+                    let Act { action, number } = doing.act;
+                    w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
+                });
+                w.gun(snapshot.gun).0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
                 let add = |w: Writer, played: &Played| {
                     let sound = &played.sound;
-                    let w = w.u32(played.tick).u8(played.number).text(sound.name());
+                    let w = w.u32(played.tick).u8(played.number);
+                    // The first command has the number 1.
+                    let w = w.u32(played.command.unwrap_or(0)).text(sound.name());
                     w.vec3(sound.place()).f32(sound.range())
                 };
                 sounds.iter().fold(w, add).0
@@ -610,8 +865,11 @@ impl ToClient {
                 session,
                 tick,
                 items,
+                weapon,
             } => {
                 let w = Writer::new(ITEMS).u64(*session).u32(*tick);
+                let (name, arming) = weapon.as_ref().map_or(("", 0), |(name, n)| (name, *n));
+                let w = w.text(name).u8(arming);
                 let w = w.u8(items.len() as u8);
                 let items = items.iter();
                 items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
@@ -623,6 +881,11 @@ impl ToClient {
             } => {
                 let name = track.as_ref().map_or("", Track::name);
                 Writer::new(MUSIC).u64(*session).u32(*tick).text(name).0
+            }
+            Self::Flights { session, flights } => {
+                let w = Writer::new(FLIGHTS).u64(*session);
+                let w = w.u8(flights.len() as u8);
+                flights.iter().fold(w, Writer::flight).0
             }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
@@ -667,7 +930,7 @@ impl ToClient {
                 for _ in 0..count {
                     let (id, position) = (r.u8()?, r.vec3()?);
                     let (yaw, pitch) = (r.angle()?, r.angle()?);
-                    let flags = r.flags(3)?;
+                    let flags = r.flags(15)?;
                     let stride = Stride::from_bytes(r.array()?).ok_or(Invalid::Malformed)?;
                     others.push(Other {
                         id,
@@ -675,6 +938,7 @@ impl ToClient {
                         yaw,
                         pitch,
                         ducked: flags & 1 != 0,
+                        jumps: flags >> 2,
                         riding: (flags & 2 != 0).then(|| r.u16()).transpose()?,
                         stride,
                     });
@@ -727,6 +991,7 @@ impl ToClient {
                         usable,
                         carried,
                         doings,
+                        gun: r.gun()?,
                     },
                 }
             }
@@ -735,12 +1000,13 @@ impl ToClient {
                 let count = r.count(MAX_SOUNDS)?;
                 let mut sounds = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let (tick, number) = (r.u32()?, r.u8()?);
+                    let (tick, number, command) = (r.u32()?, r.u8()?, r.u32()?);
                     let (name, place) = (r.text(Sound::MAX_NAME)?, r.vec3()?);
                     let sound = Sound::new(name, place, r.f32()?);
                     sounds.push(Played {
                         tick,
                         number,
+                        command: Some(command).filter(|command| *command != 0),
                         sound: sound.map_err(|_| Invalid::Malformed)?,
                     });
                 }
@@ -783,6 +1049,13 @@ impl ToClient {
             }
             ITEMS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
+                let weapon = match (r.text(weapons::MAX_NAME)?, r.u8()?) {
+                    ("", 0) => None,
+                    (name, arming) if is_name(name, weapons::MAX_NAME) => {
+                        Some((name.into(), arming))
+                    }
+                    _ => return Err(Invalid::Malformed),
+                };
                 let count = r.count(MAX_PLAYERS)?;
                 let mut items = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -793,6 +1066,7 @@ impl ToClient {
                     session,
                     tick,
                     items,
+                    weapon,
                 }
             }
             MUSIC => Self::Music {
@@ -803,6 +1077,12 @@ impl ToClient {
                     name => Some(Track::new(name).map_err(|_| Invalid::Malformed)?),
                 },
             },
+            FLIGHTS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_FLIGHTS)?;
+                let flights = (0..count).map(|_| r.flight()).collect::<Result<_, _>>()?;
+                Self::Flights { session, flights }
+            }
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -814,6 +1094,11 @@ impl ToClient {
 mod tests {
     use super::*;
 
+    fn given(command: Command) -> Given {
+        let view = Moment::new(3.0 + f64::from(command.side) / 60.0);
+        Given { command, view }
+    }
+
     fn command(n: u8) -> Command {
         Command {
             forward: -127,
@@ -824,6 +1109,7 @@ mod tests {
             duck: n.is_multiple_of(3),
             use_key: n.is_multiple_of(5),
             fire: n.is_multiple_of(7),
+            reload: n.is_multiple_of(4),
         }
     }
 
@@ -834,7 +1120,7 @@ mod tests {
             ToServer::Input {
                 session: u64::MAX,
                 last: 100,
-                commands: (0..MAX_COMMANDS as u8).map(command).collect(),
+                commands: (0..MAX_COMMANDS as u8).map(|n| given(command(n))).collect(),
             },
             ToServer::Bye { session: 3 },
         ]
@@ -847,6 +1133,7 @@ mod tests {
             yaw: Angle::new(0.5),
             pitch: Angle::new(0.1),
             ducked: id % 2 == 0,
+            jumps: id % 4,
             riding: Some(u16::from(id)),
             stride: Stride::from_bytes([id % 7, id, 1, 2]).unwrap(),
         };
@@ -882,7 +1169,7 @@ mod tests {
                     tick: 5,
                     command: 6,
                     you,
-                    others: (0..MAX_PLAYERS as u8).map(other).collect(),
+                    others: (1..MAX_PLAYERS as u8).map(other).collect(),
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                     usable: Some(3),
@@ -897,6 +1184,19 @@ mod tests {
                             ago: 255,
                         })
                         .collect(),
+                    gun: Some(OwnGun {
+                        gun: Gun {
+                            magazine: 1000,
+                            spare: 9999,
+                            ready: 7,
+                            reloaded: Some(u32::MAX),
+                            released: true,
+                        },
+                        tick: 5,
+                        player: 31,
+                        arming: 255,
+                        threw: true,
+                    }),
                 },
             },
             ToClient::Sounds {
@@ -924,6 +1224,13 @@ mod tests {
                 items: (0..MAX_PLAYERS as u8)
                     .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
                     .collect(),
+                weapon: Some(("w".repeat(weapons::MAX_NAME), 255)),
+            },
+            ToClient::Items {
+                session: 1,
+                tick: 7,
+                items: Vec::new(),
+                weapon: None,
             },
             ToClient::Music {
                 session: 1,
@@ -935,8 +1242,83 @@ mod tests {
                 tick: 8,
                 track: None,
             },
+            flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
+            flights(vec![end(None), end(Some(5.0))]),
             ToClient::Bye { session: 3 },
         ]
+    }
+
+    fn flight() -> Flight {
+        Flight::Path {
+            path: Path {
+                from: Vec3::new(1.0, -2.0, 3.0),
+                velocity: Vec3::new(0.1, 0.0, -0.2),
+                fall: 0.005,
+                start: 1000,
+                part: 255,
+            },
+            model: Item::new(&"m".repeat(Item::MAX_NAME)).unwrap(),
+            bounces: true,
+        }
+    }
+
+    fn end(radius: Option<f32>) -> Flight {
+        let place = Vec3::new(1.0, -2.0, 3.0);
+        Flight::End {
+            tick: 7,
+            part: 8,
+            explosion: radius.map(|radius| Blast { place, radius }),
+        }
+    }
+
+    fn flights(flights: Vec<Flight>) -> ToClient {
+        ToClient::Flights {
+            session: 1,
+            flights: (0..).map(ProjectileId).zip(flights).collect(),
+        }
+    }
+
+    #[test]
+    fn flights_that_no_server_can_tell_are_refused() {
+        let decode = |flight| ToClient::decode(&flights(vec![flight]).encode());
+        for radius in [f32::NAN, 0.0, -1.0, 51.0] {
+            assert!(decode(end(Some(radius))).is_err(), "{radius}");
+        }
+        for bad in [f32::NAN, f32::INFINITY, 1e9] {
+            let Flight::Path {
+                path,
+                model,
+                bounces,
+            } = flight()
+            else {
+                unreachable!()
+            };
+            let paths = [
+                Path {
+                    from: Vec3::X * bad,
+                    ..path
+                },
+                Path {
+                    velocity: Vec3::Y * bad,
+                    ..path
+                },
+                Path { fall: bad, ..path },
+            ];
+            for path in paths {
+                let model = model.clone();
+                assert!(
+                    decode(Flight::Path {
+                        path,
+                        model,
+                        bounces
+                    })
+                    .is_err()
+                );
+            }
+        }
+        let mut packet = flights(vec![flight()]).encode();
+        *packet.last_mut().unwrap() = b'/';
+        assert!(ToClient::decode(&packet).is_err());
     }
 
     fn texts(text: &str) -> ToClient {
@@ -966,6 +1348,7 @@ mod tests {
         Played {
             tick: 5,
             number,
+            command: (number > 0).then_some(u32::MAX),
             sound: sound.unwrap(),
         }
     }
@@ -988,8 +1371,8 @@ mod tests {
         }
         .encode();
         // After the start of a packet, the session, the count, the tick, the
-        // number and the length of the name.
-        let name = 5 + 8 + 1 + 4 + 1 + 1;
+        // number, the command and the length of the name.
+        let name = 5 + 8 + 1 + 4 + 1 + 4 + 1;
         let range = good.len() - 4;
         let with = |at: usize, bytes: &[u8]| {
             let mut packet = good.clone();
@@ -1074,6 +1457,54 @@ mod tests {
     }
 
     #[test]
+    fn a_weapon_never_gets_more_time_than_the_server_has() {
+        // A command in every tick, several at once, and a bunch after a while.
+        for (last, now, next) in [(9, 10, 10), (10, 10, 10), (0, 7, 1), (0, 9, 2), (0, 99, 92)] {
+            assert_eq!(next_gun_tick(last, now), next, "{last} {now}");
+            // Also when the numbers start again.
+            let [last, now, next] = [last, now, next].map(|tick: u32| tick.wrapping_sub(5));
+            assert_eq!(next_gun_tick(last, now), next);
+        }
+    }
+
+    #[test]
+    fn a_moment_is_never_far_from_now() {
+        // Before and after the numbers start again.
+        for now in [0.7, 127.9, 128.1, 100_000.0] {
+            let told = |seconds: f64| now - Moment::new(now + seconds).seconds(now);
+            for back in [0.0, 0.1, 0.25, 0.499] {
+                assert!((told(-back) - back).abs() < 0.001, "{now} {back}");
+            }
+            for (made_up, back) in [(-0.6, 0.5), (-50.0, 0.5), (0.01, 0.0), (50.0, 0.0)] {
+                assert!((told(made_up) - back).abs() < 1e-9, "{now} {made_up}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_command_from_long_before_the_last_stays_old() {
+        let views = [-9.0, 0.02, 0.0].map(|away| Moment::new(128.0 + away));
+        let packet = ToServer::Input {
+            session: 1,
+            last: 3,
+            commands: views
+                .map(|view| Given {
+                    command: command(0),
+                    view,
+                })
+                .into(),
+        };
+        let Ok(ToServer::Input { commands, .. }) = ToServer::decode(&packet.encode()) else {
+            panic!("a good packet");
+        };
+        let back: Vec<f64> = commands
+            .iter()
+            .map(|given| 128.0 - given.view.seconds(128.0))
+            .collect();
+        assert_eq!(back, [255.0 / 512.0, 0.0, 0.0]);
+    }
+
+    #[test]
     fn answers_to_strangers_are_never_larger_than_the_question() {
         for message in &to_client()[..2] {
             assert!(message.encode().len() <= HELLO_SIZE);
@@ -1097,10 +1528,10 @@ mod tests {
             let packet = ToServer::Input {
                 session: 1,
                 last: 1,
-                commands: vec![Command {
+                commands: vec![given(Command {
                     yaw: bad,
                     ..command(0)
-                }],
+                })],
             };
             let result = ToServer::decode(&packet.encode());
             assert_eq!(result, Err(Invalid::Malformed));
@@ -1113,7 +1544,7 @@ mod tests {
             let packet = ToServer::Input {
                 session: 1,
                 last: 1,
-                commands: vec![command],
+                commands: vec![given(command)],
             };
             ToServer::decode(&packet.encode())
         };

@@ -131,19 +131,16 @@ impl Scripted {
             self.call(call, world, &mut state, &mut running)?;
         }
         for (function, happened) in EVENTS {
-            let script = running.script.as_ref();
-            if !script.is_some_and(|script| script.defines(function)) {
-                continue;
-            }
             // An earlier call may have removed the entity.
-            if !world.contains(id) || !state.turns.has_time() {
-                break;
-            }
-            // To find out can take long too, such as who stands on it.
-            let start = Instant::now();
-            let inputs = happened(world, id);
-            state.turns.spend(start.elapsed());
-            if let Some(inputs) = inputs? {
+            while (running.script.as_ref()).is_some_and(|script| script.defines(function))
+                && world.contains(id)
+                && state.turns.has_time()
+            {
+                // To find out can take long too, such as who stands on it.
+                let start = Instant::now();
+                let inputs = happened(world, id);
+                state.turns.spend(start.elapsed());
+                let Some(inputs) = inputs? else { break };
                 let call = Call {
                     function,
                     entity: id,
@@ -151,6 +148,9 @@ impl Scripted {
                     tries: 0,
                 };
                 self.call(call, world, &mut state, &mut running)?;
+                if ![SHOT, PLAYER_HIT].contains(&function) {
+                    break;
+                }
             }
         }
         Ok(())
@@ -225,13 +225,17 @@ impl Scripted {
 }
 
 const TICK: &str = "tick";
+/// Weapons can hit more often than there are steps, so all hits of a step are told at
+/// once.
+const SHOT: &str = "shot";
+const PLAYER_HIT: &str = "player_hit";
 
 /// `None` if it did not happen, or else what the function gets after the entity.
 type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Error>;
 
 /// The functions that a script can define, and when they are called. Of several
 /// players who touch something in one step, each gets a step of their own.
-const EVENTS: [(&str, Happened); 11] = [
+const EVENTS: [(&str, Happened); 13] = [
     ("started", |world, id| Ok(alone(world.take_start(id)?))),
     ("changed", |world, id| Ok(alone(world.take_change(id)?))),
     ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
@@ -241,6 +245,21 @@ const EVENTS: [(&str, Happened); 11] = [
     ("blocked", |world, id| Ok(alone(world.take_blocked(id)?))),
     ("touched", |world, id| Ok(with(world.take_touch(id)?))),
     ("stepped_on", |world, id| Ok(with(world.take_rider(id)?))),
+    (SHOT, |world, id| {
+        let shot = world.take_shot(id)?;
+        Ok(shot.map(|(player, damage)| vec![or_nothing(player), Value::Number(damage.into())]))
+    }),
+    (PLAYER_HIT, |world, id| {
+        let hit = world.take_player_hit(id)?;
+        Ok(hit.map(|hit| {
+            vec![
+                Value::Player(hit.victim),
+                or_nothing(hit.shooter),
+                Value::Number(hit.damage.into()),
+                Value::Text(hit.part.into()),
+            ]
+        }))
+    }),
     ("used", |world, id| {
         Ok(alone(world.take_press(id)? && world.get(id, USE)?))
     }),
@@ -262,6 +281,10 @@ fn alone(happened: bool) -> Option<Vec<Value>> {
 
 fn with(player: Option<PlayerId>) -> Option<Vec<Value>> {
     player.map(|player| vec![Value::Player(player)])
+}
+
+fn or_nothing(player: Option<PlayerId>) -> Value {
+    player.map_or(Value::Nothing, Value::Player)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

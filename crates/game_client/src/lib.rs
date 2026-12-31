@@ -5,9 +5,14 @@
 //! picture. It only knows interfaces; the program hands it the modules.
 
 mod air;
+mod arms;
 mod cameras;
 pub mod effects;
+mod fire;
+pub mod flights;
 mod glide;
+pub mod hands;
+pub mod item_file;
 pub mod loading;
 pub mod model;
 pub mod movers;
@@ -30,7 +35,9 @@ use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use content::Found;
 use effects::Effects;
+use flights::Shown;
 use glam::{Vec3, vec2};
+use hands::Hands;
 use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
@@ -41,7 +48,7 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use scene::{Figure, Scene};
 use session::Session;
 use sounds::Sounds;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
@@ -50,6 +57,7 @@ use std::time::Duration;
 use ui::{Font, Ui};
 use view::View;
 use views::DebugView;
+use weapons::Weapon;
 
 pub use views::crosshair;
 
@@ -60,6 +68,7 @@ const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
 const USE_KEY: Key = Key::Letter('E');
+const RELOAD_KEY: Key = Key::Letter('R');
 /// Chooses the next camera.
 const CAMERA_KEY: Key = Key::Letter('V');
 const RUN: i8 = 127;
@@ -88,6 +97,9 @@ pub struct Config {
     pub mouse_sensitivity: f32,
     /// Shows when something can be used.
     pub use_hint: bool,
+    /// Those of the project, by name. The player hears their own weapon at once if it is
+    /// among them, and otherwise when the server says so.
+    pub weapons: BTreeMap<String, Weapon>,
     /// Those that the player can choose from. The game starts with the first.
     pub cameras: Cameras,
 }
@@ -107,11 +119,15 @@ pub struct Client {
     loading: Option<Loading>,
     scene: Option<Scene>,
     pieces: Pieces,
+    flights: Shown,
     effects: Effects,
     camera: Chosen,
+    hands: Hands,
     held: HashSet<Key>,
     /// The left mouse button is held.
     fires: bool,
+    /// It was pressed, and no command has said so yet.
+    clicked: bool,
     looking: bool,
     mouse_speed: f32,
     use_hint: bool,
@@ -132,6 +148,7 @@ impl Client {
             config.load_map,
         )?;
         session.set_animations(Look::load(&config.assets).animations);
+        session.set_weapons(config.weapons);
         Ok(Self {
             sounds: Sounds::new(config.audio, config.music, &config.assets)?,
             assets: Arc::new(config.assets),
@@ -146,10 +163,13 @@ impl Client {
             loading: None,
             scene: None,
             pieces: Pieces::default(),
+            flights: Shown::default(),
             effects: Effects::default(),
             camera: Chosen::new(&config.cameras),
+            hands: Hands::default(),
             held: HashSet::new(),
             fires: false,
+            clicked: false,
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             use_hint: config.use_hint,
@@ -211,9 +231,11 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
-            fire: self.scene.is_some() && self.fires,
+            fire: self.scene.is_some() && (self.fires || self.clicked),
+            reload: held(RELOAD_KEY),
         };
-        match self.aim().filter(|_| command.use_key) {
+        let aims = command.use_key || command.fire && self.session.weapon().is_some();
+        match self.aim().filter(|_| aims) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
         }
@@ -322,7 +344,10 @@ impl App for Client {
             Event::MouseButton {
                 button: MouseButton::Left,
                 pressed,
-            } => self.fires = pressed,
+            } => {
+                self.fires = pressed;
+                self.clicked |= pressed;
+            }
             Event::MouseButton { .. }
             | Event::PointerMoved { .. }
             | Event::Scrolled { .. }
@@ -338,6 +363,7 @@ impl App for Client {
             Event::FocusLost => {
                 self.held.clear();
                 self.fires = false;
+                self.clicked = false;
                 if self.looking {
                     self.look(window, false);
                 }
@@ -354,7 +380,11 @@ impl App for Client {
         if let Some(companion) = &mut self.companion {
             companion(now);
         }
+        let last = self.session.last_command();
         self.session.update(now, self.command())?;
+        if self.session.last_command() != last || self.session.is_waiting(now) {
+            self.clicked = false;
+        }
         self.load(window)?;
         let seen = self.see(now);
         let Some(renderer) = &mut self.renderer else {
@@ -379,7 +409,9 @@ impl App for Client {
                     let is_held = self.held.contains(&USE_KEY);
                     views::use_hint(&mut self.ui, screen, is_held);
                 }
-                views::texts(&mut self.ui, screen, self.session.texts());
+                let gun = views::loaded_gun(&self.session);
+                let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
+                views::texts(&mut self.ui, screen, self.session.texts(), taken);
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
                 if let Some(physics) = self.session.physics() {
@@ -405,12 +437,22 @@ impl App for Client {
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
-                figures.extend(placement.shows_player.then_some(own_figure));
+                let own = std::slice::from_ref(&own_figure);
+                scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
+                self.flights.follow(&self.session, now);
+                scene.load_projectiles(renderer.as_mut(), &self.assets, &self.flights)?;
+                let item = own_figure.item.as_ref();
+                self.hands
+                    .follow(item, self.session.armed(), self.yaw, self.pitch, now);
+                let held = scene.held_draws(&self.hands, &own_figure, eye, &placement, &camera);
+                figures.extend(placement.shows_player.then_some(own_figure));
                 let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
+                draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));
+                draws.extend(scene.flight_draws(Some(&view), &self.flights));
                 (camera, draws)
             }
             _ => {
@@ -432,6 +474,7 @@ impl App for Client {
         renderer.render(&Frame {
             camera,
             fog: self.scene.as_ref().and_then(|s| s.fog(camera.position)),
+            area: None,
             clear: [0.0; 3],
             sky: self.scene.as_ref().and_then(|scene| scene.sky),
             draws: &draws,

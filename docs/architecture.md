@@ -201,7 +201,7 @@ The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test languag
 
 - **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
 - **Plain data only:** scripts and the engine exchange numbers, text, positions, ids of entities and players, and lists of these, never Luau objects.
-- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script.
+- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. Players and what only counts for one step, such as sounds, are left out. There are no saved games yet.
 - **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
 
 The file ending decides which module runs a script, so one game can mix languages while it moves from one to another.
@@ -250,7 +250,7 @@ A camera is a module behind the interface in `camera_api`. For every picture, it
 - **Only the picture changes.** The server knows nothing of the camera, and the player hears with their own ears.
 - **Walls.** The camera is a box of 30 cm on an arm. The physics says how far it can go, so it stays out of all that players can't walk through. A wall in the way shortens the arm at once. Afterwards it gets longer slowly.
 - **No jumps.** The arm also looks to its sides and at where the player will be soon, and gets shorter before a corner is in the way. Someone who starts to run right beside a corner can still make it jump, because the other choice is to show the inside of the wall.
-- **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. Weapons can aim the same way.
+- **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. The same happens while the player fires a weapon.
 
 ## Models and animation from Blender
 
@@ -297,7 +297,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Layers:** reload with the upper body while the legs keep running.
 - **Aiming:** bend the spine towards the target.
 - **Sharing:** characters with the same skeleton share animations.
-- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. [Weapons](https://github.com/Redouane64/Isotop/issues/38) and [judging shots by what the shooter saw](https://github.com/Redouane64/Isotop/issues/55) are still to come.
+- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. It can also [judge a shot by what the shooter saw](multiplayer-security.md#shots-at-what-a-player-saw). [Weapons](weapons.md) do that.
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 

@@ -55,6 +55,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to content::parse",
     ),
     (
+        "isotope_editor::window::flat::Drawing::new",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::window::views::Views::follow",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::window::views::Views::show",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
         "isotope_editor::window::look::Look::at",
         "takes a checked map, and only adds and multiplies",
     ),
@@ -89,6 +101,11 @@ const NOT_READERS: &[(&str, &str)] = &[
         "project::maps::Workspace::create_map",
         "copies files as they are",
     ),
+    (
+        "project::maps::Workspace::map_steps",
+        "adds up bytes, whatever they mean",
+    ),
+    ("project::private::Writer::write", "writes our own files"),
     (
         "project::maps::Workspace::step_map",
         "copies files as they are",
@@ -126,6 +143,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "animations::Look::of",
         "leaves the files to animations::AnimationSet::change and to the importer",
+    ),
+    (
+        "game_client::item_file::ItemPlace::load",
+        "leaves the file to game_client::item_file::ItemPlace::parse",
     ),
     (
         "hitboxes::Body::with_file",
@@ -181,8 +202,8 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("project::Project::read_map", "leaves the map to map_text"),
     (
-        "project::Project::read_scripts",
-        "leaves the scripts to game_scripts::register",
+        "project::Project::read_folder",
+        "leaves the files to game_scripts::register and weapons::Weapon::read",
     ),
     (
         "map_build::file::light",

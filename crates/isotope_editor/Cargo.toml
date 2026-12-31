@@ -28,6 +28,8 @@ cameras.workspace = true
 commands.workspace = true
 content.workspace = true
 diagnostics.workspace = true
+editor_api.workspace = true
+egui_tiles.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
@@ -62,9 +64,11 @@ serde_json.workspace = true
 texture_png.workspace = true
 ui.workspace = true
 ui_egui.workspace = true
+weapons.workspace = true
 tracing.workspace = true
 world.workspace = true
 
 [dev-dependencies]
 platform_test.workspace = true
 render_soft.workspace = true
+syn = { version = "2", features = ["full", "visit"] }

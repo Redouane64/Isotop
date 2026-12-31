@@ -1,0 +1,4 @@
+# Where the crowbar is in first person. docs/models.md explains this file.
+
+place = [0.28, 0.5, -0.32]
+turn = 50

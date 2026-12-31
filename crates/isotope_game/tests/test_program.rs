@@ -395,6 +395,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         scene.refresh(renderer.as_mut(), &assets).unwrap();
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
+            area: None,
             clear: [0.0; 3],
             sky: None,
             fog: None,
@@ -448,6 +449,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
         scene.refresh(renderer.as_mut(), &assets).unwrap();
         let frame = render_api::Frame {
             camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
+            area: None,
             clear: [0.0; 3],
             sky: None,
             fog: None,

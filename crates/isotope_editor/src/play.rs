@@ -45,6 +45,7 @@ fn stand_still() -> Vec<Move> {
         duck: false,
         use_key: false,
         fire: false,
+        reload: false,
     }]
 }
 
@@ -79,9 +80,13 @@ pub struct Move {
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
     use_key: bool,
-    /// Holds the left mouse button, which throws what the player carries.
+    /// Holds the left mouse button, which throws what the player carries, or else
+    /// fires their weapon.
     #[serde(default)]
     fire: bool,
+    /// Holds the key to reload the weapon.
+    #[serde(default)]
+    reload: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -119,7 +124,7 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let start = place(&game);
     let mut after = Vec::new();
     for held in &input.moves {
-        game.play(held, |_, _| ())?;
+        game.play(held, |_, _, _| ())?;
         after.push(place(&game));
     }
     Ok(Played {
@@ -159,11 +164,13 @@ impl Game {
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
+        server.set_weapons(loaded.weapons.clone());
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
+        session.set_weapons(loaded.weapons.clone());
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.
@@ -189,11 +196,11 @@ impl Game {
         })
     }
 
-    /// `after_tick` gets the session and the time after every tick.
+    /// `after_tick` gets the session, what the player did and the time after every tick.
     pub fn play(
         &mut self,
         held: &Move,
-        mut after_tick: impl FnMut(&mut Session, Duration),
+        mut after_tick: impl FnMut(&mut Session, &Command, Duration),
     ) -> Result<(), Error> {
         self.command = Command {
             forward: (held.forward * 127.0) as i8,
@@ -204,13 +211,14 @@ impl Game {
             duck: held.duck,
             use_key: held.use_key,
             fire: held.fire,
+            reload: held.reload,
         };
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;
             self.server.update(self.now);
             let updated = self.session.update(self.now, self.command);
             updated.map_err(Error::failed)?;
-            after_tick(&mut self.session, self.now);
+            after_tick(&mut self.session, &self.command, self.now);
             if let Some(player) = self.session.player() {
                 self.player = *player;
             }

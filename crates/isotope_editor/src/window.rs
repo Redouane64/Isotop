@@ -4,23 +4,28 @@
 //! The window: a map in 3D that follows every change of its file, whoever makes
 //! it. `docs/editor.md` explains it to people.
 
+mod docking;
+mod flat;
 mod follow;
 mod look;
+mod views;
 
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
 use crate::serve::serve;
 use commands::{Call, Commands, Context, Error};
+use docking::{Docking, Pane};
+use editor_api::{Open, Panels, Request};
 use follow::{News, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
 use look::{Bounds, Look};
-use map_api::Map;
+use map_api::{Entity, Map};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
-use project::{Workspace, revision};
+use project::{LastView, MapPath, WindowLayout, Workspace, revision};
 use render_api::{Frame, Image, RenderError, Renderer, Renderers};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -30,7 +35,11 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use ui_egui::Egui;
-use ui_egui::egui::{self, Panel, RichText, ScrollArea};
+use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
+use ui_egui::egui::{
+    self, Align, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, TextEdit,
+};
+use views::Views;
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -45,10 +54,20 @@ pub struct Editor {
     renderer: Option<Box<dyn Renderer>>,
     egui: Egui,
     size: [u32; 2],
-    /// The part of the window that no panel covers, in pixels.
+    /// The part of the window that shows the map in 3D, in pixels.
     free: egui::Rect,
     pointer: egui::Pos2,
     look: Look,
+    /// Where to look once the map is there, if not from its spawn.
+    last: Option<Look>,
+    /// Where the camera was at the last check, and what the project keeps of that.
+    rested: Option<LastView>,
+    kept: Option<LastView>,
+    docking: Docking,
+    /// As with the camera: at the last check, and what the project keeps.
+    rested_layout: Option<WindowLayout>,
+    kept_layout: Option<WindowLayout>,
+    views: Views,
     held: HashSet<Key>,
     frame_at: Option<Duration>,
     checked_at: Option<Duration>,
@@ -62,6 +81,11 @@ pub struct Editor {
 struct Shown {
     workspace: PathBuf,
     project: String,
+    /// All that there are, from when the menu was opened.
+    projects: Vec<String>,
+    /// What people write to make another one.
+    new_folder: String,
+    new_author: String,
     maps: Vec<String>,
     /// The open map.
     name: String,
@@ -70,6 +94,8 @@ struct Shown {
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
     map: Option<Arc<Map>>,
+    /// The version that `map` was read from.
+    map_revision: String,
     entity: Option<usize>,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
@@ -79,9 +105,12 @@ struct Shown {
     broken: Option<String>,
     /// Why the last thing that was asked for did not work.
     refused: Option<String>,
+    /// The last command, and what it answered.
+    result: Option<(String, String)>,
     warnings: Vec<String>,
     preparing: Option<&'static str>,
     agents: &'static str,
+    added: Panels,
 }
 
 /// Lets agents connect, until it is dropped.
@@ -98,10 +127,44 @@ impl Drop for Agents {
 
 /// What someone asked for with a button.
 enum Ask {
+    /// A command that needs only the name of the map.
     Run(&'static str),
+    RunWith(Request),
     Open(String),
+    ListProjects,
+    OpenProject(String),
+    CreateProject,
     LookAt(Bounds),
     LetAgentsConnect(bool),
+}
+
+/// What the window needs of a project to start with it.
+struct Opened {
+    context: Context,
+    /// The map to show first.
+    map: String,
+    last: Option<LastView>,
+    docking: Docking,
+}
+
+impl Opened {
+    fn new(workspace: PathBuf, project: &str, added: &Panels) -> Result<Self, Error> {
+        let mut context = crate::context(workspace);
+        context.get_mut::<Workspace>()?.limit_to(project)?;
+        let last = context.get::<Workspace>()?.last_view(project);
+        let layout = context.get::<Workspace>()?.window_layout(project);
+        let map = match &last {
+            Some(view) => view.map.to_string(),
+            None => maps_of(&context, Some(project))?.start().to_string(),
+        };
+        let names = added.0.iter().map(|panel| panel.name());
+        Ok(Self {
+            context,
+            map,
+            last,
+            docking: Docking::new(layout.as_ref(), names),
+        })
+    }
 }
 
 const NO_AGENTS: &str = "Agents can't connect.";
@@ -113,9 +176,13 @@ impl Editor {
         project: String,
         workspace: PathBuf,
     ) -> Result<Self, Error> {
-        let mut context = crate::context(workspace.clone());
-        context.get_mut::<Workspace>()?.limit_to(&project)?;
-        let name = maps_of(&context, Some(&project))?.start().to_string();
+        let added: Panels = registry.take().unwrap_or_default();
+        let Opened {
+            context,
+            map,
+            last,
+            docking,
+        } = Opened::new(workspace.clone(), &project, &added)?;
         Ok(Self {
             commands,
             context,
@@ -126,25 +193,38 @@ impl Editor {
             free: egui::Rect::NOTHING,
             pointer: egui::Pos2::ZERO,
             look: Look::default(),
+            last: last.as_ref().map(Look::again),
+            rested: None,
+            kept: last,
+            rested_layout: None,
+            kept_layout: docking.layout(),
+            docking,
+            views: Views::default(),
             held: HashSet::new(),
             frame_at: None,
             checked_at: None,
             shown: Shown {
                 workspace,
                 project,
+                projects: Vec::new(),
+                new_folder: String::new(),
+                new_author: String::new(),
                 maps: Vec::new(),
-                name,
+                name: map,
                 revision: String::new(),
                 lines: HashSet::new(),
                 map: None,
+                map_revision: String::new(),
                 entity: None,
                 changed: None,
                 steps: (0, 0),
                 broken: None,
                 refused: None,
+                result: None,
                 warnings: Vec::new(),
                 preparing: None,
                 agents: NO_AGENTS,
+                added,
             },
             scene: None,
             work: None,
@@ -166,7 +246,10 @@ impl Editor {
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
-        shown.steps = workspace.map_steps(&shown.project, &shown.name)?;
+        // It fails where nothing can be written, such as on a disk that is read-only.
+        // The map can be seen all the same, and changing it says why it can't be.
+        let steps = workspace.map_steps(&shown.project, &shown.name);
+        shown.steps = steps.unwrap_or_default();
         let now = revision(&file);
         if now == shown.revision {
             return Ok(());
@@ -193,6 +276,53 @@ impl Editor {
         Ok(())
     }
 
+    /// Lets the next window open as this one is, once nobody changes that.
+    fn keep(&mut self) {
+        if let Err(error) = self.keep_view() {
+            tracing::warn!(%error, "the next window will open elsewhere");
+        }
+        if let Err(error) = self.keep_layout() {
+            tracing::warn!(%error, "the next window will have other panels");
+        }
+    }
+
+    /// The same before this project is closed, when nothing changes any more.
+    fn keep_now(&mut self) {
+        // The second time, everything has rested since the first.
+        self.keep();
+        self.keep();
+    }
+
+    /// Lets the next window open at the same map and place, once the camera rests.
+    fn keep_view(&mut self) -> Result<(), Error> {
+        let shown = &self.shown;
+        let map = MapPath::new(&shown.name).filter(|_| shown.map.is_some());
+        let view = map.map(|map| self.look.to_keep(map));
+        if view.is_some() && view == self.rested && view != self.kept {
+            self.kept = view.clone();
+            if let Some(view) = &view {
+                let workspace = self.context.get::<Workspace>()?;
+                workspace.keep_view(&shown.project, view)?;
+            }
+        }
+        self.rested = view;
+        Ok(())
+    }
+
+    /// The same for the arrangement of the panels, once nobody changes it.
+    fn keep_layout(&mut self) -> Result<(), Error> {
+        let layout = self.docking.layout();
+        if layout == self.rested_layout && layout != self.kept_layout {
+            self.kept_layout = layout.clone();
+            if let Some(layout) = &layout {
+                let workspace = self.context.get::<Workspace>()?;
+                workspace.keep_window_layout(&self.shown.project, layout)?;
+            }
+        }
+        self.rested_layout = layout;
+        Ok(())
+    }
+
     /// Shows what is ready of the new version. The old one stays until then.
     fn follow(&mut self) -> AppResult<()> {
         while let Some(news) = self.work.as_ref().and_then(Work::news) {
@@ -203,13 +333,18 @@ impl Editor {
                     changed,
                     mistakes,
                 } => {
-                    if shown.map.is_none()
+                    if let Some(last) = self.last.take() {
+                        self.look = last;
+                    } else if shown.map.is_none()
                         && let Some(spawn) = map.spawns.first()
                     {
                         let eyes = PlayerState::at(spawn.position).eye_height();
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
+                    self.views.follow(&map);
                     shown.map = Some(map);
+                    // Of a file that changed meanwhile, this is too old, so edits are refused.
+                    shown.map_revision = shown.revision.clone();
                     shown.entity = None;
                     shown.changed = changed;
                     shown.warnings = mistakes;
@@ -280,25 +415,85 @@ impl Editor {
         Ok(())
     }
 
-    fn answer(&mut self, ask: Ask) -> AppResult<()> {
+    fn run(&mut self, command: &str, input: Value) {
+        let call = Call {
+            command,
+            input,
+            confirmed: false,
+        };
+        match self.commands.run(&mut self.context, call) {
+            Ok(result) => self.shown.result = Some((command.into(), format!("{result:#}"))),
+            Err(error) => self.shown.refused = Some(error.to_string()),
+        }
+        self.checked_at = None;
+    }
+
+    /// Leaves everything as it is if that fails.
+    fn open_project(&mut self, window: &mut dyn Window, project: String) -> AppResult<()> {
+        let opened = Opened::new(self.shown.workspace.clone(), &project, &self.shown.added);
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                self.shown.refused = Some(error.to_string());
+                return Ok(());
+            }
+        };
+        self.keep_now();
+        // They may work only in the project that they were let into.
+        self.let_agents_connect(false)?;
+        self.answer(window, Ask::Open(opened.map))?;
+        self.context = opened.context;
+        self.last = opened.last.as_ref().map(Look::again);
+        (self.rested, self.kept) = (None, opened.last);
+        (self.rested_layout, self.kept_layout) = (None, opened.docking.layout());
+        self.docking = opened.docking;
+        self.shown.maps.clear();
+        self.shown.project = project;
+        self.set_title(window);
+        Ok(())
+    }
+
+    fn create_project(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        let shown = &mut self.shown;
+        let command = "create-project";
+        let call = Call {
+            command,
+            input: json!({ "folder": shown.new_folder, "author": shown.new_author }),
+            confirmed: false,
+        };
+        // Only the person at the window may reach more than the open project.
+        let mut context = crate::context(shown.workspace.clone());
+        match self.commands.run(&mut context, call) {
+            Ok(result) => {
+                let folder = std::mem::take(&mut shown.new_folder);
+                self.open_project(window, folder)?;
+                self.shown.result = Some((command.into(), format!("{result:#}")));
+            }
+            Err(error) => shown.refused = Some(error.to_string()),
+        }
+        Ok(())
+    }
+
+    fn set_title(&self, window: &mut dyn Window) {
+        window.set_title(&format!("{} - Isotope Editor", self.shown.project));
+    }
+
+    fn answer(&mut self, window: &mut dyn Window, ask: Ask) -> AppResult<()> {
         self.shown.refused = None;
+        self.shown.result = None;
         match ask {
             Ask::Run(command) => {
                 let input = json!({ "folder": self.shown.project, "map": self.shown.name });
-                let call = Call {
-                    command,
-                    input,
-                    confirmed: false,
-                };
-                let result: Result<Value, Error> = self.commands.run(&mut self.context, call);
-                self.shown.refused = result.err().map(|error| error.to_string());
-                self.checked_at = None;
+                self.run(command, input);
             }
+            Ask::RunWith(Request { command, input }) => self.run(&command, input),
             Ask::Open(name) => {
                 self.work = None;
+                self.last = None;
                 if let (Some(old), Some(renderer)) = (self.scene.take(), &mut self.renderer) {
                     old.destroy(renderer.as_mut());
                 }
+                self.views.clear();
                 let shown = &mut self.shown;
                 shown.name = name;
                 shown.revision.clear();
@@ -310,9 +505,19 @@ impl Editor {
                 shown.warnings.clear();
                 self.checked_at = None;
             }
+            Ask::ListProjects => {
+                let workspace = crate::context(self.shown.workspace.clone());
+                match workspace.get::<Workspace>()?.projects() {
+                    Ok(projects) => self.shown.projects = projects,
+                    Err(error) => self.shown.refused = Some(error.to_string()),
+                }
+            }
+            Ask::OpenProject(project) => self.open_project(window, project)?,
+            Ask::CreateProject => self.create_project(window)?,
             Ask::LookAt(bounds) => {
                 if let Some(map) = &self.shown.map {
                     self.look.at(map, bounds);
+                    self.views.look_at(bounds);
                 }
             }
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
@@ -332,7 +537,7 @@ impl App for Editor {
         let target = window.target();
         self.size = target.size();
         self.renderer = Some(open(&self.renderers, None, target)?);
-        window.set_title(&format!("{} - Isotope Editor", self.shown.project));
+        self.set_title(window);
         Ok(())
     }
 
@@ -345,7 +550,10 @@ impl App for Editor {
                 }
                 return Ok(Flow::Continue);
             }
-            Event::CloseRequested => return Ok(Flow::Exit),
+            Event::CloseRequested => {
+                self.keep_now();
+                return Ok(Flow::Exit);
+            }
             Event::PointerMoved { x, y } => self.pointer = egui::pos2(x, y),
             Event::MouseButton {
                 button: MouseButton::Right,
@@ -362,14 +570,14 @@ impl App for Editor {
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
                 let has = |key| self.held.contains(&key);
-                if has(Key::Control) && !self.look.is_on {
+                if has(Key::Control) && !self.look.is_on && !self.egui.is_writing() {
                     let ask = match (key, has(Key::Shift)) {
                         (Key::Letter('Z'), false) => Some(UNDO),
                         (Key::Letter('Z'), true) | (Key::Letter('Y'), false) => Some(REDO),
                         _ => None,
                     };
                     if let Some(command) = ask {
-                        self.answer(Ask::Run(command))?;
+                        self.answer(window, Ask::Run(command))?;
                     }
                 }
             }
@@ -396,6 +604,7 @@ impl App for Editor {
                 self.shown.preparing = None;
                 self.work = None;
             }
+            self.keep();
         }
         self.follow()?;
         let Some(renderer) = &mut self.renderer else {
@@ -404,18 +613,40 @@ impl App for Editor {
         let renderer = renderer.as_mut();
         let mut asks = Vec::new();
         let (shown, free, scale) = (&mut self.shown, &mut self.free, window.scale());
+        let (views, look, docking) = (&mut self.views, &self.look, &mut self.docking);
         let overlay = self.egui.show(renderer, self.size, scale, now, |ui| {
-            shown.panels(ui, &mut asks);
-            *free = ui.available_rect_before_wrap() * scale;
+            shown.bars(ui, &mut asks, &mut views.are_on, docking);
+            docking.show(ui, &mut |ui, pane| {
+                if pane != Pane::Map {
+                    return shown.panel(ui, pane, &mut asks);
+                }
+                let mut rest = ui.available_rect_before_wrap();
+                if let Some(map) = shown.map.clone().filter(|_| views.are_on) {
+                    let clicked;
+                    (rest, clicked) = views.show(ui, &map, look, shown.entity);
+                    if let Some(entity) = clicked {
+                        shown.select(entity, &map, &mut asks);
+                    }
+                }
+                *free = rest * scale;
+            });
         })?;
         let camera = camera(self.look.eye, self.look.yaw, self.look.pitch);
-        let [width, height] = self.size.map(|n| n as f32);
-        let view = View::new(&camera, width / height);
+        let area = self.views.are_on.then(|| {
+            let egui::Rect { min, max } = self.free;
+            [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
+        });
+        let [width, height] = area.map_or(self.size, |[left, top, right, bottom]| {
+            // Panels can cover everything in a tiny window.
+            [(left, right), (top, bottom)].map(|(from, to)| to.saturating_sub(from).max(1))
+        });
+        let view = View::new(&camera, width as f32 / height as f32);
         let scene = self.scene.as_ref();
         let draws = scene.map_or_else(Vec::new, |scene| scene.draws(Some(&view), &[], &[], now));
         renderer.render(&Frame {
             camera,
             fog: scene.and_then(|scene| scene.fog(camera.position)),
+            area,
             clear: [0.02; 3],
             sky: scene.and_then(|scene| scene.sky),
             draws: &draws,
@@ -423,7 +654,7 @@ impl App for Editor {
         })?;
         renderer.present()?;
         for ask in asks {
-            self.answer(ask)?;
+            self.answer(window, ask)?;
         }
         Ok(Flow::Continue)
     }
@@ -434,25 +665,110 @@ impl App for Editor {
 }
 
 impl Shown {
-    fn panels(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+    /// The bars at the top and at the bottom, which always stay there.
+    fn bars(
+        &mut self,
+        ui: &mut egui::Ui,
+        asks: &mut Vec<Ask>,
+        has_views: &mut bool,
+        docking: &mut Docking,
+    ) {
         Panel::top("actions").show(ui, |ui| {
-            ui.horizontal(|ui| self.actions(ui, asks));
+            ui.horizontal(|ui| {
+                self.actions(ui, asks);
+                ui.separator();
+                docking.menu(ui);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.checkbox(has_views, "2D views");
+                    self.projects(ui, asks);
+                });
+            });
         });
         Panel::bottom("state").show(ui, |ui| self.state(ui));
-        Panel::left("lists").default_size(230.0).show(ui, |ui| {
-            ui.heading("Maps");
-            for name in &self.maps {
-                let clicked = ui.selectable_label(*name == self.name, name).clicked();
-                if clicked && *name != self.name {
-                    asks.push(Ask::Open(name.clone()));
+    }
+
+    fn projects(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        // Otherwise it would close when people click where they want to write.
+        let stays = PopupCloseBehavior::CloseOnClickOutside;
+        let menu = MenuButton::new("Project").config(MenuConfig::new().close_behavior(stays));
+        let (button, _) = menu.ui(ui, |ui| {
+            let list = ScrollArea::vertical().max_height(300.0);
+            list.show(ui, |ui| {
+                for name in &self.projects {
+                    let is_open = *name == self.project;
+                    if ui.selectable_label(is_open, name).clicked() && !is_open {
+                        asks.push(Ask::OpenProject(name.clone()));
+                        ui.close();
+                    }
                 }
-            }
+            });
             ui.separator();
-            ui.heading("Entities");
+            ui.label("New project");
+            ui.add(TextEdit::singleline(&mut self.new_folder).hint_text("Folder"));
+            ui.add(TextEdit::singleline(&mut self.new_author).hint_text("Who makes it"));
+            if ui.button("Create").clicked() {
+                asks.push(Ask::CreateProject);
+                ui.close();
+            }
+        });
+        if button.clicked() {
+            asks.push(Ask::ListProjects);
+        }
+    }
+
+    /// What is inside of a panel that people can move.
+    fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
+        if pane == Pane::Entities {
             if let Some(map) = self.map.clone() {
                 self.entities(ui, &map, asks);
             }
+            return;
+        }
+        let list = ScrollArea::vertical().auto_shrink([false; 2]);
+        list.show(ui, |ui| match pane {
+            Pane::Map | Pane::Entities => {}
+            Pane::Maps => self.maps(ui, asks),
+            Pane::Properties => self.properties(ui),
+            Pane::Added(i) => {
+                let open = Open {
+                    folder: &self.project,
+                    map_name: &self.name,
+                    map: self.map.as_deref(),
+                    revision: &self.map_revision,
+                };
+                let mut requests = Vec::new();
+                self.added.0[i].draw(ui, &open, &mut requests);
+                asks.extend(requests.into_iter().map(Ask::RunWith));
+            }
         });
+    }
+
+    fn maps(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        for name in &self.maps {
+            let clicked = ui.selectable_label(*name == self.name, name).clicked();
+            if clicked && *name != self.name {
+                asks.push(Ask::Open(name.clone()));
+            }
+        }
+    }
+
+    /// Of the selected entity.
+    fn properties(&self, ui: &mut egui::Ui) {
+        let entities = self.map.as_ref().map(|map| &map.entities);
+        let Some(entity) = entities.zip(self.entity).and_then(|(all, i)| all.get(i)) else {
+            ui.weak("Click an entity to see its properties.");
+            return;
+        };
+        ui.strong(&entity.type_name);
+        if let Some(line) = entity.line {
+            ui.weak(format!("line {line} of the map"));
+        }
+        for (name, value) in &entity.properties {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(name);
+                ui.label(value);
+            });
+        }
     }
 
     fn actions(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -487,6 +803,12 @@ impl Shown {
         for text in [&self.refused, &self.broken].into_iter().flatten() {
             ui.colored_label(ui.visuals().error_fg_color, text);
         }
+        if let Some((command, result)) = &self.result {
+            ui.collapsing(format!("Result of {command}"), |ui| {
+                let text = ScrollArea::vertical().max_height(120.0);
+                text.show(ui, |ui| ui.label(result));
+            });
+        }
         if !self.warnings.is_empty() {
             let title = format!("Warnings: {}", self.warnings.len());
             ui.collapsing(title, |ui| {
@@ -508,40 +830,38 @@ impl Shown {
     }
 
     fn entities(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
-        if let Some(entity) = self.entity.and_then(|i| map.entities.get(i)) {
-            Panel::bottom("entity").show(ui, |ui| {
-                ui.strong(&entity.type_name);
-                if let Some(line) = entity.line {
-                    ui.weak(format!("line {line} of the map"));
-                }
-                for (name, value) in &entity.properties {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.weak(name);
-                        ui.label(value);
-                    });
-                }
-            });
-        }
         let height = ui.text_style_height(&egui::TextStyle::Button);
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
         list.show_rows(ui, height, map.entities.len(), |ui, rows| {
             for i in rows {
                 let entity = &map.entities[i];
-                let mut properties = entity.properties.iter();
-                let name = properties.find(|(name, _)| name == "name");
-                let text = match name {
-                    Some((_, name)) => format!("{} {name}", entity.type_name),
-                    None => entity.type_name.clone(),
-                };
                 let is_open = self.entity == Some(i);
-                if ui.selectable_label(is_open, RichText::new(text)).clicked() {
-                    self.entity = (!is_open).then_some(i);
-                    let mover = map.movers.iter().find(|mover| mover.entity == i);
-                    if let Some(mover) = mover.filter(|_| !is_open) {
-                        asks.push(Ask::LookAt(mover.bounds()));
+                let text = RichText::new(title(entity));
+                if ui.selectable_label(is_open, text).clicked() {
+                    if is_open {
+                        self.entity = None;
+                    } else {
+                        self.select(i, map, asks);
                     }
                 }
             }
         });
+    }
+
+    fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
+        self.entity = Some(entity);
+        let mover = map.movers.iter().find(|mover| mover.entity == entity);
+        if let Some(mover) = mover {
+            asks.push(Ask::LookAt(mover.bounds()));
+        }
+    }
+}
+
+/// What the list and the 2D views call an entity.
+fn title(entity: &Entity) -> String {
+    let mut properties = entity.properties.iter();
+    match properties.find(|(name, _)| name == "name") {
+        Some((_, name)) => format!("{} {name}", entity.type_name),
+        None => entity.type_name.clone(),
     }
 }

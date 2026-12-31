@@ -51,6 +51,13 @@ const PULL_GAP: f32 = 0.1;
 const RISE: f32 = 1.2;
 const SINK: f32 = 1.5;
 const WATER_GRIP: f32 = 4.0;
+/// It floats without moving once its middle is this close to the surface, in metres,
+/// and it is this slow. Otherwise it would go up and down forever.
+const CALM_DEPTH: f32 = 0.03;
+const CALM_SPEED: f32 = 0.1;
+/// After as many steps at rest, it sleeps. One is not enough: the logic of what it
+/// lies on may have put that elsewhere, where it only gets after the step.
+const ASLEEP: f64 = 2.0;
 /// How many ticks ahead the clients know its way.
 const AHEAD: u32 = 12;
 /// A way that differs by less after most of these ticks need not be told anew.
@@ -76,6 +83,9 @@ fn pushable() -> EntityType {
     .property("use", true, "Players see that they can use it")
     .state("velocity", Vec3::ZERO, "In metres a second, relative to what it stands on")
     .state("pulled", false, "A player pulls it")
+    .state("rest", 0.0, "For how many steps it has been lying still, up to 2")
+    .state("ground", None, "What it lies on, unless that belongs to the map itself")
+    .state("above", Vec3::ZERO, "How much further than its ground it is from where the map puts it")
     .needs_shapes()
     .logic(run)
 }
@@ -83,6 +93,8 @@ fn pushable() -> EntityType {
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let pressed = world.take_press(id)?;
     let released = world.take_release(id)?;
+    // Also when it is not free to move, or it would fly off later.
+    let blow = world.take_blow(id)?;
     let body = *world.body(id)?;
     if !body.loose {
         world.body_mut(id)?.loose = true;
@@ -108,13 +120,65 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         world.set(id, "pulled", pulls)?;
     }
     let pusher = wanted(world, id, &body)?;
+    let has_changed = world.take_change(id)? || blow.is_some();
+    let rest: f64 = world.get(id, "rest")?;
+    let is_as_before =
+        rest > 0.0 && !has_changed && pusher == Vec3::ZERO && lies_as_before(world, id, &body)?;
+    if is_as_before && rest >= ASLEEP {
+        return Ok(());
+    }
     let floats = world.get(id, "floats")?;
-    let velocity = world.get(id, "velocity")?;
+    let velocity: Vec3 = world.get(id, "velocity")?;
+    let velocity = match blow {
+        Some(blow) => (velocity + blow.push).clamp_length_max(FASTEST),
+        None => velocity,
+    };
     let Some(step) = Step::new(world, &body).map(|step| step.run(velocity, pusher, floats)) else {
         return Ok(());
     };
-    world.body_mut(id)?.motion = step.0;
-    world.set(id, "velocity", step.1)
+    world.body_mut(id)?.motion = step.motion;
+    world.set(id, "velocity", step.velocity)?;
+    let now = world.tick();
+    let above = match step.rests_on {
+        Some(ground) if is_still(step.motion, now) => above(world, step.motion, ground),
+        _ => None,
+    };
+    let Some((ground, above)) = step.rests_on.zip(above) else {
+        return match rest > 0.0 {
+            true => world.set(id, "rest", 0.0),
+            false => Ok(()),
+        };
+    };
+    let is_same = is_as_before && world.get::<Option<EntityId>>(id, "ground")? == ground;
+    world.set(id, "rest", if is_same { rest + 1.0 } else { 1.0 })?;
+    world.set(id, "ground", ground)?;
+    world.set(id, "above", above)
+}
+
+/// Whether neither it nor what it lies on has moved since that was written down.
+/// Then nothing else can make it move: whatever comes into it moves it.
+fn lies_as_before(world: &World, id: EntityId, body: &Body) -> Result<bool, Error> {
+    let ground = world.get(id, "ground")?;
+    Ok(is_still(body.motion, world.tick())
+        && above(world, body.motion, ground) == Some(world.get(id, "above")?))
+}
+
+/// How much further it is from where the map puts it than its ground. `None` if that
+/// moves or is not there.
+fn above(world: &World, motion: Motion, ground: Option<EntityId>) -> Option<Vec3> {
+    let now = world.tick();
+    let ground = match ground {
+        Some(id) => {
+            let body = world.body(id).ok().filter(|body| body.is_there)?;
+            is_still(body.motion, now).then(|| body.motion.at(now))?
+        }
+        None => Vec3::ZERO,
+    };
+    Some(motion.at(now) - ground)
+}
+
+fn is_still(motion: Motion, now: u32) -> bool {
+    motion.path().is_none() || motion.has_arrived(now)
 }
 
 /// Whether a player already carries another one.
@@ -238,6 +302,21 @@ struct Step<'a> {
 struct Ground {
     /// The mover, and how it moves.
     mover: Option<(usize, Motion)>,
+    /// How far below it that is, in metres.
+    below: f32,
+    /// The entity of the mover.
+    entity: Option<EntityId>,
+    /// It is known what holds it, and that this will go on.
+    is_sure: bool,
+}
+
+/// What became of it in one step.
+struct Moved {
+    /// How it moves from here.
+    motion: Motion,
+    velocity: Vec3,
+    /// If it came to rest: the entity it lies on, or `None` for the map and water.
+    rests_on: Option<Option<EntityId>>,
 }
 
 impl<'a> Step<'a> {
@@ -257,8 +336,7 @@ impl<'a> Step<'a> {
         (self.physics).sweep_mover(self.body.mover, place, by, without)
     }
 
-    /// Returns how it moves from here, and how fast it is then.
-    fn run(&self, mut velocity: Vec3, wanted: Vec3, floats: bool) -> (Motion, Vec3) {
+    fn run(&self, mut velocity: Vec3, wanted: Vec3, floats: bool) -> Moved {
         // A player is below it or in the way, who has no room.
         if self.body.blocked {
             velocity = Vec3::ZERO;
@@ -266,6 +344,8 @@ impl<'a> Step<'a> {
         let ground = self.ground(velocity);
         let middle = (self.body.bounds.min + self.body.bounds.max) / 2.0 + self.place;
         let water = self.physics.water(middle);
+        let drifts = water.is_some_and(|water| water.current != Vec3::ZERO);
+        let is_afloat = floats && water.is_some_and(|water| water.depth < CALM_DEPTH);
         if let Some(water) = water {
             let share = 1.0 - (-WATER_GRIP * water.drag * self.seconds).exp();
             let up = match floats {
@@ -275,6 +355,10 @@ impl<'a> Step<'a> {
             };
             let goal = water.current + wanted / water.drag + Vec3::Z * up;
             velocity += (goal - velocity) * share;
+            let is_calm = is_afloat && !drifts && wanted == Vec3::ZERO;
+            if is_calm && velocity.length() < CALM_SPEED {
+                velocity = Vec3::ZERO;
+            }
         } else if ground.is_some() || self.body.blocked {
             let missing = wanted - velocity.with_z(0.0);
             let gain = missing.clamp_length_max(GRIP * self.seconds);
@@ -286,8 +370,17 @@ impl<'a> Step<'a> {
         velocity = velocity.clamp_length_max(FASTEST);
 
         let (mut place, mut ride, mut stepped) = (self.place, None, false);
+        // Onto the ground, and not only close to it.
+        if let Some(ground) = &ground
+            && water.is_none()
+            && ground.below > SAME
+        {
+            place.z -= ground.below;
+            stepped = true;
+        }
         if let Some(Ground {
             mover: Some((mover, motion)),
+            ..
         }) = ground
         {
             let by = motion.at(self.now + 1) - motion.at(self.now);
@@ -303,11 +396,26 @@ impl<'a> Step<'a> {
             place += self.slide(place, &mut velocity);
         }
         let motion = match stepped {
-            // It does not go on upwards.
+            // It does not go on upwards or downwards.
             true => Motion::new(self.place, place, self.now, 1).unwrap_or(Motion::still(place)),
             false => self.motion(place, ride, velocity),
         };
-        (motion, velocity)
+        // Something above it may hold down what floats and is not at the surface.
+        let could_rise = floats && water.is_some() && !is_afloat;
+        let is_held = match &ground {
+            Some(ground) => ground.is_sure && !could_rise,
+            None => is_afloat,
+        };
+        let is_at_rest = is_held
+            && !drifts
+            && velocity == Vec3::ZERO
+            && wanted == Vec3::ZERO
+            && !self.body.blocked;
+        Moved {
+            motion,
+            velocity,
+            rests_on: is_at_rest.then(|| ground?.entity),
+        }
     }
 
     /// Where it gets to over a low edge, if one is in its way.
@@ -335,12 +443,13 @@ impl<'a> Step<'a> {
         if hit.normal != Vec3::ZERO && hit.normal.z < LEVEL {
             return None;
         }
-        let motion = |mover| {
-            let id = self.world.entity_of(mover)?;
-            Some((mover, self.world.body(id).ok()?.motion))
-        };
+        let entity = hit.mover.and_then(|mover| self.world.entity_of(mover));
+        let body = entity.and_then(|id| self.world.body(id).ok());
         Some(Ground {
-            mover: hit.mover.and_then(motion),
+            below: GROUND_REACH * hit.share,
+            mover: hit.mover.zip(body.map(|body| body.motion)),
+            entity,
+            is_sure: hit.normal != Vec3::ZERO && hit.mover.is_some() == entity.is_some(),
         })
     }
 
