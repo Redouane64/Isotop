@@ -574,6 +574,7 @@ impl Server {
                 self.greet(from, &ToClient::Challenge { nonce, token })
             }
             ToServer::Join { nonce, token } => self.join(from, nonce, token),
+            ToServer::AskOffer { .. } | ToServer::Fetch { .. } => Err(Dropped::Unknown),
             ToServer::Input {
                 session,
                 seen,
