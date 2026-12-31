@@ -40,6 +40,7 @@ pub const MODULES: &[&dyn Module] = &[
     &mechanisms::MechanismsModule,
     &pushables::PushablesModule,
     &cameras::CamerasModule,
+    &entity_tools::EntityToolsModule,
     &mcp::McpModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,

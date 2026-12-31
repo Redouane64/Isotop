@@ -30,6 +30,7 @@ content.workspace = true
 diagnostics.workspace = true
 editor_api.workspace = true
 egui_tiles.workspace = true
+entity_tools.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 game_shared.workspace = true

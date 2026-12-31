@@ -51,7 +51,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `ui_egui` | Draws the [window of the editor](docs/editor.md) with egui, only in the editor |
-| `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor |
+| `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor. `entity_tools` places entities, lights and player starts. |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |

@@ -22,6 +22,7 @@ commands = { path = "crates/commands" }
 content = { path = "crates/content" }
 diagnostics = { path = "crates/diagnostics" }
 editor_api = { path = "crates/editor_api" }
+entity_tools = { path = "crates/entity_tools" }
 game_client = { path = "crates/game_client" }
 game_scripts = { path = "crates/game_scripts" }
 game_server = { path = "crates/game_server" }

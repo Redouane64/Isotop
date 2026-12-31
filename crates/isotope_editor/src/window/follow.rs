@@ -4,6 +4,7 @@
 //! Prepares a new version of a map beside the window: first in a coarse light,
 //! so that a change shows up soon, and then as the game shows it.
 
+use super::links::Known;
 use super::look::Bounds;
 use crate::maps::{Loaded, Quality, load};
 use commands::Error;
@@ -24,6 +25,7 @@ pub enum News {
         changed: Option<Bounds>,
         /// Scripts that were left out.
         mistakes: Vec<String>,
+        known: Known,
     },
     Contents(Box<Contents>, Quality),
     /// The last news.
@@ -100,12 +102,14 @@ fn prepare(
         map,
         assets,
         mistakes,
+        entity_types,
         ..
     } = loaded;
     let map = Arc::new(map);
     let _ = news.send(News::Map {
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
+        known: Known::new(entity_types, &map),
         map: map.clone(),
     });
     for quality in [Quality::Preview, Quality::Full] {

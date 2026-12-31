@@ -49,6 +49,11 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         "button",
         Look("runs whatever command a module asks for"),
     ),
+    (
+        "problems",
+        "selectable_label",
+        Look("selects the entity; compile-map lists the problems too"),
+    ),
     ("projects", "Project", Look("opens the menu")),
     (
         "choose_project",
