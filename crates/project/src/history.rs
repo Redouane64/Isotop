@@ -23,7 +23,7 @@ use crate::commands::field;
 use crate::private::{PRIVATE, Writer, make_folder};
 use crate::values::{FilePath, GroupPath, MapPath};
 use crate::workspace::new_place;
-use crate::{Error, FolderName, ProjectSettings, SettingsFile, Workspace, in_file, reason};
+use crate::{Error, FolderName, NO_MAP, ProjectSettings, SettingsFile, Workspace, in_file, reason};
 
 /// As much as a translation can have, which is more than any other of these files.
 const MAX_FILE_BYTES: usize = 512 << 10;
@@ -388,7 +388,15 @@ impl<'a> Kept<'a> {
             let project = self.workspace.open(&self.folder).ok();
             let package = project.and_then(|project| project.package_of(&self.name).cloned());
             let Some(package) = package else {
-                return in_file(&self.name, assets::Error::Missing).inside(&self.folder);
+                let fix = match self.kind {
+                    FileKind::Map => NO_MAP,
+                    FileKind::Group => "use a group that list-groups names",
+                    FileKind::File => {
+                        "use a file that list-files names, or make it with write-file"
+                    }
+                };
+                let missing = in_file(&self.name, assets::Error::Missing).with_fix(fix);
+                return missing.inside(&self.folder);
             };
             let fix = match self.kind {
                 FileKind::Map => {
