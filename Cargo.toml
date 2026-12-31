@@ -56,6 +56,7 @@ render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
 requests = { path = "crates/requests" }
+saves = { path = "crates/saves" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }

@@ -186,6 +186,9 @@ const NOT_READERS: &[(&str, &str)] = &[
         "adds up bytes, whatever they mean",
     ),
     ("project::private::Writer::write", "writes our own files"),
+    ("saves::file::encode", "writes our own files"),
+    ("saves::folder::Folder::write", "writes our own files"),
+    ("saves::folder::read_up_to", "copies files as they are"),
     (
         "project::maps::Workspace::step_map",
         "copies files as they are",

@@ -13,7 +13,7 @@ use serde_spanned::Spanned;
 use crate::values::{
     FolderName, Line, MapPath, ModelPath, Number, ShortName, Version, number_within,
 };
-use crate::{Error, in_file};
+use crate::{Error, in_file, revision};
 
 /// Far more than any settings need.
 pub const MAX_BYTES: usize = 64 * 1024;
@@ -325,6 +325,24 @@ fn user_folder_from(os: &str, var: impl Fn(&str) -> Option<OsString>) -> Option<
     }
 }
 
+/// Where a person's own files for one game are: what they chose, and their saved games.
+/// `name` is that of the project, and every other name has another folder.
+pub fn game_folder(user_folder: &Path, name: &Line) -> PathBuf {
+    // Not every system can have a folder with any name, and some mix up `Hall` and
+    // `hall`. So a part of the name is only there for people to read.
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let mut folder: String = words.join("-").chars().take(32).collect();
+    if !folder.is_empty() {
+        folder.push('-');
+    }
+    folder.push_str(&revision(name.as_bytes()));
+    user_folder.join("games").join(folder)
+}
+
 /// Where this person's programs keep what they can make again, outside any
 /// project. `None` if the system does not say.
 pub fn cache_folder() -> Option<PathBuf> {
@@ -386,6 +404,7 @@ pub(crate) fn line_at(bytes: &[u8], position: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn a_map_can_choose_something_else() {
@@ -409,6 +428,43 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn every_game_has_a_folder_of_its_own() {
+        let folder = |name: &str| {
+            let path = game_folder(Path::new("u"), &Line::new(name).unwrap());
+            assert_eq!(path.parent(), Some(Path::new("u/games")), "{name}");
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        // It must stay the same forever, or players lose what is in it.
+        assert_eq!(folder("Hall 2: Exit"), "hall-2-exit-4af3cdd5cfecb735");
+        let long = "x".repeat(100);
+        let names = [
+            "a",
+            "A",
+            "a.",
+            "a b",
+            "a/b",
+            "../a",
+            "aux",
+            "AUX",
+            "é",
+            "e\u{301}",
+            "日本",
+            "日",
+            "?",
+            "a:b",
+            &long,
+            &long[1..],
+        ];
+        let folders: BTreeSet<String> = names.iter().map(|name| folder(name)).collect();
+        assert_eq!(folders.len(), names.len());
+        assert!(
+            folders
+                .iter()
+                .all(|folder| assets::is_portable_name(folder))
+        );
     }
 
     #[test]

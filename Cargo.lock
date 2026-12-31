@@ -1157,11 +1157,13 @@ dependencies = [
  "project",
  "render_api",
  "render_soft",
+ "saves",
  "schemars",
  "script_api",
  "script_luau",
  "serde",
  "serde_json",
+ "sha2",
  "shape_tools",
  "sound_wav",
  "syn 2.0.119",
@@ -3158,6 +3160,14 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "saves"
+version = "0.1.0"
+dependencies = [
+ "project",
+ "sha2",
+]
 
 [[package]]
 name = "schemars"
