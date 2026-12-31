@@ -262,9 +262,9 @@ fn about(draft: &Draft, line: usize, why: &str) -> Refused {
         (Some(entity), None) => entity.type_name.clone(),
         _ => kind.into(),
     };
-    draft
-        .with_old_number(&format!("the {what} on line {line}: {why}"))
-        .into()
+    // The name can have numbers too.
+    let line = draft.with_old_number(&format!("line {line}"));
+    format!("the {what} on {line}: {why}").into()
 }
 
 impl Given {
@@ -382,7 +382,10 @@ fn with_values(
             }
             let Refused { message, .. } =
                 about(draft, **line, &format!("it has no value {name:?}"));
-            let fix = format!("it can have {}", fix.join(", "));
+            let fix = match fix.is_empty() {
+                true => "use edit-map to change this line".into(),
+                false => format!("it can have {}", fix.join(", ")),
+            };
             return Err(Refused::new(message, fix));
         }
         let entities = takers
@@ -428,8 +431,11 @@ fn with_value(
 }
 
 fn check_line(name: &str, value: &str) -> Result<(), Refused> {
-    match value.is_empty() || value.contains(['\n', '\r']) {
-        true => Err(format!("{name} must be one line that is not empty").into()),
+    match value.is_empty() || value.contains(char::is_control) {
+        true => Err(format!(
+            "{name} must be one line that is not empty, without control characters"
+        )
+        .into()),
         false => Ok(()),
     }
 }
