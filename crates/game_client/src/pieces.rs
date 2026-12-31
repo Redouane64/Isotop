@@ -313,7 +313,7 @@ impl Pieces {
         }
         let excess = self.list.len().saturating_sub(MAX_PIECES);
         self.list.drain(..excess);
-        let (min, max) = mover.bounds();
+        let (min, max) = map.mover_bounds(broken.mover)?;
         Some((first?, (min + max) / 2.0 + broken.place))
     }
 

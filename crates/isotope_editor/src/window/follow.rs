@@ -244,8 +244,8 @@ fn changed(map: &Map, new: &HashSet<usize>) -> Option<Bounds> {
     let shape = shapes.find(|shape| is_new(shape.line)).map(Brush::bounds);
     // An entity can change without its shapes.
     let mut movers = map.movers.iter();
-    let mover = movers.find(|mover| is_new(map.entities[mover.entity].line));
-    shape.or_else(|| mover.map(|mover| mover.bounds()))
+    let mover = movers.position(|mover| is_new(map.entities[mover.entity].line));
+    shape.or_else(|| map.mover_bounds(mover?))
 }
 
 #[cfg(test)]

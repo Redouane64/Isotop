@@ -391,23 +391,24 @@ fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32) {
 
 impl Classic {
     pub fn new(map: &Map) -> Self {
-        let solids = |brushes: &[Brush]| brushes.iter().map(Solid::new).collect();
-        let mover = |mover: &map_api::Mover| {
-            let (min, max) = mover.bounds();
+        // The textures of these faces mean nothing.
+        let of_model = |brush: &Brush| Solid {
+            faces: Vec::new(),
+            ..Solid::new(brush)
+        };
+        let mover = |(i, mover): (usize, &map_api::Mover)| {
+            let models = map.models_of(i).flat_map(|model| &model.brushes);
+            let shapes = mover.brushes.iter().map(Solid::new);
+            let (min, max) = map.mover_bounds(i).unwrap_or_default();
             Mover {
-                solids: solids(&mover.brushes),
+                solids: shapes.chain(models.map(of_model)).collect(),
                 bounds: Bounds { min, max },
                 place: Vec3::ZERO,
                 is_stray: false,
             }
         };
-        // Those of an entity are not here yet: they belong to `movers`.
         let models = map.models.iter().filter(|model| model.mover.is_none());
-        // The textures of these faces mean nothing.
-        let models = models.flat_map(|model| &model.brushes).map(|brush| Solid {
-            faces: Vec::new(),
-            ..Solid::new(brush)
-        });
+        let models = models.flat_map(|model| &model.brushes).map(of_model);
         let ladder = |volume: &map_api::Volume| match volume.kind {
             VolumeKind::Ladder { facing } => Some(Ladder {
                 bounds: Bounds {
@@ -420,7 +421,7 @@ impl Classic {
         };
         Self {
             fixed: Fixed::new(map.brushes.iter().map(Solid::new).chain(models).collect()),
-            movers: Movers::new(map.movers.iter().map(mover).collect()),
+            movers: Movers::new(map.movers.iter().enumerate().map(mover).collect()),
             ladders: map.volumes.iter().filter_map(ladder).collect(),
             volumes: map.volumes.clone(),
         }

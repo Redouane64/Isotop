@@ -919,7 +919,8 @@ mod tests {
             .map(|m| (m.entity, m.brushes.len()))
             .collect();
         assert_eq!(movers, [(1, 2), (2, 1)]);
-        assert_eq!(map.movers[0].bounds(), (Vec3::ZERO, Vec3::new(3., 1., 1.)));
+        let bounds = (Vec3::ZERO, Vec3::new(3., 1., 1.));
+        assert_eq!(map.mover_bounds(0), Some(bounds));
 
         for (entities, message) in [
             ("", "no entity has the name \"hall\""),

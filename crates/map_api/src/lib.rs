@@ -143,12 +143,29 @@ pub struct Mover {
     pub brushes: Vec<Brush>,
 }
 
-impl Mover {
-    /// The smallest box around all its shapes.
-    pub fn bounds(&self) -> (Vec3, Vec3) {
-        let bounds = self.brushes.iter().map(Brush::bounds);
-        bounds.fold((Vec3::MAX, Vec3::MIN), |(min, max), (low, high)| {
-            (min.min(low), max.max(high))
+impl Map {
+    /// The models that belong to a mover, a position in `movers`.
+    pub fn models_of(&self, mover: usize) -> impl Iterator<Item = &PlacedModel> {
+        let models = self.models.iter();
+        models.filter(move |model| model.mover == Some(mover))
+    }
+
+    /// Everything solid of a mover, a position in `movers`: its shapes, and what
+    /// players bump into at its models.
+    pub fn solids_of(&self, mover: usize) -> impl Iterator<Item = &Brush> {
+        let shapes = self.movers.get(mover).into_iter().flat_map(|m| &m.brushes);
+        shapes.chain(self.models_of(mover).flat_map(|model| &model.brushes))
+    }
+
+    /// The smallest box around everything solid of a mover, or around its models if
+    /// nothing is. `None` if there is no such mover.
+    pub fn mover_bounds(&self, mover: usize) -> Option<(Vec3, Vec3)> {
+        let around = |(min, max): (Vec3, Vec3), (low, high)| (min.min(low), max.max(high));
+        let solids = self.solids_of(mover).map(Brush::bounds).reduce(around);
+        solids.or_else(|| {
+            self.models_of(mover)
+                .map(PlacedModel::bounds)
+                .reduce(around)
         })
     }
 }

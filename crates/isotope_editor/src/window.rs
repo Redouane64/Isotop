@@ -1493,9 +1493,9 @@ impl Shown {
     fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
         self.entity = Some(entity);
         self.lights.world = None;
-        let mover = map.movers.iter().find(|mover| mover.entity == entity);
-        if let Some(mover) = mover {
-            asks.push(Ask::LookAt(mover.bounds()));
+        let mover = map.movers.iter().position(|mover| mover.entity == entity);
+        if let Some(bounds) = mover.and_then(|mover| map.mover_bounds(mover)) {
+            asks.push(Ask::LookAt(bounds));
         }
     }
 }
