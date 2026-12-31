@@ -112,7 +112,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
-        "isotope_editor::window::views::draw_marks",
+        "isotope_editor::window::marks::Marks::follow",
         "draws what editor_api::marks finds, which the target shape_line checks",
     ),
     (

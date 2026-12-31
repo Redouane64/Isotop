@@ -89,7 +89,7 @@ Only programs on this computer can reach the server of the test. Its packets are
 
 ## Change an entity
 
-Select an entity in the list or in a [2D view](#2d-views). The panel **Properties** then shows everything that you can choose for its type, also for types from the scripts of the project. Point at a name to read what it means. Gray names have their default, which the map doesn't mention.
+Select an entity in the list, by its [mark](#invisible-things) or in a [2D view](#2d-views). The panel **Properties** then shows everything that you can choose for its type, also for types from the scripts of the project. Point at a name to read what it means. Gray names have their default, which the map doesn't mention.
 
 | To | Do this |
 |---|---|
@@ -138,7 +138,29 @@ The map stays in the middle. Everything around it can move, also the panels that
 | Close or open one | Click the cross in its tab, or tick it under **View**. It opens again where it was. |
 | Start again | **View**, **Reset layout** |
 
-The editor keeps the arrangement for each project, and whether the [2D views](#2d-views) are on, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
+The editor keeps the arrangement for each project, whether the [2D views](#2d-views) are on, and which [marks](#invisible-things) are hidden, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
+
+## Invisible things
+
+The 3D view shows a mark for everything in the map that players never see, also through walls. Marks that are far away are smaller and fainter, and at last only dots. Point at one to read its name.
+
+| Mark | What it is |
+|---|---|
+| A bulb, in the colour of its light | A light |
+| A cone, in the colour of its light | A spotlight, and where it shines |
+| A sun with an arrow | The sun, and where its light goes. It has no place, so it hangs 4 metres from the first player start, where someone there sees it in the sky. |
+| A green person with an arrow | A player start, and where they look |
+| A purple speaker | An entity that makes a sound |
+| A blue box | An area, such as that of a `trigger` |
+| A turquoise box | A `ladder` |
+| A blue square | Any other entity that has a place but no shapes |
+
+- Click a mark, or the outline of a blue box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead. Ladders can't be selected.
+- **View**, **Invisible things** hides all marks, to see the map as players do, or only one kind. The 2D views still show them. The editor keeps that for each project.
+- An entity without a place, such as a `relay`, has no mark. The list of entities says "no place" beside its name.
+- New types of modules and scripts get their marks from their properties: `origin` is a place, `min` and `max` are an area, and a text called `sound` or `track` makes it a sound.
+
+The game and the command `screenshot` never show marks.
 
 ## 2D views
 
@@ -152,11 +174,13 @@ Tick **View**, **2D views** to see the map from three more sides next to the 3D 
 
 | Colour | What it is |
 |---|---|
-| Gray | Shapes of the world, water and ladders |
+| Gray | Shapes of the world, and water |
 | Blue | Shapes of entities, and the areas of triggers. An entity without shapes has a square with its name, if it has a place: the property `origin`, or `min` and `max`. |
 | Orange | The selected entity |
 | Green | Where players start, and where they look |
-| Yellow | Lights |
+| Purple | Entities that make a sound |
+| Turquoise | Ladders |
+| The colour of its light | A light |
 | Pink | The camera of the 3D view, and where it looks |
 
 The name of each view also says how far apart the lines of its grid are. Every tenth line is brighter, and the lines through 0 are the brightest.
@@ -178,7 +202,7 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 
 ## Move lights, player starts and entities
 
-Choose **Select** in the tool bar. While a tool is chosen, the 3D view also shows the marks of the 2D views: yellow for lights, green for player starts, and blue for entities that have a place but no shapes. They can be seen through walls.
+Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 
 | To | Do this |
 |---|---|
@@ -189,7 +213,7 @@ Choose **Select** in the tool bar. While a tool is chosen, the 3D view also show
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
 - A selected entity is also selected in the list, so **Properties** shows it. The same goes for the entity of a selected shape.
-- An area, such as that of a `trigger`, has its mark in the middle, and keeps its size.
+- An area, such as that of a `trigger`, can be clicked at its mark in the middle or at its outline, and keeps its size.
 - A spotlight that moves still shines at the same place, `toward`. If it is copied, or moved together with something else, that place moves too.
 - The last player start can't be deleted, because nobody could join. The bottom of the window says so.
 
@@ -305,7 +329,7 @@ It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

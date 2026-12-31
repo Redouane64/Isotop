@@ -659,6 +659,11 @@ mod tests {
             assert_eq!([(); 4].map(|()| click(above(5.0, 1.005))), lines);
             assert_eq!(click(above(5.0, 1.1)), Some(3), "beside the mark");
             assert_eq!(click(above(5.0, 5.0)), Some(7), "the middle of an area");
+            assert_eq!(click(above(5.5, 5.0)), Some(3), "inside of it");
+            assert_eq!(click(above(5.5, 6.005)), Some(7), "its outline");
+            // The next click there reaches what is under it, also in the 3D view.
+            let edge = ray([5.5, 9.0, 3.0], [5.5, 6.0, 1.0]);
+            assert_eq!([click(edge), click(edge)], [Some(3), Some(7)]);
             // An entity with shapes has no mark.
             assert_eq!(click(above(7.0, 7.0)), Some(9));
             // Also through a wall, but not behind the eye.
@@ -678,6 +683,9 @@ mod tests {
             let area = drag(above(5.0, 5.0), above(4.0, 5.0));
             let there = "entity trigger min \"3 4 0\" max \"5 6 1\"";
             assert_eq!(area, [moved(7, there)]);
+            let eye = [5.5, 9.0, 3.0];
+            let by_its_edge = drag(ray(eye, [5.5, 6.0, 1.0]), ray(eye, [4.5, 6.0, 1.0]));
+            assert_eq!(by_its_edge, [moved(7, there)]);
             // Along the ground from above, and upright from the side.
             let eye = [1.0, 0.0, 2.0];
             let start = drag(ray(eye, [1.0, 1.0, 0.0]), ray(eye, [0.0, 2.0, 0.0]));

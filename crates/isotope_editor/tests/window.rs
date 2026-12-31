@@ -2097,7 +2097,7 @@ fn shapes_join_a_door_and_go_back_to_the_world() {
 
 #[test]
 fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
-    const LIGHT: [u8; 3] = [255, 230, 120];
+    const LIGHT: [u8; 3] = [255, 200, 100];
     const IN_3D: [usize; 4] = [240, 60, 750, 350];
     let text = format!(
         "{FLOOR}  light  at 3 1.0 2  color 255 200 100\tradius 4   # at 1 2 3\n\
@@ -2132,7 +2132,8 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
         assert_eq!(refused.contains("no spawn"), frame >= 90, "{refused}");
     });
     save_all(&pictures, "marks");
-    assert_eq!(count(&pictures[0], IN_3D, LIGHT), 0);
+    // The marks are there with a tool and without.
+    assert!(count(&pictures[0], IN_3D, LIGHT) > 10);
     assert!(count(&pictures[1], IN_3D, LIGHT) > 10);
     let words = |i: usize| count(&pictures[i], PANEL, [200, 200, 200]);
     assert!(words(2) > words(3) + 50, "{} {}", words(2), words(3));

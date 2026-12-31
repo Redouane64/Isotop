@@ -12,6 +12,7 @@ mod follow;
 mod light;
 mod links;
 mod look;
+mod marks;
 mod menus;
 mod pictures;
 mod play_menu;
@@ -26,7 +27,7 @@ use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
-use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
+use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
@@ -35,6 +36,7 @@ use light::Lights;
 use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map, Mover};
+use marks::Marks;
 use mcp::Question;
 use menus::Menus;
 use modules::Registry;
@@ -59,10 +61,10 @@ use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::MenuConfig;
 use ui_egui::egui::{
-    self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
-    Stroke, TextEdit,
+    self, Align, Atoms, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea,
+    Sense, Stroke, TextEdit,
 };
-use views::{ENTITY, LINE, REACH, SELECTED, Views, draw_marks};
+use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -185,6 +187,7 @@ struct Shown {
     play_menu: PlayMenu,
     menus: Menus,
     pictures: Pictures,
+    marks: Marks,
 }
 
 /// What modules add.
@@ -237,6 +240,7 @@ struct Opened {
     map: String,
     last: Option<LastView>,
     docking: Docking,
+    marks: Marks,
 }
 
 impl Opened {
@@ -247,6 +251,7 @@ impl Opened {
             map: String::new(),
             last: None,
             docking: Docking::new(None, std::iter::empty()),
+            marks: Marks::default(),
         }
     }
 
@@ -265,6 +270,7 @@ impl Opened {
             map,
             last,
             docking: Docking::new(layout.as_ref(), names),
+            marks: Marks::new(layout.as_ref()),
         })
     }
 }
@@ -294,6 +300,7 @@ impl Editor {
             map,
             last,
             docking,
+            marks,
         } = match &project {
             Some(project) => Opened::new(workspace.clone(), project, &added.panels)?,
             None => Opened::nothing(workspace.clone()),
@@ -312,7 +319,7 @@ impl Editor {
             rested: None,
             kept: last,
             rested_layout: None,
-            kept_layout: docking.layout(),
+            kept_layout: docking.layout().map(|layout| marks.keep(layout)),
             docking,
             views: Views::default(),
             added,
@@ -359,6 +366,7 @@ impl Editor {
                 play_menu: PlayMenu::default(),
                 menus: Menus::default(),
                 pictures: Pictures::default(),
+                marks,
             },
             scene: None,
             work: None,
@@ -569,12 +577,17 @@ impl Editor {
         Ok(())
     }
 
+    fn layout(&self) -> Option<WindowLayout> {
+        let layout = self.docking.layout()?;
+        Some(self.shown.marks.keep(layout))
+    }
+
     /// The same for the arrangement of the panels, once nobody changes it.
     fn keep_layout(&mut self) -> Result<(), Error> {
         let Some(project) = &self.shown.project else {
             return Ok(());
         };
-        let layout = self.docking.layout();
+        let layout = self.layout();
         if layout == self.rested_layout && layout != self.kept_layout {
             self.kept_layout = layout.clone();
             if let Some(layout) = &layout {
@@ -746,8 +759,9 @@ impl Editor {
         self.context = opened.context;
         self.last = opened.last.as_ref().map(Look::again);
         (self.rested, self.kept) = (None, opened.last);
-        (self.rested_layout, self.kept_layout) = (None, opened.docking.layout());
         self.docking = opened.docking;
+        self.shown.marks = opened.marks;
+        (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.shown.maps.clear();
         self.shown.project = Some(project);
         self.shown.pictures = Pictures::default();
@@ -1134,8 +1148,8 @@ impl Shown {
             None => Vec::new(),
         };
         let sight = Sight::new(camera, whole);
+        let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
         if let Some(i) = added.chosen {
-            let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
             let reach = sight.reach(REACH);
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
@@ -1159,12 +1173,30 @@ impl Shown {
                 self.lights.world = None;
             }
         } else {
-            self.line = None;
+            self.follows_line = false;
+            if view.clicked()
+                && let Some(at) = view.interact_pointer_pos()
+                && let Some(mark) = self.marks.pick(&sight, at, |mark| self.is_selected(mark))
+            {
+                (self.entity, self.line, self.lights.world) = match mark.thing {
+                    Thing::Entity(i) => (Some(i), mark.line, None),
+                    Thing::Sun => (None, None, Some(light::SUN)),
+                    _ => (None, mark.line, None),
+                };
+                ui.ctx().request_repaint();
+            }
+            if let Some(i) = self.entity {
+                self.line = map.entities[i].line;
+            }
         }
         let painter = ui.painter().with_clip_rect(rest);
-        if added.chosen.is_some() {
-            draw_marks(&painter, &sight, &map);
-        }
+        let pointer = ui.input(|input| {
+            let pointer = &input.pointer;
+            pointer.hover_pos().filter(|_| !pointer.any_down())
+        });
+        let pointer = pointer.filter(|_| ui.rect_contains_pointer(rest) && !look.is_on);
+        self.marks
+            .draw(&painter, &sight, |mark| self.is_selected(mark), pointer);
         for line in &lines {
             canvases.iter().for_each(|canvas| canvas.line(line, LINE));
             if let Some(ends) = sight.cut(line) {
@@ -1172,6 +1204,14 @@ impl Shown {
             }
         }
         rest
+    }
+
+    fn is_selected(&self, mark: &Mark) -> bool {
+        match mark.thing {
+            Thing::Entity(i) => self.entity == Some(i),
+            Thing::Sun => self.lights.world == Some(light::SUN),
+            _ => mark.line.is_some() && mark.line == self.line,
+        }
     }
 
     /// Instead of everything else, before there is a project.
@@ -1250,10 +1290,19 @@ impl Shown {
                     continue;
                 };
                 let is_open = self.entity == Some(i);
-                let text = RichText::new(title(entity));
-                if ui.selectable_label(is_open, text).clicked() {
+                let has_shapes = map.movers.iter().any(|mover| mover.entity == i);
+                let has_place = has_shapes || place(entity).is_some();
+                let mut text = Atoms::new(title(entity));
+                if !has_place {
+                    text.push_right(RichText::new("no place").weak());
+                }
+                let mut row = ui.selectable_label(is_open, text);
+                if !has_place {
+                    row = row.on_hover_text("The map gives it no place, so no view shows it");
+                }
+                if row.clicked() {
                     if is_open {
-                        self.entity = None;
+                        (self.entity, self.line) = (None, None);
                     } else {
                         self.select(i, map, asks);
                     }

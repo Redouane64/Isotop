@@ -216,6 +216,7 @@ impl Docking {
         tree.simplify(&RULES);
     }
 
+    /// Without what is kept of the marks.
     pub fn layout(&self) -> Option<WindowLayout> {
         let closed = self.panels.iter().filter(|(_, pane)| {
             let id = self.tree.tiles.find_pane(pane);
@@ -224,6 +225,8 @@ impl Docking {
         Some(WindowLayout {
             closed: closed.map(|(name, _)| name.clone()).collect(),
             has_2d_views: self.has_2d_views,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
             window: self.part(self.tree.root()?)?,
         })
     }
@@ -289,6 +292,8 @@ fn default_layout() -> WindowLayout {
     WindowLayout {
         closed: Vec::new(),
         has_2d_views: false,
+        hides_marks: false,
+        hidden_marks: Vec::new(),
         window: WindowPart::Row(vec![sized(SIDE, lists), sized(1.0 - SIDE, WindowPart::Map)]),
     }
 }
@@ -544,6 +549,8 @@ mod tests {
         let kept = WindowLayout {
             closed: vec!["Gone".into(), "Maps".into()],
             has_2d_views: true,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
             window: WindowPart::Column(vec![
                 SizedPart {
                     size: 0.5,

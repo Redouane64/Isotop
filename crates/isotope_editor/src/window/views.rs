@@ -5,15 +5,17 @@
 
 use super::flat::{Drawing, Place, Shape, Side};
 use super::look::{Bounds, Look};
+use super::marks::{color, color_of_light};
 use super::title;
-use super::tool::{Hand, Sight};
-use editor_api::{At, Line, Mouse, Thing, marks};
+use super::tool::Hand;
+use editor_api::{At, Kind, Line, Mouse};
 use glam::{Vec2, Vec3};
 use map_api::Map;
 use ui_egui::egui::{
     Align2, Color32, FontId, Mesh, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui,
     emath::GuiRounding, vec2,
 };
+use world::EntityTypes;
 
 const BACK: Color32 = Color32::from_rgb(18, 19, 22);
 const GRID: Color32 = Color32::from_rgb(32, 34, 39);
@@ -23,8 +25,6 @@ const AXIS: Color32 = Color32::from_rgb(82, 86, 98);
 const WORLD: Color32 = Color32::from_rgb(158, 162, 170);
 pub const ENTITY: Color32 = Color32::from_rgb(80, 170, 255);
 pub const SELECTED: Color32 = Color32::from_rgb(255, 135, 50);
-const SPAWN: Color32 = Color32::from_rgb(95, 215, 120);
-const LIGHT: Color32 = Color32::from_rgb(255, 230, 120);
 const CAMERA: Color32 = Color32::from_rgb(255, 95, 190);
 
 /// How close to a line a click has to be, in points.
@@ -53,8 +53,8 @@ pub struct Drawn {
 }
 
 impl Views {
-    pub fn follow(&mut self, map: &Map) {
-        self.drawings = Some(Side::ALL.map(|side| Drawing::new(side, map)));
+    pub fn follow(&mut self, map: &Map, types: &EntityTypes) {
+        self.drawings = Some(Side::ALL.map(|side| Drawing::new(side, map, types)));
     }
 
     /// Before another map is opened.
@@ -164,36 +164,13 @@ fn move_with(ui: &Ui, response: &Response, place: &mut Place, has_tool: bool) {
     }
 }
 
-fn lamp(painter: &Painter, at: Pos2) {
-    painter.circle_filled(at, 3.0, LIGHT);
-    painter.circle_stroke(at, 5.5, Stroke::new(1.0, LIGHT));
+fn lamp(painter: &Painter, at: Pos2, color: Color32) {
+    painter.circle_filled(at, 3.0, color);
+    painter.circle_stroke(at, 5.5, Stroke::new(1.0, color));
 }
 
 fn square(painter: &Painter, at: Pos2, color: Color32) {
     painter.rect_filled(Rect::from_center_size(at, vec2(7.0, 7.0)), 0.0, color);
-}
-
-/// The marks in the 3D view, also of what is behind something.
-pub fn draw_marks(painter: &Painter, sight: &Sight, map: &Map) {
-    let cut = |ends, color| sight.cut(&Line { ends, color });
-    for mark in marks(map) {
-        let middle = mark.middle();
-        let Some([at, _]) = cut([middle; 2], LIGHT) else {
-            continue;
-        };
-        match mark.thing {
-            Thing::Light(_) => lamp(painter, at),
-            Thing::Entity(_) => square(painter, at, ENTITY),
-            Thing::Spawn(i) => {
-                let yaw = map.spawns[i].yaw;
-                let ahead = middle + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 0.5;
-                painter.circle_filled(at, 4.0, SPAWN);
-                if let Some(ends) = cut([middle, ahead], SPAWN) {
-                    painter.line_segment(ends, Stroke::new(LINE, SPAWN));
-                }
-            }
-        }
-    }
 }
 
 pub struct Canvas {
@@ -220,16 +197,18 @@ impl Canvas {
         let (chosen, others): (Vec<_>, Vec<_>) =
             (entities.into_iter()).partition(|shape| is_selected(shape.entity));
         self.outlines(&world, Stroke::new(1.0, WORLD));
+        let ladders: Vec<_> = drawing.ladders.iter().collect();
+        self.outlines(&ladders, Stroke::new(1.0, color(Kind::Ladder)));
         self.outlines(&others, Stroke::new(1.0, ENTITY));
         self.outlines(&chosen, Stroke::new(2.0, SELECTED));
         for light in &map.lights {
             if let Some(at) = self.visible(self.side.flat(light.position)) {
-                lamp(&self.painter, at);
+                lamp(&self.painter, at, color_of_light(light.color));
             }
         }
         for spawn in &map.spawns {
             let forward = Vec3::new(spawn.yaw.cos(), spawn.yaw.sin(), 0.0);
-            self.arrow(spawn.position, forward, SPAWN);
+            self.arrow(spawn.position, forward, color(Kind::PlayerStart));
         }
         let font = FontId::proportional(12.0);
         for mark in &drawing.marks {
@@ -238,7 +217,7 @@ impl Canvas {
             };
             let color = match is_selected(Some(mark.entity)) {
                 true => SELECTED,
-                false => ENTITY,
+                false => color(mark.kind),
             };
             square(&self.painter, at, color);
             let text = title(&map.entities[mark.entity]);

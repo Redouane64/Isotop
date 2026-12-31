@@ -40,7 +40,7 @@ mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
-pub use marks::{Mark, Thing, marks, place};
+pub use marks::{Kind, Mark, Thing, marks, place};
 pub use names::new_name;
 
 use glam::Vec3;

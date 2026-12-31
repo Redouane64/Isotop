@@ -175,6 +175,7 @@ impl Shown {
                         "View" => {
                             docking.panels(ui);
                             ui.separator();
+                            self.marks.menu(ui);
                             docking.views_2d().entry(ui, asks);
                             docking.reset_layout().entry(ui, asks);
                             self.look_at_the_change().entry(ui, asks);

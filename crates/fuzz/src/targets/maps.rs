@@ -5,7 +5,7 @@
 
 use crate::{Shape, Target};
 use assets::{Asset, Transparency};
-use editor_api::{Thing, marks};
+use editor_api::{Kind, Mark, Thing, marks};
 use glam::Vec3;
 use map_api::*;
 use map_build::{Level, Lit, Part, Quality, Settings, Surface};
@@ -203,7 +203,7 @@ fn check_edits(file: &[u8], map: &Map) {
 /// shapes and lines up their textures, as the editor does, in the text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
-    readers: &["editor_api::marks::marks"],
+    readers: &["editor_api::marks::marks", "editor_api::marks::Mark::kind"],
     shape: WORDS,
     seeds,
     max_len: 4096,
@@ -420,6 +420,16 @@ fn check_alignment(text: &str, map: &Map) {
 /// the map stays.
 fn check_marks(text: &str, map: &Map) {
     const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
+    let types = EntityTypes::default();
+    for mark in marks(map) {
+        let is_area = matches!(mark.kind(map, &types), Kind::Area | Kind::Ladder);
+        assert_eq!(is_area, mark.has_size(), "{mark:?}");
+    }
+    // The sun follows the first player start, and ladders have no line.
+    let marks = |map: &Map| -> Vec<Mark> {
+        let all = marks(map).into_iter();
+        all.filter(|mark| mark.line.is_some()).collect()
+    };
     let all = marks(map);
     let is_far = |p: Vec3| p.abs().max_element() > MAX_COORDINATE - 2.0;
     for (i, mark) in all.iter().enumerate().take(8) {

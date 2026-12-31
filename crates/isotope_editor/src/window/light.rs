@@ -12,11 +12,12 @@ use map_text::{kind, option, with_option};
 use std::ops::RangeInclusive;
 use ui_egui::egui::DragValue;
 
+pub const SUN: &str = "sun";
 /// Those that have no place in the map: the statement, its name, what adds it, and the
 /// line for that.
 const WORLD: [(&str, &str, &str, &str); 3] = [
     (
-        "sun",
+        SUN,
         "Sun",
         "Add a sun",
         "sun direction -0.5 0.55 -0.75  color 255 226 180  brightness 2.6",
