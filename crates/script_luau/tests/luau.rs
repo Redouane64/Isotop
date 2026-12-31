@@ -735,6 +735,56 @@ fn long_loops_can_be_left() {
     assert_eq!(text(&source), "16000");
 }
 
+/// The added checks make some jumps too far for their instruction.
+#[test]
+fn loops_can_have_any_length() {
+    for count in [4000, 4700, 4900, 5100, 5300, 6000] {
+        let steps = "x += 1 x -= x x *= x x = x / 1 ".repeat(count);
+        let source = format!(
+            "function run()
+                local x, n = 1, 0
+                while n < 3 do n += 1 {steps} end
+                return `{{x}} {{n}}`
+            end"
+        );
+        assert_eq!(text(&source), "0 3", "{count}");
+    }
+}
+
+#[test]
+fn a_row_of_new_globals_is_stopped() {
+    let limits = Limits {
+        time: Duration::from_millis(100),
+        ..LIMITS
+    };
+    let names: String = (0..16_383).map(|i| format!("g{i:x}=1 ")).collect();
+    let row = "a=nil e=1 e=nil a=1 ".repeat(((255 << 10) - names.len()) / 20);
+    let start = Instant::now();
+    let error = run(&format!("{names}a=1 {row} while true do end"), limits).unwrap_err();
+    let took = start.elapsed();
+    assert_eq!(error.problem, Problem::TimeLimit);
+    assert!(took < Duration::from_millis(600), "{took:?}");
+}
+
+#[test]
+fn dropped_texts_never_fill_the_memory() {
+    for (memory, kept, step) in [
+        (4 << 20, 2900, "string.rep('a', 20000 + i % 7)"),
+        (1 << 20, 300, "long .. i"),
+    ] {
+        let source = format!(
+            "local kept, long = {{}}, string.rep('b', 50000)
+            for i = 1, {kept} do kept[i] = string.rep('c', 1000) .. i end
+            function run()
+                for i = 1, 20000 do local s = {step} end
+                return 'done'
+            end"
+        );
+        let found = run(&source, Limits { memory, ..LIMITS });
+        assert_eq!(found.unwrap(), [Value::Text("done".into())]);
+    }
+}
+
 /// Some of these made Luau's compiler work for hours, or use up all memory.
 #[test]
 fn no_script_takes_long_to_read() {

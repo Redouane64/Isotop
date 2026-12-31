@@ -12,6 +12,8 @@
 //! `luau/Common/include/Luau/Bytecode.h` in the crate `luau0-src` describes
 //! compiled code, and `loadProto` in `luau/VM/src/lvmload.cpp` reads it.
 
+use std::collections::BTreeSet;
+
 /// The versions of compiled code and of its types that this understands. Read the
 /// two files above again before changing them.
 const VERSION: u8 = 14;
@@ -163,6 +165,20 @@ struct Rewritten {
 
 /// Adds the checks.
 fn rewrite(words: &[u32]) -> Result<Rewritten> {
+    // Few functions have a jump that gets too far for its instruction.
+    let mut far = BTreeSet::new();
+    loop {
+        let known = far.len();
+        let rewritten = rewrite_with(words, &mut far)?;
+        if far.len() == known {
+            return Ok(rewritten);
+        }
+    }
+}
+
+/// Jumps at the places in `far` go to a JUMPX before them, which jumps on. Finds
+/// others that need this.
+fn rewrite_with(words: &[u32], far: &mut BTreeSet<usize>) -> Result<Rewritten> {
     // The most slow steps since the last check when a jump arrives.
     let mut arriving = vec![0; words.len() + 1];
     let mut place = 0;
@@ -192,6 +208,8 @@ fn rewrite(words: &[u32]) -> Result<Rewritten> {
     let mut output = Vec::with_capacity(words.len() + words.len() / 8);
     let mut came_from = Vec::with_capacity(output.capacity());
     let mut moved_to = vec![usize::MAX; words.len() + 1];
+    // New place, old place and old target.
+    let mut jumps = Vec::new();
     let mut slow = 0;
     let mut place = 0;
     while let Some(&word) = words.get(place) {
@@ -209,31 +227,40 @@ fn rewrite(words: &[u32]) -> Result<Rewritten> {
             }
             slow += 1;
         }
-        if let Some(target) = target(word, place).map(|target| target as usize)
-            && target > place
-        {
-            arriving[target] = slow.max(arriving[target]);
+        let mut word = word;
+        if let Some(target) = target(word, place).map(|target| target as usize) {
+            if target > place {
+                arriving[target] = slow.max(arriving[target]);
+            }
+            if far.contains(&place) {
+                // Skips the next one.
+                output.push(u32::from(JUMP) | 1 << 16);
+                jumps.push((output.len(), place, target));
+                output.push(u32::from(JUMPX));
+                came_from.extend([place; 2]);
+                word = aim(word, -1)?;
+            } else {
+                jumps.push((output.len(), place, target));
+            }
         }
         let end = place + length(op);
-        output.extend(words.get(place..end).ok_or(Refused::Unknown)?);
+        output.push(word);
+        output.extend(words.get(place + 1..end).ok_or(Refused::Unknown)?);
         came_from.extend(place..end);
         place = end;
     }
     moved_to[place] = output.len();
 
-    let mut new = 0;
-    while let Some(&word) = output.get(new) {
-        let old = came_from[new];
-        // The checks that were added jump nowhere.
-        let added = op(word) == JUMPBACK && op(words[old]) != JUMPBACK;
-        if !added && let Some(target) = target(word, old) {
-            let target = moved_to[target as usize];
-            if target == usize::MAX {
-                return Err(Refused::Unknown);
-            }
-            output[new] = aim(word, target as i64 - new as i64)?;
+    for (new, old, target) in jumps {
+        let target = moved_to[target];
+        if target == usize::MAX {
+            return Err(Refused::Unknown);
         }
-        new += length(op(word));
+        match aim(output[new], target as i64 - new as i64) {
+            Ok(word) => output[new] = word,
+            Err(_) if jumps_far(op(output[new])) => _ = far.insert(old),
+            Err(refused) => return Err(refused),
+        }
     }
     Ok(Rewritten {
         words: output,
@@ -243,6 +270,7 @@ fn rewrite(words: &[u32]) -> Result<Rewritten> {
 }
 
 const LOADB: u8 = 3;
+const JUMP: u8 = 23;
 const JUMPBACK: u8 = 24;
 const JUMPX: u8 = 67;
 
@@ -273,8 +301,9 @@ fn asks(op: u8) -> bool {
 /// longer one that the length of the script limits.
 fn is_quick(op: u8) -> bool {
     match op {
-        // NOP, and loading, moving and capturing values.
-        0 | 2..=12 | 19 | 64 | 66 | 70 => true,
+        // NOP, and loading, moving and capturing values. SETGLOBAL can make room in
+        // a large table.
+        0 | 2..=7 | 9..=12 | 19 | 64 | 66 | 70 => true,
         // JUMP, JUMPIF and JUMPIFNOT.
         23 | 25 | 26 => true,
         // AND, OR, ANDK, ORK and NOT.
@@ -297,14 +326,14 @@ fn target(word: u32, place: usize) -> Option<i64> {
         // The end of a call that a FASTCALL replaces.
         60 | 68 | 73..=75 | 89 => i64::from(word >> 24) + 1,
         JUMPX => i64::from(word as i32 >> 8),
-        op if jumps(op) => i64::from(word as i32 >> 16),
+        op if jumps_far(op) => i64::from(word as i32 >> 16),
         _ => return None,
     };
     Some(place as i64 + 1 + distance)
 }
 
 /// Whether the upper half of an instruction is the distance of a jump.
-fn jumps(op: u8) -> bool {
+fn jumps_far(op: u8) -> bool {
     matches!(op, 23..=32 | 56..=59 | 61 | 76..=80)
 }
 

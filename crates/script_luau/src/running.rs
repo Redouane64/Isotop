@@ -147,7 +147,6 @@ impl Running {
                 LOOKED.set(None);
                 return Err(stopped());
             }
-            LOOKED.set(Some(state.clock.checked));
             if lua.used_memory() >= state.clean_up_at {
                 lua.gc_collect()?;
                 let used = lua.used_memory();
@@ -155,6 +154,11 @@ impl Running {
                 let more = limits.memory.saturating_sub(used).max(limits.memory / 16) / 2;
                 state.clean_up_at = used + more;
             }
+            LOOKED.set(Some(Look {
+                at: state.clock.checked,
+                room: state.clean_up_at.saturating_sub(lua.used_memory()),
+                bytes: 0,
+            }));
             Ok(VmState::Continue)
         });
         look_less_often(&lua)?;
@@ -191,6 +195,7 @@ impl Running {
             self.protect.call::<(bool, MultiValue)>(run)
         });
 
+        LOOKED.set(None);
         let mut state = lock(&self.state);
         match state.end.take() {
             Some(End::Limit(fault)) => return Err(fault),
@@ -295,9 +300,18 @@ impl Program for Running {
 const BETWEEN_LOOKS: Duration = Duration::from_micros(10);
 
 thread_local! {
-    /// When the script on this thread last got a full answer. `None` for one that
-    /// was stopped, which must notice it at every step.
-    static LOOKED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The last full answer to the script on this thread. `None` for one that was
+    /// stopped, which must notice it at every step.
+    static LOOKED: Cell<Option<Look>> = const { Cell::new(None) };
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    at: Instant,
+    /// Bytes until dropped values are freed.
+    room: usize,
+    /// Bytes in use as Luau counts them, which [`quick_answer`] fills in.
+    bytes: usize,
 }
 
 static FULL_ANSWER: OnceLock<ffi::lua_InterruptFunction> = OnceLock::new();
@@ -319,9 +333,11 @@ fn look_less_often(lua: &Lua) -> mlua::Result<()> {
 }
 
 unsafe extern "C-unwind" fn quick_answer(state: *mut ffi::lua_State, collecting: c_int) {
-    if LOOKED
-        .get()
-        .is_some_and(|looked| looked.elapsed() < BETWEEN_LOOKS)
+    // SAFETY: `state` is Luau's own, and this only reads a number.
+    let bytes = || unsafe { ffi::lua_totalbytes(state, -1) };
+    if let Some(look) = LOOKED.get()
+        && bytes().saturating_sub(look.bytes) < look.room
+        && look.at.elapsed() < BETWEEN_LOOKS
     {
         return;
     }
@@ -329,6 +345,10 @@ unsafe extern "C-unwind" fn quick_answer(state: *mut ffi::lua_State, collecting:
         // SAFETY: Luau's own inputs, for the function that it would have called. An
         // error goes through here, where nothing has to be dropped.
         unsafe { full(state, collecting) }
+    }
+    if let Some(look) = LOOKED.get() {
+        let bytes = bytes();
+        LOOKED.set(Some(Look { bytes, ..look }));
     }
 }
 
