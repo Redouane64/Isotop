@@ -346,6 +346,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build",
     ),
     (
+        "game_client::props::Props::new",
+        "only copies names and places, which map_text checked",
+    ),
+    (
         "game_client::loading::Loading::start",
         "leaves the map to map_build",
     ),
