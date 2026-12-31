@@ -333,6 +333,10 @@ fn look_less_often(lua: &Lua) -> mlua::Result<()> {
 }
 
 unsafe extern "C-unwind" fn quick_answer(state: *mut ffi::lua_State, collecting: c_int) {
+    // Luau also says when it frees memory, which nobody here needs to know.
+    if collecting >= 0 {
+        return;
+    }
     // SAFETY: `state` is Luau's own, and this only reads a number.
     let bytes = || unsafe { ffi::lua_totalbytes(state, -1) };
     if let Some(look) = LOOKED.get()

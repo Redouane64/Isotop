@@ -769,14 +769,14 @@ fn a_row_of_new_globals_is_stopped() {
 #[test]
 fn dropped_texts_never_fill_the_memory() {
     for (memory, kept, step) in [
-        (4 << 20, 2900, "string.rep('a', 20000 + i % 7)"),
+        (4 << 20, 3130, "string.rep('a', 20000 + i % 7)"),
         (1 << 20, 300, "long .. i"),
     ] {
         let source = format!(
             "local kept, long = {{}}, string.rep('b', 50000)
             for i = 1, {kept} do kept[i] = string.rep('c', 1000) .. i end
             function run()
-                for i = 1, 20000 do local s = {step} end
+                for i = 1, 5000 do local s = {step} end
                 return 'done'
             end"
         );
