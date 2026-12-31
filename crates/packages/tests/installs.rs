@@ -273,6 +273,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     temp.write("game/isotope.toml", own);
     for (name, content) in [
         ("scripts/a.script", "own"),
+        ("materials/pane.toml", "glass"),
         ("item-scripts/torch.script", "torch"),
         ("fonts/interface.ttf", "font"),
         ("settings.toml", "choices"),
@@ -292,6 +293,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     let theirs = [
         ("scripts/a.script", "theirs"),
         ("scripts/b.script", "theirs"),
+        ("materials/fence.toml", "holes"),
         ("music/song.ogg", "theirs"),
     ];
     temp.install(&temp.package("wood", "1.2.0", "", &theirs))
@@ -310,6 +312,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
         "isotope.toml",
         "item-scripts/torch.script",
         "maps/start.map",
+        "materials/pane.toml",
         "packages/wood.package",
         "pictures/icon.png",
         "scripts/a.script",
@@ -349,6 +352,9 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     let project = opened.project(&[]).unwrap();
     assert_eq!(read(&project, "scripts/b.script"), "theirs");
     assert_eq!(read(&project, "item-scripts/torch.script"), "torch");
+    // Without them, a server would hide players behind glass.
+    assert_eq!(read(&project, "materials/pane.toml"), "glass");
+    assert_eq!(read(&project, "materials/fence.toml"), "holes");
     let song = Name::new("music/song.ogg").unwrap();
     assert_eq!(
         project.files().read(&song, 1000),

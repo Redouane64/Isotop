@@ -34,13 +34,21 @@ const LICENSES: [&str; 2] = ["LICENSE.txt", "LICENSE.md"];
 /// Files that a package can't have. The icon is another.
 const MORE_FILES: [&str; 2] = ["fonts/interface.ttf", "settings.toml"];
 /// The folders that a server reads.
-const SERVER_FOLDERS: [&str; 5] = ["controls", "item-scripts", "maps", "models", "scripts"];
+const SERVER_FOLDERS: [&str; 6] = [
+    "controls",
+    "item-scripts",
+    "maps",
+    // They say which walls hide players.
+    "materials",
+    "models",
+    "scripts",
+];
 
 /// Which program gets the content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
     Game,
-    /// Gets less, because a server shows and plays nothing.
+    /// Gets less, such as no pictures and sounds, because a server shows and plays nothing.
     Server,
 }
 
