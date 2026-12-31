@@ -23,6 +23,7 @@ use crate::Target;
 pub static TARGETS: &[Target] = &[
     maps::TEXT,
     maps::SHAPE_LINE,
+    maps::GROUP,
     maps::BUILD,
     maps::VISIBILITY,
     maps::LEVEL,

@@ -13,6 +13,7 @@ use commands::{Call, CommandInfo, Commands, Context, Effect, Error, Picture, Pic
 use serde_json::{Map, Value, json};
 
 use crate::http::Request;
+use crate::question::{Permission, Wanted, lines};
 
 const CURRENT: &str = "2026-07-28";
 /// With a handshake. The newest comes first.
@@ -33,6 +34,11 @@ pub struct Reply {
     pub body: String,
     /// The command panicked, so the commands and their context may be half changed.
     pub crashed: bool,
+    /// The command did not run, because the person must be asked first. The body is
+    /// for when that is not possible.
+    pub wanted: Option<Wanted>,
+    /// The call that the agent does not want any more.
+    pub cancelled: Option<Value>,
 }
 
 /// An error of the protocol. What goes wrong in a command is a result instead,
@@ -65,19 +71,35 @@ pub fn error(id: Option<Value>, code: i64, message: &str, data: Option<Value>) -
 }
 
 /// Runs what the request asks for. `instructions` tell a model how to use the
-/// commands here.
+/// commands here. `permission` is what the person said about this very request.
 pub fn answer(
     request: &Request,
+    permission: Permission,
     instructions: &str,
     commands: &Commands,
     context: &mut Context,
 ) -> Reply {
-    let (mut id, mut crashed) = (None, false);
-    let result = read(request, &mut id).and_then(|asked| match asked {
-        None => Ok(None),
-        Some(asked) => asked
-            .answer(instructions, commands, context, &mut crashed)
-            .map(Some),
+    let (mut id, mut cancelled) = (None, None);
+    let mut state = State {
+        commands,
+        context,
+        permission,
+        crashed: false,
+        wanted: None,
+    };
+    let result = read(request, &mut id).and_then(|message| match message {
+        Message::Notification { cancels } => {
+            cancelled = cancels;
+            Ok(None)
+        }
+        Message::Asked(asked) => asked.answer(instructions, &mut state).map(Some),
+    });
+    let State {
+        crashed, wanted, ..
+    } = state;
+    let wanted = wanted.map(|wanted| Wanted {
+        id: id.clone().unwrap_or_default(),
+        ..wanted
     });
     let (status, body) = match result {
         Ok(None) => (202, String::new()),
@@ -94,7 +116,26 @@ pub fn answer(
         status,
         body,
         crashed,
+        wanted,
+        cancelled,
     }
+}
+
+/// What a call works on, and what else comes out of it.
+struct State<'a> {
+    commands: &'a Commands,
+    context: &'a mut Context,
+    permission: Permission,
+    crashed: bool,
+    wanted: Option<Wanted>,
+}
+
+enum Message {
+    Notification {
+        /// The id of a call that is no longer wanted.
+        cancels: Option<Value>,
+    },
+    Asked(Asked),
 }
 
 struct Asked {
@@ -104,8 +145,7 @@ struct Asked {
     current: bool,
 }
 
-/// `None` is a notification. There is none to act on.
-fn read(request: &Request, id: &mut Option<Value>) -> Result<Option<Asked>, Failure> {
+fn read(request: &Request, id: &mut Option<Value>) -> Result<Message, Failure> {
     let invalid = |message| failure(400, INVALID_REQUEST, message);
     let message: Value = serde_json::from_slice(&request.body)
         .map_err(|error| failure(400, PARSE_ERROR, format!("the body is not JSON: {error}")))?;
@@ -126,16 +166,19 @@ fn read(request: &Request, id: &mut Option<Value>) -> Result<Option<Asked>, Fail
     let Some(Value::String(method)) = message.remove("method") else {
         return Err(invalid("the message has no method"));
     };
-    let params = match message.remove("params") {
+    let mut params = match message.remove("params") {
         None => Map::new(),
         Some(Value::Object(params)) => params,
         Some(_) => return Err(invalid("params must be an object")),
     };
     if id.is_none() {
-        return Ok(None);
+        let cancels = (method == "notifications/cancelled").then(|| params.remove("requestId"));
+        return Ok(Message::Notification {
+            cancels: cancels.flatten(),
+        });
     }
     let current = check_version(request, &method, &params)?;
-    Ok(Some(Asked {
+    Ok(Message::Asked(Asked {
         method,
         params,
         current,
@@ -215,13 +258,7 @@ fn server_info() -> Value {
 }
 
 impl Asked {
-    fn answer(
-        self,
-        instructions: &str,
-        commands: &Commands,
-        context: &mut Context,
-        crashed: &mut bool,
-    ) -> Result<Value, Failure> {
+    fn answer(self, instructions: &str, state: &mut State) -> Result<Value, Failure> {
         let capabilities = json!({ "tools": {} });
         let (mut result, keep) = match (self.method.as_str(), self.current) {
             ("server/discover", true) => {
@@ -248,10 +285,10 @@ impl Asked {
                 if self.params.contains_key("cursor") {
                     return Err(failure(200, INVALID_PARAMS, "the list has only one page"));
                 }
-                let tools: Vec<_> = commands.list().map(tool).collect();
+                let tools: Vec<_> = state.commands.list().map(tool).collect();
                 (json!({ "tools": tools }), true)
             }
-            ("tools/call", _) => (call(self.params, commands, context, crashed)?, false),
+            ("tools/call", _) => (call(self.params, state)?, false),
             (_, current) => {
                 // Older clients take 404 for a server that is gone.
                 let status = if current { 404 } else { 200 };
@@ -273,7 +310,7 @@ impl Asked {
 fn tool(command: &CommandInfo) -> Value {
     let mut description = command.description.clone();
     if command.effect == Effect::NeedsConfirmation {
-        description += " Always refused here, because the user can't confirm it.";
+        description += " The user is asked first, and can refuse.";
     }
     let mut tool = json!({
         "name": command.name,
@@ -296,12 +333,14 @@ fn is_object(schema: &Value) -> bool {
     schema["type"] == "object"
 }
 
-fn call(
-    mut params: Map<String, Value>,
-    commands: &Commands,
-    context: &mut Context,
-    crashed: &mut bool,
-) -> Result<Value, Failure> {
+fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Failure> {
+    let State {
+        commands,
+        context,
+        permission,
+        crashed,
+        wanted,
+    } = state;
     let invalid = |message: String| failure(200, INVALID_PARAMS, message);
     let Some(Value::String(name)) = params.remove("name") else {
         return Err(invalid("the call has no name".into()));
@@ -310,11 +349,19 @@ fn call(
         .remove("arguments")
         .unwrap_or_else(|| Value::Object(Map::new()));
     context.insert(Pictures::default());
+    let info = commands.list().find(|info| info.name == name);
+    // Some commands only find out while they run that someone has to confirm them.
+    let can_be_risky = info.is_some_and(|info| info.effect != Effect::ReadOnly);
+    let mut shown = if can_be_risky {
+        lines(&input)
+    } else {
+        Vec::new()
+    };
     // Nothing in a request can confirm a call, because the agent writes all of it.
     let call = Call {
         command: &name,
         input,
-        confirmed: false,
+        confirmed: *permission == Permission::Allowed,
     };
     let text = |text: String| json!({ "type": "text", "text": text });
     let failed = |error: Value| json!({ "content": [text(error.to_string())], "isError": true });
@@ -334,10 +381,26 @@ fn call(
         Err(error @ Error::UnknownCommand { .. }) => return Err(invalid(error.to_string())),
         Err(error) => {
             let mut value = error.to_json();
-            if let Error::NeedsConfirmation { .. } = error {
-                value["fix"] = "this connection can't ask the user. Tell them what you want to \
-                    do and why, and let them do it themselves"
-                    .into();
+            if let Error::NeedsConfirmation { command, reason } = error {
+                let (message, fix) = why_not(*permission);
+                value["message"] = format!("{command} did not run: {message}").into();
+                value["fix"] = fix.into();
+                if *permission == Permission::Refused {
+                    value["error"] = "refused".into();
+                }
+                if *permission == Permission::Unasked {
+                    // It can contain names that the agent chose, as the input does.
+                    if let Some(reason) = &reason {
+                        shown.splice(..0, lines(&json!({ "reason": reason })));
+                    }
+                    *wanted = info.map(|info| Wanted {
+                        command,
+                        description: info.description.clone(),
+                        input: shown,
+                        reason,
+                        id: Value::Null,
+                    });
+                }
             }
             return Ok(failed(value));
         }
@@ -351,9 +414,39 @@ fn call(
         [text(name), image]
     }));
     let mut answer = json!({ "content": content, "isError": false });
-    let mut list = commands.list();
-    if list.any(|info| info.name == name && is_object(&info.result_schema)) {
+    if info.is_some_and(|info| is_object(&info.result_schema)) {
         answer["structuredContent"] = result;
     }
     Ok(answer)
+}
+
+/// Why a command that needs a confirmation did not run, and what the agent can do.
+fn why_not(permission: Permission) -> (&'static str, &'static str) {
+    match permission {
+        Permission::Unasked | Permission::Allowed | Permission::Nobody => (
+            "it needs the user's permission, and there is nobody to ask",
+            "tell the user what you want to do and why, and let them do it themselves",
+        ),
+        Permission::Refused => (
+            "the user refused it",
+            "don't try it again. Ask the user what they want instead",
+        ),
+        Permission::Late => (
+            "it needs the user's permission, and nobody answered in time",
+            "tell the user what you want to do and why, and that the Isotope Editor will ask \
+             them. Call it again when they are ready",
+        ),
+        Permission::Cancelled => (
+            "the call was cancelled",
+            "call it again if you still want it",
+        ),
+        Permission::Busy => (
+            "it needs the user's permission, and they are still being asked about another command",
+            "wait for the answer to that one, then call it again",
+        ),
+        Permission::TooSoon => (
+            "it needs the user's permission, and they did not allow the last command, just now",
+            "ask the user what they want before you call it again",
+        ),
+    }
 }

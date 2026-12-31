@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The game that someone tries out from the window. It is this same program in a
-//! process of its own, so that a crash of the game loses no work.
+//! A game that someone tries out. It is this same program in a process of its own, so
+//! that a crash of the game loses no work.
 
-use super::look::Look;
-use serde_json::json;
+use serde_json::Value;
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 
+/// The game closes when this is dropped. If it is started so that it ends with its
+/// input, it also closes when this program crashes.
 pub struct Trial {
     process: Child,
     /// All that the game wrote, once it is over.
@@ -18,27 +19,18 @@ pub struct Trial {
 }
 
 impl Trial {
+    /// Runs a command of `program` that opens a window.
     pub fn start(
         program: &Path,
         workspace: &Path,
-        project: &str,
-        map: &str,
-        look: &Look,
+        command: &str,
+        input: &Value,
     ) -> io::Result<Self> {
-        let input = json!({
-            "folder": project,
-            "map": map,
-            "start": {
-                "position": look.eye.to_array(),
-                "facing": look.yaw.to_degrees().rem_euclid(360.0),
-                "pitch": look.pitch.to_degrees(),
-            },
-        });
         let mut process = Command::new(program)
             .arg("--workspace")
             .arg(workspace)
-            .args(["--json", "play-map", "--input", &input.to_string()])
-            .stdin(Stdio::null())
+            .args(["--json", command, "--input", &input.to_string()])
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
         let (sender, answer) = channel();

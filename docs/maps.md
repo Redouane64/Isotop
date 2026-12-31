@@ -62,7 +62,7 @@ All these shapes also take:
 - `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
-- `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels.
+- `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels. The tool **Paint** of the editor [changes these with the mouse](editor.md#build-with-the-mouse).
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
@@ -384,6 +384,21 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 ## Textures
 
 `bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks` and `tiles`. The engine draws these by code. `lamp` [shines](#light). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
+
+## Groups
+
+A group is a part of a map that is used more than once. It is a file in the folder `groups` whose name ends in `.group`:
+
+    isotope-group 1
+    # The middle of its lower side is at 0 0 0.
+    box min -1 -0.5 0  max 1 0.5 0.8  texture planks
+    light at 0 0 1.2  radius 4
+    entity door  name flap  move "0 0 0.3"
+    box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
+
+After the first line, it has the same lines as a map, but only shapes, lights, player starts and entities. A shape can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+
+[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 

@@ -17,6 +17,7 @@ pub use functions::{Host, functions};
 
 use script_api::{Error, Languages};
 use scripted::{Scripted, Shared};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::EntityTypes;
@@ -54,6 +55,9 @@ impl Default for Times {
 pub struct File {
     pub name: String,
     pub source: String,
+    /// Whether another script may define the same type instead, because this one comes
+    /// from a package. The others come first.
+    pub is_replaceable: bool,
 }
 
 /// Adds the entity type that each script defines. A script with a mistake is
@@ -67,15 +71,45 @@ pub fn register(
     let memory = (ALL_MEMORY / files.len().max(1)).min(MAX_MEMORY);
     let shared = Arc::new(Shared::new(languages, memory, times));
     let start = Instant::now();
+    /// The script that defines a type.
+    struct Definer {
+        file: String,
+        is_replaceable: bool,
+    }
+    let mut definers: HashMap<String, Definer> = HashMap::new();
     let mut errors = Vec::new();
     for file in files {
         let left = LOAD_TIME.saturating_sub(start.elapsed());
-        let name = file.name.clone();
-        let added = Scripted::load(shared.clone(), file, left).and_then(|entity_type| {
-            let taken = |error: world::Error| failed(&name, error.to_string());
-            types.register(entity_type).map_err(taken)
-        });
-        errors.extend(added.err());
+        let own = Definer {
+            file: file.name.clone(),
+            is_replaceable: file.is_replaceable,
+        };
+        let entity_type = match Scripted::load(shared.clone(), file, left) {
+            Ok(entity_type) => entity_type,
+            Err(error) => {
+                errors.push(error);
+                continue;
+            }
+        };
+        let name = entity_type.name().to_string();
+        match (types.register(entity_type), definers.get(&name)) {
+            (Ok(()), _) => {
+                definers.insert(name, own);
+            }
+            (Err(_), Some(other)) if own.is_replaceable && !other.is_replaceable => {
+                let (script, by) = (own.file, &other.file);
+                tracing::info!(
+                    entity_type = name,
+                    script,
+                    by,
+                    "the project replaces a type"
+                );
+            }
+            (Err(error), other) => {
+                let by = other.map_or_else(String::new, |other| format!(" by {}", other.file));
+                errors.push(failed(&own.file, format!("{error}{by}")));
+            }
+        }
     }
     errors
 }

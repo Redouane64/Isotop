@@ -8,16 +8,19 @@
 mod aim;
 mod boxes;
 mod cut;
+mod group;
 mod line;
+mod owner;
 mod paint;
 mod select;
 mod split;
 mod turn;
 
+pub use group::{Group, MAX_GROUP_BYTES};
 pub use line::ShapeLine;
 
 use editor_api::egui::{Color32, TextEdit, Ui};
-use editor_api::{Open, Request, Tools};
+use editor_api::{ChosenTexture, Open, Request, Tools};
 use glam::Vec3;
 use map_api::MAX_COORDINATE;
 use modules::{Info, Module, RegisterError, Registry};
@@ -38,7 +41,11 @@ impl Module for ShapeToolsModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let shared = Rc::new(RefCell::new(Shared::default()));
+        let shared = Shared {
+            texture: registry.slot::<ChosenTexture>().clone(),
+            ..Shared::default()
+        };
+        let shared = Rc::new(RefCell::new(shared));
         let tools = registry.slot::<Tools>();
         tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
         tools
@@ -58,20 +65,20 @@ const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 /// What all of these tools know.
 struct Shared {
     grid: f32,
-    /// Of new boxes, and what gets painted.
-    texture: String,
+    texture: ChosenTexture,
     /// The box that was last made or changed. A new one is as deep.
     last: (Vec3, Vec3),
-    selected: Option<select::Selected>,
+    /// The last one was selected last.
+    selected: Vec<select::Selected>,
 }
 
 impl Default for Shared {
     fn default() -> Self {
         Self {
             grid: 0.5,
-            texture: "concrete".into(),
+            texture: ChosenTexture::default(),
             last: (Vec3::ZERO, Vec3::ONE),
-            selected: None,
+            selected: Vec::new(),
         }
     }
 }
@@ -89,32 +96,39 @@ impl Shared {
         }
     }
 
-    fn choose_texture(&mut self, ui: &mut Ui, open: &Open) {
+    fn choose_texture(&self, ui: &mut Ui, open: &Open) {
         ui.weak("Texture");
-        ui.add(TextEdit::singleline(&mut self.texture).desired_width(120.0));
+        let mut texture = self.texture.get();
+        ui.add(TextEdit::singleline(&mut texture).desired_width(120.0));
         // In a map, these would end its name.
         let is_allowed = |c: char| !c.is_whitespace() && !['#', '"'].contains(&c);
-        self.texture.retain(is_allowed);
+        texture.retain(is_allowed);
         let used = open.map.map_or(&[][..], |map| &map.textures);
         ui.menu_button("In this map", |ui| {
             for name in used {
                 if ui.button(name).clicked() {
-                    self.texture.clone_from(name);
+                    texture.clone_from(name);
                 }
             }
         });
+        self.texture.set(&texture);
     }
 }
 
 /// One change of the open map, which undo takes back at once.
 fn edit(open: &Open, edit: Value) -> Request {
+    edits(open, vec![edit])
+}
+
+/// The same with several edits.
+fn edits(open: &Open, edits: Vec<Value>) -> Request {
     Request {
         command: "edit-map".into(),
         input: json!({
             "folder": open.folder,
             "map": open.map_name,
             "revision": open.revision,
-            "edits": [edit],
+            "edits": edits,
         }),
     }
 }

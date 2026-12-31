@@ -136,6 +136,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
 
 [[package]]
+name = "asset_browser"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "modules",
+]
+
+[[package]]
 name = "assets"
 version = "0.1.0"
 dependencies = [
@@ -1120,6 +1128,7 @@ dependencies = [
  "audio_api",
  "commands",
  "content",
+ "editor_api",
  "game_client",
  "game_scripts",
  "game_server",
@@ -1258,6 +1267,7 @@ dependencies = [
 name = "game_start"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "audio_api",
  "camera_api",
  "content",
@@ -1579,6 +1589,7 @@ name = "isotope_editor"
 version = "0.1.0"
 dependencies = [
  "animations",
+ "asset_browser",
  "assets",
  "audio_mixer",
  "audio_silent",
@@ -1610,6 +1621,7 @@ dependencies = [
  "music_ogg",
  "net_api",
  "net_memory",
+ "net_udp",
  "packages",
  "physics_api",
  "physics_classic",
@@ -1669,6 +1681,7 @@ dependencies = [
  "net_memory",
  "net_noise",
  "net_udp",
+ "packages",
  "physics_api",
  "physics_classic",
  "platform_api",
@@ -1680,6 +1693,7 @@ dependencies = [
  "render_api",
  "render_gl",
  "render_soft",
+ "script_api",
  "script_luau",
  "sound_wav",
  "texture_png",
@@ -1708,10 +1722,12 @@ dependencies = [
  "net_api",
  "net_noise",
  "net_udp",
+ "packages",
  "physics_api",
  "physics_classic",
  "project",
  "pushables",
+ "script_api",
  "script_luau",
  "texture_png",
  "tracing",
@@ -2619,6 +2635,9 @@ dependencies = [
  "assets",
  "project",
  "rawzip",
+ "serde",
+ "sha2",
+ "toml_edit",
  "unicode-normalization",
 ]
 
@@ -3343,6 +3362,7 @@ dependencies = [
  "map_text",
  "modules",
  "serde_json",
+ "world",
 ]
 
 [[package]]

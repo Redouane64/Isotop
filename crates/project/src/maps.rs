@@ -11,11 +11,14 @@
 //! A program that is stopped between two files can leave a version of a change
 //! that was never made, or already taken back. `Kept::steps` finds them.
 
+use std::collections::BTreeSet;
+
 use assets::{EntryKind, Folder};
 use cap_std::fs::Dir;
 use sha2::{Digest, Sha256};
 
 use crate::commands::field;
+use crate::packages::Part;
 use crate::private::{PRIVATE, Writer, make_folder};
 use crate::values::MapPath;
 use crate::workspace::new_place;
@@ -61,10 +64,20 @@ impl Project {
     /// The names of its maps, sorted. Names that start with a dot, or that no map
     /// can have, are left out.
     pub fn map_names(&self) -> Result<Vec<String>, Error> {
+        let mut names = BTreeSet::new();
+        for part in &self.parts {
+            names.extend(part.map_names()?);
+        }
+        Ok(names.into_iter().collect())
+    }
+}
+
+impl Part {
+    fn map_names(&self) -> Result<Vec<String>, Error> {
         let mut names = Vec::new();
         let mut folders = vec![("maps".to_string(), 1)];
         while let Some((folder, depth)) = folders.pop() {
-            let fail = |message| Error::new(&folder, None, message);
+            let fail = |message| Error::new(&self.place(&folder), None, message);
             for entry in self.list(&folder, MAX_MAPS).map_err(fail)? {
                 let path = format!("{folder}/{}", entry.name);
                 if MapPath::new(&path).is_none() {
@@ -80,7 +93,6 @@ impl Project {
                 }
             }
         }
-        names.sort();
         Ok(names)
     }
 }
@@ -89,12 +101,23 @@ impl Workspace {
     /// Adds a map to a project. Never changes a file that exists.
     pub fn create_map(&self, folder: &str, map: &str, text: &[u8]) -> Result<(), commands::Error> {
         let name: MapPath = field("map", map)?;
+        self.create_file(folder, "maps", &name, text)
+    }
+
+    /// Adds a file to one of the folders of a project. Never changes one that exists.
+    pub(crate) fn create_file(
+        &self,
+        folder: &str,
+        kind: &str,
+        name: &str,
+        text: &[u8],
+    ) -> Result<(), commands::Error> {
         let (_, files) = self.open_files(folder)?;
-        let failed = |message: String| Error::new(&name, None, message).inside(folder);
+        let failed = |message: String| Error::new(name, None, message).inside(folder);
         // Git keeps no empty folders.
         let writer = Writer::new(&files).map_err(failed)?;
-        make_folder(&writer.dir, "maps").map_err(failed)?;
-        let place = new_place(&files, &name, &name).map_err(|error| error.inside(folder))?;
+        make_folder(&writer.dir, kind).map_err(failed)?;
+        let place = new_place(&files, name, name).map_err(|error| error.inside(folder))?;
         writer.write(&place, text).map_err(failed)?;
         Ok(())
     }
@@ -215,6 +238,12 @@ impl Kept {
         let map: MapPath = field("map", map)?;
         let folder: FolderName = field("folder", folder)?;
         let (project, files) = workspace.open_files(&folder)?;
+        if let Some(package) = project.package_of(&map) {
+            let message = format!("belongs to the package {:?}", &**package);
+            let fix = "create-map can make one with the same name and lines, which takes its place";
+            let error = Error::new(&map, None, message).with_fix(fix);
+            return Err(error.inside(&folder).into());
+        }
         let dir = files.dir();
         let dir = dir.map_err(|error| Error::new(&folder, None, reason(&error)))?;
         Ok(Self {

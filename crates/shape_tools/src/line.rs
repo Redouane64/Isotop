@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The line of a map that makes a shape. Whatever does not change in it stays as
+//! The line of a map that makes a shape, or something else with a place. Whatever does not change in it stays as
 //! it was written, also spaces and comments.
 
 use glam::{DVec3, Vec3};
+use map_api::MAX_COORDINATE;
 use std::ops::Range;
+
+type Point = (Name, [Range<usize>; 3], DVec3);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Name {
     Min,
     Max,
     At,
+    /// Where a light shines.
+    Toward,
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 10] = [
-    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops",
+const VALUES: [&str; 13] = [
+    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops", "tile",
+    "tile-v", "wrap",
 ];
 
 pub struct ShapeLine<'a> {
@@ -24,7 +30,7 @@ pub struct ShapeLine<'a> {
     /// Such as `box`.
     pub kind: &'a str,
     /// Where each point of the shape is written.
-    points: Vec<(Name, [Range<usize>; 3], DVec3)>,
+    points: Vec<Point>,
     /// Those of `VALUES` that are there, and where the word after each is.
     values: Vec<(&'a str, Range<usize>)>,
     /// Where the last word ends, before a comment.
@@ -32,6 +38,22 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<SidePaint>,
+    /// The last one counts.
+    owners: Vec<Owner>,
+    /// Each `fit`, with the spaces before it.
+    fits: Vec<Range<usize>>,
+    /// Both numbers after each `shift`.
+    shifts: Vec<[Range<usize>; 2]>,
+    /// The same for the value of each property of an entity.
+    properties: Vec<Range<usize>>,
+}
+
+/// Something like `entity hall`.
+struct Owner {
+    /// All of it, with the spaces before it.
+    whole: Range<usize>,
+    /// With quotes.
+    name: Range<usize>,
 }
 
 /// Something like `on +x bricks`.
@@ -54,8 +76,26 @@ impl<'a> ShapeLine<'a> {
             at: 0,
         };
         let kind = &text[words.next()?];
+        if kind == "entity" {
+            words.next()?;
+            let properties = properties(&mut words);
+            return Some(Self {
+                text,
+                kind,
+                points: entity_points(text, &properties),
+                values: Vec::new(),
+                end: words.text.trim_end().len(),
+                texture: None,
+                sides: Vec::new(),
+                owners: Vec::new(),
+                fits: Vec::new(),
+                shifts: Vec::new(),
+                properties: properties.into_iter().map(|(_, value)| value).collect(),
+            });
+        }
         let (mut points, mut values) = (Vec::new(), Vec::new());
-        let (mut texture, mut sides) = (None, Vec::new());
+        let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
+        let (mut fits, mut shifts) = (Vec::new(), Vec::new());
         loop {
             let start = words.at;
             let Some(word) = words.next() else {
@@ -65,6 +105,7 @@ impl<'a> ShapeLine<'a> {
                 "min" => Name::Min,
                 "max" => Name::Max,
                 "at" => Name::At,
+                "toward" => Name::Toward,
                 other => {
                     match other {
                         // Their names can be any word, also `min`.
@@ -78,7 +119,13 @@ impl<'a> ShapeLine<'a> {
                                 });
                             }
                         }
-                        "entity" => words.skip_name(),
+                        "entity" => {
+                            let name = words.name();
+                            let whole = start..name.end;
+                            owners.push(Owner { whole, name });
+                        }
+                        "fit" => fits.push(start..words.at),
+                        "shift" => shifts.push([words.next()?, words.next()?]),
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -101,6 +148,10 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
+            owners,
+            fits,
+            shifts,
+            properties: Vec::new(),
         })
     }
 
@@ -163,8 +214,40 @@ impl<'a> ShapeLine<'a> {
         points.map(|(_, _, point)| *point)
     }
 
+    /// A spotlight still shines at the same place.
     pub fn moved(&self, by: Vec3) -> String {
+        self.replaced(self.with_points(|name, point| match name {
+            Name::Toward => point,
+            _ => point + tidy(by),
+        }))
+    }
+
+    /// The same if what is around it moves too. A spotlight then keeps its direction.
+    pub fn moved_with_others(&self, by: Vec3) -> String {
         self.replaced(self.with_points(|_, point| point + tidy(by)))
+    }
+
+    /// Says that the shape belongs to the entity with this name, or to none.
+    pub fn with_owner(&self, name: Option<&str>) -> String {
+        let edits = match (self.owners.last(), name) {
+            (Some(owner), Some(name)) => vec![(owner.name.clone(), quoted(name))],
+            (None, Some(name)) => vec![(self.end..self.end, format!("  entity {}", quoted(name)))],
+            (_, None) => {
+                let all = self.owners.iter();
+                all.map(|owner| (owner.whole.clone(), String::new()))
+                    .collect()
+            }
+        };
+        self.replaced(edits)
+    }
+
+    /// Gives properties of the entity, by their numbers, other values.
+    pub fn with_values(&self, new: Vec<(usize, String)>) -> String {
+        let place = |i: usize| self.properties.get(i).cloned();
+        let edits = new
+            .into_iter()
+            .filter_map(|(i, value)| Some((place(i)?, quoted(&value))));
+        self.replaced(edits.collect())
     }
 
     pub fn resized(&self, min: Vec3, max: Vec3) -> String {
@@ -185,7 +268,7 @@ impl<'a> ShapeLine<'a> {
         self.with_points(|name, point| match name {
             Name::Min => min,
             Name::Max => max,
-            Name::At => point,
+            Name::At | Name::Toward => point,
         })
     }
 
@@ -214,6 +297,54 @@ impl<'a> ShapeLine<'a> {
             edits.push((old.end..old.end, format!("  on {side} {texture}")));
         }
         Some(self.replaced(edits))
+    }
+
+    /// Of the whole shape. Single sides can have others.
+    pub fn texture(&self) -> Option<&'a str> {
+        Some(&self.text[self.texture.clone()?])
+    }
+
+    /// Whether the texture is stretched over each side. The last word about its size
+    /// counts.
+    pub fn is_fit(&self) -> bool {
+        let sizes = self.values.iter();
+        let sizes = sizes.filter(|(name, _)| ["tile", "tile-v", "wrap"].contains(name));
+        let last = sizes.map(|(_, place)| place.start).max();
+        self.fits.last().is_some_and(|fit| Some(fit.start) > last)
+    }
+
+    /// Without it, the size counts that the line had before.
+    pub fn with_fit(&self, is_fit: bool) -> String {
+        if is_fit == self.is_fit() {
+            return self.text.into();
+        }
+        let old = self.fits.iter().map(|place| (place.clone(), String::new()));
+        let new = is_fit.then(|| (self.end..self.end, "  fit".into()));
+        self.replaced(old.chain(new).collect())
+    }
+
+    /// By how many copies the texture is moved to the left and up.
+    pub fn shift(&self) -> Option<[f64; 2]> {
+        let Some([u, v]) = self.shifts.last() else {
+            return Some([0.0; 2]);
+        };
+        let read = |place: &Range<usize>| self.text[place.clone()].parse().ok();
+        Some([read(u)?, read(v)?])
+    }
+
+    /// What is as it was stays as it was written.
+    pub fn with_shift(&self, new: [f64; 2]) -> String {
+        let old = self.shift();
+        if old == Some(new) {
+            return self.text.into();
+        }
+        let Some(places) = self.shifts.last() else {
+            let [u, v] = new.map(number);
+            return self.replaced(vec![(self.end..self.end, format!("  shift {u} {v}"))]);
+        };
+        let changed = (0..2).filter(|&i| old.is_none_or(|old| old[i] != new[i]));
+        let edits = changed.map(|i| (places[i].clone(), number(new[i])));
+        self.replaced(edits.collect())
     }
 
     /// Calls each side that has its own texture by another name.
@@ -292,7 +423,7 @@ pub fn number(n: f64) -> String {
 }
 
 /// A `#` in quotes is not a comment.
-fn without_comment(line: &str) -> &str {
+pub fn without_comment(line: &str) -> &str {
     let (mut is_quoted, mut is_escaped) = (false, false);
     let end = line.find(|c| {
         let is_plain = !std::mem::take(&mut is_escaped);
@@ -304,6 +435,61 @@ fn without_comment(line: &str) -> &str {
         c == '#' && !is_quoted
     });
     &line[..end.unwrap_or(line.len())]
+}
+
+/// Quotes go only around what needs them.
+fn quoted(value: &str) -> String {
+    let is_special = |c: char| c.is_whitespace() || c == '"' || c == '#';
+    if !value.is_empty() && !value.contains(is_special) {
+        return value.into();
+    }
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+/// Where the names and the values of an entity are written.
+fn properties(words: &mut Words) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut found = Vec::new();
+    while let Some(name) = words.next() {
+        found.push((name, words.name()));
+    }
+    found
+}
+
+/// Where the properties of an entity say that it is, as `editor_api::place` reads them.
+fn entity_points(text: &str, properties: &[(Range<usize>, Range<usize>)]) -> Vec<Point> {
+    let (mut origin, mut corners) = (None, Vec::new());
+    for (name, value) in properties {
+        match &text[name.clone()] {
+            "origin" => origin = vector(text, value.clone()),
+            "min" | "max" => corners.extend(vector(text, value.clone())),
+            _ => {}
+        }
+    }
+    match origin {
+        Some(origin) => vec![origin],
+        None if corners.len() == 2 => corners,
+        None => Vec::new(),
+    }
+}
+
+/// The point that a value in this place is, perhaps in quotes. None if it is
+/// something else.
+fn vector(text: &str, value: Range<usize>) -> Option<Point> {
+    let whole = &text[value.clone()];
+    let inside = whole.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    let quote = usize::from(inside.is_some());
+    let mut words = Words {
+        text: &text[..value.end - quote],
+        at: value.start + quote,
+    };
+    let places = [words.next()?, words.next()?, words.next()?];
+    let mut point = DVec3::ZERO;
+    for (axis, place) in places.iter().enumerate() {
+        let is_near = |n: &f64| (*n as f32).abs() <= MAX_COORDINATE;
+        point[axis] = text[place.clone()].parse().ok().filter(is_near)?;
+    }
+    words.next().is_none().then_some((Name::At, places, point))
 }
 
 /// Where the words of a line are.
@@ -327,11 +513,10 @@ impl Words<'_> {
     }
 
     /// A name can have quotes around it, with anything between them.
-    fn skip_name(&mut self) {
+    fn name(&mut self) -> Range<usize> {
         let start = self.at + self.spaces();
         let Some(quoted) = self.text[start..].strip_prefix('"') else {
-            self.next();
-            return;
+            return self.next().unwrap_or(start..start);
         };
         let mut is_escaped = false;
         let end = quoted.find(|c| {
@@ -340,6 +525,7 @@ impl Words<'_> {
             c == '"' && is_plain
         });
         self.at = end.map_or(self.text.len(), |end| start + 1 + end + 1);
+        start..self.at
     }
 }
 
@@ -357,6 +543,11 @@ mod tests {
                 "  box   min -1.4 0 0\tmax 1.1 1e0 1  texture min fit turn 30   # at 1 2 3",
             ),
             (
+                "light toward 1 2 3 at 1 2.50 3 cone 40  color 1 2 3 # at 1 2 3",
+                [1.0, 0.0, 0.5],
+                "light toward 1 2 3 at 2 2.50 3.5 cone 40  color 1 2 3 # at 1 2 3",
+            ),
+            (
                 "hull at 0 0 0  at 1 0 0.33333  texture a entity \"min 1 \\\" # max\" at 0 1 0# x",
                 [0.0, 0.05, 1.0],
                 "hull at 0 0.05 1  at 1 0.05 1.33333  texture a entity \"min 1 \\\" # max\" at 0 1.05 1# x",
@@ -364,6 +555,35 @@ mod tests {
         ] {
             assert_eq!(moved(before, by), after);
             assert_eq!(moved(before, [0.0; 3]), before);
+        }
+    }
+
+    #[test]
+    fn an_entity_moves_where_it_says_that_it_is() {
+        for (before, after) in [
+            (
+                "entity  at  min \"0 0 0\" text \"origin 1 2 3 # \\\"\" origin \" 1.0  2 3\"  # origin 1",
+                "entity  at  min \"0 0 0\" text \"origin 1 2 3 # \\\"\" origin \" 2  2 2.5\"  # origin 1",
+            ),
+            (
+                "entity trigger min \"0 0 0\" at 1 max \"1 1 1.5\" origin 7",
+                "entity trigger min \"1 0 -0.5\" at 1 max \"2 1 1\" origin 7",
+            ),
+        ] {
+            let line = ShapeLine::new(before).unwrap();
+            assert_eq!(line.moved(Vec3::new(1.0, 0.0, -0.5)), after);
+            assert_eq!(line.bounds(), None);
+        }
+        for no_place in [
+            "entity a origin \"1 2 3 4\"",
+            "entity a origin \"1 2 nan\" min \"1 2 3\"",
+            "entity a origin \"9999 0 0\"",
+            "entity a origin \"",
+            "entity a origin",
+            "entity a",
+        ] {
+            let line = ShapeLine::new(no_place).unwrap();
+            assert_eq!(line.moved(Vec3::ONE), no_place);
         }
     }
 
@@ -410,6 +630,43 @@ mod tests {
         assert_eq!(painted.unwrap(), "box min 0 0 0 max 1 1 1 texture c");
         for nothing in ["", "a b"] {
             assert_eq!(ShapeLine::new(line).unwrap().painted(None, nothing), None);
+        }
+    }
+
+    #[test]
+    fn a_texture_is_lined_up_in_its_words() {
+        const BOX: &str = "box min 0 0 0 max 1 1 1 texture fit";
+        for (line, is_fit, other) in [
+            ("tile 3  fit # fit", true, "tile 3 # fit"),
+            ("fit tile 3 fit", true, "tile 3"),
+            ("fit tile 3 on +x fit#", false, "tile 3 on +x fit  fit#"),
+            (
+                "fit wrap 2 entity \"fit\"",
+                false,
+                "wrap 2 entity \"fit\"  fit",
+            ),
+            ("fit tile-v 2", false, "tile-v 2  fit"),
+            ("on +y shift ", false, "on +y shift  fit "),
+        ] {
+            let line = format!("{BOX} {line}");
+            let shape = ShapeLine::new(&line).unwrap();
+            assert_eq!(shape.is_fit(), is_fit, "{line}");
+            assert_eq!(shape.with_fit(is_fit), line);
+            assert_eq!(shape.with_fit(!is_fit), format!("{BOX} {other}"));
+        }
+        for (line, new, expected) in [
+            ("# shift 1 1", [0.5, 0.0], " shift 0.5 0 # shift 1 1"),
+            (
+                "shift 1 1 shift 0.50 +2 fit",
+                [0.5, 0.1 + 0.2],
+                "shift 1 1 shift 0.50 0.3 fit",
+            ),
+            ("shift 0.50 1e0", [0.5, 1.0], "shift 0.50 1e0"),
+        ] {
+            let shifted = ShapeLine::new(&format!("{BOX} {line}"))
+                .unwrap()
+                .with_shift(new);
+            assert_eq!(shifted, format!("{BOX} {expected}"));
         }
     }
 

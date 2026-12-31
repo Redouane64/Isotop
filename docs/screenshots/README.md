@@ -200,6 +200,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor.png)
 
+**`editor-assets.png`**: the panel **Assets** with a picture of every material, and the tool **Select** with a crate that can become an entity.
+
+![](editor-assets.png)
+
 **`game-mode.png`**: texts that a script keeps on the screen, in the example game mode "king of the hill".
 
 ![](game-mode.png)

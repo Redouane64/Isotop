@@ -19,6 +19,7 @@ mod flicker;
 mod lamps;
 mod pieces;
 mod rays;
+mod relight;
 mod seams;
 mod sheets;
 mod solve;
@@ -29,6 +30,7 @@ mod workers;
 pub use air::{Air, Cube, SIDES};
 pub use file::light;
 pub use flicker::{Flicker, flickers};
+pub use relight::Lit;
 pub use surface::Surface;
 
 use glam::{Vec2, Vec3, Vec4};
@@ -49,6 +51,7 @@ const VIEW_SHARE: f32 = 0.1;
 /// The part of the rest that finding the light in the air takes.
 const AIR_SHARE: f32 = 0.1;
 
+#[derive(Clone)]
 pub struct Level {
     pub parts: Vec<Part>,
     /// RGBA pictures of `PAGE_SIZE` by `PAGE_SIZE`.
@@ -60,6 +63,7 @@ pub struct Level {
 /// Triangles that share a texture, a lightmap, and all areas that they are in, and
 /// move together. They are not cut where areas meet, so nothing can come apart
 /// there.
+#[derive(Clone)]
 pub struct Part {
     /// Index into `Map::movers`, or `None` for what never moves.
     pub mover: Option<usize>,

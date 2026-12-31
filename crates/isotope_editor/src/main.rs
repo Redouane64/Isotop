@@ -5,8 +5,9 @@
 
 use commands::Error;
 use isotope_editor::command_line::{self, Answer, Asked};
-use isotope_editor::play::play_map;
-use isotope_editor::serve::serve;
+use isotope_editor::play_map::{join_play_map, play_map};
+use isotope_editor::serve::{Session, serve};
+use isotope_editor::terminal;
 use isotope_editor::window::Editor;
 use platform_api::{Platform, WindowOptions};
 use std::ffi::OsString;
@@ -30,7 +31,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         args.map_err(|_| command_line::wrong("arguments", "UTF-8 text", "something else"))?;
     let mut registry = modules::assemble(isotope_editor::MODULES).map_err(Error::failed)?;
     let mut commands = isotope_editor::commands(&mut registry).map_err(Error::failed)?;
-    commands.register(play_map()).map_err(Error::failed)?;
+    for command in [play_map(), join_play_map()] {
+        commands.register(command).map_err(Error::failed)?;
+    }
     match command_line::parse(args, &commands, io::stdin())? {
         Asked::Help(text) => Ok(Answer::text(text)),
         Asked::Run(request) => {
@@ -44,7 +47,19 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             json,
         } => {
             start_log()?;
-            serve(&project, workspace, json, || {}, || true)?;
+            let session = Session {
+                project,
+                workspace,
+                json,
+                assemble: || modules::assemble(isotope_editor::MODULES),
+            };
+            serve(
+                session,
+                &mut io::stdout(),
+                || {},
+                terminal::person(),
+                || true,
+            )?;
             Ok(Answer::text(String::new()))
         }
         Asked::Edit { project, workspace } => {

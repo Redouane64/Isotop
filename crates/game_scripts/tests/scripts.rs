@@ -144,7 +144,7 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
         "c.luau:2: `entity_type`: a script defines one entity type, and this one has its own",
         "e.luau:3: `property`: the engine has a property `timer` of its own",
         "f.luau: the script does not call `entity_type`, so it defines nothing",
-        "h.luau: can't register entity type \"good\": the name is already taken",
+        "h.luau: can't register entity type \"good\": the name is already taken by g.luau",
         "i.luau: can't register entity type \"door\": the name is already taken",
         "j.luau:2: `log`: this only works in a function that the engine calls",
         "k.txt: no language in this build reads this file",
@@ -154,6 +154,29 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
     ];
     assert_eq!(errors, expected);
     assert!(types.get("good").is_some());
+}
+
+#[test]
+fn the_types_of_a_project_win_over_those_of_packages() {
+    let good = "entity_type('good', 'Works')";
+    let files = [
+        ("scripts/z.luau", "entity_type('good', 'Own')"),
+        ("packages/a.package/scripts/a.luau", good),
+        (
+            "packages/a.package/scripts/b.luau",
+            "entity_type('lamp', 'First')",
+        ),
+        (
+            "packages/b.package/scripts/c.luau",
+            "entity_type('lamp', 'Second')",
+        ),
+    ];
+    let (types, errors) = common::types(&files, NO_HURRY);
+    let description = |name| types.get(name).unwrap().description();
+    assert_eq!([description("good"), description("lamp")], ["Own", "First"]);
+    let expected = "packages/b.package/scripts/c.luau: can't register entity type \"lamp\": \
+        the name is already taken by packages/a.package/scripts/b.luau";
+    assert_eq!(errors, [expected]);
 }
 
 #[test]

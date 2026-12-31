@@ -31,16 +31,27 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 ## What an agent can do
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
-- It can build and change maps: `show-guide`, `list-entity-types` and `list-materials` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
+- It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
 - Errors name the file, the line and the fix, as on the command line.
 - Commands run one at a time.
 
 Commands reach only the open project. Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
 
-A command that can't be undone is always refused, because the program has no way yet to ask you without the agent being able to answer. Run it yourself on the command line. No command needs this so far.
+A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `remove-package` needs it if something still uses the package, and commands of modules can need it too.
 
 These limits hold for this connection. Many agents can also run programs and change files by themselves; what they may do there is up to the agent's own settings.
+
+## Allow or refuse a command
+
+When an agent calls a command that can't be undone, the program asks you first. It says what the command does, and shows what the agent wrote as its input: at most 8 inputs with 160 characters each, and how much is missing. If something is missing, refuse unless you know what it is.
+
+- **In the window of the editor**, the question appears near the bottom, in front of everything else. Click **Allow** or **Refuse**. The buttons only work after a moment, so that you don't hit them while you click something else. If you come from another program, the first click only brings the window back. No key allows anything.
+- **In the terminal** where you started `--mcp`, write the word with the number that it shows, such as `yes 1`, and press Enter. Enter alone does nothing, and any other text refuses. What an agent wrote starts with `|`.
+
+The agent gets your answer, which counts for that one call only. If the reason for the question has changed meanwhile, for example because more maps now use a package, the program asks you again. These also mean no: 50 seconds without an answer, a closed window, an agent that cancels its call, and a program that has no terminal, such as one that an agent or a script started.
+
+There is one question at a time. Other commands go on meanwhile, but another one that needs your permission is refused at once. After a question that you did not allow, 5 seconds pass before there can be another. If an agent keeps asking, turn the connection off.
 
 ## Safety
 
@@ -51,11 +62,14 @@ These limits hold for this connection. Many agents can also run programs and cha
 | Web pages you have open | Requests with an `Origin`, which browsers add, are refused. So are those for any other `Host` than the address shown, which stops pages that point their own name at your computer. No answer allows a page to read it. |
 | Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. The log gets the number of refused requests for each reason, at most once a minute, and nothing that they contain. |
 | Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. One that still waits for its turn is dropped when its agent closes the connection. |
+| An agent that allows its own commands | The answer never comes through the connection, so nothing an agent sends there can give it. In the question, control characters and those that change the order of letters are shown as codes. |
 | Commands that crash | The agent gets an error, and the connection keeps working. The next command starts from what is on disk, because nothing that the crash left in memory is used again. |
 
 Whoever has the secret can use the connection until you turn it off. Don't put it in a file that you share, such as one in Git.
 
 ## For developers
+
+`Server::answer_next` in the crate `mcp` gives each question to the program, which shows it and answers it later. Dropping a `Question` means that there is nobody to ask. In `crates/isotope_editor/src`, `window/question.rs` asks in the window, and `terminal.rs` in the terminal. When the person has answered, the same request is read again, with their permission beside it if the command still gives the same reason.
 
 The crate `mcp` implements version 2026-07-28 of the [specification](https://modelcontextprotocol.io/specification/2026-07-28), and the handshake of 2025-11-25 and 2025-06-18 for older agents. It offers tools and nothing else. Each request gets one JSON answer; there are no streams, because nothing is sent later.
 

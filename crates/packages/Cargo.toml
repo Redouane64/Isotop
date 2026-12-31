@@ -13,4 +13,7 @@ layer = "core"
 assets.workspace = true
 project.workspace = true
 rawzip.workspace = true
+serde.workspace = true
+sha2.workspace = true
+toml_edit.workspace = true
 unicode-normalization.workspace = true

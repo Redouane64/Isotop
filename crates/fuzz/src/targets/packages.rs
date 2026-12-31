@@ -60,11 +60,13 @@ fn run(input: &[u8]) -> bool {
             return false;
         }
     };
+    let _ = package.description.too_new();
     let mut total = 0;
     for (name, size) in package.files() {
         total += size;
         let mut parts = name.as_str().split('/');
         assert!(parts.all(|part| !part.is_empty() && !part.starts_with('.')));
+        assert_eq!(package.real_name(name), None);
         if let Ok(bytes) = package.read(name, MAX_FILE_BYTES) {
             assert_eq!(bytes.len() as u64, size);
         }

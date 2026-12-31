@@ -24,6 +24,7 @@ pub fn types(scripts: &[(&str, &str)], times: Times) -> (EntityTypes, Vec<String
     let files = scripts.iter().map(|(name, source)| File {
         name: name.to_string(),
         source: source.to_string(),
+        is_replaceable: name.starts_with("packages/"),
     });
     let errors = register(files.collect(), registry.take().unwrap(), times, &mut types);
     (types, errors.iter().map(|e| e.to_string()).collect())

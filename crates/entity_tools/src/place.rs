@@ -3,7 +3,7 @@
 
 use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
 use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, new_name};
 use glam::Vec3;
 use map_api::{Brush, MAX_COORDINATE, Map};
 use serde_json::json;
@@ -30,6 +30,8 @@ enum What {
     Spawn,
     /// The name of its type.
     Entity(String),
+    /// The file of a group.
+    Group(String),
 }
 
 impl What {
@@ -38,6 +40,10 @@ impl What {
             Self::Light => "light",
             Self::Spawn => "player start",
             Self::Entity(name) => name,
+            Self::Group(file) => {
+                let name = file.strip_prefix("groups/").unwrap_or(file);
+                name.strip_suffix(".group").unwrap_or(name)
+            }
         }
     }
 }
@@ -106,13 +112,23 @@ impl Tool for Place {
         if self.chosen != What::Light || spot.seen == Seen::OnSurface {
             here.last = spot.at;
         }
-        requests.push(Request {
-            command: "edit-map".into(),
-            input: json!({
-                "folder": open.folder, "map": open.map_name, "revision": open.revision,
-                "edits": [{ "line": end(map), "insert": [line(&self.chosen, &spot, open, map)] }],
-            }),
+        let mut input = json!({
+            "folder": open.folder, "map": open.map_name, "revision": open.revision,
         });
+        let line = match &self.chosen {
+            What::Light => light_line(&spot),
+            What::Spawn => format!("spawn at {}  facing 0", numbers(spot.at)),
+            What::Entity(name) => entity_line(name, &spot, open, map),
+            What::Group(file) => {
+                input["group"] = json!(file);
+                input["at"] = json!(spot.at.to_array());
+                let command = "place-group".into();
+                return requests.push(Request { command, input });
+            }
+        };
+        input["edits"] = json!([{ "line": end(map), "insert": [line] }]);
+        let command = "edit-map".into();
+        requests.push(Request { command, input });
     }
 
     fn draw(&self, open: &Open, lines: &mut Vec<Line>) {
@@ -190,9 +206,11 @@ fn choices(open: &Open, search: &str) -> Vec<(What, String)> {
         }
         (What::Entity(t.name().into()), text)
     });
+    let groups = open.groups.iter();
+    let groups = groups.map(|file| (What::Group(file.clone()), "A saved group".to_owned()));
     let search = search.trim().to_lowercase();
     let is_found = |text: &str| text.to_lowercase().contains(&search);
-    let all = own.into_iter().chain(types);
+    let all = own.into_iter().chain(types).chain(groups);
     all.filter(|(what, text)| is_found(what.name()) || is_found(text))
         .collect()
 }
@@ -283,15 +301,12 @@ fn end(map: &Map) -> usize {
     last.unwrap_or(1) + 1
 }
 
-fn line(what: &What, spot: &Spot, open: &Open, map: &Map) -> String {
-    let type_name = match what {
-        What::Light => {
-            let at = numbers(light(spot));
-            return format!("light at {at}  color 255 255 255  brightness 3  radius 8");
-        }
-        What::Spawn => return format!("spawn at {}  facing 0", numbers(spot.at)),
-        What::Entity(name) => name,
-    };
+fn light_line(spot: &Spot) -> String {
+    let at = numbers(light(spot));
+    format!("light at {at}  color 255 255 255  brightness 3  radius 8")
+}
+
+fn entity_line(type_name: &str, spot: &Spot, open: &Open, map: &Map) -> String {
     let start = format!("entity {type_name}  name {}", new_name(type_name, map));
     match open.entity_types.get(type_name) {
         Some(t) if has_origin(t) => format!("{start}  origin \"{}\"", numbers(spot.at)),
@@ -305,16 +320,6 @@ fn line(what: &What, spot: &Spot, open: &Open, map: &Map) -> String {
         }
         _ => start,
     }
-}
-
-/// Every type can be named by others, so each entity gets a name.
-fn new_name(type_name: &str, map: &Map) -> String {
-    let is_taken = |name: &String| {
-        let mut properties = map.entities.iter().flat_map(|entity| &entity.properties);
-        properties.any(|(property, value)| property == "name" && value == name)
-    };
-    let mut names = (1..).map(|i| format!("{type_name}-{i}"));
-    names.find(|name| !is_taken(name)).unwrap_or_default()
 }
 
 /// To the millimetre, without -0.
@@ -361,6 +366,8 @@ mod tests {
             text: "",
             revision: "1",
             entity_types: &types,
+            groups: &[],
+            library: &(),
         };
         let mut tool = Place {
             chosen,
@@ -369,7 +376,14 @@ mod tests {
         let mut requests = Vec::new();
         let mut press = |action, at, requests: &mut Vec<Request>| {
             let reach = 0.1;
-            tool.mouse(&Mouse { action, at, reach }, &open, requests);
+            let has_shift = false;
+            let mouse = Mouse {
+                action,
+                at,
+                reach,
+                has_shift,
+            };
+            tool.mouse(&mouse, &open, requests);
         };
         if let Some(before) = before {
             press(Action::Press, before, &mut requests);
@@ -468,15 +482,59 @@ mod tests {
             text: "",
             revision: "",
             entity_types: &types,
+            groups: &["groups/lamps/desk.group".into()],
+            library: &(),
         };
         let names = |search: &str| -> Vec<String> {
             let found = choices(&open, search).into_iter();
             found.map(|(what, _)| what.name().into()).collect()
         };
-        let all = ["light", "player start", "lamp", "thought", "zone"];
+        let all = [
+            "light",
+            "player start",
+            "lamp",
+            "thought",
+            "zone",
+            "lamps/desk",
+        ];
         assert_eq!(names(""), all);
         assert_eq!(names(" PLAYER "), ["player start"]);
         // Also in the description.
         assert_eq!(names("shines"), ["light"]);
+        assert_eq!(names("saved group"), ["lamps/desk"]);
+    }
+
+    #[test]
+    fn a_click_places_a_saved_group() {
+        let map = map_text::parse(MAP.as_bytes()).unwrap();
+        let open = Open {
+            folder: "game",
+            map_name: "maps/start.map",
+            map: Some(&map),
+            text: "",
+            revision: "1",
+            entity_types: &types(),
+            groups: &[],
+            library: &(),
+        };
+        let mut tool = Place {
+            chosen: What::Group("groups/desk.group".into()),
+            ..Place::default()
+        };
+        let mouse = Mouse {
+            action: Action::Press,
+            at: ray([2.1, 5.9, 3.0], [0.0, 0.0, -1.0]),
+            reach: 0.1,
+            has_shift: false,
+        };
+        let mut requests = Vec::new();
+        tool.mouse(&mouse, &open, &mut requests);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].command, "place-group");
+        let expected = json!({
+            "folder": "game", "map": "maps/start.map", "revision": "1",
+            "group": "groups/desk.group", "at": [2.0, 6.0, 0.0],
+        });
+        assert_eq!(requests[0].input, expected);
     }
 }

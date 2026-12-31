@@ -5,15 +5,17 @@
 
 use crate::{Shape, Target};
 use assets::{Asset, Transparency};
+use editor_api::{Thing, marks};
 use glam::Vec3;
 use map_api::*;
-use map_build::{Level, Part, Quality, Settings, Surface};
+use map_build::{Level, Lit, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
-use shape_tools::ShapeLine;
+use shape_tools::{Group, MAX_GROUP_BYTES, ShapeLine};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use world::{EntityType, EntityTypes};
 
 const WORDS: Shape = Shape::Text(&[
     "box",
@@ -80,6 +82,7 @@ const WORDS: Shape = Shape::Text(&[
     "name",
     "door",
     "\"1 2 3\"",
+    "origin",
     "\"",
     "\\\"",
     "\"\"",
@@ -105,11 +108,13 @@ sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
 hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
-wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall
+wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 entity door name hall origin \"1 2 3\" open true
+entity stop name here origin \"2 2 2\"
+entity trigger min \"0 0 0\" max \"1 1.5 2\"
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
 /// Two rooms, a doorway, a window, and a hole to the outside.
@@ -168,11 +173,11 @@ fn check_edits(file: &[u8], map: &Map) {
     }
 }
 
-/// Moves and turns every shape, and paints the sides of some, as the editor does, in the
-/// text of the map.
+/// Moves and turns every shape, moves everything else with a place, and paints some
+/// shapes and lines up their textures, as the editor does, in the text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
-    readers: &[],
+    readers: &["editor_api::marks::marks"],
     shape: WORDS,
     seeds,
     max_len: 4096,
@@ -188,6 +193,9 @@ pub const SHAPE_LINE: Target = Target {
         };
         check_turns(&map, &text, &shapes);
         check_paint(&text, &map);
+        check_alignment(&text, &map);
+        check_marks(&text, &map);
+        check_owners(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for brush in all_brushes(&map) {
             let i = brush.line.unwrap() - 1;
@@ -221,6 +229,100 @@ pub const SHAPE_LINE: Target = Target {
     },
 };
 
+/// Everything that a group can have.
+const PARTS: &str = "isotope-group 1 # a door
+light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
+spawn at 2 2 1
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp fit turn 30
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
+box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
+entity door name hall origin \"1 2 3\"
+entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
+entity trigger name name-2 target hall # here";
+
+pub const GROUP: Target = Target {
+    name: "group",
+    readers: &[
+        "shape_tools::group::Group::placed",
+        "shape_tools::group::Group::read",
+        "shape_tools::group::Group::save",
+        "shape_tools::group::bounds",
+        "shape_tools::group::copies",
+    ],
+    shape: WORDS,
+    seeds: || vec![PARTS.into()],
+    // Some are too long.
+    max_len: MAX_GROUP_BYTES + 100,
+    max_memory: 96 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        let group = match Group::read(input, map_text::FORMAT) {
+            Ok(group) => group,
+            Err(error) => {
+                let count = String::from_utf8_lossy(input).lines().count();
+                assert!(error.line.is_none_or(|line| (1..=count).contains(&line)));
+                return false;
+            }
+        };
+        let text = String::from_utf8_lossy(input);
+        let entities: Vec<_> = group.map().entities.iter().filter_map(|e| e.line).collect();
+        let shapes = all_brushes(group.map()).filter_map(|brush| brush.line);
+        let all: Vec<_> = shapes.chain(entities.iter().copied()).collect();
+        if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
+            let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
+            assert_eq!(saved.map().entities.len(), entities.len());
+            assert_eq!(saved.map().movers.len(), group.map().movers.len());
+        }
+
+        let mut types = EntityTypes::default();
+        let trigger = EntityType::new("trigger", "").links("target", "");
+        types.register(trigger).unwrap();
+        // Into a map that has the same names already.
+        let lines: Vec<&str> = text.lines().collect();
+        let entities: Vec<&str> = entities.iter().map(|line| lines[line - 1]).collect();
+        let old = format!("isotope-map 1\nspawn at 0 0 0\n{}", entities.join("\n"));
+        let into = map_text::parse(old.as_bytes()).unwrap();
+        let placed = group.placed(Vec3::new(1.0, 0.0, -0.1), &into, &types);
+        let file = format!("{old}\n{}", placed.join("\n"));
+        let Ok(map) = map_text::parse(file.as_bytes()) else {
+            // Too many entities, too long a value, or a shape that breaks or is too far away.
+            return true;
+        };
+        check_names(&into, &map);
+        assert_eq!(map.brushes.len(), group.map().brushes.len());
+        assert_eq!(map.movers.len(), group.map().movers.len());
+        true
+    },
+};
+
+/// The second half of the entities are those of `old` again, with names of their own,
+/// and links that lead to the same entities among them.
+fn check_names(old: &Map, map: &Map) {
+    let (first, second) = map.entities.split_at(old.entities.len());
+    assert_eq!(first.len(), second.len());
+    let name = |e: &Entity| {
+        let mut all = e.properties.iter();
+        let name = all.find(|(property, _)| property == "name");
+        name.map(|(_, name)| name.clone())
+            .filter(|name| !name.is_empty())
+    };
+    let pairs = first.iter().zip(second);
+    let new: BTreeMap<_, _> = pairs.filter_map(|(a, b)| name(a).zip(name(b))).collect();
+    assert!(new.values().all(|name| !new.contains_key(name)));
+    for (a, b) in first.iter().zip(second) {
+        assert_eq!(name(a).map(|name| &new[&name]), name(b).as_ref());
+        let target = |e: &Entity| {
+            let mut all = e.properties.iter();
+            let (_, names) = all.find(|(property, _)| property == "target")?;
+            let names = names.split_whitespace().map(String::from);
+            (e.type_name == "trigger").then_some(names.collect::<Vec<_>>())
+        };
+        let follow = |name: String| new.get(&name).cloned().unwrap_or(name);
+        let expected = target(a).map(|names| names.into_iter().map(follow).collect());
+        assert_eq!(expected, target(b));
+    }
+}
+
 /// Whether a shape can break if it is rounded a little differently, or be too far
 /// away after a change. A turned one can have a `max` outside its bounds.
 fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
@@ -250,6 +352,102 @@ fn check_paint(text: &str, map: &Map) {
                 };
                 assert_eq!(painted.textures[new.paint.texture], expected);
             }
+        }
+    }
+}
+
+/// The texture of each shape can be given a size, stretched and moved.
+fn check_alignment(text: &str, map: &Map) {
+    let parsed = |line: usize, new: &str| {
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines[line - 1] = new;
+        let new = map_text::parse(lines.join("\n").as_bytes()).expect(new);
+        let brush = all_brushes(&new).find(|b| b.line == Some(line));
+        brush.unwrap().clone()
+    };
+    for brush in all_brushes(map).take(4) {
+        let line = brush.line.unwrap();
+        let shape = ShapeLine::new(text.lines().nth(line - 1).unwrap()).unwrap();
+        let fit = shape.with_fit(true);
+        assert!(ShapeLine::new(&fit).unwrap().is_fit(), "{fit}");
+        parsed(line, &fit);
+        let free = shape.with_fit(false);
+        let free = ShapeLine::new(&free).unwrap();
+        assert!(!free.is_fit(), "{}", free.text);
+        let sized = free.replaced(free.set("tile", "4"));
+        let sized = ShapeLine::new(&sized).unwrap();
+        let [still, moved] = [[0.0, 0.0], [0.25, -0.5]].map(|by| sized.with_shift(by));
+        let (still, moved) = (parsed(line, &still), parsed(line, &moved));
+        if !["box", "wedge", "hull"].contains(&shape.kind) {
+            continue;
+        }
+        for (a, b) in still.faces().iter().zip(moved.faces()) {
+            let is_near = |a: f32, b: f32| (a - b).abs() < 0.002;
+            assert!(is_near(a.paint.u.truncate().length(), 0.25));
+            assert!(is_near(b.paint.u.w, a.paint.u.w + 0.25));
+            assert!(is_near(b.paint.v.w, a.paint.v.w - 0.5));
+        }
+    }
+}
+
+/// Each light, player start and entity with a place gets to another one, and the rest of
+/// the map stays.
+fn check_marks(text: &str, map: &Map) {
+    const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
+    let all = marks(map);
+    let is_far = |p: Vec3| p.abs().max_element() > MAX_COORDINATE - 2.0;
+    for (i, mark) in all.iter().enumerate().take(8) {
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        let line = &mut lines[mark.line.unwrap() - 1];
+        *line = ShapeLine::new(line).expect("a place").moved(BY);
+        let (min, max) = mark.bounds;
+        if is_far(min) || is_far(max) {
+            continue;
+        }
+        let moved = match map_text::parse(lines.join("\n").as_bytes()) {
+            Ok(moved) => marks(&moved),
+            Err(error) => {
+                let is_light = matches!(mark.thing, Thing::Light(_));
+                assert!(is_light && error.message.contains("toward"), "{error}");
+                continue;
+            }
+        };
+        assert_eq!(moved.len(), all.len());
+        for (j, (old, new)) in all.iter().zip(&moved).enumerate() {
+            let by = if i == j { BY } else { Vec3::ZERO };
+            let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + by, 0.002);
+            let ((min, max), (low, high)) = (old.bounds, new.bounds);
+            assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
+        }
+    }
+}
+
+/// Each shape can go to another entity and back to the world, and nothing else changes.
+fn check_owners(text: &str, map: &Map) {
+    const NEW: &str = "just \"#1\" \\";
+    let entity = "entity door name \"just \\\"#1\\\" \\\\\"";
+    let count = all_brushes(map).count();
+    let mut shapes: Vec<_> = all_brushes(map).filter_map(|b| b.line).collect();
+    shapes.dedup();
+    for line in shapes.into_iter().take(4) {
+        for name in [Some(NEW), None] {
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            let shape = ShapeLine::new(&lines[line - 1]).expect("the line of a shape");
+            lines[line - 1] = shape.with_owner(name);
+            lines.push(entity.into());
+            let new = match map_text::parse(lines.join("\n").as_bytes()) {
+                Ok(new) => new,
+                Err(error) => {
+                    let is_limit = error.message.contains("too many");
+                    assert!(is_limit || text.contains("just"), "{error}");
+                    continue;
+                }
+            };
+            assert_eq!(all_brushes(&new).count(), count);
+            let is_on_line = |b: &Brush| b.line == Some(line);
+            let owner = new.movers.iter().find(|m| m.brushes.iter().any(is_on_line));
+            let expected = name.map(|_| new.entities.len() - 1);
+            assert_eq!(owner.map(|mover| mover.entity), expected);
         }
     }
 }
@@ -300,8 +498,11 @@ pub const BUILD: Target = Target {
     name: "map_build",
     readers: &[
         "map_build::build",
+        "map_build::file::describe",
         "map_build::flicker::flickers",
         "map_build::lamps::all",
+        "map_build::relight::Lit::new",
+        "map_build::relight::Lit::relight",
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
         "map_build::solve::Water::all",
@@ -341,6 +542,14 @@ pub const BUILD: Target = Target {
         let mut waters = level.parts.iter().filter_map(|p| p.water);
         assert!(waters.all(|water| map.volumes[water].water().is_some()));
         assert!(Level::decode(&level.encode()).is_ok());
+        let lit = Lit::new(&map, &surfaces, settings.quality, &level);
+        let mut moved = map;
+        for light in &mut moved.lights {
+            light.position.x += 0.5;
+        }
+        if let Ok(level) = lit.relight(&moved, &surfaces, settings.threads, |_| true) {
+            check_level(&level);
+        }
         true
     },
 };

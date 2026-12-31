@@ -4,15 +4,16 @@
 //! Uses the real program as a coding agent would.
 
 mod agent;
+mod connection;
 #[path = "../../model_reduce/tests/heavier/mod.rs"]
 mod heavier;
 
 use agent::Agent;
+use connection::Connection;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -101,7 +102,7 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
-/// Only what connects to servers is missing, and on Linux what a server has no library for.
+/// Only what connects to other computers is missing, and on Linux what a server has no library for.
 #[test]
 fn the_editor_plays_with_the_modules_of_the_game() {
     let editor = modules::names(isotope_editor::MODULES);
@@ -110,7 +111,7 @@ fn the_editor_plays_with_the_modules_of_the_game() {
     if cfg!(target_os = "linux") {
         missing.retain(|name| **name != "audio_mixer");
     }
-    assert_eq!(missing, [&"net_udp", &"net_noise"]);
+    assert_eq!(missing, [&"net_noise"]);
 }
 
 #[test]
@@ -148,6 +149,18 @@ fn a_map_that_cannot_be_played_is_reported() {
     );
     let (code, error) = play(&["--start", r#"{ "facing": 90 }"#]);
     assert_eq!((code, &error["error"]), (2, &json!("invalid_input")));
+    // The server of several players has a thread of its own.
+    let (code, error) = play(&["--map", "maps/gone.map", "--players", "2"]);
+    assert!(
+        code == 1 && error.to_string().contains("maps/gone.map"),
+        "{error}"
+    );
+    for input in [["--players", "5"], ["--delay", "5000"], ["--loss", "100"]] {
+        let (code, error) = play(&input);
+        assert_eq!((code, &error["error"]), (2, &json!("invalid_input")));
+        let field = &error["problems"][0]["field"];
+        assert_eq!(field, input[0].trim_start_matches('-'));
+    }
 }
 
 /// Four rooms in a row, whose doorways are at opposite sides. The last room has a
@@ -1098,6 +1111,108 @@ fn a_map_larger_than_memory_is_refused() {
     assert!(message.contains("larger than"), "{message}");
 }
 
+/// The number of the line with the player start.
+fn spawn_line(map: &[u8]) -> usize {
+    let map = std::str::from_utf8(map).unwrap();
+    1 + map
+        .lines()
+        .position(|line| line.starts_with("spawn"))
+        .unwrap()
+}
+
+#[test]
+fn an_agent_saves_a_group_and_places_it_twice() {
+    let agent = Agent::new("group");
+    agent.create_game();
+    let mcp = Mcp::start(&agent);
+    let done = |command: &str, input: Value| {
+        let (result, value) = mcp.call(command, input);
+        assert_eq!(result["isError"], false, "{command}: {value}");
+        value
+    };
+    let more = [
+        "entity door  name hall  move \"0 0 2\"  # up",
+        "box min 1 -1 0  max 1.5 1 2  texture metal  entity hall",
+        "entity button  name bell  target hall",
+        "box min 0.5 -1 1  max 0.75 -0.75 1.25  texture metal  entity bell",
+    ];
+    let map = "maps/cellar.map";
+    let file = agent.0.join("game").join(map);
+    let lines = [&SMALL_MAP[..], &more].concat();
+    let input = json!({ "folder": "game", "map": map, "lines": lines });
+    let made = done("create-map", input);
+    let group = "groups/door.group";
+    let save = |lines: Value, group: &str| json!({ "folder": "game", "map": map, "revision": made["revision"], "lines": lines, "group": group });
+    // The entities of both shapes come along.
+    let saved = done("save-group", save(json!([8, 6]), group));
+    let expected = [
+        "isotope-group 1",
+        "entity door  name hall  move \"0 0 2\"  # up",
+        "box min 0 -1 0  max 0.5 1 2  texture metal  entity hall",
+        "entity button  name bell  target hall",
+        "box min -0.5 -1 1  max -0.25 -0.75 1.25  texture metal  entity bell",
+    ];
+    assert_eq!(saved["lines"], json!(expected));
+    let path = agent.0.join("game").join(group);
+    let written = fs::read_to_string(&path).unwrap();
+    assert_eq!(written, expected.join("\n") + "\n");
+    let error = mcp.refused("save-group", save(json!([3]), group));
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("already exists")
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    let error = mcp.refused("save-group", save(json!([6, 2]), "groups/b.group"));
+    assert_eq!(error["line"], 2);
+    let groups = done("list-groups", json!({ "folder": "game" }));
+    assert_eq!(groups["groups"], json!([group]));
+
+    let before = fs::read_to_string(&file).unwrap();
+    let place = |revision: &Value, at: Value| json!({ "folder": "game", "map": map, "revision": revision, "group": group, "at": at });
+    let first = done("place-group", place(&made["revision"], json!([-2, 2, 0])));
+    let second = done(
+        "place-group",
+        place(&first["revision"], json!([-2, -2, 0.1])),
+    );
+    let added = "\
+        entity door  name hall-2  move \"0 0 2\"  # up\n\
+        box min -2 1 0  max -1.5 3 2  texture metal  entity hall-2\n\
+        entity button  name bell-2  target hall-2\n\
+        box min -2.5 1 1  max -2.25 1.25 1.25  texture metal  entity bell-2\n\
+        entity door  name hall-3  move \"0 0 2\"  # up\n\
+        box min -2 -3 0.1  max -1.5 -1 2.1  texture metal  entity hall-3\n\
+        entity button  name bell-3  target hall-3\n\
+        box min -2.5 -3 1.1  max -2.25 -2.75 1.35  texture metal  entity bell-3\n";
+    assert_eq!(fs::read_to_string(&file).unwrap(), before.clone() + added);
+    let compiled = done(
+        "compile-map",
+        json!({ "folder": "game", "map": map, "quality": "preview" }),
+    );
+    assert_eq!(compiled["entities"], 6);
+    let warnings = compiled["warnings"].to_string();
+    assert!(!warnings.contains("hall"), "{warnings}");
+
+    // An old version, a place outside, and a file with a mistake.
+    mcp.refused("place-group", place(&made["revision"], json!([0, 0, 0])));
+    for x in [999.9, 2000.0, 1e300] {
+        mcp.refused("place-group", place(&second["revision"], json!([x, 0, 0])));
+    }
+    for _ in 0..2 {
+        done("undo-map", json!({ "folder": "game", "map": map }));
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    fs::write(&path, "isotope-group 1\n\nbax").unwrap();
+    let error = mcp.refused("place-group", place(&made["revision"], json!([0, 0, 0])));
+    assert_eq!(
+        (&error["file"], &error["line"]),
+        (&json!("game/groups/door.group"), &json!(3))
+    );
+    let checked = done("check-project", json!({ "folder": "game" }));
+    assert_eq!(checked["warnings"][0]["file"], "game/groups/door.group");
+}
+
 const SMALL_MAP: [&str; 4] = [
     "isotope-map 1",
     "ambient 255 255 255",
@@ -1222,11 +1337,6 @@ struct Mcp {
     connection: Connection,
 }
 
-struct Connection {
-    url: String,
-    secret: String,
-}
-
 impl Mcp {
     fn start(agent: &Agent) -> Self {
         let mut command = agent.command(&["--mcp", "game", "--json"]);
@@ -1255,34 +1365,6 @@ impl Mcp {
         let (result, error) = self.call(command, input.clone());
         assert_eq!(result["isError"], true, "{command} {input}");
         error
-    }
-}
-
-impl Connection {
-    /// Nothing if the program stops before it has answered.
-    fn call(&self, command: &str, input: Value) -> Option<(Value, Value)> {
-        let params = json!({ "name": command, "arguments": input });
-        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
-        let body = body.to_string();
-        let host = self.url.strip_prefix("http://").unwrap();
-        let host = host.strip_suffix("/mcp").unwrap();
-        let request = format!(
-            "POST /mcp HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\n\
-             MCP-Protocol-Version: 2025-11-25\r\nContent-Type: application/json\r\n\
-             Content-Length: {}\r\n\r\n{body}",
-            self.secret,
-            body.len()
-        );
-        let mut stream = TcpStream::connect(host).ok()?;
-        stream.write_all(request.as_bytes()).ok()?;
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).ok()?;
-        let (_, body) = answer.split_once("\r\n\r\n")?;
-        let body: Value = serde_json::from_str(body).ok()?;
-        let result = body["result"].clone();
-        let text = result["content"][0]["text"].as_str().expect("a result");
-        let text = serde_json::from_str(text).unwrap();
-        Some((result, text))
     }
 }
 
@@ -1427,15 +1509,22 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "create-project",
         "edit-map",
         "inspect-package",
+        "install-package",
+        "list-assets",
         "list-commands",
         "list-entity-types",
+        "list-groups",
         "list-maps",
         "list-materials",
+        "list-packages",
         "list-projects",
+        "place-group",
         "read-map",
         "redo-map",
         "reduce-model",
+        "remove-package",
         "run-game",
+        "save-group",
         "screenshot",
         "screenshot-model",
         "show-guide",
@@ -1478,6 +1567,13 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         agent.0.join("other/a.package"),
     )
     .unwrap();
+
+    let of_package = |folder: &str, package: &str| json!({ "folder": folder, "package": package });
+    let install = of_package("game", "game/a.package");
+    let (_, installed) = mcp.call("install-package", install);
+    let input = of_package("game", installed["name"].as_str().unwrap());
+    // The project has the same files itself, so nothing uses those of the package.
+    mcp.call("remove-package", input);
 
     let also = json!([
         { "after": 0, "output": "game/z.png", "facing": 90 },
@@ -1527,6 +1623,38 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         }
         _ => json!({ "folder": folder, "map": map }),
     };
+    let group_input = |command: &str, folder: &str, map: &str, group: &str| {
+        let mut input =
+            json!({ "folder": folder, "map": map, "revision": revision, "group": group });
+        match command {
+            "save-group" => input["lines"] = json!([spawn_line(&other_map)]),
+            _ => input["at"] = json!([0, 0, 0]),
+        }
+        input
+    };
+    fs::create_dir_all(agent.0.join("other/groups")).unwrap();
+    let lamp = "isotope-group 1\nlight at 0 0 1 radius 1\n";
+    fs::write(agent.0.join("other/groups/a.group"), lamp).unwrap();
+    // It works with the right names, because both projects have the same map.
+    for command in ["save-group", "place-group"] {
+        let (map, group) = ("maps/start.map", "groups/b.group");
+        let (result, value) = mcp.call(command, group_input(command, "game", map, group));
+        assert_eq!(result["isError"], false, "{value}");
+    }
+    for group in [
+        "../other/groups/a.group",
+        "groups/../../other/groups/a.group",
+        "groups/a.map",
+        "maps/a.group",
+        "groups/.group",
+    ] {
+        for command in ["save-group", "place-group"] {
+            mcp.refused(
+                command,
+                group_input(command, "game", "maps/start.map", group),
+            );
+        }
+    }
     let absolute = agent.0.join("other").to_str().unwrap().to_string();
     for folder in [
         "other",
@@ -1541,8 +1669,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "check-project",
             "compile-map",
             "list-entity-types",
+            "list-groups",
             "list-maps",
             "list-materials",
+            "list-packages",
             "read-map",
             "run-game",
         ] {
@@ -1551,11 +1681,18 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
             mcp.refused(command, change(command, folder, "maps/start.map"));
         }
+        for command in ["save-group", "place-group"] {
+            let (map, group) = ("maps/start.map", "groups/a.group");
+            mcp.refused(command, group_input(command, folder, map, group));
+        }
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));
         let package = format!("{folder}/a.package");
         mcp.refused("inspect-package", inspect(&package));
+        mcp.refused("install-package", of_package("game", &package));
+        mcp.refused("install-package", of_package(folder, "game/a.package"));
+        mcp.refused("remove-package", of_package(folder, "game"));
     }
     for map in [
         "../other/maps/start.map",

@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use assets::Folder;
 use cap_std::fs::{Dir, OpenOptions};
@@ -11,8 +11,8 @@ use cap_std::fs::{Dir, OpenOptions};
 use crate::commands::field;
 use crate::values::NewFilePath;
 use crate::{
-    Error, FindUses, FolderName, Project, ProjectSettings, SettingsFile, Uses, find_folder,
-    in_file, open_files, reason,
+    Error, FindPackages, FindUses, FolderName, Project, ProjectSettings, SettingsFile, Uses,
+    find_folder, in_file, open_files, packages, reason,
 };
 
 /// What commands work on. The program puts one in the `commands::Context`. It
@@ -24,6 +24,7 @@ pub struct Workspace {
     project: Option<FolderName>,
     modules: Vec<&'static str>,
     pub(crate) find_uses: FindUses,
+    find_packages: Box<FindPackages<'static>>,
 }
 
 /// A file that a command made.
@@ -45,12 +46,24 @@ impl Workspace {
             project: None,
             modules,
             find_uses: |_| Ok(Uses::default()),
+            find_packages: Box::new(packages::none),
         }
+    }
+
+    /// Where all the projects are.
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// `check-project` then also checks the names that this finds.
     pub fn with_find_uses(mut self, find_uses: FindUses) -> Self {
         self.find_uses = find_uses;
+        self
+    }
+
+    /// Projects can then use packages.
+    pub fn with_packages(mut self, find_packages: Box<FindPackages<'static>>) -> Self {
+        self.find_packages = find_packages;
         self
     }
 
@@ -105,14 +118,20 @@ impl Workspace {
 
     /// Also returns the files of the project.
     pub fn open_files(&self, folder: &str) -> Result<(Project, Folder), commands::Error> {
+        let files = self.find_files(folder)?;
+        let project = open_files(&files, &self.modules, &self.find_packages);
+        Ok((project.map_err(|error| error.inside(folder))?, files))
+    }
+
+    /// The folder of a project, which may not open.
+    pub fn find_files(&self, folder: &str) -> Result<Folder, commands::Error> {
         let name: FolderName = field("folder", folder)?;
         let files = find_folder(&self.folder_of(&name)?).map_err(|error| error.inside(&name))?;
         // It could have become a link since `folder_of` looked.
         if files.path().parent() != self.folder.canonicalize().ok().as_deref() {
             return Err(Error::new(&name, None, "is a link").into());
         }
-        let project = open_files(&files, &self.modules).map_err(|error| error.inside(&name))?;
-        Ok((project, files))
+        Ok(files)
     }
 
     /// Writes what a command made, all of it or nothing. Never changes a file

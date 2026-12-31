@@ -51,6 +51,14 @@ pub fn light(
 /// Everything in a map that `calculate` uses. It is not the map's file, so that
 /// a moved spawn changes nothing and a corrected map format does.
 fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
+    let mut bytes = map_visibility::reached(map);
+    bytes.push(settings.quality as u8); // The number of threads changes nothing.
+    bytes.extend(describe(map, surfaces));
+    bytes
+}
+
+/// The same without the quality, and without where players can get.
+pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
     // Without `..`, so that whoever adds something has to decide about it.
     let Map {
         ambient,
@@ -65,12 +73,11 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
         entities: _,
         volumes,
     } = map;
-    let mut bytes = map_visibility::reached(map);
+    let mut bytes = Vec::new();
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
     let numbers = |bytes: &mut Vec<u8>, numbers: &[f32]| {
         bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
     };
-    bytes.push(settings.quality as u8); // The number of threads changes nothing.
     count(&mut bytes, surfaces.len());
     for surface in surfaces {
         numbers(&mut bytes, &surface.numbers());
@@ -85,6 +92,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
     count(&mut bytes, lights.len());
     for light in lights {
         let Light {
+            line: _,
             position,
             color,
             radius,

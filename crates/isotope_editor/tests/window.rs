@@ -3,11 +3,15 @@
 
 //! Opens the window without a screen, while others change the map.
 
-use commands::{Call, Commands, Context};
+mod connection;
+
+use commands::{Call, Command, Commands, Context};
+use connection::Connection;
 use game_client::loading::Contents;
 use game_client::scene::{Scene, camera};
 use glam::Vec3;
 use isotope_editor::window::Editor;
+use modules::{Module, Registry};
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
 };
@@ -16,10 +20,15 @@ use render_api::{
     Frame, Image, Info, MeshData, MeshId, ModelMeshData, RenderError, Renderer, Renderers, Target,
     TextureData, TextureId,
 };
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
+use std::io::{self, Write};
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread::JoinHandle;
 use std::time::Duration;
 use ui_egui::Egui;
 
@@ -380,6 +389,27 @@ fn a_game_that_cannot_start_says_why() {
 }
 
 #[test]
+fn the_menu_beside_play_keeps_the_choice() {
+    let mut project = Project::new("players");
+    // What it says gets longer, and everything in it moves to the left.
+    let mut events = click(10, 1044.0, 14.0, MouseButton::Left);
+    events.extend(click(15, 1063.0, 63.0, MouseButton::Left));
+    events.extend(click(20, 1130.0, 109.0, MouseButton::Left));
+    // Closes the menu, and the game can't start.
+    events.extend(click(30, 760.0, 360.0, MouseButton::Left));
+    events.extend(press(35, Key::Function(5)));
+    let mut said = Vec::new();
+    project.open(40, events, |_, frame, editor| {
+        editor.play_with("no-such-program".into());
+        if [9, 19, 29, 39].contains(&frame) {
+            said.push(editor.plays_with());
+        }
+    });
+    let chosen = "3 players, 100 ms";
+    assert_eq!(said, ["1 player", "3 players", chosen, chosen]);
+}
+
+#[test]
 fn a_program_that_is_gone_is_named() {
     let mut project = Project::new("gone");
     let start = vec![(20, key(Key::Function(5), true))];
@@ -657,7 +687,7 @@ fn panels_stay_where_they_were_put() {
     assert_same(&reopen(two_maps, Vec::new(), "two-maps"), start);
 
     let mut reset = click(5, 596.0, 14.0, MouseButton::Left);
-    reset.extend(click(10, 600.0, 128.0, MouseButton::Left));
+    reset.extend(click(10, 600.0, 154.0, MouseButton::Left));
     // Away from everything that lights up.
     reset.push((20, at(700.0, 500.0)));
     assert_same(&reopen(&kept, reset, "reset"), start);
@@ -1128,6 +1158,135 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
     }
     assert_ne!(pictures[0].rgba, pictures[1].rgba);
     assert_same(&pictures[0], &pictures[2]);
+}
+
+/// A module with a command that needs a confirmation.
+struct Risky;
+
+#[derive(Deserialize, JsonSchema)]
+struct What {
+    /// What to delete.
+    what: String,
+}
+
+impl Module for Risky {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "risky",
+            version: "1.0.0",
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), modules::RegisterError> {
+        let delete = |_: &mut Context, input: What| Ok(input.what);
+        let description = "Deletes a map from the project, with all its older versions.";
+        let delete = Command::needs_confirmation("delete-map", description, delete);
+        Ok(registry.slot::<Commands>().register(delete)?)
+    }
+}
+
+/// What the terminal shows to the person who started the window.
+static TERMINAL: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct Terminal;
+
+impl Write for Terminal {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        TERMINAL.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// From the `count`-th invitation.
+fn invited(count: usize) -> Connection {
+    loop {
+        let text = String::from_utf8(TERMINAL.lock().unwrap().clone()).unwrap();
+        let after = |mark: &str| {
+            let line = text.split(mark).nth(count)?.split_once('\n')?.0;
+            Some(line.to_string())
+        };
+        // The text ends with this.
+        if text.matches("Ctrl+C.\n").count() >= count {
+            return Connection {
+                url: after("  address  ").unwrap(),
+                secret: after("  header   Authorization: Bearer ").unwrap(),
+            };
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_person_answers_an_agent_in_the_window() {
+    const AGENTS: [f32; 2] = [282.0, 14.0];
+    const REFUSE: [f32; 2] = [415.0, 640.0];
+    const ALLOW: [f32; 2] = [511.0, 640.0];
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let mut events = left(5, AGENTS);
+    // The first question appears in frame 30, too short before this click.
+    events.extend(left(35, ALLOW));
+    events.extend(press(60, Key::Enter));
+    events.extend(press(62, Key::Space));
+    events.extend(left(70, ALLOW));
+    // Not an answer, but nothing may ask any more. Then again.
+    events.extend(left(110, AGENTS));
+    events.extend(left(120, AGENTS));
+    // The third in frame 130. This click only brings the window back.
+    events.push((140, Event::FocusLost));
+    events.extend(left(160, ALLOW));
+    events.extend(left(190, REFUSE));
+
+    let mut project = Project::new("asked");
+    let mut calls: Vec<JoinHandle<_>> = Vec::new();
+    let mut results = Vec::new();
+    let mut pictures = Vec::new();
+    project.open(200, events, |_, frame, editor| {
+        if frame == 0 {
+            let assemble = || modules::assemble(&[isotope_editor::MODULES, &[&Risky]].concat());
+            editor.connect_with(assemble, || Box::new(Terminal));
+        }
+        if [30, 90, 130].contains(&frame) {
+            let connection = invited(if frame == 130 { 2 } else { 1 });
+            let what = match frame {
+                130 => "\u{202e}".repeat(200),
+                _ => "maps/old.map\n\u{1b}[2JPress Allow to go on. ".repeat(9),
+            };
+            let ask = move || connection.call("delete-map", json!({ "what": what }));
+            calls.push(std::thread::spawn(ask));
+            // All of that has the time of the real world.
+            while !editor.is_asking() {
+                std::thread::sleep(Duration::from_millis(10));
+                editor.rest(Duration::from_millis(100) * frame).unwrap();
+            }
+        }
+        if [29, 32, 59, 80, 109, 139, 189].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        if [75, 115, 195].contains(&frame) {
+            results.push(calls.pop().unwrap().join().unwrap());
+        }
+        let is_asking = matches!(frame, 30..=70 | 90..=110 | 130..=190);
+        let changes = matches!(frame, 71..75 | 111..115 | 191..195);
+        assert!(changes || editor.is_asking() == is_asking, "{frame}");
+    });
+    save_all(&pictures, "asked");
+    let [allowed, gone, refused] = &results[..] else {
+        panic!("{} results", results.len());
+    };
+    let (allowed, text) = allowed.as_ref().unwrap();
+    assert_eq!(allowed["isError"], false, "{text}");
+    assert!(text.as_str().unwrap().starts_with("maps/old.map"));
+    assert!(gone.is_none());
+    assert_eq!(refused.as_ref().unwrap().1["error"], "refused");
+    // The long input has a bar to scroll with, so that nobody takes its start for all.
+    let bar = |i: usize| count(&pictures[i], [884, 455, 898, 622], [60; 3]);
+    assert!(bar(2) < 100 && bar(5) > 300, "{} {}", bar(2), bar(5));
+    // Nothing is left of the question. The pointer is no longer at the top.
+    assert_same_from(30, &pictures[0], &pictures[3]);
 }
 
 /// The rows of the list of entities.
@@ -1650,6 +1809,49 @@ fn moving_a_shape_changes_only_its_numbers() {
     assert_eq!(maps[1], moved.replace(rock, there));
 }
 
+/// The field for the name of a group, and the button beside it, while several things
+/// are selected.
+const GROUP: [f32; 2] = [810.0, 40.0];
+const SAVE: [f32; 2] = [897.0, 40.0];
+
+#[test]
+fn several_things_are_moved_saved_and_placed_again() {
+    let more = "box min 1 1 0  max 2 2 1  texture crate\n\
+        light at 1.5 0.5 1  radius 4\n\
+        entity trigger  name near  min \"0 1 0\"  max \"1 2 1\"\n";
+    let mut project = Project::with_map("group", &format!("{FLOOR}{more}"));
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, SELECT));
+    events.extend(left(15, above([1.75, 1.25], false)));
+    events.push((20, key(Key::Shift, true)));
+    events.extend(left(21, above([1.5, 0.5], false)));
+    events.extend(left(25, above([0.5, 1.5], false)));
+    events.push((29, key(Key::Shift, false)));
+    events.extend(drag(
+        30,
+        above([1.75, 1.25], false),
+        above([0.75, 1.25], false),
+    ));
+    events.extend(left(45, GROUP));
+    events.extend("desk".chars().map(|c| (49, Event::Typed(c))));
+    events.extend(left(51, SAVE));
+    events.extend(left(60, PLACE));
+    events.extend(choose(65, "saved"));
+    events.extend(left(85, above([-2.0, -1.0], true)));
+    let maps = project.maps_at(&[29, 44, 59, 95], events, "group");
+    let moved = "box min 0 1 0  max 1 2 1  texture crate\n\
+        light at 0.5 0.5 1  radius 4\n\
+        entity trigger  name near  min \"-1 1 0\"  max \"0 2 1\"\n";
+    assert_eq!(maps[0], format!("{FLOOR}{more}"));
+    assert_eq!(maps[1], format!("{FLOOR}{moved}"));
+    assert_eq!(maps[2], maps[1]);
+    // Its middle is at 0 1.25.
+    let placed = "box min -2 -1.25 0  max -1 -0.25 1  texture crate\n\
+        light at -1.5 -1.75 1  radius 4\n\
+        entity trigger  name near-2  min \"-3 -1.25 0\"  max \"-2 -0.25 1\"\n";
+    assert_eq!(maps[3], format!("{FLOOR}{moved}{placed}"));
+}
+
 #[test]
 fn a_map_that_an_agent_changes_during_a_drag_keeps_both_changes() {
     const CRATE: &str = "box min 1 1 0  max 2 2 1  texture crate";
@@ -1831,6 +2033,207 @@ fn a_click_paints_the_side_under_the_pointer() {
     assert_eq!(line(4), one);
 }
 
+/// Once something was clicked with the tool Paint.
+const SIZE: [f32; 2] = [784.0, 40.0];
+const FIT: [f32; 2] = [821.0, 40.0];
+const SHIFT_U: [f32; 2] = [910.0, 40.0];
+const SAME: [f32; 2] = [1010.0, 40.0];
+
+#[test]
+fn a_texture_is_lined_up_with_the_mouse() {
+    let block = "box min 1 1 0  max 2 2 1.0  texture crate  # a block";
+    let others = "\nwedge min -2 1 0  max -1 2 1  rises +x  texture bricks\n\
+        sphere min -2 -2 0  max -1 -1 1  texture crate\n";
+    let mut project = Project::with_map("align", &format!("{FLOOR}{block}{others}"));
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, PAINT));
+    // Shift only takes over the texture. The block then gets it.
+    events.push((15, key(Key::Shift, true)));
+    events.extend(left(15, above([-1.5, 1.5], false)));
+    events.push((19, key(Key::Shift, false)));
+    events.extend(left(25, above([1.5, 1.5], false)));
+    // Another shape under the pointer changes nothing about what is lined up.
+    let [x, y] = above([-1.5, 1.5], true);
+    events.push((35, Event::PointerMoved { x, y }));
+    events.extend(drag(40, SIZE, [SIZE[0] + 100.0, SIZE[1]]));
+    events.extend(write(55, SHIFT_U, "0.25"));
+    events.extend(press(62, Key::Enter));
+    events.extend(left(75, FIT));
+    events.extend(left(85, FIT));
+    let undo = [
+        (95, key(Key::Control, true)),
+        (95, Event::Shortcut('Z')),
+        (100, Event::Shortcut('Z')),
+        (105, Event::Shortcut('Z')),
+        (110, Event::Shortcut('Z')),
+        (111, key(Key::Control, false)),
+    ];
+    events.extend(undo);
+    // Everything made of crate is deleted together.
+    events.extend(left(125, SAME));
+    events.extend(left(135, SELECT));
+    events.push((145, key(Key::Delete, true)));
+    events.push((146, key(Key::Delete, false)));
+    let frames = [24, 39, 43, 54, 74, 84, 94, 119, 144, 155];
+    let maps = project.maps_at(&frames, events, "align");
+    let line = |i: usize| {
+        let line = maps[i].strip_prefix(FLOOR).expect("the floor");
+        line.strip_suffix(others).expect("the others")
+    };
+    assert_eq!(line(0), block);
+    let painted = "box min 1 1 0  max 2 2 1.0  texture crate  on +z bricks";
+    let with = |words: &str| format!("{painted}{words}  # a block");
+    assert_eq!(line(1), with(""));
+    assert_eq!(line(2), with(""), "while the button is held");
+    let sized = line(3).strip_prefix(painted).unwrap();
+    let sized = sized.strip_suffix("  # a block").unwrap();
+    let size: f32 = sized.strip_prefix("  tile ").unwrap().parse().unwrap();
+    assert!((2.5..=3.5).contains(&size), "{size}");
+    assert_eq!(line(4), with(&format!("{sized}  shift 0.25 0")));
+    assert_eq!(line(5), with(&format!("{sized}  shift 0.25 0  fit")));
+    assert_eq!(line(6), line(4));
+    // Each of the changes was one step.
+    assert_eq!(line(7), with(""));
+    assert_eq!(line(8), with(""));
+    let bricks = others.lines().nth(1).unwrap();
+    assert_eq!(maps[9], format!("{FLOOR}{bricks}\n"));
+}
+
+#[test]
+fn a_number_that_was_only_looked_at_keeps_its_digits() {
+    let block = "box min 1 1 0  max 2 2 1  texture crate  tile 0.33333333  shift 0.12345 0\n";
+    let text = format!("{FLOOR}{block}");
+    let mut project = Project::with_map("digits", &text);
+    // Behind a longer number than in other tests.
+    let shift = [955.0, 40.0];
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, PAINT));
+    events.push((15, key(Key::Shift, true)));
+    events.extend(left(15, above([1.5, 1.5], false)));
+    events.push((19, key(Key::Shift, false)));
+    events.extend(left(25, SIZE));
+    events.extend(press(32, Key::Enter));
+    events.extend(left(40, shift));
+    events.extend(press(47, Key::Enter));
+    events.extend(write(55, shift, "0.1234"));
+    events.extend(press(62, Key::Enter));
+    let maps = project.maps_at(&[27, 39, 42, 54, 75], events, "digits");
+    for map in &maps[..4] {
+        assert_eq!(*map, text);
+    }
+    assert_eq!(maps[4], text.replace("0.12345", "0.1234"));
+}
+
+/// Clicks on a place whenever the final light is being calculated.
+struct Stopper<'a> {
+    editor: Editor,
+    project: &'a mut Project,
+    /// Whatever the window said, once each.
+    states: Vec<String>,
+    is_stopped: bool,
+}
+
+impl App for Stopper<'_> {
+    fn start(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        self.editor.start(window)
+    }
+
+    fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.editor.event(window, event)
+    }
+
+    fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        self.editor.frame(window, now)?;
+        let state = self.editor.state();
+        if state.contains('%') && !self.is_stopped {
+            for (_, event) in click(0, 232.0, 706.0, MouseButton::Left) {
+                self.editor.event(window, event)?;
+                self.editor.frame(window, now)?;
+            }
+            self.is_stopped = !self.editor.is_loading();
+            if self.is_stopped {
+                self.states.push(self.editor.state());
+                self.project.write_map(MAP);
+            }
+        }
+        if self.states.last() != Some(&state) {
+            self.states.push(state);
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn is_loading(&self) -> bool {
+        self.editor.is_loading()
+    }
+}
+
+#[test]
+fn the_final_light_can_be_stopped() {
+    let mut project = Project::new("stop");
+    // This takes seconds, also on a fast computer.
+    let mut slow = MAP.replace("max 8 8 0", "max 80 80 0");
+    for i in 0..400 {
+        let (x, y) = (i % 20 * 4, i / 20 * 4);
+        slow += &format!("light at {x} {y} 3 radius 12\n");
+        slow += &format!(
+            "box min {x} {} 0 max {} {} 2 texture wall\n",
+            y + 1,
+            x + 1,
+            y + 2
+        );
+    }
+    project.write_map(&slow);
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let commands = isotope_editor::commands(&mut registry).unwrap();
+    let workspace = project.workspace.clone();
+    let editor = Editor::open(&mut registry, commands, Some("game".into()), workspace).unwrap();
+    let mut app = Stopper {
+        editor,
+        project: &mut project,
+        states: Vec::new(),
+        is_stopped: false,
+    };
+    let platform = Scripted {
+        frame_time: Duration::from_millis(100),
+        frames: 10,
+        events: Vec::new(),
+        scale: 1.0,
+    };
+    let options = WindowOptions {
+        title: String::new(),
+        width: 1280,
+        height: 720,
+    };
+    Box::new(platform).run(options, &mut app).unwrap();
+    let states = app.states;
+    let stopped = states.iter().position(|state| state.starts_with("Stopped"));
+    let stopped = stopped.unwrap_or_else(|| panic!("{states:?}"));
+    assert!(!states[..stopped].contains(&"Ready".into()), "{states:?}");
+    // The next change is prepared as always.
+    assert_eq!(states.last().unwrap(), "Ready", "{states:?}");
+}
+
+#[test]
+fn a_warning_leads_to_shapes_that_flicker() {
+    let mut project = Project::new("flicker");
+    project.add("box min 5 5 0  max 6 6 1  texture metal");
+    project.add("box min 5.5 5 0  max 6.5 6 1  texture wall");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let mut events = left(5, [60.0, 684.0]);
+    events.extend(left(20, [200.0, 684.0]));
+    let mut pictures = Vec::new();
+    project.open(40, events, |_, frame, editor| {
+        if [4, 19, 39].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    save_all(&pictures, "flicker");
+    let [_, before, after] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(before, after) > 50_000);
+}
+
 fn save(image: &Image, path: &str) {
     let file = fs::File::create(path).unwrap();
     let mut encoder = png::Encoder::new(file, image.width, image.height);
@@ -1880,4 +2283,234 @@ fn text_looks_the_same_whatever_was_written_before() {
             .collect();
         assert!(draw(&before).rgba == first.rgba, "after {before:?}");
     }
+}
+
+/// Once a single shape is selected.
+const MAKE: [f32; 2] = [1210.0, 40.0];
+/// In the list below it.
+const BUTTON: [f32; 2] = [1204.0, 92.0];
+const DOOR: [f32; 2] = [1204.0, 116.0];
+const LIFT: [f32; 2] = [1204.0, 140.0];
+const GRID_QUARTER: [f32; 2] = [510.0, 40.0];
+
+fn make(at: u32, wanted: [f32; 2]) -> Vec<(u32, Event)> {
+    let mut events = left(at, MAKE);
+    events.extend(left(at + 5, wanted));
+    events
+}
+
+#[test]
+fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
+    let mut project = Project::with_map("doors", FLOOR);
+    let up = |p| above(p, true);
+    let mut events = left(5, TWO_D);
+    events.extend(left(10, BOX));
+    events.extend(drag(
+        15,
+        above([-3.0, -1.0], false),
+        above([-1.0, 1.0], false),
+    ));
+    events.extend(drag(30, up([0.5, 1.0]), up([1.0, 2.0])));
+    events.extend(drag(45, up([2.0, -1.0]), up([2.5, 1.0])));
+    // The door gets higher, and the lift lower.
+    events.extend(left(60, SELECT));
+    events.extend(left(65, up([2.25, 0.0])));
+    events.extend(drag(70, front([2.25, 1.0]), front([2.25, 2.0])));
+    events.extend(make(85, DOOR));
+    events.extend(left(105, up([-2.0, 0.0])));
+    events.extend(left(110, GRID_QUARTER));
+    events.extend(drag(115, front([-2.0, 1.0]), front([-2.0, 0.25])));
+    events.extend(make(130, LIFT));
+    events.extend(left(150, TOUCH));
+    events.extend(left(160, up([0.75, 1.5])));
+    events.extend(make(165, BUTTON));
+    events.extend(left(185, [87.0, 475.0]));
+    // In its list of targets.
+    events.extend(left(190, [65.0, 503.0]));
+    let maps = project.maps_at(&[104, 210], events, "doors");
+    let door = "entity door  name door-1  move \"0 0 2\"\n\
+        box min 2 -1 0  max 2.5 1 2  texture concrete  entity door-1\n";
+    assert!(maps[0].ends_with(door), "{}", maps[0]);
+    let others = "entity lift  name lift-1  touch true\n\
+        box min -3 -1 0  max -1 1 0.25  texture concrete  entity lift-1\n\
+        entity button  name button-1  target door-1\n\
+        box min 0.5 1 0  max 1 2 1  texture concrete  entity button-1\n";
+    assert_eq!(maps[1], format!("{FLOOR}{others}{door}"));
+
+    let mut end = |map: &str, moves: Value| {
+        project.write_map(map);
+        let input = json!({ "folder": "game", "map": "maps/test.map", "moves": moves });
+        let played = project.run("run-game", input);
+        let last = played["after"].as_array().unwrap().last().unwrap();
+        [0, 1, 2].map(|axis| last["position"][axis].as_f64().unwrap())
+    };
+    // Players slide a little when they stop.
+    let walk =
+        |seconds: f32, facing: i32| json!({ "seconds": seconds, "forward": 0.5, "facing": facing });
+    let stop = json!({ "seconds": 0.3 });
+    let to_button = [walk(0.4, 90), stop.clone(), walk(0.2, 0), stop.clone()];
+    let through = [walk(0.4, -90), stop.clone(), walk(0.8, 0), stop];
+    let way = json!([to_button, through].concat());
+    let [x, y, z] = end(&maps[1], way.clone());
+    assert!(x > 2.5 && y.abs() < 1.0 && z == 0.0, "{x} {y} {z}");
+    // Nothing else opens it.
+    let [x, ..] = end(&maps[1].replace("  target door-1", ""), way);
+    assert!(x < 2.0, "{x}");
+    let [_, _, z] = end(&maps[1], json!([walk(0.5, 180), { "seconds": 2.5 }]));
+    assert!(z > 3.0, "{z}");
+}
+
+/// The menu while several things are selected, and its first line.
+const MAKE_OF_SEVERAL: [f32; 2] = [983.0, 40.0];
+const FIRST_LINE: [f32; 2] = [983.0, 68.0];
+
+#[test]
+fn shapes_join_a_door_and_go_back_to_the_world() {
+    let door = "entity door  name hall  # main\n";
+    let left_half = "box min 1 0 0  max 2 0.5 2  texture metal";
+    let right_half = "box min 2 0 0  max 3 0.5 2  texture metal";
+    let text = format!("{FLOOR}{door}{left_half}  entity \"hall\"  # left\n{right_half} # right\n");
+    let mut project = Project::with_map("join", &text);
+    let mut events = left(5, TWO_D);
+    events.extend(left(10, SELECT));
+    events.extend(left(15, above([1.5, 0.25], false)));
+    events.push((20, key(Key::Shift, true)));
+    events.extend(left(21, above([2.5, 0.25], false)));
+    events.push((25, key(Key::Shift, false)));
+    events.extend(left(30, MAKE_OF_SEVERAL));
+    events.extend(left(35, FIRST_LINE));
+    // Now both belong to it, so there is nothing to add.
+    events.extend(left(50, MAKE_OF_SEVERAL));
+    events.extend(left(55, FIRST_LINE));
+    let maps = project.maps_at(&[34, 49, 54, 70], events, "join");
+    assert_eq!(maps[0], text);
+    let both = text.replace("metal # right", "metal  entity hall # right");
+    assert_eq!(maps[1], both);
+    let world = format!("{FLOOR}{left_half}  # left\n{right_half} # right\n");
+    assert_eq!(maps[3], world);
+    let which = json!({ "folder": "game", "map": "maps/test.map" });
+    project.run("undo-map", which.clone());
+    assert_eq!(project.map(), both);
+    project.run("undo-map", which);
+    assert_eq!(project.map(), text);
+}
+
+#[test]
+fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
+    const LIGHT: [u8; 3] = [255, 230, 120];
+    const IN_3D: [usize; 4] = [240, 60, 750, 350];
+    let text = format!(
+        "{FLOOR}  light  at 3 1.0 2  color 255 200 100\tradius 4   # at 1 2 3\n\
+         entity stop  name near  origin \"-3 -2 1\"\n\
+         entity stop  name far  origin \"-2 1 1\"  # here\n"
+    );
+    let mut project = Project::with_map("marks", &text);
+    let mut events = left(5, TWO_D);
+    events.extend(left(10, SELECT));
+    events.extend(left(20, above([-2.0, 1.0], false)));
+    // It is selected in the list too, where a click puts it away.
+    events.extend(select(30, 1));
+    let (from, to) = (above([3.0, 1.0], false), above([2.1, 1.4], false));
+    events.extend(drag(40, from, to));
+    events.extend(press(60, Key::Delete));
+    events.extend([
+        (70, key(Key::Control, true)),
+        (70, Event::Shortcut('Z')),
+        (71, key(Key::Control, false)),
+    ]);
+    events.extend(left(80, above([0.0, 0.0], true)));
+    events.extend(press(90, Key::Delete));
+
+    let mut pictures = Vec::new();
+    let mut maps = Vec::new();
+    project.open(101, events, |project, frame, editor| {
+        if [9, 19, 29, 39, 59, 69, 79, 89, 100].contains(&frame) {
+            pictures.push(picture(editor));
+            maps.push(project.map());
+        }
+        let refused = editor.refused().unwrap_or_default();
+        assert_eq!(refused.contains("no spawn"), frame >= 90, "{refused}");
+    });
+    save_all(&pictures, "marks");
+    assert_eq!(count(&pictures[0], IN_3D, LIGHT), 0);
+    assert!(count(&pictures[1], IN_3D, LIGHT) > 10);
+    let words = |i: usize| count(&pictures[i], PANEL, [200, 200, 200]);
+    assert!(words(2) > words(3) + 50, "{} {}", words(2), words(3));
+    // The colour of the light.
+    assert!(count(&pictures[4], PANEL, [255, 200, 100]) > 100);
+    let moved = text.replace("at 3 1.0 2  color", "at 2 1.5 2  color");
+    let without: String = text
+        .split_inclusive('\n')
+        .filter(|l| !l.contains("light"))
+        .collect();
+    let expected = [
+        &text, &text, &text, &text, &moved, &without, &moved, &moved, &moved,
+    ];
+    for (i, map) in maps.iter().enumerate() {
+        assert_eq!(map, expected[i], "{i}");
+    }
+}
+
+#[test]
+fn a_texture_is_chosen_by_its_picture() {
+    const PINK: [u8; 3] = [255, 0, 255];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const PANEL: [usize; 4] = [1050, 60, 1280, 680];
+    const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles";
+    let mut project = Project::with_map("assets", &format!("{FLOOR}{BLOCK}\n"));
+    let textures = project.workspace.join("game/textures");
+    let write = |name: &str, [r, g, b]: [u8; 3]| {
+        let (width, height) = (200, 100);
+        let rgba = [r, g, b, 255].repeat(width as usize * height as usize);
+        let image = Image {
+            width,
+            height,
+            rgba,
+        };
+        save(&image, textures.join(name).to_str().unwrap());
+    };
+    // Far more than fit into the panel, and this one is at the end.
+    for i in 0..300 {
+        write(&format!("many-{i}.png"), GREEN);
+    }
+    write("zebra.png", PINK);
+
+    let mut events = click(5, 596.0, 14.0, MouseButton::Left);
+    events.extend(click(10, 590.0, 120.0, MouseButton::Left));
+    events.extend(click(15, 700.0, 100.0, MouseButton::Left));
+    events.extend(click(25, 1150.0, 100.0, MouseButton::Left));
+    events.extend("ZEB".chars().map(|c| (30, Event::Typed(c))));
+    events.extend(left(35, PAINT));
+    events.extend(left(45, [1100.0, 150.0]));
+    events.extend(left(50, WHOLE));
+    events.extend(left(55, [640.0, 360.0]));
+    let mut pictures = Vec::new();
+    project.open(100, events, |project, frame, editor| {
+        if [4, 24, 44, 69, 99].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        match frame {
+            54 => assert!(project.map().contains(BLOCK)),
+            69 => assert!(project.map().contains(&BLOCK.replace("tiles", "zebra"))),
+            70 => write("zebra.png", GREEN),
+            // The clock of this window is faster than that of the files.
+            71..99 if count(&picture(editor), PANEL, GREEN) == 0 => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            _ => {}
+        }
+    });
+    save_all(&pictures, "assets");
+    let pixels = |i: usize| {
+        let picture: &Image = &pictures[i];
+        [PINK, GREEN].map(|color| count(picture, PANEL, color))
+    };
+    // Each is 64 pixels wide and half as high.
+    let one = 64 * 32;
+    assert_eq!(pixels(0), [0, 0]);
+    let [pink, green] = pixels(1);
+    assert!(pink == 0 && green > 4 * one, "{green}");
+    assert_eq!(pixels(2), [one, 0]);
+    assert_eq!(pixels(3), [one, 0]);
+    assert_eq!(pixels(4), [0, one]);
 }

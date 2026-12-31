@@ -4,12 +4,14 @@
 //! Starts the game in any program that has its modules: the game itself, and the
 //! editor to try out a map.
 
+use assets::Assets;
 use audio_api::{Audio, Group};
 use camera_api::{Cameras, FIRST_PERSON};
 use content::Maps;
 use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
 use glam::Vec3;
+use hitboxes::Body;
 use map_api::{Format, Map};
 use modules::Registry;
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections};
@@ -28,6 +30,8 @@ pub struct Options {
     /// The server to join, perhaps with `#` and the fingerprint of its key.
     /// Without one, the player plays alone.
     pub connect: Option<String>,
+    /// A server on this computer to join instead, from [`host`]. Nothing is encrypted.
+    pub local_server: Option<SocketAddr>,
     /// Where to remember the keys of servers.
     pub user_folder: Option<PathBuf>,
     /// The maps of a project, or the built-in ones.
@@ -101,7 +105,10 @@ pub fn start(
     let (view_scripts, _) = view_scripts::load(&maps, registry);
     let mut companion: Option<Companion> = None;
     let mut pitch = 0.0;
-    let (transport, server) = if let Some(connect) = &options.connect {
+    let (transport, server) = if let Some(server) = options.local_server {
+        let OnlineNetwork(network) = registry.take()?;
+        (network.open(ANY_LOCAL)?, server)
+    } else if let Some(connect) = &options.connect {
         let OnlineNetwork(network) = registry.take()?;
         let SecureConnections(secure) = registry.take()?;
         let (host, fingerprint) = match connect.split_once('#') {
@@ -123,18 +130,14 @@ pub fn start(
         (secure.join(transport, wanted)?, server)
     } else {
         let LocalNetwork(network) = registry.take()?;
-        let (entity_types, _) = maps.entity_types(registry);
-        let map = options.map.as_deref().unwrap_or(maps.start());
-        let loaded = maps.load(map_format, physics, map)?;
-        let (mut local, address) =
-            local_server(network.as_ref(), physics, entity_types, map, loaded, 1)?;
-        local.set_player_body(hitboxes::Body::load(&assets));
-        local.set_weapons(weapons.clone());
-        if let Some(place) = options.place
-            && local.start_first(place.eye, place.yaw)
-        {
-            pitch = place.pitch;
-        }
+        let game = Hosted {
+            map: options.map.as_deref(),
+            place: options.place,
+            max_players: 1,
+        };
+        let loaded = (map_format, physics, &assets);
+        let (mut local, address, up) = serve(registry, network.as_ref(), &maps, loaded, game)?;
+        pitch = up;
         companion = Some(Box::new(move |now| {
             local.update(now);
         }));
@@ -165,6 +168,47 @@ pub fn start(
         client.start_trial();
     }
     Ok(client)
+}
+
+/// What a server inside this program is for.
+pub struct Hosted<'a> {
+    /// Instead of the map that opens first.
+    pub map: Option<&'a str>,
+    /// Where the first player starts instead of a spawn, if there is room.
+    pub place: Option<Place>,
+    pub max_players: usize,
+}
+
+/// A server for players on this computer, with everything that the modules and the
+/// project add. Also returns its address, and how far up the first player looks.
+pub fn host(
+    registry: &mut Registry,
+    network: &dyn Network,
+    maps: &Maps,
+    game: Hosted,
+) -> Result<(Server, SocketAddr, f32), Box<dyn Error>> {
+    let (format, physics) = (registry.take()?, registry.take()?);
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    serve(registry, network, maps, (format, physics, &assets), game)
+}
+
+fn serve(
+    registry: &mut Registry,
+    network: &dyn Network,
+    maps: &Maps,
+    (format, physics, assets): (Format, physics_api::Backend, &Assets),
+    game: Hosted,
+) -> Result<(Server, SocketAddr, f32), Box<dyn Error>> {
+    let (entity_types, _) = maps.entity_types(registry);
+    let map = game.map.unwrap_or(maps.start());
+    let loaded = maps.load(format, physics, map)?;
+    let players = game.max_players;
+    let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
+    server.set_player_body(Body::load(assets));
+    server.set_weapons(maps.weapons().0);
+    let place = game.place;
+    let place = place.filter(|place| server.start_first(place.eye, place.yaw));
+    Ok((server, address, place.map_or(0.0, |place| place.pitch)))
 }
 
 /// Those that the project allows. That is first person only unless it says

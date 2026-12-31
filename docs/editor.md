@@ -20,22 +20,46 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Use shortcuts on another keyboard | They go by the letter on the key. The keys to fly go by their position, so that they are next to each other on every keyboard. |
 | Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
+| Allow or refuse a command of an agent that can't be undone | Click **Allow** or **Refuse** in [the question](agents.md#allow-or-refuse-a-command) near the bottom of the window. Without an answer, it is refused. |
 | Open another map | Click it in the list |
 | Open another project | Click it under **Project**, which lists those in the same workspace |
 | Make a project | Click **Project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
 | Look at an entity | Click it in the list. That shows its [properties](#change-an-entity), and moves the camera to it if it has shapes. |
+
+## While the light is calculated
+
+The final light of a large map takes a while. You can go on working meanwhile, and a new change starts it again.
+
+- If only lights changed, you see them in their new place in less than a second in a map such as `examples/test-level`. Until the final light is ready, two things stay as they were: the light that other surfaces reflect, and the light on whatever moves.
+- After any other change, a coarse light comes first.
+- The bottom of the window says how much of the final light is done. **Stop** ends the work, and the window then says that the light is not final. The next change starts it again, and so does opening the project again.
+- With the final light, **Warnings** at the bottom also lists shapes that flicker because their faces are in the same place. Click one to move the camera there. [`compile-map`](commands.md) lists the same ones, and says if the map is open to the outside.
 
 ## Try out the map
 
 Press F5, or click **Play**. The game opens in a window of its own, on the open map and where the camera is. If the camera is closer to the floor than the eyes of a player, you stand on that floor. If there is no room, such as in a wall or outside, you appear at a player start.
 
 - Escape frees the mouse, and pressing it again closes the game. You can also close its window. Playing never changes the file of the map.
-- The editor stays open meanwhile, and you or an agent can go on working there. A game that runs keeps the map it started with. Only one runs at a time, and it closes with the editor.
+- The editor stays open meanwhile, and you or an agent can go on working there. A game that runs keeps the map it started with. Only one test runs at a time, and it closes with the editor, even if the editor crashes.
 - If the game ends with an error, the bottom of the editor says why. A crash of the game can't take the editor with it, because the game is a program of its own.
 - It has the same parts and settings as the finished game. On Linux, it has no sound: the commands of the editor must also work on servers, which have no library for that. To hear the map, use `isotope-game --project my-game`.
 - It starts in about a second if this computer has kept the light of the map. The editor calculates that whenever the map changes, so wait until the bottom of the window says "Ready".
 
 Coding agents use [`run-game`](commands.md), which starts anywhere with `--start`.
+
+### With several players or a bad connection
+
+The menu to the left of **Play** says how the next game starts. The choice stays until you close the editor.
+
+- **Players:** up to 4. Each gets a window. The first one is larger, and starts where the camera is; the others start at the player starts of the map. Click into a window to play in it. The others go on meanwhile.
+- **Delay:** how long packets take to the server and back, as if it was far away. Every player has it.
+- **Packets lost:** the share that never arrives, in each direction.
+
+Closing the first window ends the test for everyone. Closing another one only takes that player out of the game. If the game of another player failed, the editor says so at the end of the test.
+
+A map needs a free player start for each player. Otherwise some appear inside each other, and see little until they walk apart.
+
+Only programs on this computer can reach the server of the test. Its packets are not encrypted.
 
 ## Change an entity
 
@@ -55,7 +79,7 @@ Coding agents can change the map meanwhile. Your change is then made on top of t
 
 A script that you save or add counts at once. You don't have to open the project again to use its types.
 
-Lights and the places where players start can't be selected yet. Change those in the text of the map.
+The panel also shows the colour, brightness and radius of a light that is [selected with the mouse](#move-lights-player-starts-and-entities). Change those in the text of the map.
 
 ## Arrange the panels
 
@@ -103,12 +127,60 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 2. Click on a surface in the 3D view, or anywhere in a 2D view. White lines show where it will go.
 3. Click **Place** again to put the tool away.
 
-- The list has lights, player starts, and all types of entities that need no shapes, also those of modules and of the project's scripts. A new script appears there as soon as its file is saved.
+- The list has lights, player starts, all types of entities that need no shapes, also those of modules and of the project's scripts, and [saved groups](#use-something-again). A new script appears there as soon as its file is saved.
 - Everything goes to a grid of 0.25 metres. On a surface, only the directions along it do.
 - A 2D view does not show how high or how deep something is. So it gets that from the last place, and at first from the first player start. From above, a light hangs 2 metres higher than that.
 - An entity gets a name that is still free, such as `trigger-1`. One with an area, such as a `trigger`, gets 1 metre in each direction.
 - A type without a place, such as `relay`, `stop` or `music`, is only added to the map and the list of entities, wherever you click.
 - Each click adds one line to the map, after the last shape, entity or player start. Undo takes it back. If a player has no room at a new start, the bottom of the window says so, and nothing changes.
+
+## Move lights, player starts and entities
+
+Choose **Select** in the tool bar. While a tool is chosen, the 3D view also shows the marks of the 2D views: yellow for lights, green for player starts, and blue for entities that have a place but no shapes. They can be seen through walls.
+
+| To | Do this |
+|---|---|
+| Select one | Click its mark. Marks come before shapes, and another click selects what is under it. |
+| Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
+| Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
+| Delete it | Select it and press Delete, or Backspace |
+
+- In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
+- A selected entity is also selected in the list, so **Properties** shows it. The same goes for the entity of a selected shape.
+- An area, such as that of a `trigger`, has its mark in the middle, and keeps its size.
+- A spotlight that moves still shines at the same place, `toward`. If it is copied, or moved together with something else, that place moves too.
+- The last player start can't be deleted, because nobody could join. The bottom of the window says so.
+
+Each change is one step to undo, and leaves the comment and everything else in the line.
+
+## Change several things together
+
+Choose **Select**, click the first thing, and then hold Shift and click others: shapes, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
+
+| To | Do this |
+|---|---|
+| Move all of them | Drag one of them, without Shift. Nothing is resized while several are selected. |
+| Copy them | Click **Copy**. The copies are placed next to all of them, towards +X, and are selected. |
+| Delete them | Press Delete, or Backspace |
+| Select only one again | Click it without Shift |
+
+- Each of these is one step to undo.
+- A click with Shift takes what is in front. To reach what is under it, start with that one, by clicking until it is selected.
+- **Properties** shows the entity that comes last in the selection.
+- A copied entity gets a name that is still free. Links between the copies lead to the copies, and all others stay as they are.
+- A shape of an entity, such as a door, is selected alone. Its copy belongs to the same entity. To get a second door, save it as a group.
+- If someone else changes one of the things while you drag, nothing moves.
+
+## Use something again
+
+A group is a part of a map in a file of its own, such as a table with a lamp, or a door with its button. You can place it in every map of the project.
+
+1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too.
+2. Write a name next to **Copy** and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
+3. Choose **Place**, and choose the group from the list. It is at the end, and the search finds all groups with `saved`.
+4. Click where the middle of its lower side goes.
+
+Entities get names that are still free, and links between them follow. Each placed group is one step to undo. Its lines then belong to the map, so changing the file of the group later doesn't change them. [The format of groups](maps.md#groups) explains the file. To replace or remove a group, delete its file.
 
 ## Problems of entities
 
@@ -127,21 +199,28 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | To | Do this |
 |---|---|
 | Make a box | Choose **Box** and drag from one corner to the other. In a 2D view, the box is as deep as the last one that you made or changed, and at the same place; the first goes from 0 to 1. In the 3D view, it stands on the surface where you start. |
-| Choose its texture | Write the name next to **Texture**, or click **In this map** to choose one that the map already has |
+| Choose its texture | Write the name next to **Texture**, or click **In this map** to choose one that the map already has, or [click its picture](#choose-a-texture-by-its-picture) |
 | Paint a side | Choose **Paint** and a texture, and click the side in the 3D view. In a 2D view, it is the one that faces you. With **Whole shape**, all sides get the texture. |
+| Take over a texture | With **Paint**, hold Shift and click a side that has it |
+| Line up a texture | With **Paint**, click the shape, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. **Fit** stretches the texture over each side once. |
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
+| Select several | [Hold Shift](#change-several-things-together) and click them |
+| Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
 | Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
+| Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
 | Cut a box in two | Choose **Cut**, click the box if it is not selected yet, and drag a line across it in a 2D view. It is cut along the grid, where you started, and straight across even if the line is not quite straight. |
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
-Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole.
+Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
 
-All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet.
+**Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own. While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
+
+All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 
 A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
 
@@ -151,9 +230,38 @@ Only boxes without `turn`, `pitch` or `roll` can become hollow or be cut. The pa
 
 The window can't cut at an angle yet.
 
+## Build doors, lifts and buttons
+
+1. Build the shapes, choose **Select** and click one. Hold Shift to select more.
+2. Click **Make entity** and choose what they become. The list has all types that need shapes, also those of modules and of the project's scripts. Point at one to read what it does.
+3. **Properties** now shows the new entity. For a button, click the button beside `target` and tick the door that it opens.
+
+| To | Do this |
+|---|---|
+| Add shapes to an entity | Select one of its shapes, and the new ones with Shift. Then click **Make entity**, **Add to** and its name. |
+| Take shapes out of their entity | Select them and click **Make entity**, **Back to the world** |
+
+- The entity gets a name that is still free, such as `door-1`, and its line comes before that of its first shape.
+- A door opens upwards by its own height. If the shapes are lower than 1 metre, such as those of a lift, `move` keeps the default of the type.
+- Shapes that belong to another entity leave it. An entity that needs shapes and has none left is removed. If something still names it, [the list of problems](#problems-of-entities) says so.
+- Each of these is one step to undo, and keeps the comments of the shapes.
+- Lights and other things without shapes that are also selected stay as they are, and are then no longer selected.
+
+## Choose a texture by its picture
+
+Open **Panels**, **Assets**. The panel shows every material and texture that a map of the project can use, also those of its packages and of the engine, sorted by name.
+
+- Write a part of the name into the field at the top to find one.
+- Click a picture to use it with **Box** and **Paint**. The one in use is blue.
+- Point at a picture to read which file it comes from.
+- A file that you add or change appears by itself. One that is missing or broken has magenta and black squares.
+- A material hides a texture with the same name, as in a map. The picture shows only its texture, without its glow or movement.
+
+It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-and-missing-files) lists them, and says what nothing uses.
+
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `trial.rs` starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials for the panel **Assets**, which is in `crates/asset_browser`: on a thread of its own, only while such a panel is in view, and only the pictures that can be seen. It keeps small copies of at most about a thousand. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

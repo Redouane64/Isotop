@@ -6,6 +6,7 @@
 use content::Maps;
 use modules::Module;
 use net_api::{OnlineNetwork, SecureConnections};
+use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
 use std::net::SocketAddr;
@@ -96,10 +97,11 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let OnlineNetwork(network) = registry.take()?;
     let SecureConnections(secure) = registry.take()?;
     let names = modules::names(MODULES);
+    let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
     let maps = Maps {
         project: options
             .project
-            .map(|folder| project::open(&folder, &names))
+            .map(|folder| packages::open(&folder, &names, &endings))
             .transpose()?,
     };
     let map_name = options.map.unwrap_or_else(|| maps.start().into());

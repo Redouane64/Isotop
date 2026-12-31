@@ -1,0 +1,14 @@
+[package]
+name = "asset_browser"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "view"
+
+[dependencies]
+editor_api.workspace = true
+modules.workspace = true

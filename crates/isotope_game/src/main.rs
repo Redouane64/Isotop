@@ -5,7 +5,9 @@
 
 use content::Maps;
 use isotope_game::{MODULES, Options, start};
+use modules::Registry;
 use platform_api::{Platform, WindowOptions};
+use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
 use std::path::PathBuf;
@@ -65,10 +67,11 @@ fn arguments(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
 }
 
 /// Adds the project, and the settings of the player and this computer.
-fn options(arguments: Arguments) -> Result<Options, project::Error> {
+fn options(arguments: Arguments, registry: &mut Registry) -> Result<Options, project::Error> {
     let names = modules::names(MODULES);
+    let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
     let folder = arguments.project.map(PathBuf::from);
-    let project = folder.map(|folder| project::open(&folder, &names));
+    let project = folder.map(|folder| packages::open(&folder, &names, &endings));
     let options = Options::with_settings(Maps {
         project: project.transpose()?,
     })?;
@@ -81,8 +84,8 @@ fn options(arguments: Arguments) -> Result<Options, project::Error> {
 }
 
 fn run(arguments: Arguments, diagnostics: &diagnostics::Diagnostics) -> Result<(), Box<dyn Error>> {
-    let options = options(arguments)?;
     let mut registry = modules::assemble(MODULES)?;
+    let options = options(arguments, &mut registry)?;
     let platform: Box<dyn Platform> = registry.take()?;
     let facts = diagnostics.clone();
     let mut client = start(&mut registry, options, move |renderer| {

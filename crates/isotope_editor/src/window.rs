@@ -9,47 +9,54 @@ mod flat;
 mod follow;
 mod links;
 mod look;
+mod pictures;
+mod play_menu;
 mod properties;
+mod question;
 mod tool;
-mod trial;
 mod views;
 
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
-use crate::serve::serve;
+use crate::serve::{Assemble, Session, serve};
+use crate::trial::Trial;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
-use editor_api::{MenuEntries, Open, Panels, Request, Tools};
-use follow::{News, Work};
+use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
+use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
 use links::Known;
 use look::{Bounds, Look};
-use map_api::{Entity, Map};
+use map_api::{Entity, Map, Mover};
+use mcp::Question;
 use modules::Registry;
 use physics_api::PlayerState;
+use pictures::Pictures;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
+use play_menu::PlayMenu;
 use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
 use properties::Properties;
+use question::Asked;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
 use script_api::MAX_SOURCE_BYTES;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use tool::{Hand, Sight};
-use trial::Trial;
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
     self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
     Stroke, TextEdit,
 };
-use views::{ENTITY, LINE, REACH, SELECTED, Views};
+use views::{ENTITY, LINE, REACH, SELECTED, Views, draw_marks};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -98,7 +105,13 @@ pub struct Editor {
     shown: Shown,
     scene: Option<Scene>,
     work: Option<Work>,
+    last_light: LastLight,
     agents: Option<Agents>,
+    /// What agents can use, and where the secret is shown.
+    assemble: Assemble,
+    terminal: fn() -> Box<dyn Write>,
+    /// Another window was in front, and no click has brought this one back yet.
+    is_away: bool,
     /// This program, which can also play.
     program: PathBuf,
     trial: Option<Trial>,
@@ -115,6 +128,8 @@ struct Shown {
     new_folder: String,
     new_author: String,
     maps: Vec<String>,
+    /// Parts of maps that were saved.
+    groups: Vec<String>,
     /// The open map.
     name: String,
     /// Of the version that is shown or being prepared.
@@ -131,6 +146,11 @@ struct Shown {
     map_revision: String,
     map_text: String,
     entity: Option<usize>,
+    /// The line of what is selected with the tool.
+    line: Option<usize>,
+    /// The map is new, and `entity` was that of `line` before. The shapes there can
+    /// now belong to another.
+    follows_line: bool,
     /// About the entities of `map`.
     known: Known,
     properties: Properties,
@@ -144,11 +164,15 @@ struct Shown {
     refused: Option<String>,
     /// The last command, and what it answered.
     result: Option<(String, String)>,
-    warnings: Vec<String>,
+    warnings: Vec<Warning>,
     preparing: Option<&'static str>,
+    /// How much of the final light is calculated, meanwhile.
+    percent: Option<u32>,
     agents: &'static str,
     /// Whether someone tries out a map.
     is_playing: bool,
+    play_menu: PlayMenu,
+    pictures: Pictures,
 }
 
 /// What modules add.
@@ -165,6 +189,8 @@ struct Added {
 struct Agents {
     goes_on: Arc<AtomicBool>,
     news: Receiver<Result<(), Error>>,
+    questions: Receiver<Question>,
+    asked: Option<Asked>,
 }
 
 impl Drop for Agents {
@@ -184,6 +210,7 @@ enum Ask {
     OpenProject(String),
     CreateProject,
     LookAt(Bounds),
+    StopLight,
     LetAgentsConnect(bool),
 }
 
@@ -226,6 +253,7 @@ impl Opened {
     }
 }
 
+const FINAL_LIGHT: &str = "Preparing the final light";
 const NO_AGENTS: &str = "Agents can't connect.";
 
 impl Editor {
@@ -284,6 +312,7 @@ impl Editor {
                 new_folder: String::new(),
                 new_author: String::new(),
                 maps: Vec::new(),
+                groups: Vec::new(),
                 name: map,
                 revision: String::new(),
                 text: String::new(),
@@ -294,6 +323,8 @@ impl Editor {
                 map_revision: String::new(),
                 map_text: String::new(),
                 entity: None,
+                line: None,
+                follows_line: false,
                 known: Known::default(),
                 properties: Properties::default(),
                 changed: None,
@@ -303,12 +334,19 @@ impl Editor {
                 result: None,
                 warnings: Vec::new(),
                 preparing: None,
+                percent: None,
                 agents: NO_AGENTS,
                 is_playing: false,
+                play_menu: PlayMenu::default(),
+                pictures: Pictures::default(),
             },
             scene: None,
             work: None,
+            last_light: LastLight::default(),
             agents: None,
+            assemble: || modules::assemble(crate::MODULES),
+            terminal: || Box::new(io::stdout()),
+            is_away: false,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
         })
@@ -319,13 +357,35 @@ impl Editor {
         self.program = program;
     }
 
+    /// Gives agents the commands of other modules, and shows the secret elsewhere, for
+    /// tests.
+    pub fn connect_with(&mut self, assemble: Assemble, terminal: fn() -> Box<dyn Write>) {
+        (self.assemble, self.terminal) = (assemble, terminal);
+    }
+
     pub fn is_playing(&self) -> bool {
         self.trial.is_some()
+    }
+
+    /// How the next game is played, as the menu beside Play says it.
+    pub fn plays_with(&self) -> String {
+        self.shown.play_menu.title()
+    }
+
+    /// Whether it shows a question about a command of an agent.
+    pub fn is_asking(&self) -> bool {
+        let agents = self.agents.as_ref();
+        agents.is_some_and(|agents| agents.asked.is_some())
     }
 
     /// What went wrong last, as the bottom of the window says it.
     pub fn refused(&self) -> Option<&str> {
         self.shown.refused.as_deref()
+    }
+
+    /// What it is doing, as the bottom of the window says it.
+    pub fn state(&self) -> String {
+        self.shown.doing()
     }
 
     /// The last picture, for tests and coding agents.
@@ -356,6 +416,7 @@ impl Editor {
             self.keep();
         }
         is_new |= self.follow_trial();
+        is_new |= self.shown.pictures.follow();
         Ok(self.follow()? || is_new)
     }
 
@@ -365,13 +426,8 @@ impl Editor {
         let Some(project) = shown.project.as_ref().filter(|_| self.trial.is_none()) else {
             return;
         };
-        let started = Trial::start(
-            &self.program,
-            &shown.workspace,
-            project,
-            &shown.name,
-            &self.look,
-        );
+        let input = shown.play_menu.input(project, &shown.name, &self.look);
+        let started = Trial::start(&self.program, &shown.workspace, "play-map", &input);
         match started {
             Ok(trial) => self.trial = Some(trial),
             Err(error) => shown.refused = Some(format!("the game can't start: {error}")),
@@ -405,6 +461,7 @@ impl Editor {
         if let Some(project) = &maps.project {
             // Also counts if the map can't be read below.
             self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
+            self.is_outdated |= replace(&mut shown.groups, project.group_names()?);
             scripts = revision_of_scripts(project);
         }
         let file = maps.read(&shown.name)?;
@@ -439,6 +496,7 @@ impl Editor {
             project.clone(),
             shown.name.clone(),
             shown.new.clone(),
+            self.last_light.clone(),
         )?);
         Ok(true)
     }
@@ -524,14 +582,15 @@ impl Editor {
                     self.take_map(map, revision, text);
                     let shown = &mut self.shown;
                     shown.changed = changed;
-                    shown.warnings = mistakes;
+                    shown.warnings = mistakes.into_iter().map(Warning::from).collect();
                     shown.preparing = Some("Preparing a preview");
                 }
+                News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
                     let problems = contents.problems().into_iter();
                     let problems = problems.map(|(file, error)| format!("{file}: {error}"));
                     if matches!(quality, Quality::Preview) {
-                        shown.warnings.extend(problems);
+                        shown.warnings.extend(problems.map(Warning::from));
                     }
                     if let Some(renderer) = &mut self.renderer {
                         let renderer = renderer.as_mut();
@@ -541,7 +600,7 @@ impl Editor {
                         }
                     }
                     shown.broken = None;
-                    shown.preparing = Some("Preparing the final light");
+                    shown.preparing = Some(FINAL_LIGHT);
                     if matches!(quality, Quality::Full) {
                         shown.preparing = None;
                         self.work = None;
@@ -554,9 +613,20 @@ impl Editor {
                 }
             }
         }
-        let Some(agents) = &self.agents else {
+        let is_final = self.shown.preparing == Some(FINAL_LIGHT);
+        let percent = self.work.as_ref().filter(|_| is_final).map(Work::percent);
+        is_new |= replace(&mut self.shown.percent, percent);
+        let Some(agents) = &mut self.agents else {
             return Ok(is_new);
         };
+        // The server withdraws a question when its agent goes or the time is up.
+        is_new |= agents.asked.take_if(|asked| !asked.is_open()).is_some();
+        if agents.asked.is_none()
+            && let Ok(question) = agents.questions.try_recv()
+        {
+            agents.asked = Some(Asked::new(question));
+            is_new = true;
+        }
         match agents.news.try_recv() {
             Ok(Ok(())) => self.shown.agents = "Agents can connect. The terminal says how.",
             Ok(Err(error)) => {
@@ -576,19 +646,32 @@ impl Editor {
         };
         let goes_on = Arc::new(AtomicBool::new(true));
         let (sender, news) = channel();
+        let (asker, questions) = channel();
         let going_on = goes_on.clone();
-        let workspace = self.shown.workspace.clone();
+        let session = Session {
+            project,
+            workspace: self.shown.workspace.clone(),
+            json: false,
+            assemble: self.assemble,
+        };
+        let terminal = self.terminal;
         let work = move || {
             let on_start = || drop(sender.send(Ok(())));
+            let ask = |question| drop(asker.send(question));
             let goes_on = || going_on.load(Relaxed);
-            if let Err(error) = serve(&project, workspace, false, on_start, goes_on) {
+            if let Err(error) = serve(session, &mut terminal(), on_start, ask, goes_on) {
                 let _ = sender.send(Err(error));
             }
         };
         let thread = std::thread::Builder::new().name("agents".into());
         thread.spawn(work)?;
         self.shown.agents = "Starting";
-        self.agents = Some(Agents { goes_on, news });
+        self.agents = Some(Agents {
+            goes_on,
+            news,
+            questions,
+            asked: None,
+        });
         Ok(())
     }
 
@@ -626,6 +709,7 @@ impl Editor {
         self.docking = opened.docking;
         self.shown.maps.clear();
         self.shown.project = Some(project);
+        self.shown.pictures = Pictures::default();
         self.set_title(window);
         Ok(())
     }
@@ -680,7 +764,7 @@ impl Editor {
                 shown.revision.clear();
                 shown.lines.clear();
                 shown.map = None;
-                shown.entity = None;
+                (shown.entity, shown.line) = (None, None);
                 shown.known = Known::default();
                 shown.properties = Properties::default();
                 shown.changed = None;
@@ -702,6 +786,11 @@ impl Editor {
                     self.look.at(map, bounds);
                     self.views.look_at(bounds);
                 }
+            }
+            Ask::StopLight => {
+                self.work = None;
+                self.shown.percent = None;
+                self.shown.preparing = Some("Stopped before the final light");
             }
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
         }
@@ -742,6 +831,12 @@ impl App for Editor {
                 return Ok(Flow::Exit);
             }
             Event::PointerMoved { x, y } => self.pointer = egui::pos2(x, y),
+            // It only brings the window to the front, wherever it lands.
+            Event::MouseButton { pressed: true, .. } if std::mem::take(&mut self.is_away) => {
+                if let Some(asked) = self.agents.as_mut().and_then(|a| a.asked.as_mut()) {
+                    asked.wait_again();
+                }
+            }
             Event::MouseButton {
                 button: MouseButton::Right,
                 pressed,
@@ -754,6 +849,7 @@ impl App for Editor {
             }
             Event::MouseMoved { dx, dy } if self.look.is_on => self.look.turn(dx, dy),
             Event::FocusLost => {
+                self.is_away = true;
                 self.look_around(window, false);
                 self.held.clear();
             }
@@ -820,8 +916,10 @@ impl App for Editor {
         let (shown, free, scale) = (&mut self.shown, &mut self.free, window.scale());
         let (views, look, docking) = (&mut self.views, &self.look, &mut self.docking);
         let (added, size) = (&mut self.added, self.size);
+        let mut asked = self.agents.as_mut().and_then(|a| a.asked.as_mut());
         let camera = camera(look.eye, look.yaw, look.pitch);
         let overlay = self.egui.show(renderer, size, scale, now, |ui| {
+            shown.pictures.upload(ui.ctx());
             if shown.project.is_none() {
                 return shown.start_page(ui, &mut asks);
             }
@@ -842,7 +940,13 @@ impl App for Editor {
                 }
                 _ => shown.panel(ui, pane, &mut asks),
             });
+            if let Some(asked) = &mut asked {
+                asked.show(ui, now);
+            }
         })?;
+        if let Some(project) = &shown.project {
+            shown.pictures.go_on(&shown.workspace, project)?;
+        }
         let area = self.docking.has_2d_views.then(|| {
             let egui::Rect { min, max } = self.free;
             [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
@@ -884,14 +988,14 @@ impl App for Editor {
         }
         let checked = self.checked_at.unwrap_or(now);
         let mut rest = (checked + CHECK).saturating_sub(now);
-        if self.work.is_some() {
+        if self.is_loading() {
             rest = rest.min(CHECK_WORK);
         }
         Ok(self.egui.rest(now).map_or(rest, |due| rest.min(due)))
     }
 
     fn is_loading(&self) -> bool {
-        self.work.is_some()
+        self.work.is_some() || self.shown.pictures.is_loading()
     }
 }
 
@@ -914,13 +1018,14 @@ impl Shown {
                     ui.checkbox(&mut docking.has_2d_views, "2D views");
                     self.projects(ui, asks);
                     self.play_button(ui, asks);
+                    self.play_menu.show(ui);
                 });
             });
         });
         if !added.tools.0.is_empty() {
             Panel::top("tools").show(ui, |ui| self.tool_bar(ui, added, asks));
         }
-        Panel::bottom("state").show(ui, |ui| self.state(ui));
+        Panel::bottom("state").show(ui, |ui| self.state(ui, asks));
     }
 
     fn play_button(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -972,6 +1077,8 @@ impl Shown {
             text: &self.map_text,
             revision: &self.map_revision,
             entity_types: &self.known.types,
+            groups: &self.groups,
+            library: &self.pictures,
         }
     }
 
@@ -1020,13 +1127,28 @@ impl Shown {
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
             let mut requests = Vec::new();
+            let before = tool.selected(&open);
             for mouse in &mouse {
                 tool.mouse(mouse, &open, &mut requests);
             }
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
+            let line = tool.selected(&open);
+            let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
+            let follows = std::mem::take(&mut self.follows_line) && line.is_some();
+            if follows || mouse.iter().any(is_click) && before.or(line).is_some() {
+                self.entity = line.and_then(|line| entity_on(&map, line));
+                // The panels were perhaps drawn before.
+                ui.ctx().request_repaint();
+            }
+            self.line = line;
+        } else {
+            self.line = None;
         }
         let painter = ui.painter().with_clip_rect(rest);
+        if added.chosen.is_some() {
+            draw_marks(&painter, &sight, &map);
+        }
         for line in &lines {
             canvases.iter().for_each(|canvas| canvas.line(line, LINE));
             if let Some(ends) = sight.cut(line) {
@@ -1142,7 +1264,15 @@ impl Shown {
         }
     }
 
-    fn state(&self, ui: &mut egui::Ui) {
+    fn doing(&self) -> String {
+        let doing = self.preparing.unwrap_or("Ready");
+        match self.percent {
+            Some(percent) => format!("{doing}: {percent}%"),
+            None => doing.into(),
+        }
+    }
+
+    fn state(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         self.errors(ui);
         if let Some((command, result)) = &self.result {
             ui.collapsing(format!("Result of {command}"), |ui| {
@@ -1156,13 +1286,23 @@ impl Shown {
                 let list = ScrollArea::vertical().max_height(120.0);
                 list.show(ui, |ui| {
                     for warning in &self.warnings {
-                        ui.label(warning);
+                        let Some(place) = warning.place else {
+                            ui.label(&warning.text);
+                            continue;
+                        };
+                        if ui.selectable_label(false, &warning.text).clicked() {
+                            asks.push(Ask::LookAt(place));
+                        }
                     }
                 });
             });
         }
         ui.horizontal(|ui| {
-            ui.label(self.preparing.unwrap_or("Ready"));
+            ui.label(self.doing());
+            // As high as the text, so that nothing moves.
+            if self.percent.is_some() && ui.small_button("Stop").clicked() {
+                asks.push(Ask::StopLight);
+            }
             if self.is_playing {
                 ui.strong("The game is running");
             }
@@ -1235,6 +1375,15 @@ fn revision_of_scripts(project: &Project) -> String {
 /// Returns whether that changes anything.
 fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
     std::mem::replace(old, new) != *old
+}
+
+/// The entity of a line, or of the shape there.
+fn entity_on(map: &Map, line: usize) -> Option<usize> {
+    let mut movers = map.movers.iter();
+    let own = |mover: &&Mover| mover.brushes.iter().any(|b| b.line == Some(line));
+    let with_shape = movers.find(own).map(|mover| mover.entity);
+    let mut entities = map.entities.iter();
+    with_shape.or_else(|| entities.position(|entity| entity.line == Some(line)))
 }
 
 /// What the list and the 2D views call an entity.

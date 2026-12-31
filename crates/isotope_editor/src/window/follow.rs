@@ -2,19 +2,21 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Prepares a new version of a map beside the window: first in a coarse light,
-//! so that a change shows up soon, and then as the game shows it.
+//! so that a change shows up soon, and then as the game shows it. If only lights
+//! moved, their light moves in the last version instead, which is much faster.
 
 use super::links::Known;
 use super::look::Bounds;
-use crate::maps::{Loaded, Quality, load};
+use crate::maps::{Loaded, Quality, flickers, load};
 use commands::Error;
 use game_client::loading::Contents;
 use map_api::{Brush, Map};
-use map_build::Settings;
+use map_build::{Lit, Settings};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub enum News {
@@ -27,10 +29,27 @@ pub enum News {
         mistakes: Vec<String>,
         known: Known,
     },
+    /// What is wrong with the shapes, before the final light.
+    Warnings(Vec<Warning>),
     Contents(Box<Contents>, Quality),
     /// The last news.
     Failed(String),
 }
+
+pub struct Warning {
+    pub text: String,
+    /// Where it is in the map, if it is there.
+    pub place: Option<Bounds>,
+}
+
+impl From<String> for Warning {
+    fn from(text: String) -> Self {
+        Self { text, place: None }
+    }
+}
+
+/// The last light that was calculated, for the next version of the map.
+pub type LastLight = Arc<Mutex<Option<Arc<Lit>>>>;
 
 /// How long to wait before the map is read once more.
 const AGAIN: Duration = Duration::from_millis(250);
@@ -38,7 +57,8 @@ const AGAIN: Duration = Duration::from_millis(250);
 /// Stops soon after it is dropped.
 pub struct Work {
     news: Receiver<News>,
-    _wanted: Arc<()>,
+    /// Of the light that is being calculated.
+    percent: Arc<AtomicU32>,
 }
 
 impl Work {
@@ -48,22 +68,37 @@ impl Work {
         project: String,
         map: String,
         new: HashSet<usize>,
+        last_light: LastLight,
     ) -> Result<Self, Error> {
         let (sender, news) = channel();
-        let wanted = Arc::new(());
-        let still = Arc::downgrade(&wanted);
-        let is_wanted = move || still.strong_count() > 0;
+        let percent = Arc::new(AtomicU32::new(0));
+        let shown = Arc::downgrade(&percent);
+        let on_progress = move |share: f32| {
+            let shown = shown.upgrade();
+            let show = |p: Arc<AtomicU32>| p.store((share * 100.0) as u32, Relaxed);
+            shown.map(show).is_some()
+        };
         let work = move || {
-            if let Err(error) = prepare(workspace, project, map, &new, &sender, is_wanted) {
+            let done = prepare(
+                workspace,
+                project,
+                map,
+                &new,
+                &last_light,
+                &sender,
+                on_progress,
+            );
+            if let Err(error) = done {
                 let _ = sender.send(News::Failed(error));
             }
         };
         let thread = std::thread::Builder::new().name("loading".into());
         thread.spawn(work).map_err(Error::failed)?;
-        Ok(Self {
-            news,
-            _wanted: wanted,
-        })
+        Ok(Self { news, percent })
+    }
+
+    pub fn percent(&self) -> u32 {
+        self.percent.load(Relaxed)
     }
 
     pub fn news(&self) -> Option<News> {
@@ -83,8 +118,9 @@ fn prepare(
     project: String,
     map: String,
     new: &HashSet<usize>,
+    last_light: &LastLight,
     news: &Sender<News>,
-    is_wanted: impl Fn() -> bool,
+    on_progress: impl Fn(f32) -> bool,
 ) -> Result<(), String> {
     let context = crate::context(workspace);
     let load = || load(&context, Some(project.clone()), Some(map.clone()));
@@ -99,6 +135,7 @@ fn prepare(
     };
     let loaded = loaded.map_err(|error| error.to_string())?;
     let Loaded {
+        file,
         map,
         assets,
         entity_types,
@@ -112,13 +149,44 @@ fn prepare(
         known: Known::new(entity_types, &map),
         map: map.clone(),
     });
-    for quality in [Quality::Preview, Quality::Full] {
+    let last_light = || last_light.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = last_light().clone();
+    let moved = before.and_then(|before| {
+        let Settings { threads, .. } = Settings::in_background(Default::default());
+        Contents::relight(&map, &assets, &before, threads, &on_progress).ok()
+    });
+    let left = match moved {
+        Some(contents) => {
+            let _ = news.send(News::Contents(Box::new(contents), Quality::Preview));
+            &[Quality::Full][..]
+        }
+        None => &[Quality::Preview, Quality::Full],
+    };
+    for &quality in left {
         let Settings { quality: light, .. } = quality.into();
-        let settings = Settings::in_background(light);
-        let contents = Contents::load(&map, &assets, settings, |_| is_wanted())?;
+        let mut settings = Settings::in_background(light);
+        if let Quality::Full = quality {
+            // It takes a while, and the window must stay smooth meanwhile, also where
+            // the processor draws it.
+            settings.threads = settings.threads.div_ceil(2);
+        }
+        let contents = Contents::load(&map, &assets, settings, &on_progress)?;
+        *last_light() = Some(Arc::new(contents.lit(&map, light)));
+        if let Quality::Full = quality {
+            let _ = news.send(News::Warnings(warnings(&file, &map, &contents)));
+        }
         let _ = news.send(News::Contents(Box::new(contents), quality));
     }
     Ok(())
+}
+
+fn warnings(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
+    let warnings = flickers(file, map, contents).into_iter();
+    let warnings = warnings.map(|warning| Warning {
+        place: warning.line.and_then(|line| changed(map, &[line].into())),
+        text: warning.message,
+    });
+    warnings.collect()
 }
 
 fn changed(map: &Map, new: &HashSet<usize>) -> Option<Bounds> {
@@ -130,4 +198,70 @@ fn changed(map: &Map, new: &HashSet<usize>) -> Option<Bounds> {
     let mut movers = map.movers.iter();
     let mover = movers.find(|mover| is_new(map.entities[mover.entity].line));
     shape.or_else(|| mover.map(|mover| mover.bounds()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::Instant;
+
+    const SETTINGS: &str = "format = 1\nname = \"Game\"\nversion = \"0.1.0\"\nauthor = \"Ada\"\n\
+        license = \"MIT\"\nengine = \"0.1.0\"\nstart_map = \"maps/start.map\"\n";
+    const MAP: &str = "isotope-map 1\nspawn at 2 2 0\n\
+        box min 0 0 -1 max 8 8 0 texture floor\n\
+        box min 0 8 0 max 8 9 3 texture wall\n\
+        light at 4 4 2 radius 12\n";
+
+    /// Everything that is ready until the final light.
+    fn prepare_all(workspace: &std::path::Path, map: &str, last: &LastLight) -> Vec<News> {
+        fs::write(workspace.join("game/maps/start.map"), map).unwrap();
+        let (workspace, project) = (workspace.to_owned(), "game".into());
+        let (map, new) = ("maps/start.map".into(), HashSet::new());
+        let work = Work::start(workspace, project, map, new, last.clone()).unwrap();
+        let start = Instant::now();
+        let mut all = Vec::new();
+        while !matches!(all.last(), Some(News::Contents(_, Quality::Full))) {
+            assert!(start.elapsed().as_secs() < 300, "it takes too long");
+            match work.news() {
+                Some(News::Failed(error)) => panic!("{error}"),
+                Some(news) => all.push(news),
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        all
+    }
+
+    /// The places in the lightmaps of the first light that is shown and the final one.
+    fn places(news: &[News]) -> [Vec<[f32; 2]>; 2] {
+        let contents = news.iter().filter_map(|news| match news {
+            News::Contents(contents, _) => Some(contents),
+            _ => None,
+        });
+        let places = contents.map(|contents| {
+            let vertices = contents.level.parts.iter().flat_map(|part| &part.vertices);
+            vertices.map(|vertex| vertex.light_uv).collect()
+        });
+        let places: Vec<_> = places.collect();
+        places.try_into().unwrap()
+    }
+
+    #[test]
+    fn a_moved_light_moves_in_the_last_light() {
+        let name = format!("isotope-follow-{}", std::process::id());
+        let workspace = std::env::temp_dir().join(name);
+        fs::create_dir_all(workspace.join("game/maps")).unwrap();
+        fs::write(workspace.join("game/isotope.toml"), SETTINGS).unwrap();
+        let last = LastLight::default();
+        // Points are further apart in a preview.
+        let [first, full] = places(&prepare_all(&workspace, MAP, &last));
+        assert_ne!(first, full);
+        let moved = MAP.replace("4 4 2", "3 4 2");
+        let [first, full] = places(&prepare_all(&workspace, &moved, &last));
+        assert_eq!(first, full);
+        let more = moved + "box min 5 5 0 max 6 6 1 texture crate\n";
+        let [first, full] = places(&prepare_all(&workspace, &more, &last));
+        assert_ne!(first, full);
+        fs::remove_dir_all(workspace).unwrap();
+    }
 }

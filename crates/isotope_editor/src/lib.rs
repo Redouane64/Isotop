@@ -6,14 +6,21 @@
 mod blocks;
 pub mod command_line;
 mod edit;
+mod groups;
+mod installs;
+mod library;
 mod maps;
 mod models;
 mod names;
 mod packs;
 pub mod play;
+pub mod play_map;
 mod reduce;
 mod screenshot;
 pub mod serve;
+pub mod terminal;
+mod together;
+mod trial;
 pub mod window;
 
 use commands::{Command, Commands, Context, RegisterError};
@@ -37,6 +44,7 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(not(target_os = "linux"))]
     &audio_mixer::MixerModule,
     &net_memory::MemoryModule,
+    &net_udp::UdpModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &material_toml::MaterialModule,
@@ -51,6 +59,7 @@ pub const MODULES: &[&dyn Module] = &[
     &mcp::McpModule,
     &shape_tools::ShapeToolsModule,
     &entity_tools::EntityToolsModule,
+    &asset_browser::AssetBrowserModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
@@ -74,6 +83,8 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = project::commands().into_iter();
     let own = own.chain(maps::commands()).chain(edit::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
+    let own = own.chain(installs::commands()).chain(groups::commands());
+    let own = own.chain(library::commands());
     for command in own {
         commands.register(command)?;
     }
@@ -88,8 +99,15 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
 /// What the commands work on. They reach only the projects in `workspace`.
 pub fn context(workspace: PathBuf) -> Context {
     let mut context = Context::default();
+    // Without its modules, the program does nothing, and says why elsewhere.
+    let mut registry = modules::assemble(MODULES).unwrap_or_default();
+    let script_endings = packs::script_endings(&mut registry);
     context.insert(
-        Workspace::new(workspace, modules::names(MODULES)).with_find_uses(names::find_uses),
+        Workspace::new(workspace, modules::names(MODULES))
+            .with_find_uses(names::find_uses)
+            .with_packages(Box::new(move |files, settings| {
+                packages::find(files, settings, &script_endings)
+            })),
     );
     context
 }

@@ -22,6 +22,7 @@ luau = ["dep:script_luau"]
 
 [dependencies]
 animations.workspace = true
+asset_browser.workspace = true
 assets.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
@@ -51,6 +52,7 @@ model_reduce.workspace = true
 modules.workspace = true
 net_api.workspace = true
 net_memory.workspace = true
+net_udp.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
 platform_api.workspace = true

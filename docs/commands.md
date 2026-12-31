@@ -1,6 +1,6 @@
 # Command line
 
-`isotope-editor` does everything the Isotope Editor can do. Except for `play-map`, its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
+`isotope-editor` does everything the Isotope Editor can do. Except for `play-map` and `join-play-map`, its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 
@@ -21,17 +21,20 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
-| `undo-map`, `redo-map` | Take back what `edit-map` did, and make it again |
+| `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
+| `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
+| `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts` or `view-scripts`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
-| `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. It is only on the command line, not for agents that connect, who have `run-game`. |
+| `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
 | `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
+| `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) into a project, take it out again, and list those that are there. Removing one that is still used needs `--confirm`. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
@@ -51,6 +54,40 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
+
+## Find unused and missing files
+
+    isotope-editor list-assets --folder my-game --kind texture --contains brick
+
+- `--kind` is `material`, `texture`, `model`, `sound` or `music`, and `--contains` a part of the name, in upper or lower case. Without them, it lists everything directly in those folders, of the project and its packages, and the engine's own textures.
+- `file` and `package` say where each comes from. Without a `package`, the file is the project's own, and without a `file`, it is part of the engine.
+- `used` is false if no map, group, material, model, weapon or script names it, and the game doesn't use it by itself either. A script can put a name together from parts, which is not noticed, so look into the scripts before you delete a file. A word in a script or an entity that is also the name of a file counts as a use.
+- `missing` lists files that are named but not there, with the file and the line that names them first. Names in scripts are not checked.
+- `mistakes` lists files that can't be read. What only they use counts as not used.
+- It shows at most 1000. `count` says how many there are, and `--skip 1000` shows those after them. A folder with more than 10,000 files is an error.
+
+## Several players
+
+    isotope-editor play-map --folder my-game --players 3 --delay 100 --loss 2
+
+- `--players` opens a window for each of up to 4 players. Closing the first one closes all.
+- `--delay` is how many milliseconds packets take to the server and back, up to 1000. The game handles them in steps, so it can be up to a sixtieth of a second more each way.
+- `--loss` is the percentage of packets that get lost each way, up to 50.
+- The server listens only on this computer. For players on others, use `isotope-server`.
+- `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them.
+- `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
+
+`run-game` has one player so far.
+
+## Use a part of a map again
+
+    isotope-editor save-group --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --lines '[5, 9, 10]' --group groups/table.group
+    isotope-editor place-group --folder my-game --map maps/cellar.map --revision 0b94e1c27fd35a68 --group groups/table.group --at '[4, 2, 0]'
+
+- The numbers of `lines` are those from `read-map`. They can be shapes, lights, player starts and entities. A shape brings the entity that it belongs to, but not the other shapes of that entity.
+- `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
+- An entity whose name is taken gets the next free one, such as `hall-2`. The shapes and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
+- `save-group` never replaces a file. `undo-map` takes back what `place-group` did.
 
 ## Pictures of a game that plays
 
@@ -118,9 +155,9 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `undo-map` and `redo-map` replace a file, and they keep the old version. For all others: if one exists, choose another name or delete it yourself.
-- A command that can't be undone needs `--confirm`. No command does so far. Coding agents: add it only after the user agreed to that very call.
+- Only `edit-map`, `place-group`, `undo-map` and `redo-map` replace a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. For all others: if a file exists, choose another name or delete it yourself.
+- A command that can't be undone, or that may break something, needs `--confirm`. So far, that is only `remove-package`, if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command
 
-Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.
+Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. If what it does can't be undone, make it with `Command::needs_confirmation`. Its description is what people read before they allow it, so say what is lost. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.

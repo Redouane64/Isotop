@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Lines of a map that are used again: copied beside themselves, or saved in a file of
+//! their own and placed in any map. `docs/maps.md` describes the file.
+
+use crate::aim::brushes;
+use crate::line::{ShapeLine, without_comment};
+use editor_api::marks;
+use glam::Vec3;
+use map_api::{Brush, Format, Map, MapError};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use world::{EntityTypes, Role, Value};
+
+const FIRST_LINE: &str = "isotope-group 1";
+pub const MAX_GROUP_BYTES: usize = 1 << 20;
+/// Of a name before its new number, in bytes. A value in a map has a limit too.
+const MAX_BASE: usize = 1000;
+/// The middle of a group is at a multiple of this, in metres, like what is placed.
+const GRID: f32 = 0.25;
+
+/// Shapes, lights, player starts and entities, around the point 0 0 0.
+pub struct Group {
+    map: Map,
+    text: String,
+    /// The numbers of those that say something.
+    lines: Vec<usize>,
+}
+
+impl Group {
+    /// Makes the file of a group from these lines of a map. Shapes bring their entity.
+    pub fn save(
+        lines: &[usize],
+        map: &Map,
+        text: &str,
+        format: Format,
+    ) -> Result<String, MapError> {
+        let can_be_used = members(map);
+        if let Some(line) = lines.iter().find(|line| !can_be_used.contains(line)) {
+            return Err(not_a_member(*line));
+        }
+        let mut lines = BTreeSet::from_iter(lines.iter().copied());
+        for mover in &map.movers {
+            if mover.brushes.iter().any(|b| is_on(b.line, &lines)) {
+                lines.extend(map.entities[mover.entity].line);
+            }
+        }
+        let origin = bounds(map, &lines).map_or(Vec3::ZERO, |(min, max)| {
+            let middle = ((min + max) / 2.0 / GRID).round() * GRID;
+            middle.with_z(min.z)
+        });
+        let mut file = String::from(FIRST_LINE) + "\n";
+        for (_, line) in numbered(text).filter(|(i, _)| lines.contains(i)) {
+            file += &ShapeLine::new(line).map_or(line.into(), |l| l.moved_with_others(-origin));
+            file += "\n";
+        }
+        // The numbers are rounded a little differently there.
+        Self::read(file.as_bytes(), format).map_err(|error| MapError {
+            line: None,
+            ..error
+        })?;
+        Ok(file)
+    }
+
+    /// Reads the file of a group, which can come from a stranger.
+    pub fn read(bytes: &[u8], format: Format) -> Result<Self, MapError> {
+        let whole = |message: &str| mistake(None, message, None);
+        if bytes.len() > MAX_GROUP_BYTES {
+            return Err(whole("the file is too large"));
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| whole("the file is not UTF-8 text"))?;
+        let mut lines = numbered(text).filter(|(_, line)| !is_empty(line));
+        let fix = Some("start the file with the line: isotope-group 1");
+        let (first, header) = lines
+            .next()
+            .ok_or_else(|| mistake(None, "the file is empty", fix))?;
+        if !without_comment(header)
+            .split_whitespace()
+            .eq(FIRST_LINE.split(' '))
+        {
+            let message = "the first line must be \"isotope-group 1\"";
+            return Err(mistake(Some(first), message, fix));
+        }
+        let lines: Vec<usize> = lines.map(|(i, _)| i).collect();
+
+        // As a map, with every line where it is in the file, and a player start behind.
+        let mut map: Vec<&str> = text.lines().collect();
+        let header = format!("{} 1", format.name);
+        map[first - 1] = &header;
+        map.push("spawn at 0 0 0");
+        let end = map.len();
+        let mut map = (format.parse)(map.join("\n").as_bytes()).map_err(|error| MapError {
+            line: error.line.filter(|line| *line < end),
+            ..error
+        })?;
+        map.spawns.retain(|spawn| spawn.line != Some(end));
+        let members = members(&map);
+        if let Some(line) = lines.iter().find(|line| !members.contains(line)) {
+            return Err(not_a_member(*line));
+        }
+        if lines.is_empty() {
+            return Err(whole("there is nothing in the group"));
+        }
+        Ok(Self {
+            map,
+            text: text.into(),
+            lines,
+        })
+    }
+
+    /// What it has, as a map without the rest.
+    pub fn map(&self) -> &Map {
+        &self.map
+    }
+
+    /// Its lines at another place, for this map.
+    pub fn placed(&self, at: Vec3, into: &Map, types: &EntityTypes) -> Vec<String> {
+        copies(&self.lines, (&self.map, &self.text), at, into, types)
+    }
+}
+
+/// Lines of one map for use in the same or another one. Entities get names that are
+/// still free there, and what refers to them inside of these lines follows.
+pub fn copies(
+    lines: &[usize],
+    (from, text): (&Map, &str),
+    by: Vec3,
+    into: &Map,
+    types: &EntityTypes,
+) -> Vec<String> {
+    let lines: BTreeSet<usize> = lines.iter().copied().collect();
+    let entities = from.entities.iter().filter(|e| is_on(e.line, &lines));
+    let own = entities.clone().filter_map(|e| name_of(&e.properties));
+    let is_own: HashSet<&str> = own.clone().collect();
+    let mut names = Names::new(into);
+    // What a link to the outside says must not become the name of a copy.
+    for entity in entities.clone() {
+        for (property, value) in &entity.properties {
+            let outside: Vec<&str> = match kind(types, &entity.type_name, property) {
+                Some(Kind::Name) => vec![value],
+                Some(Kind::Links) => value.split_whitespace().collect(),
+                None => continue,
+            };
+            let outside = outside.into_iter().filter(|name| !is_own.contains(name));
+            names.taken.extend(outside.map(String::from));
+        }
+    }
+    own.for_each(|name| names.add(name));
+    let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
+    let owners = from.movers.iter().flat_map(|mover| {
+        let owner = name_of(&from.entities[mover.entity].properties);
+        mover.brushes.iter().map(move |brush| (brush.line, owner))
+    });
+    let owners: HashMap<_, _> = owners.collect();
+
+    let copy = |(i, line): (usize, &str)| {
+        let Some(shape) = ShapeLine::new(line) else {
+            return line.into();
+        };
+        let line = shape.moved_with_others(by);
+        let Some(shape) = ShapeLine::new(&line) else {
+            return line;
+        };
+        if let Some(entity) = entities.get(&Some(i)) {
+            let values = entity.properties.iter().enumerate();
+            let new = values.filter_map(|(i, (property, value))| {
+                let new = match kind(types, &entity.type_name, property)? {
+                    Kind::Name => names.get(value)?.to_owned(),
+                    Kind::Links => {
+                        let words = value.split_whitespace();
+                        words.clone().find_map(|word| names.get(word))?;
+                        let new = |word| names.get(word).unwrap_or(word);
+                        words.map(new).collect::<Vec<_>>().join(" ")
+                    }
+                };
+                Some((i, new))
+            });
+            return shape.with_values(new.collect());
+        }
+        let owner = owners.get(&Some(i)).copied().flatten();
+        match owner.and_then(|owner| names.get(owner)) {
+            Some(new) => shape.with_owner(Some(new)),
+            None => line,
+        }
+    };
+    let lines = numbered(text).filter(|(i, _)| lines.contains(i));
+    lines.map(copy).collect()
+}
+
+/// What the value of a property says.
+enum Kind {
+    /// The name of one entity, its own or another.
+    Name,
+    /// The names of any number of entities.
+    Links,
+}
+
+fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind> {
+    if property == "name" {
+        return Some(Kind::Name);
+    }
+    let mut properties = types.get(type_name)?.properties().iter();
+    let property = properties.find(|p| p.name == property)?;
+    match (property.role, &property.default) {
+        (Role::Links, _) => Some(Kind::Links),
+        (Role::Setting, Value::Entity(_)) => Some(Kind::Name),
+        _ => None,
+    }
+}
+
+/// Names for the entities of a copy.
+struct Names<'a> {
+    taken: HashSet<String>,
+    /// By the old ones.
+    new: HashMap<&'a str, String>,
+    /// The number to try next, by what comes before it.
+    next: HashMap<&'a str, usize>,
+}
+
+impl<'a> Names<'a> {
+    fn new(into: &Map) -> Self {
+        let taken = into.entities.iter().filter_map(|e| name_of(&e.properties));
+        Self {
+            taken: taken.map(String::from).collect(),
+            new: HashMap::new(),
+            next: HashMap::new(),
+        }
+    }
+
+    fn add(&mut self, old: &'a str) {
+        if self.new.contains_key(old) {
+            return;
+        }
+        let mut name = old.to_owned();
+        if self.taken.contains(old) {
+            let base = match old.rsplit_once('-') {
+                Some((base, number)) if number.parse::<usize>().is_ok() => base,
+                _ => old,
+            };
+            let base = &base[..base.floor_char_boundary(MAX_BASE)];
+            let next = self.next.entry(base).or_insert(1);
+            while self.taken.contains(&name) {
+                *next += 1;
+                name = format!("{base}-{next}");
+            }
+        }
+        self.taken.insert(name.clone());
+        self.new.insert(old, name);
+    }
+
+    /// None if the name stays.
+    fn get(&self, old: &str) -> Option<&str> {
+        let new = self.new.get(old).map(String::as_str);
+        new.filter(|new| *new != old)
+    }
+}
+
+fn name_of(properties: &[(String, String)]) -> Option<&str> {
+    let (_, name) = properties.iter().find(|(property, _)| property == "name")?;
+    Some(name.as_str()).filter(|name| !name.is_empty())
+}
+
+/// The box around all that these lines make.
+pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
+    let shapes = brushes(map).filter(|brush| is_on(brush.line, lines));
+    let marks = marks(map).into_iter().filter(|m| is_on(m.line, lines));
+    let all = shapes.map(Brush::bounds).chain(marks.map(|m| m.bounds));
+    all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+/// The lines of everything that can be in a group.
+fn members(map: &Map) -> HashSet<usize> {
+    let shapes = brushes(map).map(|brush| brush.line);
+    let lights = map.lights.iter().map(|light| light.line);
+    let spawns = map.spawns.iter().map(|spawn| spawn.line);
+    let entities = map.entities.iter().map(|entity| entity.line);
+    let all = shapes.chain(lights).chain(spawns).chain(entities);
+    all.flatten().collect()
+}
+
+fn is_on(line: Option<usize>, lines: &BTreeSet<usize>) -> bool {
+    line.is_some_and(|line| lines.contains(&line))
+}
+
+fn numbered(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.lines().enumerate().map(|(i, line)| (i + 1, line))
+}
+
+fn is_empty(line: &str) -> bool {
+    without_comment(line).trim().is_empty()
+}
+
+fn not_a_member(line: usize) -> MapError {
+    let message = "this line can't be in a group";
+    let fix = "use only shapes, lights, player starts and entities";
+    mistake(Some(line), message, Some(fix))
+}
+
+fn mistake(line: Option<usize>, message: &str, fix: Option<&str>) -> MapError {
+    MapError {
+        line,
+        message: message.into(),
+        fix: fix.map(String::from),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use world::EntityType;
+
+    const MAP: &str = "isotope-map 1\nspawn at 9 9 0\nbox min 0 0 -1 max 20 20 0 texture a\n\
+        entity door name hall-1 # moves\n\
+        box min 10 10 0.1 max 11 12 2 texture a entity \"hall-1\" # left\n\
+        entity trigger  name start  target \"hall-1 far  start\"  min \"8 10 0.1\"  max \"9 11 1\"\n\
+        entity stop  next start\nlight toward 10 10 0.1 at 10 10 3 radius 4\n\
+        entity door name far\nambient 1 2 3\n";
+
+    fn types() -> EntityTypes {
+        let mut types = EntityTypes::default();
+        for new in [
+            EntityType::new("trigger", "").links("target", ""),
+            EntityType::new("stop", "").property("next", Value::Entity(None), ""),
+        ] {
+            types.register(new).unwrap();
+        }
+        types
+    }
+
+    fn map(text: &str) -> Map {
+        map_text::parse(text.as_bytes()).unwrap()
+    }
+
+    fn save(lines: &[usize]) -> Result<String, MapError> {
+        Group::save(lines, &map(MAP), MAP, map_text::FORMAT)
+    }
+
+    fn read(file: &str) -> Result<Group, MapError> {
+        Group::read(file.as_bytes(), map_text::FORMAT)
+    }
+
+    /// Without the entity, which comes along.
+    const LINES: [usize; 4] = [5, 6, 7, 8];
+    /// Around the middle, 9.5 11, and on the ground.
+    const FILE: &str = "isotope-group 1\nentity door name hall-1 # moves\n\
+        box min 0.5 -1 0 max 1.5 1 1.9 texture a entity \"hall-1\" # left\n\
+        entity trigger  name start  target \"hall-1 far  start\"  min \"-1.5 -1 0\"  max \"-0.5 0 0.9\"\n\
+        entity stop  next start\nlight toward 0.5 -1 0 at 0.5 -1 2.9 radius 4\n";
+
+    #[test]
+    fn a_group_is_around_its_middle() {
+        assert_eq!(save(&LINES).unwrap(), FILE);
+        for (line, why) in [(1, "header"), (10, "ambient"), (0, "none"), (99, "none")] {
+            assert_eq!(save(&[5, line]).unwrap_err().line, Some(line), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_placed_group_has_names_that_are_free() {
+        let group = read(FILE).unwrap();
+        let at = Vec3::new(1.0, 1.0, 0.0);
+        let placed = |into: &str| group.placed(at, &map(into), &types());
+        let first = [
+            "entity door name hall-1 # moves",
+            "box min 1.5 0 0 max 2.5 2 1.9 texture a entity \"hall-1\" # left",
+            "entity trigger  name start  target \"hall-1 far  start\"  min \"-0.5 0 0\"  max \"0.5 1 0.9\"",
+            "entity stop  next start",
+            "light toward 1.5 0 0 at 1.5 0 2.9 radius 4",
+        ];
+        let empty = "isotope-map 1\nspawn at 0 0 0";
+        assert_eq!(placed(empty), first);
+        // Other entities have both names, and one more. Only links inside follow.
+        let more = MAP.to_owned() + "entity a name hall-2\n";
+        let second = [
+            "entity door name hall-3 # moves",
+            "box min 1.5 0 0 max 2.5 2 1.9 texture a entity hall-3 # left",
+            "entity trigger  name start-2  target \"hall-3 far start-2\"  min \"-0.5 0 0\"  max \"0.5 1 0.9\"",
+            "entity stop  next start-2",
+            first[4],
+        ];
+        assert_eq!(placed(&more), second);
+        map(&(more + &second.join("\n")));
+    }
+
+    #[test]
+    fn a_new_name_is_not_what_a_link_to_the_outside_says() {
+        let file = "isotope-group 1\nentity door name hall\n\
+            entity trigger target \"hall hall-2\"\nentity stop next hall-3";
+        let into = map("isotope-map 1\nspawn at 0 0 0\nentity a name hall");
+        let placed = read(file).unwrap().placed(Vec3::ZERO, &into, &types());
+        let expected = [
+            "entity door name hall-4",
+            "entity trigger target \"hall-4 hall-2\"",
+            "entity stop next hall-3",
+        ];
+        assert_eq!(placed, expected);
+    }
+
+    #[test]
+    fn a_wrong_file_is_refused_with_its_line() {
+        for (file, line, message) in [
+            ("", None, "empty"),
+            ("# nothing\n\n", None, "empty"),
+            ("\nisotope-map 1", Some(2), "first line"),
+            ("isotope-group 2", Some(1), "first line"),
+            ("isotope-group 1\n\n# x", None, "nothing"),
+            ("isotope-group 1\nbax", Some(2), "unknown"),
+            ("isotope-group 1\n\nsky top 1 2 3", Some(3), "can't be"),
+            (
+                "isotope-group 1\nladder min 0 0 0 max 1 1 1 facing 0",
+                Some(2),
+                "can't be",
+            ),
+            (
+                "isotope-group 1\nbox min 0 0 0 max 1 1 1 texture a entity b",
+                Some(2),
+                "no entity",
+            ),
+        ] {
+            let error = read(file).err().expect(file);
+            assert_eq!(error.line, line, "{file}");
+            assert!(error.message.contains(message), "{}", error.message);
+        }
+        let large = FILE.to_owned() + &" ".repeat(MAX_GROUP_BYTES);
+        assert!(read(&large).is_err());
+        read("# a lamp\nisotope-group  1 # x\r\nlight at 0 0 0 radius 1\r\n").unwrap();
+    }
+
+    #[test]
+    fn many_equal_names_take_no_time() {
+        let many: String = (1..=8000)
+            .map(|i| format!("entity a name b-{i}\n"))
+            .collect();
+        let group = read(&format!("isotope-group 1\n{many}")).unwrap();
+        let into = map(&format!("isotope-map 1\nspawn at 0 0 0\n{many}"));
+        let start = std::time::Instant::now();
+        let placed = group.placed(Vec3::ZERO, &into, &types());
+        assert_eq!(placed[7999], "entity a name b-16000");
+        assert!(start.elapsed().as_secs() < 10);
+    }
+}

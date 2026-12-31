@@ -81,14 +81,7 @@ pub fn all(
     }));
     let is_lit = |light: &&Light| light.color != Vec3::ZERO;
     for light in map.lights.iter().filter(is_lit) {
-        lamps.push(Lamp {
-            kind: Kind::Light(*light),
-            color: light.color,
-            middle: light.position,
-            reach: light.radius,
-            points: ball(light, solid, &mut work),
-            seen: None,
-        });
+        lamps.push(Lamp::new(light, solid, &mut work));
         if work > MAX_WORK {
             return Err(TOO_CROWDED);
         }
@@ -194,6 +187,17 @@ fn panels(brush: &Brush, face: usize, shine: Vec3, size: f32) -> Vec<Lamp> {
 }
 
 impl Lamp {
+    pub fn new(light: &Light, solid: &Rays, work: &mut u64) -> Self {
+        Self {
+            kind: Kind::Light(*light),
+            color: light.color,
+            middle: light.position,
+            reach: light.radius,
+            points: ball(light, solid, work),
+            seen: None,
+        }
+    }
+
     /// Finds the areas that can see any of its points.
     pub fn look(&mut self, visibility: &Visibility) {
         if let Kind::Sun = self.kind {

@@ -9,32 +9,39 @@
 
 mod commands;
 mod create;
+mod groups;
 mod last_view;
 mod maps;
 mod names;
+mod packages;
 mod private;
 mod settings;
 mod values;
 mod window_layout;
 mod workspace;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use assets::{Entry, Folder, Name, Source, Sources};
+use assets::{Folder, Name, Source, Sources};
+
+use packages::Part;
 
 pub use commands::{Warning, commands};
 pub use create::{NewProject, create};
 pub use last_view::LastView;
 pub use maps::{Step, revision};
-pub use names::{FindUses, Uses};
+pub use names::{FindUses, Use, Uses};
+pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package_file};
+pub use private::{Writer, make_folder};
 pub use settings::{
-    Budget, HARD_LIMIT, MachineSettings, ModelBudgets, ModelType, PlayerSettings, ProjectSettings,
-    SettingsFile, cache_folder, load, parse, user_folder,
+    Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
+    PlayerSettings, ProjectSettings, SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
+    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
     number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
@@ -42,8 +49,9 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 9] = [
+pub const FOLDERS: [&str; 10] = [
     "maps",
+    "groups",
     "materials",
     "models",
     "textures",
@@ -101,18 +109,31 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A project whose settings are valid and whose start map exists.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Project {
+    /// All `parts` as one.
     files: Sources,
+    /// Its own files, and then its packages in the order of their names.
+    parts: Vec<Part>,
     pub settings: ProjectSettings,
     /// The name and the line of each camera in the settings.
     cameras: Option<Vec<(String, usize)>>,
 }
 
 /// Opens the project in `folder`. `modules` are the names of those built into
-/// the program, which must include all that the project needs.
+/// the program, which must include all that the project needs. Refuses one that
+/// needs packages, which [`open_with`] can find.
 pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
-    open_files(&find_folder(folder)?, modules)
+    open_with(folder, modules, &packages::none)
+}
+
+/// The same for a program that can read packages.
+pub fn open_with(
+    folder: &Path,
+    modules: &[&str],
+    packages: &FindPackages,
+) -> Result<Project, Error> {
+    open_files(&find_folder(folder)?, modules, packages)
 }
 
 fn find_folder(folder: &Path) -> Result<Folder, Error> {
@@ -124,8 +145,9 @@ fn find_folder(folder: &Path) -> Result<Folder, Error> {
     })
 }
 
-fn open_files(files: &Folder, modules: &[&str]) -> Result<Project, Error> {
-    let project = open_from(vec![Box::new(files.clone())], modules)?;
+fn open_files(files: &Folder, modules: &[&str], packages: &FindPackages) -> Result<Project, Error> {
+    let packages = packages(files, &read_settings(files)?)?;
+    let project = open_from(Box::new(files.clone()), packages, modules)?;
     let dir = files.dir();
     let dir = dir.map_err(|error| Error::new(ProjectSettings::FILE, None, reason(&error)))?;
     for name in FOLDERS {
@@ -140,16 +162,44 @@ fn open_files(files: &Folder, modules: &[&str]) -> Result<Project, Error> {
     Ok(project)
 }
 
-/// Opens a project that is not only a folder, such as one that is built into the
-/// program. The first source that has a file wins, so the project itself comes
-/// first, and what it uses after it.
-pub fn open_from(sources: Vec<Box<dyn Source>>, modules: &[&str]) -> Result<Project, Error> {
-    let files = Sources::new(sources);
-    let read = |name: &str, max| Name::new(name).and_then(|name| files.read(&name, max));
+/// The settings in the folder of a project, which may not open for other reasons.
+pub fn read_settings(files: &dyn Source) -> Result<ProjectSettings, Error> {
+    parse(&read_settings_file(files)?)
+}
+
+fn read_settings_file(files: &dyn Source) -> Result<Vec<u8>, Error> {
     let file = ProjectSettings::FILE;
-    let bytes = read(file, settings::MAX_BYTES);
-    let bytes = bytes.map_err(|error| in_file(file, error))?;
+    let bytes = Name::new(file).and_then(|name| files.read(&name, settings::MAX_BYTES));
+    bytes.map_err(|error| in_file(file, error))
+}
+
+/// Opens a project that need not be a folder, such as one that is built into the
+/// program. Its `own` files win over those of its packages, and an earlier package
+/// over a later one.
+pub fn open_from(
+    own: Box<dyn Source>,
+    packages: Vec<UsedPackage>,
+    modules: &[&str],
+) -> Result<Project, Error> {
+    let bytes = read_settings_file(&*own)?;
     let settings: ProjectSettings = parse(&bytes)?;
+    let file = ProjectSettings::FILE;
+    for UsedPackage {
+        name,
+        modules: needed,
+        ..
+    } in &packages
+    {
+        if let Some(module) = needed.iter().find(|module| !modules.contains(&&***module)) {
+            let message = format!("this program has no module {:?}", &**module);
+            let file = package_file(name);
+            return Err(Error::new(&file, None, message).with_fix("remove the package"));
+        }
+    }
+    let parts = packages::parts(own, packages);
+    let all = parts.iter().map(|part| Box::new(part.files.clone()) as _);
+    let files = Sources::new(all.collect());
+    let read = |name: &str, max| Name::new(name).and_then(|name| files.read(&name, max));
 
     let at = |span: std::ops::Range<usize>, message| {
         Error::new(file, Some(settings::line_at(&bytes, span.start)), message)
@@ -195,6 +245,7 @@ pub fn open_from(sources: Vec<Box<dyn Source>>, modules: &[&str]) -> Result<Proj
     })?;
     Ok(Project {
         files,
+        parts,
         settings,
         cameras,
     })
@@ -237,9 +288,11 @@ impl Project {
         found.map_err(|error| in_file(&name, error))
     }
 
-    /// The name and text of each file in the folder for scripts, in the order of
-    /// their names, and what is wrong with the others. Names that start with a
-    /// dot are left out.
+    /// The name and text of each file in the folder for scripts, and what is wrong
+    /// with the others. Its own come first, and then those of each package, in the
+    /// order of their names. A file of a package has a name such as
+    /// `packages/props.package/weapons/club.toml`, which [`is_from_package`] knows.
+    /// Names that start with a dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
         self.read_folder("scripts", MAX_SCRIPTS, max_bytes, text)
     }
@@ -261,43 +314,76 @@ impl Project {
         max_bytes: usize,
         convert: fn(Vec<u8>) -> Result<T, String>,
     ) -> (Vec<(String, T)>, Vec<Error>) {
-        let names = match self.names_in(folder, max_files) {
-            Ok(names) => names,
-            Err(message) => return (Vec::new(), vec![Error::new(folder, None, message)]),
-        };
-        let read = |name: &str| {
-            let bytes = Name::new(name).and_then(|name| self.files.read(&name, max_bytes));
-            convert(bytes.map_err(|error| error.to_string())?)
-        };
         let (mut files, mut errors) = (Vec::new(), Vec::new());
-        for name in names {
-            match read(&name) {
-                Ok(file) => files.push((name, file)),
+        let mut found = BTreeSet::new();
+        for part in &self.parts {
+            let is_own = part.package.is_none();
+            let fail = |message| Error::new(&part.place(folder), None, message);
+            let mut names = match part.names_in(folder, max_files) {
+                Ok(names) => names,
                 Err(message) => {
-                    let name = name.escape_debug().to_string();
-                    errors.push(Error::new(&name, None, message));
+                    errors.push(fail(message));
+                    // Those of the packages could take the place of its own.
+                    if is_own {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            names.retain(|name| !found.contains(name));
+            if found.len() + names.len() > max_files {
+                let message = format!(
+                    "a project can have {max_files} files there, together with those of its \
+                     packages, and these are too many"
+                );
+                errors.push(fail(message));
+                continue;
+            }
+            for name in &names {
+                let bytes = Name::new(name).and_then(|name| part.files.read(&name, max_bytes));
+                let shown = part.place(name);
+                match bytes.map_err(|error| error.to_string()).and_then(convert) {
+                    Ok(file) => files.push((shown, file)),
+                    Err(message) => {
+                        errors.push(Error::new(&shown.escape_debug().to_string(), None, message));
+                    }
                 }
             }
+            found.extend(names);
         }
         (files, errors)
     }
 
     /// Everything directly in one of its folders, such as `textures/brick.png`,
-    /// sorted. Names that start with a dot are left out.
+    /// sorted. Names that start with a dot are left out. The project and each of its
+    /// packages can have `max` files there.
     pub fn names_in(&self, folder_name: &str, max: usize) -> Result<Vec<String>, String> {
-        let entries = self.list(folder_name, max)?.into_iter();
-        let names = entries.map(|entry| format!("{folder_name}/{}", entry.name));
-        let mut names: Vec<_> = names.collect();
-        names.sort();
-        Ok(names)
+        Ok(self.files_in(folder_name, max)?.into_keys().collect())
     }
 
-    /// A missing folder is an empty one.
-    fn list(&self, folder: &str, max: usize) -> Result<Vec<Entry>, String> {
-        match Name::new(folder).and_then(|folder| self.files.list(&folder, max)) {
-            Err(assets::Error::Missing) => Ok(Vec::new()),
-            entries => entries.map_err(|error| error.to_string()),
+    /// The same, each with the package that it comes from, or `None` if it is the
+    /// project's own.
+    pub fn files_in(
+        &self,
+        folder_name: &str,
+        max: usize,
+    ) -> Result<BTreeMap<String, Option<&FolderName>>, String> {
+        let mut files = BTreeMap::new();
+        for part in &self.parts {
+            for name in part.names_in(folder_name, max)? {
+                files.entry(name).or_insert(part.package.as_ref());
+            }
         }
+        Ok(files)
+    }
+
+    /// The package that a file comes from. `None` if it is the project's own, or if
+    /// there is none.
+    pub fn package_of(&self, name: &str) -> Option<&FolderName> {
+        let name = Name::new(name).ok()?;
+        // However little of it may be read, a file that is there is never missing.
+        let is_there = |part: &&Part| part.files.read(&name, 0) != Err(assets::Error::Missing);
+        self.parts.iter().find(is_there)?.package.as_ref()
     }
 
     /// Its files, by name.

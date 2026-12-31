@@ -121,7 +121,13 @@ fn remove_old(directory: &Path, prefix: &str) -> io::Result<()> {
     // Names contain the start time, so they sort by age.
     files.sort();
     let extra = (files.len() + 1).saturating_sub(MAX_FILES_PER_KIND);
-    files.iter().take(extra).try_for_each(fs::remove_file)
+    for file in files.iter().take(extra) {
+        // What stays goes at the next start. Another program may be removing the same file
+        // right now, or still use it, and Windows then denies access. Neither may keep this
+        // one from starting.
+        let _ = fs::remove_file(file);
+    }
+    Ok(())
 }
 
 fn stamp() -> String {
@@ -251,6 +257,29 @@ mod tests {
         assert!(!dir.join("game-log-20").exists());
         assert!(dir.join("game-log-21").exists());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), MAX_FILES_PER_KIND);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The editor starts a game for each player at the same moment.
+    #[test]
+    fn programs_that_start_together_remove_the_same_files() {
+        let dir = folder("together");
+        for _ in 0..20 {
+            for i in 100..300 {
+                File::create(dir.join(format!("game-log-{i}"))).unwrap();
+            }
+            let start = std::sync::Barrier::new(4);
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| {
+                        start.wait();
+                        remove_old(&dir, "game-log-").unwrap();
+                    });
+                }
+            });
+            let left = fs::read_dir(&dir).unwrap().count();
+            assert_eq!(left, MAX_FILES_PER_KIND - 1);
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

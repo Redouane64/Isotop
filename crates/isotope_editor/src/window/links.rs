@@ -4,9 +4,8 @@
 //! What the program knows about the entities of a map: their types, which of them
 //! refer to which, and what is wrong with them.
 
-use super::flat::place;
 use crate::play::TICK;
-use editor_api::Line;
+use editor_api::{Line, place};
 use glam::Vec3;
 use map_api::{Entity, Map};
 use std::collections::{BTreeSet, HashMap};

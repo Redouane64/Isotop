@@ -142,6 +142,13 @@ impl AnimationSet {
         &self.shared
     }
 
+    /// The names of the sounds that its events play.
+    pub fn sounds(&self) -> impl Iterator<Item = &str> {
+        let moves = self.moves.iter().flat_map(|shown| &shown.events);
+        let actions = self.actions.iter().flat_map(|action| &action.events);
+        moves.chain(actions).map(|event| event.sound.as_str())
+    }
+
     /// Takes the lengths of the animations from the model. Returns what it lacks.
     pub fn fit(&mut self, skeleton: &Skeleton) -> Vec<String> {
         let mut missing = Vec::new();

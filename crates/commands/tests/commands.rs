@@ -443,6 +443,7 @@ fn confirmation_is_enforced() {
     };
     let refusal = Error::NeedsConfirmation {
         command: "delete-map".into(),
+        reason: None,
     };
     assert_eq!(call(json!({}), false), (Err(refusal), 1));
     // Nobody is asked to confirm a call that can't run.
@@ -453,6 +454,41 @@ fn confirmation_is_enforced() {
     );
     assert_eq!(rooms, 1);
     assert_eq!(call(json!({}), true), (Ok(json!(null)), 0));
+}
+
+#[test]
+fn a_command_can_find_out_that_it_needs_a_confirmation() {
+    #[derive(Deserialize, JsonSchema)]
+    struct Nothing {}
+    let remove = |context: &mut Context, _: Nothing, confirmed: bool| {
+        let rooms = &mut context.get_mut::<Map>()?.rooms;
+        if !rooms.is_empty() && !confirmed {
+            return Err(Error::NeedsConfirmation {
+                command: "clear".into(),
+                reason: Some("it has rooms".into()),
+            });
+        }
+        rooms.clear();
+        Ok(())
+    };
+    let mut commands = Commands::default();
+    let command = Command::may_need_confirmation("clear", "Removes the rooms.", remove);
+    commands.register(command).unwrap();
+    let (_, mut context) = setup();
+    let mut call = |confirmed| {
+        let call = Call {
+            command: "clear",
+            input: json!({}),
+            confirmed,
+        };
+        commands.run(&mut context, call)
+    };
+    let error = call(false).unwrap_err().to_json();
+    assert_eq!(error["error"], "needs_confirmation");
+    let message = "clear must be confirmed by the user before it runs: it has rooms";
+    assert_eq!(error["message"], message);
+    call(true).unwrap();
+    call(false).unwrap();
 }
 
 #[test]

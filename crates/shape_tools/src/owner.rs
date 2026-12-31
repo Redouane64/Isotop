@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Gives shapes to an entity, such as a door, or back to the world.
+
+use crate::group::bounds;
+use crate::line::{ShapeLine, number};
+use editor_api::{Open, new_name};
+use map_api::Map;
+use serde_json::{Value as Json, json};
+use std::collections::{BTreeMap, HashMap};
+use world::{EntityType, Value};
+
+/// Something lower than this, in metres, is no door that opens by its own height.
+const LOWEST_DOOR: f32 = 1.0;
+
+/// Who gets shapes.
+pub enum Owner<'a> {
+    /// A new entity of this type.
+    New(&'a EntityType),
+    /// The entity with this name.
+    Old(&'a str),
+    World,
+}
+
+/// The names of the entities that these shapes belong to, each once. It is None for
+/// shapes of the world.
+pub fn owners<'a>(map: &'a Map, shapes: &BTreeMap<usize, &str>) -> Vec<Option<&'a str>> {
+    let owners = by_line(map);
+    let mut found: Vec<_> = shapes.keys().map(|l| owners.get(l).copied()).collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The name of the entity on each line of a shape that has one.
+fn by_line(map: &Map) -> HashMap<usize, &str> {
+    let shapes = map.movers.iter().flat_map(|mover| {
+        let name = name_of(map, mover.entity);
+        let lines = mover.brushes.iter().filter_map(|brush| brush.line);
+        lines.map(move |line| (line, name))
+    });
+    shapes.collect()
+}
+
+fn name_of(map: &Map, entity: usize) -> &str {
+    let mut properties = map.entities[entity].properties.iter();
+    let name = properties.find(|(property, _)| property == "name");
+    name.map_or("", |(_, name)| name)
+}
+
+/// What the lines of the shapes say afterwards, and the edits that do it. An entity
+/// that needs shapes and loses its last one is removed.
+pub fn given(
+    open: &Open,
+    shapes: &BTreeMap<usize, &str>,
+    to: &Owner,
+) -> Option<(Vec<String>, Vec<Json>)> {
+    let map = open.map?;
+    let new = match to {
+        Owner::New(entity_type) => Some(new_name(entity_type.name(), map)),
+        Owner::Old(name) => Some((*name).to_owned()),
+        Owner::World => None,
+    };
+    let mut entity = match to {
+        Owner::New(entity_type) => {
+            let lines = shapes.keys().copied().collect();
+            let (min, max) = bounds(map, &lines)?;
+            Some(entity_line(entity_type, new.as_deref()?, max.z - min.z))
+        }
+        _ => None,
+    };
+    let owners = by_line(map);
+    let (mut lines, mut edits) = (Vec::new(), Vec::new());
+    for (line, text) in shapes {
+        if owners.get(line).copied() == new.as_deref() {
+            lines.push((*text).to_owned());
+            continue;
+        }
+        let text = ShapeLine::new(text)?.with_owner(new.as_deref());
+        let insert: Vec<_> = entity.take().into_iter().chain([text.clone()]).collect();
+        edits.push(json!({ "line": line, "remove": 1, "insert": insert }));
+        lines.push(text);
+    }
+    for mover in &map.movers {
+        let entity = &map.entities[mover.entity];
+        let mut left = mover.brushes.iter().filter_map(|brush| brush.line);
+        let is_empty = left.all(|line| shapes.contains_key(&line));
+        let entity_type = open.entity_types.get(&entity.type_name);
+        if is_empty
+            && new.as_deref() != Some(name_of(map, mover.entity))
+            && entity_type.is_some_and(EntityType::does_need_shapes)
+            && let Some(line) = entity.line
+        {
+            edits.push(json!({ "line": line, "remove": 1 }));
+        }
+    }
+    Some((lines, edits))
+}
+
+/// Whatever has a way to go, such as a door, goes up by its own height. Something flat,
+/// such as a lift, keeps the way of its type.
+fn entity_line(entity_type: &EntityType, name: &str, height: f32) -> String {
+    let type_name = entity_type.name();
+    let line = format!("entity {type_name}  name {name}");
+    let mut properties = entity_type.properties().iter();
+    let moves = properties.any(|p| p.name == "move" && matches!(p.default, Value::Vector(_)));
+    match moves && height >= LOWEST_DOOR {
+        true => format!("{line}  move \"0 0 {}\"", number(height.into())),
+        false => line,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use world::EntityTypes;
+
+    const MAP: &str = "isotope-map 1\nspawn at 1 1 0\n\
+        box min 0 0 0 max 1 0.2 2.4 texture a # left\n\
+        \thull at 0 0 0 at 1 0 0 entity \"big hall\"  at 0 1 0 at 0 0 1 texture a# right\n\
+        entity door name \"big hall\" # main\n\
+        box min 3 0 0 max 4 0.2 2 texture entity entity \"big hall\"\n\
+        entity door name door-1\nentity zone name area\n\
+        box min 5 0 0 max 6 1 0.2 texture a entity area\n";
+
+    fn types() -> EntityTypes {
+        let mut types = EntityTypes::default();
+        let door = EntityType::new("door", "").property("move", Vec3::Z, "");
+        for new in [door.needs_shapes(), EntityType::new("zone", "")] {
+            types.register(new).unwrap();
+        }
+        types
+    }
+
+    /// The map after shapes on these lines got another owner.
+    fn give(text: &str, lines: &[usize], to: impl Fn(&EntityTypes) -> Owner<'_>) -> String {
+        let (map, types) = (map_text::parse(text.as_bytes()).unwrap(), types());
+        let open = Open {
+            folder: "game",
+            map_name: "maps/start.map",
+            map: Some(&map),
+            text,
+            revision: "1",
+            entity_types: &types,
+            groups: &[],
+            library: &(),
+        };
+        let mut all: Vec<String> = text.lines().map(String::from).collect();
+        let shapes = lines.iter().map(|line| (*line, text.lines().nth(line - 1)));
+        let shapes = shapes.map(|(line, text)| (line, text.unwrap())).collect();
+        let (new, mut edits) = given(&open, &shapes, &to(&types)).unwrap();
+        edits.sort_by_key(|edit| std::cmp::Reverse(edit["line"].as_u64()));
+        for edit in edits {
+            let start = edit["line"].as_u64().unwrap() as usize - 1;
+            let insert = edit["insert"].as_array().into_iter().flatten();
+            let insert: Vec<_> = insert.map(|l| l.as_str().unwrap().to_owned()).collect();
+            all.splice(start..start + 1, insert);
+        }
+        let after = all.join("\n") + "\n";
+        map_text::parse(after.as_bytes()).unwrap();
+        assert!(new.iter().all(|line| all.contains(line)), "{new:?}");
+        after
+    }
+
+    fn door(types: &EntityTypes) -> Owner<'_> {
+        Owner::New(types.get("door").unwrap())
+    }
+
+    #[test]
+    fn a_new_door_opens_by_its_height_and_its_name_is_free() {
+        let new = "entity door  name door-2  move \"0 0 2.4\"\n\
+            box min 0 0 0 max 1 0.2 2.4 texture a  entity door-2 # left\n";
+        let old = "box min 0 0 0 max 1 0.2 2.4 texture a # left\n";
+        assert_eq!(give(MAP, &[3], door), MAP.replace(old, new));
+        // Something flat keeps the default. Its zone needs no shapes, so it stays.
+        let flat = "box min 5 0 0 max 6 1 0.2 texture a entity ";
+        let expected = MAP.replace(
+            &format!("{flat}area"),
+            &format!("entity door  name door-2\n{flat}door-2"),
+        );
+        assert_eq!(give(MAP, &[9], door), expected);
+    }
+
+    #[test]
+    fn shapes_go_back_to_the_world() {
+        let one = MAP.replace(" entity \"big hall\"  at", "  at");
+        assert_eq!(give(MAP, &[3, 4], |_| Owner::World), one);
+        // The last one takes the door away.
+        let both = one
+            .replace(" texture entity entity \"big hall\"", " texture entity")
+            .replace("entity door name \"big hall\" # main\n", "");
+        assert_eq!(give(MAP, &[4, 6], |_| Owner::World), both);
+        let zone = MAP.replace(" texture a entity area", " texture a");
+        assert_eq!(give(MAP, &[9], |_| Owner::World), zone);
+    }
+
+    #[test]
+    fn shapes_are_added_to_an_entity() {
+        fn hall(_: &EntityTypes) -> Owner<'_> {
+            Owner::Old("big hall")
+        }
+        let added = MAP.replace("a # left", "a  entity \"big hall\" # left");
+        assert_eq!(give(MAP, &[3, 4], hall), added);
+        // Those of another door, which is empty then.
+        let other = MAP.replace("a # left", "a entity door-1 # left");
+        let moved = added
+            .replace("a  entity", "a entity")
+            .replace("entity door name door-1\n", "");
+        assert_eq!(give(&other, &[3, 6], hall), moved);
+    }
+}

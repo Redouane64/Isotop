@@ -99,7 +99,13 @@ impl Source for Sources {
     }
 
     fn real_name(&self, name: &Name) -> Option<String> {
-        self.0.iter().find_map(|source| source.real_name(name))
+        // One of them can have it with exactly this name. A file that is there never
+        // counts as missing, however little of it may be read.
+        let mut files = self.0.iter().map(|source| source.read(name, 0));
+        match files.any(|file| file != Err(Error::Missing)) {
+            true => None,
+            false => self.0.iter().find_map(|source| source.real_name(name)),
+        }
     }
 }
 

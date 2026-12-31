@@ -3,7 +3,7 @@
 
 //! What the pointer is on in the map.
 
-use editor_api::{At, Mouse};
+use editor_api::{At, Mouse, marks};
 use glam::Vec3;
 use map_api::{Brush, Face, MAX_COORDINATE, Map};
 
@@ -58,6 +58,69 @@ impl Hit<'_> {
         let height = self.point[axis];
         Surface { axis, height }
     }
+}
+
+/// A shape or a mark under the pointer.
+pub struct Target {
+    /// Where it is in the file.
+    pub line: usize,
+    /// From the eye. Means nothing in a 2D view.
+    pub distance: f32,
+    /// What it moves on in the 3D view.
+    pub surface: Surface,
+}
+
+/// Everything that can be selected under the pointer. The marks come first, because
+/// they are drawn in front of all shapes.
+pub fn targets(map: &Map, mouse: &Mouse) -> Vec<Target> {
+    let mut near = Vec::new();
+    for mark in marks(map) {
+        let (Some(line), at) = (mark.line, mark.middle()) else {
+            continue;
+        };
+        let (off, distance, axis) = match mouse.at {
+            At::Flat { point, along } => {
+                let mut way = at - point;
+                way[along] = 0.0;
+                (way.length(), 0.0, along)
+            }
+            At::Ray { from, direction } => {
+                let distance = (at - from).dot(direction);
+                if distance <= 0.0 {
+                    continue;
+                }
+                let off = at.distance(from + direction * distance) / distance;
+                // Along the ground, unless that is hard to aim at.
+                let axis = match direction.z.abs() > 0.25 {
+                    true => 2,
+                    false => direction.abs().max_position(),
+                };
+                (off, distance, axis)
+            }
+        };
+        if off <= mouse.reach {
+            let surface = Surface {
+                axis,
+                height: at[axis],
+            };
+            let target = Target {
+                line,
+                distance,
+                surface,
+            };
+            near.push((off, target));
+        }
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let shapes = hits(map, mouse).into_iter().map(|hit| Target {
+        line: hit.line,
+        distance: hit.distance,
+        surface: hit.surface(),
+    });
+    near.into_iter()
+        .map(|(_, target)| target)
+        .chain(shapes)
+        .collect()
 }
 
 /// Every shape under the pointer: in 3D the nearest first, and in 2D the smallest.
@@ -177,6 +240,7 @@ mod tests {
                 action: Action::Move,
                 at: At::Flat { point, along },
                 reach: 0.1,
+                has_shift: false,
             };
             assert_eq!(hits(&map, &mouse)[0].face.side, Some(side));
         }

@@ -59,6 +59,26 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to content::parse",
     ),
     (
+        "isotope_editor::terminal::person",
+        "takes the function that reads",
+    ),
+    (
+        "isotope_editor::terminal::read_lines",
+        "only compares what the person writes with one word",
+    ),
+    (
+        "isotope_editor::maps::flickers",
+        "leaves the map to map_build::flickers",
+    ),
+    (
+        "editor_api::names::new_name",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
+        "shape_tools::owner::owners",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
         "isotope_editor::window::links::Known::arrows",
         "compares the names in a map that map_text::parse accepted",
     ),
@@ -91,16 +111,20 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
+        "isotope_editor::window::views::draw_marks",
+        "draws what editor_api::marks finds, which the target shape_line checks",
+    ),
+    (
+        "shape_tools::aim::targets",
+        "compares the mouse with places and shapes that map_text checked",
+    ),
+    (
         "shape_tools::aim::brushes",
         "takes a checked map, and only looks for shapes",
     ),
     (
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
-    ),
-    (
-        "shape_tools::select::Shared::select_next",
-        "takes a checked map, and only looks for shapes",
     ),
     (
         "shape_tools::select::outline",
@@ -133,10 +157,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to its format and to physics_api::check_spawns",
     ),
     (
-        "isotope_editor::edit::edit_map",
-        "moves whole lines, and leaves the map to content::maps::parse",
+        "isotope_editor::edit::read_version",
+        "copies lines as they are",
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
+    (
+        "isotope_editor::names::in_lines",
+        "takes the map of a file that was read, and only looks for names",
+    ),
+    (
+        "project::groups::Project::read_group",
+        "leaves the file to shape_tools::Group::read",
+    ),
+    (
+        "project::groups::Workspace::create_group",
+        "copies files as they are",
+    ),
     (
         "project::maps::Workspace::change_map",
         "copies files as they are",
@@ -171,6 +207,14 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "game_client::air::Lit::new",
         "takes a level that Level::decode checked",
+    ),
+    (
+        "game_client::loading::Contents::lit",
+        "leaves the map to map_build::relight",
+    ),
+    (
+        "game_client::loading::Contents::relight",
+        "leaves the map to map_build::relight",
     ),
     (
         "game_client::loading::Contents::load",
@@ -226,16 +270,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the text to commands::parse",
     ),
     (
-        "isotope_editor::window::trial::Trial::end",
-        "leaves the answer of the game to isotope_editor::window::trial::reason",
-    ),
-    (
-        "isotope_editor::window::trial::Trial::start",
-        "copies the answer of the game as it is",
-    ),
-    (
         "game_start::local_server",
         "leaves the map to game_server and physics_classic",
+    ),
+    (
+        "isotope_editor::installs::hidden_texture",
+        "only asks which files are there",
+    ),
+    (
+        "isotope_editor::library::exists",
+        "only asks which files are there",
     ),
     (
         "isotope_editor::names::in_animations",
@@ -244,6 +288,22 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::names::in_map",
         "leaves the map to map_text",
+    ),
+    (
+        "isotope_editor::play_map::end_with_input",
+        "only waits for the end of the input",
+    ),
+    (
+        "isotope_editor::together::Together::start",
+        "waits for a thread of ours",
+    ),
+    (
+        "isotope_editor::trial::Trial::start",
+        "reads what this same program wrote",
+    ),
+    (
+        "isotope_editor::trial::Trial::end",
+        "leaves what this same program wrote to commands::parse",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
@@ -266,12 +326,53 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the files to game_scripts::register and weapons::Weapon::read",
     ),
     (
+        "assets::source::Sources::real_name",
+        "only looks whether there is a file",
+    ),
+    (
+        "project::Project::package_of",
+        "only looks whether there is a file",
+    ),
+    (
+        "packages::installed::use_together",
+        "only looks whether there is a file",
+    ),
+    (
+        "project::read_settings_file",
+        "leaves the settings to project::settings::parse",
+    ),
+    ("packages::read", "copies files as they are"),
+    (
+        "packages::change::Change::check",
+        "takes a package that was checked, and adds up its bytes",
+    ),
+    (
+        "packages::change::Change::install",
+        "copies files as they are",
+    ),
+    (
+        "packages::installed::Locked::new",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::installed::checksum",
+        "adds up bytes, whatever they mean",
+    ),
+    (
         "packages::build::build",
         "copies files as they are, and leaves the settings to project::settings::parse",
     ),
     (
         "map_build::file::light",
         "leaves the map to map_build::build, and what is kept to Level::decode",
+    ),
+    (
+        "net_api::slow::Endpoint::receive",
+        "copies packets as they are",
+    ),
+    (
+        "net_api::slow::Endpoint::send",
+        "copies packets as they are",
     ),
     ("net_udp::Udp::send", "sends our own packets"),
     ("net_noise::channel::Channel::seal", "sends our own packets"),

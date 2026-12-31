@@ -47,13 +47,13 @@ pub fn commands() -> [Command; 6] {
         ),
         Command::changes_project(
             "undo-map",
-            "Takes back the last edit-map of a map, also one from before the program was started. \
-             Can be repeated.",
+            "Takes back the last edit-map or place-group of a map, also one from before the \
+             program was started. Can be repeated.",
             |context, input| step(context, input, Step::Undo),
         ),
         Command::changes_project(
             "redo-map",
-            "Makes the last edit again that undo-map took back.",
+            "Makes the last change again that undo-map took back.",
             |context, input| step(context, input, Step::Redo),
         ),
     ]
@@ -192,7 +192,7 @@ struct CreateMap {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Changed {
+pub struct Changed {
     /// The map.
     map: String,
     /// Names its new version, for the next edit-map.
@@ -243,40 +243,59 @@ struct EditMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct Edit {
+pub struct Edit {
     /// The first line to change. New lines come before it if none is removed.
     /// One more than the map has lines adds to its end.
     #[schemars(range(min = 1))]
-    line: usize,
+    pub line: usize,
     /// How many lines to remove, starting there.
     #[serde(default)]
-    remove: usize,
+    pub remove: usize,
     /// The lines to put there.
     #[serde(default)]
-    insert: Vec<String>,
+    pub insert: Vec<String>,
 }
 
 fn edit_map(context: &mut Context, input: EditMap) -> Result<Changed, Error> {
-    let EditMap {
-        folder, map, edits, ..
-    } = input;
-    let workspace = context.get::<Workspace>()?;
-    let maps = maps_of(context, Some(&folder))?;
-    let old = maps.read(&map).map_err(|error| error.inside(&folder))?;
-    // The numbers of another version could fit by chance.
-    if revision(&old) != input.revision {
+    let old = read_version(context, &input.folder, &input.map, &input.revision)?;
+    change(context, &input.folder, &input.map, &old, input.edits)
+}
+
+/// The text of a map, if it still has this revision. The numbers of lines of another
+/// version could fit by chance.
+pub fn read_version(
+    context: &Context,
+    folder: &str,
+    map: &str,
+    wanted: &str,
+) -> Result<String, Error> {
+    let maps = maps_of(context, Some(folder))?;
+    let old = maps.read(map).map_err(|error| error.inside(folder))?;
+    let file = in_folder(Some(folder), map);
+    if revision(&old) != wanted {
         return Err(Error::Failed {
             message: "the map has changed since this revision".into(),
-            file: Some(in_folder(Some(&folder), &map)),
+            file: Some(file),
             line: None,
             fix: Some("read it again with read-map".into()),
         });
     }
-    let text = as_text(&in_folder(Some(&folder), &map), &old)?;
-    let text = apply(text, edits)?;
-    check(&folder, &map, &text)?;
-    workspace.change_map(&folder, &map, &input.revision, text.as_bytes())?;
-    changed(workspace, &folder, &map, text.as_bytes())
+    Ok(as_text(&file, &old)?.into())
+}
+
+/// Makes all the edits in a map with the text `old`, or none.
+pub fn change(
+    context: &Context,
+    folder: &str,
+    map: &str,
+    old: &str,
+    edits: Vec<Edit>,
+) -> Result<Changed, Error> {
+    let text = apply(old, edits)?;
+    check(folder, map, &text)?;
+    let workspace = context.get::<Workspace>()?;
+    workspace.change_map(folder, map, &revision(old.as_bytes()), text.as_bytes())?;
+    changed(workspace, folder, map, text.as_bytes())
 }
 
 /// Leaves every other line as it is, with its end.

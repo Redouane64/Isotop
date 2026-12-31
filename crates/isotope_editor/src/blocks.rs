@@ -3,16 +3,13 @@
 
 //! Commands that say what maps can be built from.
 
+use crate::library::materials;
 use crate::maps::load_parts;
 use assets::Transparency;
 use commands::{Command, Context, Error};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use world::{Role, Value};
-
-/// Files in each of the folders for materials and textures.
-const MAX_FILES: usize = 4096;
 
 pub fn commands() -> [Command; 3] {
     [
@@ -175,25 +172,12 @@ struct Material {
 
 fn list_materials(context: &Context, input: Of) -> Result<MaterialList, Error> {
     let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
-    let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
-    names.extend(content::OWN_TEXTURES.map(|name| (name.into(), None)));
-    // A material hides the texture with its name.
-    for (folder, ending) in [("textures", ".png"), ("materials", ".toml")] {
-        let Some(project) = &maps.project else {
-            break;
-        };
-        let files = project.names_in(folder, MAX_FILES).map_err(Error::failed)?;
-        for file in files {
-            let name = file.strip_suffix(ending).and_then(|f| f.split_once('/'));
-            if let Some((_, name)) = name
-                && assets::Material::is_name(name)
-            {
-                names.insert(name.into(), Some(file));
-            }
-        }
-    }
+    let names = materials(maps.project.as_ref()).map_err(|error| match &input.folder {
+        Some(folder) => error.inside(folder),
+        None => error,
+    })?;
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let materials = names.into_iter().map(|(name, file)| {
+    let materials = names.into_iter().map(|(name, origin)| {
         let found = content::material(&assets, &name);
         let material = found.get();
         Material {
@@ -202,7 +186,7 @@ fn list_materials(context: &Context, input: Of) -> Result<MaterialList, Error> {
             gives_light: material.light > 0.0,
             problem: found.problem().map(|(_, error)| error.to_string()),
             name,
-            file,
+            file: origin.file,
         }
     });
     Ok(MaterialList {

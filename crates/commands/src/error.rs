@@ -18,6 +18,9 @@ pub enum Error {
     },
     NeedsConfirmation {
         command: String,
+        /// Why, if it does not always need one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// The command itself failed.
     Failed {
@@ -87,8 +90,12 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
-            Self::NeedsConfirmation { command } => {
-                write!(f, "{command} must be confirmed by the user before it runs")
+            Self::NeedsConfirmation { command, reason } => {
+                write!(f, "{command} must be confirmed by the user before it runs")?;
+                match reason {
+                    Some(reason) => write!(f, ": {reason}"),
+                    None => Ok(()),
+                }
             }
             Self::Failed {
                 message,
