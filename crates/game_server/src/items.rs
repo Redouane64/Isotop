@@ -40,10 +40,7 @@ impl ItemLuggage {
             values: names.cloned().zip(state.values).collect(),
             tilt: state.tilt,
             age: state.tick.wrapping_sub(state.start),
-            late: server
-                .tick
-                .wrapping_sub(state.tick)
-                .min(Self::MAX_LATE) as u8,
+            late: server.tick.wrapping_sub(state.tick).min(Self::MAX_LATE) as u8,
             held: state.held,
             blocked: state.blocked,
         })

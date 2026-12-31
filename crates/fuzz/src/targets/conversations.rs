@@ -14,9 +14,11 @@ use game_client::session::Session;
 use game_server::{Config, Server};
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
+use item_scripts::{ItemScripts, Times};
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
+use script_api::Languages;
 use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -46,6 +48,19 @@ const WEAPONS: [&str; 4] = [
     "kind = \"thrown\"\nmodel = \"a\"\nbounces = true\nspare = 90\nreload_seconds = 0.1\n\
      explosion = { after = 0.5, radius = 9, damage = 9 }",
 ];
+
+/// Of the item `a`, which comes with every weapon.
+const ITEM_SCRIPT: &str = "
+state('uses', 0)
+function step(now)
+	if pressed('flare') or held('open-map') then
+		set('uses', get('uses') + 1)
+		tilt(9, now % 90)
+		act('wave')
+		play_sound('click')
+		tell('used', get('uses'))
+	end
+end";
 
 /// Gives everyone a weapon.
 fn armer() -> EntityType {
@@ -168,6 +183,14 @@ fn run_server(input: &[u8]) -> bool {
         (number.to_string(), weapon)
     });
     server.set_weapons(weapons.collect());
+    let actions = ["flare", "open-map"].map(String::from);
+    let files = vec![("a.luau".into(), ITEM_SCRIPT.into())];
+    let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
+    let languages = registry.slot::<Languages>();
+    let (scripts, errors) = ItemScripts::new(files, languages, &actions, Times::default());
+    assert!(errors.is_empty(), "{errors:?}");
+    server.set_actions(actions);
+    server.set_item_scripts(scripts);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {

@@ -5,14 +5,17 @@
 //! into a map.
 
 use crate::{Shape, Target};
-use game_server::{Config, Luggage, Server, Traveler, Traveling};
+use game_server::{Config, ItemLuggage, Luggage, Server, Traveler, Traveling};
 use game_shared::protocol::{ToClient, ToServer};
+use item_scripts::{ItemScripts, Times, Turn};
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Motion, PlayerState};
 use project::{Line, ShortName, Version};
 use saves::{Info, Picture};
+use script_api::Languages;
+use script_luau::LuauModule;
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
@@ -81,6 +84,18 @@ pub const SERVER: Target = Target {
                 released: true,
                 threw: false,
                 late: 1,
+            }),
+            item: Some(ItemLuggage {
+                item: "rifle".into(),
+                values: vec![("on".into(), 1.0), ("gone".into(), -2.5)],
+                tilt: Turn {
+                    up: 9.0,
+                    left: -9.0,
+                },
+                age: 100,
+                late: 2,
+                held: 1,
+                blocked: 2,
             }),
             yaw: 1.0,
             pitch: 0.5,
@@ -155,6 +170,13 @@ fn new_server() -> (Server, Connected) {
     let rifle = b"kind = 'bullets'\nmodel = 'rifle'\nmagazine = 5\nspare = 9\nreload_seconds = 1";
     let rifle = Weapon::read(rifle, 60).unwrap();
     server.set_weapons([("rifle".into(), rifle)].into());
+    let script = "state('on', 0) state('new', 3) function step() end";
+    let files = ["rifle", "lamp"].map(|item| (format!("{item}.luau"), script.into()));
+    let mut registry = modules::assemble(&[&LuauModule]).unwrap();
+    let languages = registry.slot::<Languages>();
+    let (scripts, errors) = ItemScripts::new(files.into(), languages, &[], Times::default());
+    assert!(errors.is_empty(), "{errors:?}");
+    server.set_item_scripts(scripts);
     (server, connected)
 }
 

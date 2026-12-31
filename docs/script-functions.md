@@ -625,7 +625,7 @@ end
 
 `player_hold(player, item?)`
 
-Puts something into the hand of a player, where others see it, instead of what was there.
+Puts something into the hand of a player, where others see it, instead of what was there. If the item has a [script of its own](item-scripts.md), that begins with its first values, also when the player already held the same one.
 
 | Input | Value | Description |
 | --- | --- | --- |

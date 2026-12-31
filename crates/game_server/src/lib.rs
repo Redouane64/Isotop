@@ -1179,7 +1179,9 @@ impl Server {
             let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
             let weapon = self.world.weapon(player.id);
             let weapon = weapon.map(|name| (name.into(), player.armings));
-            let news = player.items.news(self.tick, (held.collect(), weapon, player.takings));
+            let news = player
+                .items
+                .news(self.tick, (held.collect(), weapon, player.takings));
             if let Some((items, weapon, taking)) = news {
                 let message = ToClient::Items {
                     session: player.session,
