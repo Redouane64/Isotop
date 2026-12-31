@@ -11,11 +11,14 @@
 //! A program that is stopped between two files can leave a version of a change
 //! that was never made, or already taken back. `Kept::steps` finds them.
 
+use std::collections::BTreeSet;
+
 use assets::{EntryKind, Folder};
 use cap_std::fs::Dir;
 use sha2::{Digest, Sha256};
 
 use crate::commands::field;
+use crate::packages::Part;
 use crate::private::{PRIVATE, Writer, make_folder};
 use crate::values::MapPath;
 use crate::workspace::new_place;
@@ -61,10 +64,20 @@ impl Project {
     /// The names of its maps, sorted. Names that start with a dot, or that no map
     /// can have, are left out.
     pub fn map_names(&self) -> Result<Vec<String>, Error> {
+        let mut names = BTreeSet::new();
+        for part in &self.parts {
+            names.extend(part.map_names()?);
+        }
+        Ok(names.into_iter().collect())
+    }
+}
+
+impl Part {
+    fn map_names(&self) -> Result<Vec<String>, Error> {
         let mut names = Vec::new();
         let mut folders = vec![("maps".to_string(), 1)];
         while let Some((folder, depth)) = folders.pop() {
-            let fail = |message| Error::new(&folder, None, message);
+            let fail = |message| Error::new(&self.place(&folder), None, message);
             for entry in self.list(&folder, MAX_MAPS).map_err(fail)? {
                 let path = format!("{folder}/{}", entry.name);
                 if MapPath::new(&path).is_none() {
@@ -80,7 +93,6 @@ impl Project {
                 }
             }
         }
-        names.sort();
         Ok(names)
     }
 }
@@ -215,6 +227,12 @@ impl Kept {
         let map: MapPath = field("map", map)?;
         let folder: FolderName = field("folder", folder)?;
         let (project, files) = workspace.open_files(&folder)?;
+        if let Some(package) = project.package_of(&map) {
+            let message = format!("belongs to the package {:?}", &**package);
+            let fix = "create-map can make one with the same name and lines, which takes its place";
+            let error = Error::new(&map, None, message).with_fix(fix);
+            return Err(error.inside(&folder).into());
+        }
         let dir = files.dir();
         let dir = dir.map_err(|error| Error::new(&folder, None, reason(&error)))?;
         Ok(Self {

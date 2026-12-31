@@ -63,7 +63,7 @@ impl<S: Source> Source for Recorded<S> {
 fn play(source: impl Source + 'static) -> BTreeMap<String, Vec<u8>> {
     let found = Found::default();
     let source = Recorded(source, found.clone());
-    let project = project::open_from(vec![Box::new(source)], &modules::names(MODULES)).unwrap();
+    let project = project::open_from(Box::new(source), vec![], &modules::names(MODULES)).unwrap();
     let maps = Maps {
         project: Some(project),
     };

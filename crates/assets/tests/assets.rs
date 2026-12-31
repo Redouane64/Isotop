@@ -121,6 +121,19 @@ fn folders_are_listed_wherever_they_are() {
 }
 
 #[test]
+fn a_name_that_any_source_has_is_not_a_wrong_one() {
+    let project = folder("real-name");
+    fs::write(project.join("Brick.png"), "").unwrap();
+    let real = |more| {
+        let folder = Box::new(Folder::open(&project).unwrap());
+        let sources = Sources::new(vec![folder, Box::new(Embedded(more))]);
+        sources.real_name(&Name::new("brick.png").unwrap())
+    };
+    assert_eq!(real(&[]).as_deref(), Some("Brick.png"));
+    assert_eq!(real(&[("brick.png", b"longer than nothing")]), None);
+}
+
+#[test]
 fn only_names_that_work_on_every_system_are_allowed() {
     for name in [
         "a",

@@ -139,7 +139,7 @@ The server never waits long for scripts:
 - **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again after a rest. Its entities do nothing meanwhile. Each rest is twice as long as the last, up to about a minute, until the script has worked for a minute. When the computer is busy with other programs, that is not the script's fault: a pause counts as 1 millisecond at most. But after 50 milliseconds, without the longest pause, the call ends in any case.
 - **After the rest**, the call that was stopped is made again, twice at most, but not `tick`. What else happened meanwhile, such as a press, is told then. So a door doesn't stay half open. A call can be stopped anywhere, so let functions change what the entity remembers last, after `move_to` and `set_timer`.
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
-- **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts. Scripts can't create more entities when there are 4096.
+- **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts, together with those of its [packages](packages.md#who-wins). Scripts can't create more entities when there are 4096.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
 - **Effects:** each player gets the last 5 flashes, shakes and messages of the last third of a second, and sees at most 3 flashes in a second.
 - **Texts that stay:** 150 bytes in 6 lines for each of the six places.

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The settings of a project, which can come from a stranger, and those of a
+//! The settings and the lock file of a project, which can come from a stranger, and those of a
 //! person, a computer and a window of the editor, which use the same reader.
 
 use crate::{Shape, Target};
+use packages::Lock;
 use project::{
     Budget, Error, HARD_LIMIT, LastView, MachineSettings, PlayerSettings, ProjectSettings,
     SettingsFile, WindowLayout, WindowPart, parse,
@@ -61,6 +62,11 @@ y = 4
 z = 1_0
 yaw = 3.1
 pitch = -1.5
+"#;
+
+const LOCK: &str = r#"format = 1
+[packages]
+"a b" = { version = "1.0.0", sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }
 "#;
 
 const WINDOW_LAYOUT: &str = r#"closed = ["a"]
@@ -125,6 +131,7 @@ pub const SETTINGS: Target = Target {
             "mouse_sensitivity = 5\n".into(),
             "renderer = \"soft\"\n".into(),
             LAST_VIEW.into(),
+            LOCK.into(),
             WINDOW_LAYOUT.into(),
         ]
     },
@@ -162,6 +169,12 @@ fn run(input: &[u8]) -> bool {
         assert!([x, y, z].iter().all(|n| n.abs() <= 100_000.0));
         assert!([yaw, pitch].iter().all(|n| n.abs() <= 10.0));
     }
+    let lock = read::<Lock>(input);
+    for (name, locked) in lock.iter().flat_map(|lock| &lock.packages) {
+        assert!(!name.starts_with('.') && !name.contains(['/', '\\', ':', '"']));
+        assert_eq!(locked.version.split('.').count(), 3);
+        assert!(locked.sha256.len() == 64 && locked.sha256.is_ascii());
+    }
     let layout = read::<WindowLayout>(input);
     if let Some(WindowLayout {
         closed: _,
@@ -177,7 +190,12 @@ fn run(input: &[u8]) -> bool {
         panels.dedup();
         assert_eq!((maps, panels.len()), (1, count));
     }
-    project.is_some() || player.is_some() || machine.is_some() || view.is_some() || layout.is_some()
+    lock.is_some()
+        || project.is_some()
+        || player.is_some()
+        || machine.is_some()
+        || view.is_some()
+        || layout.is_some()
 }
 
 /// Adds the maps and the panels in it.

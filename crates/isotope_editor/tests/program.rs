@@ -1402,14 +1402,17 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "create-project",
         "edit-map",
         "inspect-package",
+        "install-package",
         "list-commands",
         "list-entity-types",
         "list-maps",
         "list-materials",
+        "list-packages",
         "list-projects",
         "read-map",
         "redo-map",
         "reduce-model",
+        "remove-package",
         "run-game",
         "screenshot",
         "screenshot-model",
@@ -1453,6 +1456,13 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         agent.0.join("other/a.package"),
     )
     .unwrap();
+
+    let of_package = |folder: &str, package: &str| json!({ "folder": folder, "package": package });
+    let install = of_package("game", "game/a.package");
+    let (_, installed) = mcp.call("install-package", install);
+    let input = of_package("game", installed["name"].as_str().unwrap());
+    // The project has the same files itself, so nothing uses those of the package.
+    mcp.call("remove-package", input);
 
     let also = json!([
         { "after": 0, "output": "game/z.png", "facing": 90 },
@@ -1518,6 +1528,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "list-entity-types",
             "list-maps",
             "list-materials",
+            "list-packages",
             "read-map",
             "run-game",
         ] {
@@ -1531,6 +1542,9 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("build-package", build(folder, "game/b.package"));
         let package = format!("{folder}/a.package");
         mcp.refused("inspect-package", inspect(&package));
+        mcp.refused("install-package", of_package("game", &package));
+        mcp.refused("install-package", of_package(folder, "game/a.package"));
+        mcp.refused("remove-package", of_package(folder, "game"));
     }
     for map in [
         "../other/maps/start.map",

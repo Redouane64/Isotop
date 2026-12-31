@@ -68,7 +68,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `view_scripts` | Runs the [scripts that draw](docs/view-scripts.md) on the screen of each player |
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
-| `packages` | Puts a project into [one file](docs/packages.md) to share, and reads it |
+| `packages` | Puts a project into [one file](docs/packages.md) to share, and such files into other projects |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |
 | `mcp` | Lets [coding agents](docs/agents.md) use the commands, only in the editor |

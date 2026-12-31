@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Installs and removes packages with the real program.
+
+mod agent;
+
+use agent::Agent;
+use serde_json::{Value, json};
+use std::fs;
+use std::path::Path;
+
+/// The lamp of the package `props`, which plays its own sound.
+const LAMP: &str = "entity_type(\"lamp\", \"Theirs\")\n\nfunction used(self)\n    play_sound(\"click\", self)\nend\n";
+
+fn write(agent: &Agent, name: &str, text: &str) {
+    let path = agent.0.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// Writes `NAME.package`, with the start map of a new project and these files.
+fn package(agent: &Agent, name: &str, version: &str, files: &[(&str, &str)]) {
+    let folder = format!("{name}-{version}");
+    let create = ["create-project", "--folder", &folder, "--author", "Zoë"];
+    agent.done(&[&create[..], &["--name", name]].concat());
+    let settings = format!("{folder}/isotope.toml");
+    let text = fs::read_to_string(agent.0.join(&settings)).unwrap();
+    assert!(text.contains("version = \"0.1.0\""));
+    let version = format!("version = \"{version}\"");
+    write(
+        agent,
+        &settings,
+        &text.replace("version = \"0.1.0\"", &version),
+    );
+    for (file, text) in files {
+        write(agent, &format!("{folder}/{file}"), text);
+    }
+    // Without the checks of `build-package`, as a stranger can.
+    let bytes = packages::build(&agent.0.join(folder), &["luau"])
+        .unwrap()
+        .bytes;
+    fs::write(agent.0.join(format!("{name}.package")), bytes).unwrap();
+}
+
+const PROPS: &[(&str, &str)] = &[
+    ("materials/bark.toml", "texture = \"crate\"\n"),
+    ("scripts/lamp.luau", LAMP),
+    ("sounds/click.wav", "never read here"),
+];
+
+fn install(agent: &Agent, name: &str) -> (i32, Value) {
+    let file = format!("{name}.package");
+    agent.json(&["install-package", "--folder", "game", "--package", &file])
+}
+
+fn list(agent: &Agent, folder: &str) -> Value {
+    agent.done(&["list-packages", "--folder", folder])["packages"].take()
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy(&entry.path(), &to),
+            false => fs::copy(entry.path(), to).map(drop).unwrap(),
+        }
+    }
+}
+
+/// The type `name` in the project, by its description.
+fn entity_type(agent: &Agent, folder: &str, name: &str) -> Option<String> {
+    let found = agent.done(&["list-entity-types", "--folder", folder]);
+    assert_eq!(found["mistakes"], json!([]));
+    let mut types = found["types"].as_array().unwrap().iter();
+    let found = types.find(|found| found["name"] == name)?;
+    Some(found["description"].as_str().unwrap().into())
+}
+
+const MAP: &str = "isotope-map 1
+ambient 255 255 255
+spawn at 0 0 0
+box min -4 -4 -1  max 4 4 0  texture bark
+entity lamp  name one
+";
+
+#[test]
+fn a_colleague_gets_the_same_packages_and_a_changed_one_is_refused() {
+    let agent = Agent::new("installs-colleague");
+    agent.create_game();
+    package(&agent, "props", "1.2.0", PROPS);
+    let (code, installed) = install(&agent, "props");
+    let expected = json!({
+        "name": "props",
+        "version": "1.2.0",
+        "replaced": null,
+        "author": "Zoë",
+        "license": "All rights reserved",
+        "file": "game/packages/props.package",
+    });
+    assert_eq!((code, installed), (0, expected));
+    write(&agent, "game/maps/start.map", MAP);
+    let warnings = |folder| {
+        agent.done(&["compile-map", "--folder", folder, "--quality", "preview"])["warnings"].take()
+    };
+    assert_eq!(warnings("game"), json!([]));
+
+    // What Git would bring to someone else.
+    copy(&agent.0.join("game"), &agent.0.join("theirs"));
+    let _ = fs::remove_dir_all(agent.0.join("theirs/.isotope"));
+    assert_eq!(list(&agent, "theirs"), list(&agent, "game"));
+    let listed = list(&agent, "theirs");
+    assert_eq!(listed[0]["version"], "1.2.0");
+    assert_eq!(listed[0]["problem"], Value::Null);
+    assert_eq!(warnings("theirs"), json!([]));
+
+    package(&agent, "other", "1.0.0", &[]);
+    fs::copy(
+        agent.0.join("other.package"),
+        agent.0.join("theirs/packages/props.package"),
+    )
+    .unwrap();
+    for command in ["check-project", "compile-map"] {
+        let (code, error) = agent.json(&[command, "--folder", "theirs"]);
+        assert_eq!(
+            (code, &error["file"]),
+            (1, &json!("theirs/packages/props.package"))
+        );
+        let message = error["message"].as_str().unwrap();
+        assert!(
+            message.contains("not the file that was installed"),
+            "{message}"
+        );
+    }
+    let problem = &list(&agent, "theirs")[0]["problem"];
+    assert_eq!(problem["file"], "theirs/packages/props.package");
+}
+
+#[test]
+fn removing_lists_what_uses_the_package() {
+    let agent = Agent::new("installs-remove");
+    agent.create_game();
+    let remove = ["remove-package", "--folder", "game", "--package", "props"];
+    package(&agent, "props", "1.0.0", PROPS);
+    assert_eq!(install(&agent, "props").0, 0);
+    assert_eq!(agent.done(&remove), json!({ "used_by": [] }));
+    assert_eq!(agent.json(&remove).0, 1);
+
+    assert_eq!(install(&agent, "props").0, 0);
+    write(&agent, "game/maps/start.map", MAP);
+    let script = "entity_type(\"bell\", \"Rings\")\n\nfunction used(self)\n    \
+        play_sound('click', self)\nend\n";
+    write(&agent, "game/scripts/bell.luau", script);
+    let (code, error) = agent.json(&remove);
+    assert_eq!(
+        (code, &error["error"]),
+        (3, &json!("needs_confirmation")),
+        "{error}"
+    );
+    let message = error["message"].as_str().unwrap();
+    let users = [
+        "maps/start.map, line 4: materials/bark.toml",
+        "maps/start.map, line 5: the entity type lamp",
+        "scripts/bell.luau, line 4: sounds/click.wav",
+    ];
+    assert!(message.ends_with(&users.join("; ")), "{message}");
+    assert_eq!(list(&agent, "game").as_array().unwrap().len(), 1);
+    write(&agent, "game/maps/broken.map", "isotope-map 1\nbax");
+    let (_, error) = agent.json(&remove);
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("maps/broken.map, line 2: something unknown"),
+        "{message}"
+    );
+    fs::remove_file(agent.0.join("game/maps/broken.map")).unwrap();
+
+    let removed = agent.done(&[&remove[..], &["--confirm"]].concat());
+    assert_eq!(removed["used_by"].as_array().unwrap().len(), users.len());
+    assert_eq!(list(&agent, "game"), json!([]));
+    assert!(!agent.0.join("game/packages").exists());
+    agent.done(&["check-project", "--folder", "game"]);
+
+    // One that does not open can be repaired in this way too.
+    write(&agent, "game/maps/start.map", MAP);
+    assert_eq!(install(&agent, "props").0, 0);
+    fs::remove_file(agent.0.join("game/packages/props.package")).unwrap();
+    let (code, error) = agent.json(&remove);
+    assert_eq!(code, 3, "{error}");
+    assert!(
+        error["message"].as_str().unwrap().contains("is missing"),
+        "{error}"
+    );
+    agent.done(&[&remove[..], &["--confirm"]].concat());
+    agent.done(&["check-project", "--folder", "game"]);
+}
+
+#[test]
+fn the_project_wins_and_packages_that_do_not_fit_are_refused() {
+    let agent = Agent::new("installs-wins");
+    agent.create_game();
+    // Its name comes last, so that only the rule can make it win.
+    let own = LAMP.replace("Theirs", "Own");
+    write(&agent, "game/scripts/z.luau", &own);
+    package(&agent, "props", "1.0.0", PROPS);
+    assert_eq!(install(&agent, "props").0, 0);
+    assert_eq!(entity_type(&agent, "game", "lamp").as_deref(), Some("Own"));
+    fs::remove_file(agent.0.join("game/scripts/z.luau")).unwrap();
+    assert_eq!(
+        entity_type(&agent, "game", "lamp").as_deref(),
+        Some("Theirs")
+    );
+
+    let settings = fs::read(agent.0.join("game/isotope.toml")).unwrap();
+    let refused = |name: &str| {
+        let (code, error) = install(&agent, name);
+        assert_eq!(code, 1, "{error}");
+        assert_eq!(
+            fs::read(agent.0.join("game/isotope.toml")).unwrap(),
+            settings
+        );
+        assert_eq!(list(&agent, "game").as_array().unwrap().len(), 1);
+        error
+    };
+    // The same type in another file. Either could come first.
+    for name in ["lamps", "zoo"] {
+        package(&agent, name, "1.0.0", &[("scripts/other.luau", LAMP)]);
+        let error = refused(name);
+        let text = format!("{} {}", error["file"], error["message"]);
+        for package in ["props", name] {
+            assert!(
+                text.contains(&format!("packages/{package}.package/scripts/")),
+                "{text}"
+            );
+        }
+    }
+    package(
+        &agent,
+        "endless",
+        "1.0.0",
+        &[("scripts/x.luau", "while true do end")],
+    );
+    assert_eq!(refused("endless")["file"], "endless.package/scripts/x.luau");
+    fs::write(agent.0.join("text.package"), "not a package").unwrap();
+    assert_eq!(refused("text")["file"], "text.package");
+}
+
+#[test]
+fn a_package_names_the_packages_of_its_project_and_does_not_contain_them() {
+    let agent = Agent::new("installs-nested");
+    agent.create_game();
+    package(&agent, "props", "1.0.0", PROPS);
+    assert_eq!(install(&agent, "props").0, 0);
+    write(&agent, "game/maps/start.map", MAP);
+    let build = [
+        "build-package",
+        "--folder",
+        "game",
+        "--output",
+        "game.package",
+    ];
+    let built = agent.done(&build);
+    let files: Vec<_> = built["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| &f["name"])
+        .collect();
+    assert_eq!(files, ["isotope.toml", "maps/start.map"]);
+    let found = agent.done(&["inspect-package", "--package", "game.package"]);
+    assert_eq!(
+        found["needs"],
+        json!([{ "name": "props", "version": "1.0.0" }])
+    );
+
+    // Whoever uses it needs the other one first.
+    agent.done(&["create-project", "--folder", "new", "--author", "Bob"]);
+    let install = |file| agent.json(&["install-package", "--folder", "new", "--package", file]);
+    let (code, error) = install("game.package");
+    assert_eq!(code, 1);
+    assert_eq!(error["fix"], "install \"props\" 1.0.0 first");
+    assert_eq!(install("props.package").0, 0);
+    let (code, installed) = install("game.package");
+    assert_eq!(code, 0, "{installed}");
+}
+
+#[test]
+fn a_map_of_a_package_is_only_changed_in_a_copy() {
+    let agent = Agent::new("installs-maps");
+    agent.create_game();
+    package(&agent, "arena", "1.0.0", &[("maps/arena.map", MAP)]);
+    assert_eq!(install(&agent, "arena").0, 0);
+    let arena = ["--folder", "game", "--map", "maps/arena.map"];
+    let edit = || {
+        let found = agent.done(&[&["read-map"], &arena[..]].concat());
+        let revision = found["revision"].as_str().unwrap();
+        let edits = r#"[{ "line": 2, "remove": 1 }]"#;
+        let edit = [
+            &["edit-map"],
+            &arena[..],
+            &["--revision", revision, "--edits", edits],
+        ];
+        agent.json(&edit.concat())
+    };
+    let (code, error) = edit();
+    assert_eq!(code, 1, "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("belongs to the package \"arena\""),
+        "{message}"
+    );
+    let lines = json!(MAP.lines().collect::<Vec<_>>()).to_string();
+    agent.done(&[&["create-map"], &arena[..], &["--lines", &lines]].concat());
+    assert_eq!(edit().0, 0);
+}

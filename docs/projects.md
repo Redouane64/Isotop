@@ -14,6 +14,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       scripts/          entity types, described in scripts.md
       view-scripts/     displays on the screen, described in view-scripts.md
       weapons/          weapons, described in weapons.md
+      packages/         the work of others that the game uses, described in packages.md
       .gitignore        leaves out logs and Blender's backups
       .gitattributes    lets Git convert line ends between systems
 
@@ -70,7 +71,7 @@ Without `--project`, both play the map that is built into them. To join a server
 | `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
 | `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
-| `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. Nothing installs them yet. May be left out. |
+| `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
 | `cameras` | The cameras that players can choose from with V: `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |
@@ -119,9 +120,11 @@ This also holds while another program on the same computer swaps files for links
 
 `project::open` takes the folder and the names of the program's modules, and returns the settings and the contents of any map by name.
 
-`project::open_from` does the same with a list of [sources](assets.md#where-assets-come-from) instead of a folder, such as files built into the program. Every file has the same name there as in the folder. If two sources have a file with the same name, the first one wins. So the project comes first, and what it uses, such as packages, after it: a file of the project replaces theirs. Scripts and weapons are those of all sources together.
+`project::open` refuses a project with [packages](packages.md). `packages::open` also takes the endings of the program's scripting languages, and finds them.
+
+`project::open_from` does the same with a [source](assets.md#where-assets-come-from) instead of a folder, such as files built into the program, and with a list of packages. Every file has the same name there as in the folder. A file of the project replaces one of a package. Scripts and weapons are those of the project first, and then those of each package.
 
     let files = Embedded(&[("isotope.toml", SETTINGS), ("maps/start.map", MAP)]);
-    let project = project::open_from(vec![Box::new(files)], &modules)?;
+    let project = project::open_from(Box::new(files), vec![], &modules)?;
 
 `content::Maps` reads the maps of a project, or the built-in ones without a project. `project::commands` returns the commands, which work in the folder of the `Workspace` that the program puts in the command context. Its `write_new` saves the output of a command safely.
