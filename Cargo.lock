@@ -2259,6 +2259,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "measurements"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mechanisms"
 version = "0.1.0"
 dependencies = [

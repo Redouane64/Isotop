@@ -40,6 +40,7 @@ map_text = { path = "crates/map_text" }
 map_visibility = { path = "crates/map_visibility" }
 material_toml = { path = "crates/material_toml" }
 mechanisms = { path = "crates/mechanisms" }
+measurements = { path = "crates/measurements" }
 menus = { path = "crates/menus" }
 pushables = { path = "crates/pushables" }
 mcp = { path = "crates/mcp" }
