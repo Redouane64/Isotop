@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use world::{EntityType, EntityTypes};
 
-const WORDS: Shape = Shape::Text(&[
+pub(super) const WORDS: Shape = Shape::Text(&[
     "box",
     "wedge",
     "cylinder",
@@ -92,7 +92,7 @@ const WORDS: Shape = Shape::Text(&[
 ]);
 
 /// Every statement and option, on few enough shapes to light them quickly.
-const SMALL: &str = "isotope-map 1
+pub(super) const SMALL: &str = "isotope-map 1
 ambient 10 20 30
 light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
 light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
@@ -429,7 +429,7 @@ fn check_names(old: &Map, map: &Map) {
 
 /// Whether a shape can break if it is rounded a little differently, or be too far
 /// away after a change. A turned one can have a `max` outside its bounds.
-fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
+pub(super) fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
     let (size, middle) = (max - min, (min + max) / 2.0);
     let reach = middle.abs().max_element() + size.length() / 2.0;
     size.min_element() < 0.01 || reach > 900.0
@@ -618,7 +618,7 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
     }
 }
 
-fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+pub(super) fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     map.brushes.iter().chain(moving)
 }

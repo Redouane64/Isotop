@@ -4,7 +4,7 @@
 //! What the tools do with lines of a map, without a window, for commands. `change` moves,
 //! turns and scales.
 
-use crate::change::{Axes, Change, axes};
+use crate::change::{Axes, Change, axes, single};
 use crate::group::{Kind, Names, bounds, copies_with, kind, members, name_of};
 use crate::line::{ShapeLine, tidy, without_comment};
 use crate::solid::{Plane, Solid};
@@ -37,8 +37,7 @@ pub fn resizing(
     new: impl Fn(usize, f32) -> Option<f32>,
 ) -> Result<(Change, Vec3), String> {
     let all = with_shapes(map, lines);
-    let single = all.first().filter(|_| all.len() == 1);
-    let shape = single.and_then(|line| ShapeLine::new(text.lines().nth(line - 1)?));
+    let shape = single(&all, text).and_then(ShapeLine::new);
     let own = shape.filter(|_| along == Axes::Own);
     let own = own.and_then(|shape| shape.corners());
     let own = own.map(|(min, max)| (min.as_vec3(), max.as_vec3()));
@@ -266,4 +265,29 @@ pub fn linked(
         Some((i, _)) => shape.with_values(vec![(i, value)]),
         None => shape.replaced(vec![shape.with_new(&link.name, &value)]),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAP: &str = "isotope-map 1\nspawn at 0 0 0\nbox min 0 0 0 max 1 2 3 texture a\n";
+
+    #[test]
+    fn a_line_that_is_not_there_has_no_size() {
+        let map = map_text::parse(MAP.as_bytes()).unwrap();
+        let resize = |line| {
+            let lines = BTreeSet::from([line]);
+            let keep = [Keep::Low; 3];
+            resizing(&lines, (&map, MAP), Axes::Own, keep, |_, old| {
+                Some(old * 2.0)
+            })
+        };
+        for line in [0, 1, 9, usize::MAX] {
+            assert!(resize(line).is_err(), "{line}");
+        }
+        let by = Vec3::splat(2.0);
+        let axes = Axes::Own;
+        assert_eq!(resize(3), Ok((Change::Scale { by, axes }, Vec3::ZERO)));
+    }
 }
