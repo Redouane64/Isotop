@@ -8,6 +8,7 @@ mod controls;
 mod conversations;
 mod encryption;
 mod entities;
+mod game_settings;
 mod interface;
 mod maps;
 mod menus;
@@ -58,6 +59,7 @@ pub static TARGETS: &[Target] = &[
     agents::HTTP,
     agents::MESSAGE,
     settings::SETTINGS,
+    game_settings::GAME_SETTINGS,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
     packages::PACKAGE,

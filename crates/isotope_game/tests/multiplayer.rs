@@ -16,6 +16,7 @@ use net_memory::{Endpoint, Network};
 use physics_api::{Command, PlayerState};
 use platform_api::{App, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions};
 use platform_test::Scripted;
+use settings::{Settings, Value};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -555,13 +556,13 @@ fn frame_rate_does_not_change_movement() {
 /// Runs the real client on the screenless platform, with a second player who
 /// stands in view or does not join at all.
 fn play(events: Vec<(u32, Event)>, second_player: bool) -> (Client, render_api::Image) {
-    play_with(events, second_player, 3.0)
+    play_with(events, second_player, Settings::default())
 }
 
 fn play_with(
     events: Vec<(u32, Event)>,
     second_player: bool,
-    mouse_sensitivity: f32,
+    settings: Settings,
 ) -> (Client, render_api::Image) {
     let mut game = Game::new(Network::default(), 4);
     let transport = Box::new(game.network.endpoint());
@@ -576,8 +577,7 @@ fn play_with(
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        mouse_sensitivity,
-        use_hint: true,
+        settings,
         load_view_scripts: Box::new(|_| Default::default()),
         load_controls: Box::new(|_| Default::default()),
         cameras: Default::default(),
@@ -648,11 +648,43 @@ fn the_mouse_turns_the_view_as_far_as_the_player_likes() {
     };
     let picture = |dx, sensitivity| {
         let events = vec![(30, click), (31, Event::MouseMoved { dx, dy: 0.0 })];
-        play_with(events, false, sensitivity).1
+        play_with(
+            events,
+            false,
+            chosen("mouse-sensitivity", Value::Number(sensitivity)),
+        )
+        .1
     };
     let usual = picture(480.0, 3.0);
     assert_eq!(difference(&usual, &picture(240.0, 6.0)), 0);
     assert!(difference(&usual, &picture(480.0, 6.0)) > 1000);
+}
+
+fn chosen(setting: &str, value: Value) -> Settings {
+    let mut settings = Settings::default();
+    settings.set(setting, value).unwrap();
+    settings
+}
+
+#[test]
+fn what_the_player_chose_shows_in_the_picture() {
+    let click = Event::MouseButton {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    let tilt = |dy, settings| {
+        let events = vec![(30, click), (31, Event::MouseMoved { dx: 0.0, dy })];
+        play_with(events, false, settings).1
+    };
+    let usual = tilt(200.0, Settings::default());
+    assert!(difference(&usual, &tilt(-200.0, Settings::default())) > 1000);
+    let inverted = tilt(-200.0, chosen("invert-mouse", Value::Switch(true)));
+    assert_eq!(difference(&usual, &inverted), 0);
+    let wide = tilt(200.0, chosen("field-of-view", Value::Number(90.0)));
+    assert!(difference(&usual, &wide) > 1000);
+    // Only the crosshair grows, as far as the small picture lets it.
+    let large = tilt(200.0, chosen("text-size", Value::Number(2.0)));
+    assert!(difference(&usual, &large) < 1000);
 }
 
 #[test]
@@ -748,8 +780,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        mouse_sensitivity: 3.0,
-        use_hint: true,
+        settings: Default::default(),
         load_view_scripts: Box::new(|_| Default::default()),
         load_controls: Box::new(|_| Default::default()),
         cameras: Default::default(),

@@ -8,6 +8,7 @@
 mod air;
 mod arms;
 mod cameras;
+mod choices;
 pub mod effects;
 mod fire;
 pub mod flights;
@@ -35,6 +36,7 @@ use assets::Assets;
 use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
+use choices::Choices;
 use content::Found;
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
@@ -53,6 +55,7 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use requests::Request;
 use scene::{Figure, Scene};
 use session::{Session, SessionError};
+use settings::Settings;
 use sounds::Sounds;
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -71,8 +74,6 @@ pub use keys::{OwnActions, pressed_key};
 pub use sounds::own_sounds;
 pub use views::crosshair;
 
-/// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
-const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
@@ -104,10 +105,7 @@ pub struct Config {
     pub audio: Box<dyn Audio>,
     /// The types of files that music can have.
     pub music: MusicFormats,
-    /// On the scale that Half-Life uses, where 3 is usual.
-    pub mouse_sensitivity: f32,
-    /// Shows when something can be used.
-    pub use_hint: bool,
+    pub settings: Settings,
     pub load_view_scripts: LoadViewScripts,
     pub load_controls: LoadControls,
     /// Those that the player can choose from. The first game starts with the first.
@@ -160,8 +158,7 @@ pub struct Client {
     looking: bool,
     /// See [`Client::end_on_escape`].
     is_trial: bool,
-    mouse_speed: f32,
-    use_hint: bool,
+    chosen: Choices,
     yaw: f32,
     pitch: f32,
 }
@@ -173,6 +170,8 @@ impl Client {
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
+        let mut sounds = Sounds::new(config.audio, config.music, &config.assets)?;
+        let chosen = Choices::new(config.settings, &mut sounds);
         Ok(Self {
             title: config.title,
             physics: config.physics,
@@ -182,7 +181,7 @@ impl Client {
             load_controls: config.load_controls,
             game: None,
             is_new: true,
-            sounds: Sounds::new(config.audio, config.music, &config.assets)?,
+            sounds,
             assets: Arc::new(config.assets),
             open_renderer: config.open_renderer,
             renderer: None,
@@ -193,8 +192,7 @@ impl Client {
             camera: Chosen::new(&config.cameras),
             looking: false,
             is_trial: false,
-            mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
-            use_hint: config.use_hint,
+            chosen,
             yaw: 0.0,
             pitch: 0.0,
         })
@@ -234,8 +232,11 @@ impl Client {
         self.looking = false;
     }
 
-    /// Tells the server that the player leaves. What they saw last stays known.
+    /// Tells the server that the player leaves, and stores their settings. What they saw
+    /// last stays known.
     fn say_goodbye(&mut self) {
+        // Not every system lets a program end by itself after this.
+        self.chosen.settings.save();
         if let Some(game) = &mut self.game {
             game.session.leave();
         }
@@ -271,6 +272,15 @@ impl Client {
     /// How far up the player looks, in radians.
     pub fn look_up(&mut self, pitch: f32) {
         self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// What the player chose. The next frame applies what changes.
+    pub fn settings(&self) -> &Settings {
+        &self.chosen.settings
+    }
+
+    pub fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.chosen.settings
     }
 
     /// What the window is called.
@@ -471,7 +481,8 @@ impl Client {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        self.ui.begin(self.size, window.scale());
+        self.ui
+            .begin(self.size, window.scale() * self.chosen.text_size);
         let overlay = self.ui.finish(renderer.as_mut())?;
         renderer.render(&Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
@@ -569,8 +580,9 @@ impl App for Client {
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.
-                    self.yaw = (self.yaw - dx * self.mouse_speed).rem_euclid(TAU);
-                    self.look_up(self.pitch - dy * self.mouse_speed);
+                    let [turn, tilt] = self.chosen.mouse_speed;
+                    self.yaw = (self.yaw - dx * turn).rem_euclid(TAU);
+                    self.look_up(self.pitch - dy * tilt);
                 }
             }
             Event::FocusLost => {
@@ -585,6 +597,7 @@ impl App for Client {
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
         self.announce(window);
+        self.chosen.apply(window, &mut self.sounds, now);
         let command = self.command();
         let Some(game) = &mut self.game else {
             self.show_nothing(window)?;
@@ -610,14 +623,16 @@ impl App for Client {
         if self.font.refresh() {
             self.ui.set_font(self.font.get().clone());
         }
-        let screen = self.ui.begin(self.size, window.scale());
+        let screen = self
+            .ui
+            .begin(self.size, window.scale() * self.chosen.text_size);
         let posed;
         let (camera, draws) = match (&mut game.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
-                if self.use_hint
+                if self.chosen.use_hint
                     && game.session.usable().is_some()
                     && let Some(key) = self.keys.controls.now().key_that(Does::Use)
                 {
@@ -658,7 +673,8 @@ impl App for Client {
                 for (kind, at) in game.pieces.follow(&mut game.session, now, made_of) {
                     self.sounds.shatter(game.session.physics(), kind, at)?;
                 }
-                let camera = game.effects.camera(eye, &placement, now);
+                let mut camera = game.effects.camera(eye, &placement, now);
+                camera.fov_y = self.chosen.field_of_view;
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));

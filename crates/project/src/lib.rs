@@ -40,12 +40,12 @@ pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package
 pub use private::{Writer, make_folder};
 pub use settings::{
     Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
-    Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder, game_folder, load, parse,
-    user_folder,
+    Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder, game_folder, line_at, load,
+    parse, user_folder,
 };
 pub use values::{
     Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule,
-    ShortName, Version, number_within,
+    ShortName, ShortText, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};
@@ -275,6 +275,19 @@ impl Project {
         Ok(Some(
             cameras.iter().map(|(name, _)| name.as_str()).collect(),
         ))
+    }
+
+    /// A file directly in the project, such as `settings.toml`, never that of a package.
+    /// `None` if it is missing.
+    pub fn read_own(&self, name: &str, max: usize) -> Result<Option<Vec<u8>>, Error> {
+        let own = self.parts.iter().find(|part| part.package.is_none());
+        let Some(own) = own else {
+            return Ok(None);
+        };
+        match Name::new(name).and_then(|name| own.files.read(&name, max)) {
+            Err(assets::Error::Missing) => Ok(None),
+            found => found.map(Some).map_err(|error| in_file(name, error)),
+        }
     }
 
     /// The contents of the start map, for a map format to read.

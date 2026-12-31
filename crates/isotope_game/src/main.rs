@@ -30,8 +30,8 @@ isotope-game [options]
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play alone, such as maps/start.map in a project
                          (default: the one that opens first)
-  --renderer NAME        use only this renderer (default: the one in machine.toml,
-                         or else the first that works)
+  --renderer NAME        use only this renderer (default: the one in machine.toml
+                         if it works, or else the first that does)
   --licenses             show the licenses of everything in this program
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
@@ -82,7 +82,7 @@ fn options(arguments: Arguments, registry: &mut Registry) -> Result<Options, pro
     Ok(Options {
         connect: arguments.connect,
         map: arguments.map,
-        renderer: arguments.renderer.or(options.renderer),
+        renderer: arguments.renderer,
         ..options
     })
 }

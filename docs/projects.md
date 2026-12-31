@@ -4,6 +4,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
 
     my-game/
       isotope.toml      settings, described below
+      settings.toml     what players can choose, described in settings.md
       maps/             maps, described in maps.md
       groups/           parts of maps to use again, described in maps.md
       materials/        how surfaces look, described in materials.md
@@ -132,12 +133,12 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 | File | Holds | Settings |
 |---|---|---|
-| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the key below the crosshair](maps.md#the-use-key) when something can be used. Under `[volume]`, `effects`, `music` and `interface` go from 0 to 1. They are 1 unless given, and `music` is 0.5. |
-| `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. |
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, `invert_mouse`, `use_hint`, `text_size`, `field_of_view`, `language`, and under `[volume]` `all`, `effects`, `music` and `interface` |
+| `machine.toml` | What suits one computer | `full_screen`, and `renderer`: `gl`, or `soft`, which can only save pictures. Without it, or if it doesn't work, the game takes the first that does. |
 
-Keys that a player changed are kept [for each game](controls.md#what-players-change).
+[Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures.
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md).
 
 ## Mistakes
 

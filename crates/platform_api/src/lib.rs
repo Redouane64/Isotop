@@ -131,6 +131,14 @@ pub trait Window {
     fn set_title(&mut self, title: &str);
     /// Hides the pointer and keeps it in the window, for looking around.
     fn capture_mouse(&mut self, captured: bool);
+    /// Asks for the whole screen or a window. It can take a moment, and the system can
+    /// refuse. A window without a screen does nothing.
+    fn set_full_screen(&mut self, _is_on: bool) {}
+    /// Whether it fills the screen now. That also changes without the app, by a key that
+    /// the platform or the system has for it.
+    fn is_full_screen(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -65,6 +65,7 @@ script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
+settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
