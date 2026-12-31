@@ -980,7 +980,7 @@ impl App for Editor {
             Event::Key {
                 key: Key::Delete | Key::Backspace,
                 pressed: true,
-            } if !self.look.is_on && !self.egui.is_writing() => {
+            } if !self.look.is_on && !self.egui.is_writing() && !self.egui.has_menu() => {
                 let mut requests = Vec::new();
                 if let Some(i) = self.added.chosen {
                     self.added.tools.0[i].delete(&self.shown.open(), &mut requests);

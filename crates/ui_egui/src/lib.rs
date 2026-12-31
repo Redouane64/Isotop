@@ -153,6 +153,11 @@ impl Egui {
         self.context.text_edit_focused()
     }
 
+    /// Whether a menu or a list of choices is open.
+    pub fn has_menu(&self) -> bool {
+        egui::Popup::is_any_open(&self.context)
+    }
+
     /// Remembers from now on where every widget is, for tests.
     pub fn watch_places(&self) {
         self.context.enable_accesskit();

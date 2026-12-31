@@ -164,6 +164,19 @@ fn a_tooltip_names_a_button_without_a_text() {
 }
 
 #[test]
+fn a_tooltip_names_the_keys_that_do_the_same() {
+    let mut project = Project::new("ribbon-keys");
+    let [x, y] = on("Play here");
+    let events = vec![(5, Event::PointerMoved { x, y })];
+    let hint = "Starts the game where the camera is, or else at a player start\nF5";
+    project.open(20, events, |_, frame, editor| {
+        if frame == 19 {
+            editor.place_of(hint).unwrap();
+        }
+    });
+}
+
+#[test]
 fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
     let mut project = Project::with_map(
         "ribbon-options",

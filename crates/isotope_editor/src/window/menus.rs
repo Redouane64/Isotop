@@ -7,7 +7,10 @@
 use super::acts::Act;
 use super::*;
 use ui_egui::egui::containers::menu::{MenuState, SubMenuButton};
-use ui_egui::egui::{Button, Checkbox, FocusDirection, Grid, Id, MenuBar, Modifiers, Popup};
+use ui_egui::egui::{
+    Button, Checkbox, FocusDirection, Grid, Id, Label, MenuBar, Modifiers, Popup, TextStyle,
+    TextWrapMode, WidgetText,
+};
 
 /// Those of the window. Others, for entries of modules, come before the last one.
 const TITLES: [&str; 6] = ["File", "Edit", "View", "Play", "Agents", "Help"];
@@ -17,7 +20,7 @@ const CONTROLS: &[(&str, &str)] = &[
     ("Fly", "Meanwhile, W A S D, E for up and Q for down"),
     ("Fly faster", "Shift"),
     ("Use a tool", "Choose it, and use the left mouse button"),
-    ("Delete what is selected", "Delete"),
+    ("Delete what is selected", "Delete, with the tool Select"),
     (
         "Move a 2D view",
         "Drag it. While a tool is chosen, use the right mouse button.",
@@ -125,12 +128,17 @@ impl Menus {
 impl Act<'_> {
     pub fn entry(self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         let (name, shortcut) = (self.name, self.shortcut);
-        let line = if let Some(mut is_on) = self.is_on {
-            self.show(ui, Checkbox::new(&mut is_on, name), asks)
+        // It is beside the name, so the tooltip needs none.
+        let act = Self {
+            shortcut: "",
+            ..self
+        };
+        let line = if let Some(mut is_on) = act.is_on {
+            act.show(ui, Checkbox::new(&mut is_on, name), asks)
         } else if shortcut.is_empty() {
-            self.show(ui, Button::new(name), asks)
+            act.show(ui, Button::new(name), asks)
         } else {
-            self.show(ui, Button::new(name).shortcut_text(shortcut), asks)
+            act.show(ui, Button::new(name).shortcut_text(shortcut), asks)
         };
         // Otherwise the shortcut would be a part of the name.
         ui.ctx().accesskit_node_builder(line.id, |node| {
@@ -199,9 +207,19 @@ impl Shown {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.reset_style();
-                let button = Button::new(format!("Play: {}", self.play_menu.title()));
-                self.play_here().show(ui, button, asks);
-                ui.weak(self.agents);
+                let text = format!("Play: {}", self.play_menu.title());
+                let galley = WidgetText::from(&text).into_galley(
+                    ui,
+                    Some(TextWrapMode::Extend),
+                    f32::INFINITY,
+                    TextStyle::Button,
+                );
+                // In a narrow window, it would cover the menus, which have it too.
+                let width = galley.size().x + 2.0 * ui.spacing().button_padding.x;
+                if width <= ui.available_width() {
+                    self.play_here().show(ui, Button::new(text), asks);
+                    ui.add(Label::new(RichText::new(self.agents).weak()).truncate());
+                }
             });
         });
         self.menus = menus;
