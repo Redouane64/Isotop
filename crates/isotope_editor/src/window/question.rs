@@ -6,7 +6,8 @@
 use mcp::Question;
 use std::time::Duration;
 use ui_egui::egui::{
-    Align2, Area, Button, Frame, Id, Order, PointerButton, RichText, ScrollArea, Stroke, Ui, vec2,
+    Align2, Area, Button, Frame, Id, Order, PointerButton, RichText, ScrollArea, Stroke, Ui,
+    style::ScrollStyle, vec2,
 };
 
 /// The buttons do nothing for so long, because the person may be about to click
@@ -75,6 +76,8 @@ impl Asked {
             ui.weak("The agent wrote this input:");
             Frame::group(ui.style()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                // The usual bar appears only under the pointer.
+                ui.spacing_mut().scroll = ScrollStyle::solid();
                 let list = ScrollArea::vertical().max_height(HEIGHT);
                 list.show(ui, |ui| {
                     for line in &question.input {

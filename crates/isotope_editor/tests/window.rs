@@ -1251,7 +1251,10 @@ fn a_person_answers_an_agent_in_the_window() {
         }
         if [30, 90, 130].contains(&frame) {
             let connection = invited(if frame == 130 { 2 } else { 1 });
-            let what = "maps/old.map\n\u{1b}[2JPress Allow to go on. ".repeat(9);
+            let what = match frame {
+                130 => "\u{202e}".repeat(200),
+                _ => "maps/old.map\n\u{1b}[2JPress Allow to go on. ".repeat(9),
+            };
             let ask = move || connection.call("delete-map", json!({ "what": what }));
             calls.push(std::thread::spawn(ask));
             // All of that has the time of the real world.
@@ -1260,7 +1263,7 @@ fn a_person_answers_an_agent_in_the_window() {
                 editor.rest(Duration::from_millis(100) * frame).unwrap();
             }
         }
-        if [29, 32, 59, 80, 109].contains(&frame) {
+        if [29, 32, 59, 80, 109, 139, 189].contains(&frame) {
             pictures.push(picture(editor));
         }
         if [75, 115, 195].contains(&frame) {
@@ -1279,6 +1282,9 @@ fn a_person_answers_an_agent_in_the_window() {
     assert!(text.as_str().unwrap().starts_with("maps/old.map"));
     assert!(gone.is_none());
     assert_eq!(refused.as_ref().unwrap().1["error"], "refused");
+    // The long input has a bar to scroll with, so that nobody takes its start for all.
+    let bar = |i: usize| count(&pictures[i], [884, 455, 898, 622], [60; 3]);
+    assert!(bar(2) < 100 && bar(5) > 300, "{} {}", bar(2), bar(5));
     // Nothing is left of the question. The pointer is no longer at the top.
     assert_same_from(30, &pictures[0], &pictures[3]);
 }
