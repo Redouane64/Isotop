@@ -152,16 +152,16 @@ impl Source for Folder {
     }
 
     fn real_name(&self, name: &Name) -> Option<String> {
-        let mut path = self.0.clone();
         let mut real = Vec::new();
         for part in name.as_str().split('/') {
-            let entries = fs::read_dir(&path).ok()?.flatten();
+            // A link may lead out, and what is there is nobody's business.
+            let folder = self.0.join(self.find(&real.join("/")).ok()?);
+            let entries = fs::read_dir(folder).ok()?.flatten();
             let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
             let lower = part.to_lowercase();
             let similar: Vec<_> = names.filter(|own| own.to_lowercase() == lower).collect();
             let exact = similar.iter().find(|own| *own == part);
             let own = exact.or(similar.iter().min())?;
-            path.push(own);
             real.push(own.clone());
         }
         let real = real.join("/");
