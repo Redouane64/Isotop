@@ -1,0 +1,184 @@
+# Menus
+
+A menu is a text file in the folder `menus` of a [project](projects.md). The engine has none of its own: the game chooses which there are, what is in them, how they look and what they do. [The settings of the project](projects.md#choices-for-all-maps-or-one) name those that open by themselves, such as when the game starts.
+
+**Not connected yet:** the crate `menus` reads and shows these files, but the game doesn't open them so far.
+
+This is a complete menu, `menus/pause.toml`:
+
+    pauses = true
+
+    [background]
+    color = "#00000099"            # black, and the game shines through
+
+    [sounds]
+    move = "tick"                  # sounds/tick.wav
+    choose = "click"
+
+    [style]
+    align = "center"
+    fill = "#1c2430"
+    focused = { fill = "#d9a441", color = "#101010" }
+
+    [[panels]]
+    at = "left"
+    width = 220
+
+    [[panels.parts]]
+    kind = "text"
+    text = "Pause"
+    style = { size = 32, color = "#d9a441" }
+
+    [[panels.parts]]
+    kind = "button"
+    text = "Go on"
+    does = "close"
+
+    [[panels.parts]]
+    kind = "button"
+    text = "Load"
+    does = "open load"             # menus/load.toml
+    enabled_when = "has save"
+
+    [[panels.parts]]
+    kind = "setting"
+    text = "Volume"
+    setting = "volume"
+
+    [[panels.parts]]
+    kind = "button"
+    text = "Leave"
+    does = ["leave", "open main"]
+    asks = "Leave without saving?"
+    yes = "Leave"
+    no = "Stay"
+
+Every menu works with the mouse, the keyboard or a controller alone, as [the interface](interface.md#buttons-and-text-fields) does. Only typing into a text needs a keyboard.
+
+Sizes are in units. A screen has at least 480 x 270 of them, however small the window is. [Sizes](interface.md#sizes) explains more. Colors are `"#rrggbb"`, or `"#rrggbbaa"` where the last two digits say how solid they are: `00` can't be seen, `ff` hides everything behind it.
+
+A mistake, such as a setting that this page doesn't name, is reported with its line and what belongs there.
+
+## The screen
+
+| Setting | Value | Without it |
+|---|---|---|
+| `pauses` | Whether the game stands still while the menu is open, also behind other menus opened from it. Only possible for someone who plays alone. | `false` |
+| `escape_closes` | Whether Escape, or the right button of a controller, goes back to the menu before | `true` |
+| `music` | A file in the folder `music`, without the ending. It also plays in menus opened from this one, unless they have their own. | |
+| `background.color` | Lies over the game | |
+| `background.picture` | A file in the folder `textures`, without the ending. It covers the whole screen, and parts of it are cut off if the screen has another shape. | |
+| `sounds.move` | A file in the folder `sounds`, without the ending: heard when the focus moves | |
+| `sounds.choose` | Heard when someone chooses or changes something | |
+| `style` | [The look](#style) of all parts | |
+| `question` | The look of questions, with the settings of a panel except `columns`, `when` and `parts` | A dark box in the middle |
+| `panels` | At least one, up to 16 | |
+
+## Panels
+
+Each `[[panels]]` holds parts below each other. If they are taller than the panel or the screen, people can scroll.
+
+| Setting | Value | Without it |
+|---|---|---|
+| `at` | `"top left"`, `"top"`, `"top right"`, `"left"`, `"center"`, `"right"`, `"bottom left"`, `"bottom"` or `"bottom right"` | `"center"` |
+| `margin` | Two numbers: how far it is from the side, and from the top or bottom. In the middle, they move it right and down instead. | 16 from each side |
+| `width` | From 40 to 4000, but never wider than the screen | 240 |
+| `height` | From 20 to 4000 | As its parts need |
+| `columns` | How many parts are side by side, from 1 to 8. They fill one row after the other. | 1 |
+| `gap` | Between parts, from 0 to 200 | 8 |
+| `padding` | Between the edge and the parts, from 0 to 200 | 12 |
+| `fill`, `border` | Colors | |
+| `when` | [Shows it only then](#only-sometimes) | |
+
+## Parts
+
+Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
+
+| Kind | Shows | Settings |
+|---|---|---|
+| `"text"` | A text. `\n` starts a new line. | `text` |
+| `"picture"` | A file in the folder `textures` | `picture`, and `height` if it should not be as wide as the panel |
+| `"space"` | Nothing | `height` |
+| `"button"` | A button | `text`, [`does`](#what-buttons-do), and maybe a question |
+| `"setting"` | A setting of the game and its value | `text`, `setting` |
+| `"key"` | An action and its key. Choosing it lets people press another key. | `action`; `text` instead of the name of the action; `waiting`, shown until a key is pressed, otherwise `...` |
+| `"saves"` | The saved games | [`does`](#saved-games), and maybe a question; `empty`, a text for when there are none |
+| `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
+
+All have `style` and `when`, and those that people can choose have `enabled_when`.
+
+How a setting looks depends on what it is. One that is on or off has a box. A number has a slider: the left and right keys change it by one step, so about 20 steps are best. For several choices, Enter or a click goes to the next, and the left and right keys go both ways. A text can be typed.
+
+## What buttons do
+
+`does` is one request or a list of up to 16, which are carried out in order:
+
+| Request | Does |
+|---|---|
+| `open MENU` | Shows another menu of the game. If it is open already, goes back to it. |
+| `back` | Goes back to the menu before |
+| `close` | Closes all menus |
+| `play`, `play maps/NAME.map` | Starts anew in the start map, or in this one |
+| `join ADDRESS` | Joins a server |
+| `leave` | Ends the running game |
+| `quit` | Ends the program |
+| `save NAME` | Saves the game under this name, in place of an older one |
+| `load`, `load NAME` | Goes on from the newest saved game, or from this one |
+| `delete NAME` | Deletes a saved game |
+| `press ACTION` | Presses the key of an action once |
+| `reset controls`, `reset settings` | Gives all keys or settings the values that the game chose |
+
+To make people confirm, add `asks` with the question, and `yes` and `no` with the two answers. `no` has the focus at first.
+
+### Saved games
+
+In the list of saved games, `load`, `save` and `delete` without a name are for the one that was chosen:
+
+    [[panels.parts]]
+    kind = "saves"
+    does = "delete"
+    asks = "Delete it?"
+    yes = "Delete"
+    no = "Keep"
+    empty = "Nothing is saved yet."
+
+## Only sometimes
+
+`when` shows a panel or a part only when something is so. `enabled_when` always shows a part, but lets people choose it only then.
+
+| Value | Meaning |
+|---|---|
+| `"playing"` | A game runs behind the menu |
+| `"not playing"` | None does |
+| `"has save"` | There is a saved game |
+| `"alone"` | Nobody else is in the game |
+
+## Style
+
+`[style]` holds for the whole menu. A part with its own `style` changes only what it names.
+
+| Setting | Value | Without it |
+|---|---|---|
+| `size` | Of the text, from 6 to 200 | 16 |
+| `align` | Of texts, pictures and buttons: `"start"`, `"center"` or `"end"`. Texts in Arabic start on the right. | `"start"` |
+| `padding` | Between the edge of a part and its text, from 0 to 200 | 6 |
+| `color` | Of the text, and of what shows a value | White |
+| `fill`, `border` | Of the box. Texts and pictures have none unless their own `style` says so. | Dark gray, and no border |
+| `focused` | `color`, `fill` and `border` of the part that the keys act on | Dark on orange |
+| `held` | The same while the mouse button is down on it | As `focused` |
+| `disabled` | The same for what can't be chosen now | Half as solid |
+
+What `focused`, `held` or `disabled` leaves out stays as usual. So a menu of plain words needs only this:
+
+    [style]
+    fill = "#00000000"
+    color = "#aaaaaa"
+    focused = { color = "#ffffff" }
+
+## Translations
+
+Any text can be a key instead, which the translations of the game will replace.
+
+## For the engine
+
+`Menus` in `crates/menus` keeps the open menus. It gets everything else through its interface `Context`, and returns what people did. `menus::check` finds what menus name but the game doesn't have, such as `open` of a missing menu.

@@ -9,6 +9,7 @@ mod encryption;
 mod entities;
 mod interface;
 mod maps;
+mod menus;
 mod models;
 mod packages;
 mod packets;
@@ -48,6 +49,7 @@ pub static TARGETS: &[Target] = &[
     sounds::MUSIC,
     interface::FONT,
     interface::PLAYER_TEXT,
+    menus::MENU,
     commands::INPUT,
     agents::HTTP,
     agents::MESSAGE,

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The text files about menus. Valid ones are also drawn and used.
+
+use std::borrow::Cow;
+use std::time::Duration;
+
+use crate::{Shape, Target};
+use menus::{Action, Context, Did, Menu, Menus, Picture, Save, Setting, State};
+use platform_api::{Event, Key, MouseButton};
+use project::ShortName;
+use render_api::TextureId;
+use requests::Request;
+use ui::Ui;
+
+const LOOK: &str = "pauses = true
+escape_closes = false
+music = 'a'
+[background]
+color = '#00000080'
+picture = 'a'
+[sounds]
+move = 'a'
+choose = 'a'
+[style]
+size = 20
+align = 'center'
+padding = 4
+color = '#ffffff'
+fill = '#101010'
+border = '#202020'
+focused = { fill = '#ffffff' }
+held = { color = '#00000000' }
+disabled = { border = '#ffffff' }
+[question]
+width = 100
+[[panels]]
+at = 'bottom left'
+margin = [-9, 20.5]
+width = 300
+height = 100
+gap = 2
+padding = 30
+columns = 3
+fill = '#101010'
+border = '#202020'
+when = 'not playing'
+[[panels.parts]]
+kind = 'text'
+text = 'a'
+style = { size = 40, align = 'end' }
+";
+const PARTS: &str = "[[panels]]
+parts = [
+ { kind = 'button', text = 'a', does = ['open a', 'quit'], asks = 'a', yes = 'a', no = 'a' },
+ { kind = 'setting', text = 'a', setting = 'number' },
+ { kind = 'setting', text = 'a', setting = 'choice', enabled_when = 'alone' },
+ { kind = 'setting', text = 'a', setting = 'text' },
+ { kind = 'key', text = 'a', action = 'a', waiting = 'a' },
+ { kind = 'saves', does = ['load', 'delete'], empty = 'a' },
+ { kind = 'picture', picture = 'a', height = 9 },
+ { kind = 'space', height = 9 },
+ { kind = 'progress', when = 'has save' },
+]
+";
+
+pub const MENU: Target = Target {
+    name: "menu",
+    readers: &["menus::file::Menu::read"],
+    shape: Shape::Text(&[
+        "=",
+        "[[panels]]",
+        "[[panels.parts]]",
+        "[style]",
+        "{ kind = 'space', height = 1000 },",
+        "'button'",
+        "'saves'",
+        "'progress'",
+        "'save'",
+        "'back'",
+        "'../a'",
+        "'#ffffff'",
+        "true",
+        "0",
+        "200",
+        "4000",
+        "-2000",
+        "nan",
+        "inf",
+        "1e400",
+        "9223372036854775808",
+        "\u{202e}",
+        "\\n",
+    ]),
+    seeds: || vec![LOOK.into(), PARTS.into()],
+    max_len: 8192,
+    max_memory: 64 << 20,
+    max_time: Duration::from_secs(5),
+    run: |input| match Menu::read(input) {
+        Ok(menu) => {
+            let all = [("a".to_string(), menu)].into();
+            for mistake in menus::check(&all, |_| false) {
+                assert!(mistake.message.len() <= 200 && mistake.fix.is_some());
+            }
+            play(Menus::new(all));
+            true
+        }
+        Err(error) => {
+            assert!(!error.message.is_empty() && error.message.chars().count() <= 700);
+            assert!(!error.message.contains(char::is_control));
+            false
+        }
+    },
+};
+
+/// Uses a menu for a few frames, and looks at what comes out.
+fn play(mut menus: Menus) {
+    let game = Game {
+        saves: ["a", "b"].map(save).into(),
+    };
+    let mut ui = Ui::new();
+    let target = render_api::Target::Offscreen {
+        width: 1,
+        height: 1,
+    };
+    let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+    menus.handle(&"open a".parse().unwrap());
+    let key = |key| Event::Key { key, pressed: true };
+    let button = |pressed| Event::MouseButton {
+        button: MouseButton::Left,
+        pressed,
+    };
+    for (size, event) in [
+        ([480, 270], key(Key::Down)),
+        ([480, 270], key(Key::Enter)),
+        ([1, 900], key(Key::Up)),
+        ([960, 540], key(Key::Right)),
+        ([960, 540], Event::PointerMoved { x: 480.0, y: 270.0 }),
+        ([960, 540], Event::Scrolled { dx: 0.0, dy: -50.0 }),
+        ([960, 540], button(true)),
+        ([960, 540], button(false)),
+    ] {
+        ui.event(&event);
+        let screen = ui.begin(size, 1.0);
+        for did in menus.draw(&mut ui, screen, &game) {
+            if let Did::Asked(request) = did {
+                let is_for_menus =
+                    matches!(request, Request::Open(_) | Request::Back | Request::Close);
+                assert!(!is_for_menus, "{request}");
+            }
+        }
+        let overlay = ui.finish(renderer.as_mut()).unwrap();
+        assert!(overlay.vertices.iter().all(|vertex| {
+            let limit = render_api::Overlay::MAX_POSITION;
+            vertex.position.iter().all(|side| side.abs() <= limit)
+        }));
+    }
+}
+
+fn save(name: &str) -> Save {
+    Save {
+        name: ShortName::new(name).unwrap(),
+        label: "\u{202e}a\nb".into(),
+        time: String::new(),
+        map: "a".into(),
+        picture: Some(PICTURE),
+    }
+}
+
+/// Nothing draws it here.
+const PICTURE: Picture = Picture {
+    texture: TextureId(0),
+    size: [3, 0],
+};
+
+struct Game {
+    saves: Vec<Save>,
+}
+
+impl Context for Game {
+    fn state(&self) -> State {
+        State::default()
+    }
+
+    fn setting(&self, name: &str) -> Option<Setting> {
+        Some(match name {
+            "number" => Setting::Number {
+                value: 5.0,
+                min: 0.0,
+                max: 10.0,
+                step: 0.5,
+            },
+            "choice" => Setting::Choice {
+                value: "b".into(),
+                choices: vec![("a".into(), "a".into())],
+            },
+            "text" => Setting::Text {
+                value: "a".into(),
+                max_chars: 9,
+            },
+            _ => Setting::Switch(true),
+        })
+    }
+
+    fn action(&self, _: &str) -> Option<Action> {
+        None
+    }
+
+    fn waiting_action(&self) -> Option<&str> {
+        Some("a")
+    }
+
+    fn saves(&self) -> &[Save] {
+        &self.saves
+    }
+
+    fn loading(&self) -> f32 {
+        0.5
+    }
+
+    fn picture(&self, _: &str) -> Option<Picture> {
+        Some(PICTURE)
+    }
+
+    fn translate<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        text.into()
+    }
+}
