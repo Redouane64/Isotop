@@ -25,8 +25,8 @@ const MACHINE_RANGE: f32 = 22.0;
 const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
 const STEP_RANGE: f32 = 14.0;
-/// Files that a server can name in one game. The project of the player has to have
-/// them, so this only bounds what others cost.
+/// Files that a server and view scripts can name in one game. The project of the player
+/// has to have them, so this only bounds what others cost.
 const MAX_NAMED: usize = 256;
 /// A start that is heard of later than this, in ticks, is no longer news. That
 /// happens to players who join.
@@ -43,7 +43,7 @@ pub struct Sounds {
     button: FromFile,
     /// In the order of `Kind::ALL`.
     breaks: [FromFile; 4],
-    /// What the server has named so far.
+    /// What the server and view scripts have named so far.
     named: BTreeMap<String, FromFile>,
     /// For each mover of the map.
     heard: Vec<Heard>,
@@ -166,6 +166,35 @@ impl Sounds {
         }
     }
 
+    /// Plays a sound of a view script, which is nowhere in the world.
+    pub fn play_alone(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
+        if let Some(sound) = self.named(assets, name)? {
+            self.audio.play(&Play {
+                sound,
+                place: None,
+                volume: 1.0,
+                group: Group::Effects,
+                // Many of them must not silence the world.
+                priority: 40,
+                repeat: false,
+                muffled: 0.0,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// `None` after too many others.
+    fn named(&mut self, assets: &Assets, name: &str) -> Result<Option<SoundId>, AudioError> {
+        if !self.named.contains_key(name) {
+            if self.named.len() == MAX_NAMED {
+                return Ok(None);
+            }
+            let file = FromFile::load(self.audio.as_mut(), assets, name)?;
+            self.named.insert(name.into(), file);
+        }
+        Ok(self.named.get(name).map(|sound| sound.id))
+    }
+
     fn play_named(
         &mut self,
         physics: Option<&dyn Physics>,
@@ -173,18 +202,14 @@ impl Sounds {
         sound: &world::Sound,
         priority: u8,
     ) -> Result<(), AudioError> {
-        if !self.named.contains_key(sound.name()) {
-            if self.named.len() == MAX_NAMED {
-                return Ok(());
-            }
-            let file = FromFile::load(self.audio.as_mut(), assets, sound.name())?;
-            self.named.insert(sound.name().into(), file);
-        }
+        let Some(id) = self.named(assets, sound.name())? else {
+            return Ok(());
+        };
         let place = Place {
             position: sound.place(),
             range: sound.range(),
         };
-        self.play_at(physics, self.named[sound.name()].id, place, None, priority)
+        self.play_at(physics, id, place, None, priority)
     }
 
     /// Something of this kind breaks here.

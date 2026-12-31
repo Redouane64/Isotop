@@ -70,7 +70,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let renderers: Renderers = registry.take()?;
     let network = Network::default();
     // Without a cache, so that there is something to wait for.
-    let assets = Assets::new(vec![Box::new(project.files()?)], registry.take()?, None);
+    let assets = Assets::new(
+        vec![Box::new(project.files().clone())],
+        registry.take()?,
+        None,
+    );
     let maps = Rc::new(Maps {
         project: Some(project),
     });
@@ -91,6 +95,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         companion: None,
         mouse_sensitivity: 3.0,
         use_hint: true,
+        view_scripts: Default::default(),
         weapons: Default::default(),
         cameras: Default::default(),
     })?;
@@ -227,7 +232,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     let maps = Rc::new(Maps {
         project: Some(project),
     });
-    let assets = maps.assets(registry.take()?)?;
+    let assets = maps.assets(registry.take()?);
     let name = maps.start();
     let load = || load_map(format, physics, maps.clone());
     let map = load()(name)?;

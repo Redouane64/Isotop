@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! How the tools of modules use the mouse in the views, and draw over the 3D one.
+
+use editor_api::{Action, At, Line, Mouse};
+use glam::{Vec2, Vec3};
+use render_api::Camera;
+use ui_egui::egui::{Id, Pos2, Rect, Response, Ui, vec2};
+
+/// What the mouse does with the tool that is chosen.
+#[derive(Default)]
+pub struct Hand {
+    /// The view where the button was pressed.
+    held: Option<Id>,
+}
+
+impl Hand {
+    /// Everything that happened in a view since the last frame. `at` finds a point
+    /// of the screen in the map.
+    pub fn watch(
+        &mut self,
+        ui: &Ui,
+        view: &Response,
+        reach: f32,
+        at: impl Fn(Pos2) -> At,
+        found: &mut Vec<Mouse>,
+    ) {
+        let pointer = ui.input(|input| input.pointer.clone());
+        let mut add = |action, p| {
+            let at = at(p);
+            found.push(Mouse { action, at, reach });
+        };
+        let latest = pointer.latest_pos();
+        if view.contains_pointer()
+            && pointer.primary_pressed()
+            && let Some(start) = pointer.press_origin().or(latest)
+        {
+            self.held = Some(view.id);
+            add(Action::Press, start);
+        }
+        let Some(latest) = latest else {
+            return;
+        };
+        let is_held = self.held == Some(view.id);
+        if pointer.delta() != vec2(0.0, 0.0) {
+            if is_held {
+                add(Action::Drag, latest);
+            } else if view.hovered() {
+                add(Action::Move, latest);
+            }
+        }
+        if is_held && !pointer.primary_down() {
+            self.held = None;
+            add(Action::Release, latest);
+        }
+    }
+}
+
+/// The 3D view on the screen.
+pub struct Sight {
+    /// What the camera shows, in points. Panels can cover part of it.
+    rect: Rect,
+    eye: Vec3,
+    near: f32,
+    /// To the middle of `rect`, and from there to its right and upper edge.
+    forward: Vec3,
+    right: Vec3,
+    up: Vec3,
+}
+
+impl Sight {
+    pub fn new(camera: &Camera, rect: Rect) -> Self {
+        let [forward, right, up] = camera.rays(rect.width() / rect.height());
+        Self {
+            rect,
+            eye: camera.position,
+            near: camera.near,
+            forward,
+            right,
+            up,
+        }
+    }
+
+    pub fn at(&self, p: Pos2) -> At {
+        let from_middle = (p - self.rect.center()) / (self.rect.size() / 2.0);
+        let way = self.forward + self.right * from_middle.x - self.up * from_middle.y;
+        At::Ray {
+            from: self.eye,
+            direction: way.normalize(),
+        }
+    }
+
+    /// Metres for some points of the screen, a metre away.
+    pub fn reach(&self, points: f32) -> f32 {
+        points * self.up.length() / (self.rect.height() / 2.0)
+    }
+
+    /// The part of a line that the camera shows, on the screen.
+    pub fn cut(&self, line: &Line) -> Option<[Pos2; 2]> {
+        // From -1 to 1 in the picture, once divided by the depth.
+        let seen = line.ends.map(|p| {
+            let p = p - self.eye;
+            let across = |edge: Vec3| p.dot(edge) / edge.length_squared();
+            let across = Vec2::new(across(self.right), across(self.up));
+            across.extend(p.dot(self.forward))
+        });
+        let [a, b] = seen;
+        // Each is positive on the side of an edge that can be seen.
+        let insides = [
+            |p: Vec3, near| p.z - near,
+            |p: Vec3, _| p.z - p.x,
+            |p: Vec3, _| p.z + p.x,
+            |p: Vec3, _| p.z - p.y,
+            |p: Vec3, _| p.z + p.y,
+        ];
+        let (mut from, mut to) = (0.0f32, 1.0f32);
+        for inside in insides {
+            let (start, end) = (inside(a, self.near), inside(b, self.near));
+            if start < 0.0 && end < 0.0 {
+                return None;
+            }
+            let crossing = start / (start - end);
+            if start < 0.0 {
+                from = from.max(crossing);
+            } else if end < 0.0 {
+                to = to.min(crossing);
+            }
+        }
+        let on_screen = |share: f32| {
+            let p = a + (b - a) * share;
+            let half = self.rect.size() / 2.0;
+            self.rect.center() + vec2(p.x / p.z, -p.y / p.z) * half
+        };
+        (from <= to).then(|| [on_screen(from), on_screen(to)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_client::scene::camera;
+    use ui_egui::egui::{Color32, pos2};
+
+    fn sight() -> Sight {
+        let camera = camera(Vec3::new(1.0, 2.0, 3.0), 0.7, -0.4);
+        Sight::new(
+            &camera,
+            Rect::from_min_max(pos2(100.0, 50.0), pos2(900.0, 450.0)),
+        )
+    }
+
+    fn cut(a: Vec3, b: Vec3) -> Option<[Pos2; 2]> {
+        let color = Color32::WHITE;
+        sight().cut(&Line {
+            ends: [a, b],
+            color,
+        })
+    }
+
+    fn along(p: Pos2, distance: f32) -> Vec3 {
+        let At::Ray { from, direction } = sight().at(p) else {
+            panic!("not a ray");
+        };
+        assert!((direction.length() - 1.0).abs() < 1e-5);
+        from + direction * distance
+    }
+
+    #[test]
+    fn what_a_ray_meets_is_drawn_under_the_pointer() {
+        let (a, b) = (pos2(130.0, 400.0), pos2(850.0, 60.0));
+        let [from, to] = cut(along(a, 3.0), along(b, 40.0)).unwrap();
+        assert!(from.distance(a) < 0.1 && to.distance(b) < 0.1);
+        // Within reach of the pointer is that many points away.
+        let (middle, near) = (pos2(500.0, 250.0), sight().reach(5.0));
+        let above = along(middle, 1.0) + sight().up.normalize() * near;
+        let [from, to] = cut(along(middle, 1.0), above).unwrap();
+        assert!((from.distance(to) - 5.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn only_the_part_in_front_of_the_camera_is_left_of_a_line() {
+        let middle = pos2(500.0, 250.0);
+        let behind = along(middle, -5.0);
+        assert_eq!(cut(behind, behind + Vec3::X), None);
+        // It leaves the picture to the left and never comes back behind it.
+        let side = along(pos2(300.0, 250.0), 5.0);
+        let [from, to] = cut(side, side - sight().right * 1000.0).unwrap();
+        assert!(from.distance(pos2(300.0, 250.0)) < 0.1);
+        assert!(to.distance(pos2(100.0, 250.0)) < 0.1, "{to}");
+        let [_, end] = cut(side, behind).unwrap();
+        assert!(sight().rect.expand(0.1).contains(end), "{end}");
+        // Beside the picture.
+        let up = along(pos2(500.0, 20.0), 5.0);
+        assert_eq!(cut(up, up + sight().up), None);
+    }
+}

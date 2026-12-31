@@ -26,7 +26,11 @@ pub struct Egui {
     modifiers: Modifiers,
     /// In pixels.
     pointer: Pos2,
+    /// Of the window, in pixels.
+    size: [u32; 2],
     scale: f32,
+    /// When egui wants to draw again, even if nothing happens until then.
+    due: Option<Duration>,
     /// The pictures of egui, whole, because renderers can't change part of one.
     pictures: HashMap<Picture, (ColorImage, Option<TextureId>)>,
     overlay: Overlay,
@@ -49,7 +53,9 @@ impl Default for Egui {
             events: Vec::new(),
             modifiers: Modifiers::NONE,
             pointer: Pos2::ZERO,
+            size: [0; 2],
             scale: 1.0,
+            due: None,
             pictures: HashMap::new(),
             overlay: Overlay::default(),
         }
@@ -82,6 +88,17 @@ impl Egui {
                 modifiers: self.modifiers,
             },
             Event::Typed(c) if !c.is_control() => egui::Event::Text(c.into()),
+            // By the letter on the key, not by its position.
+            Event::Shortcut(letter) => {
+                let press = self.key(Key::Letter(letter), true);
+                self.events.push(press);
+                self.key(Key::Letter(letter), false)
+            }
+            // `Shortcut` comes too.
+            Event::Key {
+                key: Key::Letter(_),
+                pressed: true,
+            } if self.modifiers.ctrl => return,
             Event::Key { key, pressed } => {
                 match key {
                     Key::Shift => self.modifiers.shift = pressed,
@@ -92,17 +109,7 @@ impl Egui {
                     }
                     _ => {}
                 }
-                let Some(key) = translated(key) else {
-                    let changed = egui::Event::ModifiersChanged(self.modifiers);
-                    return self.events.push(changed);
-                };
-                egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed,
-                    repeat: false,
-                    modifiers: self.modifiers,
-                }
+                self.key(key, pressed)
             }
             Event::FocusLost => {
                 self.modifiers = Modifiers::NONE;
@@ -115,9 +122,27 @@ impl Egui {
         self.events.push(event);
     }
 
+    fn key(&self, key: Key, pressed: bool) -> egui::Event {
+        match translated(key) {
+            Some(key) => egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: self.modifiers,
+            },
+            None => egui::Event::ModifiersChanged(self.modifiers),
+        }
+    }
+
     /// Whether keys go to a text field.
     pub fn is_writing(&self) -> bool {
         self.context.text_edit_focused()
+    }
+
+    /// How long the last frame can stay, unless there are events. None if forever.
+    pub fn rest(&self, now: Duration) -> Option<Duration> {
+        Some(self.due?.saturating_sub(now))
     }
 
     fn in_points(&self) -> Pos2 {
@@ -134,7 +159,11 @@ impl Egui {
         now: Duration,
         content: impl FnMut(&mut egui::Ui),
     ) -> Result<&Overlay, RenderError> {
-        self.scale = scale;
+        if (self.size, self.scale) != (size, scale) {
+            // Some parts only fit into their new place in the frame after this one.
+            self.context.request_repaint();
+        }
+        (self.size, self.scale) = (size, scale);
         let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
@@ -147,6 +176,8 @@ impl Egui {
         let window = input.viewports.entry(ViewportId::ROOT).or_default();
         window.native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, content);
+        let window = output.viewport_output.get(&ViewportId::ROOT);
+        self.due = window.and_then(|window| now.checked_add(window.repaint_delay));
         let mut changes = std::mem::take(&mut output.textures_delta);
         self.change_pictures(&mut changes, renderer)?;
         let shapes = std::mem::take(&mut output.shapes);
@@ -283,5 +314,34 @@ mod tests {
         for key in letters.chain(digits).chain(functions).chain(named) {
             assert!(translated(key).is_some(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn a_text_field_gets_shortcuts_by_the_letter() {
+        let mut egui = Egui::default();
+        // Control+Z on a German keyboard.
+        for event in [
+            Event::Key {
+                key: Key::Control,
+                pressed: true,
+            },
+            Event::Key {
+                key: Key::Letter('Y'),
+                pressed: true,
+            },
+            Event::Shortcut('Z'),
+        ] {
+            egui.event(&event);
+        }
+        let pressed = egui.events.iter().filter_map(|event| match event {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => Some((*key, modifiers.command)),
+            _ => None,
+        });
+        assert_eq!(pressed.collect::<Vec<_>>(), [(egui::Key::Z, true)]);
     }
 }

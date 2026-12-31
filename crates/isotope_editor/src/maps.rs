@@ -20,6 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Instant;
+use view_scripts::ViewScripts;
 use weapons::Weapon;
 use world::{EntityTypes, World};
 
@@ -72,6 +73,7 @@ pub struct Loaded {
     pub assets: Assets,
     pub entity_types: EntityTypes,
     pub weapons: BTreeMap<String, Weapon>,
+    pub view_scripts: ViewScripts,
     /// The scripts and weapons that were left out.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
@@ -110,7 +112,9 @@ pub fn load(
     let (map, checksum) = loaded?;
     // A program may have no importers.
     let assets = maps.assets(registry.take().unwrap_or_default());
+    let (view_scripts, more) = view_scripts::load(&maps, &mut registry);
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
+    mistakes.extend(more);
     let (weapons, more) = maps.weapons();
     mistakes.extend(more);
     Ok(Loaded {
@@ -119,9 +123,10 @@ pub fn load(
         map,
         checksum,
         physics,
-        assets: assets.map_err(Error::failed)?,
+        assets,
         entity_types,
         weapons,
+        view_scripts,
         mistakes,
         registry,
     })
@@ -186,15 +191,15 @@ struct Compiled {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Warning {
-    /// The map, a script, or a material or texture that the map uses.
-    file: String,
+pub struct Warning {
+    /// The map, a script, or another file such as a material.
+    pub file: String,
     /// Line in the file, if it is known.
-    line: Option<usize>,
+    pub line: Option<usize>,
     /// What is wrong.
-    message: String,
+    pub message: String,
     /// What to do about it, if that is known.
-    fix: Option<String>,
+    pub fix: Option<String>,
 }
 
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {

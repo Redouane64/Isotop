@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The folder that holds a game, and the settings in it. `docs/projects.md`
-//! describes both.
+//! What makes up a game, and the settings in it. `docs/projects.md` describes both.
+//! It is a folder, or whatever else [`assets::Source`] can read.
 //!
 //! A project can come from a stranger: opening one never reads outside its
 //! folder. This holds for a folder that stays as it is: a program that swaps
@@ -23,7 +23,7 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-use assets::{Folder, Name, Source};
+use assets::{Entry, Folder, Name, Source, Sources};
 
 pub use commands::commands;
 pub use create::{NewProject, create};
@@ -42,7 +42,7 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 8] = [
+pub const FOLDERS: [&str; 9] = [
     "maps",
     "materials",
     "models",
@@ -50,12 +50,15 @@ pub const FOLDERS: [&str; 8] = [
     "sounds",
     "music",
     "scripts",
+    "view-scripts",
     "weapons",
 ];
 
 /// Files in the folder for scripts. They share their memory, and each needs some
 /// before it does anything.
 pub const MAX_SCRIPTS: usize = 128;
+/// The same for view scripts. Every picture waits for them.
+const MAX_VIEW_SCRIPTS: usize = 16;
 /// Files in the folder for weapons.
 const MAX_WEAPONS: usize = 128;
 
@@ -100,8 +103,7 @@ impl std::error::Error for Error {}
 /// A project whose settings are valid and whose start map exists.
 #[derive(Debug)]
 pub struct Project {
-    /// Without links, so that other paths can be compared with it.
-    folder: PathBuf,
+    files: Sources,
     pub settings: ProjectSettings,
     /// The name and the line of each camera in the settings.
     cameras: Option<Vec<(String, usize)>>,
@@ -111,14 +113,14 @@ pub struct Project {
 /// the program, which must include all that the project needs.
 pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
     let file = ProjectSettings::FILE;
-    let folder = folder.canonicalize().map_err(|error| match error.kind() {
+    let fail = |error: std::io::Error| match error.kind() {
         ErrorKind::NotFound => Error::new(file, None, "the project folder does not exist")
             .with_fix("correct the name of the folder, or make a project with create-project"),
         _ => Error::new(file, None, reason(&error)),
-    })?;
-    let bytes = read_inside(&folder, file, settings::MAX_BYTES)?;
-    let settings: ProjectSettings = parse(&bytes)?;
-
+    };
+    let folder = folder.canonicalize().map_err(fail)?;
+    let files = Folder::open(&folder).map_err(fail)?;
+    let project = open_from(vec![Box::new(files)], modules)?;
     for name in FOLDERS {
         match resolve(&folder, name) {
             Ok(path) if !path.is_dir() => return Err(Error::new(name, None, "is not a folder")),
@@ -126,6 +128,20 @@ pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
             Ok(_) | Err(Problem::Missing) => {}
         }
     }
+    Ok(project)
+}
+
+/// Opens a project that is not only a folder, such as one that is built into the
+/// program. The first source that has a file wins, so the project itself comes
+/// first, and what it uses after it.
+pub fn open_from(sources: Vec<Box<dyn Source>>, modules: &[&str]) -> Result<Project, Error> {
+    let files = Sources::new(sources);
+    let read = |name: &str, max| Name::new(name).and_then(|name| files.read(&name, max));
+    let file = ProjectSettings::FILE;
+    let bytes = read(file, settings::MAX_BYTES);
+    let bytes = bytes.map_err(|error| Error::new(file, None, error.to_string()))?;
+    let settings: ProjectSettings = parse(&bytes)?;
+
     let at = |span: std::ops::Range<usize>, message| {
         Error::new(file, Some(settings::line_at(&bytes, span.start)), message)
     };
@@ -160,12 +176,12 @@ pub fn open(folder: &Path, modules: &[&str]) -> Result<Project, Error> {
         None => None,
     };
     let map = &settings.start_map;
-    find_file(&folder, map.get_ref()).map_err(|message| {
-        at(map.span(), format!("{:?}: {message}", &**map.get_ref()))
+    read(map.get_ref(), map_api::MAX_FILE_BYTES).map_err(|error| {
+        at(map.span(), format!("{:?}: {error}", &**map.get_ref()))
             .with_fix("name a map that is in the maps folder")
     })?;
     Ok(Project {
-        folder,
+        files,
         settings,
         cameras,
     })
@@ -204,7 +220,7 @@ impl Project {
             Error::new(&name.escape_debug().to_string(), None, "is not a map")
                 .with_fix(format!("name {}", MapPath::EXPECTED))
         })?;
-        let found = Name::new(&name).and_then(|name| self.files()?.read(&name, max));
+        let found = Name::new(&name).and_then(|name| self.files.read(&name, max));
         found.map_err(|error| Error::new(&name, None, error.to_string()))
     }
 
@@ -212,9 +228,12 @@ impl Project {
     /// their names, and what is wrong with the others. Names that start with a
     /// dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
-        self.read_folder("scripts", MAX_SCRIPTS, max_bytes, |bytes| {
-            String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".to_string())
-        })
+        self.read_folder("scripts", MAX_SCRIPTS, max_bytes, text)
+    }
+
+    /// The same for the scripts that run in the game of each player.
+    pub fn read_view_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
+        self.read_folder("view-scripts", MAX_VIEW_SCRIPTS, max_bytes, text)
     }
 
     /// The same for the folder for weapons, but as bytes.
@@ -234,7 +253,7 @@ impl Project {
             Err(message) => return (Vec::new(), vec![Error::new(folder, None, message)]),
         };
         let read = |name: &str| {
-            let bytes = Name::new(name).and_then(|name| self.files()?.read(&name, max_bytes));
+            let bytes = Name::new(name).and_then(|name| self.files.read(&name, max_bytes));
             convert(bytes.map_err(|error| error.to_string())?)
         };
         let (mut files, mut errors) = (Vec::new(), Vec::new());
@@ -253,31 +272,24 @@ impl Project {
     /// Everything directly in one of its folders, such as `textures/brick.png`,
     /// sorted. Names that start with a dot are left out.
     pub fn names_in(&self, folder_name: &str, max: usize) -> Result<Vec<String>, String> {
-        let folder = match resolve(&self.folder, folder_name) {
-            Ok(folder) => folder,
-            Err(Problem::Missing) => return Ok(Vec::new()),
-            Err(Problem::Other(message)) => return Err(message),
-        };
-        let entries = fs::read_dir(folder).map_err(|error| reason(&error))?;
-        let mut names = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|error| reason(&error))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.') {
-                names.push(format!("{folder_name}/{name}"));
-            }
-            if names.len() > max {
-                return Err(format!("has more than {max} files"));
-            }
-        }
+        let entries = self.list(folder_name, max)?.into_iter();
+        let names = entries.map(|entry| format!("{folder_name}/{}", entry.name));
+        let mut names: Vec<_> = names.collect();
         names.sort();
         Ok(names)
     }
 
+    /// A missing folder is an empty one.
+    fn list(&self, folder: &str, max: usize) -> Result<Vec<Entry>, String> {
+        match Name::new(folder).and_then(|folder| self.files.list(&folder, max)) {
+            Err(assets::Error::Missing) => Ok(Vec::new()),
+            entries => entries.map_err(|error| error.to_string()),
+        }
+    }
+
     /// Its files, by name.
-    pub fn files(&self) -> Result<Folder, assets::Error> {
-        let folder = Folder::open(&self.folder);
-        folder.map_err(|error| assets::Error::Unreadable(reason(&error)))
+    pub fn files(&self) -> &Sources {
+        &self.files
     }
 }
 
@@ -321,6 +333,10 @@ fn is_file(path: &Path) -> Result<(), String> {
 fn read_inside(folder: &Path, path: &str, max: usize) -> Result<Vec<u8>, Error> {
     let found = find_file(folder, path).map_err(|message| Error::new(path, None, message))?;
     read(&found, path, max)
+}
+
+fn text(bytes: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".into())
 }
 
 /// `name` is what errors call the file.

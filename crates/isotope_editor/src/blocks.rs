@@ -30,14 +30,16 @@ pub fn commands() -> [Command; 3] {
         ),
         Command::read_only(
             "show-guide",
-            "Explains how to write maps, materials or scripts, or lists all functions that \
-             scripts can call. The texts are long.",
+            "Explains how to write maps, materials, scripts or view scripts, or lists all \
+             functions that these scripts can call. The texts are long.",
             |_, input: ShowGuide| {
                 let text = match input.topic {
                     Topic::Maps => include_str!("../../../docs/maps.md"),
                     Topic::Materials => include_str!("../../../docs/materials.md"),
                     Topic::Scripts => include_str!("../../../docs/scripts.md"),
                     Topic::ScriptFunctions => include_str!("../../../docs/script-functions.md"),
+                    Topic::ViewScripts => include_str!("../../../docs/view-scripts.md"),
+                    Topic::ViewFunctions => include_str!("../../../docs/view-functions.md"),
                 };
                 Ok(Guide { text })
             },
@@ -58,6 +60,8 @@ enum Topic {
     Materials,
     Scripts,
     ScriptFunctions,
+    ViewScripts,
+    ViewFunctions,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -189,7 +193,6 @@ fn list_materials(context: &Context, input: Of) -> Result<MaterialList, Error> {
         }
     }
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let assets = assets.map_err(Error::failed)?;
     let materials = names.into_iter().map(|(name, file)| {
         let found = content::material(&assets, &name);
         let material = found.get();

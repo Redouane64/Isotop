@@ -129,13 +129,20 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
 2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
 
-A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `crates/isotope_editor/tests/panels.rs` has a complete example.
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
+
+## Add a menu entry or a tool to the editor
+
+Make a crate as for a panel, and add to other lists in `register`:
+
+- A `MenuEntry` to `editor_api::MenuEntries`: its name, and a function that returns the command to run, with its input. It appears in the menu **Modules**.
+- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines in front of the map.
 
 ## Add a function for scripts
 
 Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown.
 
-Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md).
+Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md). Those for the view of each player are in `crates/view_scripts/src/functions.rs`, and the same command with `-p view_scripts` writes [theirs](docs/view-functions.md).
 
 ## Add a scripting language
 

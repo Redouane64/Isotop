@@ -56,6 +56,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use ui::{Font, Ui};
 use view::View;
+use view_scripts::ViewScripts;
 use views::DebugView;
 use weapons::Weapon;
 
@@ -100,6 +101,8 @@ pub struct Config {
     /// Those of the project, by name. The player hears their own weapon at once if it is
     /// among them, and otherwise when the server says so.
     pub weapons: BTreeMap<String, Weapon>,
+    /// Those of the project, which run in this client.
+    pub view_scripts: ViewScripts,
     /// Those that the player can choose from. The game starts with the first.
     pub cameras: Cameras,
 }
@@ -116,6 +119,7 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
+    view_scripts: ViewScripts,
     loading: Option<Loading>,
     scene: Option<Scene>,
     pieces: Pieces,
@@ -160,6 +164,7 @@ impl Client {
             ui,
             font,
             debug_view: DebugView::default(),
+            view_scripts: config.view_scripts,
             loading: None,
             scene: None,
             pieces: Pieces::default(),
@@ -352,6 +357,7 @@ impl App for Client {
             | Event::PointerMoved { .. }
             | Event::Scrolled { .. }
             | Event::Typed(_)
+            | Event::Shortcut(_)
             | Event::Controller { .. } => {}
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
@@ -412,6 +418,12 @@ impl App for Client {
                 let gun = views::loaded_gun(&self.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
                 views::texts(&mut self.ui, screen, self.session.texts(), taken);
+                if self.view_scripts.is_due(now)
+                    && let Some(known) = views::known(&self.session)
+                {
+                    self.view_scripts.run(known, now);
+                }
+                views::shapes(&mut self.ui, screen, self.view_scripts.shapes());
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
                 if let Some(physics) = self.session.physics() {
@@ -424,6 +436,9 @@ impl App for Client {
                 for sound in self.session.take_sounds() {
                     self.sounds
                         .play(self.session.physics(), &self.assets, &sound)?;
+                }
+                for name in self.view_scripts.take_sounds() {
+                    self.sounds.play_alone(&self.assets, &name)?;
                 }
                 for (sound, at) in self.session.take_steps(now) {
                     self.sounds

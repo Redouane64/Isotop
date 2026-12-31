@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What view scripts can't do, and what happens to those that try.
+
+mod common;
+
+use common::{LONG, logged, scripts, with_errors};
+use std::time::{Duration, Instant};
+use view_scripts::{Form, Known, Times, ViewScripts};
+
+const GOOD: &str = "function draw() draw_text('top', 'good') end";
+const STEP: Duration = Duration::from_millis(17);
+
+/// Runs so many steps.
+fn run(scripts: &mut ViewScripts, steps: u32) {
+    run_from(scripts, 0, steps);
+}
+
+fn run_from(scripts: &mut ViewScripts, first: u32, steps: u32) {
+    for step in first..first + steps {
+        scripts.run(Known::default(), STEP * step);
+    }
+}
+
+fn texts(scripts: &ViewScripts) -> Vec<&str> {
+    let texts = scripts.shapes().filter_map(|shape| match &shape.form {
+        Form::Text { text, .. } => Some(text.as_str()),
+        Form::Box { .. } => None,
+    });
+    texts.collect()
+}
+
+#[test]
+fn a_script_with_a_mistake_rests_and_the_others_go_on() {
+    let bad = "local calls = 0
+    function draw()
+        calls += 1
+        draw_text('top', 'bad ' .. calls)
+        if time() > 0.02 and time() < 5 then
+            draw_text('up', 'x')
+        end
+    end";
+    let mut scripts = scripts(&[bad, GOOD]);
+    let log = logged(|| {
+        run(&mut scripts, 2);
+        assert_eq!(texts(&scripts), ["bad 2", "good"]);
+        // What it drew stays for the first rest, which is too short to see.
+        run_from(&mut scripts, 2, 1);
+        assert_eq!(texts(&scripts), ["bad 2", "good"]);
+        run_from(&mut scripts, 3, 20);
+        assert_eq!(texts(&scripts), ["good"]);
+        run_from(&mut scripts, 23, 1000);
+    });
+    // Afterwards it goes on, and still knows what it counted.
+    let calls: u32 = texts(&scripts)[0][4..].parse().unwrap();
+    assert!((400..990).contains(&calls), "{calls}");
+    // The first, second, fourth and eighth time.
+    assert_eq!(log.matches("WARN").count(), 4, "{log}");
+    assert!(
+        log.contains("0.luau:6: `draw_text`: `place` must be"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_script_over_its_limits_works_again_after_a_rest() {
+    let limits = Times {
+        call: Duration::from_millis(100),
+        ..LONG
+    };
+    for (code, times) in [("while true do end", limits), ("('a'):rep(1e8)", LONG)] {
+        let bad = format!(
+            "function draw() if time() < 0.05 then local x = {code} end draw_text('top', 'back') end"
+        );
+        let bad = bad.replace("local x = while true do end", "while true do end");
+        let (mut scripts, errors) = with_errors(&[&bad, GOOD], times);
+        assert!(errors.is_empty(), "{errors:?}");
+        let log = logged(|| {
+            run(&mut scripts, 3);
+            assert_eq!(texts(&scripts), ["good"]);
+            run_from(&mut scripts, 3, 100);
+        });
+        assert_eq!(texts(&scripts), ["back", "good"], "{log}");
+        assert!(log.contains("stopped, because it"), "{log}");
+    }
+}
+
+#[test]
+fn a_script_that_loads_forever_leaves_time_for_the_others() {
+    let endless = "function draw() end while true do end";
+    let (mut scripts, errors) = with_errors(&[endless, GOOD], LONG);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    run(&mut scripts, 1);
+    assert_eq!(texts(&scripts), ["good"]);
+}
+
+#[test]
+fn a_script_that_never_ends_hardly_delays_the_picture() {
+    let endless = "function draw() while true do pcall(error) end end";
+    let times = Times {
+        call: Duration::from_millis(4),
+        ..LONG
+    };
+    let (mut scripts, errors) = with_errors(&[endless, GOOD], times);
+    assert!(errors.is_empty(), "{errors:?}");
+    let log = logged(|| {
+        let start = Instant::now();
+        run(&mut scripts, 100);
+        // A hundred calls would take longer than this, however fast the computer.
+        assert!(start.elapsed() < Duration::from_millis(390));
+    });
+    assert_eq!(texts(&scripts), ["good"]);
+    // The first, second and fourth time. By then its rests are longer than this test.
+    let times = log.matches("it took too long").count();
+    assert!((1..=3).contains(&times), "{log}");
+}
+
+#[test]
+fn too_much_memory_stops_a_script() {
+    let greedy = "local all = {} function draw() while true do table.insert(all, table.create(1000, 1)) end end";
+    let mut scripts = scripts(&[greedy, GOOD]);
+    let log = logged(|| run(&mut scripts, 2));
+    assert_eq!(texts(&scripts), ["good"]);
+    assert!(log.contains("too much memory"), "{log}");
+}
+
+#[test]
+fn scripts_take_turns_when_there_is_no_time() {
+    let count = "local n = 0 function draw() n += 1 draw_text('top', tostring(n)) end";
+    // One call always begins, and uses all the time.
+    let times = Times {
+        step: Duration::from_nanos(1),
+        ..LONG
+    };
+    let (mut scripts, _) = with_errors(&[count, count], times);
+    run(&mut scripts, 5);
+    // What was drawn stays while the other has its turn.
+    assert_eq!(texts(&scripts), ["3", "2"]);
+}
+
+#[test]
+fn faster_pictures_do_not_call_more_often() {
+    let mut scripts =
+        scripts(&["local n = 0 function draw() n += 1 draw_text('top', tostring(n)) end"]);
+    for picture in 0..=240 {
+        scripts.run(Known::default(), Duration::from_secs(1) * picture / 240);
+    }
+    let calls: u32 = texts(&scripts)[0].parse().unwrap();
+    assert!((59..=61).contains(&calls), "{calls}");
+}
+
+#[test]
+fn functions_of_the_server_do_not_exist() {
+    let own = view_scripts::functions();
+    let names = |json: serde_json::Value| -> Vec<String> {
+        let list = json.as_array().unwrap().iter();
+        list.map(|f| f["name"].as_str().unwrap().into()).collect()
+    };
+    let own = names(serde_json::to_value(own).unwrap());
+    let mut only_there = names(serde_json::to_value(game_scripts::functions()).unwrap());
+    only_there.retain(|name| !own.contains(name));
+    assert!(only_there.len() > 30, "{only_there:?}");
+    let checks = only_there.iter().map(|name| format!("{name} == nil"));
+    let checks = checks.collect::<Vec<_>>().join(" and ");
+    let source = format!("function draw() if {checks} then draw_text('top', 'none') end end");
+    let mut scripts = scripts(&[&source]);
+    run(&mut scripts, 1);
+    assert_eq!(texts(&scripts), ["none"]);
+}
+
+#[test]
+fn functions_for_the_view_do_not_exist_on_the_server() {
+    let names = |json: serde_json::Value| -> Vec<String> {
+        let list = json.as_array().unwrap().iter();
+        list.map(|f| f["name"].as_str().unwrap().into()).collect()
+    };
+    let there = names(serde_json::to_value(game_scripts::functions()).unwrap());
+    let mut only_here = names(serde_json::to_value(view_scripts::functions()).unwrap());
+    only_here.retain(|name| !there.contains(name));
+    assert!(only_here.contains(&"draw_text".into()), "{only_here:?}");
+    assert!(only_here.len() >= 7, "{only_here:?}");
+
+    // `move_to` shows that this would find one.
+    for (name, is_there) in
+        (only_here.iter().map(|name| (&**name, false))).chain([("move_to", true)])
+    {
+        let source = format!("entity_type('a', 'b') assert({name} == nil, 'it is there')");
+        let file = game_scripts::File {
+            name: "a.luau".into(),
+            source,
+        };
+        let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
+        let times = game_scripts::Times {
+            step: LONG.step,
+            call: LONG.call,
+        };
+        let languages = registry.take().unwrap();
+        let errors = game_scripts::register(vec![file], languages, times, &mut Default::default());
+        assert_eq!(!errors.is_empty(), is_there, "{name}: {errors:?}");
+    }
+}
+
+#[test]
+fn scripts_that_cannot_work_are_left_out() {
+    let (mut scripts, errors) = with_errors(
+        &[
+            "draw_text('top', 'early') function draw() end",
+            "local a = 1",
+            "function draw(",
+            "entity_type('a', 'b')",
+            GOOD,
+        ],
+        LONG,
+    );
+    let expected = [
+        "0.luau:1: `draw_text`: this only works in a function that the engine calls",
+        "1.luau: it needs a function `draw`",
+        "2.luau:1: ",
+        "3.luau:1: attempt to call a nil value",
+    ];
+    assert_eq!(errors.len(), expected.len(), "{errors:?}");
+    for (error, start) in errors.iter().zip(expected) {
+        assert!(error.starts_with(start), "{error}");
+    }
+    run(&mut scripts, 1);
+    assert_eq!(texts(&scripts), ["good"]);
+}
+
+#[test]
+fn drawings_sounds_and_lines_have_limits() {
+    let much = "function draw()
+        for i = 1, 1000 do
+            draw_box('middle', i, 1)
+            play_sound('a')
+            log('much')
+        end
+    end";
+    let mut scripts = scripts(&[much, GOOD]);
+    let log = logged(|| run(&mut scripts, 3));
+    assert_eq!(scripts.shapes().count(), 128 + 1);
+    assert_eq!(scripts.take_sounds().len(), 4);
+    assert_eq!(scripts.take_sounds().len(), 0);
+    assert_eq!(log.matches("a script says").count(), 100);
+    assert_eq!(log.matches("scripts say too much").count(), 1);
+}
+
+#[test]
+fn wrong_inputs_are_mistakes() {
+    for (call, why) in [
+        ("draw_text('top', 'a', 1e300)", "`right` must be from"),
+        (
+            "draw_text('top', 'a', 0, 0, 7)",
+            "`size` must be from 8 to 64",
+        ),
+        ("draw_text('top', ('a'):rep(151))", "150 bytes"),
+        (
+            "draw_text('top', 'a', 0, 0, 20, vector.create(256, 0, 0))",
+            "a color has",
+        ),
+        ("draw_box('top', -1, 1)", "`width` must be from 0"),
+        (
+            "draw_box('top', 1, 1, 0, 0, vector.zero, 2)",
+            "`opacity` must be from 0 to 1",
+        ),
+        ("play_sound('../a')", "the name of a sound"),
+        ("shown_text('left')", "`place` must be one of"),
+        ("log(('a'):rep(1025))", "1024 bytes"),
+    ] {
+        let mut scripts = scripts(&[&format!("function draw() {call} end")]);
+        let log = logged(|| run(&mut scripts, 1));
+        assert!(log.contains(why), "{call}: {log}");
+    }
+    // Nothing to write is no mistake.
+    let mut scripts = scripts(&["function draw() draw_text('top', ' ') end"]);
+    assert_eq!(logged(|| run(&mut scripts, 2)), "");
+}
+
+#[test]
+fn a_script_can_only_write_so_much_and_name_so_many_sounds() {
+    let much = "local n = 0
+    function draw()
+        for i = 1, 100 do draw_text('top', ('a'):rep(100)) end
+        for i = 1, 4 do
+            n += 1
+            play_sound('sound' .. n)
+        end
+        if n > 40 then play_sound('sound1') end
+    end";
+    let mut scripts = scripts(&[much, GOOD]);
+    let mut names = Vec::new();
+    for step in 0..20 {
+        run_from(&mut scripts, step, 1);
+        names.extend(scripts.take_sounds());
+    }
+    // Half of 4096 bytes for each, and "good" is not left out.
+    assert_eq!(texts(&scripts).len(), 20 + 1);
+    assert_eq!(names[31], "sound32");
+    assert!(names.len() > 32 && names[32..].iter().all(|name| name == "sound1"));
+}

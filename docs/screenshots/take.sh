@@ -144,6 +144,11 @@ shot --folder test-level --output held-item.png --position '[-23.2, -1.0, 1.6]' 
     { "seconds": 0.6 },
     { "seconds": 0.5, "facing": -10 }
 ]'
+shot --folder test-level --output view-script.png --moves '[
+    { "seconds": 0.5, "forward": 1, "facing": 90 },
+    { "seconds": 0.5 },
+    { "seconds": 1.1, "forward": 1, "facing": 0 }
+]'
 # Takes the shotgun from the bunker to the range, and fires.
 shot --folder test-level --output weapon.png --moves '[
     { "seconds": 0.1, "forward": 1, "facing": -90 },

@@ -37,6 +37,7 @@ pub fn create(parent: &Path, new: &NewProject) -> Result<Vec<&'static str>, Erro
     settings["name"] = value(&*new.name);
     settings["author"] = value(&*new.author);
     settings["license"] = value(&*new.license);
+    settings["engine"] = value(env!("CARGO_PKG_VERSION"));
 
     // The settings come last: without them, a half-written folder is no project.
     let files = [

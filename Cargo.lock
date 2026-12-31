@@ -805,6 +805,7 @@ name = "editor_api"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "glam",
  "map_api",
  "serde_json",
 ]
@@ -1078,6 +1079,7 @@ dependencies = [
  "net_memory",
  "net_noise",
  "net_udp",
+ "packages",
  "physics_api",
  "physics_classic",
  "png",
@@ -1093,6 +1095,7 @@ dependencies = [
  "syn 2.0.119",
  "texture_png",
  "ui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -1122,6 +1125,7 @@ dependencies = [
  "serde",
  "tracing",
  "ui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -1487,6 +1491,7 @@ dependencies = [
  "modules",
  "net_api",
  "net_memory",
+ "packages",
  "physics_api",
  "physics_classic",
  "platform_api",
@@ -1499,6 +1504,7 @@ dependencies = [
  "render_gl",
  "render_soft",
  "schemars",
+ "script_api",
  "script_luau",
  "serde",
  "serde_json",
@@ -1507,6 +1513,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_egui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -1556,6 +1563,7 @@ dependencies = [
  "texture_png",
  "tracing",
  "ui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -2476,6 +2484,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "packages"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "project",
+ "rawzip",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2782,6 +2800,12 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "rawzip"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313"
 
 [[package]]
 name = "read-fonts"
@@ -3618,6 +3642,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3692,6 +3725,23 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "view_scripts"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "game_scripts",
+ "glam",
+ "modules",
+ "project",
+ "script_api",
+ "script_luau",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "world",
+]
 
 [[package]]
 name = "wasi"

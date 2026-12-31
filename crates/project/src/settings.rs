@@ -10,7 +10,7 @@ use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
-use crate::values::{Line, MapPath, ModelPath, Number, Version, number_within};
+use crate::values::{FolderName, Line, MapPath, ModelPath, Number, Version, number_within};
 use crate::{Error, read};
 
 /// Far more than any settings need.
@@ -36,6 +36,11 @@ pub struct ProjectSettings {
     pub version: Version,
     pub author: Line,
     pub license: Line,
+    /// The oldest version of Isotope that can use the project. Packages need it.
+    pub engine: Option<Version>,
+    /// The packages that the project needs, with their exact versions.
+    #[serde(default)]
+    pub packages: BTreeMap<FolderName, Version>,
     pub start_map: Spanned<MapPath>,
     #[serde(default)]
     pub modules: Vec<Spanned<Line>>,

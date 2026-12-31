@@ -2,7 +2,7 @@
 
     isotope-editor --edit my-game
 
-This opens the project in the folder `my-game` and shows its start map in 3D. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. In this repository, try:
+This opens the project in the folder `my-game` and shows its start map in 3D. Without a name after `--edit`, the window first lists your projects, to open one or make another. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. In this repository, try:
 
     cargo run --release -p isotope_editor -- --workspace examples --edit test-level
 
@@ -17,6 +17,7 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | See what changed | **Look at the change** moves the camera to the first shape that the last change added or replaced |
 | Take a change back | **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
+| Use shortcuts on another keyboard | They go by the letter on the key. The keys to fly go by their position, so that they are next to each other on every keyboard. |
 | Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Open another map | Click it in the list |
 | Open another project | Click it under **Project**, which lists those in the same workspace |
@@ -38,7 +39,7 @@ The map stays in the middle. Everything around it can move, also the panels that
 | Close or open one | Click the cross in its tab, or tick it under **Panels**. It opens again where it was. |
 | Start again | **Panels**, **Reset layout** |
 
-The editor keeps the arrangement for each project, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
+The editor keeps the arrangement for each project, and whether the [2D views](#2d-views) are on, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
 
 ## 2D views
 
@@ -69,13 +70,15 @@ The window can't build maps with the mouse yet, or change properties.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 
-### Panels of modules
+### Panels, menu entries and tools of modules
 
-A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They are closed at first, and open on the right. They change things only by asking for commands. Commands from a panel reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
+A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). The menu **Modules** and the tool bar appear only if there is something in them. Click a tool to choose it, and again to put it away. Meanwhile, move the 2D views with the right or middle mouse button.
+
+Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 
 ### Why egui
 

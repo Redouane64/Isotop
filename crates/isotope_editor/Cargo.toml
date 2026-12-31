@@ -52,18 +52,21 @@ physics_api.workspace = true
 physics_classic.workspace = true
 platform_api.workspace = true
 platform_winit.workspace = true
+packages.workspace = true
 png.workspace = true
 project.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 schemars.workspace = true
+script_api.workspace = true
 script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 texture_png.workspace = true
 ui.workspace = true
 ui_egui.workspace = true
+view_scripts.workspace = true
 weapons.workspace = true
 tracing.workspace = true
 world.workspace = true

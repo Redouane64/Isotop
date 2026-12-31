@@ -14,12 +14,13 @@
 use std::fs;
 use std::path::PathBuf;
 
+use assets::EntryKind;
 use sha2::{Digest, Sha256};
 
 use crate::commands::field;
 use crate::private::{PRIVATE, Writer, make_folder};
 use crate::values::MapPath;
-use crate::{Error, FolderName, Problem, Project, Workspace, find_file, read, reason, resolve};
+use crate::{Error, FolderName, Project, Workspace, find_file, read, reason};
 
 const MAX_MAPS: usize = 1000;
 /// Folders inside `maps`, counting itself.
@@ -65,27 +66,15 @@ impl Project {
         let mut folders = vec![("maps".to_string(), 1)];
         while let Some((folder, depth)) = folders.pop() {
             let fail = |message| Error::new(&folder, None, message);
-            let path = match resolve(&self.folder, &folder) {
-                Ok(path) => path,
-                Err(Problem::Missing) => continue,
-                Err(Problem::Other(message)) => return Err(fail(message)),
-            };
-            let entries = fs::read_dir(path).map_err(|error| fail(reason(&error)))?;
-            for entry in entries {
-                let entry = entry.map_err(|error| fail(reason(&error)))?;
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let kind = entry.file_type().map_err(|error| fail(reason(&error)))?;
-                let path = format!("{folder}/{name}");
-                if name.starts_with('.') || MapPath::new(&path).is_none() {
+            for entry in self.list(&folder, MAX_MAPS).map_err(fail)? {
+                let path = format!("{folder}/{}", entry.name);
+                if MapPath::new(&path).is_none() {
                     continue;
                 }
-                // Links to folders could go round in circles.
-                if kind.is_dir() {
-                    if depth < MAX_DEPTH {
-                        folders.push((path, depth + 1));
-                    }
-                } else if find_file(&self.folder, &path).is_ok() {
-                    names.push(path);
+                match entry.kind {
+                    EntryKind::File => names.push(path),
+                    EntryKind::Folder if depth < MAX_DEPTH => folders.push((path, depth + 1)),
+                    EntryKind::Folder | EntryKind::Other => {}
                 }
                 if names.len() + folders.len() > MAX_MAPS {
                     return Err(fail(format!("has more than {MAX_MAPS} files")));
@@ -101,11 +90,11 @@ impl Workspace {
     /// Adds a map to a project. Never changes a file that exists.
     pub fn create_map(&self, folder: &str, map: &str, text: &[u8]) -> Result<(), commands::Error> {
         let name: MapPath = field("map", map)?;
-        let project = self.open(folder)?;
+        let (_, place) = self.open_place(folder)?;
         let failed = |message: String| Error::new(&name, None, message).inside(folder);
         // Git keeps no empty folders.
-        make_folder(&project.folder, "maps").map_err(failed)?;
-        let writer = Writer::new(&project).map_err(failed)?;
+        make_folder(&place, "maps").map_err(failed)?;
+        let writer = Writer::new(&place).map_err(failed)?;
         let place = self.new_place("map", &format!("{folder}/{}", &*name))?;
         writer.write(&place, text).map_err(failed)?;
         Ok(())
@@ -121,7 +110,7 @@ impl Workspace {
     ) -> Result<(), commands::Error> {
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
-        let writer = Writer::new(&kept.project).map_err(fail)?;
+        let writer = Writer::new(&kept.place).map_err(fail)?;
         let old = kept.read()?;
         if revision(&old) != old_revision {
             let error = fail("has changed since you read it".into());
@@ -151,7 +140,7 @@ impl Workspace {
     ) -> Result<Vec<u8>, commands::Error> {
         let kept = Kept::open(self, folder, map)?;
         let fail = |message: String| kept.error(message).inside(folder);
-        let writer = Writer::new(&kept.project).map_err(fail)?;
+        let writer = Writer::new(&kept.place).map_err(fail)?;
         let now = kept.read()?;
         let steps = kept.steps(&now).map_err(fail)?;
         let Some((_, follows, file)) = steps.of(step).last().cloned() else {
@@ -208,6 +197,8 @@ impl Steps {
 /// One map and its kept versions.
 struct Kept {
     project: Project,
+    /// Where the project is, without links.
+    place: PathBuf,
     /// Of the project, for errors.
     folder: String,
     map: MapPath,
@@ -217,8 +208,10 @@ impl Kept {
     fn open(workspace: &Workspace, folder: &str, map: &str) -> Result<Self, commands::Error> {
         let map: MapPath = field("map", map)?;
         let folder: FolderName = field("folder", folder)?;
+        let (project, place) = workspace.open_place(&folder)?;
         Ok(Self {
-            project: workspace.open(&folder)?,
+            project,
+            place,
             folder: folder.to_string(),
             map,
         })
@@ -235,7 +228,7 @@ impl Kept {
 
     /// Makes the folders that are missing.
     fn versions_folder(&self, step: Step) -> Result<PathBuf, String> {
-        let private = make_folder(&self.project.folder, PRIVATE)?;
+        let private = make_folder(&self.place, PRIVATE)?;
         let history = make_folder(&private, "history")?;
         let map = make_folder(&history, &self.map.replace('/', "%2F"))?;
         make_folder(&map, step.name())
@@ -296,7 +289,7 @@ impl Kept {
         let number = last.map_or(1, |(number, ..)| number.saturating_add(1));
         let name = format!("{number:06}-{}", revision(new));
         let version = self.versions_folder(step)?.join(name);
-        let place = find_file(&self.project.folder, &self.map)?;
+        let place = find_file(&self.place, &self.map)?;
         writer.write(&version, old)?;
         writer.write(&place, new).inspect_err(|_| {
             let _ = fs::remove_file(&version);

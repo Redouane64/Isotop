@@ -189,7 +189,7 @@ Tests look along millions of lines in random maps, and compare pictures with and
 
 Luau is one module behind a scripting interface, and nothing else in the engine knows it exists. It can be replaced, or another language can run beside it.
 
-The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test language implement it. `crates/game_scripts` lets scripts define entity types, look around, reach players and play sounds. Effects, the HUD and whole game modes [come next](https://github.com/Redouane64/Isotop/issues/37).
+The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test language implement it. `crates/game_scripts` lets scripts define entity types, look around, reach players, play sounds and show effects and texts, which is enough for whole game modes. They run on the server. `crates/view_scripts` runs [other scripts](view-scripts.md) in the game of each player, with functions of their own that only show things.
 
 **What the interface covers**
 
@@ -348,7 +348,7 @@ People can share a finished game or any part of one, and others can reuse it wit
 | What is shared | Form | Who it is for |
 | --- | --- | --- |
 | A game | One executable per system | Players |
-| A package | One file with maps, models, animations, sounds, scripts or plugins | Other creators |
+| A [package](packages.md) | One file with maps, models, animations, sounds, scripts or plugins | Other creators |
 | A project | A folder of text and source files, suited to Git | Teams and coding agents |
 
 - **Export:** the Isotope Editor packs a project into a ready-made game executable. Only changes to the engine’s own Rust code need a compiler.

@@ -38,6 +38,8 @@ struct Project {
     workspace: PathBuf,
     commands: Commands,
     context: Context,
+    /// How often the window drew.
+    drawn: u32,
 }
 
 impl Project {
@@ -52,6 +54,7 @@ impl Project {
             workspace,
             commands,
             context,
+            drawn: 0,
         };
         project.run(
             "create-project",
@@ -103,13 +106,25 @@ impl Project {
         events: Vec<(u32, Event)>,
         at: impl FnMut(&mut Project, u32, &mut Editor),
     ) {
+        self.open_with(Some("game"), frames, events, at);
+    }
+
+    fn open_with(
+        &mut self,
+        project: Option<&str>,
+        frames: u32,
+        events: Vec<(u32, Event)>,
+        at: impl FnMut(&mut Project, u32, &mut Editor),
+    ) {
         let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
         let commands = isotope_editor::commands(&mut registry).unwrap();
         let workspace = self.workspace.clone();
-        let editor = Editor::open(&mut registry, commands, "game".into(), workspace).unwrap();
+        let project = project.map(String::from);
+        let editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
         let mut watched = Watched {
             editor,
             frame: 0,
+            has_news: false,
             project: self,
             at,
         };
@@ -134,9 +149,11 @@ impl Drop for Project {
     }
 }
 
+/// Draws only when a real window would.
 struct Watched<'a, F> {
     editor: Editor,
     frame: u32,
+    has_news: bool,
     project: &'a mut Project,
     at: F,
 }
@@ -147,6 +164,7 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.has_news = true;
         self.editor.event(window, event)
     }
 
@@ -155,7 +173,12 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
             (self.at)(self.project, self.frame, &mut self.editor);
             self.frame += 1;
         }
-        self.editor.frame(window, now)
+        let must_draw = self.editor.rest(now)?.is_zero();
+        if std::mem::take(&mut self.has_news) || must_draw {
+            self.project.drawn += 1;
+            return self.editor.frame(window, now);
+        }
+        Ok(Flow::Continue)
     }
 
     fn is_loading(&self) -> bool {
@@ -218,12 +241,15 @@ fn a_change_from_outside_appears_and_can_be_taken_back() {
     // The button at the top left, and then the keys.
     let mut events = click(30, 30.0, 14.0, MouseButton::Left);
     events.extend([
+        // On a German keyboard, where Y and Z are in each other's place.
         (50, key(Key::Control, true)),
-        (50, key(Key::Letter('Y'), true)),
-        (51, key(Key::Letter('Y'), false)),
+        (50, key(Key::Letter('Z'), true)),
+        (50, Event::Shortcut('Y')),
+        (51, key(Key::Letter('Z'), false)),
         (51, key(Key::Control, false)),
         (70, key(Key::Control, true)),
-        (70, key(Key::Letter('Z'), true)),
+        (70, key(Key::Letter('Y'), true)),
+        (70, Event::Shortcut('Z')),
     ]);
     let mut pictures = Vec::new();
     project.open(91, events, |project, frame, editor| {
@@ -251,6 +277,132 @@ fn a_change_from_outside_appears_and_can_be_taken_back() {
 }
 
 #[test]
+fn shift_still_counts_after_looking_around() {
+    let mut project = Project::new("shift");
+    project.add("box min 3 5 0  max 5 6 2  texture crate");
+    let right = |pressed| Event::MouseButton {
+        button: MouseButton::Right,
+        pressed,
+    };
+    let [x, y] = MIDDLE;
+    let events = vec![
+        (10, key(Key::Control, true)),
+        (10, Event::Shortcut('Z')),
+        (11, key(Key::Control, false)),
+        (20, Event::PointerMoved { x, y }),
+        (20, right(true)),
+        (21, key(Key::Shift, true)),
+        (22, right(false)),
+        (30, key(Key::Control, true)),
+        (30, Event::Shortcut('Z')),
+    ];
+    project.open(40, events, |project, frame, _| {
+        let has_box = project.map().contains("texture crate");
+        assert_eq!(has_box, !(10..30).contains(&frame), "frame {frame}");
+    });
+}
+
+#[test]
+fn a_window_rests_while_nothing_changes() {
+    let mut project = Project::new("rest");
+    let right = |pressed| Event::MouseButton {
+        button: MouseButton::Right,
+        pressed,
+    };
+    let [x, y] = MIDDLE;
+    let events = vec![
+        (100, Event::PointerMoved { x, y }),
+        (100, right(true)),
+        (110, right(false)),
+    ];
+    let mut drawn = Vec::new();
+    let mut pictures = Vec::new();
+    project.open(200, events, |project, frame, editor| {
+        drawn.push(project.drawn);
+        match frame {
+            // Half a second later, it is there.
+            49 | 55 => pictures.push(picture(editor)),
+            50 => project.add("box min 3 5 0  max 5 6 2  texture crate"),
+            150 => project.add("water min 0 0 0  max 8 8 0.5  texture ground"),
+            _ => {}
+        }
+    });
+    let between = |from: usize, to: usize| drawn[to] - drawn[from];
+    assert!(between(0, 20) > 1);
+    assert_eq!(between(20, 50), 0);
+    assert!(difference(&pictures[0], &pictures[1]) > 5000);
+    assert_eq!(between(70, 100), 0);
+    // Someone looks around, and then sees water that moves.
+    assert!(between(100, 110) >= 10);
+    assert_eq!(between(120, 150), 0);
+    assert!(between(160, 199) >= 39, "{}", between(160, 199));
+}
+
+#[test]
+fn a_file_that_is_gone_for_a_moment_changes_nothing() {
+    let mut project = Project::new("moment");
+    let map = project.workspace.join("game/maps/test.map");
+    let away = project.workspace.join("away");
+    let mut pictures = Vec::new();
+    project.open(50, Vec::new(), |project, frame, editor| {
+        match frame {
+            // The window looks at every third frame, and must meet one of these.
+            10 | 20 | 30 => {
+                pictures.push((project.drawn, picture(editor)));
+                fs::rename(&map, &away).unwrap();
+            }
+            11 | 21 | 31 => fs::rename(&away, &map).unwrap(),
+            // Now it stays away.
+            40 => fs::rename(&map, &away).unwrap(),
+            _ => {}
+        }
+        if [19, 29, 39, 49].contains(&frame) {
+            pictures.push((project.drawn, picture(editor)));
+        }
+    });
+    let (drawn, before) = &pictures[0];
+    for (later, picture) in &pictures[1..6] {
+        assert_eq!(later, drawn);
+        assert!(picture.rgba == before.rgba);
+    }
+    let gone = &pictures[6].1;
+    assert!(gone.rgba != before.rgba);
+}
+
+#[test]
+fn a_new_map_is_listed_while_the_open_one_is_missing() {
+    let mut project = Project::new("listed");
+    let settings = project.workspace.join("game/isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    // The project itself can't be opened without its start map.
+    fs::write(settings, text.replace("maps/test.map", "maps/start.map")).unwrap();
+    let map = project.workspace.join("game/maps/test.map");
+    let mut pictures = Vec::new();
+    let events = click(5, 60.0, 94.0, MouseButton::Left);
+    project.open(40, events, |project, frame, editor| {
+        match frame {
+            10 => fs::rename(&map, project.workspace.join("away")).unwrap(),
+            20 => fs::write(map.with_file_name("other.map"), MAP).unwrap(),
+            _ => {}
+        }
+        if [19, 39].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    let list = [0, 56, 230, 150];
+    let white = |image| count(image, list, [140, 140, 140]);
+    assert!(white(&pictures[1]) > white(&pictures[0]));
+}
+
+#[test]
+fn a_window_draws_even_if_there_is_nothing_to_list() {
+    let mut project = Project::new("nothing");
+    fs::remove_dir_all(project.workspace.join("game")).unwrap();
+    project.open_with(None, 5, Vec::new(), |_, _, _| {});
+    assert!(project.drawn > 0);
+}
+
+#[test]
 fn a_broken_map_leaves_the_last_good_one_in_view() {
     let mut project = Project::new("broken");
     let mut pictures = Vec::new();
@@ -269,7 +421,7 @@ fn a_broken_map_leaves_the_last_good_one_in_view() {
     assert!(difference(before, broken) < 200);
     // The panel at the bottom grows by the message.
     assert_ne!(before.rgba, broken.rgba);
-    assert_eq!(before.rgba, repaired.rgba);
+    assert_same(before, repaired);
 }
 
 #[test]
@@ -419,6 +571,23 @@ fn panels_stay_where_they_were_put() {
     reset.push((20, at(700.0, 500.0)));
     assert_same(&reopen(&kept, reset, "reset"), start);
 
+    // The 2D views are as they were too, also after they are switched off.
+    let views = |at| click(at, 1262.0, 14.0, MouseButton::Left);
+    let mut on = views(5);
+    on.push((10, at(700.0, 500.0)));
+    let four = reopen("", on, "views");
+    let kept_on = fs::read_to_string(&file).unwrap();
+    // The one from above fits into its place at first, which the warnings make smaller.
+    let lower = |picture: Vec<u8>| picture[360 * 1280 * 4..].to_vec();
+    let again = lower(reopen(&kept_on, Vec::new(), "views-again").rgba);
+    assert!(again != lower(start.rgba.clone()));
+    assert!(again == lower(four.rgba));
+    let mut off = views(5);
+    off.push((10, at(700.0, 500.0)));
+    assert_same(&reopen(&kept_on, off, "views-off"), start);
+    let kept_off = fs::read_to_string(&file).unwrap();
+    assert_same(&reopen(&kept_off, Vec::new(), "views-off-again"), start);
+
     // Closed with its cross, and opened with the menu again.
     let mut close = click(5, 51.0, 39.0, MouseButton::Left);
     close.push((10, at(700.0, 500.0)));
@@ -527,6 +696,74 @@ fn projects_are_made_and_opened_from_the_window() {
     };
     assert!(view("new").contains("maps/start.map"));
     assert!(view("game").contains("maps/test.map"));
+}
+
+#[test]
+fn a_window_without_a_project_lists_them_and_makes_one() {
+    let mut project = Project::new("none");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let write = |at, text: &'static str| text.chars().map(move |c| (at, Event::Typed(c)));
+    const CREATE: [f32; 2] = [35.0, 184.0];
+    // Keys for a map do nothing yet.
+    let mut events = vec![
+        (3, key(Key::Control, true)),
+        (3, Event::Shortcut('Z')),
+        (4, key(Key::Control, false)),
+    ];
+    // Without a name, it is refused.
+    events.extend(left(10, CREATE));
+    events.extend(left(20, [100.0, 132.0]));
+    events.extend(write(24, "new"));
+    events.extend(left(26, [100.0, 158.0]));
+    events.extend(write(30, "Ada"));
+    events.extend(left(32, CREATE));
+    let new = project.workspace.join("new");
+    let mut pictures = Vec::new();
+    project.open_with(None, 60, events, |project, frame, editor| {
+        if [2, 9, 19, 31, 59].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        if frame == 5 {
+            let other = json!({ "folder": "other", "author": "Ada" });
+            project.run("create-project", other);
+        }
+        assert_eq!(new.join("isotope.toml").exists(), frame > 34, "{frame}");
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/none-{i}.png"));
+        }
+    }
+    let bottom = [0, 640, 1280, 720];
+    let errors = |i: usize| count(&pictures[i], bottom, [255, 0, 0]);
+    assert_eq!((errors(1), errors(4)), (0, 0));
+    assert!(errors(2) > 20);
+    assert_ne!(
+        pictures[0].rgba, pictures[1].rgba,
+        "a project that someone made"
+    );
+    let kept = |folder: &str| {
+        project
+            .workspace
+            .join(folder)
+            .join(".isotope/last-view.toml")
+    };
+    assert!(kept("new").exists() && !kept("game").exists());
+
+    // A click opens one that is there.
+    let mut seen = Vec::new();
+    project.open_with(None, 40, left(10, [30.0, 48.0]), |_, frame, editor| {
+        if [9, 39].contains(&frame) {
+            seen.push(picture(editor));
+        }
+    });
+    assert!(difference(&seen[0], &seen[1]) > 5000);
+    assert!(
+        project
+            .workspace
+            .join("game/.isotope/last-view.toml")
+            .exists()
+    );
 }
 
 #[test]
@@ -732,7 +969,7 @@ fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
             .unwrap()
             .take()
             .unwrap();
-        let assets = maps.assets(importers).unwrap();
+        let assets = maps.assets(importers);
         let map = map_text::parse(&maps.read(map).unwrap()).unwrap();
         let settings = map_build::Settings::new(map_build::Quality::Preview);
         let contents = Contents::load(&map, &assets, settings, |_| true).unwrap();

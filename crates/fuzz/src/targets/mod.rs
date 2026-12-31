@@ -10,6 +10,7 @@ mod entities;
 mod interface;
 mod maps;
 mod models;
+mod packages;
 mod packets;
 mod saves;
 mod scripts;
@@ -51,6 +52,8 @@ pub static TARGETS: &[Target] = &[
     settings::SETTINGS,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
+    packages::PACKAGE,
+    scripts::VIEW,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,

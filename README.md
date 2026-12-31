@@ -51,7 +51,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `ui_egui` | Draws the [window of the editor](docs/editor.md) with egui, only in the editor |
-| `editor_api` | Interface for [panels](docs/editor.md#panels-of-modules) that modules add to the window of the editor |
+| `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
@@ -65,8 +65,10 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
 | `weapons` | What [weapons](docs/weapons.md) are and the rules of firing them |
 | `game_scripts` | Lets [scripts](docs/scripts.md) define what entities do |
+| `view_scripts` | Runs the [scripts that draw](docs/view-scripts.md) on the screen of each player |
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
+| `packages` | Puts a project into [one file](docs/packages.md) to share, and reads it |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |
 | `mcp` | Lets [coding agents](docs/agents.md) use the commands, only in the editor |

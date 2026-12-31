@@ -420,6 +420,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
         })),
         mouse_sensitivity: 1.0,
         use_hint: true,
+        view_scripts: Default::default(),
         weapons: Default::default(),
         cameras: Default::default(),
     })

@@ -4,9 +4,10 @@
 //! What is written on top of the 3D view.
 
 use crate::session::Session;
-use glam::{Vec3, vec2};
+use glam::{Vec2, Vec3, vec2};
 use std::time::Duration;
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
+use view_scripts::{Ammunition, Form, Known, Shape};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -17,6 +18,8 @@ const MARGIN: f32 = 20.0;
 /// From texts to the edges of the box behind them.
 const PADDING: f32 = 6.0;
 const BACK: Color = [0, 0, 0, 130];
+/// What boxes of view scripts can fill, as a multiple of the screen.
+const MAX_FILLED: f32 = 2.0;
 
 /// Shows how much of a map is prepared, from 0 to 1.
 pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
@@ -99,24 +102,12 @@ pub fn texts(
 ) {
     let free = screen.shrink(MARGIN);
     for (place, text) in texts {
-        let (x, y) = match place {
-            ScreenPlace::TopLeft => (0.0, 0.0),
-            ScreenPlace::Top => (0.5, 0.0),
-            ScreenPlace::TopRight => (1.0, 0.0),
-            ScreenPlace::BottomLeft => (0.0, 1.0),
-            ScreenPlace::Bottom => (0.5, 1.0),
-            ScreenPlace::BottomRight => (1.0, 1.0),
-        };
         let style = TextStyle {
             size: 20.0,
             align: Align::Center,
             ..Default::default()
         };
-        let lines = text.as_str().split('\n');
-        let lines: Vec<_> = lines
-            .map(|line| ui::untrusted(line, ScreenText::MAX_BYTES))
-            .collect();
-        let text = lines.join("\n");
+        let text = plain(text);
         // Leaves room for the texts beside it.
         let widest = (free.size().x / 3.0 - 16.0).max(1.0);
         let size = ui.measure(&text, &style, widest);
@@ -124,10 +115,82 @@ pub fn texts(
         if *place == ScreenPlace::BottomRight {
             free.max.y -= free_at_bottom_right;
         }
-        let area = free.place(vec2(x, y), size);
+        let area = free.place(corner(*place), size);
         ui.fill(area.shrink(-PADDING), BACK);
         ui.text(area, &text, &style);
     }
+}
+
+/// What scripts for the view may read. `None` until the player has appeared.
+pub fn known(session: &Session) -> Option<Known> {
+    let player = session.player()?;
+    Some(Known {
+        place: player.position,
+        speed: player.velocity,
+        weapon: session.weapon().map(Into::into),
+        ammunition: loaded_gun(session).map(|gun| Ammunition {
+            magazine: gun.magazine,
+            spare: gun.spare,
+            is_reloading: gun.reloaded.is_some(),
+        }),
+        texts: session.texts().to_vec(),
+    })
+}
+
+/// Draws what view scripts want, from back to front. Filled boxes take long where there
+/// is no graphics card, so those beyond [`MAX_FILLED`] are left out.
+pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Shape>) {
+    let free = screen.shrink(MARGIN);
+    let area_of = |rect: Rect| rect.size().element_product();
+    let mut left = MAX_FILLED * area_of(screen);
+    for shape in shapes {
+        let at = shape.place.map_or(vec2(0.5, 0.5), corner);
+        let area = |size| {
+            let area = free.place(at, size);
+            Rect::new(area.min + shape.offset, size)
+        };
+        match &shape.form {
+            Form::Text { text, size } => {
+                let style = TextStyle {
+                    size: *size,
+                    color: shape.color,
+                    align: Align::Center,
+                };
+                let text = plain(text);
+                let size = ui.measure(&text, &style, free.size().x);
+                ui.text(area(size), &text, &style);
+            }
+            Form::Box { size } => {
+                let area = area(*size);
+                let filled = area_of(area.overlap(&screen));
+                if filled <= left {
+                    left -= filled;
+                    ui.fill(area, shape.color);
+                }
+            }
+        }
+    }
+}
+
+/// As `Rect::place` takes it.
+fn corner(place: ScreenPlace) -> Vec2 {
+    match place {
+        ScreenPlace::TopLeft => vec2(0.0, 0.0),
+        ScreenPlace::Top => vec2(0.5, 0.0),
+        ScreenPlace::TopRight => vec2(1.0, 0.0),
+        ScreenPlace::BottomLeft => vec2(0.0, 1.0),
+        ScreenPlace::Bottom => vec2(0.5, 1.0),
+        ScreenPlace::BottomRight => vec2(1.0, 1.0),
+    }
+}
+
+/// Each line on its own, because a server can have written them.
+fn plain(text: &ScreenText) -> String {
+    let lines = text.as_str().split('\n');
+    let lines: Vec<_> = lines
+        .map(|line| ui::untrusted(line, ScreenText::MAX_BYTES))
+        .collect();
+    lines.join("\n")
 }
 
 /// Frame times and the player's position. Off until someone asks for it.

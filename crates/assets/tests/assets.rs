@@ -73,6 +73,54 @@ fn the_first_source_that_has_a_file_wins() {
 }
 
 #[test]
+fn folders_are_listed_wherever_they_are() {
+    let project = folder("list");
+    fs::create_dir(project.join("textures/more")).unwrap();
+    for name in ["a", "b", ".hidden", "more/c"] {
+        fs::write(project.join("textures").join(name), "").unwrap();
+    }
+    fs::write(project.join("file"), "").unwrap();
+    let loose = Folder::open(&project).unwrap();
+    let built_in = Embedded(&[
+        ("textures/more/c", b""),
+        ("file", b""),
+        ("textures/b", b""),
+        ("textures/more/d", b""),
+        ("textures/.hidden", b""),
+        ("textures2/e", b""),
+        ("textures/a", b""),
+    ]);
+    let list = |source: &dyn Source, folder: &str, max| {
+        let entries = source.list(&Name::new(folder).unwrap(), max)?;
+        let mut entries: Vec<_> = entries.into_iter().map(|e| (e.name, e.kind)).collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(entries)
+    };
+    let of = |entries: &[(&str, EntryKind)]| {
+        let entries = entries.iter().map(|(name, kind)| (name.to_string(), *kind));
+        Ok::<Vec<_>, Error>(entries.collect())
+    };
+    use EntryKind::{File, Folder as Inner};
+    for source in [&loose as &dyn Source, &built_in] {
+        let expected = of(&[("a", File), ("b", File), ("more", Inner)]);
+        assert_eq!(list(source, "textures", 3), expected);
+        let error = list(source, "textures", 2).unwrap_err().to_string();
+        assert_eq!(error, "has more than 2 files");
+        assert_eq!(list(source, "sounds", 3), Err(Error::Missing));
+    }
+    assert!(list(&loose, "file", 3).is_err());
+
+    // The first source also decides what something is.
+    let more = Embedded(&[("textures/a/x", b""), ("textures/z", b""), ("music/m", b"")]);
+    let both = Sources::new(vec![Box::new(loose), Box::new(more)]);
+    let expected = of(&[("a", File), ("b", File), ("more", Inner), ("z", File)]);
+    assert_eq!(list(&both, "textures", 4), expected);
+    assert!(list(&both, "textures", 3).is_err());
+    assert_eq!(list(&both, "music", 3), of(&[("m", File)]));
+    assert_eq!(list(&both, "sounds", 3), Err(Error::Missing));
+}
+
+#[test]
 fn only_names_that_work_on_every_system_are_allowed() {
     for name in [
         "a",
@@ -159,6 +207,14 @@ fn links_can_not_lead_out_of_the_folder() {
         assert_eq!(*shown, Texture::placeholder());
     };
     refused("textures/deep/outside/secret.gray");
+    let source = Folder::open(&project).unwrap();
+    let list = |name| source.list(&Name::new(name).unwrap(), MAX);
+    let entries = list("textures/deep").unwrap();
+    assert!(entries.iter().any(|entry| entry.name == "outside"));
+    assert!(entries.iter().all(|entry| entry.kind == EntryKind::Other));
+    let error = list("textures/deep/outside").unwrap_err().to_string();
+    assert!(error.contains("outside"), "{error}");
+    assert_eq!(list("textures/deep/inside").unwrap().len(), 2);
     #[cfg(unix)]
     refused("textures/deep/file.gray");
 }

@@ -296,6 +296,77 @@ fn a_new_project_can_be_played() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+/// The last picture of a new game with this view script.
+fn picture_with(name: &str, script: &str, [width, height]: [u32; 2]) -> render_api::Image {
+    let parent = std::env::temp_dir().join(format!("isotope-{name}-{}", std::process::id()));
+    std::fs::create_dir(&parent).unwrap();
+    let line = |text| project::Line::new(text).unwrap();
+    let new = project::NewProject {
+        folder: project::FolderName::new("game").unwrap(),
+        name: line("Game"),
+        author: line("Ada"),
+        license: line("MIT"),
+    };
+    project::create(&parent, &new).unwrap();
+    let folder = parent.join("game");
+    std::fs::write(folder.join("view-scripts/box.luau"), script).unwrap();
+    let mut modules = MODULES.to_vec();
+    modules.push(&script_luau::LuauModule);
+    let mut registry = assemble(&modules).unwrap();
+    let project = project::open(&folder, &modules::names(&modules)).unwrap();
+    let options = Options {
+        maps: content::Maps {
+            project: Some(project),
+        },
+        ..Options::default()
+    };
+    let mut client = start(&mut registry, options, |_| {}).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    let window = WindowOptions {
+        title: String::new(),
+        width,
+        height,
+    };
+    platform.run(window, &mut client).unwrap();
+    let picture = client.capture().unwrap().unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
+    picture
+}
+
+/// Lets the game call the scripts, and look at what they show.
+#[test]
+fn view_scripts_of_a_project_draw_on_the_picture() {
+    // Red only if the client knows that the player stands at the spawn.
+    let script = "function draw()
+        if own_place().x == -3.5 then
+            draw_box('bottom right', 60, 40, 10, -30, vector.create(255, 0, 0))
+        end
+    end";
+    for size in [[960, 540], [1280, 600]] {
+        let picture = picture_with("view", script, size);
+        let [width, height] = size;
+        let red = |right: u32, up: u32| {
+            let at = ((height - up) * width + width - right) as usize * 4;
+            picture.rgba[at..at + 3] == [255, 0, 0]
+        };
+        // 20 units from the edges, and then moved.
+        assert!(red(11, 51) && red(70, 90), "{size:?}");
+        assert!(!red(9, 51) && !red(72, 90) && !red(70, 92) && !red(11, 49));
+    }
+}
+
+/// Without this limit, 256 boxes take some seconds to draw without a graphics card.
+#[test]
+fn boxes_of_view_scripts_fill_the_screen_twice_at_most() {
+    let script = "function draw()
+        for red = 100, 250, 50 do
+            draw_box('middle', 10000, 10000, 0, 0, vector.create(red, 0, 0))
+        end
+    end";
+    let picture = picture_with("boxes", script, [480, 270]);
+    assert_eq!(picture.rgba[..4], [150, 0, 0, 255]);
+}
+
 /// A project from before there were other cameras stays as it was.
 #[test]
 fn a_project_chooses_its_cameras() {
@@ -406,12 +477,18 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         renderer.capture().unwrap().rgba[0]
     };
     assert_eq!(frame(), 100);
-    std::fs::write(&file, [200, 0]).unwrap();
-    let start = Instant::now();
-    while frame() != 200 {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    // It should take less than a second. A busy computer can be late, but not each time.
+    let mut change = |gray: u8, size: usize| {
+        std::fs::write(&file, vec![gray; size]).unwrap();
+        let start = Instant::now();
+        while frame() != gray {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        start.elapsed()
+    };
+    let fastest = (2..7).map(|size| change(100 + size as u8, size)).min();
+    assert!(fastest < Some(Duration::from_secs(1)), "{fastest:?}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 

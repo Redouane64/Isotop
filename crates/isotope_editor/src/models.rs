@@ -151,7 +151,6 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         project: Some(project),
     };
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let assets = assets.map_err(Error::failed)?;
     let handle = assets.load::<Model>(&input.model);
     let model = handle.get();
     let warning = model.warning().map(|warning| warning.to_string());
