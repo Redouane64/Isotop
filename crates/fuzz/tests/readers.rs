@@ -55,6 +55,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to content::parse",
     ),
     (
+        "isotope_editor::window::flat::Drawing::new",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::window::views::Views::follow",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::window::views::Views::show",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
         "isotope_editor::window::look::Look::at",
         "takes a checked map, and only adds and multiplies",
     ),
