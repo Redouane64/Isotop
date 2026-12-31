@@ -224,8 +224,10 @@ fn commands_are_tools() {
         let input = &tool(&command.name)["inputSchema"];
         assert_eq!(input["required"], command.input_schema["required"]);
         let names = |schema: &Value| {
-            let names = schema["properties"].as_object().unwrap().keys();
-            names.cloned().collect::<Vec<_>>()
+            let names = schema["properties"].as_object().into_iter();
+            names
+                .flat_map(|all| all.keys().cloned())
+                .collect::<Vec<_>>()
         };
         assert_eq!(names(input), names(&command.input_schema));
     }

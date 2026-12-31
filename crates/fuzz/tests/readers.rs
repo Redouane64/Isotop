@@ -526,6 +526,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "shows a text that the project has read",
     ),
     (
+        "shape_tools::change::things",
+        "leaves the lines to shape_tools::ShapeLine",
+    ),
+    (
+        "shape_tools::pull::Pull::draw",
+        "draws lines around a checked map, and changes nothing",
+    ),
+    (
         "shape_tools::hold::owners",
         "takes a checked map, and only looks for lines",
     ),

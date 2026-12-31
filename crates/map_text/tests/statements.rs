@@ -613,3 +613,11 @@ fn single_sides_have_values_of_their_own() {
     assert_eq!(new, format!("{hull}  on 1,1,1 b"));
     parse(&new).unwrap();
 }
+
+#[test]
+fn a_quote_inside_of_a_word_breaks_no_line() {
+    let line = "box min 0 0 0  max 1 1 1  texture 5\"";
+    let new = with_value(line, "entity", Some("a#b"));
+    let is_whole = |new: &String| read_value(new, "entity").as_deref() == Some("a#b");
+    assert!(new.as_ref().map_or(true, is_whole), "{new:?}");
+}
