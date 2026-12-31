@@ -6,6 +6,7 @@
 mod blocks;
 pub mod command_line;
 mod edit;
+mod edited;
 mod exports;
 mod files;
 mod groups;

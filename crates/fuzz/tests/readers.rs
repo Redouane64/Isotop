@@ -225,6 +225,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
     (
+        "isotope_editor::edited::compare",
+        "leaves the map to game_server::create_entities, and textures to their importers",
+    ),
+    (
         "isotope_editor::window::files::read",
         "copies lines as they are",
     ),

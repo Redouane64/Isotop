@@ -230,7 +230,7 @@ fn edit_file(context: &mut Context, input: EditFile) -> Result<Changed, Error> {
         edits,
     } = input;
     let old = read_version(context, FileKind::File, &folder, &file, &revision)?;
-    let text = apply(&old, edits)?;
+    let text = apply(&old, edits)?.text;
     let workspace = context.get::<Workspace>()?;
     change(workspace, &folder, &file, &text, || {
         workspace.change(FileKind::File, &folder, &file, &revision, text.as_bytes())

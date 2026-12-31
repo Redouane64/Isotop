@@ -60,6 +60,9 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `read-map` gives the `revision`, which names this version of the map. `edit-map` refuses to work on any other, so nobody overwrites what someone else just changed. It returns the next revision.
 - An edit removes lines from `line` on, puts others there, or both. All numbers are those of the version that was read, also with several edits at once.
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
+- `warnings` lists new problems with entities and textures, such as a button whose target does not exist, and `solved` those that are gone. Only the first 20 with entities are compared. `compile-map` also finds holes, flickering shapes and mistakes in scripts.
+- `inserted` says where the new lines are now.
+- `--only-try` changes nothing. The answer is the same, and its `preview` has the lines that would go and those that would come, with their numbers. `place-group` can do this too.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
 
