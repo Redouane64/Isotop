@@ -206,7 +206,8 @@ mod tests {
         }
         assert_eq!(found, corners);
         // From its edge, a square is only a line.
-        assert_eq!(outline(vec![pos2(1.0, 1.0); 4]).len(), 0);
+        let line = [1.0, 3.0, 1.0, 2.0].map(|x| pos2(x, x));
+        assert_eq!(outline(line.to_vec()), [line[0], line[1]]);
     }
 
     #[test]
