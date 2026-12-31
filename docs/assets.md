@@ -58,7 +58,7 @@ Calculating the light of a map can take many seconds, so the cache keeps that to
 
 Calculating takes less than a second for a few rooms and about 6 seconds for 50 rooms, on 4 cores from 2020. Players of an [exported game](export.md) don't wait for it: `assets::derived_file` names a file in the folder `derived` by the same rules as the cache, and `Assets::derive` looks for it in the sources before the cache. So the export only adds such files.
 
-The game reads textures and calculates light in the background, on all processor cores but one, and shows a bar and a percentage. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file.
+The game reads textures and calculates light in the background, on all processor cores but one, and shows a bar and a percentage. Frames and packets go on meanwhile. `Assets::derive` keeps anything else that a program makes from data and not from a file. `Assets::derive_from` does so for something small that is made from an asset, such as the shape of a [model that a map places](maps.md#models). So whoever only needs that waits for no pictures.
 
 ## Textures
 

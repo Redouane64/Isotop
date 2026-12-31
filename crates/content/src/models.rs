@@ -3,8 +3,8 @@
 
 //! Finds the shapes of the models that a map places. The map only names them.
 
-use assets::{Assets, Error, Mistake, Model, Transparency};
-use glam::Vec3;
+use crate::outline::ModelOutline;
+use assets::{Assets, Error, Mistake};
 use map_api::{MAX_MODEL_FILES, Map, ModelShape, PlacedModel, Reach};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -90,36 +90,19 @@ fn load(
     assets: &Assets,
     left: &mut usize,
 ) -> Result<(Shape, Option<Mistake>), Mistake> {
-    let loaded = assets.load::<Model>(file);
-    let model = loaded.get();
-    // Without a warning, a problem means that this is only the placeholder.
-    if let (Some(problem), None) = (loaded.problem(), assets::Asset::warning(&*model)) {
-        return Err(unusable(file, problem));
-    }
-    let model = match model.skeleton {
-        // The others would only copy its pictures.
-        Some(_) => Arc::new(model.at_rest()),
-        None => model,
-    };
-    let points = model.meshes.iter().flat_map(|mesh| &mesh.points);
-    let reach = Reach::of(points.map(|point| point.position.into()));
-    let reach = reach.ok_or_else(|| Mistake::from(format!("the model {file} has no points")))?;
-    let [min, max] = model.bounds().map(Vec3::from);
-    let solid = |mesh: &&assets::Mesh| mesh.transparency == Transparency::None;
-    let meshes = || model.meshes.iter().filter(solid);
-    let count: usize = meshes().map(|mesh| mesh.triangles.len()).sum();
-    let (opaque, mistake) = match left.checked_sub(count) {
+    let outline = ModelOutline::load(file, assets).map_err(|problem| unusable(file, problem))?;
+    let ModelOutline { mut shape, reach } = outline;
+    let mistake = match left.checked_sub(shape.opaque.len()) {
         Some(rest) => {
             *left = rest;
-            let triangles = meshes().flat_map(|mesh| {
-                let corner = |i: u32| Vec3::from(mesh.points[i as usize].position);
-                mesh.triangles.iter().map(move |t| t.map(corner))
-            });
-            (triangles.collect(), None)
+            None
         }
-        None => (Vec::new(), Some(too_many_triangles(file))),
+        None => {
+            shape.opaque = Vec::new();
+            Some(too_many_triangles(file))
+        }
     };
-    let shape = Arc::new(ModelShape { min, max, opaque });
+    let shape = Arc::new(shape);
     Ok((Shape { shape, reach }, mistake))
 }
 

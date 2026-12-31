@@ -83,6 +83,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves what it finds to assets::engine_file::read",
     ),
     (
+        "assets::loader::Loader::origin",
+        "adds up bytes, whatever they mean",
+    ),
+    (
         "assets::importer::Importer::with_others",
         "takes the function that reads",
     ),
@@ -214,8 +218,8 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves what it finds to assets::engine_file::read",
     ),
     (
-        "assets::loader::Loader::convert",
-        "leaves the file to an importer or to assets::engine_file::read",
+        "assets::loader::Loader::load",
+        "leaves the file to assets::loader::Loader::convert",
     ),
     ("assets::source::Sources::read", "copies files as they are"),
     ("assets::source::read_open", "copies files as they are"),
@@ -225,8 +229,7 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "content::models::place_models",
-        "leaves the files to the importer and to assets::model::Model, which checks every \
-         point; what is made of them is tried with random points in map_api",
+        "leaves the files to the importer and to content::outline::ModelOutline::decode",
     ),
     (
         "isotope_editor::edit::read_version",

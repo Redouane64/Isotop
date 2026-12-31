@@ -157,6 +157,43 @@ impl Reach {
         ranges.iter().all(is_known).then_some(Self { ranges })
     }
 
+    /// The least and the most along each direction, for whoever keeps it in a file.
+    pub fn ranges(&self) -> &[(f64, f64); 13] {
+        &self.ranges
+    }
+
+    /// The reach with these `ranges`, which can come from a stranger. `None` unless it
+    /// could be that of a model with `shape`, all of which is in it.
+    pub fn from_ranges(ranges: [(f64, f64); 13], shape: &ModelShape) -> Option<Self> {
+        let is_in = |(min, max): (f64, f64), (from, to): (f64, f64)| from <= min && max <= to;
+        let (min, max) = (shape.min.as_dvec3(), shape.max.as_dvec3());
+        let fits = ranges.iter().zip(DIRECTIONS).enumerate();
+        let mut fits = fits.map(|(i, (&range, direction))| match i {
+            0..3 => range == (min[i], max[i]) && min[i] <= max[i],
+            // Nothing in a box reaches further than its corners.
+            _ => {
+                let direction = DVec3::from(direction.map(f64::from));
+                let middle = direction.dot(min + max) / 2.0;
+                let half = direction.abs().dot(max - min) / 2.0;
+                let rounding = 1e-9 * (middle.abs() + half);
+                let most = (middle - half - rounding, middle + half + rounding);
+                range.0 <= range.1 && is_in(range, most)
+            }
+        });
+        if !min.is_finite() || !max.is_finite() || !fits.all(|fits| fits) {
+            return None;
+        }
+        let corners = shape.opaque.as_flattened();
+        if !corners.is_empty() {
+            let inner = Self::of(corners.iter().copied())?;
+            let mut pairs = inner.ranges.into_iter().zip(ranges);
+            if !pairs.all(|(inner, range)| is_in(inner, range)) {
+                return None;
+            }
+        }
+        Some(Self { ranges })
+    }
+
     /// What players bump into at this model. The box around it if a closer shape
     /// is impossible. `None` if it is not solid, or reaches out of the largest map.
     pub fn place(&self, model: &PlacedModel) -> Option<Brush> {

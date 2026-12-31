@@ -3,12 +3,13 @@
 
 //! The models that maps place, and what they do to spawns and to the checksum.
 
-use assets::{Asset, Assets, Embedded, Importer, Importers, Mistake, Model, Transparency};
+use assets::{Asset, Assets, Cache, Embedded, Importer, Importers, Mistake, Model, Transparency};
 use content::{Loaded, Maps, place_models};
 use glam::Vec3;
 use map_api::{Format, MAX_MODEL_FILES, Map};
 use physics_classic::BACKEND;
 use project::{FolderName, Line, NewProject};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const START: &str = "isotope-map 1
 spawn at 0 0 0
@@ -166,6 +167,51 @@ fn too_many_files_or_triangles_are_a_problem_and_nothing_worse() {
     assert!(found[0].1.contains("throws no shadow"), "{}", found[0].1);
     let last = map.models[21].shape.as_ref().unwrap();
     assert!(last.opaque.is_empty() && map.models[21].brushes.len() == 1);
+}
+
+/// What only a comparison of every bit can find: numbers that were rounded.
+#[test]
+fn the_cache_changes_nothing() {
+    static READ: AtomicUsize = AtomicUsize::new(0);
+    fn uneven(file: &[u8]) -> Result<Model, Mistake> {
+        READ.fetch_add(1, Relaxed);
+        let mut model = read(file)?;
+        let points = model.meshes.iter_mut().flat_map(|mesh| &mut mesh.points);
+        for (i, point) in points.enumerate() {
+            point.position = point.position.map(|n| n / 3.0 - (i as f32).sqrt() / 7.0);
+        }
+        Ok(model)
+    }
+    let folder = std::env::temp_dir().join(format!("isotope-outline-{}", std::process::id()));
+    let lines = "model glass at 3 0.1 0 turn 33 scale 0.7\nmodel box at -3 0 0 pitch 5 solid box\n\
+                 model broken at 0 0 0\nmodel gone at 1 0 0";
+    // As a program does that starts again. Also returns how many files were converted.
+    let place = |cache| {
+        let mut importers = Importers::default();
+        let importer = Importer::new::<Model>("uneven", 1, &["glb"], uneven);
+        importers.add(importer).unwrap();
+        let assets = Assets::new(vec![Box::new(Embedded(FILES))], importers, cache);
+        let mut map = parse(lines);
+        let before = READ.load(Relaxed);
+        let problems = problems(&mut map, &assets);
+        assert_eq!(problems.len(), 2);
+        // Texts of numbers that Rust writes are exact, and tell 0 from -0.
+        let text = format!("{:?} {problems:?}", map.models);
+        (text, READ.load(Relaxed) - before)
+    };
+    let cache = || Some(Cache::open(&folder).unwrap());
+    let (plain, _) = place(None);
+    assert!(place(cache()) == (plain.clone(), 3));
+    assert!(
+        place(cache()) == (plain.clone(), 1),
+        "only the broken one again"
+    );
+    // Damaged files are made again.
+    for file in std::fs::read_dir(&folder).unwrap() {
+        std::fs::write(file.unwrap().path(), "damaged").unwrap();
+    }
+    assert!(place(cache()) == (plain, 3));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 const TEXT: Format = map_text::FORMAT;

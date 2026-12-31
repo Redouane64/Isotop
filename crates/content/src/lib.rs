@@ -7,10 +7,12 @@
 mod maps;
 mod materials;
 mod models;
+mod outline;
 
 pub use maps::{Loaded, Maps, left_out_scripts, parse, weapon};
 pub use materials::{Found, OWN_TEXTURES, material, texture};
 pub use models::place_models;
+pub use outline::ModelOutline;
 
 const MAPS: &[(&str, &[u8])] = &[
     ("room", include_bytes!("../maps/room.map")),
