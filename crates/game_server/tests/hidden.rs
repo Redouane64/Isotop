@@ -4,13 +4,15 @@
 //! What the packets for a player say about others behind walls.
 
 use game_server::{Config, Server};
-use game_shared::protocol::{Given, Moment, Snapshot, ToClient, ToServer, YOU};
+use game_shared::protocol::{
+    Given, MAX_CARRIED, MAX_PLAYERS, Moment, Snapshot, ToClient, ToServer, YOU,
+};
 use glam::Vec3;
 use map_api::Map;
 use map_visibility::Visibility;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use physics_api::{Command, Physics, PlayerState};
+use physics_api::{Command, Motion, Physics, PlayerState};
 use std::net::SocketAddr;
 use std::time::Duration;
 use world::{EntityType, EntityTypes, Item};
@@ -103,7 +105,7 @@ impl Game {
             map,
             map_name: "test".into(),
             map_checksum: 0,
-            max_players: 4,
+            max_players: MAX_PLAYERS,
             entity_types,
         };
         let network = Network::default();
@@ -352,4 +354,40 @@ fn whoever_may_see_the_other_does() {
         let case = format!("{hides} {see_through:?} {reach}");
         assert!(game.clients[0].knows(1), "{case}");
     }
+}
+
+/// More than a snapshot has room for. The rest is at least where it was held.
+#[test]
+fn nothing_that_is_carried_in_sight_disappears() {
+    let count = MAX_CARRIED + 1;
+    let mut text = "isotope-map 1\nbox min -2 -2 -1 max 40 9 0 texture a\n".to_string();
+    text += "spawn at 0 7 0\n";
+    for i in 0..count {
+        let x = 3 * i;
+        text += &format!("spawn at {x} 0 0 facing 90\nentity pushable name c{i} carry true\n");
+        text += &format!("box min {x}.3 1 0 max {x}.7 1.4 0.4 texture a entity c{i}\n");
+    }
+    let map = map_text::parse(text.as_bytes()).unwrap();
+    let mut game = Game::new(&map, count + 1);
+    for use_key in [false, true, false] {
+        for client in &mut game.clients[1..] {
+            client.command = Command {
+                yaw: std::f32::consts::FRAC_PI_2,
+                pitch: -0.87,
+                use_key,
+                ..STAND
+            };
+        }
+        game.step(20);
+    }
+    let snapshot = game.clients[0].snapshot.as_ref().unwrap();
+    assert_eq!(snapshot.carried.len(), MAX_CARRIED);
+    let is_told = |mover: u16| snapshot.carried.iter().any(|(told, _)| *told == mover);
+    let left_out = (0..count as u16).find(|mover| !is_told(*mover)).unwrap();
+    let motion = snapshot
+        .motions
+        .iter()
+        .find(|(mover, _)| *mover == left_out);
+    let (_, motion) = motion.expect("nobody was told where it is");
+    assert_ne!(motion.end(), Motion::gone().end());
 }

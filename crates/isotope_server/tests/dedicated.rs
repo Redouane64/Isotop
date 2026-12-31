@@ -368,7 +368,8 @@ fn players_behind_walls_are_kept_secret_but_not_behind_glass() {
         box min 0 8 0 max 20 9 4 texture a
         box min 9.5 0 0 max 10.5 8 4 texture pane";
     write("maps/start.map", map);
-    for (transparency, is_seen) in [("none", false), ("blended", true)] {
+    // The last one is a mistake.
+    for (transparency, is_seen) in [("none", false), ("blended", true), ("glass", true)] {
         let material = format!("texture = 'a'\ntransparency = '{transparency}'\n");
         write("materials/pane.toml", &material);
         let arguments = ["--project", "game", "--key-folder", "."];

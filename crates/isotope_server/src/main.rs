@@ -205,7 +205,9 @@ fn find_visibility(map: &Map, assets: &Assets) -> Visibility {
     let start = Instant::now();
     let materials = map.textures.iter();
     let materials = materials.map(|name| content::material(assets, name));
-    let see_through: Vec<bool> = materials.map(|m| m.get().is_see_through()).collect();
+    // With a broken file, nobody knows. Then it must not hide anyone.
+    let see_through = materials.map(|m| m.problem().is_some() || m.get().is_see_through());
+    let see_through: Vec<bool> = see_through.collect();
     let visibility = Visibility::new(map, &see_through);
     tracing::info!(took = ?start.elapsed(), "ready to hide players behind walls");
     visibility

@@ -128,6 +128,11 @@ impl Visibility {
         visibility
     }
 
+    /// The height of the lowest point of the map.
+    pub fn lowest(&self) -> f32 {
+        self.min.z
+    }
+
     /// The number of areas.
     pub fn areas(&self) -> usize {
         self.visible.len()

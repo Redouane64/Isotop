@@ -11,7 +11,7 @@ use map_api::{Liquid, MAX_COORDINATE, Map, MapError};
 
 mod carrying;
 mod motion;
-pub use carrying::{MAX_CARRIED_SIZE, carried_place};
+pub use carrying::{MAX_CARRIED_SIZE, carried_place, carried_reach};
 pub use motion::Motion;
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
