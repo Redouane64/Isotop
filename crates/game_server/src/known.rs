@@ -6,11 +6,11 @@
 //! A client says which snapshot arrived last. Until it has got one with something new, that
 //! comes again with every snapshot that has room for it.
 
+use crate::sharing::KnownShared;
 use game_shared::protocol::Other;
 use game_shared::{TICKS_PER_SECOND, TICKS_PER_SNAPSHOT};
 use physics_api::Motion;
 use std::collections::{BTreeMap, VecDeque};
-use world::Value;
 
 /// Snapshots to remember until the client says that they arrived. A client remembers at
 /// least as many. If its answers take longer, it gets everything each time.
@@ -24,8 +24,8 @@ pub struct Known {
     base: Option<Sent>,
     /// How the movers move, by their positions in `Map::movers`.
     pub motions: Told<u16, Motion>,
-    /// The properties of entities, by their numbers in `Sharing`.
-    pub shared: Told<u64, Value>,
+    /// The properties of entities.
+    pub shared: KnownShared,
 }
 
 /// What was in a snapshot.
@@ -113,13 +113,6 @@ impl<K: Ord + Clone, V: PartialEq> Told<K, V> {
             at: tick,
         };
         self.0.insert(key, last);
-    }
-
-    /// They are gone, and their keys never come again.
-    pub fn forget(&mut self, keys: &[K]) {
-        for key in keys {
-            self.0.remove(key);
-        }
     }
 
     /// A snapshot with these arrived. Older ones no longer count for the client.

@@ -1181,10 +1181,7 @@ impl Server {
         let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
-        let unshared = self.sharing.look(&self.world);
-        for player in self.players.iter_mut().flatten() {
-            player.known.shared.forget(&unshared);
-        }
+        self.sharing.look(&self.world);
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -1220,7 +1217,7 @@ impl Server {
                     taking: player.takings,
                 }),
             };
-            let mut news = player.shared_news(self.sharing.values(), self.tick);
+            let mut news = player.shared_news(&self.sharing, self.tick);
             // Neither these nor the movers can keep the others from being sent.
             player.add_shared(&mut snapshot, &mut news, 4);
             player.add_motions(&mut snapshot, &moved, &hidden);

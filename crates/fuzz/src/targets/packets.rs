@@ -179,7 +179,11 @@ pub fn to_client() -> Vec<ToClient> {
                     (mover, motion)
                 })
                 .collect(),
-            shared: vec![Shared::new("gate", "open", &true.into()).unwrap()],
+            shared: [&7.0.into(), &true.into()]
+                .map(|value| Shared::new("gate", "open", value).unwrap())
+                .into_iter()
+                .flat_map(|shared| [shared.gone(), shared])
+                .collect(),
             presses: vec![(1, others); usize::from(others).min(MAX_PRESSES)],
             usable: None,
             carried: vec![(3, 1), (4, YOU)],

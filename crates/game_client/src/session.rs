@@ -654,7 +654,7 @@ impl Session {
     }
 
     /// A property of the entity with this name, as the server said last. `None` until then,
-    /// and if its type doesn't share it.
+    /// once it is gone, and if its type doesn't share it.
     pub fn shared(&self, entity: &str, property: &str) -> Option<&world::Value> {
         self.world.as_ref()?.sharing.get(entity, property)
     }

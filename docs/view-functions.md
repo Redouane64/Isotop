@@ -275,7 +275,7 @@ Reads a property of an entity, if its type shares it with `share` on the server.
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `value` | any value, optional | What the server said last, also after the entity is gone. Nothing before that |
+| `value` | any value, optional | What the server said last. Nothing before that, and once the entity is gone |
 
 ```luau
 -- Shows how full the entity `generator` is, whose type calls `share("charge")`.

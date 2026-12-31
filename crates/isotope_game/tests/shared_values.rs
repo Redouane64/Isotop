@@ -7,6 +7,7 @@ use game_client::session::Session;
 use game_client::views;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
+use game_shared::protocol::MAX_SHARED_VALUES;
 use glam::Vec3;
 use isotope_game::local_server;
 use net_memory::Network;
@@ -216,14 +217,82 @@ fn an_entity_that_takes_the_name_of_another_takes_its_place() {
         game.run(40);
     };
     rename(&mut game, "a", "c");
-    // Nobody has the name now, but the last word counts.
-    assert_eq!(game.number(0, "a", "charge"), Some(1.0));
+    assert_eq!(game.number(0, "a", "charge"), None);
     assert_eq!(game.number(0, "c", "charge"), Some(1.0));
     rename(&mut game, "b", "a");
     assert_eq!(game.number(0, "a", "charge"), Some(2.0));
     rename(&mut game, "a", "b");
     rename(&mut game, "c", "a");
     assert_eq!(game.number(0, "a", "charge"), Some(1.0));
+}
+
+#[test]
+fn what_is_gone_makes_room_for_others() {
+    const EACH: usize = 100;
+    let entity_type = EntityType::new("wave", "").state("n", 0.0, "").shares("n");
+    let mut game = Game::new(entity_type, "");
+    game.join();
+    game.run(60);
+    let rounds = MAX_SHARED_VALUES / EACH + 2;
+    for round in 0..rounds {
+        game.change(move |world| {
+            for i in 0..EACH {
+                if round > 0 {
+                    let old = world.find(&format!("{} {i}", round - 1)).next().unwrap();
+                    world.remove(old).unwrap();
+                }
+                let id = world.create("wave").unwrap();
+                world.set_name(id, &format!("{round} {i}")).unwrap();
+                world.set(id, "n", i as f64).unwrap();
+            }
+        });
+        game.run(60);
+    }
+    game.run(60);
+    for i in 0..EACH {
+        let last = format!("{} {i}", rounds - 1);
+        assert_eq!(game.number(0, &last, "n"), Some(i as f64), "{last}");
+        for gone in [0, rounds - 2] {
+            assert_eq!(game.number(0, &format!("{gone} {i}"), "n"), None);
+        }
+    }
+}
+
+#[test]
+fn an_entity_that_comes_back_at_once_is_known() {
+    let mut game = Game::new(generator(), "entity generator name a last 0");
+    game.join();
+    game.run(60);
+    for round in 1..40 {
+        game.change(|world| {
+            let id = world.find("a").next().unwrap();
+            world.remove(id).unwrap();
+        });
+        game.run(1 + round % 9);
+        game.change(move |world| {
+            let id = world.create("generator").unwrap();
+            world.set_name(id, "a").unwrap();
+            world.set(id, "last", f64::from(round)).unwrap();
+        });
+        game.run(40);
+        assert_eq!(game.number(0, "a", "charge"), Some(round.into()));
+    }
+}
+
+#[test]
+fn a_text_that_gets_too_long_is_gone_until_it_is_shorter() {
+    let entity_type = EntityType::new("sign", "").state("text", "short", "");
+    let mut game = Game::new(entity_type.shares("text"), "entity sign name sign");
+    game.join();
+    for (length, is_known) in [(5, true), (129, false), (128, true)] {
+        game.change(move |world| {
+            let sign = world.find("sign").next().unwrap();
+            world.set(sign, "text", "x".repeat(length)).unwrap();
+        });
+        game.run(60);
+        let expected = is_known.then(|| Value::Text("x".repeat(length)));
+        assert_eq!(game.players[0].shared("sign", "text"), expected.as_ref());
+    }
 }
 
 #[test]

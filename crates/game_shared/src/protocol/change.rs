@@ -155,13 +155,14 @@ impl Reader<'_> {
     }
 }
 
-/// The value of a property of an entity, for the clients. It stays until another one
-/// arrives.
+/// The value of a property of an entity, for the clients, or that there is none any more.
+/// It stays until another one arrives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shared {
     entity: String,
     property: String,
-    value: Value,
+    /// `None` if it is gone.
+    value: Option<Value>,
 }
 
 impl Shared {
@@ -173,7 +174,6 @@ impl Shared {
     /// `None` if it is too long, or something that only means something to the server,
     /// such as a reference to an entity.
     pub fn new(entity: &str, property: &str, value: &Value) -> Option<Self> {
-        let is_name = |name: &str| !name.is_empty() && name.len() <= Self::MAX_NAME;
         let is_possible = match value {
             Value::Bool(_) => true,
             Value::Number(number) => number.is_finite(),
@@ -181,11 +181,25 @@ impl Shared {
             Value::Vector(vector) => vector.is_finite(),
             Value::Entity(_) => false,
         };
-        (is_name(entity) && is_name(property) && is_possible).then(|| Self {
+        let value = is_possible.then(|| value.clone())?;
+        Self::with(entity, property, Some(value))
+    }
+
+    fn with(entity: &str, property: &str, value: Option<Value>) -> Option<Self> {
+        let is_name = |name: &str| !name.is_empty() && name.len() <= Self::MAX_NAME;
+        (is_name(entity) && is_name(property)).then(|| Self {
             entity: entity.into(),
             property: property.into(),
-            value: value.clone(),
+            value,
         })
+    }
+
+    /// Says that the clients should forget this one.
+    pub fn gone(&self) -> Self {
+        Self {
+            value: None,
+            ..self.clone()
+        }
     }
 
     pub fn entity(&self) -> &str {
@@ -196,17 +210,18 @@ impl Shared {
         &self.property
     }
 
-    pub fn value(&self) -> &Value {
-        &self.value
+    /// `None` if it is gone.
+    pub fn value(&self) -> Option<&Value> {
+        self.value.as_ref()
     }
 
     /// The bytes that it takes in a packet.
     pub fn size(&self) -> usize {
         let value = match &self.value {
-            Value::Bool(_) | Value::Entity(_) => 0,
-            Value::Number(_) => 8,
-            Value::Text(text) => 1 + text.len(),
-            Value::Vector(_) => 12,
+            None | Some(Value::Bool(_) | Value::Entity(_)) => 0,
+            Some(Value::Number(_)) => 8,
+            Some(Value::Text(text)) => 1 + text.len(),
+            Some(Value::Vector(_)) => 12,
         };
         1 + self.entity.len() + 1 + self.property.len() + 1 + value
     }
@@ -216,15 +231,16 @@ impl Writer {
     pub(super) fn shared(self, shared: &Shared) -> Self {
         let mut w = self.text(&shared.entity).text(&shared.property);
         match &shared.value {
-            Value::Bool(value) => w.u8((*value).into()),
-            Value::Number(number) => {
+            Some(Value::Bool(value)) => w.u8((*value).into()),
+            Some(Value::Number(number)) => {
                 w = w.u8(2);
                 w.0.extend(number.to_le_bytes());
                 w
             }
-            Value::Text(text) => w.u8(3).text(text),
-            Value::Vector(vector) => w.u8(4).vec3(*vector),
-            Value::Entity(_) => unreachable!("`Shared::new` refuses it"),
+            Some(Value::Text(text)) => w.u8(3).text(text),
+            Some(Value::Vector(vector)) => w.u8(4).vec3(*vector),
+            Some(Value::Entity(_)) => unreachable!("`Shared::new` refuses it"),
+            None => w.u8(5),
         }
     }
 }
@@ -239,6 +255,7 @@ impl Reader<'_> {
             2 => Value::Number(f64::from_le_bytes(self.array()?)),
             3 => Value::Text(self.text(Shared::MAX_TEXT)?.into()),
             4 => Value::Vector(Vec3::new(self.finite()?, self.finite()?, self.finite()?)),
+            5 => return Shared::with(entity, property, None).ok_or(Invalid::Malformed),
             _ => return Err(Invalid::Malformed),
         };
         Shared::new(entity, property, &value).ok_or(Invalid::Malformed)
@@ -331,7 +348,11 @@ mod tests {
             let shared = new(good).unwrap();
             let bytes = Writer(Vec::new()).shared(&shared).0;
             assert_eq!(bytes.len(), shared.size());
-            assert_eq!(Reader(&bytes).shared(), Ok(shared));
+            assert_eq!(Reader(&bytes).shared(), Ok(shared.clone()));
+            let gone = shared.gone();
+            let bytes = Writer(Vec::new()).shared(&gone).0;
+            assert_eq!(bytes.len(), gone.size());
+            assert_eq!(Reader(&bytes).shared(), Ok(gone));
         }
         for bad in [
             Value::Entity(None),
@@ -350,9 +371,12 @@ mod tests {
         let start = [&[1][..], b"a", &[1], b"b"].concat();
         let with = |end: &[u8]| Reader(&[&start, end].concat()).shared().is_ok();
         assert!(with(&[1]));
-        assert!(!with(&[5]));
+        assert!(with(&[5]));
+        assert!(!with(&[6]));
         assert!(!with(&[&[2][..], &f64::INFINITY.to_le_bytes()].concat()));
         assert!(!with(&[3, 200, b'a']));
-        assert!(Reader(&[0, 1, b'b', 1]).shared().is_err());
+        for kind in [1, 5] {
+            assert!(Reader(&[0, 1, b'b', kind]).shared().is_err());
+        }
     }
 }

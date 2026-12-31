@@ -69,7 +69,7 @@ function draw()
 end
 ```
 
-`shared_value` returns nothing until the server has told the value, soon after the game begins. A change arrives a moment after it happened, and quick ones in between can be left out. When the entity is gone, the last value stays.
+`shared_value` returns nothing until the server has told the value, soon after the game begins. A change arrives a moment after it happened, and quick ones in between can be left out. When no entity has that name any more, it returns nothing again.
 
 ## Places on the screen
 

@@ -366,7 +366,7 @@ fn know(list: &mut List) {
             result(
                 "value",
                 Kind::Any,
-                "What the server said last, also after the entity is gone. Nothing before that",
+                "What the server said last. Nothing before that, and once the entity is gone",
             )
             .optional(),
         ],

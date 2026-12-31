@@ -256,7 +256,8 @@ pub struct Snapshot {
     /// repeated until the player got them. Movers that never left their place are not
     /// sent. `Motion::broke` tells what broke.
     pub motions: Vec<(u16, Motion)>,
-    /// Properties of entities that their types share, repeated in the same way.
+    /// Properties of entities that their types share, and which of them are gone, repeated
+    /// in the same way.
     pub shared: Vec<Shared>,
     /// The movers that were pressed as buttons lately, and how many ticks before
     /// `tick`. Each comes in several snapshots, because packets get lost.

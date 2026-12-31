@@ -282,7 +282,7 @@ fn define(list: &mut List) {
         "share",
         "Lets the game of every player know a property added before, so that view scripts can \
          read it with `shared_value`. It only works for entities with a name, and not for \
-         references to entities. Players don't get a text longer than 128 bytes.",
+         references to entities. Players get nothing in place of a text longer than 128 bytes.",
         vec![property()],
         |definition, inputs| match inputs {
             [Value::Text(name)] => {
