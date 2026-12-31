@@ -325,6 +325,7 @@ fn whatever_modules_add_explains_itself() {
         entity_types: &EntityTypes::default(),
         groups: &[],
         library: &(),
+        visible_marks: &(),
     };
     assert_eq!(tools.0.len(), 5);
     for tool in &tools.0 {

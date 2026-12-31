@@ -3,7 +3,7 @@
 
 //! What the pointer is on in the map.
 
-use editor_api::{At, Mouse, marks};
+use editor_api::{At, Mouse, VisibleMarks, marks};
 use glam::Vec3;
 use map_api::{Brush, Face, MAX_COORDINATE, Map};
 
@@ -72,7 +72,7 @@ pub struct Target {
 
 /// Everything that can be selected under the pointer. The marks come first, and then
 /// the outlines of areas, because both are drawn in front of all shapes.
-pub fn targets(map: &Map, mouse: &Mouse) -> Vec<Target> {
+pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Target> {
     let mut near = Vec::new();
     for mark in marks(map) {
         let Some(line) = mark.line else {
@@ -86,7 +86,9 @@ pub fn targets(map: &Map, mouse: &Mouse) -> Vec<Target> {
             let edge = edges.min_by(|a, b| a.0.total_cmp(&b.0));
             found = edge.map(|(off, target)| (true, off, target));
         }
-        near.extend(found);
+        // The 2D views always show them.
+        let is_seen = |_: &_| matches!(mouse.at, At::Flat { .. }) || visible.shows(&mark);
+        near.extend(found.filter(is_seen));
     }
     near.sort_by(|a, b| (a.0.cmp(&b.0)).then(a.1.total_cmp(&b.1)));
     let shapes = hits(map, mouse).into_iter().map(|hit| Target {

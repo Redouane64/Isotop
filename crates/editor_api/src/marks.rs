@@ -74,6 +74,18 @@ const TO_SUN: f32 = 4.0;
 /// About how high the eyes of a player are.
 const EYES: f32 = 1.6;
 
+/// Which marks people see in the 3D view.
+pub trait VisibleMarks {
+    fn shows(&self, mark: &Mark) -> bool;
+}
+
+/// All of them, for tests.
+impl VisibleMarks for () {
+    fn shows(&self, _: &Mark) -> bool {
+        true
+    }
+}
+
 impl Mark {
     pub fn middle(&self) -> Vec3 {
         (self.bounds.0 + self.bounds.1) / 2.0

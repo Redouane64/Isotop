@@ -408,7 +408,8 @@ impl Tool for SelectTool {
         if self.turning.as_ref().is_some_and(|turning| turning.is_drag) {
             return "Let go to let it shine there.".into();
         }
-        if let Some(why) = self.refusal {
+        // Another tool can have selected something since.
+        if let Some(why) = self.refusal.filter(|_| found.is_empty()) {
             return why.into();
         }
         if found.len() > 1 {
@@ -435,7 +436,7 @@ impl Tool for SelectTool {
             Action::Move => {}
             Action::Press => {
                 let mut shared = self.shared.borrow_mut();
-                let hits = targets(map, mouse);
+                let hits = targets(map, mouse, open.visible_marks);
                 self.turning = None;
                 self.refusal = hits
                     .is_empty()
@@ -486,7 +487,9 @@ impl Tool for SelectTool {
                 if let Some(turning) = self.turning.take() {
                     let mut shared = self.shared.borrow_mut();
                     if !turning.is_drag {
-                        let lines = targets(map, mouse).into_iter().map(|hit| hit.line);
+                        let lines = targets(map, mouse, open.visible_marks)
+                            .into_iter()
+                            .map(|hit| hit.line);
                         shared.select_next(lines, open);
                     } else if let Some((line, new)) = turned(&shared, open, &turning) {
                         requests.push(shared.replace(open, line, &[new]));
@@ -507,7 +510,9 @@ impl Tool for SelectTool {
                         let one = shared.found(open).map(|(line, _)| line);
                         return shared.select(one, open);
                     }
-                    let lines = targets(map, mouse).into_iter().map(|hit| hit.line);
+                    let lines = targets(map, mouse, open.visible_marks)
+                        .into_iter()
+                        .map(|hit| hit.line);
                     shared.select_next(lines, open);
                 }
             }
@@ -701,6 +706,7 @@ fn change_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use editor_api::{Mark, VisibleMarks};
     use world::EntityTypes;
 
     const MAP: &str = "isotope-map 1\nspawn at 1 1 0\n\
@@ -721,6 +727,7 @@ mod tests {
             entity_types: &EntityTypes::default(),
             groups: &[],
             library: &(),
+            visible_marks: &(),
         })
     }
 
@@ -1128,6 +1135,33 @@ mod tests {
             };
             tool.mouse(&mouse, open, &mut requests);
             assert!(requests.is_empty());
+        });
+    }
+
+    #[test]
+    fn a_hidden_mark_is_not_in_the_way_in_the_3d_view() {
+        struct Hidden;
+        impl VisibleMarks for Hidden {
+            fn shows(&self, _: &Mark) -> bool {
+                false
+            }
+        }
+        with(MAP, |open| {
+            let map = open.map.unwrap();
+            let mouse = |at| Mouse {
+                action: Action::Press,
+                at,
+                reach: 0.05,
+                has_shift: false,
+            };
+            let line = |at, visible| {
+                let found = targets(map, &mouse(at), visible);
+                found.first().map(|target| target.line)
+            };
+            let through = ray([5.0, -3.0, 1.5], [5.0, 1.0, 1.5]);
+            assert_eq!(line(through, &()), Some(5));
+            assert_ne!(line(through, &Hidden), Some(5));
+            assert_eq!(line(above(5.0, 1.0), &Hidden), Some(5));
         });
     }
 }

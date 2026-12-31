@@ -1171,6 +1171,7 @@ impl Shown {
             entity_types: &self.known.types,
             groups: &self.groups,
             library: &self.pictures,
+            visible_marks: &self.marks,
         }
     }
 

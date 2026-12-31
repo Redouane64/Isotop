@@ -8,7 +8,7 @@ use super::Ask;
 use super::title;
 use super::tool::Sight;
 use super::views::{ENTITY, LINE, REACH, SELECTED};
-use editor_api::{Kind, Line, Mark, Thing};
+use editor_api::{Kind, Line, Mark, Thing, VisibleMarks};
 use glam::Vec3;
 use map_api::Map;
 use project::WindowLayout;
@@ -257,6 +257,14 @@ impl Marks {
         let last = found.iter().position(|shown| is_selected(&shown.mark));
         let next = last.map_or(0, |i| (i + 1) % found.len());
         found.get(next).map(|shown| &shown.mark)
+    }
+}
+
+impl VisibleMarks for Marks {
+    fn shows(&self, mark: &Mark) -> bool {
+        let mut all = self.all.iter();
+        let known = all.find(|shown| shown.mark.thing == mark.thing);
+        !self.are_hidden && known.is_some_and(|shown| !self.hidden.contains(&shown.kind))
     }
 }
 

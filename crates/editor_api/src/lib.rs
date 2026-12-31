@@ -40,7 +40,7 @@ mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
-pub use marks::{Kind, Mark, Thing, marks, place};
+pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
 
 use glam::Vec3;
@@ -204,6 +204,8 @@ pub struct Open<'a> {
     pub groups: &'a [String],
     /// The materials and textures of the project, with pictures.
     pub library: &'a dyn Library,
+    /// People can hide marks in the 3D view, which a click there must not find then.
+    pub visible_marks: &'a dyn VisibleMarks,
 }
 
 /// A command to run. One that needs confirmation is refused.
