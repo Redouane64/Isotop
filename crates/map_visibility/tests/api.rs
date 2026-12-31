@@ -68,6 +68,14 @@ fn rooms_around_corners_are_hidden() {
     let glass = map.textures.iter().map(|t| t == "glass");
     let visibility = Visibility::new(&map, &glass.collect::<Vec<_>>());
     assert_eq!(rooms(&visibility), [[true; 4]; 4]);
+
+    // One such side is enough, whichever it is.
+    for side in ["-x", "+y"] {
+        let map = parse(&ROOMS.replace("texture glass", &format!("texture wall on {side} glass")));
+        let glass = map.textures.iter().map(|t| t == "glass");
+        let visibility = Visibility::new(&map, &glass.collect::<Vec<_>>());
+        assert_eq!(rooms(&visibility), [[true; 4]; 4], "{side}");
+    }
 }
 
 #[test]
