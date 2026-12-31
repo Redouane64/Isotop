@@ -14,6 +14,7 @@ pub mod play;
 mod reduce;
 mod screenshot;
 pub mod serve;
+pub mod terminal;
 pub mod window;
 
 use commands::{Command, Commands, Context, RegisterError};

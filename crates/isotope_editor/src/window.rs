@@ -10,13 +10,14 @@ mod follow;
 mod links;
 mod look;
 mod properties;
+mod question;
 mod tool;
 mod trial;
 mod views;
 
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
-use crate::serve::serve;
+use crate::serve::{Assemble, Session, serve};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
@@ -27,15 +28,18 @@ use glam::Vec3;
 use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map, Mover};
+use mcp::Question;
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
 use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
 use properties::Properties;
+use question::Asked;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
 use script_api::MAX_SOURCE_BYTES;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -100,6 +104,11 @@ pub struct Editor {
     work: Option<Work>,
     last_light: LastLight,
     agents: Option<Agents>,
+    /// What agents can use, and where the secret is shown.
+    assemble: Assemble,
+    terminal: fn() -> Box<dyn Write>,
+    /// Another window was in front, and no click has brought this one back yet.
+    is_away: bool,
     /// This program, which can also play.
     program: PathBuf,
     trial: Option<Trial>,
@@ -170,6 +179,8 @@ struct Added {
 struct Agents {
     goes_on: Arc<AtomicBool>,
     news: Receiver<Result<(), Error>>,
+    questions: Receiver<Question>,
+    asked: Option<Asked>,
 }
 
 impl Drop for Agents {
@@ -319,6 +330,9 @@ impl Editor {
             work: None,
             last_light: LastLight::default(),
             agents: None,
+            assemble: || modules::assemble(crate::MODULES),
+            terminal: || Box::new(io::stdout()),
+            is_away: false,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
         })
@@ -329,8 +343,20 @@ impl Editor {
         self.program = program;
     }
 
+    /// Gives agents the commands of other modules, and shows the secret elsewhere, for
+    /// tests.
+    pub fn connect_with(&mut self, assemble: Assemble, terminal: fn() -> Box<dyn Write>) {
+        (self.assemble, self.terminal) = (assemble, terminal);
+    }
+
     pub fn is_playing(&self) -> bool {
         self.trial.is_some()
+    }
+
+    /// Whether it shows a question about a command of an agent.
+    pub fn is_asking(&self) -> bool {
+        let agents = self.agents.as_ref();
+        agents.is_some_and(|agents| agents.asked.is_some())
     }
 
     /// What went wrong last, as the bottom of the window says it.
@@ -574,9 +600,17 @@ impl Editor {
         let is_final = self.shown.preparing == Some(FINAL_LIGHT);
         let percent = self.work.as_ref().filter(|_| is_final).map(Work::percent);
         is_new |= replace(&mut self.shown.percent, percent);
-        let Some(agents) = &self.agents else {
+        let Some(agents) = &mut self.agents else {
             return Ok(is_new);
         };
+        // The server withdraws a question when its agent goes or the time is up.
+        is_new |= agents.asked.take_if(|asked| !asked.is_open()).is_some();
+        if agents.asked.is_none()
+            && let Ok(question) = agents.questions.try_recv()
+        {
+            agents.asked = Some(Asked::new(question));
+            is_new = true;
+        }
         match agents.news.try_recv() {
             Ok(Ok(())) => self.shown.agents = "Agents can connect. The terminal says how.",
             Ok(Err(error)) => {
@@ -596,19 +630,32 @@ impl Editor {
         };
         let goes_on = Arc::new(AtomicBool::new(true));
         let (sender, news) = channel();
+        let (asker, questions) = channel();
         let going_on = goes_on.clone();
-        let workspace = self.shown.workspace.clone();
+        let session = Session {
+            project,
+            workspace: self.shown.workspace.clone(),
+            json: false,
+            assemble: self.assemble,
+        };
+        let terminal = self.terminal;
         let work = move || {
             let on_start = || drop(sender.send(Ok(())));
+            let ask = |question| drop(asker.send(question));
             let goes_on = || going_on.load(Relaxed);
-            if let Err(error) = serve(&project, workspace, false, on_start, goes_on) {
+            if let Err(error) = serve(session, &mut terminal(), on_start, ask, goes_on) {
                 let _ = sender.send(Err(error));
             }
         };
         let thread = std::thread::Builder::new().name("agents".into());
         thread.spawn(work)?;
         self.shown.agents = "Starting";
-        self.agents = Some(Agents { goes_on, news });
+        self.agents = Some(Agents {
+            goes_on,
+            news,
+            questions,
+            asked: None,
+        });
         Ok(())
     }
 
@@ -767,6 +814,12 @@ impl App for Editor {
                 return Ok(Flow::Exit);
             }
             Event::PointerMoved { x, y } => self.pointer = egui::pos2(x, y),
+            // It only brings the window to the front, wherever it lands.
+            Event::MouseButton { pressed: true, .. } if std::mem::take(&mut self.is_away) => {
+                if let Some(asked) = self.agents.as_mut().and_then(|a| a.asked.as_mut()) {
+                    asked.wait_again();
+                }
+            }
             Event::MouseButton {
                 button: MouseButton::Right,
                 pressed,
@@ -779,6 +832,7 @@ impl App for Editor {
             }
             Event::MouseMoved { dx, dy } if self.look.is_on => self.look.turn(dx, dy),
             Event::FocusLost => {
+                self.is_away = true;
                 self.look_around(window, false);
                 self.held.clear();
             }
@@ -845,6 +899,7 @@ impl App for Editor {
         let (shown, free, scale) = (&mut self.shown, &mut self.free, window.scale());
         let (views, look, docking) = (&mut self.views, &self.look, &mut self.docking);
         let (added, size) = (&mut self.added, self.size);
+        let mut asked = self.agents.as_mut().and_then(|a| a.asked.as_mut());
         let camera = camera(look.eye, look.yaw, look.pitch);
         let overlay = self.egui.show(renderer, size, scale, now, |ui| {
             if shown.project.is_none() {
@@ -867,6 +922,9 @@ impl App for Editor {
                 }
                 _ => shown.panel(ui, pane, &mut asks),
             });
+            if let Some(asked) = &mut asked {
+                asked.show(ui, now);
+            }
         })?;
         let area = self.docking.has_2d_views.then(|| {
             let egui::Rect { min, max } = self.free;

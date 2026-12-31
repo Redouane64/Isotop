@@ -119,8 +119,8 @@ It may download libraries that only other systems need. What isn't a library, su
 ## Safety
 
 - Only `edit-map`, `undo-map` and `redo-map` replace a file, and they keep the old version. For all others: if one exists, choose another name or delete it yourself.
-- A command that can't be undone needs `--confirm`. No command does so far. Coding agents: add it only after the user agreed to that very call.
+- A command that can't be undone needs `--confirm`. No command does so far. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command
 
-Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.
+Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. If what it does can't be undone, make it with `Command::needs_confirmation`. Its description is what people read before they allow it, so say what is lost. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.

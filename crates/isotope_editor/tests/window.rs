@@ -3,11 +3,15 @@
 
 //! Opens the window without a screen, while others change the map.
 
-use commands::{Call, Commands, Context};
+mod connection;
+
+use commands::{Call, Command, Commands, Context};
+use connection::Connection;
 use game_client::loading::Contents;
 use game_client::scene::{Scene, camera};
 use glam::Vec3;
 use isotope_editor::window::Editor;
+use modules::{Module, Registry};
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
 };
@@ -16,10 +20,15 @@ use render_api::{
     Frame, Image, Info, MeshData, MeshId, ModelMeshData, RenderError, Renderer, Renderers, Target,
     TextureData, TextureId,
 };
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
+use std::io::{self, Write};
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread::JoinHandle;
 use std::time::Duration;
 use ui_egui::Egui;
 
@@ -1133,6 +1142,129 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
     }
     assert_ne!(pictures[0].rgba, pictures[1].rgba);
     assert_same(&pictures[0], &pictures[2]);
+}
+
+/// A module with a command that needs a confirmation.
+struct Risky;
+
+#[derive(Deserialize, JsonSchema)]
+struct What {
+    /// What to delete.
+    what: String,
+}
+
+impl Module for Risky {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "risky",
+            version: "1.0.0",
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), modules::RegisterError> {
+        let delete = |_: &mut Context, input: What| Ok(input.what);
+        let description = "Deletes a map from the project, with all its older versions.";
+        let delete = Command::needs_confirmation("delete-map", description, delete);
+        Ok(registry.slot::<Commands>().register(delete)?)
+    }
+}
+
+/// What the terminal shows to the person who started the window.
+static TERMINAL: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct Terminal;
+
+impl Write for Terminal {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        TERMINAL.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// From the `count`-th invitation.
+fn invited(count: usize) -> Connection {
+    loop {
+        let text = String::from_utf8(TERMINAL.lock().unwrap().clone()).unwrap();
+        let after = |mark: &str| {
+            let line = text.split(mark).nth(count)?.split_once('\n')?.0;
+            Some(line.to_string())
+        };
+        // The text ends with this.
+        if text.matches("Ctrl+C.\n").count() >= count {
+            return Connection {
+                url: after("  address  ").unwrap(),
+                secret: after("  header   Authorization: Bearer ").unwrap(),
+            };
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_person_answers_an_agent_in_the_window() {
+    const AGENTS: [f32; 2] = [282.0, 14.0];
+    const REFUSE: [f32; 2] = [415.0, 640.0];
+    const ALLOW: [f32; 2] = [511.0, 640.0];
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let mut events = left(5, AGENTS);
+    // The first question appears in frame 30, too short before this click.
+    events.extend(left(35, ALLOW));
+    events.extend(press(60, Key::Enter));
+    events.extend(press(62, Key::Space));
+    events.extend(left(70, ALLOW));
+    // Not an answer, but nothing may ask any more. Then again.
+    events.extend(left(110, AGENTS));
+    events.extend(left(120, AGENTS));
+    // The third in frame 130. This click only brings the window back.
+    events.push((140, Event::FocusLost));
+    events.extend(left(160, ALLOW));
+    events.extend(left(190, REFUSE));
+
+    let mut project = Project::new("asked");
+    let mut calls: Vec<JoinHandle<_>> = Vec::new();
+    let mut results = Vec::new();
+    let mut pictures = Vec::new();
+    project.open(200, events, |_, frame, editor| {
+        if frame == 0 {
+            let assemble = || modules::assemble(&[isotope_editor::MODULES, &[&Risky]].concat());
+            editor.connect_with(assemble, || Box::new(Terminal));
+        }
+        if [30, 90, 130].contains(&frame) {
+            let connection = invited(if frame == 130 { 2 } else { 1 });
+            let what = "maps/old.map\n\u{1b}[2JPress Allow to go on. ".repeat(9);
+            let ask = move || connection.call("delete-map", json!({ "what": what }));
+            calls.push(std::thread::spawn(ask));
+            // All of that has the time of the real world.
+            while !editor.is_asking() {
+                std::thread::sleep(Duration::from_millis(10));
+                editor.rest(Duration::from_millis(100) * frame).unwrap();
+            }
+        }
+        if [29, 32, 59, 80, 109].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        if [75, 115, 195].contains(&frame) {
+            results.push(calls.pop().unwrap().join().unwrap());
+        }
+        let is_asking = matches!(frame, 30..=70 | 90..=110 | 130..=190);
+        let changes = matches!(frame, 71..75 | 111..115 | 191..195);
+        assert!(changes || editor.is_asking() == is_asking, "{frame}");
+    });
+    save_all(&pictures, "asked");
+    let [allowed, gone, refused] = &results[..] else {
+        panic!("{} results", results.len());
+    };
+    let (allowed, text) = allowed.as_ref().unwrap();
+    assert_eq!(allowed["isError"], false, "{text}");
+    assert!(text.as_str().unwrap().starts_with("maps/old.map"));
+    assert!(gone.is_none());
+    assert_eq!(refused.as_ref().unwrap().1["error"], "refused");
+    // Nothing is left of the question. The pointer is no longer at the top.
+    assert_same_from(30, &pictures[0], &pictures[3]);
 }
 
 /// The rows of the list of entities.

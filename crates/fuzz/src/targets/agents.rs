@@ -7,6 +7,7 @@ use crate::{Shape, Target};
 use commands::{Command, Commands, Context};
 use mcp::http::{self, Guard, Request};
 use mcp::protocol;
+use mcp::question::Permission;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,9 +19,13 @@ const CALL: &str = r#"{ "jsonrpc" : "2.0" , "id" : "a" , "method" : "tools/call"
 "params" : { "name" : "echo" , "arguments" : { "text" : "hi" } ,
 "_meta" : { "io.modelcontextprotocol/protocolVersion" : "2026-07-28" ,
 "io.modelcontextprotocol/clientCapabilities" : { } } } }"#;
+const RISKY: &str = r#"{ "jsonrpc" : "2.0" , "id" : 1 , "method" : "tools/call" ,
+"params" : { "name" : "delete" , "arguments" : { "text" : "hi" } } }"#;
 const HELLO: &str = r#"{ "jsonrpc" : "2.0" , "id" : 1 , "method" : "initialize" ,
 "params" : { "protocolVersion" : "2025-11-25" , "capabilities" : { } } }"#;
 const NOTIFICATION: &str = r#"{ "jsonrpc" : "2.0" , "method" : "notifications/initialized" }"#;
+const CANCELLED: &str = r#"{ "jsonrpc" : "2.0" , "method" : "notifications/cancelled" ,
+"params" : { "requestId" : 1 } }"#;
 
 fn guard() -> Guard {
     Guard::new(SocketAddr::from((Ipv4Addr::LOCALHOST, 5000)), "secret")
@@ -118,6 +123,8 @@ pub const MESSAGE: Target = Target {
             format!("2026-07-28\ntools/call\necho\n{CALL}").into(),
             format!("{older}{HELLO}").into(),
             format!("{older}{NOTIFICATION}").into(),
+            format!("{older}{CANCELLED}").into(),
+            format!("{older}{RISKY}").into(),
         ]
     },
     max_len: 1_200_000,
@@ -146,8 +153,13 @@ fn answer(input: &[u8]) -> bool {
     commands.register(echo).unwrap();
     commands.register(delete).unwrap();
 
-    let reply = protocol::answer(&request, "", &commands, &mut Context::default());
+    let context = &mut Context::default();
+    let reply = protocol::answer(&request, Permission::Unasked, "", &commands, context);
     assert!(!reply.crashed);
+    // What the person sees of it.
+    for line in reply.wanted.iter().flat_map(|wanted| &wanted.input) {
+        assert!(!line.contains(char::is_control) && line.len() < 3000);
+    }
     if reply.status == 202 {
         assert!(reply.body.is_empty());
         return true;

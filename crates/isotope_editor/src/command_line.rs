@@ -353,7 +353,7 @@ impl Answer {
 
 /// Names and messages can come from a stranger's project, and control codes in
 /// them could change what the terminal shows.
-fn for_terminal(text: &str) -> String {
+pub fn for_terminal(text: &str) -> String {
     let shown = |c: char| match c.is_control() && c != '\n' {
         true => char::REPLACEMENT_CHARACTER,
         false => c,

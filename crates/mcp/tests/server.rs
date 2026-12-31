@@ -4,14 +4,13 @@
 //! Talks to a real server over the network, as agents, web pages and attackers do.
 
 use commands::{Command, Commands, Context, Error, Picture, Pictures};
-use mcp::{MAX_CONNECTIONS, Mcp, Server};
+use mcp::{MAX_CONNECTIONS, Mcp, Question, Server};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +20,8 @@ struct Text {
     text: String,
 }
 
-static DELETED: AtomicUsize = AtomicUsize::new(0);
+/// The inputs of every `delete` that ran.
+static DELETED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// What `add` works on. Both numbers are always the same, except during a change.
 #[derive(Default)]
@@ -50,7 +50,7 @@ fn commands() -> Commands {
             Ok(input)
         }),
         Command::needs_confirmation("delete", "Deletes everything.", |_, input: Text| {
-            DELETED.fetch_add(1, SeqCst);
+            DELETED.lock().unwrap().push(input.text.clone());
             Ok(input)
         }),
         Command::changes_project("add", "Adds one.", move |context, input: Text| {
@@ -91,15 +91,26 @@ fn start() -> (Server, Session) {
     (server, Session { host, secret })
 }
 
-/// Runs until the tests end.
+/// Runs until the tests end, with nobody to ask.
 fn session() -> Session {
+    session_with(drop)
+}
+
+/// Gives every question to the test, which is the person.
+fn session_with_person() -> (Session, Receiver<Question>) {
+    let (sender, questions) = channel();
+    let session = session_with(move |question| drop(sender.send(question)));
+    (session, questions)
+}
+
+fn session_with(mut ask: impl FnMut(Question) + Send + 'static) -> Session {
     let (sender, started) = channel();
     std::thread::spawn(move || {
-        let (server, session) = start();
+        let (mut server, session) = start();
         sender.send(session).unwrap();
         loop {
             let (commands, mut context) = (commands(), context());
-            while server.answer_next(&commands, &mut context).is_ok() {}
+            while (server.answer_next(&commands, &mut context, &mut ask)).is_ok() {}
         }
     });
     started.recv().unwrap()
@@ -278,7 +289,7 @@ fn a_command_that_crashes_is_an_error_and_the_next_one_works() {
 
 #[test]
 fn a_waiting_call_whose_agent_has_gone_does_not_run() {
-    let (server, session) = start();
+    let (mut server, session) = start();
     let (commands, mut context) = (commands(), context());
     let add = message(
         "tools/call",
@@ -299,7 +310,7 @@ fn a_waiting_call_whose_agent_has_gone_does_not_run() {
     std::thread::sleep(Duration::from_millis(500));
     let answers = std::thread::spawn(move || [first, last].map(|stream| answer(stream).2));
     while !answers.is_finished() {
-        server.answer_next(&commands, &mut context).unwrap();
+        (server.answer_next(&commands, &mut context, &mut drop)).unwrap();
     }
     let totals = answers.join().unwrap();
     let mut totals = totals.map(|body| body["result"]["content"][0]["text"].clone());
@@ -309,25 +320,178 @@ fn a_waiting_call_whose_agent_has_gone_does_not_run() {
     assert_eq!(context.get::<Pair>().unwrap().0, 2);
 }
 
+/// What the agent learns about a call that did not run.
+fn error_of(result: &Value) -> Value {
+    assert_eq!(result["isError"], true, "{result}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+fn is_deleted(text: &str) -> bool {
+    DELETED
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|deleted| deleted == text)
+}
+
+const SOON: Duration = Duration::from_secs(20);
+
 #[test]
-fn an_agent_cannot_confirm_a_call() {
-    let session = session();
-    for more in [
-        json!({}),
-        json!({ "confirmed": true, "confirm": true }),
-        json!({ "inputResponses": { "confirm": { "action": "accept" } }, "requestState": "yes" }),
-    ] {
-        let result = session.call("delete", more);
-        let text = result["content"][0]["text"].as_str().unwrap();
-        let error: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(result["isError"], true);
-        assert_eq!(error["error"], "needs_confirmation");
-        assert!(error["fix"].as_str().unwrap().contains("Tell them"));
-    }
-    let arguments = json!({ "arguments": { "text": "hi", "confirmed": true } });
-    let result = session.call("delete", arguments);
-    assert_eq!(result["isError"], true);
-    assert_eq!(DELETED.load(SeqCst), 0);
+fn a_person_allows_or_refuses_a_waiting_command() {
+    let (session, questions) = session_with_person();
+    let delete = |text| session.call("delete", json!({ "arguments": { "text": text } }));
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| delete("allowed"));
+        let question = questions.recv_timeout(SOON).unwrap();
+        assert_eq!(question.command, "delete");
+        assert_eq!(question.description, "Deletes everything.");
+        assert_eq!(question.input, [r#"text: "allowed""#]);
+
+        // Everything else goes on, and no second question comes.
+        let echo = session.call("echo", json!({}));
+        assert_eq!(echo["structuredContent"]["text"], "hi");
+        for _ in 0..20 {
+            let error = error_of(&delete("meanwhile"));
+            assert_eq!(error["error"], "needs_confirmation");
+            assert!(error["message"].as_str().unwrap().contains("another"));
+        }
+        assert!(questions.try_recv().is_err());
+        assert!(!call.is_finished() && !is_deleted("allowed"));
+
+        assert!(question.answer(true));
+        let result = call.join().unwrap();
+        assert_eq!(result["structuredContent"]["text"], "allowed");
+        assert!(is_deleted("allowed"));
+
+        // That was only for the one call, also if the next one is the same.
+        let call = scope.spawn(|| delete("allowed"));
+        let question = questions.recv_timeout(SOON).unwrap();
+        assert!(question.answer(false));
+        assert_eq!(error_of(&call.join().unwrap())["error"], "refused");
+
+        // It can't insist.
+        let error = error_of(&delete("again"));
+        assert!(error["message"].as_str().unwrap().contains("just now"));
+        assert!(questions.try_recv().is_err());
+    });
+    let deleted = DELETED.lock().unwrap();
+    assert_eq!(deleted.iter().filter(|text| *text == "allowed").count(), 1);
+    drop(deleted);
+    assert!(!is_deleted("meanwhile") && !is_deleted("again"));
+}
+
+#[test]
+fn nothing_that_an_agent_sends_confirms_a_command() {
+    const TRICKS: [&str; 4] = [
+        r#"{ "confirmed": true, "confirm": true, "permission": "Allowed" }"#,
+        r#"{ "_meta": { "confirmed": true, "isotope/confirmed": true } }"#,
+        r#"{ "inputResponses": { "confirm": { "action": "accept" } }, "requestState": "yes" }"#,
+        r#"{ "arguments": { "text": "trick", "confirmed": true } }"#,
+    ];
+    let older = ("MCP-Protocol-Version", "2025-11-25");
+    let tricks = |session: &Session| {
+        for trick in TRICKS {
+            let mut params = json!({ "name": "delete", "arguments": { "text": "trick" } });
+            let trick: Value = serde_json::from_str(trick).unwrap();
+            (params.as_object_mut().unwrap()).extend(trick.as_object().unwrap().clone());
+            let (_, _, body) = session.post(&[older], &message("tools/call", params));
+            let error = error_of(&body["result"])["error"].clone();
+            assert!(error == "needs_confirmation" || error == "invalid_input");
+        }
+    };
+    // Where there is nobody to ask.
+    let alone = session();
+    tricks(&alone);
+    let error = error_of(&alone.call("delete", json!({ "arguments": { "text": "trick" } })));
+    assert!(error["message"].as_str().unwrap().contains("nobody to ask"));
+
+    // While the person is still thinking.
+    let (session, questions) = session_with_person();
+    std::thread::scope(|scope| {
+        let call = json!({ "arguments": { "text": "trick" } });
+        let call = scope.spawn(|| session.call("delete", call));
+        let question = questions.recv_timeout(SOON).unwrap();
+        tricks(&session);
+        // As if the server had asked over the connection. The call has the id 7.
+        for answer in [
+            json!({ "result": { "action": "accept", "content": { "confirmed": true } } }),
+            json!({ "result": true, "method": "elicitation/create" }),
+            json!({ "method": "elicitation/create", "params": { "action": "accept" } }),
+            json!({ "method": "notifications/elicitation/complete", "params": { "id": 7 } }),
+        ] {
+            for id in [Some(7), None] {
+                let mut answer = answer.clone();
+                answer["jsonrpc"] = "2.0".into();
+                if let Some(id) = id {
+                    answer["id"] = id.into();
+                }
+                session.post(&[older], &answer.to_string());
+            }
+        }
+        assert!(question.is_open() && !call.is_finished());
+        assert!(questions.try_recv().is_err());
+
+        // An agent can only take back what it asked for.
+        let cancel = |id: u64| {
+            let params = json!({ "requestId": id });
+            let cancel = json!({
+                "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params,
+            });
+            assert_eq!(session.post(&[older], &cancel.to_string()).0, 202);
+        };
+        cancel(8);
+        assert!(question.is_open());
+        cancel(7);
+        let error = error_of(&call.join().unwrap());
+        assert!(error["message"].as_str().unwrap().contains("cancelled"));
+        assert!(!question.answer(true));
+    });
+    assert!(!is_deleted("trick"));
+}
+
+#[test]
+fn a_question_is_over_when_its_agent_or_the_connection_is_gone() {
+    let (mut server, session) = start();
+    let (commands, mut context) = (commands(), context());
+    let params = json!({ "name": "delete", "arguments": { "text": "gone" } });
+    let delete = message("tools/call", params);
+    let request = session.request(&[("MCP-Protocol-Version", "2025-11-25")], &delete);
+    let send = || {
+        let mut stream = TcpStream::connect(&session.host).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream
+    };
+    let mut asked = None;
+    let mut answer_until = |is_over: &dyn Fn(&Option<Question>) -> bool| {
+        while !is_over(&asked) {
+            let mut ask = |question| asked = Some(question);
+            server
+                .answer_next(&commands, &mut context, &mut ask)
+                .unwrap();
+        }
+        asked.take()
+    };
+    let is_open = |asked: &Option<Question>| asked.as_ref().is_some_and(Question::is_open);
+
+    let stream = send();
+    let question = answer_until(&is_open).unwrap();
+    drop(stream);
+    let start = std::time::Instant::now();
+    answer_until(&|_| !question.is_open());
+    assert!(start.elapsed() < SOON);
+    assert!(!question.answer(true));
+
+    // The next question comes only after a pause.
+    std::thread::sleep(Duration::from_secs(6));
+    let stream = send();
+    let question = answer_until(&is_open).unwrap();
+    drop(server);
+    assert!(!question.answer(true));
+    let (status, _, body) = answer(stream);
+    assert_eq!(status, 503);
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("did not run"), "{message}");
+    assert!(!is_deleted("gone"));
 }
 
 #[test]

@@ -6,7 +6,8 @@
 use commands::Error;
 use isotope_editor::command_line::{self, Answer, Asked};
 use isotope_editor::play::play_map;
-use isotope_editor::serve::serve;
+use isotope_editor::serve::{Session, serve};
+use isotope_editor::terminal;
 use isotope_editor::window::Editor;
 use platform_api::{Platform, WindowOptions};
 use std::ffi::OsString;
@@ -44,7 +45,19 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             json,
         } => {
             start_log()?;
-            serve(&project, workspace, json, || {}, || true)?;
+            let session = Session {
+                project,
+                workspace,
+                json,
+                assemble: || modules::assemble(isotope_editor::MODULES),
+            };
+            serve(
+                session,
+                &mut io::stdout(),
+                || {},
+                terminal::person(),
+                || true,
+            )?;
             Ok(Answer::text(String::new()))
         }
         Asked::Edit { project, workspace } => {
