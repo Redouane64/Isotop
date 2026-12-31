@@ -44,6 +44,7 @@
 //! ```
 
 mod body;
+mod burst;
 mod effect;
 mod error;
 mod explosion;
@@ -54,6 +55,7 @@ mod music;
 mod noticing;
 mod players;
 mod projectile;
+mod reach;
 mod screen;
 mod sound;
 mod trace;
@@ -64,6 +66,7 @@ mod weapons;
 mod world;
 
 pub use body::Body;
+pub use burst::{Burst, MAX_BURSTS};
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
 pub use explosion::{Blow, Exploded, Hit, Target};
@@ -73,7 +76,10 @@ pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
 pub use players::{Player, PlayerId};
-pub use projectile::{Explosion, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
+pub use projectile::{
+    Explosion, FlightHit, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId,
+};
+pub use reach::Reached;
 pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use trace::{SharedPhysics, Trace};

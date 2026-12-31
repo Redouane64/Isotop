@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use game_shared::protocol::{Blast, Flight};
+use game_shared::protocol::Flight;
 use game_shared::{TICKS_PER_SECOND, TICKS_PER_SNAPSHOT};
 use std::collections::{BTreeSet, VecDeque};
 use world::{Flying, ProjectileId, World};
@@ -26,24 +26,15 @@ impl Flights {
         while self.news.pop_front_if(is_old).is_some() {}
         for exploded in world.explosions() {
             self.known.remove(&exploded.id);
-            let explosion = Blast {
-                place: exploded.place,
-                radius: exploded.radius,
-            };
             let end = Flight::End {
                 tick: exploded.tick,
                 part: exploded.part,
-                explosion: Some(explosion),
             };
             self.news.push_back((tick, exploded.id, end));
         }
         let now: BTreeSet<ProjectileId> = world.flying().iter().map(Flying::id).collect();
         for id in self.known.difference(&now) {
-            let end = Flight::End {
-                tick,
-                part: 0,
-                explosion: None,
-            };
+            let end = Flight::End { tick, part: 0 };
             self.news.push_back((tick, *id, end));
         }
         for flying in world.flying() {

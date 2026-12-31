@@ -5,6 +5,7 @@
 
 mod abuse;
 mod arms;
+mod bursts;
 mod effects;
 mod flights;
 mod movers;
@@ -14,6 +15,7 @@ mod told;
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use arms::{Armed, Arms};
+use bursts::Bursts;
 use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
@@ -233,6 +235,7 @@ pub struct Server {
     effects: Effects,
     arms: Arms,
     flights: Flights,
+    bursts: Bursts,
     /// What shots at players can hit.
     body: PlayerBody,
     spawns: Vec<Spawn>,
@@ -289,6 +292,7 @@ impl Server {
             effects: Effects::default(),
             arms: Arms::default(),
             flights: Flights::default(),
+            bursts: Bursts::default(),
             transport,
             physics: shared,
             world,
@@ -709,6 +713,7 @@ impl Server {
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
+        self.bursts.step(self.tick, &self.world);
         self.act();
         self.hand_out_weapons();
         for player in self.players.iter_mut().flatten() {
@@ -993,6 +998,7 @@ impl Server {
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
         let flights = self.flights.news(self.tick, &self.world);
+        let bursts = self.bursts.news();
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -1034,6 +1040,13 @@ impl Server {
                 let message = ToClient::Flights {
                     session: player.session,
                     flights: flights.to_vec(),
+                };
+                packets.push((player.address, message));
+            }
+            for bursts in bursts.chunks(MAX_BURSTS) {
+                let message = ToClient::Bursts {
+                    session: player.session,
+                    bursts: bursts.to_vec(),
                 };
                 packets.push((player.address, message));
             }

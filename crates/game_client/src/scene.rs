@@ -4,7 +4,7 @@
 //! What the player sees: the map, and the other players.
 
 use crate::air::{self, Lit};
-use crate::fire::Fire;
+use crate::burst::Sparks;
 use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
@@ -39,8 +39,8 @@ pub struct Scene {
     air: Air,
     /// What broken pieces look like.
     shapes: Shapes,
-    /// What explosions look like.
-    fire: Fire,
+    /// What bursts look like.
+    sparks: Sparks,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
@@ -215,7 +215,7 @@ impl Scene {
             pages,
             air: level.air,
             shapes: Shapes::new(renderer)?,
-            fire: Fire::new(renderer)?,
+            sparks: Sparks::new(renderer)?,
             figure,
             model,
             animations,
@@ -233,8 +233,7 @@ impl Scene {
         let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
         let mut meshes = self.shapes.meshes();
         textures.insert(self.shapes.shard);
-        meshes.push(self.fire.mesh);
-        textures.extend(self.fire.colors);
+        self.sparks.destroy(renderer);
         textures.extend(self.pages);
         for part in &self.parts {
             meshes.extend(&part.meshes);
@@ -393,13 +392,14 @@ impl Scene {
         self.load_models(renderer, assets, items)
     }
 
-    /// The same for things that fly, before `flight_draws`.
-    pub fn load_projectiles(
+    /// The same for things that fly and bursts, before `flight_draws`.
+    pub fn load_flights(
         &mut self,
         renderer: &mut dyn Renderer,
         assets: &Assets,
         shown: &Shown,
     ) -> Result<(), RenderError> {
+        self.sparks.load(renderer, &shown.bursts)?;
         let shown = shown.projectiles.iter();
         let models = shown.map(|(projectile, _)| &projectile.model);
         self.load_models(renderer, assets, models)
@@ -601,7 +601,7 @@ impl Scene {
         air::model_light(self.air.light(at))
     }
 
-    /// Things that fly and explosions, to draw together with `draws`, which describes
+    /// Things that fly and bursts, to draw together with `draws`, which describes
     /// `view`.
     pub fn flight_draws(&self, view: Option<&View>, shown: &Shown) -> Vec<Draw<'static>> {
         let visible = view.and_then(|view| self.visible(view.eye));
@@ -618,9 +618,9 @@ impl Scene {
                 draws.extend(model.draws(place, self.light(at)));
             }
         }
-        for explosion in &shown.explosions {
-            if may_show(explosion.place, explosion.radius) {
-                draws.extend(self.fire.draws(explosion));
+        for seen in &shown.bursts {
+            if may_show(seen.burst.place(), seen.reach()) {
+                draws.extend(self.sparks.draws(seen));
             }
         }
         draws

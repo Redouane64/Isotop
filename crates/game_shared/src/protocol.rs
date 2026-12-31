@@ -14,8 +14,8 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music and
-//!                         Flights when there are any
+//!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
+//!                         Flights and Bursts when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -35,12 +35,12 @@ use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
 use weapons::{Event, Gun, Weapon};
 use world::{
-    Effect, EffectKind, Item, MAX_SOUNDS, Path, Projectile, ProjectileId, ScreenPlace, ScreenText,
+    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
     Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 16;
+pub const VERSION: u16 = 17;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -62,6 +62,8 @@ pub const MAX_PRESSES: usize = 4;
 pub const MAX_EFFECTS: usize = 5;
 /// Flights in one packet. A server sends several packets if there are more.
 pub const MAX_FLIGHTS: usize = 16;
+/// Bursts in one packet. A server sends several packets if there are more.
+pub const MAX_BURSTS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -144,6 +146,11 @@ pub enum ToClient {
     Flights {
         session: u64,
         flights: Vec<(ProjectileId, Flight)>,
+    },
+    /// What everyone sees burst, each in several packets too. At most [`MAX_BURSTS`].
+    Bursts {
+        session: u64,
+        bursts: Vec<ShownBurst>,
     },
     Bye {
         session: u64,
@@ -323,6 +330,14 @@ pub struct Shown {
     pub effect: Effect,
 }
 
+/// A burst, with the tick at which it began. No other one has the same tick and number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShownBurst {
+    pub tick: u32,
+    pub number: u8,
+    pub burst: Burst,
+}
+
 /// What became of something that flies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Flight {
@@ -334,19 +349,7 @@ pub enum Flight {
         bounces: bool,
     },
     /// Nobody sees it any more, from this tick and this many 256ths of a tick on.
-    End {
-        tick: u32,
-        part: u8,
-        explosion: Option<Blast>,
-    },
-}
-
-/// How an explosion looks.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Blast {
-    pub place: Vec3,
-    /// How far it does damage, in metres.
-    pub radius: f32,
+    End { tick: u32, part: u8 },
 }
 
 /// Why a packet was not understood.
@@ -452,19 +455,15 @@ impl Writer {
                 let w = w.vec3(path.from).vec3(path.velocity).f32(path.fall);
                 w.text(model.name())
             }
-            Flight::End {
-                tick,
-                part,
-                explosion,
-            } => {
-                let w = w.u8(2 + u8::from(explosion.is_some()));
-                let w = w.u32(*tick).u8(*part);
-                match explosion {
-                    Some(blast) => w.vec3(blast.place).f32(blast.radius),
-                    None => w,
-                }
-            }
+            Flight::End { tick, part } => w.u8(2).u32(*tick).u8(*part),
         }
+    }
+    fn burst(self, shown: &ShownBurst) -> Self {
+        let burst = &shown.burst;
+        let mut w = self.u32(shown.tick).u8(shown.number);
+        w = w.vec3(burst.place()).f32(burst.size());
+        w.0.extend(burst.colors().as_flattened());
+        w
     }
 }
 
@@ -572,7 +571,7 @@ impl<'a> Reader<'a> {
     }
     fn flight(&mut self) -> Result<(ProjectileId, Flight), Invalid> {
         let id = ProjectileId(self.u32()?);
-        let kind = self.flags(3)?;
+        let kind = self.count(2)?;
         let (tick, part) = (self.u32()?, self.u8()?);
         let flight = match kind {
             0 | 1 => Flight::Path {
@@ -586,22 +585,20 @@ impl<'a> Reader<'a> {
                 model: Item::new(self.text(Item::MAX_NAME)?).map_err(|_| Invalid::Malformed)?,
                 bounces: kind == 1,
             },
-            _ => {
-                let blast = |r: &mut Self| {
-                    let (place, radius) = (r.vec3()?, r.f32()?);
-                    let is_right = radius > 0.0 && radius <= Projectile::MAX_RADIUS;
-                    is_right
-                        .then_some(Blast { place, radius })
-                        .ok_or(Invalid::Malformed)
-                };
-                Flight::End {
-                    tick,
-                    part,
-                    explosion: (kind == 3).then(|| blast(self)).transpose()?,
-                }
-            }
+            _ => Flight::End { tick, part },
         };
         Ok((id, flight))
+    }
+    fn burst(&mut self) -> Result<ShownBurst, Invalid> {
+        let (tick, number) = (self.u32()?, self.u8()?);
+        let (place, size) = (self.vec3()?, self.f32()?);
+        let colors = [self.array()?, self.array()?, self.array()?];
+        let burst = Burst::new(place, size, &colors).map_err(|_| Invalid::Malformed)?;
+        Ok(ShownBurst {
+            tick,
+            number,
+            burst,
+        })
     }
     fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
         let v = self.u8()?;
@@ -652,6 +649,7 @@ const TEXTS: u8 = 135;
 const ITEMS: u8 = 136;
 const MUSIC: u8 = 137;
 const FLIGHTS: u8 = 138;
+const BURSTS: u8 = 139;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -887,6 +885,10 @@ impl ToClient {
                 let w = w.u8(flights.len() as u8);
                 flights.iter().fold(w, Writer::flight).0
             }
+            Self::Bursts { session, bursts } => {
+                let w = Writer::new(BURSTS).u64(*session).u8(bursts.len() as u8);
+                bursts.iter().fold(w, Writer::burst).0
+            }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
     }
@@ -1083,6 +1085,12 @@ impl ToClient {
                 let flights = (0..count).map(|_| r.flight()).collect::<Result<_, _>>()?;
                 Self::Flights { session, flights }
             }
+            BURSTS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_BURSTS)?;
+                let bursts = (0..count).map(|_| r.burst()).collect::<Result<_, _>>()?;
+                Self::Bursts { session, bursts }
+            }
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -1243,7 +1251,8 @@ mod tests {
                 track: None,
             },
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
-            flights(vec![end(None), end(Some(5.0))]),
+            flights(vec![Flight::End { tick: 7, part: 8 }]),
+            bursts(MAX_BURSTS as u8),
             ToClient::Bye { session: 3 },
         ]
     }
@@ -1262,13 +1271,35 @@ mod tests {
         }
     }
 
-    fn end(radius: Option<f32>) -> Flight {
-        let place = Vec3::new(1.0, -2.0, 3.0);
-        Flight::End {
+    fn bursts(count: u8) -> ToClient {
+        let colors = [[255, 0, 7], [1, 2, 3], [0; 3]];
+        let burst = Burst::new(Vec3::new(1.0, -2.0, 3.0), 5.0, &colors).unwrap();
+        let shown = |number| ShownBurst {
             tick: 7,
-            part: 8,
-            explosion: radius.map(|radius| Blast { place, radius }),
+            number,
+            burst,
+        };
+        ToClient::Bursts {
+            session: 1,
+            bursts: (0..count).map(shown).collect(),
         }
+    }
+
+    #[test]
+    fn bursts_that_no_server_can_show_are_refused() {
+        // After the start of a packet, the session, the count, the tick and the number
+        // come the place and the size.
+        let place = 5 + 8 + 1 + 4 + 1;
+        for (at, bad) in [f32::NAN, 0.0, -1.0, 51.0]
+            .map(|size| (place + 12, size))
+            .into_iter()
+            .chain([(place, f32::NAN), (place, 1e9)])
+        {
+            let mut packet = bursts(1).encode();
+            packet[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+            assert!(ToClient::decode(&packet).is_err(), "{bad} at {at}");
+        }
+        assert!(ToClient::decode(&bursts(MAX_BURSTS as u8 + 1).encode()).is_err());
     }
 
     fn flights(flights: Vec<Flight>) -> ToClient {
@@ -1281,9 +1312,6 @@ mod tests {
     #[test]
     fn flights_that_no_server_can_tell_are_refused() {
         let decode = |flight| ToClient::decode(&flights(vec![flight]).encode());
-        for radius in [f32::NAN, 0.0, -1.0, 51.0] {
-            assert!(decode(end(Some(radius))).is_err(), "{radius}");
-        }
         for bad in [f32::NAN, f32::INFINITY, 1e9] {
             let Flight::Path {
                 path,

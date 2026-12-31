@@ -159,7 +159,7 @@ A grenade that explodes after 3 seconds. The player has 5 and never reloads:
 
 ## Things that fly
 
-Grenades and rockets fly from place to place, so the server moves them and everyone sees them. The kinds `projectile` and `thrown` launch them, and so can a script, with [`launch`](script-functions.md#launch).
+Grenades and rockets fly from place to place, so the server moves them and everyone sees them. The kinds `projectile` and `thrown` launch them. A script can let things fly in the same way with [`launch`](script-functions.md#launch), but they do no damage and don't explode: what happens is up to the script.
 
 - A thing flies with its front ahead, or tumbles if it bounces. The model is one from the folder `models`, without a skeleton, and gets the light of the place where it is. For hits, it is a box of 10 centimetres, whatever the model looks like.
 - It hits walls, everything in the map that has shapes, and players. It passes through whoever launched it for the first quarter of a second. Later, they can be hit too.
@@ -179,6 +179,6 @@ The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a w
 
 A client uses this to go on with the player's own weapon without waiting for the server. `OwnGun::step` in `game_shared::protocol` goes on by one command, on both sides. With every snapshot, the client starts from the state that the server sent, and runs the commands that the server has not confirmed again. `Session::gun` has the result. The server says which command of the player caused a sound, so that the client can leave out what it has already played. If the server decided something else, the player hears that too, when the client learns of it.
 
-`World::launch` in the crate `world` lets a `Projectile` fly. After each step, `World::hits` lists who and what was hit, how much damage it was, and who launched it. The logic of an entity gets its own with `World::take_blow`, and `World::strike` and `World::strike_player` are for anything else that hits something.
+`World::launch` in the crate `world` lets a `Projectile` fly. The logic of its `owner` asks for hits and ends with `World::take_flight_hit` and `World::take_flight_end`. After each step, `World::hits` lists who and what was hit, how much damage it was, and who launched it. The logic of an entity gets its own with `World::take_blow`, and `World::strike` and `World::strike_player` are for anything else that hits something.
 
 A server does not send where things are, but the path of each from its last bounce on: `world::Path`. Clients calculate the rest. They show it a tenth of a second late, as they do with other players, so that they know of most bounces before they show them.
