@@ -7,7 +7,7 @@ mod blocks;
 pub mod command_line;
 mod edit;
 mod groups;
-mod import;
+pub mod import;
 mod installs;
 mod library;
 mod maps;

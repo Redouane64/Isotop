@@ -34,4 +34,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends blender python3-numpy
       - run: rustup update stable && rustup default stable
       - run: cargo test --locked -p blender -- --ignored
-      - run: cargo test --locked -p isotope_editor --test import -- --ignored
+      - run: cargo test --locked -p isotope_editor --test import --test saved_models -- --ignored

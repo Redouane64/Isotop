@@ -98,9 +98,12 @@ impl Computer {
     }
 }
 
-/// Finds the program: only the one in the settings, if there is one.
-pub fn find(from_settings: Option<&Path>) -> Result<Blender, Problem> {
-    choose(&Computer::this(), from_settings, ask)
+/// Finds the program: only the one in the settings, if there is one. It is asked for its
+/// version, and setting `cancel` ends that soon.
+pub fn find(from_settings: Option<&Path>, cancel: &AtomicBool) -> Result<Blender, Problem> {
+    choose(&Computer::this(), from_settings, |program| {
+        ask(program, cancel)
+    })
 }
 
 /// `ask` returns the version of a program, or why there is none.
@@ -147,12 +150,12 @@ fn choose(
     Err(problem)
 }
 
-fn ask(program: &Path) -> Result<Version, String> {
+fn ask(program: &Path, cancel: &AtomicBool) -> Result<Version, String> {
     let folder = Folder::new().map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command.arg("--version");
     let limit = Duration::from_secs(60);
-    match run(command, &folder, limit, &AtomicBool::new(false)) {
+    match run(command, &folder, limit, cancel) {
         Err(error) => Err(error.to_string()),
         Ok((Ended::Itself, output)) => output
             .lines()
@@ -306,6 +309,7 @@ mod tests {
                     .success()
             );
         };
+        let ask = |program: &Path| super::ask(program, &AtomicBool::new(false));
         write(r#"echo warning; [ "$*" = --version ] && echo "Blender 4.2.1 LTS""#);
         assert_eq!(ask(&program), Ok(Version(4, 2)));
         write("echo hello");

@@ -37,7 +37,7 @@ struct Test {
 impl Test {
     fn new(name: &str) -> Self {
         let program = std::env::var_os("ISOTOPE_BLENDER").map(PathBuf::from);
-        let blender = find(program.as_deref()).unwrap();
+        let blender = find(program.as_deref(), &AtomicBool::new(false)).unwrap();
         let folder = format!("isotope-blender-test-{name}-{}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
         let _ = fs::remove_dir_all(&folder);
