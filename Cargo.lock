@@ -573,7 +573,6 @@ dependencies = [
  "script_luau",
  "script_toy",
  "tracing",
- "weapons",
  "world",
 ]
 
@@ -1810,7 +1809,6 @@ dependencies = [
  "ui",
  "ui_egui",
  "view_scripts",
- "weapons",
  "world",
 ]
 

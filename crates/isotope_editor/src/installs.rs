@@ -155,7 +155,6 @@ fn misfit(project: Project) -> Result<Option<project::Error>, Error> {
     problems.extend(maps.item_scripts(registry.slot(), &[]).1);
     problems.extend(view_scripts::load(&maps, None, registry.slot()).1);
     problems.extend(maps.entity_types(&mut registry).1);
-    problems.extend(maps.weapons().1);
     let mut problems = problems.into_iter();
     Ok(problems.find(|problem| is_from_package(&problem.file)))
 }
@@ -346,7 +345,6 @@ impl Own<'_> {
             ("music", "ogg"),
             ("sounds", "wav"),
             ("textures", "png"),
-            ("weapons", "toml"),
         ];
         let files = files.map(|(folder, ending)| format!("{folder}/{word}.{ending}"));
         found.extend(files.into_iter().filter(|file| self.has(file)));

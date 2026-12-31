@@ -160,6 +160,7 @@ fn run(
         (None, None) => None,
     };
     let maps = Maps { project };
+    maps.unread_folder();
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
@@ -195,7 +196,6 @@ fn run(
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
     server.follow_player(hitboxes::Player::follow(&assets));
-    server.set_weapons(maps.weapons().0);
     server.set_item_scripts(item_scripts);
     server.set_actions(actions);
     let start = Instant::now();

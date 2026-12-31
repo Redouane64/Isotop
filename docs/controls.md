@@ -63,7 +63,6 @@ The files of the server count. If a player's own project has other actions, thos
 | `jump`, `duck` | |
 | `use` | [Uses what the player looks at](maps.md#the-use-key) |
 | `next-camera` | Changes to the next of [the cameras](projects.md#project-settings) |
-| `fire`, `reload` | For [weapons](weapons.md). Only a file of controls has them, not the keys of the engine. |
 
 ## Keys
 

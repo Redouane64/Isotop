@@ -334,7 +334,7 @@ Each model has a type, and each type has a detail budget. A model over budget is
 | --- | --- | --- | --- |
 | Small prop | 1,500 | 512 × 512 | 16 |
 | Character | 5,000 | 1024 × 1024 | 64 |
-| Weapon in the player’s hands | 5,000 | 1024 × 1024 | 64 |
+| Item in the player’s hands | 5,000 | 1024 × 1024 | 64 |
 | Large object or vehicle | 10,000 | 1024 × 1024 | 64 |
 | Hard limit for any model | 50,000 | 2048 × 2048 | 128 |
 

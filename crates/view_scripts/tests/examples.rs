@@ -10,7 +10,7 @@ use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
 use std::time::Duration;
 use texts::{Translation, TranslationFile};
-use view_scripts::{Action, Ammunition, Form, HeldItem, Known, Pressed, Shape};
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
 struct Example {
@@ -121,18 +121,6 @@ end"#,
         works: |after| after.log.contains("line=6 text=\"the first call\""),
     },
     Example {
-        function: "own_ammunition",
-        code: r#"function draw()
-	local magazine, spare, reloading = own_ammunition()
-	if reloading then
-		draw_text("bottom", "Reloading")
-	elseif magazine then
-		draw_text("bottom", `{magazine} shots, and {spare} more`)
-	end
-end"#,
-        works: |after| after.texts() == ["7 shots, and 21 more"],
-    },
-    Example {
         function: "own_item",
         code: r#"function draw()
 	draw_text("bottom", own_item() or "empty hands")
@@ -163,13 +151,6 @@ function draw()
 	end
 end"#,
         works: |after| after.texts() == ["42 seconds of light"],
-    },
-    Example {
-        function: "own_weapon",
-        code: r#"function draw()
-	draw_text("bottom", own_weapon() or "no weapon")
-end"#,
-        works: |after| after.texts() == ["pistol"],
     },
     Example {
         function: "play_sound",
@@ -276,12 +257,6 @@ fn run(example: &Example) -> After {
         item: Some(HeldItem {
             name: "torch".into(),
             values: vec![("on".into(), 1.0), ("charge".into(), 42.5)],
-        }),
-        weapon: Some("pistol".into()),
-        ammunition: Some(Ammunition {
-            magazine: 7,
-            spare: 21,
-            is_reloading: false,
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
         actions: [("flare".into(), flare)].into(),

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Translation};
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
-use view_scripts::{Action, Ammunition, Form, HeldItem, Known, Pressed, Shape};
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -178,12 +178,6 @@ pub fn known(
                 let values = values.into_iter();
                 values.map(|(name, value)| (name.into(), value)).collect()
             }),
-        }),
-        weapon: session.weapon().map(Into::into),
-        ammunition: loaded_gun(session).map(|gun| Ammunition {
-            magazine: gun.magazine,
-            spare: gun.spare,
-            is_reloading: gun.reloaded.is_some(),
         }),
         texts: session.texts().to_vec(),
         actions,

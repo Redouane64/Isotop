@@ -633,8 +633,8 @@ impl Client {
             jump: on(Does::Jump),
             duck: on(Does::Duck),
             use_key: on(Does::Use),
-            fire: on(Does::Fire),
-            reload: on(Does::Reload),
+            fire: false,
+            reload: false,
         };
         let aims = command.use_key
             || (self.session())

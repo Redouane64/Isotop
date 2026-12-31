@@ -20,11 +20,9 @@ use modules::Registry;
 use project::{Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::time::Instant;
 use texts::Texts;
 use view_scripts::ViewScripts;
-use weapons::Weapon;
 use world::{EntityTypes, World};
 
 pub fn commands() -> [Command; 5] {
@@ -75,7 +73,6 @@ pub struct Loaded {
     pub physics: physics_api::Backend,
     pub assets: Assets,
     pub entity_types: EntityTypes,
-    pub weapons: BTreeMap<String, Weapon>,
     /// Those for the server, and those for the player's own client.
     pub item_scripts: [ItemScripts; 2],
     pub view_scripts: ViewScripts,
@@ -83,7 +80,7 @@ pub struct Loaded {
     /// As the game chose them, whatever the person at this computer did.
     pub settings: settings::Settings,
     pub texts: Texts,
-    /// The scripts and weapons that were left out.
+    /// The scripts and other files that were left out.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
 }
@@ -130,8 +127,7 @@ pub fn load(
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
     mistakes.extend(in_items);
-    let (weapons, more) = maps.weapons();
-    mistakes.extend(more);
+    mistakes.extend(maps.unread_folder());
     mistakes.extend(mistake);
     let settings = settings::Settings::open(None, maps.project.as_ref());
     let mut settings = settings.unwrap_or_else(|mistake| {
@@ -149,7 +145,6 @@ pub fn load(
         physics,
         assets,
         entity_types,
-        weapons,
         item_scripts: [for_server, for_client],
         view_scripts,
         controls,

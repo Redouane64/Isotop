@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Which files the maps, groups, materials, models and weapons of a project name, for
+//! Which files the maps, groups, materials and models of a project name, for
 //! `check-project`, `remove-package` and `list-assets`.
 
 use std::collections::BTreeSet;
@@ -17,7 +17,6 @@ use menus::Needed;
 use project::{GroupPath, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Uses};
 use script_api::MAX_SOURCE_BYTES;
 use settings::{GameSettings, Settings};
-use weapons::{Attack, Weapon};
 
 use crate::groups::read_group;
 use crate::packs::mistake_in;
@@ -89,11 +88,6 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         uses.mistakes.extend(read.err());
     }
     in_player_model(&mut uses, &assets);
-    let (weapons, mistakes) = maps.weapons();
-    uses.mistakes.extend(mistakes);
-    for (name, weapon) in weapons {
-        in_weapon(&mut uses, &format!("weapons/{name}.toml"), &weapon);
-    }
     if let Some(project) = &maps.project {
         let (_, mistakes) = project.read_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
@@ -299,19 +293,6 @@ fn in_player_model(uses: &mut Uses, assets: &Assets) {
         if !uses.uses.iter().any(|found| found.name == file) {
             uses.add(PLAYER_MODEL, None, file);
         }
-    }
-}
-
-fn in_weapon(uses: &mut Uses, file: &str, weapon: &Weapon) {
-    uses.add(file, None, format!("models/{}.glb", weapon.model.name()));
-    let explosion = match &weapon.attack {
-        Attack::Projectile(flight) | Attack::Thrown(flight) => flight.explosion.as_ref(),
-        Attack::Bullets { .. } | Attack::Melee { .. } => None,
-    };
-    let sounds = &weapon.sounds;
-    let sounds = [&sounds.fire, &sounds.empty, &sounds.reload].into_iter();
-    for sound in sounds.chain(explosion.map(|e| &e.sound)).flatten() {
-        uses.add(file, None, format!("sounds/{sound}.wav"));
     }
 }
 
