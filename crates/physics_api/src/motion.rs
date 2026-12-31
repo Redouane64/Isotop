@@ -293,6 +293,39 @@ impl Motion {
         self.at(self.time().map_or(0, |(_, end)| end), paths)
     }
 
+    /// The pose on its way that is nearest to one, to find out where it was stopped.
+    pub fn nearest(self, to: Pose, paths: &Paths) -> Pose {
+        match self.0 {
+            Way::Still(pose) | Way::Broken { pose, .. } => pose,
+            Way::Line(line) => {
+                let from = line.from.place();
+                let way = line.to - from;
+                let to = to.around(line.from.pivot()).place();
+                let share = (to - from).dot(way) / way.length_squared().max(f32::MIN_POSITIVE);
+                line.from.moved_to(from + way * share.clamp(0.0, 1.0))
+            }
+            Way::Turn(turn) => {
+                let turned = to.turn() * turn.base.turn().inverse();
+                let angle = 2.0 * turned.xyz().dot(turn.axis).atan2(turned.w);
+                let (from, to) = (turn.from.into(), turn.to.into());
+                turn.at(within(angle.into(), from, to, TAU.into()) as f32)
+            }
+            Way::Follow(follow) => {
+                let Some(path) = paths.get(follow.path) else {
+                    return Pose::HOME;
+                };
+                let (home, _) = follow.touch(follow.home, path);
+                let distance = path.nearest(to.apply(home));
+                let round = match path.is_closed() {
+                    true => path.length(),
+                    false => f64::INFINITY,
+                };
+                let distance = within(distance, follow.from, follow.to, round);
+                follow.at(distance, paths)
+            }
+        }
+    }
+
     /// The same way at the same time, but this far from it. Only for lines and what stands
     /// still, `None` for others.
     pub fn beside(self, off: Vec3) -> Option<Self> {
@@ -482,6 +515,25 @@ impl Follow {
             _ => yaw,
         };
         (place, turn)
+    }
+}
+
+/// The number between two others that is nearest to `number`, which stands for the same
+/// after each `round`. Only `to` can be infinite.
+fn within(number: f64, from: f64, to: f64, round: f64) -> f64 {
+    let (low, high) = (from.min(to), from.max(to));
+    if round.is_infinite() {
+        return number.clamp(low, high);
+    }
+    // One round is enough, if there is no first one.
+    let start = if low.is_finite() { low } else { high - round };
+    let first = start + (number - start).rem_euclid(round);
+    if first <= high {
+        first
+    } else if first - high < start + round - first {
+        high
+    } else {
+        low
     }
 }
 
@@ -678,6 +730,60 @@ mod tests {
             before = pose;
         }
         assert!(!motion.has_arrived(tick));
+    }
+
+    #[test]
+    fn the_nearest_pose_is_where_it_was_stopped() {
+        let paths = oval();
+        let turn = |from, to| {
+            let turn = Turn {
+                base: Pose::HOME.around(Vec3::X * 4.0),
+                axis: Vec3::Z,
+                from,
+                to,
+                start: 100,
+                speed: 0.02,
+            };
+            Motion::turning(turn).unwrap()
+        };
+        let follow = |from, to| Follow {
+            home: 10.0,
+            from,
+            to,
+            axles: 2.0,
+            ..around()
+        };
+        let motions = [
+            Motion::line(Pose::HOME, Vec3::new(9.0, 3.0, 0.0), 100, 0.1),
+            turn(0.0, FRAC_PI_2),
+            turn(FRAC_PI_2, -3.0),
+            turn(0.5, f32::INFINITY),
+            turn(0.5, f32::NEG_INFINITY),
+            follow(10.0, 45.0).into(),
+            follow(45.0, -30.0).into(),
+            follow(30.0, f64::INFINITY).into(),
+            follow(30.0, f64::NEG_INFINITY).into(),
+        ];
+        let is_near = |a: Pose, b: Pose| {
+            let (a, b) = (a.around(Vec3::ZERO), b.around(Vec3::ZERO));
+            a.place().distance(b.place()) < 0.1 && a.turn().dot(b.turn()).abs() > 0.999
+        };
+        for motion in motions {
+            for tick in (100..2000).step_by(37) {
+                let stopped = motion.at(tick, &paths);
+                let found = motion.nearest(stopped, &paths);
+                assert!(is_near(found, stopped), "{motion:?} at {tick}");
+            }
+        }
+        // It never came that far.
+        let opens = turn(0.0, FRAC_PI_2);
+        let beyond = turn(0.0, 2.5).end(&paths);
+        assert!(is_near(opens.nearest(beyond, &paths), opens.end(&paths)));
+        let before = turn(0.0, -0.5).end(&paths);
+        assert!(is_near(opens.nearest(before, &paths), Pose::HOME));
+        let first: Motion = follow(10.0, 20.0).into();
+        let beyond = Motion::from(follow(10.0, 30.0)).end(&paths);
+        assert!(is_near(first.nearest(beyond, &paths), first.end(&paths)));
     }
 
     #[test]

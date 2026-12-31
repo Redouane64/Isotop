@@ -445,9 +445,9 @@ impl Sounds {
             let Some((min, max)) = map.mover_bounds(i) else {
                 continue;
             };
-            let moved = movers.place(i).unwrap_or_default();
+            let pose = movers.pose(i).unwrap_or_default();
             let place = Place {
-                position: (min + max) / 2.0 + moved,
+                position: pose.apply((min + max) / 2.0),
                 range,
             };
             self.play_at(physics, sound, place, Some(i), 100)?;
@@ -501,8 +501,8 @@ fn open_music(assets: &Assets, formats: &MusicFormats, name: &str) -> Option<Box
 impl Heard {
     /// Whether it starts to move, or turns around, and whether it stops.
     fn follow(&mut self, motion: Motion, tick: u32) -> (bool, bool) {
-        let path = motion.path().filter(|(from, ..)| *from != motion.end());
-        if let Some((_, start, _)) = path
+        let time = motion.time().filter(|_| motion.leads_away());
+        if let Some((start, _)) = time
             && motion.has_started(tick)
             && !motion.has_arrived(tick)
             && self.start != Some(start)
@@ -557,10 +557,11 @@ fn click(rate: u32) -> Vec<i16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use physics_api::Pose;
 
     #[test]
     fn a_motion_is_heard_once_even_if_the_time_goes_back() {
-        let away = Motion::still(Vec3::ZERO).towards(100, Vec3::X * 5.0, 0.1);
+        let away = Motion::line(Pose::HOME, Vec3::X * 5.0, 100, 0.1);
         let mut heard = Heard::default();
         let mut listen = |motion, ticks: &[u32]| {
             let news = ticks.iter().map(|tick| heard.follow(motion, *tick));
@@ -570,7 +571,7 @@ mod tests {
         let news = listen(away, &[99, 100, 101, 100, 102, 150, 149, 150]);
         assert_eq!(news, [none, none, start, none, none, stop, none, none]);
         // It turns around on its way, and then something blocks it.
-        let back = away.towards(135, Vec3::ZERO, 0.1);
+        let back = Motion::line((Vec3::X * 3.5).into(), Vec3::ZERO, 135, 0.1);
         assert_eq!(listen(back, &[136, 137]), [start, none]);
         assert_eq!(listen(Motion::still(Vec3::X), &[137, 138]), [stop, none]);
         // Nor is a jump a movement, as of something that broke.
@@ -588,19 +589,19 @@ mod tests {
             stops += u32::from(stop);
         };
         for start in (100..1000).step_by(16) {
-            let attempt = still.towards(start, Vec3::X * 10.0, 0.1);
+            let attempt = Motion::line(Pose::HOME, Vec3::X * 10.0, start, 0.1);
             (start..start + 3).for_each(|tick| listen(attempt, tick));
             (start + 3..start + 16).for_each(|tick| listen(still, tick));
         }
         // Then the way is free.
-        let last = still.towards(1000, Vec3::X * 10.0, 0.1);
+        let last = Motion::line(Pose::HOME, Vec3::X * 10.0, 1000, 0.1);
         (1000..1200).for_each(|tick| listen(last, tick));
         assert_eq!((starts, stops), (1, 2));
     }
 
     #[test]
     fn who_joins_hears_only_what_is_new() {
-        let long = Motion::still(Vec3::ZERO).towards(100, Vec3::X * 100.0, 0.1);
+        let long = Motion::line(Pose::HOME, Vec3::X * 100.0, 100, 0.1);
         let mut heard = Heard::default();
         assert_eq!(heard.follow(long, 101 + LATE), (false, false));
         assert_eq!(heard.follow(long, 1100), (false, true));

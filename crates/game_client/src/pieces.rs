@@ -8,7 +8,7 @@ use crate::movers::Break;
 use crate::session::Session;
 use glam::{Mat4, Quat, Vec3};
 use map_api::{Brush, Map, Volume, VolumeKind, under_water};
-use physics_api::{Contact, Motion, Physics};
+use physics_api::{Contact, Physics, Pose};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -135,7 +135,7 @@ pub struct Piece {
 
 struct Rest {
     /// The mover that it lies on, and where that was.
-    on: Option<(usize, Vec3)>,
+    on: Option<(usize, Pose)>,
 }
 
 impl Piece {
@@ -177,15 +177,19 @@ impl Piece {
         Mat4::from_scale_rotation_translation(scale, self.rotation, self.position - down)
     }
 
-    fn advance(&mut self, world: World, movers: &[Vec3], seconds: f32) {
+    fn advance(&mut self, world: World, movers: &[Pose], seconds: f32) {
         self.left -= seconds;
         if let Some(Rest { on }) = &mut self.rest {
             if let Some((mover, before)) = on {
-                let place = movers.get(*mover).copied().unwrap_or_default();
-                if place == Motion::gone().end() {
+                let pose = movers.get(*mover).copied().unwrap_or_default();
+                if pose.is_gone() {
                     self.rest = None;
                 } else {
-                    self.position += place - std::mem::replace(before, place);
+                    let before = std::mem::replace(before, pose);
+                    self.position = before.carry(pose, self.position);
+                    let turn = pose.turn() * before.turn().inverse();
+                    self.rotation = turn * self.rotation;
+                    self.floor = self.floor.map(|floor| turn * floor);
                 }
             }
         } else {
@@ -201,7 +205,7 @@ impl Piece {
         }
     }
 
-    fn fly(&mut self, (physics, volumes): World, movers: &[Vec3], seconds: f32) {
+    fn fly(&mut self, (physics, volumes): World, movers: &[Pose], seconds: f32) {
         let water = under_water(volumes, self.position);
         let water = water.and_then(|water| match volumes[water.volume].kind {
             VolumeKind::Water { drag, current, .. } => Some((water.depth, drag, current)),
@@ -328,15 +332,15 @@ impl Pieces {
             // Most of what says nothing about itself is a wall.
             let kind = wanted.or_else(own).unwrap_or(Kind::Stone);
             first.get_or_insert(kind);
-            self.break_whole(whole, kind, broken.place, &mut dice);
+            self.break_whole(whole, kind, broken.pose, &mut dice);
         }
         let excess = self.list.len().saturating_sub(MAX_PIECES);
         self.list.drain(..excess);
         let (min, max) = map.mover_bounds(broken.mover)?;
-        Some((first?, (min + max) / 2.0 + broken.place))
+        Some((first?, broken.pose.apply((min + max) / 2.0)))
     }
 
-    fn break_whole(&mut self, whole: &Whole, kind: Kind, place: Vec3, dice: &mut Dice) {
+    fn break_whole(&mut self, whole: &Whole, kind: Kind, pose: Pose, dice: &mut Dice) {
         let (min, max) = whole.bounds;
         let middle = (min + max) / 2.0;
         let [x, y, z] = (max - min).to_array();
@@ -351,7 +355,7 @@ impl Pieces {
                 size: (size * dice.between(0.8, 1.4)).clamp(SIZE.0, SIZE.1),
                 position: middle,
                 velocity: Vec3::ZERO,
-                rotation: Quat::from_scaled_axis(dice.within(TAU / 2.0)),
+                rotation: pose.turn() * Quat::from_scaled_axis(dice.within(TAU / 2.0)),
                 spin: dice.within(9.0),
                 floor: None,
                 rest: None,
@@ -368,14 +372,15 @@ impl Pieces {
                 }
             }
             let away = (piece.position - middle) * 2.0;
-            piece.velocity = away + dice.within(1.0) + Vec3::Z * dice.between(0.5, 2.5);
-            piece.position += place;
+            piece.velocity =
+                pose.turn() * away + dice.within(1.0) + Vec3::Z * dice.between(0.5, 2.5);
+            piece.position = pose.apply(piece.position);
             self.list.push_back(piece);
         }
     }
 
-    /// `movers` are distances from where the map puts them.
-    fn advance(&mut self, world: World, movers: &[Vec3], passed: Duration) {
+    /// `movers` says where they are.
+    fn advance(&mut self, world: World, movers: &[Pose], passed: Duration) {
         let seconds = passed.as_secs_f32().min(MAX_PAUSE);
         let steps = (seconds / MAX_STEP).ceil();
         for piece in &mut self.list {
@@ -442,5 +447,40 @@ impl Dice {
     /// Up to this far from 0 on each axis.
     pub fn within(&mut self, most: f32) -> Vec3 {
         Vec3::from_array([0; 3].map(|_| self.between(-most, most)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn a_piece_that_lies_on_something_turns_with_it() {
+        let text = "isotope-map 1\nspawn at 0 0 1\nbox min -1 -1 -1 max 1 1 0 texture a";
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        let physics = (physics_classic::BACKEND.create)(&map);
+        let mut piece = Piece {
+            kind: Kind::Wood,
+            variant: 0,
+            paint: Paint::Texture(0),
+            size: 0.1,
+            position: Vec3::new(3.0, 0.0, 1.0),
+            velocity: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            spin: Vec3::ZERO,
+            floor: Some(Vec3::Z),
+            rest: Some(Rest {
+                on: Some((0, Pose::HOME)),
+            }),
+            left: 9.0,
+        };
+        let turn = Quat::from_rotation_z(FRAC_PI_2);
+        let turned = Pose::new(Vec3::Z, turn, Vec3::X).unwrap();
+        piece.advance((&*physics, &map.volumes), &[turned], 0.1);
+        let place = Vec3::new(1.0, 2.0, 2.0);
+        assert!(piece.position.distance(place) < 1e-5, "{}", piece.position);
+        assert!(piece.rotation.angle_between(turn) < 1e-3);
+        assert!(piece.rest.is_some());
     }
 }

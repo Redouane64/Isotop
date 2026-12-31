@@ -3,7 +3,7 @@
 
 use crate::Bounds;
 use crate::motion::{MAX_PLACE, in_reach};
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 /// Where something that moves is now, and how it is turned, compared with where the map
 /// puts it: turned around a point, and then moved.
@@ -114,6 +114,15 @@ impl Pose {
         }
     }
 
+    /// The same as `apply`, for drawing.
+    pub fn matrix(self) -> Mat4 {
+        if self.is_turned() {
+            Mat4::from_rotation_translation(self.turn, self.apply(Vec3::ZERO))
+        } else {
+            Mat4::from_translation(self.place)
+        }
+    }
+
     /// Where the map puts the point that is here now.
     pub fn undo(self, point: Vec3) -> Vec3 {
         if self.is_turned() {
@@ -209,6 +218,8 @@ mod tests {
         let there = pose.apply(point);
         assert!(there.distance(Vec3::new(10.0, 2.0, 1.0)) < 1e-5);
         assert!(pose.undo(there).distance(point) < 1e-5);
+        let drawn = pose.matrix().transform_point3(point);
+        assert!(drawn.distance(there) < 1e-5);
         let other = pose.around(Vec3::new(-3.0, 4.0, 5.0));
         assert!(other.apply(point).distance(there) < 1e-5);
         assert!((pose.yaw() - FRAC_PI_2).abs() < 1e-5);
