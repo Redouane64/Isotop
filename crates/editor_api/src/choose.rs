@@ -81,7 +81,11 @@ pub fn pick_material(
     if let Some(problem) = open.library.problem() {
         ui.colored_label(ui.visuals().error_fg_color, problem);
     }
-    let materials = open.library.materials()?;
+    let Some(materials) = open.library.materials() else {
+        // Otherwise a popup would stay as small as it is without the list.
+        ui.allocate_space(vec2(ui.available_width(), bottom - ui.cursor().top()));
+        return None;
+    };
     let search = search.trim().to_lowercase();
     let is_found = |material: &&MapMaterial| material.name.to_lowercase().contains(&search);
     let found: Vec<_> = materials.iter().filter(is_found).collect();
