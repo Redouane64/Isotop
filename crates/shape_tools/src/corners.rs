@@ -259,7 +259,7 @@ impl Tool for CornersTool {
                     format!("Drag further. Corners go to the grid of {grid} m.")
                 }
                 Ok((_, Some(new))) if new.has_joined => {
-                    "Let go to make one of the corners that meet here.".into()
+                    "Let go to join the corners that meet here.".into()
                 }
                 Ok(_) => {
                     let by = numbers(hold.by(&shared).as_vec3()).join(" ");

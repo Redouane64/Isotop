@@ -1834,7 +1834,7 @@ fn a_box_becomes_a_wedge_when_its_corners_meet() {
     let mut project = Project::with_map("wedge", &text);
     let (mut wedge, mut has_said) = (String::new(), false);
     project.open(60, events, |project, frame, editor| {
-        let says = "Let go to make one of the corners that meet here.";
+        let says = "Let go to join the corners that meet here.";
         has_said |= editor.place_of(says).is_ok();
         if frame == 49 {
             wedge = project.map();
