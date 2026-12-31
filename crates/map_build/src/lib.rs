@@ -87,6 +87,8 @@ pub enum Quality {
     Preview,
     #[default]
     Full,
+    /// Coarser than a preview, to follow someone who is still changing the light.
+    Draft,
 }
 
 /// How to calculate the light.

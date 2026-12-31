@@ -3,7 +3,7 @@
 
 //! What the pointer is on in the map.
 
-use editor_api::{At, Mouse, marks};
+use editor_api::{At, Mouse, VisibleMarks, marks};
 use glam::Vec3;
 use map_api::{Brush, Face, MAX_COORDINATE, Map};
 
@@ -70,57 +70,79 @@ pub struct Target {
     pub surface: Surface,
 }
 
-/// Everything that can be selected under the pointer. The marks come first, because
-/// they are drawn in front of all shapes.
-pub fn targets(map: &Map, mouse: &Mouse) -> Vec<Target> {
+/// Everything that can be selected under the pointer. The marks come first, and then
+/// the outlines of areas, because both are drawn in front of all shapes.
+pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Target> {
     let mut near = Vec::new();
     for mark in marks(map) {
-        let (Some(line), at) = (mark.line, mark.middle()) else {
+        let Some(line) = mark.line else {
             continue;
         };
-        let (off, distance, axis) = match mouse.at {
-            At::Flat { point, along } => {
-                let mut way = at - point;
-                way[along] = 0.0;
-                (way.length(), 0.0, along)
-            }
-            At::Ray { from, direction } => {
-                let distance = (at - from).dot(direction);
-                if distance <= 0.0 {
-                    continue;
-                }
-                let off = at.distance(from + direction * distance) / distance;
-                // Along the ground, unless that is hard to aim at.
-                let axis = match direction.z.abs() > 0.25 {
-                    true => 2,
-                    false => direction.abs().max_position(),
-                };
-                (off, distance, axis)
-            }
-        };
-        if off <= mouse.reach {
-            let surface = Surface {
-                axis,
-                height: at[axis],
-            };
-            let target = Target {
-                line,
-                distance,
-                surface,
-            };
-            near.push((off, target));
+        let middle = mark.middle();
+        let mut found = aimed_at(mouse, line, middle).map(|(off, target)| (false, off, target));
+        if found.is_none() && mark.has_size() {
+            let edges = box_edges(mark.bounds);
+            let edges = edges.filter_map(|edge| aimed_at(mouse, line, closest(edge, mouse.at)));
+            let edge = edges.min_by(|a, b| a.0.total_cmp(&b.0));
+            found = edge.map(|(off, target)| (true, off, target));
         }
+        // The 2D views always show them.
+        let is_seen = |_: &_| matches!(mouse.at, At::Flat { .. }) || visible.shows(&mark);
+        near.extend(found.filter(is_seen));
     }
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.sort_by(|a, b| (a.0.cmp(&b.0)).then(a.1.total_cmp(&b.1)));
     let shapes = hits(map, mouse).into_iter().map(|hit| Target {
         line: hit.line,
         distance: hit.distance,
         surface: hit.surface(),
     });
-    near.into_iter()
-        .map(|(_, target)| target)
-        .chain(shapes)
-        .collect()
+    let near = near.into_iter().map(|(.., target)| target);
+    near.chain(shapes).collect()
+}
+
+/// A place on the mark of a line, and how far the pointer is from it. None if that is
+/// out of reach.
+pub fn aimed_at(mouse: &Mouse, line: usize, at: Vec3) -> Option<(f32, Target)> {
+    let (off, distance, axis) = match mouse.at {
+        At::Flat { point, along } => {
+            let mut way = at - point;
+            way[along] = 0.0;
+            (way.length(), 0.0, along)
+        }
+        At::Ray { from, direction } => {
+            let distance = (at - from).dot(direction);
+            if distance <= 0.0 {
+                return None;
+            }
+            let off = at.distance(from + direction * distance) / distance;
+            // Along the ground, unless that is hard to aim at.
+            let axis = match direction.z.abs() > 0.25 {
+                true => 2,
+                false => direction.abs().max_position(),
+            };
+            (off, distance, axis)
+        }
+    };
+    let height = at[axis];
+    let target = Target {
+        line,
+        distance,
+        surface: Surface { axis, height },
+    };
+    (off <= mouse.reach).then_some((off, target))
+}
+
+/// The point of an edge that is closest to where the mouse points.
+fn closest([a, b]: [Vec3; 2], at: At) -> Vec3 {
+    let (start, direction) = match at {
+        At::Flat { point, along } => (point, Vec3::AXES[along]),
+        At::Ray { from, direction } => (from, direction),
+    };
+    // Without what is along the direction.
+    let across = |v: Vec3| v - direction * v.dot(direction);
+    let (way, off) = (across(b - a), across(start - a));
+    let share = way.dot(off) / way.length_squared().max(1e-6);
+    a + (b - a) * share.clamp(0.0, 1.0)
 }
 
 /// Every shape under the pointer: in 3D the nearest first, and in 2D the smallest.

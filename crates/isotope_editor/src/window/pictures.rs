@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The materials of the project with small pictures, for the panels that ask. A thread
-//! reads the files, one at a time, and only while such a panel is in view.
+//! The materials of the project with small pictures, for whatever shows them. A thread
+//! reads the files, one at a time, and only while something asks for them.
 
 use crate::library;
 use crate::maps::load_parts;
-use assets::{Asset, Assets, Name, Source, Sources, Stamp, Texture};
+use assets::{Asset, Assets, Material, Name, Source, Sources, Stamp, Texture, Transparency};
 use commands::{Context, Error};
-use editor_api::{Library, MapMaterial};
+use editor_api::{Details, Library, MapMaterial};
 use packages::LOCK;
 use project::{MAX_SETTINGS_BYTES, Workspace};
 use std::cell::{Cell, RefCell};
@@ -20,15 +20,23 @@ use std::time::{Duration, Instant};
 use ui_egui::egui::load::SizedTexture;
 use ui_egui::egui::{self, ColorImage, TextureHandle, TextureOptions};
 
-/// The largest width and height, in pixels.
-const SIZE: u32 = 64;
+/// The largest width and height of small pictures and of previews, in pixels.
+const SMALL: u32 = 64;
+const LARGE: u32 = 256;
 /// How often to look whether files have changed.
 const CHECK: Duration = Duration::from_millis(500);
-/// Pictures that the thread keeps, for when people scroll back. Each has up to 16 KiB.
+/// Small pictures that the thread keeps, for when people scroll back. Each has up to 16 KiB.
 const MAX_KEPT: usize = 1024;
 
-/// Names of materials.
-type Names = BTreeSet<String>;
+/// The name of a material, and `SMALL` or `LARGE`.
+type Key = (String, u32);
+type Keys = BTreeSet<Key>;
+
+#[derive(Clone)]
+struct Picture {
+    image: Arc<ColorImage>,
+    details: Details,
+}
 
 #[derive(Default)]
 pub struct Pictures {
@@ -36,24 +44,24 @@ pub struct Pictures {
     materials: Option<Vec<MapMaterial>>,
     problem: Option<String>,
     /// Of those in `wanted`, as far as they are ready.
-    shown: HashMap<String, TextureHandle>,
+    shown: HashMap<Key, (TextureHandle, Details)>,
     /// What the thread was asked for last.
-    wanted: Names,
+    wanted: Keys,
     /// What came from the thread since the last frame.
-    new: Vec<(String, Arc<ColorImage>)>,
-    /// What panels asked for in this frame.
-    asked: RefCell<Names>,
+    new: Vec<(Key, Picture)>,
+    /// What was asked for in this frame.
+    asked: RefCell<Keys>,
     is_in_view: Cell<bool>,
 }
 
 struct Work {
-    wanted: Sender<Names>,
+    wanted: Sender<Keys>,
     news: Receiver<News>,
 }
 
 enum News {
     Materials(Result<Vec<MapMaterial>, String>),
-    Picture(String, Arc<ColorImage>),
+    Picture(Key, Picture),
 }
 
 impl Library for Pictures {
@@ -67,12 +75,30 @@ impl Library for Pictures {
     }
 
     fn picture(&self, material: &str) -> Option<SizedTexture> {
-        self.asked.borrow_mut().insert(material.into());
-        self.shown.get(material).map(SizedTexture::from_handle)
+        self.ask(material, SMALL)
+    }
+
+    fn preview(&self, material: &str) -> Option<SizedTexture> {
+        let small = self.ask(material, SMALL);
+        self.ask(material, LARGE).or(small)
+    }
+
+    fn details(&self, material: &str) -> Option<&Details> {
+        let (_, details) = self.shown.get(&(material.into(), SMALL))?;
+        Some(details)
     }
 }
 
 impl Pictures {
+    fn ask(&self, material: &str, size: u32) -> Option<SizedTexture> {
+        self.is_in_view.set(true);
+        let key = (material.into(), size);
+        let shown = self.shown.get(&key);
+        let picture = shown.map(|(handle, _)| SizedTexture::from_handle(handle));
+        self.asked.borrow_mut().insert(key);
+        picture
+    }
+
     /// Takes over what is ready. Returns whether there was anything.
     pub fn follow(&mut self) -> bool {
         let mut is_new = false;
@@ -84,15 +110,16 @@ impl Pictures {
                         Err(problem) => (None, Some(problem)),
                     };
                 }
-                Ok(News::Picture(name, image)) => {
+                Ok(News::Picture(key, picture)) => {
                     // The others are no longer in view.
-                    if self.wanted.contains(&name) {
-                        self.new.push((name, image));
+                    if self.wanted.contains(&key) {
+                        self.new.push((key, picture));
                     }
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    let stopped = "reading the materials failed; close the panel and open it again";
+                    let stopped =
+                        "reading the materials failed; close what shows them and open it again";
                     is_new |= self.problem.replace(stopped.into()).as_deref() != Some(stopped);
                     break;
                 }
@@ -104,9 +131,9 @@ impl Pictures {
 
     /// Before a frame.
     pub fn upload(&mut self, context: &egui::Context) {
-        for (name, image) in self.new.drain(..) {
-            let handle = context.load_texture(&name, image, TextureOptions::LINEAR);
-            self.shown.insert(name, handle);
+        for (key, picture) in self.new.drain(..) {
+            let handle = context.load_texture(&key.0, picture.image, TextureOptions::LINEAR);
+            self.shown.insert(key, (handle, picture.details));
         }
     }
 
@@ -126,8 +153,8 @@ impl Pictures {
                 .insert(Work::start(workspace.into(), project.into())?),
         };
         if asked != self.wanted {
-            self.shown.retain(|name, _| asked.contains(name));
-            self.new.retain(|(name, _)| asked.contains(name));
+            self.shown.retain(|key, _| asked.contains(key));
+            self.new.retain(|(key, _)| asked.contains(key));
             // If the thread has ended, `follow` says so.
             let _ = work.wanted.send(asked.clone());
             self.wanted = asked;
@@ -137,7 +164,7 @@ impl Pictures {
 
     /// Whether something that is in view is not ready yet.
     pub fn is_loading(&self) -> bool {
-        let is_ready = |name: &String| self.shown.contains_key(name);
+        let is_ready = |key: &Key| self.shown.contains_key(key);
         self.work.is_some()
             && self.problem.is_none()
             && (self.materials.is_none() || !self.wanted.iter().all(is_ready))
@@ -170,15 +197,15 @@ struct Reader {
     lock: Option<Vec<u8>>,
     /// `None` while they can't be listed.
     files: Option<(Sources, Assets)>,
-    made: HashMap<String, Made>,
+    made: HashMap<Key, Made>,
     /// Those of `made` that the window has.
-    shown: Names,
+    shown: Keys,
 }
 
 /// A picture, and the files that it was made from.
 struct Made {
     files: Vec<(Name, Option<Stamp>)>,
-    image: Arc<ColorImage>,
+    picture: Picture,
 }
 
 impl Reader {
@@ -191,12 +218,12 @@ impl Reader {
             lock: None,
             files: None,
             made: HashMap::new(),
-            shown: Names::new(),
+            shown: Keys::new(),
         }
     }
 
-    fn run(&mut self, asks: &Receiver<Names>) -> Result<(), Closed> {
-        let mut wanted = Names::new();
+    fn run(&mut self, asks: &Receiver<Keys>) -> Result<(), Closed> {
+        let mut wanted = Keys::new();
         let mut listed: Option<Instant> = None;
         loop {
             if listed.is_none_or(|at| at.elapsed() >= CHECK) {
@@ -204,16 +231,16 @@ impl Reader {
                 listed = Some(Instant::now());
             }
             let mut newer = None;
-            for name in &wanted {
-                self.show(name)?;
+            for key in &wanted {
+                self.show(key)?;
                 newer = asks.try_recv().ok();
                 if newer.is_some() {
                     break;
                 }
             }
-            if self.made.len() > MAX_KEPT {
-                self.made.retain(|name, _| wanted.contains(name));
-            }
+            let is_full = self.made.len() > MAX_KEPT;
+            self.made
+                .retain(|key, _| wanted.contains(key) || (key.1 == SMALL && !is_full));
             let newer = match newer {
                 Some(newer) => Ok(newer),
                 None => asks.recv_timeout(CHECK),
@@ -224,7 +251,7 @@ impl Reader {
                     for newer in std::iter::once(newer).chain(asks.try_iter()) {
                         wanted = newer;
                         // The window has forgotten the others.
-                        self.shown.retain(|name| wanted.contains(name));
+                        self.shown.retain(|key| wanted.contains(key));
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -275,25 +302,25 @@ impl Reader {
     }
 
     /// Sends a picture that the window does not have, or whose files have changed.
-    fn show(&mut self, name: &str) -> Result<(), Closed> {
+    fn show(&mut self, key: &Key) -> Result<(), Closed> {
         let Some((sources, assets)) = &self.files else {
             return Ok(());
         };
         let is_same = |(file, stamp): &(Name, _)| sources.stamp(file) == *stamp;
-        let made = self.made.get(name);
+        let made = self.made.get(key);
         let made = made.filter(|made| made.files.iter().all(is_same));
-        let image = match made {
-            Some(_) if self.shown.contains(name) => return Ok(()),
-            Some(made) => made.image.clone(),
+        let picture = match made {
+            Some(_) if self.shown.contains(key) => return Ok(()),
+            Some(made) => made.picture.clone(),
             None => {
-                let made = Made::new(name, sources, assets);
-                let image = made.image.clone();
-                self.made.insert(name.into(), made);
-                image
+                let made = Made::new(key, sources, assets);
+                let picture = made.picture.clone();
+                self.made.insert(key.clone(), made);
+                picture
             }
         };
-        self.shown.insert(name.into());
-        self.send(News::Picture(name.into(), image))
+        self.shown.insert(key.clone());
+        self.send(News::Picture(key.clone(), picture))
     }
 
     fn send(&self, news: News) -> Result<(), Closed> {
@@ -302,7 +329,7 @@ impl Reader {
 }
 
 impl Made {
-    fn new(name: &str, sources: &Sources, assets: &Assets) -> Self {
+    fn new((name, limit): &Key, sources: &Sources, assets: &Assets) -> Self {
         // Before reading, so that a change in between is noticed.
         let stamp = |file: String| {
             let name = Name::new(&file).ok()?;
@@ -310,19 +337,45 @@ impl Made {
             Some((name, stamp))
         };
         let mut files = Vec::from_iter(stamp(format!("materials/{name}.toml")));
-        let material = content::material(assets, name).get().clone();
+        let found = content::material(assets, name);
+        let material = found.get();
         files.extend(stamp(format!("textures/{}.png", material.texture)));
-        let texture = content::texture(assets, &material);
+        let texture = content::texture(assets, material);
+        let problem = found.problem().or_else(|| texture.problem());
         let mut small = Texture::clone(texture.get());
-        small.limit(SIZE);
+        let (width, height) = small.reduced_from.unwrap_or((small.width, small.height));
+        small.limit(*limit);
         let size = [small.width, small.height].map(|n| n as usize);
         // Even smaller ones follow it.
         let rgba = &small.rgba[..size[0] * size[1] * 4];
-        Self {
-            files,
+        let picture = Picture {
             image: Arc::new(ColorImage::from_rgba_unmultiplied(size, rgba)),
-        }
+            details: Details {
+                size: [width, height],
+                special: special(material),
+                problem: problem.map(|(file, error)| format!("{file}: {error}")),
+            },
+        };
+        Self { files, picture }
     }
+}
+
+/// What people can't see in a small picture that doesn't move.
+fn special(material: &Material) -> Vec<&'static str> {
+    let transparency = match material.transparency {
+        Transparency::None => None,
+        Transparency::CutOut => Some("with holes"),
+        Transparency::Blended => Some("see-through"),
+    };
+    let is_moving = material.scroll != [0.0; 2];
+    let others = [
+        (is_moving, "moving"),
+        (material.glow > 0.0, "glowing"),
+        (material.light > 0.0, "gives light"),
+    ];
+    let others = others.into_iter().filter(|(is_so, _)| *is_so);
+    let others = others.map(|(_, word)| word);
+    transparency.into_iter().chain(others).collect()
 }
 
 #[cfg(test)]
@@ -357,9 +410,13 @@ mod tests {
         (Reader::new(context, "game".into(), sender), news)
     }
 
-    fn pictures(news: &Receiver<News>) -> Vec<(String, Arc<ColorImage>)> {
+    fn small(name: &str) -> Key {
+        (name.into(), SMALL)
+    }
+
+    fn pictures(news: &Receiver<News>) -> Vec<(Key, Picture)> {
         let pictures = news.try_iter().filter_map(|news| match news {
-            News::Picture(name, image) => Some((name, image)),
+            News::Picture(key, picture) => Some((key, picture)),
             News::Materials(materials) => materials.map(|_| None).unwrap(),
         });
         pictures.collect()
@@ -384,7 +441,7 @@ mod tests {
         };
         let (mut reader, news) = reader(&workspace);
         let mut show = || {
-            assert!(reader.list().is_ok() && reader.show("bark").is_ok());
+            assert!(reader.list().is_ok() && reader.show(&small("bark")).is_ok());
             pictures(&news)
         };
         install("1.0.0", "crate");
@@ -394,7 +451,10 @@ mod tests {
         install("2.0.0", "metal");
         let second = show();
         assert_eq!(second.len(), 1);
-        assert!(first[0].1 != second[0].1, "it still shows the old package");
+        assert!(
+            first[0].1.image != second[0].1.image,
+            "it still shows the old package"
+        );
         fs::remove_dir_all(workspace).unwrap();
     }
 
@@ -404,12 +464,61 @@ mod tests {
         let (mut reader, news) = reader(&workspace);
         let (sender, asks) = channel();
         for name in ["bricks", "crate", "metal"] {
-            sender.send(Names::from([name.into()])).unwrap();
+            sender.send(Keys::from([small(name)])).unwrap();
         }
         drop(sender);
         assert!(reader.run(&asks).is_err());
-        let names: Vec<_> = pictures(&news).into_iter().map(|(name, _)| name).collect();
+        let names: Vec<_> = pictures(&news)
+            .into_iter()
+            .map(|((name, _), _)| name)
+            .collect();
         assert_eq!(names, ["metal"]);
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn details_say_what_a_picture_does_not_show() {
+        let workspace = workspace("details");
+        let (textures, materials) = ("game/textures", "game/materials");
+        for folder in [textures, materials] {
+            fs::create_dir_all(workspace.join(folder)).unwrap();
+        }
+        for (name, text) in [
+            (
+                "slime",
+                "transparency = \"blended\"\nscroll = [0.5, 0]\nglow = 0.5",
+            ),
+            ("fence", "transparency = \"cut-out\""),
+            ("wrong", "scale = \"big\""),
+        ] {
+            let text = format!("texture = \"crate\"\n{text}\n");
+            fs::write(workspace.join(materials).join(format!("{name}.toml")), text).unwrap();
+        }
+        fs::write(workspace.join(textures).join("bad.png"), "not a picture").unwrap();
+        let (mut reader, news) = reader(&workspace);
+        assert!(reader.list().is_ok());
+        let mut details = |name: &str| {
+            assert!(reader.show(&small(name)).is_ok());
+            pictures(&news).remove(0).1.details
+        };
+        let slime = details("slime");
+        assert_eq!(
+            slime.special,
+            ["see-through", "moving", "glowing", "gives light"]
+        );
+        assert_eq!((slime.size, slime.problem), ([64, 64], None));
+        assert_eq!(details("fence").special, ["with holes"]);
+        assert_eq!(details("crate").special, [""; 0]);
+        for (name, file) in [
+            ("bad", "textures/bad.png"),
+            ("wrong", "materials/wrong.toml"),
+            ("nowhere", "textures/nowhere.png"),
+            // People can write anything.
+            ("../a b", "../a b.toml"),
+        ] {
+            let problem = details(name).problem.unwrap();
+            assert!(problem.contains(file), "{name}: {problem}");
+        }
         fs::remove_dir_all(workspace).unwrap();
     }
 }

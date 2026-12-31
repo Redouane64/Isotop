@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use glam::Vec3;
-use map_api::{Entity, MAX_COORDINATE, Map};
-use world::parse_vector;
+use map_api::{Entity, MAX_COORDINATE, Map, VolumeKind};
+use world::{EntityTypes, Value, parse_vector};
 
-/// Something in a map that has a place but no shapes. The views show a small mark
-/// there, and tools can select it.
+/// Something in a map that has a place but that players can't see. The views show a
+/// small mark there, and tools can select it if it has a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     pub thing: Thing,
@@ -22,15 +22,105 @@ pub enum Thing {
     Light(usize),
     Spawn(usize),
     Entity(usize),
+    /// An index into `Map::volumes`.
+    Ladder(usize),
+    Sun,
+}
+
+/// What a mark looks like. People can hide each kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Light,
+    Spotlight,
+    Sun,
+    PlayerStart,
+    Sound,
+    /// An entity with a size, such as a trigger.
+    Area,
+    Ladder,
+    /// Any other entity.
+    Entity,
+}
+
+impl Kind {
+    pub const ALL: [Self; 8] = [
+        Self::Light,
+        Self::Spotlight,
+        Self::Sun,
+        Self::PlayerStart,
+        Self::Sound,
+        Self::Area,
+        Self::Ladder,
+        Self::Entity,
+    ];
+
+    /// What people read, and what the settings of a project call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Light => "Lights",
+            Self::Spotlight => "Spotlights",
+            Self::Sun => "Sun",
+            Self::PlayerStart => "Player starts",
+            Self::Sound => "Sounds",
+            Self::Area => "Areas",
+            Self::Ladder => "Ladders",
+            Self::Entity => "Other entities",
+        }
+    }
+}
+
+/// How far the mark of the sun is from the eyes at the first player start.
+const TO_SUN: f32 = 4.0;
+/// About how high the eyes of a player are.
+const EYES: f32 = 1.6;
+
+/// Which marks people see in the 3D view.
+pub trait VisibleMarks {
+    fn shows(&self, mark: &Mark) -> bool;
+}
+
+/// All of them, for tests.
+impl VisibleMarks for () {
+    fn shows(&self, _: &Mark) -> bool {
+        true
+    }
 }
 
 impl Mark {
     pub fn middle(&self) -> Vec3 {
         (self.bounds.0 + self.bounds.1) / 2.0
     }
+
+    pub fn has_size(&self) -> bool {
+        self.bounds.0 != self.bounds.1
+    }
+
+    /// `types` say what the properties of an entity are for, so that a new type needs
+    /// nothing else: one with a text called `sound` or `track` makes a sound.
+    pub fn kind(&self, map: &Map, types: &EntityTypes) -> Kind {
+        match self.thing {
+            Thing::Light(i) if map.lights[i].cone.is_some() => Kind::Spotlight,
+            Thing::Light(_) => Kind::Light,
+            Thing::Spawn(_) => Kind::PlayerStart,
+            Thing::Ladder(_) => Kind::Ladder,
+            Thing::Sun => Kind::Sun,
+            Thing::Entity(_) if self.has_size() => Kind::Area,
+            Thing::Entity(i) => {
+                let known = types.get(&map.entities[i].type_name);
+                let mut properties = known.into_iter().flat_map(|known| known.properties());
+                let is_sound = properties.any(|property| {
+                    let is_text = matches!(property.default, Value::Text(_));
+                    is_text && ["sound", "track"].contains(&property.name.as_str())
+                });
+                if is_sound { Kind::Sound } else { Kind::Entity }
+            }
+        }
+    }
 }
 
-/// All lights, player starts, and entities that have a place but no shapes.
+/// All lights, player starts, ladders, the sun, and entities that have a place but no
+/// shapes. The sun has no place, so it hangs where someone at the first player start
+/// sees it in the sky.
 pub fn marks(map: &Map) -> Vec<Mark> {
     let mut has_shapes = vec![false; map.entities.len()];
     for mover in &map.movers {
@@ -55,7 +145,23 @@ pub fn marks(map: &Map) -> Vec<Mark> {
             bounds: place(entity)?,
         })
     });
-    lights.chain(spawns).chain(entities).collect()
+    let ladders = map.volumes.iter().enumerate();
+    let ladders = ladders.filter(|(_, volume)| matches!(volume.kind, VolumeKind::Ladder { .. }));
+    let ladders = ladders.map(|(i, volume)| Mark {
+        thing: Thing::Ladder(i),
+        line: None,
+        bounds: (volume.min, volume.max),
+    });
+    let sun = map.sun.zip(map.spawns.first()).map(|(sun, spawn)| {
+        let at = spawn.position + Vec3::Z * EYES - sun.direction * TO_SUN;
+        Mark {
+            thing: Thing::Sun,
+            line: None,
+            bounds: (at, at),
+        }
+    });
+    let own = lights.chain(spawns).chain(ladders).chain(sun);
+    own.chain(entities).collect()
 }
 
 /// Where an entity without shapes says it is: an area, or a single point.

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What people can do with a click in any of the bars. Each is described once, so
+//! that it says the same in a menu and on a button.
+
+use super::*;
+
+pub(super) struct Act<'a> {
+    pub name: &'a str,
+    /// Its tooltip.
+    pub hint: &'a str,
+    /// The keys that do the same, or nothing.
+    pub shortcut: &'a str,
+    /// Why it can't be used now, instead of the tooltip.
+    pub refusal: Option<&'a str>,
+    /// Of something that is on or off.
+    pub is_on: Option<bool>,
+    pub ask: Ask,
+}
+
+impl<'a> Act<'a> {
+    pub fn new(name: &'a str, hint: &'a str, ask: Ask) -> Self {
+        Self {
+            name,
+            hint,
+            shortcut: "",
+            refusal: None,
+            is_on: None,
+            ask,
+        }
+    }
+
+    fn unless(mut self, is_refused: bool, why: &'a str) -> Self {
+        self.refusal = is_refused.then_some(why);
+        self
+    }
+
+    /// Asks for it once someone clicks what `widget` draws.
+    pub fn show(
+        self,
+        ui: &mut egui::Ui,
+        widget: impl egui::Widget,
+        asks: &mut Vec<Ask>,
+    ) -> egui::Response {
+        let mut response = ui.add_enabled(self.refusal.is_none(), widget);
+        response = match self.shortcut {
+            "" => response.on_hover_text(self.hint),
+            keys => response.on_hover_text(format!("{}\n{keys}", self.hint)),
+        };
+        if let Some(why) = self.refusal {
+            response = response.on_disabled_hover_text(why);
+        }
+        if response.clicked() {
+            asks.push(self.ask);
+        }
+        response
+    }
+}
+
+impl Shown {
+    pub(super) fn undo(&self) -> Act<'static> {
+        let hint = "Takes back the last change that was made with a command, also by an agent";
+        let act = Act {
+            shortcut: "Ctrl+Z",
+            ..Act::new("Undo", hint, Ask::Run(UNDO))
+        };
+        let why = "No command has changed this map, or everything was taken back";
+        act.unless(self.steps.0 == 0, why)
+    }
+
+    pub(super) fn redo(&self) -> Act<'static> {
+        let hint = "Makes the change again that was taken back last (also Ctrl+Shift+Z)";
+        let act = Act {
+            shortcut: "Ctrl+Y",
+            ..Act::new("Redo", hint, Ask::Run(REDO))
+        };
+        act.unless(self.steps.1 == 0, "Nothing was taken back")
+    }
+
+    pub(super) fn look_at_the_change(&self) -> Act<'static> {
+        let hint = "Moves the camera to what the last change added or replaced";
+        let ask = Ask::LookAt(self.changed.unwrap_or_default());
+        let why = "Nothing was added or replaced since the map was opened";
+        Act::new("Look at the change", hint, ask).unless(self.changed.is_none(), why)
+    }
+
+    pub(super) fn play_here(&self) -> Act<'static> {
+        let hint = "Starts the game where the camera is, or else at a player start";
+        let act = Act {
+            shortcut: "F5",
+            ..Act::new("Play here", hint, Ask::Play)
+        };
+        act.unless(self.is_playing, "The game is already running")
+    }
+
+    pub(super) fn let_agents_connect(&self) -> Act<'static> {
+        let is_on = self.agents != NO_AGENTS;
+        let hint = "Lets coding agents work on this project. The terminal where you started the \
+                    editor says how to connect one.";
+        Act {
+            is_on: Some(is_on),
+            ..Act::new("Let agents connect", hint, Ask::LetAgentsConnect(!is_on))
+        }
+    }
+}
+
+impl Marks {
+    pub(super) fn show_marks(&self) -> Act<'static> {
+        let hint = "Shows marks in the 3D view for what players never see. Without them, you see \
+                    the map as players do.";
+        Act {
+            is_on: Some(!self.are_hidden),
+            ..Act::new("Show marks", hint, Ask::ShowMarks(self.are_hidden))
+        }
+    }
+}
+
+impl Docking {
+    pub(super) fn views_2d(&self) -> Act<'static> {
+        let is_on = self.has_2d_views;
+        let hint =
+            "Shows the map from above, from the front and from the right, next to the 3D view";
+        Act {
+            is_on: Some(is_on),
+            ..Act::new("2D views", hint, Ask::Show2dViews(!is_on))
+        }
+    }
+
+    pub(super) fn reset_layout(&self) -> Act<'static> {
+        let hint = "Puts every panel back to where it was at the start";
+        Act::new("Reset layout", hint, Ask::ResetLayout)
+    }
+}

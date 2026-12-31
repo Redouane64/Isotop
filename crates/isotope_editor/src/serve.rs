@@ -4,6 +4,7 @@
 //! Lets coding agents work in a project.
 
 use crate::command_line::{instructions, invitation};
+use crate::view::Eyes;
 use commands::{Commands, Context, Error};
 use mcp::{Crashed, Mcp, Question};
 use modules::{AssembleError, Registry};
@@ -20,6 +21,8 @@ pub struct Session {
     pub json: bool,
     /// Makes a registry with the commands for agents.
     pub assemble: Assemble,
+    /// The window that agents may look at, if there is one.
+    pub window: Option<Eyes>,
 }
 
 /// Shows in the `terminal` how to connect, calls `on_start`, and then answers
@@ -37,12 +40,16 @@ pub fn serve(
         workspace,
         json,
         assemble,
+        window,
     } = session;
     let prepare = || -> Result<(Registry, Commands, Context), Error> {
         let mut registry = assemble().map_err(Error::failed)?;
         let commands = crate::commands(&mut registry).map_err(Error::failed)?;
         let mut context = crate::context(workspace.clone());
         context.get_mut::<Workspace>()?.limit_to(&project)?;
+        if let Some(window) = &window {
+            context.insert(window.clone());
+        }
         Ok((registry, commands, context))
     };
     let (mut registry, mut commands, mut context) = prepare()?;

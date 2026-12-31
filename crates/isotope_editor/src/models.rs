@@ -7,7 +7,7 @@ use crate::command_line::wrong;
 use crate::maps::rounded;
 use crate::screenshot::{HEIGHT, OFFSCREEN, WIDTH, encode, open};
 use assets::{Asset, Model};
-use commands::{Context, Error, Picture, Pictures};
+use commands::{Context, Error, Pictures};
 use content::Maps;
 use game_client::model::{BACKGROUND, camera, draws, still};
 use game_client::outlines::Outlines;
@@ -216,11 +216,8 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     context
         .get::<Workspace>()?
         .write_new(std::slice::from_ref(&picture))?;
-    if let Ok(shown) = context.get_mut::<Pictures>() {
-        shown.0.push(Picture {
-            name: picture.path,
-            png: picture.bytes,
-        });
+    if let Ok(shown) = context.get::<Pictures>() {
+        shown.add(picture.path, picture.bytes);
     }
     let [min, max] = shown.bounds().map(|corner| rounded(Vec3::from(corner)));
     Ok(Saved {

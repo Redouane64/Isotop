@@ -6,7 +6,7 @@
 use editor_api::{Action, At, Line, Mouse};
 use glam::{Vec2, Vec3};
 use render_api::Camera;
-use ui_egui::egui::{Id, Pos2, Rect, Response, Ui, vec2};
+use ui_egui::egui::{Id, Popup, Pos2, Rect, Response, Ui, vec2};
 
 /// What the mouse does with the tool that is chosen.
 #[derive(Default)]
@@ -39,6 +39,8 @@ impl Hand {
         let latest = pointer.latest_pos();
         if view.contains_pointer()
             && pointer.primary_pressed()
+            // Such a click only closes the menu.
+            && !Popup::is_any_open(ui.ctx())
             && let Some(start) = pointer.press_origin().or(latest)
         {
             self.held = Some(view.id);
@@ -61,6 +63,16 @@ impl Hand {
         }
     }
 }
+
+/// Each is positive on the side of an edge of the picture that can be seen, for a
+/// point from `Sight::seen` and the nearest depth.
+const INSIDES: [fn(Vec3, f32) -> f32; 5] = [
+    |p, near| p.z - near,
+    |p, _| p.z - p.x,
+    |p, _| p.z + p.x,
+    |p, _| p.z - p.y,
+    |p, _| p.z + p.y,
+];
 
 /// The 3D view on the screen.
 pub struct Sight {
@@ -101,26 +113,60 @@ impl Sight {
         points * self.up.length() / (self.rect.height() / 2.0)
     }
 
+    pub fn eye(&self) -> Vec3 {
+        self.eye
+    }
+
+    /// How far a point is from the camera, in metres.
+    pub fn distance(&self, p: Vec3) -> f32 {
+        self.eye.distance(p)
+    }
+
+    /// From -1 to 1 in the picture, once divided by the depth.
+    fn seen(&self, p: Vec3) -> Vec3 {
+        let p = p - self.eye;
+        let across = |edge: Vec3| p.dot(edge) / edge.length_squared();
+        let across = Vec2::new(across(self.right), across(self.up));
+        across.extend(p.dot(self.forward))
+    }
+
+    fn on_screen(&self, seen: Vec3) -> Pos2 {
+        let half = self.rect.size() / 2.0;
+        self.rect.center() + vec2(seen.x / seen.z, -seen.y / seen.z) * half
+    }
+
+    /// Where the camera shows a point.
+    pub fn point(&self, p: Vec3) -> Option<Pos2> {
+        let seen = self.seen(p);
+        let is_inside = INSIDES.iter().all(|inside| inside(seen, self.near) >= 0.0);
+        is_inside.then(|| self.on_screen(seen))
+    }
+
+    /// The part of a flat, convex face that the camera shows, on the screen.
+    pub fn face(&self, corners: &[Vec3]) -> Vec<Pos2> {
+        let mut left: Vec<Vec3> = corners.iter().map(|p| self.seen(*p)).collect();
+        for inside in INSIDES {
+            let next = left.iter().cycle().skip(1);
+            let mut kept = Vec::new();
+            for (&a, &b) in left.iter().zip(next) {
+                let (start, end) = (inside(a, self.near), inside(b, self.near));
+                if start >= 0.0 {
+                    kept.push(a);
+                }
+                if (start >= 0.0) != (end >= 0.0) {
+                    kept.push(a + (b - a) * (start / (start - end)));
+                }
+            }
+            left = kept;
+        }
+        left.into_iter().map(|p| self.on_screen(p)).collect()
+    }
+
     /// The part of a line that the camera shows, on the screen.
     pub fn cut(&self, line: &Line) -> Option<[Pos2; 2]> {
-        // From -1 to 1 in the picture, once divided by the depth.
-        let seen = line.ends.map(|p| {
-            let p = p - self.eye;
-            let across = |edge: Vec3| p.dot(edge) / edge.length_squared();
-            let across = Vec2::new(across(self.right), across(self.up));
-            across.extend(p.dot(self.forward))
-        });
-        let [a, b] = seen;
-        // Each is positive on the side of an edge that can be seen.
-        let insides = [
-            |p: Vec3, near| p.z - near,
-            |p: Vec3, _| p.z - p.x,
-            |p: Vec3, _| p.z + p.x,
-            |p: Vec3, _| p.z - p.y,
-            |p: Vec3, _| p.z + p.y,
-        ];
+        let [a, b] = line.ends.map(|p| self.seen(p));
         let (mut from, mut to) = (0.0f32, 1.0f32);
-        for inside in insides {
+        for inside in INSIDES {
             let (start, end) = (inside(a, self.near), inside(b, self.near));
             if start < 0.0 && end < 0.0 {
                 return None;
@@ -132,11 +178,7 @@ impl Sight {
                 to = to.min(crossing);
             }
         }
-        let on_screen = |share: f32| {
-            let p = a + (b - a) * share;
-            let half = self.rect.size() / 2.0;
-            self.rect.center() + vec2(p.x / p.z, -p.y / p.z) * half
-        };
+        let on_screen = |share: f32| self.on_screen(a + (b - a) * share);
         (from <= to).then(|| [on_screen(from), on_screen(to)])
     }
 }
@@ -195,6 +237,12 @@ mod tests {
         assert!(to.distance(pos2(100.0, 250.0)) < 0.1, "{to}");
         let [_, end] = cut(side, behind).unwrap();
         assert!(sight().rect.expand(0.1).contains(end), "{end}");
+        // A face that reaches behind the camera ends where the picture does.
+        let [low, high] = [side - sight().up * 1000.0, side + sight().up * 1000.0];
+        let face = sight().face(&[low, high, behind]);
+        let edges = sight().rect.expand(0.5);
+        assert!(face.len() >= 3 && face.iter().all(|p| edges.contains(*p)));
+        assert!(face.iter().any(|p| (p.x - 300.0).abs() < 0.5), "{face:?}");
         // Beside the picture.
         let up = along(pos2(500.0, 20.0), 5.0);
         assert_eq!(cut(up, up + sight().up), None);
