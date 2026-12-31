@@ -3,7 +3,7 @@
 
 //! The game, whatever modules it is made of. Tests run it with other ones.
 
-use audio_api::Audio;
+use audio_api::{Audio, Group};
 use camera_api::{Cameras, FIRST_PERSON};
 use content::Maps;
 use game_client::{Client, Companion, LoadMap};
@@ -36,9 +36,11 @@ pub const MODULES: &[&dyn Module] = &[
     &material_toml::MaterialModule,
     &texture_png::PngModule,
     &sound_wav::WavModule,
+    &music_ogg::OggModule,
     &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
+    &pushables::PushablesModule,
     &cameras::CamerasModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
@@ -72,7 +74,15 @@ pub fn start(
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
-    let audio: Box<dyn Audio> = registry.take()?;
+    let mut audio: Box<dyn Audio> = registry.take()?;
+    let volume = options.player.volume;
+    for (group, volume) in [
+        (Group::Effects, volume.effects),
+        (Group::Music, volume.music),
+        (Group::Interface, volume.interface),
+    ] {
+        audio.set_volume(group, volume as f32);
+    }
     let mut assets = options.maps.assets(registry.take().unwrap_or_default())?;
     if options.maps.project.is_some() {
         assets.watch()?;
@@ -125,6 +135,7 @@ pub fn start(
             Ok(renderer)
         }),
         audio,
+        music: registry.take().unwrap_or_default(),
         companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
         use_hint: options.player.use_hint,

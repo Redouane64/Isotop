@@ -10,7 +10,8 @@
 //! The mixer is behind a lock, which the game holds only to change short lists.
 //! Samples are copied before it and freed after it.
 
-use crate::{Mixer, Sound};
+use crate::source::Source;
+use crate::{Mixer, Sound, source};
 use audio_api::*;
 use glam::Vec3;
 use std::any::Any;
@@ -25,6 +26,9 @@ const FIRST_RATE: u32 = 48_000;
 
 /// How long closing waits for a sound library, which can get stuck.
 const CLOSING: Duration = Duration::from_secs(2);
+
+/// How often a stream is read. A second of it waits to be heard.
+const READING: Duration = Duration::from_millis(100);
 
 /// Opens the device that the player of the game wants to hear, and starts it. It
 /// plays until the value that comes back is dropped.
@@ -91,6 +95,8 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         let _ = self.feed.events.send(Event::Closed);
+        // Then nobody reads streams any more.
+        self.feed.mixer().stop_all();
         // Programs should not end while a sound library still works.
         let start = Instant::now();
         while !self.thread.is_finished() {
@@ -100,6 +106,25 @@ impl Drop for Player {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+}
+
+/// Returns when the stream has ended or was stopped.
+fn read(feed: &Feed, mut source: Source) {
+    loop {
+        // In statements of their own, so that the device never waits for a file.
+        let wanted = feed.mixer().wanted(source.id);
+        let Some(wanted) = wanted else {
+            return;
+        };
+        let is_complete = source.read(wanted);
+        let next = source.next(wanted);
+        feed.mixer().push(source.id, next, is_complete);
+        if is_complete {
+            return;
+        }
+        source.drop_next(wanted);
+        std::thread::sleep(READING);
     }
 }
 
@@ -198,6 +223,34 @@ impl Audio for Player {
 
     fn move_to(&mut self, id: PlayingId, position: Vec3) {
         self.feed.mixer().move_to(id, position);
+    }
+
+    fn muffle(&mut self, id: PlayingId, muffled: f32) {
+        self.feed.mixer().muffle(id, muffled);
+    }
+
+    fn play_stream(
+        &mut self,
+        stream: Box<dyn Stream>,
+        group: Group,
+        repeat: bool,
+    ) -> Result<PlayingId, AudioError> {
+        let rate = stream.rate();
+        SoundData::check_rate(rate)?;
+        let room = source::room(rate);
+        let mut mixer = self.feed.mixer();
+        let id = mixer.begin_stream(rate, room, group);
+        let unused = mixer.take_unused();
+        drop(mixer);
+        drop(unused);
+        let feed = self.feed.clone();
+        let source = Source::new(id, stream, repeat);
+        let thread = std::thread::Builder::new().name("music".into());
+        if let Err(error) = thread.spawn(move || read(&feed, source)) {
+            tracing::warn!(%error, "no music");
+            self.stop(id);
+        }
+        Ok(id)
     }
 
     fn set_listener(&mut self, listener: Listener) {

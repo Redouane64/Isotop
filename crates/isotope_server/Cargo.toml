@@ -27,6 +27,7 @@ hitboxes.workspace = true
 map_api.workspace = true
 map_text.workspace = true
 mechanisms.workspace = true
+pushables.workspace = true
 model_gltf.workspace = true
 modules.workspace = true
 net_api.workspace = true

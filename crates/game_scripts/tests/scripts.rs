@@ -7,7 +7,9 @@ mod common;
 
 use common::{LONG, log::logged};
 use game_scripts::Times;
-use physics_api::{BadStart, Bounds, Command, Contact, Physics, PlayerState, Touched, Wet};
+use physics_api::{
+    BadStart, Bounds, Command, Contact, Physics, PlayerState, Touched, WaterHere, Wet,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -734,6 +736,18 @@ impl Physics for SlowPhysics {
     }
 
     fn place_mover(&mut self, _: usize, _: Vec3) {}
+
+    fn sweep_mover(&self, _: usize, _: Vec3, _: Vec3, _: Option<usize>) -> Option<Contact> {
+        unimplemented!()
+    }
+
+    fn is_in_mover(&self, _: usize, _: usize) -> bool {
+        unimplemented!()
+    }
+
+    fn water(&self, _: Vec3) -> Option<WaterHere> {
+        unimplemented!()
+    }
 
     fn ridden(&self, _: &PlayerState) -> Option<usize> {
         self.asked.set(self.asked.get() + 1);

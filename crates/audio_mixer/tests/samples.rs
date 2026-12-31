@@ -31,6 +31,7 @@ fn steady(mixer: &mut Mixer, level: f32) -> Play {
         group: Group::Effects,
         priority: 0,
         repeat: true,
+        muffled: 0.0,
     }
 }
 
@@ -399,4 +400,123 @@ fn a_sound_that_was_stopped_or_dropped_plays_no_more() {
         mixer.play(&play).unwrap();
     }
     assert!(!mixer.is_playing(second));
+}
+
+#[test]
+fn a_wall_takes_the_high_tones_away() {
+    let mut heard = |samples: &[i16], muffled| {
+        let mut mixer = mixer();
+        let sound = create(&mut mixer, RATE, samples);
+        let play = steady(&mut mixer, 0.0);
+        let id = mixer.play(&Play { sound, ..play }).unwrap();
+        mixer.muffle(id, muffled);
+        let out = mix(&mut mixer, 10 * STEP);
+        let last = out[5 * STEP..].iter().map(|[left, _]| left.abs());
+        last.fold(0.0, f32::max)
+    };
+    let wave = |hertz: f32| -> Vec<i16> {
+        let count = (RATE as f32 / hertz) as usize;
+        let sample = |i: usize| (i as f32 / count as f32 * 2.0 * PI).sin() * 16_000.0;
+        (0..count).map(|i| sample(i) as i16).collect()
+    };
+    let [low, high] = [wave(100.0), wave(4000.0)];
+    let share = |samples: &[i16], heard: &mut dyn FnMut(&[i16], f32) -> f32, muffled| {
+        heard(samples, muffled) / heard(samples, 0.0)
+    };
+    assert!((0.5..0.65).contains(&share(&low, &mut heard, 1.0)));
+    assert!(share(&high, &mut heard, 1.0) < 0.12);
+    let half = share(&high, &mut heard, 0.5);
+    assert!((0.12..0.8).contains(&half), "{half}");
+    // Nobody can be wrong enough to break something.
+    assert_eq!(share(&low, &mut heard, f32::NAN), 1.0);
+}
+
+/// Counts up on the left and down on the right, in parts of odd lengths.
+struct Counting {
+    rate: u32,
+    at: i16,
+    end: i16,
+}
+
+impl Stream for Counting {
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+    fn read(&mut self, out: &mut Vec<[i16; 2]>) {
+        for _ in 0..77.min(self.end - self.at) {
+            out.push([self.at, -self.at]);
+            self.at += 1;
+        }
+    }
+    fn rewind(&mut self) {
+        self.at = 0;
+    }
+}
+
+fn counting(end: i16) -> Box<Counting> {
+    let (rate, at) = (RATE, 0);
+    Box::new(Counting { rate, at, end })
+}
+
+#[test]
+fn a_stream_repeats_without_a_seam_and_ends_without_repeating() {
+    for repeat in [false, true] {
+        let mut mixer = mixer();
+        let id = mixer
+            .play_stream(counting(1000), Group::Music, repeat)
+            .unwrap();
+        assert_eq!(
+            mix(&mut mixer, STEP),
+            [[0.0; 2]; STEP],
+            "nobody read it yet"
+        );
+        mixer.read_streams();
+        let out = mix(&mut mixer, 2500);
+        let expected = |i: usize| match repeat || i < 1000 {
+            true => (i % 1000) as f32 / 32768.0,
+            false => 0.0,
+        };
+        for (i, [left, right]) in out.iter().enumerate() {
+            assert!((left - expected(i)).abs() < 1e-6, "{i}: {left}");
+            assert!((right + expected(i)).abs() < 1e-6, "{i}: {right}");
+        }
+        assert_eq!(mixer.is_playing(id), repeat);
+        mixer.stop(id);
+        mix(&mut mixer, 2 * STEP);
+        assert!(!mixer.is_playing(id));
+        assert_eq!(mix(&mut mixer, STEP), [[0.0; 2]; STEP]);
+    }
+}
+
+#[test]
+fn a_stream_that_is_read_late_goes_on_where_it_was() {
+    let mut mixer = mixer();
+    let mut stream = counting(30_000);
+    // Half as fast as the device.
+    stream.rate = RATE / 2;
+    mixer.play_stream(stream, Group::Music, false).unwrap();
+    mixer.read_streams();
+    let before = mix(&mut mixer, 2 * RATE as usize);
+    let last = before.iter().rev().find(|out| out[0] != 0.0).unwrap()[0];
+    mixer.read_streams();
+    let next = mix(&mut mixer, STEP)[0][0];
+    assert!((next - last).abs() < 2.0 / 32768.0, "{last} {next}");
+    assert_near(last, 24_000.0 / 32768.0);
+}
+
+#[test]
+fn many_sounds_never_drop_the_music() {
+    let mut mixer = mixer();
+    let music = mixer
+        .play_stream(counting(1000), Group::Music, true)
+        .unwrap();
+    let play = Play {
+        priority: u8::MAX - 1,
+        ..steady(&mut mixer, 0.01)
+    };
+    let sounds: Vec<_> = (0..MAX_VOICES)
+        .map(|_| mixer.play(&play).unwrap())
+        .collect();
+    assert!(mixer.is_playing(music) && !mixer.is_playing(sounds[0]));
+    assert!(sounds[1..].iter().all(|id| mixer.is_playing(*id)));
 }

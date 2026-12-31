@@ -9,7 +9,9 @@
 use glam::Vec3;
 use map_api::{Liquid, MAX_COORDINATE, Map, MapError};
 
+mod carrying;
 mod motion;
+pub use carrying::{MAX_CARRIED_SIZE, carried_place};
 pub use motion::Motion;
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
@@ -79,6 +81,8 @@ pub struct Command {
     pub duck: bool,
     /// Uses what the player looks at. It doesn't change how the player moves.
     pub use_key: bool,
+    /// Throws what the player carries.
+    pub fire: bool,
 }
 
 impl Command {
@@ -125,6 +129,16 @@ pub struct Wet {
     pub swims: bool,
 }
 
+/// The water at some point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterHere {
+    /// How far the surface is above the point.
+    pub depth: f32,
+    /// As in `map_api::VolumeKind`.
+    pub drag: f32,
+    pub current: Vec3,
+}
+
 /// Where a small box meets a shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contact {
@@ -156,6 +170,23 @@ pub trait Physics {
     /// `mover` is a position in `Map::movers`, and places are distances from
     /// where the map puts them. Unknown movers are ignored.
     fn move_mover(&mut self, mover: usize, to: Vec3, players: &mut [&mut PlayerState]) -> bool;
+
+    /// The first shape in the way of the box around a mover, on the way from
+    /// `place` by `by`. Its own shapes, those of `without` and players are not in the
+    /// way. As with `sweep`, the normal is zero if it starts inside something.
+    fn sweep_mover(
+        &self,
+        mover: usize,
+        place: Vec3,
+        by: Vec3,
+        without: Option<usize>,
+    ) -> Option<Contact>;
+
+    /// Whether a mover is inside the box around another one, by more than rounding.
+    fn is_in_mover(&self, mover: usize, other: usize) -> bool;
+
+    /// `None` for a point that is not under water.
+    fn water(&self, point: Vec3) -> Option<WaterHere>;
 
     /// Puts a mover somewhere without touching any player.
     fn place_mover(&mut self, mover: usize, to: Vec3);

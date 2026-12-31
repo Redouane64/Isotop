@@ -6,14 +6,18 @@
 pub mod gait;
 pub mod protocol;
 
+use animations::Acting;
 use assets::Playing;
 use glam::{Mat4, Vec3};
 use std::f32::consts::FRAC_PI_2;
 use std::hash::Hasher;
+use world::Item;
 
 /// The server moves the world this many times a second, and a client sends one
 /// command for each of them.
 pub const TICKS_PER_SECOND: u32 = 60;
+/// The server tells about the world after each of these.
+pub const TICKS_PER_SNAPSHOT: u32 = 2;
 pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 /// How far from their eyes players can use things, in metres.
 pub const USE_REACH: f32 = 2.0;
@@ -32,6 +36,10 @@ pub struct Figure {
     pub ducked: bool,
     /// Each covers those before it, while one fades into the next.
     pub animations: Vec<Playing>,
+    /// What the player does on top of that, in the same way.
+    pub acting: Vec<Acting>,
+    /// What the player holds.
+    pub item: Option<Item>,
 }
 
 impl Figure {

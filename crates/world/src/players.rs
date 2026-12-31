@@ -30,6 +30,10 @@ pub struct Player {
     pub state: PlayerState,
     /// Where they look, with a length of 1.
     pub direction: Vec3,
+    /// Where they want to walk, from their keys: level, and 1 long at full speed.
+    pub wish: Vec3,
+    /// Holds the key that throws and shoots.
+    pub fire: bool,
     /// Speed that logic gives them. The program that runs the world adds it to
     /// their own after each step.
     pub push: Vec3,
@@ -41,6 +45,8 @@ impl Player {
             id,
             state,
             direction,
+            wish: Vec3::ZERO,
+            fire: false,
             push: Vec3::ZERO,
         }
     }
@@ -63,5 +69,20 @@ impl World {
     pub fn set_user(&mut self, id: EntityId, user: Option<PlayerId>) -> Result<(), Error> {
         self.entity_mut(id)?.user = user;
         Ok(())
+    }
+}
+
+impl World {
+    /// Lets a player do something that others see, on top of how they move, or ends
+    /// that. The name is one of the actions beside their model. Only the last call
+    /// for a player in one step counts.
+    pub fn animate(&mut self, player: PlayerId, action: Option<&str>) {
+        self.doings.retain(|(other, _)| *other != player);
+        self.doings.push((player, action.map(Into::into)));
+    }
+
+    /// What players began to do since the last step began.
+    pub fn doings(&self) -> &[(PlayerId, Option<String>)] {
+        &self.doings
     }
 }

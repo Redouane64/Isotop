@@ -106,6 +106,7 @@ pub fn command() -> Command {
         jump: true,
         duck: false,
         use_key: true,
+        fire: true,
     }
 }
 
@@ -158,6 +159,15 @@ pub fn to_client() -> Vec<ToClient> {
                 .collect(),
             presses: vec![(1, others); usize::from(others).min(MAX_PRESSES)],
             usable: None,
+            carried: vec![(3, 1), (4, YOU)],
+            doings: vec![Doing {
+                player: YOU,
+                act: animations::Act {
+                    action: 1,
+                    number: 2,
+                },
+                ago: 3,
+            }],
         },
     };
     vec![

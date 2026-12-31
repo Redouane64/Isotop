@@ -131,6 +131,8 @@ impl Fixed {
 /// The shapes of one entity, and how far they are from where the map puts them.
 struct Mover {
     solids: Vec<Solid>,
+    /// Around them, where the map puts them.
+    bounds: Bounds,
     place: Vec3,
 }
 
@@ -316,9 +318,13 @@ fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32) {
 impl Classic {
     pub fn new(map: &Map) -> Self {
         let solids = |brushes: &[Brush]| brushes.iter().map(Solid::new).collect();
-        let mover = |mover: &map_api::Mover| Mover {
-            solids: solids(&mover.brushes),
-            place: Vec3::ZERO,
+        let mover = |mover: &map_api::Mover| {
+            let (min, max) = mover.bounds();
+            Mover {
+                solids: solids(&mover.brushes),
+                bounds: Bounds { min, max },
+                place: Vec3::ZERO,
+            }
         };
         let ladder = |volume: &map_api::Volume| match volume.kind {
             VolumeKind::Ladder { facing } => Some(Ladder {
@@ -408,12 +414,22 @@ impl Classic {
     }
 
     /// The first shape in the way of a small box, passing through those that it
-    /// starts in, and whether there are any of those.
-    fn first_contact(&self, from: Vec3, by: Vec3, half: Vec3) -> (Option<Contact>, bool) {
+    /// starts in, and whether there are any of those. Only the movers that `wanted`
+    /// picks are there.
+    fn first_contact(
+        &self,
+        from: Vec3,
+        by: Vec3,
+        half: Vec3,
+        wanted: impl Fn(usize) -> bool,
+    ) -> (Option<Contact>, bool) {
         let mut hit = Hit::nothing();
         self.fixed.sweep(from, from + by, half, &mut hit);
         let mut met = None;
         for (i, mover) in self.movers.iter().enumerate() {
+            if !wanted(i) {
+                continue;
+            }
             let before = hit.fraction;
             mover.sweep(from, from + by, half, &mut hit);
             if hit.fraction < before {
@@ -431,6 +447,9 @@ impl Classic {
 
 /// How a player is in water. Swimmers have more than half of their body in it.
 fn wet(volumes: &[Volume], player: &PlayerState) -> Option<Wet> {
+    if volumes.is_empty() {
+        return None;
+    }
     let half = player.bounds().max.z - player.position.z;
     let half = Vec3::Z * half / 2.0;
     let middle = under_water(volumes, player.position + half);
@@ -448,6 +467,27 @@ fn wet(volumes: &[Volume], player: &PlayerState) -> Option<Wet> {
         eyes: under_water(volumes, player.eye()).map_or(0.0, |water| water.depth),
         swims: middle.is_some(),
     })
+}
+
+impl Classic {
+    /// Like `first_contact`, but nothing moves that starts inside a shape.
+    fn first_or_stuck(
+        &self,
+        from: Vec3,
+        by: Vec3,
+        half: Vec3,
+        wanted: impl Fn(usize) -> bool,
+    ) -> Option<Contact> {
+        let (contact, stuck) = self.first_contact(from, by, half, wanted);
+        if stuck {
+            return Some(Contact {
+                share: 0.0,
+                normal: Vec3::ZERO,
+                mover: None,
+            });
+        }
+        contact
+    }
 }
 
 /// One player's step: the world, and the others who are in the way.
@@ -890,6 +930,43 @@ impl Physics for Classic {
         true
     }
 
+    fn sweep_mover(
+        &self,
+        mover: usize,
+        place: Vec3,
+        by: Vec3,
+        without: Option<usize>,
+    ) -> Option<Contact> {
+        let Bounds { min, max } = self.movers.get(mover)?.bounds;
+        let (from, half) = ((min + max) / 2.0 + place, (max - min) / 2.0);
+        let wanted = |other| other != mover && Some(other) != without;
+        self.first_or_stuck(from, by, half, wanted)
+    }
+
+    fn is_in_mover(&self, mover: usize, other: usize) -> bool {
+        let (Some(mover), Some(other)) = (self.movers.get(mover), self.movers.get(other)) else {
+            return false;
+        };
+        let Bounds { min, max } = other.bounds;
+        let half = ((max - min) / 2.0 - 2.0 * GAP).max(Vec3::ZERO);
+        let from = (min + max) / 2.0 + other.place;
+        let mut hit = Hit::nothing();
+        mover.sweep(from, from, half, &mut hit);
+        hit.stuck
+    }
+
+    fn water(&self, point: Vec3) -> Option<WaterHere> {
+        let found = under_water(&self.volumes, point)?;
+        match self.volumes[found.volume].kind {
+            VolumeKind::Water { drag, current, .. } => Some(WaterHere {
+                depth: found.depth,
+                drag,
+                current,
+            }),
+            VolumeKind::Ladder { .. } => None,
+        }
+    }
+
     fn place_mover(&mut self, mover: usize, to: Vec3) {
         if let Some(mover) = self.movers.get_mut(mover) {
             mover.place = to;
@@ -905,15 +982,7 @@ impl Physics for Classic {
     }
 
     fn sweep(&self, from: Vec3, by: Vec3, half: Vec3) -> Option<Contact> {
-        let (contact, stuck) = self.first_contact(from, by, half);
-        if stuck {
-            return Some(Contact {
-                share: 0.0,
-                normal: Vec3::ZERO,
-                mover: None,
-            });
-        }
-        contact
+        self.first_or_stuck(from, by, half, |_| true)
     }
 
     fn looked_at(&self, from: Vec3, by: Vec3) -> Option<usize> {
@@ -934,7 +1003,7 @@ impl Physics for Classic {
     }
 
     fn trace(&self, from: Vec3, by: Vec3) -> Option<Contact> {
-        self.first_contact(from, by, Vec3::splat(LOOK)).0
+        self.first_contact(from, by, Vec3::splat(LOOK), |_| true).0
     }
 }
 
@@ -951,6 +1020,7 @@ mod tests {
         jump: false,
         duck: false,
         use_key: false,
+        fire: false,
     };
 
     /// A floor from -10 to 10 with walls, and whatever the test adds.
@@ -1620,6 +1690,7 @@ mod tests {
                 jump: random >> 33 & 1 == 1,
                 duck: random >> 34 & 3 == 0,
                 use_key: false,
+                fire: false,
             }
         }
     }

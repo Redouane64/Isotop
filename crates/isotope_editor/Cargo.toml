@@ -21,6 +21,7 @@ soft = ["dep:render_soft"]
 luau = ["dep:script_luau"]
 
 [dependencies]
+animations.workspace = true
 assets.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
@@ -39,6 +40,7 @@ map_text.workspace = true
 material_toml.workspace = true
 mcp.workspace = true
 mechanisms.workspace = true
+pushables.workspace = true
 model_gltf.workspace = true
 model_reduce.workspace = true
 modules.workspace = true

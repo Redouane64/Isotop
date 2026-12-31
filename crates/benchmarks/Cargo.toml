@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "program"
 
 [dependencies]
+animations.workspace = true
 assets.workspace = true
 audio_api.workspace = true
 audio_mixer.workspace = true

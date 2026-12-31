@@ -10,6 +10,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+animations = { path = "crates/animations" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
 audio_mixer = { path = "crates/audio_mixer" }
@@ -31,6 +32,7 @@ map_text = { path = "crates/map_text" }
 map_visibility = { path = "crates/map_visibility" }
 material_toml = { path = "crates/material_toml" }
 mechanisms = { path = "crates/mechanisms" }
+pushables = { path = "crates/pushables" }
 mcp = { path = "crates/mcp" }
 model_gltf = { path = "crates/model_gltf" }
 model_reduce = { path = "crates/model_reduce" }
@@ -52,6 +54,7 @@ script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
 script_toy = { path = "crates/script_toy" }
+music_ogg = { path = "crates/music_ogg" }
 sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }

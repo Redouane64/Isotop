@@ -415,6 +415,73 @@ function used(self)
 end
 ```
 
+## player_animate
+
+`player_animate(player, action?)`
+
+Lets a player do something that others see, such as waving, on top of how they move. It replaces the last one.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `action` | text, optional | One of the actions in the text file beside the model of the players. Nothing ends the last one |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		player_animate(player, "reach")
+	end
+end
+```
+
+## player_hold
+
+`player_hold(player, item?)`
+
+Puts something into the hand of a player, where others see it, instead of what was there.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `item` | text, optional | `wrench` for the model `models/wrench.glb`: small letters, digits, `-` and `_`, at most 32. Nothing takes it away |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		player_hold(player, "wrench")
+		log(`now they have a {player_holds(player)}`)
+	end
+end
+```
+
+## player_holds
+
+`player_holds(player) -> item?`
+
+Tells what a player holds.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `item` | text, optional | As in `player_hold` |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		player_hold(player, "key")
+		if player_holds(player) == "key" then
+			log("the door opens")
+		end
+	end
+end
+```
+
 ## player_look
 
 `player_look(player) -> direction`

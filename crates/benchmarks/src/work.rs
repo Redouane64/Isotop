@@ -49,6 +49,7 @@ fn command(player: usize, tick: u32) -> Command {
         jump: tick.is_multiple_of(50),
         duck: tick / 100 % 3 == 2,
         use_key: false,
+        fire: false,
     }
 }
 
@@ -175,6 +176,8 @@ pub fn messages() -> Box<dyn FnMut()> {
         session: 7,
         snapshot: Snapshot {
             usable: None,
+            carried: Vec::new(),
+            doings: Vec::new(),
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),
@@ -368,6 +371,8 @@ fn standing(spawn: &Spawn) -> Figure {
         yaw: spawn.yaw,
         ducked: false,
         animations: vec![IDLE],
+        acting: Vec::new(),
+        item: None,
     }
 }
 
@@ -527,6 +532,7 @@ pub fn sounds() -> Box<dyn FnMut()> {
             group: Group::Effects,
             priority: 0,
             repeat: true,
+            muffled: 0.0,
         };
         mixer.play(&play).unwrap();
     }

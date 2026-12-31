@@ -253,6 +253,7 @@ const FORWARD: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
+    fire: false,
 };
 
 #[test]

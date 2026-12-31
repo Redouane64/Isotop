@@ -7,13 +7,16 @@ mod abuse;
 mod effects;
 mod movers;
 mod sounds;
-mod texts;
+mod told;
 
 use abuse::{Dropped, Wave};
+use animations::{Act, Acts};
 use effects::Effects;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::{Figure, TICK_SECONDS, TICKS_PER_SECOND, USE_REACH, tick_time};
+use game_shared::{
+    Figure, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
+};
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
 use map_api::{Map, Spawn};
@@ -29,10 +32,12 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
-use texts::Texts;
+use told::Told;
 use world::{
-    Body, EntityId, EntityTypes, MAX_PUSH, MapEntity, MapWarnings, PlayerId, SharedPhysics, World,
+    Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId, ScreenPlace,
+    ScreenText, SharedPhysics, Track, World,
 };
 
 /// A client that stays silent for this long is gone.
@@ -40,7 +45,6 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// A challenge is good for at least one of these and at most two.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
-const TICKS_PER_SNAPSHOT: u32 = 2;
 /// Packets handled in one update. The rest waits, so that a flood cannot stop
 /// the world.
 const MAX_PACKETS: usize = 2048;
@@ -143,6 +147,9 @@ struct Player {
     state: PlayerState,
     yaw: f32,
     pitch: f32,
+    /// How fast the player wants to go forward and to the right, as in a command.
+    walk: [i8; 2],
+    fire: bool,
     /// Using something needs a new press.
     use_held: bool,
     /// What the player pressed and still holds.
@@ -158,7 +165,13 @@ struct Player {
     inputs: Allowance,
     /// `None` until the first snapshot.
     seen: Option<Seen>,
-    texts: Texts,
+    /// What the player does on top of moving. It begins with a snapshot, because
+    /// clients know nothing about the ticks in between.
+    acts: Acts,
+    texts: Told<Vec<(ScreenPlace, ScreenText)>>,
+    /// What everyone holds.
+    items: Told<Vec<(u8, Item)>>,
+    music: Told<Option<Track>>,
 }
 
 /// A player as others see them, since the last snapshot.
@@ -280,6 +293,8 @@ impl Server {
                 yaw: seen.yaw.radians(),
                 ducked: seen.ducked,
                 animations: seen.gait.animations().playing(time),
+                acting: player.acts.at(self.body.animations(), time),
+                item: self.world.held(player.id).cloned(),
             };
             Some((player.id, figure))
         })
@@ -500,6 +515,9 @@ impl Server {
             state: PlayerState::at(spawn.position),
             yaw: spawn.yaw,
             pitch: 0.0,
+            walk: [0; 2],
+            fire: false,
+            acts: Acts::default(),
             use_held: false,
             using: None,
             queue: VecDeque::new(),
@@ -510,7 +528,9 @@ impl Server {
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
             seen: None,
-            texts: Texts::default(),
+            texts: Told::default(),
+            items: Told::default(),
+            music: Told::default(),
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -588,6 +608,7 @@ impl Server {
         self.world.step();
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
+        self.act();
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -628,6 +649,8 @@ impl Server {
                 );
                 player.last_run = number;
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
+                player.walk = [command.forward, command.side];
+                player.fire = command.fire;
                 self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
@@ -646,6 +669,12 @@ impl Server {
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
+        if pressed && let Some(id) = self.carried(player.id) {
+            // It is not where a look could find it.
+            let _ = self.world.press(id, player.id);
+            let _ = self.world.release(id);
+            return;
+        }
         if !pressed && player.using.is_none() {
             return;
         }
@@ -658,6 +687,12 @@ impl Server {
         } else if player.using != target {
             self.release(player.using.take());
         }
+    }
+
+    fn carried(&self, player: PlayerId) -> Option<EntityId> {
+        let mut carried = self.movers.carried(&self.world);
+        let (mover, _) = carried.find(|(_, by)| *by == player)?;
+        self.movers.entity(mover.into())
     }
 
     /// The mover to tell a player about, because it can be used from here.
@@ -713,6 +748,47 @@ impl Server {
         }
     }
 
+    /// Begins what logic lets players do, and ends what takes no longer.
+    fn act(&mut self) {
+        let set = Arc::clone(self.body.animations());
+        let time = tick_time(self.tick.next_multiple_of(TICKS_PER_SNAPSHOT));
+        for (id, name) in self.world.doings() {
+            let action = match name {
+                Some(name) => set.action_number(name),
+                None => Some(0),
+            };
+            let Some(action) = action else {
+                tracing::debug!(name, "the model of the players has no such action");
+                continue;
+            };
+            let mut players = self.players.iter_mut().flatten();
+            if let Some(player) = players.find(|player| player.id == *id) {
+                player.begin(action, time);
+            }
+        }
+        let carriers: Vec<PlayerId> = self.movers.carried(&self.world).map(|(_, by)| by).collect();
+        for player in self.players.iter_mut().flatten() {
+            // What the hands do while there is nothing else to do.
+            let hands = if carriers.contains(&player.id) {
+                set.action_number("carry")
+            } else if self.world.held(player.id).is_some() {
+                set.action_number("hold")
+            } else {
+                None
+            };
+            let hands = hands.unwrap_or(0);
+            let (act, begun) = player.acts.last().unwrap_or_default();
+            let is_over = match set.action(act.action) {
+                Some(action) if action.name == "carry" || action.name == "hold" => true,
+                Some(action) => action.ends_after().is_some_and(|end| time >= begun + end),
+                None => true,
+            };
+            if is_over && act.action != hands {
+                player.begin(hands, time);
+            }
+        }
+    }
+
     /// Chooses the animation of every player.
     fn look_at_players(&mut self) {
         let physics = self.physics.borrow();
@@ -740,7 +816,7 @@ impl Server {
                     let by = state.position - last.position - carried;
                     last.gait.next(footing, state.ducked, by, player.yaw, time)
                 }
-                None => Gait::new(footing, state.ducked, time),
+                None => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
             player.seen = Some(Seen {
                 position: state.position,
@@ -774,14 +850,35 @@ impl Server {
             .collect();
         let motions = self.movers.news(self.tick);
         let presses = self.movers.presses(self.tick, &self.world);
+        let players = self.players.iter().enumerate();
+        let ids: Vec<(PlayerId, u8)> = players
+            .filter_map(|(i, p)| Some((p.as_ref()?.id, i as u8)))
+            .collect();
+        let carried: Vec<(u16, u8)> = self
+            .movers
+            .carried(&self.world)
+            .filter_map(|(mover, by)| Some((mover, ids.iter().find(|(id, _)| *id == by)?.1)))
+            .collect();
+        let players = self.players.iter().enumerate();
+        let acts: Vec<(u8, Act, f64)> = players
+            .filter_map(|(id, player)| {
+                let (act, begun) = player.as_ref()?.acts.last()?;
+                Some((id as u8, act, begun))
+            })
+            .collect();
         let usable: Vec<Option<u16>> = self
             .players
             .iter()
             .map(|p| self.usable(p.as_ref()?))
             .collect();
+        let held: Vec<(u8, Item)> = ids
+            .iter()
+            .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
+            .collect();
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
+            let index = id;
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
             }
@@ -796,6 +893,8 @@ impl Server {
                     motions: motions.clone(),
                     presses: presses.clone(),
                     usable: usable[id],
+                    carried: carried_by(&carried, id as u8),
+                    doings: doings(&acts, id as u8, self.tick),
                 },
             };
             packets.push((player.address, message));
@@ -817,11 +916,65 @@ impl Server {
                 };
                 packets.push((player.address, message));
             }
+            if let Some(track) = player.music.news(self.tick, self.world.music().cloned()) {
+                let message = ToClient::Music {
+                    session: player.session,
+                    tick: self.tick,
+                    track,
+                };
+                packets.push((player.address, message));
+            }
+            let own = |id: u8| if usize::from(id) == index { YOU } else { id };
+            let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
+            if let Some(items) = player.items.news(self.tick, held.collect()) {
+                let message = ToClient::Items {
+                    session: player.session,
+                    tick: self.tick,
+                    items,
+                };
+                packets.push((player.address, message));
+            }
         }
         for (address, message) in packets {
             self.send(address, &message);
         }
     }
+}
+
+/// What players carry, for one of them: their own first, and then as many as fit.
+fn carried_by(carried: &[(u16, u8)], player: u8) -> Vec<(u16, u8)> {
+    let own = carried.iter().filter(|(_, by)| *by == player);
+    let others = carried.iter().filter(|(_, by)| *by != player);
+    own.map(|(mover, _)| (*mover, YOU))
+        .chain(others.copied())
+        .take(MAX_CARRIED)
+        .collect()
+}
+
+/// What players did last, for one of them: the newest first, their own among them,
+/// and the others in turns.
+fn doings(acts: &[(u8, Act, f64)], player: u8, tick: u32) -> Vec<Doing> {
+    let mut all: Vec<Doing> = acts
+        .iter()
+        .map(|(id, act, begun)| {
+            let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
+            Doing {
+                player: if *id == player { YOU } else { *id },
+                act: *act,
+                ago: (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8,
+            }
+        })
+        .collect();
+    all.sort_by_key(|doing| doing.ago);
+    // Half of the room is for what is new.
+    let new = MAX_DOINGS / 2;
+    if all.len() > MAX_DOINGS {
+        let rest = &mut all[new..];
+        let turn = (tick / TICKS_PER_SNAPSHOT) as usize * (MAX_DOINGS - new);
+        rest.rotate_left(turn % rest.len());
+        all.truncate(MAX_DOINGS);
+    }
+    all
 }
 
 /// The point of a box that a look passes closest to, or almost, and a little
@@ -872,13 +1025,29 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
 }
 
 impl Player {
+    /// Does something from a time on, or nothing more if this is 0.
+    fn begin(&mut self, action: u8, time: f64) {
+        let last = self.acts.last().map(|(act, _)| act).unwrap_or_default();
+        if action != 0 || last.action != 0 {
+            let number = last.number.wrapping_add(1);
+            self.acts.begin(Act { action, number }, time);
+        }
+    }
+
     fn for_logic(&self) -> world::Player {
         let look = Command {
             yaw: self.yaw,
             pitch: self.pitch,
             ..Command::default()
         };
-        world::Player::new(self.id, self.state, look.direction())
+        let (sin, cos) = self.yaw.sin_cos();
+        let [forward, side] = self.walk.map(|speed| f32::from(speed) / 127.0);
+        let ahead = Vec3::new(cos, sin, 0.0) * forward + Vec3::new(sin, -cos, 0.0) * side;
+        world::Player {
+            wish: ahead.clamp_length_max(1.0),
+            fire: self.fire,
+            ..world::Player::new(self.id, self.state, look.direction())
+        }
     }
 
     /// Takes the commands that have not been seen yet.

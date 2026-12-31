@@ -9,6 +9,7 @@
 //! other in a circle never hold up the game.
 
 mod breakable;
+mod music;
 mod slide;
 mod starter;
 mod train;
@@ -40,6 +41,7 @@ impl Module for MechanismsModule {
             train::train(),
             train::stop(),
             breakable::breakable(),
+            music::music(),
         ] {
             types.register(entity_type)?;
         }

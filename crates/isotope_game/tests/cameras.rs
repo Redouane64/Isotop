@@ -372,6 +372,7 @@ impl Played {
             assets: assets::Assets::new(vec![], Default::default(), None),
             open_renderer: Box::new(render_soft::BACKEND.create),
             audio: Box::new(audio_silent::Silent::default()),
+            music: Default::default(),
             companion: Some(Box::new(move |now| {
                 network.advance(TICK);
                 companion.borrow_mut().update(now);

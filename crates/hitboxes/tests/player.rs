@@ -6,10 +6,10 @@
 use assets::{Assets, Clip, Embedded, Importers, Model, Playing};
 use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
-use hitboxes::{Body, BodyPart, Hit, player_model};
+use hitboxes::{Body, BodyPart, Hit};
 
 const PLAYER: &[u8] = include_bytes!("../../../examples/test-level/models/player.glb");
-const ANIMATIONS: [&str; 8] = [
+const ANIMATIONS: [&str; 10] = [
     "idle",
     "walk",
     "run",
@@ -18,6 +18,8 @@ const ANIMATIONS: [&str; 8] = [
     "jump",
     "climb",
     "death",
+    "carry",
+    "hold",
 ];
 
 fn assets(files: &'static [(&'static str, &'static [u8])]) -> Assets {
@@ -32,7 +34,10 @@ fn player() -> (std::sync::Arc<Model>, Body) {
         ("models/player.glb", PLAYER),
         ("models/player.hitboxes.toml", BOXES),
     ]);
-    (player_model(&assets).unwrap(), Body::load(&assets))
+    (
+        animations::Look::load(&assets).model.unwrap(),
+        Body::load(&assets),
+    )
 }
 
 /// Not at the origin, and turned.
@@ -49,6 +54,8 @@ fn figure(name: &'static str, seconds: f32) -> Figure {
             seconds: seconds.into(),
             share: 1.0,
         }],
+        acting: Vec::new(),
+        item: None,
     }
 }
 
@@ -113,6 +120,36 @@ fn hitboxes_cover_the_visible_body_in_every_animation() {
         }
         assert!(furthest < 0.01, "{name}: {furthest} m outside");
         assert!(loose < 0.15, "{name}: a corner is {loose} m from the body");
+    }
+}
+
+/// What a player holds follows the hand, whatever they do.
+#[test]
+fn an_item_stays_in_the_hand_in_every_animation() {
+    let (model, body) = player();
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let hand = body
+        .hitboxes()
+        .iter()
+        .position(|hitbox| skeleton.bones[usize::from(hitbox.bone)].name == "hand.R");
+    let hand = hand.expect("the hand has a hitbox");
+    let mut first = None;
+    for name in ANIMATIONS {
+        for seconds in times(&model, name) {
+            let figure = figure(name, seconds);
+            let pose = skeleton.mixed_pose(&figure.animations);
+            let grip = figure.place() * pose.attachment(skeleton, "grip.R").unwrap();
+            let places = body.places(&figure);
+            let seen = places[hand].inverse() * grip;
+            let hitbox = &body.hitboxes()[hand];
+            let at = seen.w_axis.truncate();
+            assert!(
+                at.clamp(hitbox.min, hitbox.max).distance(at) < 0.01,
+                "{name}: {at}"
+            );
+            let first = first.get_or_insert(seen);
+            assert!(first.abs_diff_eq(seen, 1e-3), "{name} at {seconds}");
+        }
     }
 }
 

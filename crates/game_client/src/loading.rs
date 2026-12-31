@@ -5,7 +5,8 @@
 //! the connection, because a server drops a client that stays silent.
 
 use crate::sky::Backdrop;
-use assets::{Assets, Error, Material, Model, Texture, Transparency};
+use animations::Look;
+use assets::{Assets, Error, Material, Texture, Transparency};
 use content::Found;
 use map_api::{Brush, Map, Volume};
 use map_build::{Level, Quality, Settings};
@@ -29,7 +30,7 @@ pub struct Contents {
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
     pub(crate) volumes: Vec<Volume>,
-    pub(crate) player: Option<Arc<Model>>,
+    pub(crate) player: Look,
 }
 
 pub(crate) struct Surface {
@@ -79,7 +80,7 @@ impl Contents {
             solid: solid.cloned().collect(),
             volumes: map.volumes.clone(),
             surfaces,
-            player: hitboxes::player_model(assets),
+            player: Look::load(assets),
             sky,
             level: level.map_err(|error| error.to_string())?,
         })

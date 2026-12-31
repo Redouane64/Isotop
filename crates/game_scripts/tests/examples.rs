@@ -47,6 +47,8 @@ struct After {
     sounds: Vec<String>,
     /// What was shown, and whether only to the player who uses the entity.
     effects: Vec<(EffectKind, bool)>,
+    /// What players were made to do.
+    doings: Vec<Option<String>>,
     /// How many entities broke into pieces.
     broken: usize,
 }
@@ -270,6 +272,30 @@ end"#,
         |after| after.sounds == ["bell", "thunder"],
     ),
     example(
+        "player_hold",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		player_hold(player, "wrench")
+		log(`now they have a {player_holds(player)}`)
+	end
+end"#,
+        |after| after.says("now they have a wrench"),
+    ),
+    example(
+        "player_holds",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		player_hold(player, "key")
+		if player_holds(player) == "key" then
+			log("the door opens")
+		end
+	end
+end"#,
+        |after| after.says("the door opens"),
+    ),
+    example(
         "player_look",
         r#"function tick(self)
 	for _, player in players() do
@@ -304,6 +330,16 @@ end"#,
 	end
 end"#,
         |after| after.says("0.5 metres deep, and can breathe"),
+    ),
+    example(
+        "player_animate",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		player_animate(player, "reach")
+	end
+end"#,
+        |after| after.doings == [Some("reach".into())],
     ),
     example(
         "player_speed",
@@ -582,12 +618,14 @@ fn run(example: &Example) -> After {
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }
+    let mut doings = Vec::new();
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
             broken += world.broken().len();
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
+            doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
             for (effect, player) in world.effects() {
                 let is_theirs = *player == Some(PLAYER);
                 effects.push((effect.kind().clone(), is_theirs));
@@ -608,6 +646,7 @@ fn run(example: &Example) -> After {
         log,
         sounds,
         effects,
+        doings,
         broken,
     }
 }

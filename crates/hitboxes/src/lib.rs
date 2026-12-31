@@ -10,15 +10,13 @@ mod fit;
 
 use std::sync::Arc;
 
-use assets::{Asset, Assets, Error, Model, Pose, Skeleton};
+use animations::{AnimationSet, Look, PLAYER_MODEL};
+use assets::{Assets, Error, Model, Pose, Skeleton};
 use game_shared::Figure;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 
 pub use file::MAX_POSITION;
-
-/// What other players look like, if the project has it.
-pub const PLAYER_MODEL: &str = "models/player.glb";
 
 /// Far more than the text file about a model needs.
 const MAX_FILE_BYTES: usize = 64 * 1024;
@@ -49,6 +47,7 @@ pub struct Hitbox {
 pub struct Body {
     /// Without one, all hitboxes stay where they are in the model.
     skeleton: Option<Skeleton>,
+    animations: Arc<AnimationSet>,
     hitboxes: Vec<Hitbox>,
     /// Someone who ducks is only this high, compared with standing. A skeleton
     /// has animations for that instead.
@@ -75,6 +74,7 @@ impl Default for Body {
         };
         Self {
             skeleton: None,
+            animations: Arc::default(),
             hitboxes: vec![
                 hitbox(BodyPart::Legs, 0.0, 0.84, (0.46, 0.3)),
                 hitbox(BodyPart::Chest, 0.84, 1.44, (0.62, 0.36)),
@@ -90,6 +90,7 @@ impl Body {
     pub fn new(model: &Model) -> Self {
         Self {
             skeleton: model.skeleton.clone(),
+            animations: Arc::default(),
             hitboxes: fit::hitboxes(model),
             ducked_height: 1.0,
         }
@@ -97,8 +98,12 @@ impl Body {
 
     /// Of the players in a project. What is wrong with a file is in the log.
     pub fn load(assets: &Assets) -> Self {
-        match player_model(assets) {
-            Some(model) => Self::with_file(&model, PLAYER_MODEL, assets),
+        let Look { model, animations } = Look::load(assets);
+        match model {
+            Some(model) => Self {
+                animations,
+                ..Self::with_file(&model, PLAYER_MODEL, assets)
+            },
             None => Self::default(),
         }
     }
@@ -125,6 +130,10 @@ impl Body {
         Ok(())
     }
 
+    pub fn animations(&self) -> &Arc<AnimationSet> {
+        &self.animations
+    }
+
     pub fn hitboxes(&self) -> &[Hitbox] {
         &self.hitboxes
     }
@@ -140,7 +149,8 @@ impl Body {
             let place = figure.place() * Mat4::from_scale(Vec3::new(1.0, 1.0, squash));
             return vec![place; self.hitboxes.len()];
         };
-        let mut places = self.places_in(Some(&skeleton.mixed_pose(&figure.animations)));
+        let pose = (self.animations).pose(skeleton, &figure.animations, &figure.acting);
+        let mut places = self.places_in(Some(&pose));
         let whole = figure.place();
         places.iter_mut().for_each(|place| *place = whole * *place);
         places
@@ -202,18 +212,6 @@ fn enters(from: Vec3, way: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
         last = last.min(one.max(other));
     }
     (first <= last).then_some(first)
-}
-
-/// `None` if there is none, or if it can't be loaded, which the log then says.
-pub fn player_model(assets: &Assets) -> Option<Arc<Model>> {
-    if assets.read(PLAYER_MODEL, Model::MAX_FILE_BYTES) == Err(Error::Missing) {
-        return None;
-    }
-    let file = assets.load::<Model>(PLAYER_MODEL);
-    let model = file.get();
-    // Without a warning, a problem means that this is only the placeholder.
-    let is_usable = file.problem().is_none() || model.warning().is_some();
-    is_usable.then_some(model)
 }
 
 /// `models/player.hitboxes.toml` for `models/player.glb`.

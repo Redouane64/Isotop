@@ -380,6 +380,15 @@ impl Audio for Recorder {
         self.played.lock().unwrap().push((play.sound, place));
         Ok(PlayingId(0))
     }
+    fn muffle(&mut self, _: PlayingId, _: f32) {}
+    fn play_stream(
+        &mut self,
+        _: Box<dyn Stream>,
+        _: Group,
+        _: bool,
+    ) -> Result<PlayingId, AudioError> {
+        Ok(PlayingId(0))
+    }
     fn set_listener(&mut self, _: Listener) {}
     fn destroy_sound(&mut self, _: SoundId) {}
     fn stop(&mut self, _: PlayingId) {}
@@ -403,6 +412,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
         assets: Assets::new(Vec::new(), Default::default(), None),
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(recorder.clone()),
+        music: Default::default(),
         companion: Some(Box::new(move |now| {
             while game.now < now {
                 game.run(1.1 / 60.0);

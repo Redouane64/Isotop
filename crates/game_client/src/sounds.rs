@@ -8,20 +8,23 @@
 
 use crate::movers::Movers;
 use crate::pieces::Kind;
-use assets::{Assets, Sound};
+use assets::{Assets, Error, Sound};
 use audio_api::*;
 use content::Found;
 use game_shared::TICKS_PER_SECOND;
 use glam::Vec3;
 use map_api::Map;
-use physics_api::Motion;
+use physics_api::{Motion, Physics};
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
+use std::time::Duration;
+use world::Track;
 
 /// How far away machines can be heard, in metres.
 const MACHINE_RANGE: f32 = 22.0;
 const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
+const STEP_RANGE: f32 = 14.0;
 /// Files that a server can name in one game. The project of the player has to have
 /// them, so this only bounds what others cost.
 const MAX_NAMED: usize = 256;
@@ -44,6 +47,23 @@ pub struct Sounds {
     named: BTreeMap<String, FromFile>,
     /// For each mover of the map.
     heard: Vec<Heard>,
+    /// What plays in the world.
+    playing: Vec<Playing>,
+    ear: Vec3,
+    formats: MusicFormats,
+    /// What should play, and what does if its file could be read.
+    music: Option<(Track, Option<PlayingId>)>,
+    /// When `listen` was called last.
+    listened: Duration,
+}
+
+struct Playing {
+    id: PlayingId,
+    position: Vec3,
+    /// What makes the sound is never in its own way.
+    mover: Option<usize>,
+    /// From 0 to 1.
+    muffled: f32,
 }
 
 /// A sound of the project. Without the file there is silence.
@@ -65,7 +85,11 @@ struct Heard {
 }
 
 impl Sounds {
-    pub fn new(mut audio: Box<dyn Audio>, assets: &Assets) -> Result<Self, AudioError> {
+    pub fn new(
+        mut audio: Box<dyn Audio>,
+        formats: MusicFormats,
+        assets: &Assets,
+    ) -> Result<Self, AudioError> {
         const RATE: u32 = 48_000;
         let click = audio.create_sound(&SoundData {
             rate: RATE,
@@ -82,6 +106,11 @@ impl Sounds {
             named: BTreeMap::new(),
             audio,
             heard: Vec::new(),
+            playing: Vec::new(),
+            ear: Vec3::ZERO,
+            formats,
+            music: None,
+            listened: Duration::ZERO,
         })
     }
 
@@ -107,12 +136,43 @@ impl Sounds {
             group: Group::Interface,
             priority: 128,
             repeat: false,
+            muffled: 0.0,
         })?;
         Ok(())
     }
 
     /// Plays a sound that the server names.
-    pub fn play(&mut self, assets: &Assets, sound: &world::Sound) -> Result<(), AudioError> {
+    pub fn play(
+        &mut self,
+        physics: Option<&dyn Physics>,
+        assets: &Assets,
+        sound: &world::Sound,
+    ) -> Result<(), AudioError> {
+        self.play_named(physics, assets, sound, 100)
+    }
+
+    /// Something happens in the animation of a player.
+    pub fn step(
+        &mut self,
+        physics: Option<&dyn Physics>,
+        assets: &Assets,
+        name: &str,
+        at: Vec3,
+    ) -> Result<(), AudioError> {
+        match world::Sound::new(name, at, STEP_RANGE) {
+            // There are many, and nothing depends on them.
+            Ok(sound) => self.play_named(physics, assets, &sound, 50),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn play_named(
+        &mut self,
+        physics: Option<&dyn Physics>,
+        assets: &Assets,
+        sound: &world::Sound,
+        priority: u8,
+    ) -> Result<(), AudioError> {
         if !self.named.contains_key(sound.name()) {
             if self.named.len() == MAX_NAMED {
                 return Ok(());
@@ -120,44 +180,108 @@ impl Sounds {
             let file = FromFile::load(self.audio.as_mut(), assets, sound.name())?;
             self.named.insert(sound.name().into(), file);
         }
-        self.audio.play(&Play {
-            sound: self.named[sound.name()].id,
-            place: Some(Place {
-                position: sound.place(),
-                range: sound.range(),
-            }),
-            volume: 1.0,
-            group: Group::Effects,
-            priority: 100,
-            repeat: false,
-        })?;
-        Ok(())
+        let place = Place {
+            position: sound.place(),
+            range: sound.range(),
+        };
+        self.play_at(physics, self.named[sound.name()].id, place, None, priority)
     }
 
     /// Something of this kind breaks here.
-    pub fn shatter(&mut self, kind: Kind, at: Vec3) -> Result<(), AudioError> {
-        self.audio.play(&Play {
-            sound: self.breaks[kind as usize].id,
-            place: Some(Place {
-                position: at,
-                range: BREAK_RANGE,
-            }),
+    pub fn shatter(
+        &mut self,
+        physics: Option<&dyn Physics>,
+        kind: Kind,
+        at: Vec3,
+    ) -> Result<(), AudioError> {
+        let place = Place {
+            position: at,
+            range: BREAK_RANGE,
+        };
+        self.play_at(physics, self.breaks[kind as usize].id, place, None, 110)
+    }
+
+    /// Hears with the player's ears. Call it before the others, once for each picture.
+    /// `physics` knows what is in the way of the sounds.
+    pub fn listen(&mut self, position: Vec3, yaw: f32, physics: &dyn Physics, now: Duration) {
+        self.ear = position;
+        self.audio.set_listener(Listener { position, yaw });
+        let passed = now.saturating_sub(self.listened).as_secs_f32();
+        self.listened = now;
+        let audio = &mut self.audio;
+        self.playing.retain_mut(|playing| {
+            if !audio.is_playing(playing.id) {
+                return false;
+            }
+            let wall = is_behind_wall(physics, position, playing.position, playing.mover);
+            let wanted = f32::from(u8::from(wall));
+            if playing.muffled != wanted {
+                // Someone walks around a corner, and nothing should jump.
+                let most = passed / MUFFLING;
+                playing.muffled += (wanted - playing.muffled).clamp(-most, most);
+                audio.muffle(playing.id, playing.muffled);
+            }
+            true
+        });
+    }
+
+    /// Plays a sound in the world.
+    fn play_at(
+        &mut self,
+        physics: Option<&dyn Physics>,
+        sound: SoundId,
+        place: Place,
+        mover: Option<usize>,
+        priority: u8,
+    ) -> Result<(), AudioError> {
+        let Place { position, .. } = place;
+        let wall = physics.is_some_and(|p| is_behind_wall(p, self.ear, position, mover));
+        let muffled = f32::from(u8::from(wall));
+        let id = self.audio.play(&Play {
+            sound,
+            place: Some(place),
             volume: 1.0,
             group: Group::Effects,
-            priority: 110,
+            priority,
             repeat: false,
+            muffled,
         })?;
+        self.playing.push(Playing {
+            id,
+            position,
+            mover,
+            muffled,
+        });
         Ok(())
     }
 
-    /// Hears with the player's ears.
-    pub fn listen(&mut self, position: Vec3, yaw: f32) {
-        self.audio.set_listener(Listener { position, yaw });
+    /// Plays this again and again, or nothing. Without the file, or if that has a
+    /// mistake, there is silence, and the log says why.
+    pub fn play_music(&mut self, assets: &Assets, track: Option<&Track>) -> Result<(), AudioError> {
+        if self.music.as_ref().map(|(track, _)| track) == track {
+            return Ok(());
+        }
+        if let Some((_, Some(id))) = self.music.take() {
+            self.audio.stop(id);
+        }
+        let Some(track) = track else {
+            return Ok(());
+        };
+        let stream = open_music(assets, &self.formats, track.name());
+        let play = |stream| self.audio.play_stream(stream, Group::Music, true);
+        let id = stream.map(play).transpose()?;
+        self.music = Some((track.clone(), id));
+        Ok(())
     }
 
     /// Plays what has happened to doors, lifts, buttons and the like since the
     /// last call.
-    pub fn follow(&mut self, map: &Map, movers: &Movers) -> Result<(), AudioError> {
+    pub fn follow(
+        &mut self,
+        physics: Option<&dyn Physics>,
+        map: &Map,
+        movers: &Movers,
+    ) -> Result<(), AudioError> {
         self.heard.resize(map.movers.len(), Heard::default());
         let tick = movers.tick();
         let mut news = Vec::new();
@@ -181,20 +305,56 @@ impl Sounds {
         for (i, sound, range) in news {
             let (min, max) = map.movers[i].bounds();
             let moved = movers.place(i).unwrap_or_default();
-            self.audio.play(&Play {
-                sound,
-                place: Some(Place {
-                    position: (min + max) / 2.0 + moved,
-                    range,
-                }),
-                volume: 1.0,
-                group: Group::Effects,
-                priority: 100,
-                repeat: false,
-            })?;
+            let place = Place {
+                position: (min + max) / 2.0 + moved,
+                range,
+            };
+            self.play_at(physics, sound, place, Some(i), 100)?;
         }
         Ok(())
     }
+}
+
+/// Seconds until something that goes behind a wall is as quiet as it gets.
+const MUFFLING: f32 = 0.2;
+
+/// What is closer to a sound than this, in metres, is what makes it, or what it is on.
+const OWN: f32 = 0.5;
+
+/// Looks along the straight line only. Sounds that come around a corner are muffled as
+/// well.
+fn is_behind_wall(physics: &dyn Physics, ear: Vec3, sound: Vec3, mover: Option<usize>) -> bool {
+    let way = sound - ear;
+    let hit = physics.trace(ear, way);
+    hit.is_some_and(|hit| {
+        let is_own = hit.mover.is_some() && hit.mover == mover;
+        !is_own && (1.0 - hit.share) * way.length() > OWN
+    })
+}
+
+/// Of a file.
+const MAX_MUSIC_BYTES: usize = 64 * 1024 * 1024;
+
+fn open_music(assets: &Assets, formats: &MusicFormats, name: &str) -> Option<Box<dyn Stream>> {
+    let mut problem = None;
+    for format in &formats.0 {
+        let file = format!("music/{name}.{}", format.ending);
+        let bytes = match assets.read(&file, MAX_MUSIC_BYTES) {
+            Ok(bytes) => bytes,
+            Err(Error::Missing) => continue,
+            Err(error) => {
+                problem = Some(format!("{file}: {error}"));
+                continue;
+            }
+        };
+        match (format.open)(bytes.into()) {
+            Ok(stream) => return Some(stream),
+            Err(error) => problem = Some(format!("{file} {error}")),
+        }
+    }
+    let problem = problem.unwrap_or_else(|| "there is no such file in the folder music".into());
+    tracing::warn!(name, problem, "no music");
+    None
 }
 
 impl Heard {

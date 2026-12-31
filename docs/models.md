@@ -62,9 +62,35 @@ A project with the file `models/player.glb` shows its players with it. Without o
 
 The game chooses the animation from what a player does: `idle`, `walk`, `run`, `crouch_idle`, `crouch_walk`, `jump` or `climb`. It plays them as fast as the player moves, for the speeds in the table below, and backwards for someone who walks backwards. Whoever swims is shown with `climb`. A model without one of them stands as in Blender without an animation.
 
-Each animation fades into the next one within 0.2 seconds. `walk`, `run` and `crouch_walk` keep their steps together meanwhile, so that the feet slide less. For that, all three have to start as the same foot touches the ground, contain one step of each foot, and take as long as in the table.
+Each animation fades into the next one within 0.2 seconds, unless [a text file](#a-file-about-the-animations) says otherwise. `walk`, `run` and `crouch_walk` keep their steps together meanwhile, so that the feet slide less. For that, all three have to start as the same foot touches the ground, and contain one step of each foot.
 
 The light on a player is that of the air around it.
+
+### A file about the animations
+
+`models/player.animations.toml` says how the animations beside it are used. All of it can be left out:
+
+    share = ["models/soldier.glb"]      # Uses the animations of this model too.
+
+    [moves.run]                         # A way to move, with a name from above.
+    animation = "Sprint"                # The animation in the model. Its own name unless given.
+    speed = 6.5                         # The speed it was made for, in metres a second.
+    fade = 0.15                         # Seconds until it covers what came before, up to 0.5.
+    fade_from = { idle = 0.05 }         # Another time after this way to move.
+    events = [
+        { at = 0.0, sound = "footstep" },
+        { at = 0.3, sound = "footstep" },
+    ]
+
+    [actions.reload]                    # Something to do on top of moving.
+    bones = ["spine"]                   # It moves only these and all that hang on them.
+    fade = 0.1
+    events = [{ at = 0.8, sound = "magazine" }]
+
+- **Events** play a sound of the project at a moment of the animation, given in seconds from its start: `sounds/footstep.wav` for `footstep`. Everyone within 14 metres hears it, once, however few pictures a second their computer draws. While two animations fade into each other, only the one that shows more counts. The default player has footsteps in this way.
+- **Actions** are started by scripts, with [`player_animate`](script-functions.md#player_animate). The legs of someone who reloads go on running, because `bones` leaves them out. Without `bones`, an action moves the whole body. With `repeats = true`, it goes on until the script ends it.
+- **Shared animations** work between skeletons whose bones have the same names and hang together in the same way. The bones can have other lengths. An animation that the model has itself is not replaced.
+- The server needs the same files as the players, because it decides what shots hit. If the file has a mistake, the log says so and nothing in it counts.
 
 ## Hitboxes
 
@@ -97,7 +123,15 @@ The server and the players agree within 0.1 mm where another player's boxes are 
 
 An attachment point is a place that follows a bone, such as where a hand holds a weapon. In Blender, add an empty, and make it the child of a bone: select the armature, choose the bone in Pose Mode, and use Object > Parent > Bone. Its name becomes the name of the point, and it keeps its direction and size. `screenshot-model` lists the points of a model. A model can have 128, all with different names.
 
-In code, `Pose::attachment` finds a point by its name. Nothing is attached to them in the game yet.
+In code, `Pose::attachment` finds a point by its name.
+
+### Things to hold
+
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`.
+
+Everyone else sees it, and the player too with a camera that shows them. In first person there are no hands to see yet.
+
+A player who holds something does the [action](#a-file-about-the-animations) `hold` as long as no script starts another one, and a player who [carries](maps.md#things-to-push-and-carry) something does `carry`. Without these actions, the arms go on as usual.
 
 ## The default player
 
@@ -113,10 +147,14 @@ Crossfire, Showcase and the test level use the same default player. It stands ab
 | `jump` | 0.67 | no | from leaving the ground until landing on the same height |
 | `climb` | 0.6 | yes | 1.67 m/s, up a ladder in front |
 | `death` | 1.4 | no | falling on the back, and then lying there |
+| `carry` | 1 | yes | both arms, while carrying something |
+| `hold` | 1 | yes | the right arm, while holding something |
+
+Its [attachment points](#attachment-points) are `grip.L` and `grip.R`, in the palms.
 
 It moves in place: the game moves the player. At another speed, play an animation faster or slower, or the feet slide. In `jump`, the origin is the bottom of the player's box, not the feet.
 
-Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Save the Blender file and run this from the repository root to export all eight actions and update the model and hitboxes in all three projects.
+Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Save the Blender file and run this from the repository root to export all its actions and update the model and hitboxes in all three projects. Crossfire has its own copy of `player.animations.toml`.
 
     blender --background --python-exit-code 1 --python examples/test-level/models/player.py
 

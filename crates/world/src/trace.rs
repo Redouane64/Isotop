@@ -4,7 +4,7 @@
 use crate::{EntityId, PlayerId, World};
 use glam::Vec3;
 use physics_api::{Bounds, Physics, PlayerState, Wet};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
 /// The program that runs the world moves things with the same physics.
@@ -31,6 +31,17 @@ impl World {
     /// How a player is in water. Without physics, nobody is.
     pub fn wet(&self, player: &PlayerState) -> Option<Wet> {
         self.physics.as_ref()?.borrow().wet(player)
+    }
+
+    /// What logic that moves shapes by itself asks. `None` without physics.
+    pub fn physics(&self) -> Option<Ref<'_, Box<dyn Physics>>> {
+        Some(self.physics.as_ref()?.borrow())
+    }
+
+    /// The entity with this position in `Map::movers`, unless it was removed.
+    pub fn entity_of(&self, mover: usize) -> Option<EntityId> {
+        let id = self.by_mover.get(&mover).copied();
+        id.filter(|id| self.contains(*id))
     }
 
     /// Follows a straight line. It passes through whatever it starts in, so it can

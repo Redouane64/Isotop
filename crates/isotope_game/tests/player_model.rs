@@ -42,6 +42,7 @@ const WALK: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
+    fire: false,
 };
 
 /// On Windows, OpenGL only draws to windows, and tests have none.

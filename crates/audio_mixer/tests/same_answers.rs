@@ -18,6 +18,23 @@ fn the_mixer_and_the_silent_one_refuse_the_same() {
             assert!(audio.create_sound(&wrong).is_err());
         }
 
+        struct Endless(u32);
+        impl Stream for Endless {
+            fn rate(&self) -> u32 {
+                self.0
+            }
+            fn read(&mut self, out: &mut Vec<[i16; 2]>) {
+                out.push([0; 2]);
+            }
+            fn rewind(&mut self) {}
+        }
+        let mut begin = |rate| audio.play_stream(Box::new(Endless(rate)), Group::Music, true);
+        assert!(begin(0).is_err() && begin(u32::MAX).is_err());
+        let music = begin(48_000).unwrap();
+        assert!(audio.is_playing(music));
+        audio.stop(music);
+        assert!(!audio.is_playing(music));
+
         let sound = audio.create_sound(&data(48_000, &[0])).unwrap();
         let play = Play {
             sound,
@@ -26,6 +43,7 @@ fn the_mixer_and_the_silent_one_refuse_the_same() {
             group: Group::Effects,
             priority: 0,
             repeat: false,
+            muffled: 0.0,
         };
         assert_ne!(audio.play(&play).unwrap(), audio.play(&play).unwrap());
         let repeating = Play {

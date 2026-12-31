@@ -26,6 +26,15 @@ impl Pose {
         }
     }
 
+    /// Takes these bones, by position, from another pose of the same skeleton.
+    pub fn keep(&mut self, other: &Self, takes: impl Fn(usize) -> bool) {
+        for (index, (bone, other)) in self.0.iter_mut().zip(&other.0).enumerate() {
+            if takes(index) {
+                *bone = *other;
+            }
+        }
+    }
+
     /// For each bone, where it is in the model.
     pub fn places(&self, skeleton: &Skeleton) -> Vec<Mat4> {
         let mut places: Vec<Mat4> = Vec::with_capacity(self.0.len());

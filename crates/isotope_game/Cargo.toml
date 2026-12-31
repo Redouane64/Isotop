@@ -21,6 +21,7 @@ soft = ["dep:render_soft"]
 luau = ["dep:script_luau"]
 
 [dependencies]
+animations.workspace = true
 assets.workspace = true
 audio_api.workspace = true
 audio_mixer.workspace = true
@@ -36,6 +37,7 @@ map_api.workspace = true
 map_text.workspace = true
 material_toml.workspace = true
 mechanisms.workspace = true
+pushables.workspace = true
 model_gltf.workspace = true
 modules.workspace = true
 net_api.workspace = true
@@ -51,6 +53,7 @@ render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 script_luau = { workspace = true, optional = true }
+music_ogg.workspace = true
 sound_wav.workspace = true
 texture_png.workspace = true
 tracing.workspace = true

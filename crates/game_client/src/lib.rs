@@ -23,8 +23,9 @@ pub mod view;
 pub mod views;
 mod water;
 
+use animations::Look;
 use assets::Assets;
-use audio_api::Audio;
+use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use content::Found;
@@ -80,6 +81,8 @@ pub struct Config {
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub audio: Box<dyn Audio>,
+    /// The types of files that music can have.
+    pub music: MusicFormats,
     pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
     pub mouse_sensitivity: f32,
@@ -107,6 +110,8 @@ pub struct Client {
     effects: Effects,
     camera: Chosen,
     held: HashSet<Key>,
+    /// The left mouse button is held.
+    fires: bool,
     looking: bool,
     mouse_speed: f32,
     use_hint: bool,
@@ -120,15 +125,17 @@ impl Client {
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
+        let mut session = Session::new(
+            config.transport,
+            config.server,
+            config.physics,
+            config.load_map,
+        )?;
+        session.set_animations(Look::load(&config.assets).animations);
         Ok(Self {
-            sounds: Sounds::new(config.audio, &config.assets)?,
+            sounds: Sounds::new(config.audio, config.music, &config.assets)?,
             assets: Arc::new(config.assets),
-            session: Session::new(
-                config.transport,
-                config.server,
-                config.physics,
-                config.load_map,
-            )?,
+            session,
             open_renderer: config.open_renderer,
             companion: config.companion,
             renderer: None,
@@ -142,6 +149,7 @@ impl Client {
             effects: Effects::default(),
             camera: Chosen::new(&config.cameras),
             held: HashSet::new(),
+            fires: false,
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             use_hint: config.use_hint,
@@ -203,6 +211,7 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
+            fire: self.scene.is_some() && self.fires,
         };
         match self.aim().filter(|_| command.use_key) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
@@ -310,6 +319,10 @@ impl App for Client {
                 self.held.remove(&key);
             }
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
+            Event::MouseButton {
+                button: MouseButton::Left,
+                pressed,
+            } => self.fires = pressed,
             Event::MouseButton { .. }
             | Event::PointerMoved { .. }
             | Event::Scrolled { .. }
@@ -324,6 +337,7 @@ impl App for Client {
             }
             Event::FocusLost => {
                 self.held.clear();
+                self.fires = false;
                 if self.looking {
                     self.look(window, false);
                 }
@@ -355,7 +369,7 @@ impl App for Client {
         }
         let screen = self.ui.begin(self.size, window.scale());
         let posed;
-        let (camera, draws) = match (&self.scene, seen) {
+        let (camera, draws) = match (&mut self.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 self.effects.follow(&mut self.session, now);
                 self.effects.draw_flash(&mut self.ui, screen, now);
@@ -368,22 +382,32 @@ impl App for Client {
                 views::texts(&mut self.ui, screen, self.session.texts());
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
-                self.sounds.listen(eye, self.yaw);
+                if let Some(physics) = self.session.physics() {
+                    self.sounds.listen(eye, self.yaw, physics, now);
+                }
+                self.sounds.play_music(&self.assets, self.session.music())?;
                 if let Some((map, movers)) = self.session.machines() {
-                    self.sounds.follow(map, movers)?;
+                    self.sounds.follow(self.session.physics(), map, movers)?;
                 }
                 for sound in self.session.take_sounds() {
-                    self.sounds.play(&self.assets, &sound)?;
+                    self.sounds
+                        .play(self.session.physics(), &self.assets, &sound)?;
+                }
+                for (sound, at) in self.session.take_steps(now) {
+                    self.sounds
+                        .step(self.session.physics(), &self.assets, &sound, at)?;
                 }
                 let made_of = |texture| scene.made_of(texture);
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
-                    self.sounds.shatter(kind, at)?;
+                    self.sounds.shatter(self.session.physics(), kind, at)?;
                 }
                 let camera = self.effects.camera(eye, &placement, now);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
                 let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
                 figures.extend(placement.shows_player.then_some(own_figure));
+                scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
+                let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(scene.piece_draws(Some(&view), &self.pieces));
@@ -392,6 +416,7 @@ impl App for Client {
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
                 self.session.take_sounds();
+                self.session.take_steps(now);
                 self.session.take_breaks();
                 self.session.take_effects();
                 if let Some(loading) = &self.loading {

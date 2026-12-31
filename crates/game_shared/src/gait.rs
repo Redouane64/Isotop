@@ -3,11 +3,13 @@
 
 //! Which animation shows how a player moves, and how far it is.
 
+use animations::AnimationSet;
 use assets::{Clip, Playback, Playing};
 use glam::{DVec3, Vec3};
 use physics_api::{Bounds, Command, Physics, PlayerState};
 
 use crate::TICKS_PER_SECOND;
+use std::sync::Arc;
 
 /// Slower than this, in metres a second, a player stands still.
 const STILL: f64 = 0.2;
@@ -17,9 +19,6 @@ const RUNNING: f64 = 4.0;
 const STILL_RUNNING: f64 = 3.5;
 /// Who falls less than this many metres takes a step down and doesn't jump.
 const STEP_DOWN: f32 = 0.5;
-
-/// How long an animation takes to become the next one, in seconds.
-const FADE: f64 = 0.2;
 
 /// Standing.
 pub const IDLE: Playing = Playing {
@@ -31,54 +30,32 @@ pub const IDLE: Playing = Playing {
     share: 1.0,
 };
 
-/// An animation in docs/models.md with steps. In one round, each foot touches the
-/// ground once, the same one first.
-struct Steps {
-    name: &'static str,
-    seconds: f64,
-    /// The speed it was made for, in metres a second.
-    speed: f64,
+/// The animations with steps. In one round, each foot touches the ground once, the
+/// same one first.
+const STEPS: [&str; 3] = ["walk", "run", "crouch_walk"];
+
+/// How long one round of an animation with steps takes, in seconds.
+fn round_seconds(set: &AnimationSet, name: &str) -> Option<f64> {
+    STEPS.contains(&name).then(|| set.way(name).seconds)
 }
 
-impl Steps {
-    const ALL: [Self; 3] = [
-        Self::new("walk", 0.9, 1.33),
-        Self::new("run", 0.6, 8.13),
-        Self::new("crouch_walk", 0.6, 2.71),
-    ];
-
-    const fn new(name: &'static str, seconds: f64, speed: f64) -> Self {
-        Self {
-            name,
-            seconds,
-            speed,
+/// How many metres one round of what is playing covers. `None` without steps.
+fn round_metres(set: &AnimationSet, playing: impl Iterator<Item = Playing>) -> Option<f64> {
+    let (mut metres, mut whole) = (0.0, 0.0);
+    for playing in playing {
+        let share = f64::from(playing.share);
+        // It covers this much of those before it.
+        metres *= 1.0 - share;
+        whole *= 1.0 - share;
+        if STEPS.contains(&playing.clip.name) {
+            let steps = set.way(playing.clip.name);
+            metres += steps.seconds * steps.speed * share;
+            whole += share;
         }
     }
-
-    fn find(name: &str) -> Option<&'static Self> {
-        Self::ALL.iter().find(|steps| steps.name == name)
-    }
-
-    /// How many metres one round of what is playing covers. `None` without steps.
-    fn metres(playing: impl Iterator<Item = Playing>) -> Option<f64> {
-        let (mut metres, mut whole) = (0.0, 0.0);
-        for playing in playing {
-            let share = f64::from(playing.share);
-            // It covers this much of those before it.
-            metres *= 1.0 - share;
-            whole *= 1.0 - share;
-            if let Some(steps) = Self::find(playing.clip.name) {
-                metres += steps.seconds * steps.speed * share;
-                whole += share;
-            }
-        }
-        (whole > 0.0).then_some(metres / whole)
-    }
+    (whole > 0.0).then_some(metres / whole)
 }
 
-/// The speed that `climb` was made for, in metres a second, and how long it takes.
-const CLIMBING: f64 = 1.67;
-const CLIMB_SECONDS: f64 = 0.6;
 /// Swimmers move their arms and legs as if they climbed, but get further with it,
 /// in metres a round.
 const SWIM_METRES: f64 = 4.0;
@@ -184,6 +161,7 @@ fn ticks(seconds: f64) -> f64 {
 /// times are in seconds.
 #[derive(Clone, Debug)]
 pub struct Animations {
+    set: Arc<AnimationSet>,
     playback: Playback,
     /// When the last animation started.
     begun: f64,
@@ -200,15 +178,16 @@ pub struct Animations {
 
 impl Animations {
     /// What a stride says about a player who was not seen before.
-    pub fn new(stride: Stride, time: f64) -> Self {
+    pub fn new(set: &Arc<AnimationSet>, stride: Stride, time: f64) -> Self {
         let ago = |ticks: u8| time - f64::from(ticks) / f64::from(TICKS_PER_SECOND);
         let clip = CLIPS[usize::from(stride.clip)];
         let rounds = f64::from(stride.round) / ROUND;
-        Self::start(clip, ago(stride.landed), rounds, time)
+        Self::start(set, clip, ago(stride.landed), rounds, time)
     }
 
-    fn start(clip: Clip, landed: f64, rounds: f64, time: f64) -> Self {
+    fn start(set: &Arc<AnimationSet>, clip: Clip, landed: f64, rounds: f64, time: f64) -> Self {
         let mut new = Self {
+            set: Arc::clone(set),
             playback: Playback::new(clip, 0.0, time),
             begun: time,
             landed,
@@ -238,16 +217,17 @@ impl Animations {
             let from = self.times.0;
             // Where `step` expects it at the start of the way.
             let second = self.second(clip, from) + begun - from;
-            self.playback.play(clip, second, FADE, begun);
+            let fade = self.set.fade(self.playback.clip().name, clip.name);
+            self.playback.play(clip, second, fade, begun);
             self.begun = begun;
         }
     }
 
     /// How far an animation that starts now has to be.
     fn second(&self, clip: Clip, time: f64) -> f64 {
-        match (clip.name, Steps::find(clip.name)) {
-            (_, Some(steps)) => self.rounds * steps.seconds,
-            ("climb", _) => self.rounds * CLIMB_SECONDS,
+        match (clip.name, round_seconds(&self.set, clip.name)) {
+            (_, Some(seconds)) => self.rounds * seconds,
+            ("climb", _) => self.rounds * self.set.way("climb").seconds,
             ("jump", _) => time - self.landed,
             _ => time,
         }
@@ -265,12 +245,36 @@ impl Animations {
     fn set_speeds(&mut self, time: f64, rate: f64) {
         let climbs = self.playback.clip().name == "climb";
         let (steps_rate, climb_rate) = if climbs { (0.0, rate) } else { (rate, 0.0) };
-        self.playback
-            .set_speeds(time, |clip| match (clip.name, Steps::find(clip.name)) {
-                (_, Some(steps)) => steps_rate * steps.seconds,
-                ("climb", _) => climb_rate * CLIMB_SECONDS,
+        let set = &self.set;
+        self.playback.set_speeds(time, |clip| {
+            match (clip.name, round_seconds(set, clip.name)) {
+                (_, Some(seconds)) => steps_rate * seconds,
+                ("climb", _) => climb_rate * set.way("climb").seconds,
                 _ => 1.0,
-            });
+            }
+        });
+    }
+
+    /// The sounds of what happens on the way to the known place, and when. Of several
+    /// animations that fade into each other, only the one that can be seen best counts.
+    /// No moment belongs to two ways, so calling this once for each finds all of them
+    /// once.
+    pub fn events(&self) -> Vec<(f64, &str)> {
+        let (start, end) = self.times;
+        let mut found = Vec::new();
+        for (clip, [from, to], is_best) in self.playback.ways(start, end) {
+            let shown = self.set.way(clip.name);
+            let length = if clip.repeats { shown.seconds } else { 0.0 };
+            for event in &shown.events {
+                for second in animations::times(event.at, length, from, to) {
+                    let share = ((second - from) / (to - from)).clamp(0.0, 1.0);
+                    if is_best(share) {
+                        found.push((start + (end - start) * share, event.sound.as_str()));
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// What to show at a time on the way to the known place. If the time is later,
@@ -305,7 +309,7 @@ pub struct Gait {
 }
 
 impl Gait {
-    pub fn new(footing: Footing, ducked: bool, time: f64) -> Self {
+    pub fn new(set: &Arc<AnimationSet>, footing: Footing, ducked: bool, time: f64) -> Self {
         let mut new = Self {
             footing,
             ducked,
@@ -313,9 +317,9 @@ impl Gait {
             recent: [(0.0, time); 6],
             runs: false,
             fallen: 0.0,
-            animations: Animations::start(IDLE.clip, time, 0.0, time),
+            animations: Animations::start(set, IDLE.clip, time, 0.0, time),
         };
-        new.animations = Animations::start(new.clip(), time, 0.0, time);
+        new.animations = Animations::start(set, new.clip(), time, 0.0, time);
         new
     }
 
@@ -364,10 +368,15 @@ impl Gait {
         }
         next.animations.play(next.clip(), from);
         let round = match footing {
-            Footing::Ladder => Some(CLIMB_SECONDS * CLIMBING),
+            Footing::Ladder => {
+                let climb = next.animations.set.way("climb");
+                Some(climb.seconds * climb.speed)
+            }
             Footing::Water => Some(SWIM_METRES),
             Footing::Ground | Footing::Air => {
-                Steps::metres(next.animations.playback.at((from + to) / 2.0))
+                let animations = &next.animations;
+                let playing = animations.playback.at((from + to) / 2.0);
+                round_metres(&animations.set, playing)
             }
         };
         next.animations
@@ -418,8 +427,12 @@ const ROUND: f64 = 65_536.0;
 mod tests {
     use super::*;
 
+    fn set() -> Arc<AnimationSet> {
+        Arc::default()
+    }
+
     fn moved(footing: Footing, ducked: bool, by: Vec3) -> Playing {
-        let start = Gait::new(Footing::Ground, ducked, 5.0);
+        let start = Gait::new(&set(), Footing::Ground, ducked, 5.0);
         let next = start.next(footing, ducked, by, 0.0, 5.5);
         *next.animations.playing(5.5).last().unwrap()
     }
@@ -448,7 +461,7 @@ mod tests {
 
     /// The names after moving `by` in each thirtieth of a second.
     fn names(by: impl IntoIterator<Item = (Footing, Vec3)>) -> Vec<&'static str> {
-        let mut last = Gait::new(Footing::Ground, false, 0.0);
+        let mut last = Gait::new(&set(), Footing::Ground, false, 0.0);
         let times = (0..).map(|i| f64::from(i) / 30.0);
         let steps = by.into_iter().zip(times);
         let names = steps.map(|((footing, by), from)| {
@@ -487,7 +500,7 @@ mod tests {
     #[test]
     fn without_news_feet_stand_still_and_the_rest_goes_on() {
         // Climbs and then walks, so that both can be seen at once.
-        let climbs = Gait::new(Footing::Ladder, false, 5.0);
+        let climbs = Gait::new(&set(), Footing::Ladder, false, 5.0);
         let by = Vec3::X * 0.1;
         let walks = climbs.next(Footing::Ground, false, by, 0.0, 5.1);
         let (known, later) = (
@@ -505,7 +518,7 @@ mod tests {
         };
         assert_eq!((walk.clip.name, walk.seconds), ("walk", known[1].seconds));
 
-        let stands = Gait::new(Footing::Ground, false, 5.0);
+        let stands = Gait::new(&set(), Footing::Ground, false, 5.0);
         assert_eq!(stands.animations.playing(9.0)[0].seconds, 9.0);
     }
 
@@ -513,7 +526,7 @@ mod tests {
     /// interval, and both animations are at the same part of a round.
     #[test]
     fn walking_and_running_keep_their_steps_together() {
-        let mut last = Gait::new(Footing::Ground, false, 0.0);
+        let mut last = Gait::new(&set(), Footing::Ground, false, 0.0);
         let mut both = 0;
         for i in 0..60 {
             let (from, to) = (f64::from(i) / 30.0, f64::from(i + 1) / 30.0);
@@ -522,15 +535,14 @@ mod tests {
             last = last.next(Footing::Ground, false, by, 0.0, to);
             let rounds = |time| -> Vec<f64> {
                 let playing = last.animations.playing(time).into_iter();
-                let steps = playing.filter_map(|p| {
-                    let steps = Steps::find(p.clip.name)?;
-                    Some(p.seconds / steps.seconds)
-                });
+                let steps =
+                    playing.filter_map(|p| Some(p.seconds / round_seconds(&set(), p.clip.name)?));
                 steps.collect()
             };
             let (before, after) = (rounds(from), rounds(to));
             assert!(after.iter().all(|r| (r - after[0]).abs() < 1e-9));
-            let metres = Steps::metres(last.animations.playback.at((from + to) / 2.0)).unwrap();
+            let metres =
+                round_metres(&set(), last.animations.playback.at((from + to) / 2.0)).unwrap();
             let way = (after.last().unwrap() - before.last().unwrap()) * metres;
             assert!((way - f64::from(by.x)).abs() < 1e-6, "{way} in {i}");
             both += usize::from(after.len() > 1 && i > 10);
@@ -558,8 +570,8 @@ mod tests {
             .flat_map(|(i, doing)| vec![*doing; 9 + i % 4])
             .collect();
         let time = |snapshot: usize| snapshot as f64 / 30.0;
-        let mut gait = Gait::new(Ground, false, time(0));
-        let mut hears = Animations::new(gait.stride(), time(0));
+        let mut gait = Gait::new(&set(), Ground, false, time(0));
+        let mut hears = Animations::new(&set(), gait.stride(), time(0));
         let mut misses = None;
         let mut compared = 0;
         for (i, (footing, ducked, speed)) in doings.into_iter().enumerate() {
@@ -576,8 +588,8 @@ mod tests {
                     assert_eq!(a.clip, b.clip, "{i}");
                     assert!((a.share - b.share).abs() < 1e-6, "{i}: {a:?} {b:?}");
                     // Whole rounds of an animation look the same.
-                    let length = Steps::find(a.clip.name).map(|s| s.seconds);
-                    let length = length.or((a.clip.name == "climb").then_some(CLIMB_SECONDS));
+                    let length = round_seconds(&set(), a.clip.name);
+                    let length = length.or((a.clip.name == "climb").then_some(0.6));
                     let off = a.seconds - b.seconds;
                     let off = off - length.map_or(0.0, |length| (off / length).round() * length);
                     assert!(off.abs() < 1e-4, "{i}: {a:?} {b:?}");
@@ -591,7 +603,7 @@ mod tests {
             }
             let known = misses.take();
             let next = known.map_or_else(
-                || Animations::new(stride, to),
+                || Animations::new(&set(), stride, to),
                 |m: Animations| m.next(stride, to),
             );
             // What fades out may have been missed, but not what covers it.
@@ -611,5 +623,50 @@ mod tests {
     fn a_stride_without_an_animation_is_refused() {
         assert_eq!(Stride::from_bytes([7, 0, 0, 0]), None);
         assert_eq!(Stride::from_bytes([0; 4]), Some(Stride::default()));
+    }
+
+    /// Someone who walks, runs, stops, jumps and goes back, for clients with many and
+    /// with few pictures or snapshots a second.
+    #[test]
+    fn feet_touch_the_ground_once_at_any_rate() {
+        let mut set = AnimationSet::default();
+        let file = "[moves.walk]\nevents = [{ at = 0.0, sound = \"left\" }, { at = 0.45, sound = \"right\" }]
+            [moves.run]\nevents = [{ at = 0.0, sound = \"left\" }, { at = 0.3, sound = \"right\" }]";
+        set.change(file.as_bytes()).unwrap();
+        let set = Arc::new(set);
+        let doings = [2.0, 8.0, 0.0, 8.0, 3.0, -2.0];
+        let steps = |rate: usize| {
+            let mut gait = Gait::new(&set, Footing::Ground, false, 0.0);
+            let mut all: Vec<(f64, String)> = Vec::new();
+            for i in 0..doings.len() * 2 * rate {
+                let speed = doings[i / (2 * rate)];
+                let by = Vec3::X * speed / rate as f32;
+                let to = (i + 1) as f64 / rate as f64;
+                gait = gait.next(Footing::Ground, false, by, 0.0, to);
+                let events = gait.animations.events().into_iter();
+                all.extend(events.map(|(time, sound)| (time, sound.into())));
+            }
+            all
+        };
+        for rate in [60, 30, 20] {
+            let all = steps(rate);
+            // Forwards, the feet take turns.
+            let forwards: Vec<_> = all.iter().filter(|(time, _)| *time < 9.9).collect();
+            for two in forwards.windows(2) {
+                if two[0].0 < 6.0 && two[1].0 > 4.0 {
+                    continue; // Stood still meanwhile, and lifted a foot.
+                }
+                assert_ne!(two[0].1, two[1].1, "{rate}: {all:?}");
+                assert!(two[0].0 < two[1].0);
+            }
+            // About 52 metres, with 2.4 of them between two steps of a runner and 0.6
+            // of someone who walks.
+            assert!(
+                (27..=31).contains(&forwards.len()),
+                "{rate}: {}",
+                forwards.len()
+            );
+            assert!((5..=8).contains(&(all.len() - forwards.len())), "{all:?}");
+        }
     }
 }

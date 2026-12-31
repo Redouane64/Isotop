@@ -96,6 +96,34 @@ impl Playback {
         })
     }
 
+    /// The seconds of each animation at two times, and whether it is what can be seen
+    /// best at a share of the way between them.
+    pub fn ways(
+        &self,
+        from: f64,
+        to: f64,
+    ) -> impl Iterator<Item = (Clip, [f64; 2], impl Fn(f64) -> bool)> {
+        self.layers.iter().enumerate().map(move |(i, layer)| {
+            let seconds = [layer.second(from), layer.second(to)];
+            let is_best = move |share: f64| self.best(from + (to - from) * share) == i;
+            (layer.clip, seconds, is_best)
+        })
+    }
+
+    /// The position in `layers` of what covers the others most.
+    fn best(&self, time: f64) -> usize {
+        let (mut best, mut most, mut left) = (0, 0.0, 1.0);
+        for (i, layer) in self.layers.iter().enumerate().rev() {
+            // The first one is there even before it starts.
+            let share = if i == 0 { 1.0 } else { layer.share(time) };
+            if share * left > most {
+                (best, most) = (i, share * left);
+            }
+            left *= 1.0 - share;
+        }
+        best
+    }
+
     /// The last one that covers everything before it.
     fn first_visible(&self, time: f64) -> usize {
         let covers = |layer: &Layer| layer.share(time) >= 1.0;
@@ -135,9 +163,18 @@ impl Skeleton {
     /// that this skeleton doesn't have shows it at rest. The lowest bone stays as
     /// far from the ground as in the animations.
     pub fn mixed_pose(&self, playing: &[Playing]) -> Pose {
+        self.mixed_pose_of(playing, |name| name)
+    }
+
+    /// The same if the animations have other names here.
+    pub fn mixed_pose_of<'a>(
+        &self,
+        playing: &[Playing],
+        name_of: impl Fn(&'static str) -> &'a str,
+    ) -> Pose {
         let mut poses = playing.iter().map(|playing| {
             let mut animations = self.animations.iter();
-            let animation = animations.find(|a| a.name == playing.clip.name);
+            let animation = animations.find(|a| a.name == name_of(playing.clip.name));
             let second = animation.map_or(0.0, |a| playing.second(a.seconds()));
             (self.pose(animation, second), playing.share)
         });

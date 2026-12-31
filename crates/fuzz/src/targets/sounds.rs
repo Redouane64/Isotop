@@ -5,6 +5,7 @@
 
 use crate::{Shape, Target};
 use assets::{Asset, Sound};
+use audio_api::Stream;
 use std::time::Duration;
 
 const MIB: usize = 1 << 20;
@@ -79,6 +80,57 @@ pub const SOUND: Target = Target {
         };
         assert!(Sound::check(sound.rate, sound.samples.len()).is_ok());
         assert_eq!(sound.encode(), input);
+        true
+    },
+};
+
+/// Makes the checksums of a file fit again, or damaged ones would not get far.
+fn with_checksums(file: &[u8]) -> Vec<u8> {
+    let mut file = file.to_vec();
+    let mut at = 0;
+    while let Some(page) = file.get_mut(at..).filter(|page| page.len() >= 27) {
+        if !page.starts_with(b"OggS") {
+            at += 1;
+            continue;
+        }
+        let parts = usize::from(page[26]);
+        let content: usize = page
+            .iter()
+            .skip(27)
+            .take(parts)
+            .map(|n| usize::from(*n))
+            .sum();
+        let length = page.len().min(27 + parts + content);
+        page[22..26].fill(0);
+        let sum = page[..length].iter().fold(0u32, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte) << 24, |sum, _| {
+                (sum << 1) ^ if sum >> 31 == 1 { 0x04C1_1DB7 } else { 0 }
+            })
+        });
+        page[22..26].copy_from_slice(&sum.to_le_bytes());
+        at += length;
+    }
+    file
+}
+
+pub const MUSIC: Target = Target {
+    name: "music",
+    readers: &["music_ogg::Music::open", "music_ogg::codebooks::are_small"],
+    shape: Shape::Packet,
+    seeds: || vec![include_bytes!("../../../music_ogg/tests/beep.ogg").to_vec()],
+    max_len: 8192,
+    max_memory: 8 * MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(mut music) = music_ogg::Music::open(with_checksums(input).into()) else {
+            return false;
+        };
+        let mut samples = Vec::new();
+        for _ in 0..64 {
+            music.read(&mut samples);
+        }
+        music.rewind();
+        music.read(&mut samples);
         true
     },
 };

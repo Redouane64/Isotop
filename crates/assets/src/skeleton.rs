@@ -141,6 +141,63 @@ impl Skeleton {
         Pose(pose)
     }
 
+    /// Adds the animations of another skeleton, except those that this one has
+    /// itself. Its bones must hang together in the same way, but can have other
+    /// lengths, and it may lack some.
+    pub fn share(&mut self, from: &Self) -> Result<(), Mistake> {
+        let mut own: Vec<Option<u8>> = Vec::with_capacity(from.bones.len());
+        for bone in &from.bones {
+            let index = self.bones.iter().position(|b| b.name == bone.name);
+            let parent = bone
+                .parent
+                .map(|parent| &from.bones[usize::from(parent)].name);
+            if let Some(index) = index {
+                let here = self.bones[index].parent;
+                let here = here.map(|parent| &self.bones[usize::from(parent)].name);
+                if here != parent {
+                    return Err(Mistake::with_fix(
+                        format!("has the bone {} in another place", bone.name),
+                        "use the same skeleton for both models",
+                    ));
+                }
+            }
+            own.push(index.map(|index| index as u8));
+        }
+        if own.iter().all(Option::is_none) {
+            return Err("has no bone with a name that both know".into());
+        }
+        let is_new = |animation: &&Animation| {
+            let mut all = self.animations.iter();
+            all.all(|other| other.name != animation.name)
+        };
+        let mut added = Vec::new();
+        for animation in from.animations.iter().filter(is_new) {
+            let tracks = animation.tracks.iter().filter_map(|track| {
+                let bone = own[usize::from(track.bone)]?;
+                let mut track = Track {
+                    bone,
+                    ..track.clone()
+                };
+                if let Values::Position(places) = &mut track.values {
+                    let (to, from) = (&self.bones[usize::from(bone)], from.bones.iter());
+                    let from = from.into_iter().find(|bone| bone.name == to.name)?;
+                    let off = to.rest.position - from.rest.position;
+                    places.iter_mut().for_each(|place| *place += off);
+                }
+                Some(track)
+            });
+            added.push(Animation {
+                name: animation.name.clone(),
+                tracks: tracks.collect(),
+            });
+        }
+        let mut new = self.clone();
+        new.animations.extend(added);
+        new.check()?;
+        *self = new;
+        Ok(())
+    }
+
     /// `Pose::matrices` of `pose`, for a single animation.
     pub fn matrices(&self, animation: Option<&Animation>, seconds: f32) -> Vec<Mat4> {
         self.pose(animation, seconds).matrices(self)
@@ -568,6 +625,40 @@ mod tests {
             let (y, x) = (FRAC_PI_2 / 3.0).sin_cos();
             assert_hand(&skeleton, 1.0, [2.0 * x, 2.0 * y, 0.0]);
         }
+    }
+
+    #[test]
+    fn a_skeleton_lends_its_animations_to_one_with_other_lengths() {
+        let turns = vec![Quat::IDENTITY, Quat::from_rotation_z(FRAC_PI_2)];
+        let turn = Track {
+            bone: 1,
+            ..track(false, &[0.0, 1.0], Values::Rotation(turns))
+        };
+        let stretch = Track {
+            bone: 1,
+            ..track(false, &[0.0], Values::Position(vec![Vec3::X * 1.5]))
+        };
+        let lender = arm(vec![turn, stretch]);
+        let mut long = arm(vec![]);
+        long.animations.clear();
+        long.bones[1].rest.position = Vec3::X * 2.0;
+        long.bones[1].to_bone = Mat4::from_translation(-Vec3::X * 2.0);
+        long.share(&lender).unwrap();
+        // Its elbow is 0.5 m further out than at rest, as that of the lender.
+        let pose = long.pose(long.animations.first(), 1.0);
+        let hand = pose.attachment(&long, "hand").unwrap().w_axis.truncate();
+        assert!(hand.distance(Vec3::new(2.5, 1.0, 0.0)) < 1e-5, "{hand}");
+        // What it has already stays its own.
+        let before = long.clone();
+        long.share(&arm(vec![])).unwrap();
+        assert_eq!(long, before);
+        let mut other = lender.clone();
+        other.bones[1].parent = None;
+        other.animations[0].name = "other".into();
+        assert!(long.share(&other).unwrap_err().message.contains("lower"));
+        other.bones.iter_mut().for_each(|bone| bone.name += "2");
+        assert!(long.share(&other).is_err());
+        assert_eq!(long, before);
     }
 
     /// Each needs its place in memory, even with a single value.

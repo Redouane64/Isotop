@@ -14,8 +14,8 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds, Effects and Texts when there
-//!                         are any
+//!            <------------   Snapshot, and Sounds, Effects, Texts, Items and Music when
+//!                         there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -27,14 +27,15 @@
 //! every version, so that different versions can tell each other so.
 
 use crate::gait::Stride;
+use animations::Act;
 use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{Effect, EffectKind, MAX_SOUNDS, ScreenPlace, ScreenText, Sound};
+use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound, Track};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 13;
+pub const VERSION: u16 = 14;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -43,7 +44,13 @@ pub const MAX_PLAYERS: usize = 32;
 pub const MAX_COMMANDS: usize = 16;
 pub const MAX_NAME: usize = 64;
 /// Movers in one snapshot. More would not fit beside a full server's players.
-pub const MAX_MOTIONS: usize = 10;
+pub const MAX_MOTIONS: usize = 8;
+/// Things in one snapshot that players carry.
+pub const MAX_CARRIED: usize = 8;
+/// Actions of players in one snapshot.
+pub const MAX_DOINGS: usize = 8;
+/// Stands for the player who gets a snapshot. Nobody else has this number.
+pub const YOU: u8 = u8::MAX;
 /// Pressed buttons in one snapshot, for the same reason.
 pub const MAX_PRESSES: usize = 4;
 /// Effects in one packet. More messages of the greatest length would not fit.
@@ -110,6 +117,19 @@ pub enum ToClient {
         tick: u32,
         texts: Vec<(ScreenPlace, ScreenText)>,
     },
+    /// What each player holds, by `Other::id`, or `YOU`. Who holds nothing is not in it.
+    /// The one with the latest tick counts.
+    Items {
+        session: u64,
+        tick: u32,
+        items: Vec<(u8, Item)>,
+    },
+    /// What plays now. The one with the latest tick counts.
+    Music {
+        session: u64,
+        tick: u32,
+        track: Option<Track>,
+    },
     Bye {
         session: u64,
     },
@@ -137,6 +157,21 @@ pub struct Snapshot {
     pub presses: Vec<(u16, u8)>,
     /// The mover that the use key would reach now, or that this player holds.
     pub usable: Option<u16>,
+    /// The movers that players carry, and the `Other::id` of each player, or `YOU`.
+    /// They are not in the way of anyone.
+    pub carried: Vec<(u16, u8)>,
+    /// What some of the players did last, such as reloading. Who never did anything is
+    /// not sent, and more than fit take turns.
+    pub doings: Vec<Doing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Doing {
+    /// `Other::id`, or `YOU`.
+    pub player: u8,
+    pub act: Act,
+    /// How many snapshots before this one it began, or the most that fits.
+    pub ago: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -384,6 +419,8 @@ const SERVER_BYE: u8 = 132;
 const SOUNDS: u8 = 133;
 const EFFECTS: u8 = 134;
 const TEXTS: u8 = 135;
+const ITEMS: u8 = 136;
+const MUSIC: u8 = 137;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -417,7 +454,10 @@ impl ToServer {
                             .u8(c.side as u8)
                             .f32(c.yaw)
                             .f32(c.pitch)
-                            .u8(u8::from(c.jump) | u8::from(c.duck) << 1 | u8::from(c.use_key) << 2)
+                            .u8(u8::from(c.jump)
+                                | u8::from(c.duck) << 1
+                                | u8::from(c.use_key) << 2
+                                | u8::from(c.fire) << 3)
                     })
                     .0
             }
@@ -453,7 +493,7 @@ impl ToServer {
                 for _ in 0..count {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(7)?;
+                    let flags = r.flags(15)?;
                     commands.push(Command {
                         forward,
                         side,
@@ -462,6 +502,7 @@ impl ToServer {
                         jump: flags & 1 != 0,
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
+                        fire: flags & 8 != 0,
                     });
                 }
                 Self::Input {
@@ -524,7 +565,18 @@ impl ToClient {
                 let w = w.u8(snapshot.presses.len() as u8);
                 let presses = snapshot.presses.iter();
                 let w = presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago));
-                w.u16(snapshot.usable.unwrap_or(NO_MOVER)).0
+                let w = w.u16(snapshot.usable.unwrap_or(NO_MOVER));
+                let w = w.u8(snapshot.carried.len() as u8);
+                let carried = snapshot.carried.iter();
+                let w = carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by));
+                let w = w.u8(snapshot.doings.len() as u8);
+                let doings = snapshot.doings.iter();
+                doings
+                    .fold(w, |w, doing| {
+                        let Act { action, number } = doing.act;
+                        w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
+                    })
+                    .0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -553,6 +605,24 @@ impl ToClient {
                     w.u8(*place as u8).text(text.as_str())
                 };
                 texts.iter().fold(w, add).0
+            }
+            Self::Items {
+                session,
+                tick,
+                items,
+            } => {
+                let w = Writer::new(ITEMS).u64(*session).u32(*tick);
+                let w = w.u8(items.len() as u8);
+                let items = items.iter();
+                items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
+            }
+            Self::Music {
+                session,
+                tick,
+                track,
+            } => {
+                let name = track.as_ref().map_or("", Track::name);
+                Writer::new(MUSIC).u64(*session).u32(*tick).text(name).0
             }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
@@ -628,6 +698,23 @@ impl ToClient {
                     off_ladder: flags & 8 != 0,
                 };
                 let usable = Some(r.u16()?).filter(|mover| *mover != NO_MOVER);
+                let count = r.count(MAX_CARRIED)?;
+                let mut carried = Vec::with_capacity(count);
+                for _ in 0..count {
+                    carried.push((r.u16()?, r.u8()?));
+                }
+                let count = r.count(MAX_DOINGS)?;
+                let mut doings = Vec::with_capacity(count);
+                for _ in 0..count {
+                    doings.push(Doing {
+                        player: r.u8()?,
+                        act: Act {
+                            action: r.u8()?,
+                            number: r.u8()?,
+                        },
+                        ago: r.u8()?,
+                    });
+                }
                 Self::Snapshot {
                     session,
                     snapshot: Snapshot {
@@ -638,6 +725,8 @@ impl ToClient {
                         motions,
                         presses,
                         usable,
+                        carried,
+                        doings,
                     },
                 }
             }
@@ -692,6 +781,28 @@ impl ToClient {
                     texts,
                 }
             }
+            ITEMS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_PLAYERS)?;
+                let mut items = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (id, item) = (r.u8()?, Item::new(r.text(Item::MAX_NAME)?));
+                    items.push((id, item.map_err(|_| Invalid::Malformed)?));
+                }
+                Self::Items {
+                    session,
+                    tick,
+                    items,
+                }
+            }
+            MUSIC => Self::Music {
+                session: r.u64()?,
+                tick: r.u32()?,
+                track: match r.text(Track::MAX_NAME)? {
+                    "" => None,
+                    name => Some(Track::new(name).map_err(|_| Invalid::Malformed)?),
+                },
+            },
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -712,6 +823,7 @@ mod tests {
             jump: n.is_multiple_of(2),
             duck: n.is_multiple_of(3),
             use_key: n.is_multiple_of(5),
+            fire: n.is_multiple_of(7),
         }
     }
 
@@ -774,6 +886,17 @@ mod tests {
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                     usable: Some(3),
+                    carried: (0..MAX_CARRIED as u16).map(|id| (id, YOU)).collect(),
+                    doings: (0..MAX_DOINGS as u8)
+                        .map(|id| Doing {
+                            player: id,
+                            act: Act {
+                                action: id,
+                                number: 200,
+                            },
+                            ago: 255,
+                        })
+                        .collect(),
                 },
             },
             ToClient::Sounds {
@@ -794,6 +917,23 @@ mod tests {
                 session: 1,
                 tick: 9,
                 texts: Vec::new(),
+            },
+            ToClient::Items {
+                session: 1,
+                tick: 7,
+                items: (0..MAX_PLAYERS as u8)
+                    .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
+                    .collect(),
+            },
+            ToClient::Music {
+                session: 1,
+                tick: 7,
+                track: Some(Track::new(&"m".repeat(Track::MAX_NAME)).unwrap()),
+            },
+            ToClient::Music {
+                session: 1,
+                tick: 8,
+                track: None,
             },
             ToClient::Bye { session: 3 },
         ]

@@ -14,6 +14,7 @@ use physics_api::{Command, PlayerState};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
@@ -43,6 +44,7 @@ fn stand_still() -> Vec<Move> {
         jump: false,
         duck: false,
         use_key: false,
+        fire: false,
     }]
 }
 
@@ -77,6 +79,9 @@ pub struct Move {
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
     use_key: bool,
+    /// Holds the left mouse button, which throws what the player carries.
+    #[serde(default)]
+    fire: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -151,11 +156,14 @@ impl Game {
             entity_types: std::mem::take(&mut loaded.entity_types),
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
-        server.set_player_body(Body::load(&loaded.assets));
+        let body = Body::load(&loaded.assets);
+        let animations = Arc::clone(body.animations());
+        server.set_player_body(body);
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
+        session.set_animations(animations);
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.
@@ -195,6 +203,7 @@ impl Game {
             jump: held.jump,
             duck: held.duck,
             use_key: held.use_key,
+            fire: held.fire,
         };
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;

@@ -127,6 +127,23 @@ shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1
     --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
 shot --folder test-level --output hitboxes.png --hitboxes --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
+# Takes the smaller box of the yard, and turns around with it.
+shot --folder test-level --output carrying.png --position '[-7.3, 1.6, 1.6]' --facing 215 --pitch -8 --moves '[
+    { "seconds": 0.45, "forward": 1, "facing": 90 },
+    { "seconds": 1.1, "forward": 1, "facing": 0 },
+    { "seconds": 0.33, "forward": 1, "facing": -40 },
+    { "seconds": 0.5 },
+    { "seconds": 0.55, "forward": 1, "facing": 0 },
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "facing": 0, "pitch": -45, "use": true },
+    { "seconds": 0.8, "facing": 70, "pitch": -10 }
+]'
+shot --folder test-level --output held-item.png --position '[-23.2, -1.0, 1.6]' --facing 157 --pitch -6 --moves '[
+    { "seconds": 0.3, "facing": 180, "pitch": -5 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.6 },
+    { "seconds": 0.5, "facing": -10 }
+]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },

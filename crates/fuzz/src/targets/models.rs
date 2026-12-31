@@ -4,6 +4,7 @@
 //! Models: files from Blender, and what they are converted to.
 
 use crate::{Shape, Target};
+use animations::{Act, Acts, AnimationSet};
 use assets::{
     Animation, Asset, Attachment, Bone, Importers, Model, Skeleton, Skin, Texture, Track,
     Transform, Values,
@@ -367,6 +368,8 @@ fn check_hitboxes(model: &Model) {
         yaw: 1.0,
         ducked: false,
         animations: vec![IDLE],
+        acting: Vec::new(),
+        item: None,
     };
     let (from, to) = (Vec3::new(-9.0, 0.1, 1.0), Vec3::new(9.0, 0.1, 1.0));
     for (from, to) in [(from, to), (Vec3::Z, Vec3::Z), (from * 1e30, to * 1e30)] {
@@ -427,6 +430,83 @@ pub const HITBOXES: Target = Target {
             assert!(far.max_element() <= MAX_POSITION);
         }
         assert_eq!(body.places_in(None).len(), body.hitboxes().len());
+        true
+    },
+};
+
+/// The other text file beside a model.
+pub const ANIMATIONS: Target = Target {
+    name: "animations",
+    readers: &[
+        "animations::AnimationSet::change",
+        "animations::file::changed",
+    ],
+    shape: Shape::Text(&[
+        "=",
+        "[",
+        "]",
+        "{",
+        "}",
+        ",",
+        "[moves.walk]",
+        "[actions.wave]",
+        "share",
+        "animation",
+        "speed",
+        "fade",
+        "fade_from",
+        "bones",
+        "repeats",
+        "events",
+        "at",
+        "sound",
+        "\"low\"",
+        "\"models/a.glb\"",
+        "true",
+        "0.5",
+        "nan",
+        "inf",
+        "-1",
+        "1e400",
+        "9223372036854775808",
+    ]),
+    seeds: || {
+        let all = "share = [ \"models/a.glb\" ]\n[moves.run]\nspeed = 6\nfade = 0.1\n\
+                   fade_from = { idle = 0.05 }\nevents = [ { at = 0.3 , sound = \"step\" } ]\n\
+                   [actions.wave]\nanimation = \"sway\"\nbones = [ \"high\" ]\nrepeats = true\n\
+                   events = [ { at = 0 , sound = \"rattle\" } ]\n";
+        vec![all.into(), "[actions.sway]\n".into()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let mut set = AnimationSet::default();
+        if let Err(error) = set.change(input) {
+            assert_eq!(set, AnimationSet::default());
+            assert!(!error.message.is_empty() && error.message.chars().count() <= 700);
+            assert!(!error.message.contains(char::is_control));
+            return false;
+        }
+        let model = moving();
+        let skeleton = model.skeleton.as_ref().expect("it moves");
+        set.fit(skeleton);
+        let mut acts = Acts::default();
+        for number in 1..=4 {
+            let time = f64::from(number) * 0.1;
+            acts.begin(
+                Act {
+                    action: number,
+                    number,
+                },
+                time,
+            );
+            let acting = acts.at(&set, time + 0.05);
+            for place in set.pose(skeleton, &[IDLE], &acting).places(skeleton) {
+                assert!(place.is_finite());
+            }
+        }
+        assert!(acts.events(&set, 0.0, 9.0).len() < 1000);
         true
     },
 };

@@ -188,7 +188,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let settings = input.quality.into();
     let contents = Contents::load(&loaded.map, &loaded.assets, settings, |_| true);
     let contents = contents.map_err(Error::failed)?;
-    let scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
+    let mut scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
 
     let outlines = match input.hitboxes {
         true => {
@@ -218,6 +218,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     for done in 0..=input.moves.len() {
         if let Some(game) = &game {
             now.follow(game);
+            scene
+                .load_items(renderer.as_mut(), &loaded.assets, now.figure.as_slice())
+                .map_err(Error::failed)?;
         }
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
             let shot = &shots[i].2;

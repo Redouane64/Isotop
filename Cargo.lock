@@ -107,6 +107,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "animations"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "glam",
+ "project",
+ "serde",
+ "tracing",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -193,6 +204,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "benchmarks"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "audio_api",
  "audio_mixer",
@@ -317,6 +329,12 @@ dependencies = [
  "quote",
  "syn 3.0.12",
 ]
+
+[[package]]
+name = "byteorder"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "calloop"
@@ -1009,7 +1027,9 @@ dependencies = [
 name = "fuzz"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
+ "audio_api",
  "commands",
  "content",
  "game_client",
@@ -1028,6 +1048,7 @@ dependencies = [
  "model_gltf",
  "model_reduce",
  "modules",
+ "music_ogg",
  "net_api",
  "net_memory",
  "net_noise",
@@ -1054,6 +1075,7 @@ dependencies = [
 name = "game_client"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "audio_api",
  "camera_api",
@@ -1103,6 +1125,7 @@ dependencies = [
 name = "game_server"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "game_shared",
  "getrandom 0.3.4",
  "glam",
@@ -1124,6 +1147,7 @@ dependencies = [
 name = "game_shared"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "glam",
  "net_api",
@@ -1335,6 +1359,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "hitboxes"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "game_shared",
  "glam",
@@ -1405,6 +1430,7 @@ dependencies = [
 name = "isotope_editor"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "camera_api",
  "cameras",
@@ -1435,6 +1461,7 @@ dependencies = [
  "platform_winit",
  "png",
  "project",
+ "pushables",
  "render_api",
  "render_gl",
  "render_soft",
@@ -1453,6 +1480,7 @@ dependencies = [
 name = "isotope_game"
 version = "0.1.0"
 dependencies = [
+ "animations",
  "assets",
  "audio_api",
  "audio_mixer",
@@ -1472,6 +1500,7 @@ dependencies = [
  "mechanisms",
  "model_gltf",
  "modules",
+ "music_ogg",
  "net_api",
  "net_memory",
  "net_noise",
@@ -1483,6 +1512,7 @@ dependencies = [
  "platform_winit",
  "png",
  "project",
+ "pushables",
  "render_api",
  "render_gl",
  "render_soft",
@@ -1515,6 +1545,7 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "project",
+ "pushables",
  "script_luau",
  "texture_png",
  "tracing",
@@ -1647,6 +1678,17 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "lewton"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
+dependencies = [
+ "byteorder",
+ "ogg",
+ "tinyvec",
+]
 
 [[package]]
 name = "libc"
@@ -1929,6 +1971,16 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "music_ogg"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "lewton",
+ "modules",
+ "ogg",
 ]
 
 [[package]]
@@ -2351,6 +2403,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2631,6 +2692,17 @@ dependencies = [
  "serde_spanned",
  "sha2",
  "toml_edit",
+]
+
+[[package]]
+name = "pushables"
+version = "0.1.0"
+dependencies = [
+ "game_server",
+ "map_text",
+ "modules",
+ "physics_api",
+ "world",
 ]
 
 [[package]]
@@ -3332,6 +3404,12 @@ checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
