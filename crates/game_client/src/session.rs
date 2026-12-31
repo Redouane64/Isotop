@@ -556,6 +556,12 @@ impl Session {
         self.world.as_ref()?.arms.gun.as_ref()
     }
 
+    /// The weapon that this player has, and its state as predicted. `None` also if this
+    /// client doesn't know the weapon.
+    pub fn armed(&self) -> Option<(&Weapon, &OwnGun)> {
+        self.world.as_ref()?.arms.armed()
+    }
+
     /// The number of the last command that this player gave. An update doesn't always
     /// need one.
     pub fn last_command(&self) -> u32 {

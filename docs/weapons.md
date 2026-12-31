@@ -1,10 +1,6 @@
 # Weapons
 
-Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. [Issue 38](https://github.com/Redouane64/Isotop/issues/38) has what is still missing:
-
-- Projectiles and thrown things don't fly yet. Their weapons fire, but nothing comes out.
-- The screen does not show the ammunition.
-- Players have no health. A [script](#hits) decides what a hit does.
+Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. Players have no health yet, so a [script](#hits) decides what a hit does.
 
 A weapon is a text file in the folder `weapons` of a [project](projects.md). This is a complete one, `weapons/pistol.toml`:
 
@@ -92,6 +88,12 @@ end
 A player has one weapon at a time. [`player_arm`](script-functions.md#player_arm) replaces the one from before, and its ammunition is gone. The server reads the files when it starts. One with a mistake is left out. The log says why, and so does `isotope-editor compile-map`.
 
 While players carry something, they can't fire or reload. The left mouse button throws it.
+
+## Ammunition on the screen
+
+The bottom right of the screen shows what is in the magazine and the spare, such as "12 / 36". It is darker during a reload. A melee weapon shows nothing.
+
+A [text of a script](scripts.md#players) at the bottom right moves up to make room.
 
 ## Hits
 

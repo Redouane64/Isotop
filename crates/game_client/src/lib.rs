@@ -409,7 +409,9 @@ impl App for Client {
                     let is_held = self.held.contains(&USE_KEY);
                     views::use_hint(&mut self.ui, screen, is_held);
                 }
-                views::texts(&mut self.ui, screen, self.session.texts());
+                let gun = views::loaded_gun(&self.session);
+                let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
+                views::texts(&mut self.ui, screen, self.session.texts(), taken);
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
                 if let Some(physics) = self.session.physics() {
@@ -441,7 +443,8 @@ impl App for Client {
                 self.flights.follow(&self.session, now);
                 scene.load_projectiles(renderer.as_mut(), &self.assets, &self.flights)?;
                 let item = own_figure.item.as_ref();
-                self.hands.follow(item, self.yaw, self.pitch, now);
+                self.hands
+                    .follow(item, self.session.armed(), self.yaw, self.pitch, now);
                 let held = scene.held_draws(&self.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
                 let scene = &*scene;

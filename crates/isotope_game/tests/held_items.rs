@@ -65,7 +65,7 @@ impl Studio {
         let item = Item::new("wrench").unwrap();
         let mut hands = Hands::default();
         for second in 0..2 {
-            hands.follow(Some(&item), 0.0, 0.0, Duration::from_secs(second));
+            hands.follow(Some(&item), None, 0.0, 0.0, Duration::from_secs(second));
         }
         let figure = Figure {
             position: Vec3::ZERO,
@@ -151,8 +151,8 @@ fn it_is_drawn_once_with_every_camera() {
     assert_eq!(count(&others), vec![1; held.len()]);
 
     let much_later = Duration::from_secs(9);
-    studio.hands.follow(None, 0.0, 0.0, much_later);
-    studio.hands.follow(None, 0.0, 0.0, much_later * 2);
+    studio.hands.follow(None, None, 0.0, 0.0, much_later);
+    studio.hands.follow(None, None, 0.0, 0.0, much_later * 2);
     assert!(studio.draws(&FIRST_PERSON, 0.0)[0].is_empty());
 }
 

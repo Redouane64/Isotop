@@ -88,8 +88,8 @@ pub fn start(
         assets.watch()?;
     }
     let cameras = cameras(registry, &options.maps)?;
-    let weapons = options.maps.weapons().0;
     let maps = Rc::new(options.maps);
+    let (weapons, _) = maps.weapons();
     let mut companion: Option<Companion> = None;
     let (transport, server) = if let Some(connect) = &options.connect {
         let OnlineNetwork(network) = registry.take()?;

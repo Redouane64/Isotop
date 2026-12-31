@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
 use ui::{Font, Ui};
+use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
@@ -252,7 +253,8 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             game.play(held, |session, command, time| {
                 let figure = session.own_figure(time, command.yaw);
                 let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
-                now.hands.follow(item, command.yaw, command.pitch, time);
+                now.hands
+                    .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
                 now.flights.follow(session, time);
                 now.pieces
@@ -302,6 +304,8 @@ struct Now {
     flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    /// The weapon of the player, if it needs ammunition.
+    gun: Option<Gun>,
     /// Whether the use key is held, if it reaches something.
     usable: Option<bool>,
     /// By the clock of the effects.
@@ -324,6 +328,7 @@ impl Now {
             flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            gun: None,
             usable: None,
             clock: Duration::ZERO,
         })
@@ -346,6 +351,7 @@ impl Now {
         self.movers = game.session.movers(now);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
+        self.gun = views::loaded_gun(&game.session);
         self.figure = game.session.own_figure(now, self.yaw);
     }
 }
@@ -411,7 +417,10 @@ fn take(
             if let Some(is_held) = now.usable {
                 views::use_hint(ui, screen, is_held);
             }
-            views::texts(ui, screen, &now.texts);
+            let taken = now
+                .gun
+                .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
+            views::texts(ui, screen, &now.texts, taken);
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }

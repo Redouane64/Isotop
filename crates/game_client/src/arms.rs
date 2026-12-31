@@ -57,6 +57,13 @@ impl Arms {
         self.weapon.as_ref().map(|(name, _)| name.as_str())
     }
 
+    /// The weapon and its state, once both are known.
+    pub fn armed(&self) -> Option<(&Weapon, &OwnGun)> {
+        let (name, arming) = self.weapon.as_ref()?;
+        let gun = self.gun.as_ref().filter(|gun| gun.arming == *arming)?;
+        Some((self.known.get(name)?, gun))
+    }
+
     /// Goes back to what the server knew in this tick.
     pub fn confirm(&mut self, tick: u32, gun: Option<OwnGun>, carries: bool) {
         self.tick = tick;
