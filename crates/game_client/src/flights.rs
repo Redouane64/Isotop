@@ -14,7 +14,7 @@ use world::{Item, Path, ProjectileId};
 
 /// Of one thing. More never happen between what is shown and what is known.
 const MAX_PATHS: usize = 32;
-/// A server has fewer at once, with those that ended lately.
+/// Far more than fly at once. The rest is for those that ended lately.
 const MAX_FLIGHTS: usize = 256;
 /// The server tells of everything once in a second. What it has not told of for this
 /// long, in ticks, is gone.
@@ -117,7 +117,10 @@ impl Flights {
     /// `now` is the tick of the newest snapshot.
     pub fn hear(&mut self, now: u32, id: ProjectileId, flight: Flight) {
         if !self.0.contains_key(&id) && self.0.len() >= MAX_FLIGHTS {
-            self.0.pop_first();
+            // The oldest, but of what still flies only if there is nothing else.
+            let over = self.0.iter().find(|(_, known)| known.end.is_some());
+            let oldest = over.or(self.0.first_key_value()).map(|(id, _)| *id);
+            oldest.and_then(|id| self.0.remove(&id));
         }
         let known = self.0.entry(id).or_default();
         known.heard = now;
@@ -201,6 +204,37 @@ mod tests {
             assert!((turned * Vec3::Z).z > -1e-5, "{way} is upside down");
         }
         assert_eq!(ahead(Vec3::ZERO), None);
+    }
+
+    #[test]
+    fn many_that_ended_hide_nothing_that_still_flies() {
+        let mut flights = Flights::default();
+        let path = Path {
+            from: Vec3::ZERO,
+            velocity: Vec3::X,
+            fall: 0.0,
+            start: 0,
+            part: 0,
+        };
+        for number in 0..2 * MAX_FLIGHTS as u32 {
+            let path = Flight::Path {
+                path,
+                model: Item::new("a").unwrap(),
+                bounces: false,
+            };
+            flights.hear(0, ProjectileId(number), path);
+            if number > 0 {
+                let end = Flight::End {
+                    tick: 1,
+                    part: 0,
+                    explosion: None,
+                };
+                flights.hear(0, ProjectileId(number), end);
+            }
+        }
+        assert_eq!(flights.0.len(), MAX_FLIGHTS);
+        let shown: Vec<_> = flights.at(1.0).iter().map(|seen| seen.id).collect();
+        assert_eq!(shown, [ProjectileId(0)]);
     }
 
     #[test]
