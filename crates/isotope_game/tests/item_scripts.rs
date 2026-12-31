@@ -394,6 +394,8 @@ fn an_item_finds_a_player_who_runs_as_its_holder_sees_them() {
         let players = (0..2).map(|_| (Box::new(network.endpoint()) as Box<dyn Transport>, true));
         let players = players.collect();
         let mut game = Game::new(network, "pointer", players);
+        // The simple figure, whose chest stays at the same height.
+        game.server.set_player_body(hitboxes::Body::default());
         game.play(30, &[], |i, _| if i == 1 { run } else { LOOK });
         game.play(6, &["ring"], |i, seen| {
             if i == 1 {
