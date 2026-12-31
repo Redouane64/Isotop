@@ -872,6 +872,7 @@ dependencies = [
 name = "editor_api"
 version = "0.1.0"
 dependencies = [
+ "commands",
  "egui",
  "glam",
  "map_api",
@@ -1746,6 +1747,7 @@ dependencies = [
  "png",
  "programs",
  "project",
+ "project_texts",
  "pushables",
  "render_api",
  "render_gl",
@@ -3092,6 +3094,16 @@ dependencies = [
  "serde_spanned",
  "sha2",
  "toml_edit",
+]
+
+[[package]]
+name = "project_texts"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "editor_api",
+ "modules",
+ "serde_json",
 ]
 
 [[package]]

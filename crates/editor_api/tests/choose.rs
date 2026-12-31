@@ -79,6 +79,7 @@ impl Window {
             entity_types: &types,
             groups: &[],
             library: &self.library,
+            files: &(),
             visible_marks: &(),
         };
         let (chosen, mut is_new) = (&mut self.chosen, false);

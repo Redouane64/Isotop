@@ -7,6 +7,7 @@
 mod acts;
 mod bars;
 mod docking;
+mod files;
 mod flat;
 mod follow;
 mod guides;
@@ -32,6 +33,7 @@ use crate::view::{Eyes, Wanted};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
+use files::ProjectFiles;
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
@@ -192,6 +194,7 @@ struct Shown {
     play_menu: PlayMenu,
     menus: Menus,
     pictures: Pictures,
+    files: ProjectFiles,
     marks: Marks,
 }
 
@@ -228,6 +231,8 @@ enum Ask {
     /// A command that needs only the name of the map.
     Run(&'static str),
     RunWith(Request),
+    /// The same for a panel of a module, by its number.
+    RunFor(usize, Request),
     /// The menu entry of a module, by its number.
     OfModule(usize),
     Open(String),
@@ -378,6 +383,7 @@ impl Editor {
                 play_menu: PlayMenu::default(),
                 menus: Menus::default(),
                 pictures: Pictures::default(),
+                files: ProjectFiles::default(),
                 marks,
             },
             scene: None,
@@ -451,6 +457,7 @@ impl Editor {
         let mut is_new = false;
         if self.checked_at.is_none_or(|at| now >= at + CHECK) {
             self.checked_at = Some(now);
+            let has_new_files = self.check_files();
             let checked = self.check();
             let failed_before = std::mem::replace(&mut self.has_failed, checked.is_err());
             is_new = match checked {
@@ -465,10 +472,12 @@ impl Editor {
                     replace(&mut self.shown.broken, Some(error.to_string()))
                 }
             };
+            is_new |= has_new_files;
             self.keep();
         }
         is_new |= self.follow_trial();
         is_new |= self.shown.pictures.follow();
+        is_new |= self.shown.files.follow();
         Ok(self.follow()? || is_new)
     }
 
@@ -759,7 +768,12 @@ impl Editor {
             input,
             confirmed: false,
         };
-        match self.commands.run(&mut self.context, call) {
+        let result = self.commands.run(&mut self.context, call);
+        self.show_result(command, result);
+    }
+
+    fn show_result(&mut self, command: &str, result: Result<Value, Error>) {
+        match result {
             Ok(result) => self.shown.result = Some((command.into(), format!("{result:#}"))),
             Err(error) => self.shown.refused = Some(error.to_string()),
         }
@@ -789,6 +803,7 @@ impl Editor {
         self.shown.maps.clear();
         self.shown.project = Some(project);
         self.shown.pictures = Pictures::default();
+        self.shown.files = ProjectFiles::default();
         self.set_title(window);
         Ok(())
     }
@@ -834,6 +849,7 @@ impl Editor {
                 self.run(command, input);
             }
             Ask::RunWith(Request { command, input }) => self.run(&command, input),
+            Ask::RunFor(panel, request) => self.run_for(panel, request),
             Ask::OfModule(entry) => {
                 let entry = &self.added.menu.0[entry];
                 let Request { command, input } = (entry.request)(&self.shown.open());
@@ -1046,6 +1062,7 @@ impl App for Editor {
         let (mut all_views, mut behind) = (egui::Rect::NOTHING, Vec::new());
         self.egui.show(renderer, size, scale, now, |ui| {
             shown.pictures.upload(ui.ctx());
+            shown.files.upload(ui.ctx());
             if shown.project.is_none() {
                 return shown.start_page(ui, &mut asks);
             }
@@ -1063,7 +1080,8 @@ impl App for Editor {
                     let panel = &mut added.panels.0[i];
                     let mut requests = Vec::new();
                     list.show(ui, |ui| panel.draw(ui, &shown.open(), &mut requests));
-                    asks.extend(requests.into_iter().map(Ask::RunWith));
+                    let requests = requests.into_iter();
+                    asks.extend(requests.map(|request| Ask::RunFor(i, request)));
                 }
                 _ => shown.panel(ui, pane, &mut asks),
             });
@@ -1076,6 +1094,10 @@ impl App for Editor {
         })?;
         if let Some(project) = &shown.project {
             shown.pictures.go_on(&shown.workspace, project)?;
+            if shown.files.go_on(&shown.workspace, project)? {
+                self.checked_at = None;
+                self.is_outdated = true;
+            }
         }
         let overlay = self.egui.overlay();
         let area = self.docking.has_2d_views.then(|| {
@@ -1155,7 +1177,7 @@ impl App for Editor {
     }
 
     fn is_loading(&self) -> bool {
-        self.work.is_some() || self.shown.pictures.is_loading()
+        self.work.is_some() || self.shown.pictures.is_loading() || self.shown.files.is_loading()
     }
 }
 
@@ -1171,6 +1193,7 @@ impl Shown {
             entity_types: &self.known.types,
             groups: &self.groups,
             library: &self.pictures,
+            files: &self.files,
             visible_marks: &self.marks,
         }
     }

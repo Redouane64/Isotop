@@ -91,11 +91,64 @@ struct Saved {
 }
 
 fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved, Error> {
-    let folder = &input.folder;
     if !input.output.ends_with(".png") {
         let expected = "a file name that ends in .png";
         return Err(wrong("output", expected, "another name"));
     }
+    let Drawn {
+        image,
+        is_playing,
+        renderer,
+    } = draw(
+        context,
+        Wanted {
+            folder: &input.folder,
+            menu: &input.menu,
+            size: input.size,
+            focus: input.focus,
+            playing: input.playing,
+            language: input.language,
+            renderer: input.renderer,
+        },
+    )?;
+    let bytes = encode(&image).map_err(Error::failed)?;
+    let file = NewFile {
+        input: "output".into(),
+        path: input.output.clone(),
+        bytes,
+    };
+    context
+        .get::<Workspace>()?
+        .write_new(std::slice::from_ref(&file))?;
+    if let Ok(shown) = context.get::<Pictures>() {
+        shown.add(file.path, file.bytes);
+    }
+    Ok(Saved {
+        output: input.output,
+        playing: is_playing,
+        renderer: renderer.into(),
+    })
+}
+
+/// What to draw, as in the input of the command.
+pub struct Wanted<'a> {
+    pub folder: &'a str,
+    pub menu: &'a str,
+    pub size: [u32; 2],
+    pub focus: usize,
+    pub playing: Option<bool>,
+    pub language: Option<String>,
+    pub renderer: Option<String>,
+}
+
+pub struct Drawn {
+    pub image: Image,
+    is_playing: bool,
+    renderer: &'static str,
+}
+
+pub fn draw(context: &Context, input: Wanted) -> Result<Drawn, Error> {
+    let folder = input.folder;
     let (maps, mut registry) = load_parts(context, Some(folder))?;
     let Some(project) = &maps.project else {
         return Err(Error::failed("there is no project"));
@@ -106,7 +159,7 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
     if let Some(broken) = broken.into_iter().find(|error| error.file == file) {
         return Err(in_folder(broken).into());
     }
-    let name = ShortName::new(&input.menu).filter(|name| menus.contains_key(&**name));
+    let name = ShortName::new(input.menu).filter(|name| menus.contains_key(&**name));
     let Some(name) = name else {
         let known: Vec<&str> = menus.keys().map(|name| &**name).collect();
         let expected = match known.is_empty() {
@@ -160,22 +213,10 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
         controls: PlayerControls::new(controls, controls_name, None),
     };
     let image = picture.take(input.focus)?;
-    let bytes = encode(&image).map_err(Error::failed)?;
-    let file = NewFile {
-        input: "output".into(),
-        path: input.output.clone(),
-        bytes,
-    };
-    context
-        .get::<Workspace>()?
-        .write_new(std::slice::from_ref(&file))?;
-    if let Ok(shown) = context.get::<Pictures>() {
-        shown.add(file.path, file.bytes);
-    }
-    Ok(Saved {
-        output: input.output,
-        playing: is_playing,
-        renderer: renderer.info().backend.into(),
+    Ok(Drawn {
+        image,
+        is_playing,
+        renderer: renderer.info().backend,
     })
 }
 

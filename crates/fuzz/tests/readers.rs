@@ -192,6 +192,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies lines as they are",
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
+    (
+        "isotope_editor::window::files::read",
+        "copies lines as they are",
+    ),
+    (
+        "project_texts::Texts::file",
+        "shows lines as they are, which the window has read",
+    ),
     ("isotope_editor::edit::lines", "copies lines as they are"),
     (
         "isotope_editor::edit::Version::new",
