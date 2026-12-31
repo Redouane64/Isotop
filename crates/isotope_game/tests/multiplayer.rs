@@ -465,7 +465,13 @@ fn sending_more_commands_does_not_make_a_player_faster() {
             player.send(ToServer::Input {
                 session,
                 last,
-                commands: vec![walk; commands_per_tick as usize],
+                commands: vec![
+                    Given {
+                        command: walk,
+                        view: Moment::default()
+                    };
+                    commands_per_tick as usize
+                ],
             });
             game.step(&mut []).unwrap();
         }

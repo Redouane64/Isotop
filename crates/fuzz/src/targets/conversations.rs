@@ -7,7 +7,7 @@
 //! Tokens, sessions and nonces are random, so an input cannot contain them. The
 //! hostile side writes in what it was sent, as an attacker would.
 
-use super::packets::{command, to_client, to_server};
+use super::packets::{command, given, to_client, to_server};
 use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
@@ -158,7 +158,7 @@ fn run_server(input: &[u8]) -> bool {
         let input = ToServer::Input {
             session: 0,
             last,
-            commands: vec![command()],
+            commands: vec![given()],
         };
         fair.send(address, &input.encode());
         server.update(now);

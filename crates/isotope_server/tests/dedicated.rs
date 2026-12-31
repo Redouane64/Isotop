@@ -4,7 +4,7 @@
 //! Starts the real server program and joins it over UDP.
 
 use game_client::session::{Session, SessionError};
-use game_shared::protocol::{MAX_COMMANDS, ToClient, ToServer};
+use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::{MAX_PACKET, Transport};
 use net_noise::{Guest, ServerKey};
 use physics_api::Command as Input;
@@ -184,7 +184,13 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
         let message = match (session, token) {
             (Some(session), _) => {
                 last += 1;
-                let commands = vec![Input::default(); MAX_COMMANDS.min(last as usize)];
+                let commands = vec![
+                    Given {
+                        command: Input::default(),
+                        view: Moment::default(),
+                    };
+                    MAX_COMMANDS.min(last as usize)
+                ];
                 ToServer::Input {
                     session,
                     last,

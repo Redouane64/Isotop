@@ -297,7 +297,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Layers:** reload with the upper body while the legs keep running.
 - **Aiming:** bend the spine towards the target.
 - **Sharing:** characters with the same skeleton share animations.
-- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. [Weapons](https://github.com/Redouane64/Isotop/issues/38) and [judging shots by what the shooter saw](https://github.com/Redouane64/Isotop/issues/55) are still to come.
+- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. It can also [judge a shot by what the shooter saw](multiplayer-security.md#shots-at-what-a-player-saw). [Weapons](https://github.com/Redouane64/Isotop/issues/38) are still to come.
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 

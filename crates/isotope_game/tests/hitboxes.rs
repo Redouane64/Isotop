@@ -66,6 +66,19 @@ fn giver() -> EntityType {
     })
 }
 
+/// Goes up and down.
+fn lift() -> EntityType {
+    EntityType::new("lift", "").logic(|world, id| {
+        let now = world.tick();
+        let motion = &mut world.body_mut(id)?.motion;
+        if motion.has_arrived(now) {
+            let to = if motion.end() == Vec3::ZERO { 6.0 } else { 0.0 };
+            *motion = motion.towards(now, Vec3::Z * to, 3.0 / 60.0);
+        }
+        Ok(())
+    })
+}
+
 /// Every player does something every two thirds of a second.
 fn waver() -> EntityType {
     EntityType::new("waver", "Lets players do things").logic(|world, _| {
@@ -120,6 +133,7 @@ impl Game {
         let mut types = EntityTypes::default();
         types.register(waver()).unwrap();
         types.register(giver()).unwrap();
+        types.register(lift()).unwrap();
         let (mut server, address) =
             local_server(&network, physics, types, "yard", loaded, 2).unwrap();
         let animations = Arc::clone(body.animations());
@@ -362,4 +376,113 @@ entity giver";
         let wrench = Some("wrench".to_owned());
         assert_eq!(seen, [(None, false), (wrench, true), (None, false)]);
     }
+}
+
+/// The first player aims at the head of the second as they see it, for ten seconds.
+/// Returns the share of the shots that find it when the server goes back in time, and
+/// when it doesn't. A picture is drawn every few ticks.
+fn heads(map: &'static [u8], network: Network, every: u32, run: fn(f32) -> Command) -> [f32; 2] {
+    let body = body();
+    let is_head = |hitbox: &hitboxes::Hitbox| hitbox.part == BodyPart::Head;
+    let head = body.hitboxes().iter().position(is_head).unwrap();
+    let mut game = Game::on(map, network, body.clone());
+    let mut aim = Command::default();
+    // Which shots would have hit after the last tick of the server. The world only
+    // says one tick later which of the commands it was.
+    let mut shots: Vec<(Vec3, [bool; 2])> = Vec::new();
+    let mut looks: Vec<(Vec3, Vec3)> = Vec::new();
+    let (mut hits, mut count) = ([0; 2], 0);
+    for tick in 1..=12 * TICKS_PER_SECOND {
+        game.now += TICK;
+        game.network.advance(TICK);
+        game.server.update(game.now);
+        let players = game.server.world().players();
+        let shooter = players.first().map(|player| (player.id, player.direction));
+        if let Some((id, look)) = shooter {
+            let shot = shots.iter().rev().find(|(aimed, _)| *aimed == look);
+            if let Some((_, hit)) = shot.filter(|_| tick > 2 * TICKS_PER_SECOND) {
+                count += 1;
+                (0..2).for_each(|i| hits[i] += u32::from(hit[i]));
+            }
+            let recent = looks.iter().skip(looks.len().saturating_sub(60));
+            let recent = recent.map(|(eye, look)| {
+                let to = *eye + *look * 100.0;
+                let hits = [
+                    game.server.trace_players_as_seen_by(id, *eye, to),
+                    game.server.trace_players(*eye, to, Some(id)),
+                ];
+                let found = hits.map(|hit| hit.is_some_and(|hit| hit.hit.part == BodyPart::Head));
+                (*look, found)
+            });
+            shots = recent.collect();
+        }
+        let [viewer, runner] = &mut game.players;
+        if tick < TICKS_PER_SECOND || tick % every == 0 {
+            viewer.update(game.now, aim).unwrap();
+            let seen = viewer.eye(game.now).zip(viewer.figures(game.now).pop());
+            if let Some((eye, figure)) = seen {
+                let hitbox = &body.hitboxes()[head];
+                let middle = (hitbox.min + hitbox.max) / 2.0;
+                let way = body.places(&figure)[head].transform_point3(middle) - eye;
+                aim.yaw = way.y.atan2(way.x);
+                aim.pitch = way.z.atan2(way.truncate().length());
+                let look = aim.direction();
+                let hit = body.trace(&figure, eye, eye + look * 100.0);
+                // Not if an arm is in the way.
+                if hit.is_some_and(|hit| hit.part == BodyPart::Head) {
+                    looks.push((eye, look));
+                }
+            }
+        }
+        let seconds = tick as f32 / TICKS_PER_SECOND as f32;
+        runner.update(game.now, run(seconds)).unwrap();
+    }
+    assert!(count > 7 * TICKS_PER_SECOND, "{count}");
+    hits.map(|hits| hits as f32 / count as f32)
+}
+
+/// To the side, and back every two seconds.
+fn sideways(second: f32) -> Command {
+    let is_back = (second as u32 / 2).is_multiple_of(2);
+    Command {
+        side: if is_back { 127 } else { -127 },
+        ..Command::default()
+    }
+}
+
+#[test]
+fn a_shot_hits_what_the_shooter_saw() {
+    // How long packets take there and back, in milliseconds, the percentage that gets
+    // lost, and the ticks from one picture to the next.
+    for (trip, loss, every) in [
+        (0, 0, 1),
+        (100, 0, 1),
+        (200, 0, 1),
+        // Several commands at once.
+        (100, 0, 3),
+        (0, 5, 1),
+        (100, 5, 1),
+        (200, 5, 1),
+        (350, 0, 1),
+    ] {
+        let network = Network::with_faults(Duration::from_millis(trip / 2), loss);
+        let [seen, now] = heads(YARD, network, every, sideways);
+        // The edge of an arm can decide.
+        assert!(seen > 0.99, "{trip} ms, {loss}%, every {every}: {seen}");
+        assert!(now < 0.05, "{trip} ms, {loss}%, every {every}: {now}");
+    }
+}
+
+#[test]
+fn a_shot_hits_someone_on_a_lift() {
+    let map = b"isotope-map 1
+spawn at 6 0 0
+spawn at 1 0 0.1
+box min -9 -9 -8 max 9 9 -6 texture a
+box min 5 -1 -6 max 7 1 0 texture a
+entity lift name lift
+box min 0 -1 -0.5 max 2 1 0 texture a entity lift";
+    let network = Network::with_faults(Duration::from_millis(100), 0);
+    let [seen, _] = heads(map, network, 1, |_| Command::default());
+    assert!(seen > 0.99, "{seen}");
 }
