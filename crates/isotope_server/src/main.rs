@@ -24,7 +24,7 @@ const MODULES: &[&dyn Module] = &[
     &net_noise::NoiseModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
-    // Shots hit the model of the players, whose file has pictures in it.
+    // Lines from scripts hit the model of the players, whose file has pictures in it.
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,

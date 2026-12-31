@@ -68,7 +68,7 @@ pub struct Screenshot {
     #[serde(default)]
     #[schemars(length(max = 8))]
     also: Vec<EarlierShot>,
-    /// Shows where shots would hit the player: red is the head, orange the chest,
+    /// Shows where lines would hit the player: red is the head, orange the chest,
     /// yellow the stomach, green the arms and blue the legs. For pictures that
     /// the player is in.
     #[serde(default)]

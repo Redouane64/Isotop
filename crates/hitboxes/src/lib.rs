@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The boxes that shots at a player can hit. They follow the bones of the model,
+//! The boxes that a line at a player can hit. They follow the bones of the model,
 //! and servers and clients find them in the same way. `docs/models.md` describes
 //! them.
 
@@ -22,7 +22,7 @@ pub use file::MAX_POSITION;
 /// Far more than the text file about a model needs.
 const MAX_FILE_BYTES: usize = 64 * 1024;
 
-/// What was hit, so that a game can treat a shot at the head differently.
+/// What was hit, so that a game can treat the head differently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BodyPart {
@@ -55,7 +55,7 @@ pub struct Body {
     ducked_height: f32,
 }
 
-/// The players of a project: what they look like, and what shots at them can hit.
+/// The players of a project: what they look like, and what lines at them can hit.
 pub struct Player {
     pub look: Look,
     pub body: Arc<Body>,

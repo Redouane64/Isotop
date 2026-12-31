@@ -24,7 +24,7 @@ pub struct Aim {
     pub pitch: f32,
 }
 
-/// Works for any camera, for the use key and for weapons. The crosshair is in
+/// Works for any camera, for the use key and for items. The crosshair is in
 /// the middle of the picture.
 pub fn aim(camera: &Placement, eye: Vec3, physics: &dyn Physics) -> Aim {
     let forward = Axes::new(camera.yaw, camera.pitch).forward;
