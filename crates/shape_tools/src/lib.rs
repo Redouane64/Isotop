@@ -6,6 +6,7 @@
 //! one gives them and their sides another texture.
 
 mod aim;
+pub mod alter;
 mod boxes;
 pub mod change;
 mod corners;
