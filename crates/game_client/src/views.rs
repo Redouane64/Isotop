@@ -3,13 +3,21 @@
 
 //! What is written on top of the 3D view.
 
+use crate::session::Session;
 use glam::{Vec3, vec2};
+use std::collections::BTreeMap;
 use std::time::Duration;
-use ui::{Align, Cross, Rect, TextStyle, Ui};
+use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
+use weapons::{Gun, Weapon};
 use world::{ScreenPlace, ScreenText};
 
 /// How often the numbers change. Faster, nobody could read them.
 const REFRESH: Duration = Duration::from_millis(250);
+/// From texts to the edges of the screen, in units.
+const MARGIN: f32 = 20.0;
+/// From texts to the edges of the box behind them.
+const PADDING: f32 = 6.0;
+const BACK: Color = [0, 0, 0, 130];
 
 /// Shows how much of a map is prepared, from 0 to 1.
 pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
@@ -58,9 +66,40 @@ pub fn use_hint(ui: &mut Ui, screen: Rect, is_held: bool) {
     ui.text(line, "E", &style);
 }
 
-/// Shows what stays on the screen, such as a score.
-pub fn texts(ui: &mut Ui, screen: Rect, texts: &[(ScreenPlace, ScreenText)]) {
-    let free = screen.shrink(20.0);
+/// The weapon that this player holds, if it needs ammunition.
+pub fn loaded_gun(session: &Session, weapons: &BTreeMap<String, Weapon>) -> Option<Gun> {
+    let weapon = weapons.get(session.weapon()?)?;
+    let own = session.gun()?;
+    weapon.ammunition.as_ref().map(|_| own.gun)
+}
+
+/// Shows what is in the magazine and the spare, darker during a reload. Returns the
+/// height that [`texts`] must leave free for it.
+pub fn ammunition(ui: &mut Ui, screen: Rect, gun: &Gun) -> f32 {
+    let brightness = if gun.reloaded.is_some() { 110 } else { 255 };
+    let style = TextStyle {
+        size: 20.0,
+        color: [brightness, brightness, brightness, 255],
+        ..Default::default()
+    };
+    let text = format!("{} / {}", gun.magazine, gun.spare);
+    let free = screen.shrink(MARGIN);
+    let size = ui.measure(&text, &style, free.size().x);
+    let area = free.place(vec2(1.0, 1.0), size);
+    ui.fill(area.shrink(-PADDING), BACK);
+    ui.text(area, &text, &style);
+    size.y + 2.0 * PADDING + 8.0
+}
+
+/// Shows what stays on the screen, such as a score. The one at the bottom right
+/// leaves this height free below it.
+pub fn texts(
+    ui: &mut Ui,
+    screen: Rect,
+    texts: &[(ScreenPlace, ScreenText)],
+    free_at_bottom_right: f32,
+) {
+    let free = screen.shrink(MARGIN);
     for (place, text) in texts {
         let (x, y) = match place {
             ScreenPlace::TopLeft => (0.0, 0.0),
@@ -83,8 +122,12 @@ pub fn texts(ui: &mut Ui, screen: Rect, texts: &[(ScreenPlace, ScreenText)]) {
         // Leaves room for the texts beside it.
         let widest = (free.size().x / 3.0 - 16.0).max(1.0);
         let size = ui.measure(&text, &style, widest);
+        let mut free = free;
+        if *place == ScreenPlace::BottomRight {
+            free.max.y -= free_at_bottom_right;
+        }
         let area = free.place(vec2(x, y), size);
-        ui.fill(area.shrink(-6.0), [0, 0, 0, 130]);
+        ui.fill(area.shrink(-PADDING), BACK);
         ui.text(area, &text, &style);
     }
 }

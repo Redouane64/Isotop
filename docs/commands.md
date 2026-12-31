@@ -65,7 +65,7 @@ Then play it with `isotope-game --project my-game`.
 - `--output` is the picture after all moves. `--also` adds up to 8 others from the same game, and `after` says how many moves come before each one. 0 is the moment when the player has appeared.
 - A move with `"use": true` presses the use key. `facing` and `pitch` aim at what to use.
 - A move with `"fire": true` holds the left mouse button, which throws what the player carries, or else fires their [weapon](weapons.md). `"reload": true` holds the key to reload it.
-- Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, but not the crosshair and the numbers. From a chosen place, the player is in it too.
+- Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts and the ammunition, but not the crosshair and the debug view. From a chosen place, the player is in it too.
 - `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
 - The same command gives the same picture each time.
 - If one picture can't be saved, none is.

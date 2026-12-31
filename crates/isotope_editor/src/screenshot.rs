@@ -26,9 +26,10 @@ use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 use ui::{Font, Ui};
+use weapons::{Gun, Weapon};
 use world::{ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
@@ -219,7 +220,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let mut pictures: Vec<_> = shots.iter().map(|_| None).collect();
     for done in 0..=input.moves.len() {
         if let Some(game) = &game {
-            now.follow(game);
+            now.follow(game, &loaded.weapons);
             scene
                 .load_items(renderer.as_mut(), &loaded.assets, now.figure.as_slice())
                 .map_err(Error::failed)?;
@@ -302,6 +303,8 @@ struct Now {
     flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    /// The weapon of the player, if it needs ammunition.
+    gun: Option<Gun>,
     /// Whether the use key is held, if it reaches something.
     usable: Option<bool>,
     /// By the clock of the effects.
@@ -324,6 +327,7 @@ impl Now {
             flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            gun: None,
             usable: None,
             clock: Duration::ZERO,
         })
@@ -338,7 +342,7 @@ impl Now {
         }
     }
 
-    fn follow(&mut self, game: &Game) {
+    fn follow(&mut self, game: &Game, weapons: &BTreeMap<String, Weapon>) {
         let now = game.end_of_tick();
         self.clock = now;
         self.eye = game.session.eye(now).unwrap_or(self.eye);
@@ -346,6 +350,7 @@ impl Now {
         self.movers = game.session.movers(now);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
+        self.gun = views::loaded_gun(&game.session, weapons);
         self.figure = game.session.own_figure(now, self.yaw);
     }
 }
@@ -411,7 +416,10 @@ fn take(
             if let Some(is_held) = now.usable {
                 views::use_hint(ui, screen, is_held);
             }
-            views::texts(ui, screen, &now.texts);
+            let taken = now
+                .gun
+                .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
+            views::texts(ui, screen, &now.texts, taken);
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }

@@ -47,7 +47,7 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use scene::{Figure, Scene};
 use session::Session;
 use sounds::Sounds;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
@@ -56,6 +56,7 @@ use std::time::Duration;
 use ui::{Font, Ui};
 use view::View;
 use views::DebugView;
+use weapons::Weapon;
 
 pub use views::crosshair;
 
@@ -124,6 +125,7 @@ pub struct Client {
     looking: bool,
     mouse_speed: f32,
     use_hint: bool,
+    weapons: BTreeMap<String, Weapon>,
     yaw: f32,
     pitch: f32,
 }
@@ -164,9 +166,15 @@ impl Client {
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             use_hint: config.use_hint,
+            weapons: BTreeMap::new(),
             yaw: 0.0,
             pitch: 0.0,
         })
+    }
+
+    /// The weapons of the project, by name. Until then, no ammunition is shown.
+    pub fn set_weapons(&mut self, weapons: BTreeMap<String, Weapon>) {
+        self.weapons = weapons;
     }
 
     pub fn session(&self) -> &Session {
@@ -392,7 +400,9 @@ impl App for Client {
                     let is_held = self.held.contains(&USE_KEY);
                     views::use_hint(&mut self.ui, screen, is_held);
                 }
-                views::texts(&mut self.ui, screen, self.session.texts());
+                let gun = views::loaded_gun(&self.session, &self.weapons);
+                let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
+                views::texts(&mut self.ui, screen, self.session.texts(), taken);
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
                 if let Some(physics) = self.session.physics() {
