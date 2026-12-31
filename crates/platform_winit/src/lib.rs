@@ -304,6 +304,13 @@ impl ApplicationHandler for Runner<'_> {
                 let is_new = pressed && !self.held_before_focus.contains(&code);
                 // Alone, Alt opens menus. AltGr is for typing.
                 let is_meant = |key: &Key| {
+                    // On macOS, a letter with Command is only a shortcut.
+                    if let Key::Letter(_) = key
+                        && cfg!(target_os = "macos")
+                        && self.modifiers.super_key()
+                    {
+                        return !pressed;
+                    }
                     *key != Key::Alt
                         || event.logical_key != Logical::Named(NamedKey::AltGraph)
                             && (is_new || !pressed)

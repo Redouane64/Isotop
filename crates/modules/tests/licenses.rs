@@ -53,6 +53,11 @@ const FILE_NAMES: &[(&str, &str)] = &[
 const OTHERS: &[(&str, &str, &str)] = &[
     ("Isotope", "../LICENSE", "modules"),
     ("Noto Sans and Noto Sans Arabic", "ui/fonts/OFL.txt", "ui"),
+    (
+        "JetBrains Mono",
+        "ui_egui/fonts/JetBrainsMono-OFL.txt",
+        "ui_egui",
+    ),
     ("Lucide icons", "ui_egui/fonts/LICENSE.txt", "ui_egui"),
     (
         "Rust standard library",

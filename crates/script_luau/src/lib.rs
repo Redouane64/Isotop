@@ -19,11 +19,13 @@
 //! that `sandbox.rs` lists.
 
 mod checks;
+mod colors;
 mod reading;
 mod running;
 mod sandbox;
 mod values;
 
+use highlight_api::Highlighters;
 use modules::{Module, Provides, RegisterError, Registry};
 use script_api::{Engine, Fault, Language, Languages, Limits, Program};
 
@@ -40,6 +42,7 @@ impl Module for LuauModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Highlighters>().register(colors::Colors)?;
         Ok(registry.slot::<Languages>().register(Box::new(Luau))?)
     }
 }

@@ -29,8 +29,6 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 | Keyboard | Arrow keys, Tab, Shift+Tab | Enter, Space | Escape |
 | Controller | Directional pad, left stick | Lower button | Right button |
 
-Call `ui.repeat(now)` before each frame, and the focus moves on while the stick is held.
-
 Call `ui.repeat(now)` before each frame, so that the arrow keys and the directional pad act again and again while someone holds them.
 
 `ui.is_back()` says whether someone asked to go back. `ui.set_focus("name")` moves the focus, such as to the text field of a chat that just opened.
@@ -43,10 +41,22 @@ For something that looks different, draw it yourself and call `ui.interact(id, r
 
 The game passes events to `ui` only while a menu is open. The loading screen, the crosshair and the debug view have nothing to choose.
 
-Not there yet:
+### Writing
 
-- **Input methods**, which write Chinese, Japanese and Korean.
-- **Selecting, copying and pasting** in text fields.
+A text field knows these keys, and the arrow keys and Delete repeat while someone holds them:
+
+| | |
+|---|---|
+| Left, Right, Home, End | Move the caret. With Shift, they select. |
+| Mouse | A click puts the caret there. Dragging, or a click with Shift, selects. |
+| Backspace, Delete | Delete what is selected, or the letter before or after the caret |
+| Control+A, C, X, V | Select everything, copy, cut and paste. On macOS, Command works too. |
+
+Call `ui.exchange(window)` before each frame. It connects text fields with the clipboard, and with input methods, which write Chinese, Japanese and Korean. What an input method is putting together shows at the caret with a line below it, and is part of the text once it is finished. Input methods are off while no text field has the focus, because they would take keys away from the game.
+
+Pasted text can come from anywhere. It becomes one line without control characters and without characters that turn the direction, and it ends where the field is full.
+
+The engine's fonts lack the letters of these three languages. A game that wants them needs [a font](#fonts) with them.
 
 ## Sizes
 
@@ -56,7 +66,7 @@ Letters are drawn anew for each size and never stretched, and boxes end at whole
 
 ## Text
 
-Any Unicode text can be drawn. Letters join, and Arabic runs from right to left, also in the middle of other text. Lines that are too long break between words. A text that starts with a right-to-left letter lies on the right, unless `Align` says otherwise.
+Any Unicode text can be drawn. Letters join, and Arabic runs from right to left, also in the middle of other text. Lines that are too long break between words. If there is no space for more lines, `ui.fit` finds letters that are small enough, as the labels of buttons and menus do. A text that starts with a right-to-left letter lies on the right, unless `Align` says otherwise.
 
 A letter that no font has shows as a box. The engine's fonts have Latin, Greek, Cyrillic and Arabic letters, but no Hebrew, Chinese, Japanese or Korean ones yet.
 

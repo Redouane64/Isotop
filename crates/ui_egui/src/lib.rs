@@ -69,6 +69,11 @@ impl Default for Egui {
                 fonts.families.entry(family).or_default().push(name.into());
             }
         }
+        // First, so that the others only fill in what it lacks.
+        let mono = FontData::from_static(include_bytes!("../fonts/jetbrains-mono.ttf"));
+        fonts.font_data.insert("mono".into(), Arc::new(mono));
+        let family = fonts.families.entry(FontFamily::Monospace).or_default();
+        family.insert(0, "mono".into());
         let icons = FontData::from_static(include_bytes!("../fonts/lucide.ttf"));
         fonts.font_data.insert(Icon::FAMILY.into(), Arc::new(icons));
         let family = FontFamily::Name(Icon::FAMILY.into());
@@ -599,6 +604,34 @@ mod tests {
             }
         });
         // Nothing draws it, and egui insists that someone notices.
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn columns_are_equal_in_the_monospaced_font() {
+        let egui = Egui::default();
+        let mut output = egui.context.run_ui(RawInput::default(), |ui| {
+            ui.fonts_mut(|fonts| {
+                let font = egui::FontId::monospace(20.0);
+                let width = fonts.glyph_width(&font, 'W');
+                assert!(width > 0.0);
+                for c in "i0= жλ→│".chars() {
+                    assert_eq!(fonts.glyph_width(&font, c), width, "{c:?}");
+                }
+                // Only the font for Arabic has this one.
+                assert!(fonts.has_glyph(&font, 'ع'));
+                // Ligatures would make one glyph of two characters.
+                let text = "->==!=--";
+                let color = egui::Color32::WHITE;
+                let lines = fonts.layout_no_wrap(text.into(), font, color);
+                let glyphs = &lines.rows[0].glyphs;
+                assert_eq!(glyphs.len(), text.len());
+                for pair in glyphs.windows(2) {
+                    let step = pair[1].pos.x - pair[0].pos.x;
+                    assert!((step - width).abs() < 0.1, "{step} {width}");
+                }
+            });
+        });
         output.textures_delta.clear();
     }
 

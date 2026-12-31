@@ -248,3 +248,31 @@ fn text_is_copied_from_one_field_into_another() {
     };
     run("files-paste", events, &[94], at);
 }
+
+#[test]
+fn texts_and_scripts_get_colors() {
+    // What the panel gives texts in quotes. Edges of letters are mixed with what is behind.
+    let quoted = |image: &Image| {
+        let pixels = image.rgba.as_chunks::<4>().0.iter();
+        let is_near = |pixel: &&[u8; 4]| {
+            let wanted = [224, 168, 120];
+            pixel.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) < 12)
+        };
+        pixels.filter(is_near).count()
+    };
+    let mut events = make_menu();
+    events.extend(left(60, on("isotope.toml")));
+    events.extend(left(80, on("a.luau")));
+    let pictures = run("files-colors", events, &[4, 49, 99], |project, frame, _| {
+        if frame == 50 {
+            let lines = ["function draw()", "    log(\"a door\")", "end"];
+            let input = json!({ "folder": "game", "file": "view-scripts/a.luau", "lines": lines });
+            project.run("write-file", input);
+        }
+    });
+    let [closed, menu, script] = [0, 1, 2].map(|i| quoted(&pictures[i]));
+    assert!(
+        menu > closed + 20 && script > closed + 10,
+        "{closed}, {menu}, {script}"
+    );
+}
