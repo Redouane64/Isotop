@@ -95,10 +95,10 @@ fn animation(name: &str, shape: u32) -> Animation {
     }
 }
 
-/// The player of the example, which `up` makes higher and `aside` moves to the side.
+/// The default player, which `up` makes higher and `aside` moves to the side.
 fn player() -> Model {
-    let level = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
-    let mut model = Model::clone(&assets_in(Path::new(level)).load(PLAYER).get());
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
+    let mut model = Model::clone(&assets_in(Path::new(files)).load(PLAYER).get());
     let skeleton = model.skeleton.as_mut().unwrap();
     skeleton.shapes = vec![shape("up", 0.0), shape("aside", 0.0)];
     skeleton.animations.push(animation("grow", 0));

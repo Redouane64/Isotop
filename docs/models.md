@@ -241,7 +241,7 @@ Its [attachment points](#attachment-points) are `grip.L` and `grip.R`, in the pa
 
 It moves in place: the game moves the player. At another speed, play an animation faster or slower, or the feet slide. In `jump`, the origin is the bottom of the player's box, not the feet.
 
-Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Save the Blender file and run this from the repository root to export all its actions and update the model and hitboxes in all three projects. Crossfire has its own copy of `player.animations.toml`.
+Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Tests use [a copy](../test-files/README.md), so copy both files there to have them check the new shape. Save the Blender file and run this from the repository root to export all its actions and update the model and hitboxes in all three projects. Crossfire has its own copy of `player.animations.toml`.
 
     blender --background --python-exit-code 1 --python examples/test-level/models/player.py
 

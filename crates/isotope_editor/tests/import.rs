@@ -43,7 +43,7 @@ fn each_file_has_its_own_result() {
     for file in ["chair.blend", "chair.blend1", "drum.blend"] {
         fs::write(models.join(file), "not read").unwrap();
     }
-    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
     fs::write(models.join("drum.glb"), drum).unwrap();
     assert_eq!(warnings(&agent), ["game/models/chair.blend"]);
 

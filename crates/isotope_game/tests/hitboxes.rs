@@ -97,8 +97,8 @@ fn waver() -> EntityType {
 }
 
 fn body() -> Body {
-    let player = include_bytes!("../../../examples/test-level/models/player.glb");
-    let boxes = include_bytes!("../../../examples/test-level/models/player.hitboxes.toml");
+    let player = include_bytes!("../../../test-files/models/player.glb");
+    let boxes = include_bytes!("../../../test-files/models/player.hitboxes.toml");
     let files: &'static _ = Box::leak(Box::new([
         ("models/player.glb", &player[..]),
         ("models/player.hitboxes.toml", &boxes[..]),
