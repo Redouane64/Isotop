@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Saved worlds, with everything that the engine puts into a map.
+//! Saved games: the files, and the worlds in them with everything that the engine puts
+//! into a map.
 
 use crate::{Shape, Target};
 use mechanisms::MechanismsModule;
 use physics_api::Motion;
-use std::time::Duration;
+use project::{Line, ShortName, Version};
+use saves::{Info, Picture};
+use sha2::{Digest, Sha256};
+use std::time::{Duration, SystemTime};
 use world::{
     EntityType, EntityTypes, Explosion, Item, PlayerId, Projectile, ScreenPlace, ScreenText, Track,
     Value, Vec3, World,
@@ -108,4 +112,75 @@ fn run(input: &[u8]) -> bool {
         copy.step();
     }
     true
+}
+
+pub const FILE: Target = Target {
+    name: "saved_game",
+    readers: &["saves::file::decode", "saves::file::decode_info"],
+    shape: Shape::Packet,
+    seeds: || {
+        let values = [
+            ("bool", saves::Value::Bool(true)),
+            ("number", saves::Value::Number(1.5)),
+            ("text", saves::Value::Text("é".into())),
+            ("vector", saves::Value::Vector([1.0, 2.0, 3.0])),
+        ];
+        let small = Info {
+            project_version: Version::new("1.0.0").unwrap(),
+            engine: saves::engine(),
+            map: Line::new("maps/a.map").unwrap(),
+            map_checksum: 1,
+            saved: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+            played: Duration::from_secs(90),
+            picture: None,
+            values: Default::default(),
+        };
+        let full = Info {
+            picture: Some(Picture {
+                width: 3,
+                height: 2,
+                pixels: vec![128; 18],
+            }),
+            values: values
+                .map(|(name, value)| (ShortName::new(name).unwrap(), value))
+                .into(),
+            ..small.clone()
+        };
+        [(small, &b""[..]), (full, b"state")]
+            .map(|(info, state)| saves::encode(&project(), &info, state).unwrap())
+            .into()
+    },
+    max_len: 4096,
+    max_memory: 1 << 20,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        // Damage would hardly ever get past the checksums.
+        let input = &with_checksums(input);
+        let info = saves::decode_info(input, input.len() as u64, &project());
+        let save = saves::decode(input, &project());
+        assert_eq!(info.as_ref(), save.as_ref().map(|save| &save.info));
+        if let Ok(save) = &save {
+            let again = saves::encode(&project(), &save.info, &save.state).unwrap();
+            assert!(again == *input, "it is written in another way");
+        }
+        save.is_ok()
+    },
+};
+
+fn project() -> Line {
+    Line::new("Fuzz").unwrap()
+}
+
+/// Repairs those of a saved game.
+fn with_checksums(input: &[u8]) -> Vec<u8> {
+    let mut file = input.to_vec();
+    let header = input.get(12..16);
+    let header = header.map_or(0, |length| u32::from_le_bytes(length.try_into().unwrap()));
+    for end in [Some(16 + header as usize), input.len().checked_sub(32)] {
+        if let Some(end) = end.filter(|end| end + 32 <= file.len()) {
+            let checksum = Sha256::digest(&file[..end]);
+            file[end..end + 32].copy_from_slice(&checksum);
+        }
+    }
+    file
 }
