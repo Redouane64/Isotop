@@ -478,6 +478,22 @@ impl Brush {
     }
 }
 
+/// Which way the picture's right and down point, seen from outside. Pictures
+/// stand upright on walls, and their top points to +Y on floors and ceilings.
+pub fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
+    // Rounded corners must not decide how a side at 45 degrees is painted.
+    const EVEN: f32 = 1e-4;
+    let n = normal.abs() + Vec3::new(EVEN, 0.0, 2.0 * EVEN);
+    let (facing, up) = if n.z >= n.x && n.z >= n.y {
+        (Vec3::Z * normal.z.signum(), Vec3::Y)
+    } else if n.x >= n.y {
+        (Vec3::X * normal.x.signum(), Vec3::Z)
+    } else {
+        (Vec3::Y * normal.y.signum(), Vec3::Z)
+    };
+    ((-facing).cross(up), -up)
+}
+
 /// The normal and distance of the plane through the corners of a face.
 fn plane_of(corners: &[Vec3]) -> Result<(DVec3, f64), &'static str> {
     let first = corners.first().ok_or("a face has no corners")?.as_dvec3();

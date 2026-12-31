@@ -295,7 +295,8 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
 | Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
-| Cut a box in two | Choose **Cut**, click the box if it is not selected yet, and drag a line across it in a 2D view. It is cut along the grid, where you started, and straight across even if the line is not quite straight. |
+| Cut a shape in two | Choose **Cut**, click the shape if it is not selected yet, and drag a line across it in a 2D view. [More about it](#cut-at-any-angle) |
+| Slant a corner off | The same, with **Left** or **Right** next to **Keep**: only the part at that side of the line stays |
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
@@ -309,9 +310,19 @@ A change that would break the map is refused, such as taking away the floor unde
 
 Turning swaps the numbers of a shape where that gives the same shape. Its middle can then move by up to half a step, so that a shape on the grid stays there. Only something like a pillar with six sides gets a `turn`, and so can't be resized afterwards. Textures stay in line with the walls around them, and don't turn with a shape unless it has a `turn`.
 
-Only boxes without `turn`, `pitch` or `roll` can become hollow or be cut. The parts keep the texture and the entity of the box, and `fit` stretches the texture over each part. A comment stays in the first line, and a copy has none.
+Only boxes without `turn`, `pitch` or `roll` can become hollow. The parts keep the texture and the entity of the box, and `fit` stretches the texture over each part. A comment stays in the first line, and a copy has none.
 
-The window can't cut at an angle yet.
+### Cut at any angle
+
+The cut goes along the line and straight into the view, through the whole shape, even if the line is shorter. While you drag, all views show the outline of the cut.
+
+- Both ends of the line go to the grid. It cuts straight across, at the place where you started, until the mouse is half a step of the grid to one side. So a line that is not quite straight still cuts straight. The bottom of the window says which of the two it will be.
+- **Keep** says what stays: **Both** parts, or only the one at the **Left** or the **Right** of the line, as seen from where you start it. The outline then shows only the part that stays.
+- A box without `turn`, `pitch` or `roll` that is cut straight gives two boxes. Everything else gives a [`hull`](maps.md#curves-and-free-shapes) for each part, which can't be resized with the mouse and is no longer smooth.
+- A sphere or an arch is several shapes, and gives a `hull` for each of them. If that makes more than 20, or if a part would have more than 32 corners, the bottom of the window says so and nothing changes. Then give the shape fewer `sides` first.
+- The parts keep the texture and the entity. The new sides get the texture of the shape. A comment stays in the first line.
+- Textures go on across the cut without a jump, and sides with their own texture keep it. There are exceptions, because a `hull` can't say everything: `fit` stretches the texture over each part anew, and round sides and those of a shape with a `turn`, `pitch` or `roll` can get theirs straightened.
+- A cut that leaves an edge shorter than 5 mm is refused. Cut right through the corner, or further away from it.
 
 ## Build doors, lifts and buttons
 

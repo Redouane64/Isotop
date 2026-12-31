@@ -1684,6 +1684,45 @@ fn a_block_becomes_a_house_beside_a_wall() {
 }
 
 #[test]
+fn a_slanted_line_cuts_a_corner_off() {
+    let line = "box min 1 1 0  max 3 2 1  texture crate  # box";
+    let text = format!("{FLOOR}{line}\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Cut")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    events.extend(left(20, on("Left")));
+    events.extend(drag(30, above([1.4, 2.6], false), above([2.6, 0.4], false)));
+    events.extend([
+        (50, key(Key::Control, true)),
+        (50, Event::Shortcut('Z')),
+        (51, key(Key::Control, false)),
+    ]);
+    events.extend(left(60, on("Both")));
+    events.extend(drag(80, above([1.4, 2.6], true), above([2.6, 0.4], true)));
+    let mut project = Project::with_map("slant", &text);
+    // The button is still held at frame 33.
+    let maps = project.maps_at(&[33, 49, 59, 100], events, "slant");
+    let left = "hull  at 3 1 0  at 3 2 0  at 3 2 1  at 3 1 1  at 1.75 2 1  at 1.75 2 0  \
+                at 2.25 1 1  at 2.25 1 0  texture crate";
+    let right = "hull  at 1 1 0  at 1 2 0  at 1 2 1  at 1 1 1  at 1.75 2 1  at 1.75 2 0  \
+                 at 2.25 1 1  at 2.25 1 0  texture crate";
+    let words = |line: &str| {
+        let mut words: Vec<_> = line.trim().split("  ").map(String::from).collect();
+        words.sort();
+        words
+    };
+    let new = |i: usize| {
+        let lines = maps[i].strip_prefix(FLOOR).expect("the floor").lines();
+        lines.map(words).collect::<Vec<_>>()
+    };
+    assert_eq!(new(0), [words(line)]);
+    assert_eq!(new(1), [words(&format!("{left}  # box"))]);
+    assert_eq!(new(2), [words(line)]);
+    let right = format!("{right}  # box");
+    assert_eq!(new(3), [words(&right), words(left)]);
+}
+
+#[test]
 fn a_box_that_an_agent_changes_meanwhile_is_not_cut() {
     let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
     let mut events = menu(3, "View", "2D views");

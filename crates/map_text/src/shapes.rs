@@ -476,17 +476,3 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
     }
     Ok(vec![brush])
 }
-
-/// Which way the picture's right and down point, seen from outside. Pictures
-/// stand upright on walls, and their top points to +Y on floors and ceilings.
-fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
-    let n = normal.abs();
-    let (facing, up) = if n.z >= n.x && n.z >= n.y {
-        (Vec3::Z * normal.z.signum(), Vec3::Y)
-    } else if n.x >= n.y {
-        (Vec3::X * normal.x.signum(), Vec3::Z)
-    } else {
-        (Vec3::Y * normal.y.signum(), Vec3::Z)
-    };
-    ((-facing).cross(up), -up)
-}

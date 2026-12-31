@@ -328,6 +328,53 @@ impl<'a> ShapeLine<'a> {
         self.fits.last().is_some_and(|fit| Some(fit.start) > last)
     }
 
+    /// How many metres a copy of the texture covers across and down. None if it fits,
+    /// or something else is written there.
+    pub fn tiles(&self) -> Option<[f64; 2]> {
+        if self.is_fit() {
+            return None;
+        }
+        let across = self.number("tile", 2.0)?;
+        // An earlier `fit` takes it away.
+        let fit = self.fits.last().map_or(0, |fit| fit.start);
+        let mut values = self.values.iter().rev();
+        let down = values.find(|(name, place)| *name == "tile-v" && place.start > fit);
+        let down = down.map_or(Some(across), |(_, place)| {
+            self.text[place.clone()].parse().ok()
+        });
+        Some([across, down?])
+    }
+
+    /// A `hull` in the place of this shape, without its comment, from the text of its
+    /// corners and what it says about single sides.
+    pub fn as_hull(&self, corners: &str, sides: &str) -> String {
+        let indent = self.text.len() - self.text.trim_start().len();
+        let mut text = format!("{}hull{corners}", &self.text[..indent]);
+        if let Some(texture) = self.texture() {
+            text += &format!("  texture {texture}");
+        }
+        match self.tiles() {
+            Some([across, down]) => {
+                if across != 2.0 {
+                    text += &format!("  tile {}", number(across));
+                }
+                if down != across {
+                    text += &format!("  tile-v {}", number(down));
+                }
+            }
+            None if self.is_fit() => text += "  fit",
+            None => {}
+        }
+        if let Some([u, v]) = self.shift().filter(|shift| *shift != [0.0; 2]) {
+            text += &format!("  shift {} {}", number(u), number(v));
+        }
+        text += sides;
+        if let Some(owner) = self.owners.last() {
+            text += &format!("  entity {}", &self.text[owner.name.clone()]);
+        }
+        text
+    }
+
     /// Without it, the size counts that the line had before.
     pub fn with_fit(&self, is_fit: bool) -> String {
         if is_fit == self.is_fit() {
@@ -428,7 +475,7 @@ pub fn box_line(min: Vec3, max: Vec3, texture: &str) -> String {
 }
 
 /// What was meant, such as 0.1 for 0.100000001.
-fn tidy(p: Vec3) -> DVec3 {
+pub fn tidy(p: Vec3) -> DVec3 {
     (p.as_dvec3() * 1e4).round() / 1e4
 }
 

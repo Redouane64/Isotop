@@ -589,20 +589,6 @@ fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> 
     Ok(())
 }
 
-/// Which way the picture's right and down point, seen from outside. Pictures
-/// stand upright on walls, and their top points to +Y on floors and ceilings.
-fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
-    let n = normal.abs();
-    let (facing, up) = if n.z >= n.x && n.z >= n.y {
-        (Vec3::Z * normal.z.signum(), Vec3::Y)
-    } else if n.x >= n.y {
-        (Vec3::X * normal.x.signum(), Vec3::Z)
-    } else {
-        (Vec3::Y * normal.y.signum(), Vec3::Z)
-    };
-    ((-facing).cross(up), -up)
-}
-
 fn check_name(of: &str, name: &str) -> Result<(), String> {
     let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     if name.len() > 64 || !name.chars().all(allowed) {

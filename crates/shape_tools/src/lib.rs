@@ -14,6 +14,7 @@ mod line;
 mod owner;
 mod paint;
 mod select;
+mod solid;
 mod split;
 mod turn;
 

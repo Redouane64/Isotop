@@ -378,7 +378,7 @@ fn choosing_a_tool_shows_what_to_do() {
     }
     events.extend(left(60, on("Place")));
     let select = "Click a shape or a mark to select it. Shift and a click selects several.";
-    let cut = "Click a box to select it. Then drag a line across it in a 2D view.";
+    let cut = "Click a shape to select it. Then drag a line across it in a 2D view.";
     let paint = "Click a side to paint it with concrete. Shift and a click takes over another.";
     let place = "Click on a surface to place this: light. In a 2D view, click anywhere.";
     let texts = [
@@ -440,7 +440,7 @@ fn a_click_that_does_nothing_says_why() {
         ),
         (
             49,
-            "Drag a line across the box in a 2D view, starting where to cut. View, 2D views shows \
+            "Drag a line across the shape in a 2D view, straight or slanted. View, 2D views shows \
              them.",
         ),
         (59, "A line has no depth here. Drag it in a 2D view."),
