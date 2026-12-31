@@ -323,7 +323,8 @@ impl Client {
         self.begin(does)
     }
 
-    /// What the player asked for with keys since the last time, for the program to do.
+    /// What the player asked for with keys, and what view scripts did, since the last time,
+    /// for the program to do.
     pub fn take_requests(&mut self) -> Vec<Request> {
         self.keys.take_requests()
     }
@@ -440,6 +441,7 @@ impl Client {
             let contents = loading.finish().map_err(SessionError::Loading)?;
             if let Some(renderer) = &mut self.renderer {
                 game.scene = Some(Scene::new(renderer.as_mut(), contents)?);
+                self.keys.start();
             }
             self.look(window, self.looking);
         } else if let Some(percent) = game.loading.as_mut().and_then(Loading::new_percent) {
@@ -602,6 +604,12 @@ impl App for Client {
         if let Some(companion) = &mut game.companion {
             companion(now);
         }
+        // Nobody should do anything before they can see.
+        let held = match game.scene {
+            Some(_) => self.keys.own_names(),
+            None => Vec::new(),
+        };
+        game.session.hold(&held);
         let last = game.session.last_command();
         game.session.update(now, command)?;
         if game.session.last_command() != last || game.session.is_waiting(now) {
@@ -639,10 +647,14 @@ impl App for Client {
                 let gun = views::loaded_gun(&game.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
                 views::texts(&mut self.ui, screen, game.session.texts(), taken);
-                if game.view_scripts.is_due(now)
-                    && let Some(known) = views::known(&game.session)
-                {
-                    game.view_scripts.run(known, now);
+                if game.view_scripts.is_due(now) {
+                    let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
+                    if let Some(known) = views::known(&game.session, actions, settings) {
+                        game.view_scripts.run(known, now);
+                    }
+                    for request in game.view_scripts.take_requests() {
+                        self.keys.ask(request);
+                    }
                 }
                 views::shapes(&mut self.ui, screen, game.view_scripts.shapes());
                 game.effects.draw_messages(&mut self.ui, screen, now);

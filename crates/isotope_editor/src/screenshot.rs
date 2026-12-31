@@ -5,7 +5,7 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
-use crate::play::{Game, Move, Place};
+use crate::play::{Game, Move, Place, check_actions};
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Picture, Pictures};
 use content::Found;
@@ -31,7 +31,7 @@ use std::collections::HashSet;
 use std::mem;
 use std::time::Duration;
 use ui::{Font, Ui};
-use view_scripts::ViewScripts;
+use view_scripts::{Pressed, ViewScripts};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -180,6 +180,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
 
     let mut loaded = load(context, input.folder, input.map)?;
+    check_actions(&input.moves, &loaded.controls)?;
     let cameras: Cameras = loaded.registry.take().unwrap_or_default();
     for (field, _, shot) in &shots {
         let field = field.replace("output", "camera");
@@ -259,16 +260,30 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             )?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
+            let is_held = |held: &Move, name: &str| held.actions.iter().any(|held| held == name);
+            let before = done.checked_sub(1).and_then(|last| input.moves.get(last));
+            // Until the view scripts have heard of it.
+            let mut is_new = true;
             game.play(held, |session, command, time| {
                 let figure = session.own_figure(time, command.yaw);
                 let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
                 now.hands
                     .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
-                if now.view_scripts.is_due(time)
-                    && let Some(known) = views::known(session)
-                {
-                    now.view_scripts.run(known, time);
+                if now.view_scripts.is_due(time) {
+                    let actions = views::actions(&loaded.controls, |name, _| {
+                        let was_held = before.is_some_and(|before| is_held(before, name));
+                        let is_held = is_held(held, name);
+                        let was_pressed = is_new && is_held && !was_held;
+                        Pressed {
+                            is_held,
+                            was_pressed,
+                        }
+                    });
+                    if let Some(known) = views::known(session, actions, &loaded.settings) {
+                        now.view_scripts.run(known, time);
+                        is_new = false;
+                    }
                 }
                 now.flights.follow(session, time);
                 now.pieces

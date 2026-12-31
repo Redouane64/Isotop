@@ -1,0 +1,62 @@
+# The keys of the engine, and one action that only this game knows.
+# https://github.com/Redouane64/Isotop/blob/main/docs/controls.md explains them.
+
+[forward]
+label = "Forward"
+keys = ["W"]
+does = "forward"
+
+[back]
+label = "Back"
+keys = ["S"]
+does = "back"
+
+[left]
+label = "Left"
+keys = ["A"]
+does = "left"
+
+[right]
+label = "Right"
+keys = ["D"]
+does = "right"
+
+[walk]
+label = "Walk slowly"
+keys = ["Shift"]
+does = "walk"
+
+[jump]
+label = "Jump"
+keys = ["Space"]
+does = "jump"
+
+[duck]
+label = "Duck"
+keys = ["Control"]
+does = "duck"
+
+[use]
+label = "Use"
+keys = ["E"]
+does = "use"
+
+[fire]
+label = "Fire"
+keys = ["mouse left"]
+does = "fire"
+
+[reload]
+label = "Reload"
+keys = ["R"]
+does = "reload"
+
+[next-camera]
+label = "Change the camera"
+keys = ["V"]
+does = "next-camera"
+
+# scripts/hands.luau does this.
+[put-away]
+label = "Put away what you hold"
+keys = ["Q"]

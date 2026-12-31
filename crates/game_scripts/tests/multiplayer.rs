@@ -187,6 +187,48 @@ fn a_type_in_the_language_for_tests_works_for_every_player() {
     assert!(world.get::<f64>(switch, "used_at").unwrap() > 0.5);
 }
 
+#[test]
+fn own_actions_of_each_player_reach_scripts_by_name() {
+    let script = "entity_type('flares', 'x')
+        local count = {}
+        function tick(self)
+            for _, player in players() do
+                if was_pressed(player, 'flare') then
+                    count[player] = (count[player] or 0) + 1
+                    show_text('top', `{count[player]} flares`, player)
+                end
+                show_text('bottom', if is_held(player, 'boost') then 'fast' else 'slow', player)
+            end
+        end";
+    let map = format!("{ROOM}\nentity flares name flares");
+    let mut game = Game::new(("scripts/flares.luau", script), &map);
+    let names = ["boost", "flare"].map(String::from);
+    game.server.set_actions(names);
+    game.play(1.0, false);
+    let seen = |game: &Game, player| {
+        [ScreenPlace::Top, ScreenPlace::Bottom].map(|place| game.read(player, place).to_string())
+    };
+    assert_eq!(seen(&game, 0), ["", "slow"]);
+
+    // For a single command, on a network that loses packets.
+    for _ in 0..3 {
+        game.players[1].hold(&["flare"]);
+        game.play(1.0 / 60.0, false);
+        game.players[1].hold(&[]);
+        game.play(0.1, false);
+    }
+    game.play(1.0, false);
+    assert_eq!(seen(&game, 0), ["", "slow"]);
+    assert_eq!(seen(&game, 1), ["3 flares", "slow"]);
+
+    // The first client has other files, where another action comes first. The server
+    // knows only one of the two.
+    game.players[0].hold(&["anchor", "boost"]);
+    game.play(1.0, false);
+    assert_eq!(seen(&game, 0), ["", "fast"]);
+    assert_eq!(seen(&game, 1), ["3 flares", "slow"]);
+}
+
 /// The first blocks of code in `docs/scripts.md` below this heading.
 fn tutorial(heading: &str) -> [String; 2] {
     let text = include_str!("../../../docs/scripts.md").replace("\r\n", "\n");

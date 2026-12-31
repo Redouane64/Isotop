@@ -155,6 +155,7 @@ fn run(
     let (transport, fingerprint) = secure.host(transport, Path::new("."))?;
     tracing::info!(fingerprint, "players can add # and this to the address");
     tracing::info!(port = transport.address()?.port(), "listening");
+    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let config = game_server::Config {
         map: &map,
         map_name,
@@ -165,6 +166,7 @@ fn run(
     let mut server = game_server::Server::new(transport, physics, config)?;
     server.set_player_body(hitboxes::Body::load(&assets));
     server.set_weapons(maps.weapons().0);
+    server.set_actions(controls.own().map(|name| name.to_string()));
     let start = Instant::now();
     let mut has_warned = false;
     loop {

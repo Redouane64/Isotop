@@ -89,7 +89,11 @@ impl Game {
         let input = ToServer::Input {
             session: client.session,
             last: client.last,
-            commands: vec![Given { command, view }],
+            commands: vec![Given {
+                command,
+                view,
+                actions: 0,
+            }],
         };
         client.endpoint.send(self.address, &input.encode()).unwrap();
     }

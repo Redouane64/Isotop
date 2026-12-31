@@ -133,6 +133,47 @@ fn a_game_starts_where_it_is_told_to() {
     assert_eq!(start[0], -3.5);
 }
 
+#[test]
+fn moves_can_hold_the_actions_of_a_game() {
+    let agent = Agent::new("own-actions");
+    agent.create_game();
+    let write = |file: &str, text: &str| {
+        let file = agent.0.join("game").join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let settings = fs::read_to_string(agent.0.join("game/isotope.toml")).unwrap();
+    let settings = format!("{settings}\n[play]\ncontrols = \"usual\"\n");
+    write("isotope.toml", &settings);
+    write(
+        "controls/usual.toml",
+        "[boost]\n[flare]\n[jump]\ndoes = \"jump\"",
+    );
+    let script = "entity_type('flares', 'x')
+        function tick(self)
+            for _, player in players() do
+                if was_pressed(player, 'flare') then push(player, vector.create(0, 0, 9)) end
+            end
+        end";
+    write("scripts/flares.luau", script);
+    let map = "isotope-map 1\nspawn at 0 0 0\nentity flares name flares
+        box min -9 -9 -1 max 9 9 0 texture a";
+    write("maps/start.map", map);
+    let play = |action: &str| {
+        let moves = format!(r#"[{{ "seconds": 0.2, "actions": ["{action}"] }}]"#);
+        agent.json(&["run-game", "--folder", "game", "--moves", &moves])
+    };
+    let height = |action| play(action).1["after"][0]["position"][2].as_f64().unwrap();
+    assert_eq!(height("boost"), 0.0);
+    assert!(height("flare") > 0.5);
+    let (_, error) = play("jump");
+    let error = error.to_string();
+    assert!(
+        error.contains("moves[0].actions") && error.contains("boost or flare"),
+        "{error}"
+    );
+}
+
 /// Before it opens a window, which tests may not have.
 #[test]
 fn a_map_that_cannot_be_played_is_reported() {

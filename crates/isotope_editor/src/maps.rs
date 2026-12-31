@@ -76,6 +76,8 @@ pub struct Loaded {
     pub weapons: BTreeMap<String, Weapon>,
     pub view_scripts: ViewScripts,
     pub controls: Controls,
+    /// As the game chose them, whatever the person at this computer did.
+    pub settings: settings::Settings,
     /// The scripts and weapons that were left out.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
@@ -121,6 +123,11 @@ pub fn load(
     mistakes.extend(more);
     let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
     mistakes.extend(mistake);
+    let settings = settings::Settings::open(None, maps.project.as_ref());
+    let settings = settings.unwrap_or_else(|mistake| {
+        mistakes.push(mistake);
+        settings::Settings::default()
+    });
     Ok(Loaded {
         file,
         name,
@@ -132,6 +139,7 @@ pub fn load(
         weapons,
         view_scripts,
         controls,
+        settings,
         mistakes,
         registry,
     })

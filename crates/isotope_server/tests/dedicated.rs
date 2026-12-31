@@ -144,6 +144,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                     Given {
                         command: Input::default(),
                         view: Moment::default(),
+                        actions: 0,
                     };
                     MAX_COMMANDS.min(last as usize)
                 ];

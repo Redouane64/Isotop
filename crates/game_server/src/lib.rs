@@ -44,8 +44,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use told::Told;
 use world::{
-    Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings, PlayerId,
-    ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings,
+    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use saving::{SaveError, Traveler, Traveling};
@@ -177,6 +177,9 @@ struct Player {
     /// that a short click counts. The other one is about the last command.
     fire: bool,
     fire_held: bool,
+    /// The game's own actions, with short presses too, and those of the last command.
+    actions: Actions,
+    actions_held: u16,
     /// Using something needs a new press.
     use_held: bool,
     /// What the player pressed and still holds.
@@ -335,6 +338,12 @@ impl Server {
     /// Says what the players look like. Until then, they are simple figures.
     pub fn set_player_body(&mut self, body: PlayerBody) {
         self.body = body;
+    }
+
+    /// The names of the actions that only the game knows, for logic and the clients. Call
+    /// this before anyone joins.
+    pub fn set_actions(&mut self, names: impl IntoIterator<Item = String>) {
+        self.world.set_actions(names.into_iter().collect());
     }
 
     /// Lets the first player look from here, or stand on the floor if that is less than
@@ -649,6 +658,8 @@ impl Server {
             walk: newcomer.walk,
             fire: newcomer.fire,
             fire_held: newcomer.fire_held,
+            actions: Actions::default(),
+            actions_held: 0,
             acts: Acts::default(),
             use_held: newcomer.use_held,
             using: newcomer.using,
@@ -693,6 +704,7 @@ impl Server {
             checksum: self.map_checksum,
             yaw,
             pitch,
+            actions: self.world.actions().to_vec(),
         };
         self.send(to, &message);
     }
@@ -741,6 +753,10 @@ impl Server {
     }
 
     fn run_tick(&mut self) {
+        // A client can set the other bits too.
+        let known_actions = !u16::MAX
+            .checked_shl(self.world.actions().len() as u32)
+            .unwrap_or(0);
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
@@ -780,9 +796,22 @@ impl Server {
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
             player.fire = player.fire_held && player.queue.is_empty();
+            player.actions = Actions {
+                held: if player.queue.is_empty() {
+                    player.actions_held
+                } else {
+                    0
+                },
+                pressed: 0,
+            };
             while player.credit >= COMMAND_COST
-                && let Some((number, Given { command, view })) = player.queue.pop_front()
+                && let Some((number, given)) = player.queue.pop_front()
             {
+                let Given {
+                    command,
+                    view,
+                    actions,
+                } = given;
                 player.credit -= COMMAND_COST;
                 self.physics.borrow().move_player(
                     &mut player.state,
@@ -796,6 +825,10 @@ impl Server {
                 player.walk = [command.forward, command.side];
                 player.fire |= command.fire;
                 player.fire_held = command.fire;
+                let actions = actions & known_actions;
+                player.actions.held |= actions;
+                player.actions.pressed |= actions & !player.actions_held;
+                player.actions_held = actions;
                 self.use_weapon(&mut player, &command);
                 self.use_things(&mut player, &command);
             }
@@ -1226,6 +1259,7 @@ impl Player {
         world::Player {
             wish: ahead.clamp_length_max(1.0),
             fire: self.fire,
+            actions: self.actions,
             ..world::Player::new(self.id, self.state, look.direction())
         }
     }

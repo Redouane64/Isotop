@@ -15,6 +15,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use world::Actions;
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 /// These addresses are set aside for examples, so they belong to nobody.
@@ -165,7 +166,52 @@ impl Client {
 
 fn given(command: Command) -> Given {
     let view = Moment::default();
-    Given { command, view }
+    Given {
+        command,
+        view,
+        actions: 0,
+    }
+}
+
+/// Several commands in one packet run between two steps of the world.
+#[test]
+fn a_short_press_of_an_own_action_counts_once_and_unknown_ones_never() {
+    let mut game = Game::new(1);
+    let names = ["boost", "flare"];
+    game.server.set_actions(names.map(String::from));
+    let mut client = game.player(ATTACKER);
+    // Saves up time for commands.
+    for _ in 0..10 {
+        game.step();
+    }
+    let mut give = |game: &mut Game, actions: &[u16]| {
+        client.last += actions.len() as u32;
+        let commands = actions.iter().map(|actions| Given {
+            actions: *actions,
+            ..given(Command::default())
+        });
+        client.send(&ToServer::Input {
+            session: client.session,
+            last: client.last,
+            commands: commands.collect(),
+        });
+        // The first runs the commands, and logic hears of them in the second.
+        game.step();
+        game.step();
+        let Actions { held, pressed } = game.server.world().players()[0].actions;
+        [held, pressed]
+    };
+    assert_eq!(give(&mut game, &[0, 2, 0]), [2, 2]);
+    assert_eq!(give(&mut game, &[0]), [0, 0]);
+    assert_eq!(give(&mut game, &[1]), [1, 1]);
+    // Held on, also while no command arrives.
+    assert_eq!(give(&mut game, &[1, 1]), [1, 0]);
+    assert_eq!(give(&mut game, &[]), [1, 0]);
+    // Released and pressed again.
+    assert_eq!(give(&mut game, &[0, 1]), [1, 1]);
+    // Nothing has the other bits.
+    assert_eq!(give(&mut game, &[0xfffc]), [0, 0]);
+    assert_eq!(give(&mut game, &[u16::MAX]), [3, 3]);
 }
 
 #[test]

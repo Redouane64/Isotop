@@ -70,6 +70,7 @@ script_api.workspace = true
 script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+settings.workspace = true
 shape_tools.workspace = true
 sound_wav.workspace = true
 texture_png.workspace = true

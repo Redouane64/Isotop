@@ -1670,6 +1670,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "settings",
  "shape_tools",
  "sound_wav",
  "syn 2.0.119",
@@ -1748,6 +1749,7 @@ version = "0.1.0"
 dependencies = [
  "commands",
  "content",
+ "controls",
  "diagnostics",
  "game_client",
  "game_server",
@@ -4000,13 +4002,16 @@ name = "view_scripts"
 version = "0.1.0"
 dependencies = [
  "content",
+ "controls",
  "game_scripts",
  "glam",
  "modules",
  "project",
+ "requests",
  "script_api",
  "script_luau",
  "serde_json",
+ "settings",
  "tracing",
  "tracing-subscriber",
  "world",

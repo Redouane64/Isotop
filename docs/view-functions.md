@@ -53,6 +53,55 @@ function draw()
 end
 ```
 
+## is_held
+
+`is_held(action) -> held`
+
+Tells whether this player holds the key of one of the game's own actions, also if that was only for a moment since the last call of `draw`.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `action` | text | Its name in the file of the game's controls. It has neither `does` nor `request` there |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `held` | yes or no | Whether they do |
+
+```luau
+-- Fills a bar as long as the player holds the key.
+local since
+
+function draw()
+	since = is_held("flare") and (since or time()) or nil
+	if since then
+		draw_box("bottom", 20 + 40 * (time() - since), 8)
+	end
+end
+```
+
+## key_of
+
+`key_of(action) -> key?`
+
+Tells which key does something now, to write it on the screen.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `action` | text | The name of any action in the file of the game's controls |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `key` | text, optional | Such as `G` or `mouse right`. Nothing if it has none |
+
+```luau
+function draw()
+	local key = key_of("flare")
+	if key then
+		draw_text("bottom", `Throw a flare: {key}`)
+	end
+end
+```
+
 ## log
 
 `log(text)`
@@ -167,6 +216,51 @@ function draw()
 end
 ```
 
+## request
+
+`request(what)`
+
+Asks for something that a button of a menu can do, such as opening a menu. All view scripts together can ask 4 times a second. More is left out.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `what` | text | As in menus, such as `open map` or `press flare` |
+
+```luau
+-- Opens the menu `score` as long as a round is over.
+local is_open = false
+
+function draw()
+	local is_over = shown_text("top right") == "3 : 2"
+	if is_over ~= is_open then
+		request(if is_over then "open score" else "close")
+		is_open = is_over
+	end
+end
+```
+
+## setting
+
+`setting(name) -> value`
+
+Reads a setting of the engine or of the game, as this player has it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Such as `volume` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value | A number, a text, or whether it is on |
+
+```luau
+-- Larger letters for those who want them.
+function draw()
+	local size = if setting("large-score") then 40 else 20
+	draw_text("top", "3 : 2", 0, 0, size)
+end
+```
+
 ## shown_text
 
 `shown_text(place) -> text?`
@@ -206,6 +300,34 @@ Tells how long the game has been running on this computer.
 function draw()
 	if time() % 1 < 0.5 then
 		draw_text("top", "Hurry")
+	end
+end
+```
+
+## was_pressed
+
+`was_pressed(action) -> pressed`
+
+Tells whether this player pressed the key of one of the game's own actions since the last call of `draw`. Holding it down is one press.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `action` | text | Its name in the file of the game's controls. It has neither `does` nor `request` there |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `pressed` | yes or no | Whether they did |
+
+```luau
+-- Says so for two seconds.
+local until_then = 0
+
+function draw()
+	if was_pressed("flare") then
+		until_then = time() + 2
+	end
+	if time() < until_then then
+		draw_text("middle", "Look up", 0, 60)
 	end
 end
 ```

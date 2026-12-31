@@ -77,7 +77,7 @@ pub use keeping::MAX_KEPT;
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
-pub use players::{Player, PlayerId};
+pub use players::{Actions, Player, PlayerId};
 pub use projectile::{Explosion, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};

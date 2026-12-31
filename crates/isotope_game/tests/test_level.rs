@@ -39,11 +39,14 @@ impl Game {
         let physics = physics_classic::BACKEND;
         let project = Some(project::open(Path::new(FOLDER), &[]).unwrap());
         let maps = Maps { project };
+        let (_, controls, mistake) = controls::load(maps.project.as_ref(), None);
+        assert_eq!(mistake, None);
         let (types, mistakes) = maps.entity_types(&mut modules::assemble(MODULES).unwrap());
         assert!(mistakes.is_empty(), "{mistakes:?}");
         let (mut server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
         server.set_weapons(maps.weapons().0);
+        server.set_actions(controls.own().map(|name| name.to_string()));
         let mut game = Self {
             network,
             server,
@@ -511,6 +514,17 @@ fn the_racks_give_weapons_and_take_them_back() {
         assert_eq!(game.players[0].weapon(), None);
         assert_eq!(holds(&game).as_deref(), expected);
     }
+}
+
+#[test]
+fn a_key_of_the_level_empties_the_hands_anywhere() {
+    let mut game = on_range("pistol", Network::default(), 2);
+    game.players[1].hold(&["put-away"]);
+    game.stand(0.2);
+    assert_eq!(game.players[0].weapon(), Some("pistol"));
+    game.players[0].hold(&["put-away"]);
+    game.stand(0.2);
+    assert_eq!(game.players[0].weapon(), None);
 }
 
 /// Alone, and with 100 ms there and back.

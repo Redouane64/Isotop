@@ -16,3 +16,6 @@ modules = []
 
 # The first is the one a game starts with. V chooses the next.
 cameras = ["first_person", "follow", "shoulder"]
+
+[play]
+controls = "usual"

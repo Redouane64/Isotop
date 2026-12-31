@@ -470,7 +470,8 @@ fn sending_more_commands_does_not_make_a_player_faster() {
                 commands: vec![
                     Given {
                         command: walk,
-                        view: Moment::default()
+                        view: Moment::default(),
+                        actions: 0
                     };
                     commands_per_tick as usize
                 ],

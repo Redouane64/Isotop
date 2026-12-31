@@ -120,6 +120,7 @@ impl Game {
                 commands: vec![Given {
                     command,
                     view: Moment::default(),
+                    actions: 0,
                 }],
             };
             let packet = input.encode();
