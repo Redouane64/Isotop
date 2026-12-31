@@ -1217,10 +1217,13 @@ fn only_an_automatic_choice_falls_back() {
         let result = renderers.open(Some(name), TARGET);
         result.err().unwrap().to_string()
     };
-    assert_eq!(error("broken"), "renderer unavailable: broken: no driver");
+    assert_eq!(
+        error("broken"),
+        "cannot draw: this renderer does not work here. broken: no driver"
+    );
     assert_eq!(
         error("metal"),
-        "renderer unavailable: no such renderer in this build"
+        "cannot draw: this program has no renderer \"metal\", only broken and soft"
     );
     let automatic = renderers.open(None, TARGET).unwrap();
     assert_eq!(automatic.info().backend, "soft");

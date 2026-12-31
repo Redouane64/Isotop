@@ -10,7 +10,7 @@ use packages::Content;
 use programs::{Attached, Kind, Marker};
 use script_api::Languages;
 use std::error::Error;
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -100,17 +100,18 @@ fn options(
             _ => {}
         }
         let mut value = || args.next().ok_or(format!("{name} needs a value"));
-        let wrong = |v: &str| format!("{name} cannot be {v:?}");
+        let wrong = |v: &str, needed| format!("{name} needs {needed}, not {v:?}");
         match name.as_str() {
             "--listen" => {
                 let v = value()?;
-                options.listen = v.parse().map_err(|_| wrong(&v))?;
+                let needed = "an address and a port, such as 0.0.0.0:27500";
+                options.listen = v.parse().map_err(|_| wrong(&v, needed))?;
             }
             "--project" if content.is_none() => options.project = Some(value()?.into()),
             "--map" => options.map = Some(value()?),
             "--players" => {
                 let v = value()?;
-                options.players = v.parse().map_err(|_| wrong(&v))?;
+                options.players = v.parse().map_err(|_| wrong(&v, "a whole number"))?;
             }
             _ => return Err(format!("unknown option {name:?}\n\n{}", help())),
         }
@@ -125,6 +126,23 @@ fn content(script_endings: &[&str]) -> Result<Option<Content>, Box<dyn Error>> {
     let open =
         |found: Attached| Content::open(found.file, found.start, found.length, script_endings);
     Ok(attached.map(open).transpose()?)
+}
+
+fn no_listening(address: SocketAddr, error: &io::Error) -> String {
+    let why = match error.kind() {
+        ErrorKind::AddrInUse => {
+            "another program already uses this port, perhaps another server. Stop it, or choose \
+             another port with --listen"
+        }
+        ErrorKind::AddrNotAvailable => {
+            "this is not an address of this computer. 0.0.0.0 stands for all that it has"
+        }
+        ErrorKind::PermissionDenied => {
+            "the system does not allow it. Choose a port above 1023 with --listen"
+        }
+        _ => return format!("cannot listen on {address}: {error}"),
+    };
+    format!("cannot listen on {address}: {why}")
 }
 
 fn run(
@@ -153,7 +171,7 @@ fn run(
     }
     let transport = network
         .open(options.listen)
-        .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
+        .map_err(|error| no_listening(options.listen, &error))?;
     // Beside the logs, and not in the project, which people share.
     let (transport, fingerprint) = secure.host(transport, Path::new("."))?;
     tracing::info!(fingerprint, "players can add # and this to the address");
@@ -206,7 +224,7 @@ fn main() -> ExitCode {
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            eprintln!("{}", project::explain(&*error));
             ExitCode::FAILURE
         }
     }
