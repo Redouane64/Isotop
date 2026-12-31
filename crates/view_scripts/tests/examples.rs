@@ -10,7 +10,7 @@ use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
 use std::time::Duration;
 use texts::{Translation, TranslationFile};
-use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
+use view_scripts::{Action, Ammunition, Form, HeldItem, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
 struct Example {
@@ -42,12 +42,12 @@ impl After {
 const EXAMPLES: &[Example] = &[
     Example {
         function: "draw_box",
-        code: r#"-- A bar that shows how full the magazine is.
+        code: r#"-- A bar that shows how full the battery of a torch is.
 function draw()
-	local magazine = own_ammunition()
-	if magazine then
+	local charge = own_state("charge")
+	if charge then
 		draw_box("bottom", 124, 14, 0, 0, vector.zero, 0.5)
-		draw_box("bottom", 12 * magazine, 10, 0, -2, vector.create(217, 153, 51))
+		draw_box("bottom", 2 * charge, 10, 0, -2, vector.create(217, 153, 51))
 	end
 end"#,
         works: |after| {
@@ -62,7 +62,7 @@ end"#,
                 && size(back) == [124.0, 14.0]
                 && bar.color == [217, 153, 51, 255]
                 && bar.offset.to_array() == [0.0, -2.0]
-                && size(bar) == [84.0, 10.0]
+                && size(bar) == [85.0, 10.0]
                 && bar.place == Some(ScreenPlace::Bottom)
         },
     },
@@ -133,6 +133,13 @@ end"#,
         works: |after| after.texts() == ["7 shots, and 21 more"],
     },
     Example {
+        function: "own_item",
+        code: r#"function draw()
+	draw_text("bottom", own_item() or "empty hands")
+end"#,
+        works: |after| after.texts() == ["torch"],
+    },
+    Example {
         function: "own_place",
         code: r#"function draw()
 	draw_text("top left", `{own_place().z // 1} metres up`)
@@ -147,6 +154,17 @@ end"#,
         works: |after| after.texts() == ["5 m/s"],
     },
     Example {
+        function: "own_state",
+        code: r#"-- How long the battery of a torch lasts. Its script begins with `state("charge", 60)`.
+function draw()
+	local charge = own_state("charge")
+	if charge then
+		draw_text("bottom", `{charge // 1} seconds of light`)
+	end
+end"#,
+        works: |after| after.texts() == ["42 seconds of light"],
+    },
+    Example {
         function: "own_weapon",
         code: r#"function draw()
 	draw_text("bottom", own_weapon() or "no weapon")
@@ -158,13 +176,13 @@ end"#,
         code: r#"local before
 
 function draw()
-	local magazine = own_ammunition()
-	if magazine and magazine <= 7 and not before then
-		play_sound("few-left")
-		before = true
+	local on = own_state("on") == 1
+	if on and not before then
+		play_sound("hum")
 	end
+	before = on
 end"#,
-        works: |after| after.sounds == ["few-left"],
+        works: |after| after.sounds == ["hum"],
     },
     Example {
         function: "request",
@@ -214,12 +232,12 @@ end"#,
         function: "translate",
         code: r#"-- The parts can have another order in the language of the player.
 function draw()
-	local magazine, spare = own_ammunition()
-	if magazine then
-		draw_text("bottom", translate("{left} shots, {spare} spare", { magazine, spare }))
+	local charge = own_state("charge")
+	if charge then
+		draw_text("bottom", translate("{item}: {seconds} seconds left", { own_item(), charge // 1 }))
 	end
 end"#,
-        works: |after| after.texts() == ["Reserve 21, Schuss 7"],
+        works: |after| after.texts() == ["Noch 42 Sekunden: torch"],
     },
     Example {
         function: "was_pressed",
@@ -240,7 +258,7 @@ end"#,
 
 fn translation() -> Translation {
     let file = "name = 'Deutsch'\n[texts]\n\
-        '{left} shots, {spare} spare' = 'Reserve {spare}, Schuss {left}'";
+        '{item}: {seconds} seconds left' = 'Noch {seconds} Sekunden: {item}'";
     TranslationFile::read(file.as_bytes()).unwrap().translation
 }
 
@@ -255,6 +273,10 @@ fn run(example: &Example) -> After {
     let known = Known {
         place: vec3(1.0, 2.0, 3.5),
         speed: vec3(3.0, 4.0, 0.0),
+        item: Some(HeldItem {
+            name: "torch".into(),
+            values: vec![("on".into(), 1.0), ("charge".into(), 42.5)],
+        }),
         weapon: Some("pistol".into()),
         ammunition: Some(Ammunition {
             magazine: 7,
@@ -329,15 +351,20 @@ fn the_example_in_the_guide_works() {
     assert!(errors.is_empty(), "{errors:?}");
     scripts.run(Known::default(), Duration::ZERO);
     assert_eq!(scripts.shapes().count(), 0);
-    let ammunition = Some(Ammunition {
-        magazine: 2,
-        spare: 0,
-        is_reloading: false,
-    });
-    let known = Known {
-        ammunition,
-        ..Default::default()
-    };
-    scripts.run(known, Duration::from_secs(1));
-    assert_eq!(scripts.shapes().count(), 2);
+    for (second, charge, red) in [(1, 42.0, 217), (2, 9.5, 200)] {
+        let item = Some(HeldItem {
+            name: "torch".into(),
+            values: vec![("charge".into(), charge)],
+        });
+        let known = Known {
+            item,
+            ..Default::default()
+        };
+        scripts.run(known, Duration::from_secs(second));
+        let shapes: Vec<_> = scripts.shapes().collect();
+        assert_eq!(shapes.len(), 2);
+        assert_eq!(shapes[1].color[0], red);
+        let size = (2.0 * charge, 10.0).into();
+        assert_eq!(shapes[1].form, Form::Box { size });
+    }
 }

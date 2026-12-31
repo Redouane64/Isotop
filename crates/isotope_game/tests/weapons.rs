@@ -350,6 +350,8 @@ fn everyone_hears_it_and_its_owner_knows_how_much_is_left() {
     );
     let seen = &game.players[1].figures(game.now)[0];
     assert_eq!(seen.item.as_ref().unwrap().name(), "pistol");
+    assert_eq!(game.players[0].held(), seen.item);
+    assert_eq!(game.players[1].held(), None);
 }
 
 #[test]

@@ -595,6 +595,11 @@ impl Session {
         self.world.as_ref().map_or(&[], |world| &world.texts.1)
     }
 
+    /// What this player holds, as the server said last.
+    pub fn held(&self) -> Option<Item> {
+        self.world.as_ref()?.item(YOU)
+    }
+
     /// The name of the weapon that this player has.
     pub fn weapon(&self) -> Option<&str> {
         self.world.as_ref()?.arms.name()

@@ -298,6 +298,48 @@ fn know(list: &mut List) {
         |host, _, _| Ok(vec![Value::Vector(host.known()?.speed)]),
     );
     list.add(
+        "own_item",
+        "Tells what this player holds.",
+        vec![],
+        vec![
+            result(
+                "name",
+                Kind::Text,
+                "As in `player_hold` on the server. Nothing with empty hands",
+            )
+            .optional(),
+        ],
+        |host, _, _| {
+            let item = host.known()?.item.as_ref();
+            let name = item.map(|item| Value::Text(item.name.clone()));
+            Ok(vec![name.unwrap_or(Value::Nothing)])
+        },
+    );
+    list.add(
+        "own_state",
+        "Reads a number that the script of the item in the hand of this player keeps.",
+        vec![result("name", Kind::Text, "As in `state` of that script")],
+        vec![
+            result(
+                "value",
+                Kind::Number,
+                "With about 7 digits. Nothing if the item has no number of this name, or the \
+                 hands are empty",
+            )
+            .optional(),
+        ],
+        |host, inputs, _| {
+            let [Value::Text(name)] = inputs else {
+                return unexpected();
+            };
+            let item = host.known()?.item.as_ref();
+            let mut values = item.iter().flat_map(|item| &item.values);
+            let value = values.find(|(other, _)| other == name);
+            let value = value.map(|(_, value)| Value::Number((*value).into()));
+            Ok(vec![value.unwrap_or(Value::Nothing)])
+        },
+    );
+    list.add(
         "own_weapon",
         "Tells which weapon this player has.",
         vec![],

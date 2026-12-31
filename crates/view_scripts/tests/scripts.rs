@@ -7,7 +7,7 @@ mod common;
 
 use common::{LONG, logged, scripts, with_errors};
 use std::time::{Duration, Instant};
-use view_scripts::{Action, Form, Known, Pressed, Times, ViewScripts};
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Times, ViewScripts};
 
 const GOOD: &str = "function draw() draw_text('top', 'good') end";
 const STEP: Duration = Duration::from_millis(17);
@@ -294,6 +294,31 @@ fn known() -> Known {
         settings: [("volume".into(), settings::Value::Number(1.0))].into(),
         ..Known::default()
     }
+}
+
+#[test]
+fn hands_can_be_empty_and_items_without_a_number() {
+    let mut scripts = scripts(&["function draw()
+        draw_text('top', `{own_item()} {own_state('charge')}`)
+    end"]);
+    let mut shown = |item: Option<(&str, &[(&str, f32)])>| {
+        let item = item.map(|(name, values)| HeldItem {
+            name: name.into(),
+            values: (values
+                .iter()
+                .map(|(name, value)| (name.to_string(), *value)))
+            .collect(),
+        });
+        let known = Known { item, ..known() };
+        let log = logged(|| scripts.run(known, Duration::ZERO));
+        assert_eq!(log, "");
+        texts(&scripts).join(",")
+    };
+    assert_eq!(shown(None), "nil nil");
+    assert_eq!(shown(Some(("key", &[]))), "key nil");
+    assert_eq!(shown(Some(("lamp", &[("on", 1.0)]))), "lamp nil");
+    let values = [("on", 1.0), ("charge", 0.5)];
+    assert_eq!(shown(Some(("torch", &values))), "torch 0.5");
 }
 
 #[test]

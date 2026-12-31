@@ -11,7 +11,7 @@ use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter,
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-use view_scripts::{Action, Ammunition, Form, Known, Pressed, Times, ViewScripts};
+use view_scripts::{Action, Ammunition, Form, HeldItem, Known, Pressed, Times, ViewScripts};
 use world::{
     Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, ScreenPlace, ScreenText, World,
 };
@@ -379,6 +379,8 @@ draw_box ( "bottom" , 124 , 14 , 0 , 0 , vector.zero , 0.5 )
 draw_box ( "bottom right" , 12 * magazine , spare , -5 , -2 , vector.create ( 217 , 153 , 51 ) )
 end
 if reloading or time ( ) % 1 < 0.5 then draw_text ( "middle" , own_weapon ( ) or "none" , 0 , 60 , 16 ) end
+local charge = own_state ( "charge" )
+if charge then draw_text ( "bottom left" , `{ own_item ( ) } { charge }` ) end
 local score = shown_text ( "top right" )
 if score then draw_text ( "top" , score , 0 , 40 , 48 , vector.create ( 255 , 220 , 0 ) ) end
 local speed = vector.magnitude ( own_speed ( ) + own_place ( ) )
@@ -409,6 +411,8 @@ pub const VIEW: Target = Target {
         "draw_text",
         "draw_box",
         "own_ammunition ( )",
+        "own_item ( )",
+        "own_state ( \"charge\" )",
         "own_place ( )",
         "was_pressed ( \"flare\" )",
         "key_of ( \"flare\" )",
@@ -438,6 +442,10 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         own: Some(Pressed::default()),
     };
     let known = Known {
+        item: Some(HeldItem {
+            name: "torch".into(),
+            values: vec![("charge".into(), 42.0)],
+        }),
         weapon: Some("pistol".into()),
         ammunition: Some(Ammunition {
             magazine: 7,
