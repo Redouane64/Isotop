@@ -580,14 +580,14 @@ mod tests {
             .property("goes", Vec3::new(0.0, 0.0, 2.5), "")
             .means(Meaning::Way)
             .needs_shapes();
-        let gun = EntityType::new("gun", "")
+        let fan = EntityType::new("fan", "")
             .property("origin", Vec3::ZERO, "")
             .property("aim", 0.0, "")
             .means(Meaning::Facing)
             .property("kick", Vec3::ZERO, "")
             .means(Meaning::Way);
         types.register(shifter).unwrap();
-        types.register(gun).unwrap();
+        types.register(fan).unwrap();
         types
     }
 
@@ -786,13 +786,13 @@ mod tests {
 
     #[test]
     fn an_entity_without_shapes_has_a_cross_and_an_arrow() {
-        let gun = "entity gun origin \"3 2 1\" aim 90 kick \"0 2 0\"";
-        let kicked = pull(gun, false, above(3.0, 4.0), above(2.0, 4.0));
-        assert_eq!(kicked, gun.replace("0 2 0", "-1 2 0"));
-        let aimed = pull(gun, false, above(3.0, 2.234), above(2.0, 2.0));
-        assert_eq!(aimed, gun.replace("90", "180"));
+        let fan = "entity fan origin \"3 2 1\" aim 90 kick \"0 2 0\"";
+        let kicked = pull(fan, false, above(3.0, 4.0), above(2.0, 4.0));
+        assert_eq!(kicked, fan.replace("0 2 0", "-1 2 0"));
+        let aimed = pull(fan, false, above(3.0, 2.234), above(2.0, 2.0));
+        assert_eq!(aimed, fan.replace("90", "180"));
         // Where it goes nowhere, its mark moves it.
-        let still = gun.replace("0 2 0", "0 0 0");
+        let still = fan.replace("0 2 0", "0 0 0");
         let moved = pull(&still, false, above(3.0, 2.0), above(4.0, 2.0));
         assert_eq!(moved, still.replace("3 2 1", "4 2 1"));
     }
