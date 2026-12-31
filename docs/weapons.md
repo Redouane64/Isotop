@@ -4,7 +4,7 @@ The engine knows no weapons. It has no ammunition, no damage and no health, and 
 
 `examples/test-level` does this with a pistol, a shotgun, a crowbar and grenades. This guide shows how they work, how to copy them into your project, and how to change them.
 
-![A shot with the shotgun breaks glass and a crate](screenshots/weapon.png)
+![A grenade bursts in the yard of the test level](screenshots/weapon.png)
 
 To try them, start the test level with `isotope-game --project examples/test-level`. They hang on the wall of the bunker, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range, with a target that tells the damage of each hit.
 

@@ -10,7 +10,7 @@ use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
 use net_noise::ServerKey;
 use physics_api::Command as Input;
-use running::{command, connect, connect_to, start, start_with};
+use running::{command, connect, connect_to, start};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
 use std::process::Command;
