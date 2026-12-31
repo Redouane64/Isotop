@@ -4,13 +4,32 @@
 use game_shared::protocol::Played;
 use glam::Vec3;
 use std::collections::VecDeque;
-use world::{MAX_SOUNDS, PlayerId, Sound, World};
+use world::{PlayerId, Sound, World};
 
 /// Ticks for which packets repeat that something can be heard.
 pub const REPEATED: u32 = 20;
-/// Packets with sounds for one player at once. It is enough for the first sounds of
-/// everyone in a full game.
-const MAX_PACKETS: usize = 4;
+/// The newest that a player could hear, of which their share of data decides which they are
+/// told.
+const MOST: usize = 256;
+
+/// A sound that a player could hear.
+#[derive(Clone, Copy)]
+pub struct Heard<'a> {
+    pub played: &'a Played,
+    /// As in `Played`, for this player.
+    pub command: Option<u32>,
+    /// From their ears, where 1 is as far as it is heard.
+    pub distance: f32,
+}
+
+impl Heard<'_> {
+    pub fn to_played(self) -> Played {
+        Played {
+            command: self.command,
+            ..self.played.clone()
+        }
+    }
+}
 
 /// What players could hear lately, newest first, and with which command a player caused
 /// it.
@@ -46,18 +65,13 @@ impl Sounds {
         self.0.push_front((played, by));
     }
 
-    /// What to tell a player with their ears here, newest first. It can need several
-    /// packets of [`MAX_SOUNDS`].
-    pub fn heard_by(&self, id: PlayerId, ears: Vec3) -> Vec<Played> {
-        let near = |(played, _): &&(Played, _)| {
-            let sound = &played.sound;
-            sound.place().distance(ears) < sound.range()
-        };
-        let near = self.0.iter().filter(near).take(MAX_PACKETS * MAX_SOUNDS);
-        let told = near.map(|(played, by)| Played {
+    /// What a player with their ears here can hear, newest first.
+    pub fn heard_by(&self, id: PlayerId, ears: Vec3) -> impl Iterator<Item = Heard<'_>> {
+        let heard = self.0.iter().map(move |(played, by)| Heard {
+            played,
             command: by.filter(|(player, _)| *player == id).map(|(_, n)| n),
-            ..played.clone()
+            distance: played.sound.place().distance(ears) / played.sound.range(),
         });
-        told.collect()
+        heard.filter(|heard| heard.distance < 1.0).take(MOST)
     }
 }

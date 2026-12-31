@@ -10,6 +10,7 @@ mod flights;
 mod items;
 mod known;
 mod movers;
+mod outbox;
 mod saving;
 mod sharing;
 mod sight;
@@ -37,6 +38,7 @@ use map_api::Map;
 use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
+use outbox::Outbox;
 use physics_api::{Bounds, Command, Motion, PlayerState};
 use saving::Newcomer;
 use sharing::Sharing;
@@ -55,8 +57,8 @@ use std::time::Duration;
 use steps::Unseen;
 use told::Told;
 use world::{
-    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings,
-    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId,
+    ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use items::ItemLuggage;
@@ -216,6 +218,7 @@ struct Player {
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
+    outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
     /// How often the player got or lost what they hold. It starts again after 255.
@@ -693,6 +696,7 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
+            outbox: Outbox::new(self.now),
             item,
             takings: 0,
         });
@@ -1201,49 +1205,29 @@ impl Server {
                 session: player.session,
                 snapshot,
             };
+            let (session, eye) = (player.session, player.state.eye());
+            let outbox = &mut player.outbox;
+            outbox.count(&message, self.now);
             packets.push((player.address, message));
-            let sounds = self.sounds.heard_by(player.id, player.state.eye());
-            for sounds in sounds.chunks(MAX_SOUNDS) {
-                let message = ToClient::Sounds {
-                    session: player.session,
-                    sounds: sounds.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
-            let effects = self.effects.shown_to(player.id);
-            if !effects.is_empty() {
-                let session = player.session;
-                packets.push((player.address, ToClient::Effects { session, effects }));
-            }
-            for flights in flights.chunks(MAX_FLIGHTS) {
-                let message = ToClient::Flights {
-                    session: player.session,
-                    flights: flights.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
-            for bursts in bursts.chunks(MAX_BURSTS) {
-                let message = ToClient::Bursts {
-                    session: player.session,
-                    bursts: bursts.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
+            outbox.add_effects(session, &self.effects.shown_to(player.id));
+            outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
+            outbox.add_flights(session, &flights, self.tick, eye);
+            outbox.add_bursts(session, bursts, eye);
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
                 let message = ToClient::Texts {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     texts,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
             }
             if let Some(track) = player.music.news(self.tick, self.world.music().cloned()) {
                 let message = ToClient::Music {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     track,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held
@@ -1253,11 +1237,20 @@ impl Server {
             let held = (held.collect(), player.takings);
             if let Some((items, taking)) = player.items.news(self.tick, held) {
                 let message = ToClient::Items {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     items,
                     taking,
                 };
+                outbox.add(message);
+            }
+            for message in outbox.take(self.tick) {
+                match &message {
+                    ToClient::Texts { .. } => player.texts.sent(),
+                    ToClient::Items { .. } => player.items.sent(),
+                    ToClient::Music { .. } => player.music.sent(),
+                    _ => {}
+                }
                 packets.push((player.address, message));
             }
         }
