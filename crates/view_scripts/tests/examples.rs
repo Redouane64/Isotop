@@ -9,7 +9,8 @@ mod common;
 use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
 use std::time::Duration;
-use view_scripts::{Ammunition, Form, Known, Shape};
+use texts::{Translation, TranslationFile};
+use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
 struct Example {
@@ -22,6 +23,7 @@ struct Example {
 struct After {
     shapes: Vec<Shape>,
     sounds: Vec<String>,
+    requests: Vec<String>,
     log: String,
 }
 
@@ -84,6 +86,29 @@ end"#,
         },
     },
     Example {
+        function: "is_held",
+        code: r#"-- Fills a bar as long as the player holds the key.
+local since
+
+function draw()
+	since = is_held("flare") and (since or time()) or nil
+	if since then
+		draw_box("bottom", 20 + 40 * (time() - since), 8)
+	end
+end"#,
+        works: |after| after.shapes.len() == 1,
+    },
+    Example {
+        function: "key_of",
+        code: r#"function draw()
+	local key = key_of("flare")
+	if key then
+		draw_text("bottom", `Throw a flare: {key}`)
+	end
+end"#,
+        works: |after| after.texts() == ["Throw a flare: G"],
+    },
+    Example {
         function: "log",
         code: r#"local calls = 0
 
@@ -142,6 +167,29 @@ end"#,
         works: |after| after.sounds == ["few-left"],
     },
     Example {
+        function: "request",
+        code: r#"-- Opens the menu `score` as long as a round is over.
+local is_open = false
+
+function draw()
+	local is_over = shown_text("top right") == "3 : 2"
+	if is_over ~= is_open then
+		request(if is_over then "open score" else "close")
+		is_open = is_over
+	end
+end"#,
+        works: |after| after.requests == ["open score"],
+    },
+    Example {
+        function: "setting",
+        code: r#"-- Larger letters for those who want them.
+function draw()
+	local size = if setting("large-score") then 40 else 20
+	draw_text("top", "3 : 2", 0, 0, size)
+end"#,
+        works: |after| matches!(after.shapes[0].form, Form::Text { size: 40.0, .. }),
+    },
+    Example {
         function: "shown_text",
         code: r#"-- Shows the score of the server again, large.
 function draw()
@@ -162,9 +210,48 @@ function draw()
 end"#,
         works: |after| after.texts() == ["Hurry"],
     },
+    Example {
+        function: "translate",
+        code: r#"-- The parts can have another order in the language of the player.
+function draw()
+	local magazine, spare = own_ammunition()
+	if magazine then
+		draw_text("bottom", translate("{left} shots, {spare} spare", { magazine, spare }))
+	end
+end"#,
+        works: |after| after.texts() == ["Reserve 21, Schuss 7"],
+    },
+    Example {
+        function: "was_pressed",
+        code: r#"-- Says so for two seconds.
+local until_then = 0
+
+function draw()
+	if was_pressed("flare") then
+		until_then = time() + 2
+	end
+	if time() < until_then then
+		draw_text("middle", "Look up", 0, 60)
+	end
+end"#,
+        works: |after| after.texts() == ["Look up"],
+    },
 ];
 
+fn translation() -> Translation {
+    let file = "name = 'Deutsch'\n[texts]\n\
+        '{left} shots, {spare} spare' = 'Reserve {spare}, Schuss {left}'";
+    TranslationFile::read(file.as_bytes()).unwrap().translation
+}
+
 fn run(example: &Example) -> After {
+    let flare = Action {
+        key: controls::Key::new("G"),
+        own: Some(Pressed {
+            is_held: true,
+            was_pressed: true,
+        }),
+    };
     let known = Known {
         place: vec3(1.0, 2.0, 3.5),
         speed: vec3(3.0, 4.0, 0.0),
@@ -175,17 +262,22 @@ fn run(example: &Example) -> After {
             is_reloading: false,
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
+        actions: [("flare".into(), flare)].into(),
+        settings: [("large-score".into(), settings::Value::Switch(true))].into(),
+        translation: translation().into(),
     };
-    let (mut shapes, mut sounds) = (Vec::new(), Vec::new());
+    let (mut shapes, mut sounds, mut requests) = (Vec::new(), Vec::new(), Vec::new());
     let log = logged(|| {
         let mut scripts = scripts(&[example.code]);
         scripts.run(known, Duration::from_millis(2100));
         shapes = scripts.shapes().cloned().collect();
         sounds = scripts.take_sounds();
+        requests = scripts.take_requests();
     });
     After {
         shapes,
         sounds,
+        requests: requests.iter().map(ToString::to_string).collect(),
         log,
     }
 }

@@ -3,70 +3,26 @@
 
 //! Starts the real server program and joins it over UDP.
 
+mod running;
+
 use game_client::session::{Session, SessionError};
 use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
-use net_api::{MAX_PACKET, Transport};
-use net_noise::{Guest, ServerKey};
+use net_api::MAX_PACKET;
+use net_noise::ServerKey;
 use physics_api::Command as Input;
-use std::io::{BufRead, BufReader};
-use std::net::{SocketAddr, UdpSocket};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use running::{connect, connect_to, start};
+use std::net::UdpSocket;
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-struct Running(Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// Starts the server and waits until it listens, on a port of its choice.
-fn start(folder: &Path) -> (Running, SocketAddr) {
-    std::fs::create_dir_all(folder).unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
-        .args(["--listen", "127.0.0.1:0"])
-        .current_dir(folder)
-        .stderr(Stdio::piped())
-        .spawn();
-    let mut server = Running(child.unwrap());
-    let mut log = BufReader::new(server.0.stderr.take().unwrap()).lines();
-    let port: u16 = log
-        .find_map(|line| {
-            let line = line.unwrap();
-            let (_, port) = line.split_once("listening port=")?;
-            Some(port.trim().parse().unwrap())
-        })
-        .unwrap();
-    // Keep reading, or the server would stop at a full pipe.
-    std::thread::spawn(move || log.for_each(drop));
-    (server, ([127, 0, 0, 1], port).into())
-}
-
-/// A connection of a player who knows the key of the server in this folder.
-fn connect(folder: &Path, address: SocketAddr) -> Box<dyn Transport> {
-    connect_to(&ServerKey::load(folder).unwrap(), address)
-}
-
-fn connect_to(key: &ServerKey, address: SocketAddr) -> Box<dyn Transport> {
-    let socket = net_udp::Udp::bind(([127, 0, 0, 1], 0).into()).unwrap();
-    let server = net_api::Server {
-        address,
-        name: "test",
-        fingerprint: Some(&key.fingerprint()),
-        folder: None,
-    };
-    Box::new(Guest::new(Box::new(socket), server).unwrap())
-}
+const SERVER: &str = env!("CARGO_BIN_EXE_isotope-server");
 
 #[test]
 fn two_players_meet_on_the_dedicated_server() {
     let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
-    let (server, address) = start(&folder);
+    let (server, address) = start(SERVER.as_ref(), &folder);
 
     let session = || {
         let load_map = |name: &str| {
@@ -108,7 +64,7 @@ fn two_players_meet_on_the_dedicated_server() {
 #[test]
 fn a_player_does_not_join_a_server_with_another_key() {
     let folder = std::env::temp_dir().join(format!("isotope-false-{}", std::process::id()));
-    let (server, address) = start(&folder);
+    let (server, address) = start(SERVER.as_ref(), &folder);
     let mut session = Session::new(
         connect_to(&ServerKey::random().unwrap(), address),
         address,
@@ -141,7 +97,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
     /// Slower than this is not a flood: the system could keep it all for a tick.
     const DEADLINE: Duration = Duration::from_secs(20);
     let folder = std::env::temp_dir().join(format!("isotope-flood-{}", std::process::id()));
-    let (server, address) = start(&folder);
+    let (server, address) = start(SERVER.as_ref(), &folder);
     let over = Arc::new(AtomicBool::new(false));
     let stop = over.clone();
     let flood = move || {
@@ -188,6 +144,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                     Given {
                         command: Input::default(),
                         view: Moment::default(),
+                        actions: 0,
                     };
                     MAX_COMMANDS.min(last as usize)
                 ];

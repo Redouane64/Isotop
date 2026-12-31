@@ -4,8 +4,9 @@
 //! A menu that a person uses with the mouse, the keyboard or a controller alone.
 
 use glam::{Vec2, vec2};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use platform_api::{ControllerButton, ControllerStick, Event, Key, MouseButton};
 use render_api::{Renderer, Target};
+use std::time::Duration;
 use ui::{Rect, Ui};
 
 struct Menu {
@@ -166,6 +167,30 @@ fn a_menu_works_with_a_controller_alone() {
 }
 
 #[test]
+fn a_stick_moves_the_focus_and_goes_on_while_it_is_held() {
+    let mut menu = Menu::new();
+    let mut push = |x, y, millis| {
+        let stick = ControllerStick::Left;
+        menu.ui.repeat(Duration::from_millis(millis));
+        menu.send(&[Event::ControllerStick { stick, x, y }]);
+        menu.controller(ControllerButton::South);
+        menu.chosen().pop().unwrap()
+    };
+    assert_eq!(push(0.1, 0.5, 1000), "play");
+    // The hand shakes a little.
+    assert_eq!(push(0.1, 0.7, 1000), "name");
+    assert_eq!(push(0.2, 0.5, 1010), "name");
+    assert_eq!(push(0.1, 0.8, 1300), "name");
+    assert_eq!(push(0.1, 0.8, 1500), "quit");
+    assert_eq!(push(1.0, 0.1, 1510), "help");
+    assert_eq!(push(-1.0, 0.1, 1520), "quit");
+    assert_eq!(push(0.0, 0.0, 1530), "quit");
+    assert_eq!(push(0.0, -1.0, 1540), "name");
+    assert_eq!(push(0.0, -1.0, 1541), "name");
+    assert_eq!(push(0.0, -1.0, 1950), "play");
+}
+
+#[test]
 fn a_pointer_that_rests_leaves_the_focus_to_the_keys() {
     let mut menu = Menu::new();
     menu.point(QUIT);
@@ -224,4 +249,37 @@ fn text_is_typed_where_the_caret_is() {
     menu.write("z");
     assert_eq!(menu.name, "z");
     assert_eq!(menu.chosen(), ["name"]);
+}
+
+#[test]
+fn a_held_arrow_goes_on_until_it_is_released() {
+    let direction = |button, pressed| Event::Controller { button, pressed };
+    let mut menu = Menu::new();
+    let mut now = Duration::ZERO;
+    let mut wait = |menu: &mut Menu, frames| {
+        for _ in 0..frames {
+            now += Duration::from_millis(20);
+            menu.ui.repeat(now);
+            menu.frame();
+        }
+    };
+    menu.send(&[direction(ControllerButton::Down, true)]);
+    wait(&mut menu, 10);
+    assert_eq!(menu.ui.focus(), Some("name"));
+    wait(&mut menu, 40);
+    assert_eq!(menu.ui.focus(), Some("quit"), "it stays at the end");
+    // Another arrow takes over, and the end of the first one changes nothing.
+    menu.send(&[
+        direction(ControllerButton::Up, true),
+        direction(ControllerButton::Down, false),
+    ]);
+    wait(&mut menu, 40);
+    assert_eq!(menu.ui.focus(), Some("play"));
+    menu.send(&[
+        direction(ControllerButton::Up, false),
+        direction(ControllerButton::Down, true),
+        Event::FocusLost,
+    ]);
+    wait(&mut menu, 40);
+    assert_eq!(menu.ui.focus(), Some("name"));
 }

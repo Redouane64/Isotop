@@ -208,6 +208,7 @@ fn open(project: &Project, convert: Arc<Convert>, steps: Vec<Step>) {
         title: String::new(),
         width: 1280,
         height: 720,
+        icon: None,
     };
     Box::new(platform).run(options, &mut app).unwrap();
 }

@@ -20,6 +20,7 @@ luau = ["dep:script_luau"]
 
 [dependencies]
 content.workspace = true
+controls.workspace = true
 diagnostics.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
@@ -36,6 +37,7 @@ net_udp.workspace = true
 packages.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
+programs.workspace = true
 project.workspace = true
 script_api.workspace = true
 script_luau = { workspace = true, optional = true }
@@ -43,4 +45,7 @@ texture_png.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+commands.workspace = true
 game_client.workspace = true
+isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
+serde_json.workspace = true

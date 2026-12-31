@@ -1,6 +1,6 @@
 # Text and interface
 
-The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, and the rest of the HUD, menus and console will. It looks the same with every renderer.
+The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, as do [menus](menus.md), and the rest of the HUD and the console will. It looks the same with every renderer.
 
 Nothing is kept between frames: the game says in every frame what is on the screen.
 
@@ -27,17 +27,24 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 |---|---|---|---|
 | Mouse | Point at it | Left button | |
 | Keyboard | Arrow keys, Tab, Shift+Tab | Enter, Space | Escape |
-| Controller | Directional pad | Lower button | Right button |
+| Controller | Directional pad, left stick | Lower button | Right button |
+
+Call `ui.repeat(now)` before each frame, and the focus moves on while the stick is held.
+
+Call `ui.repeat(now)` before each frame, so that the arrow keys and the directional pad act again and again while someone holds them.
 
 `ui.is_back()` says whether someone asked to go back. `ui.set_focus("name")` moves the focus, such as to the text field of a chat that just opened.
 
-For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen.
+For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen. For something with a value, such as a slider, `ui.interact_steps` also counts how often the left and right keys were pressed, and `ui.drag()` says where the mouse went. `ui.interact_text` and `ui.edited_text` are a text field without a look.
 
-The loading screen, the crosshair and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. The first menu will.
+`ui.scroll(area, height, &mut offset, |ui, whole| ...)` shows a part of something taller than its place. The wheel moves it, and the keys bring what they choose into sight.
+
+[Menus](menus.md) are made of these. Games describe them in files.
+
+The game passes events to `ui` only while a menu is open. The loading screen, the crosshair and the debug view have nothing to choose.
 
 Not there yet:
 
-- **Controllers.** `platform_api` has the events and the interface understands them, but `platform_winit` doesn't send them: winit has no controllers. The usual library, `gilrs`, needs the system library `libudev` on Linux, and Isotope should run without installing anything.
 - **Input methods**, which write Chinese, Japanese and Korean.
 - **Selecting, copying and pasting** in text fields.
 
@@ -71,7 +78,7 @@ The engine's fonts are part of the program, 197 KB in all, so nothing has to be 
 
 ## Crosshair
 
-Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale.
+Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale. A game can [hide it](projects.md#choices-for-all-maps-or-one).
 
 ## Ammunition
 

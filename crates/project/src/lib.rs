@@ -9,10 +9,13 @@
 
 mod commands;
 mod create;
+mod files;
 mod groups;
+mod history;
 mod last_view;
 mod maps;
 mod names;
+mod own_files;
 mod packages;
 mod private;
 mod settings;
@@ -30,26 +33,28 @@ use assets::{Folder, Name, Source, Sources};
 use packages::Part;
 
 pub use commands::{Warning, commands};
-pub use create::{NewProject, create};
+pub use create::{FolderFile, NewProject, create};
+pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
-pub use maps::{Step, revision};
 pub use names::{FindUses, Use, Uses};
+pub use own_files::{lock_folder, replace_file};
 pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package_file};
 pub use private::{Writer, make_folder};
 pub use settings::{
     Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
-    PlayerSettings, ProjectSettings, SettingsFile, cache_folder, load, parse, user_folder,
+    Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder, game_folder, line_at, load,
+    parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, ProgramPath,
-    Rule, Version, number_within,
+    Checked, FilePath, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number,
+    PicturePath, ProgramPath, Rule, ShortName, ShortText, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 10] = [
+pub const FOLDERS: [&str; 13] = [
     "maps",
     "groups",
     "materials",
@@ -60,6 +65,9 @@ pub const FOLDERS: [&str; 10] = [
     "scripts",
     "view-scripts",
     "weapons",
+    "menus",
+    "controls",
+    "texts",
 ];
 
 /// Files in the folder for scripts. They share their memory, and each needs some
@@ -133,7 +141,7 @@ pub fn open_with(
     modules: &[&str],
     packages: &FindPackages,
 ) -> Result<Project, Error> {
-    open_files(&find_folder(folder)?, modules, packages)
+    open_files(&find_folder(folder)?, None, modules, packages)
 }
 
 fn find_folder(folder: &Path) -> Result<Folder, Error> {
@@ -145,9 +153,20 @@ fn find_folder(folder: &Path) -> Result<Folder, Error> {
     })
 }
 
-fn open_files(files: &Folder, modules: &[&str], packages: &FindPackages) -> Result<Project, Error> {
-    let packages = packages(files, &read_settings(files)?)?;
-    let project = open_from(Box::new(files.clone()), packages, modules)?;
+/// As it would be if it had the file `changed`.
+fn open_files(
+    files: &Folder,
+    changed: Option<files::Changed>,
+    modules: &[&str],
+    packages: &FindPackages,
+) -> Result<Project, Error> {
+    let mut own: Vec<Box<dyn Source>> = vec![Box::new(files.clone())];
+    if let Some(changed) = changed {
+        own.insert(0, Box::new(changed));
+    }
+    let own = Sources::new(own);
+    let packages = packages(files, &read_settings(&own)?)?;
+    let project = open_from(Box::new(own), packages, modules)?;
     let dir = files.dir();
     let dir = dir.map_err(|error| Error::new(ProjectSettings::FILE, None, reason(&error)))?;
     for name in FOLDERS {
@@ -269,6 +288,19 @@ impl Project {
         Ok(Some(
             cameras.iter().map(|(name, _)| name.as_str()).collect(),
         ))
+    }
+
+    /// A file directly in the project, such as `settings.toml`, never that of a package.
+    /// `None` if it is missing.
+    pub fn read_own(&self, name: &str, max: usize) -> Result<Option<Vec<u8>>, Error> {
+        let own = self.parts.iter().find(|part| part.package.is_none());
+        let Some(own) = own else {
+            return Ok(None);
+        };
+        match Name::new(name).and_then(|name| own.files.read(&name, max)) {
+            Err(assets::Error::Missing) => Ok(None),
+            found => found.map(Some).map_err(|error| in_file(name, error)),
+        }
     }
 
     /// The contents of the start map, for a map format to read.

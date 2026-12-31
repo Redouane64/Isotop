@@ -5,20 +5,28 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
+use crate::explosion::{MAX_HITS, MAX_SHOOTERS};
 use crate::projectile::is_in_map;
 use crate::{
-    Blow, Body, EntityId, Error, Explosion, Flying, Item, MAX_PROJECTILES, Path, PlayerId,
-    Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+    Blow, Body, EntityId, Error, Explosion, Flying, Item, MAX_PROJECTILES, Path, PlayerHit,
+    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
 };
 use glam::Vec3;
 use physics_api::Motion;
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
-/// Numbers in properties can't count steps any further.
-const MAX_STEPS: u64 = 1 << 53;
+/// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
+const MAX_STEPS: u64 = 1 << 31;
+
+/// Players in a save. More than any server has, and few enough to look through them for
+/// each entity.
+const MAX_SAVED_PLAYERS: usize = 256;
+
+/// What a hit can have as its [`PlayerHit::part`].
+const PARTS: [&str; 6] = ["body", "head", "chest", "stomach", "arms", "legs"];
 
 /// Nobody ever gets this id, so logic sees that whoever it was has left.
 const LEFT: PlayerId = PlayerId::from_bits(u64::MAX);
@@ -27,12 +35,29 @@ impl World {
     /// Everything that the world needs to go on later, for [`restore`](Self::restore).
     /// Call it between steps.
     ///
-    /// Left out is what only counts for one step, such as sounds, and everything
-    /// about players, who get other ids when they come back. To the entities they
+    /// Left out is what only counts for one step, such as sounds, what
+    /// [`keep`](Self::keep) keeps, and everything about players. To the entities they
     /// have left: they let go of what they used and carried.
     pub fn save(&self) -> Vec<u8> {
-        let mut w = Writer(Vec::new());
+        self.save_with(&[])
+    }
+
+    /// The same, but these players stay, except for their weapons. Each comes with what
+    /// they use: what they have pressed and not released.
+    pub fn save_with(&self, players: &[(PlayerId, Option<EntityId>)]) -> Vec<u8> {
+        let mut w = Writer {
+            bytes: Vec::new(),
+            players: players.iter().map(|(id, _)| *id).collect(),
+        };
         w.u32(VERSION);
+        w.count(players.len());
+        for (id, using) in players {
+            let using = using.filter(|id| self.contains(*id));
+            w.option(using, |w, id| w.u64(id.to_bits()));
+            let held = self.held(*id).filter(|_| self.weapon(*id).is_none());
+            w.option(held, |w, item| w.text(item.name()));
+            w.screen(self, Some(*id));
+        }
         w.u64(self.steps);
         w.u64(self.random);
         w.count(self.music.len());
@@ -40,9 +65,14 @@ impl World {
             w.u64(id.to_bits());
             w.text(track.name());
         }
-        for place in ScreenPlace::ALL {
-            let text = self.screens.0.get(&(None, place));
-            w.option(text, |w, text| w.text(text.as_str()));
+        w.screen(self, None);
+        w.count(self.player_hits.last.len());
+        for hit in &self.player_hits.last {
+            w.player(Some(hit.victim));
+            w.player(hit.shooter);
+            w.f32(hit.damage);
+            let part = PARTS.iter().position(|part| *part == hit.part);
+            w.count(part.unwrap_or(0));
         }
 
         let entities = || {
@@ -87,11 +117,22 @@ impl World {
             }
             w.bool(entity.activated);
             w.bool(entity.pressed);
-            w.bool(entity.released || entity.holders > 0);
+            let is_held = players.iter().any(|(_, using)| *using == Some(id));
+            w.bool(entity.released || entity.holders > 0 && !is_held);
+            w.player(entity.user);
             w.bool(entity.blocked);
             w.bool(entity.changed);
             w.bool(entity.noticed.start);
             w.option(entity.noticed.arrival, Writer::motion);
+            w.present(&entity.noticed.touching);
+            w.present(&entity.noticed.riding);
+            w.count(entity.shots.len());
+            for (by, damage) in &entity.shots {
+                w.player(*by);
+                w.f32(damage.min(f32::MAX));
+            }
+            // How many of the hits it has not heard of.
+            w.u64(self.player_hits.count - entity.hits_heard);
             w.f32(entity.blow.damage);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
@@ -101,7 +142,7 @@ impl World {
         for flying in &self.projectiles.list {
             w.flying(flying);
         }
-        w.0
+        w.bytes
     }
 
     /// Goes on from what [`save`](Self::save) returned. This world must be new: made
@@ -112,10 +153,40 @@ impl World {
     /// The types may have changed a little: properties that a type no longer has are
     /// ignored, and new ones get their default. The bytes can come from a stranger.
     pub fn restore(&mut self, saved: &[u8]) -> Result<(), Error> {
-        let mut r = Reader(saved);
+        self.restore_with(saved, &[]).map(|_| ())
+    }
+
+    /// The same, but the first players of the save come back with these ids. The others
+    /// have left. Returns what each of the first uses. All of them have to be in
+    /// [`set_players`](Self::set_players) before the next step.
+    pub fn restore_with(
+        &mut self,
+        saved: &[u8],
+        players: &[PlayerId],
+    ) -> Result<Vec<Option<EntityId>>, Error> {
+        let mut r = Reader {
+            bytes: saved,
+            players: Vec::new(),
+        };
         if r.u32()? != VERSION {
             return Err(Error::BadSave("it is from another version"));
         }
+        let mut ids = players.iter().copied();
+        let mut left = MAX_SAVED_PLAYERS;
+        let known = r.list(|r| {
+            let fewer = left.checked_sub(1);
+            left = fewer.ok_or(Error::BadSave("it has too many players"))?;
+            Ok(SavedPlayer {
+                id: ids.next(),
+                using: r.option(|r| Ok(EntityId::from_bits(r.u64()?)))?,
+                held: r.option(|r| {
+                    let wrong = |_| Error::BadSave("what a player holds is wrong");
+                    Item::new(r.text()?).map_err(wrong)
+                })?,
+                screen: r.screen()?,
+            })
+        })?;
+        r.players = known.iter().map(|player| player.id).collect();
         let steps = r.u64()?;
         if steps > MAX_STEPS {
             return Err(Error::BadSave("it has too many steps"));
@@ -127,13 +198,19 @@ impl World {
             let wrong = |_| Error::BadSave("the name of its music is wrong");
             Ok((id, track.map_err(wrong)?))
         })?;
-        let mut texts = BTreeMap::new();
-        for place in ScreenPlace::ALL {
-            let text = r.option(|r| {
-                ScreenText::new(r.text()?)
-                    .map_err(|_| Error::BadSave("a text on the screen is wrong"))
-            })?;
-            texts.extend(text.map(|text| ((None, place), text)));
+        let texts = r.screen()?;
+        let hits = r.list(|r| {
+            Ok(PlayerHit {
+                victim: r.player()?.unwrap_or(LEFT),
+                shooter: r.player()?,
+                damage: r.damage()?,
+                part: PARTS
+                    .get(r.u32()? as usize)
+                    .ok_or(Error::BadSave("a hit is at no part of a body"))?,
+            })
+        })?;
+        if hits.len() > MAX_HITS {
+            return Err(Error::BadSave("it has too many hits"));
         }
 
         let types = r.list(|r| self.read_type(r))?;
@@ -172,7 +249,12 @@ impl World {
                 index,
                 generation: slot.generation,
             };
-            let entity = self.read_entity(&mut r, &types, order)?;
+            let mut entity = self.read_entity(&mut r, &types, order)?;
+            entity.hits_heard = (hits.len() as u64).saturating_sub(entity.hits_heard);
+            let mut users = known.iter().filter(|player| player.using == Some(id));
+            let is_held = users.clone().next().is_some();
+            entity.holders = users.by_ref().filter(|p| p.id.is_some()).count() as u32;
+            entity.released |= is_held && entity.holders == 0;
             by_order.insert(order, id);
             if !entity.name.is_empty() {
                 let ids = by_name.entry(entity.name.clone()).or_default();
@@ -193,7 +275,7 @@ impl World {
         {
             return Err(Error::BadSave("the numbers of what flies are wrong"));
         }
-        if !r.0.is_empty() {
+        if !r.bytes.is_empty() {
             return Err(Error::BadSave("something follows after its end"));
         }
         let mut values = slots.iter().flat_map(|slot| &slot.entity);
@@ -206,19 +288,24 @@ impl World {
             return Err(Error::BadSave("it refers to an entity that never existed"));
         }
 
-        let mut playing = HashSet::new();
-        if !music.iter().all(|(id, _)| {
+        let is_there = |id: EntityId| {
             let slot = slots.get(id.index as usize);
-            let is_there = |slot: &Slot| slot.generation == id.generation && slot.entity.is_some();
-            slot.is_some_and(is_there) && playing.insert(*id)
-        }) {
+            slot.is_some_and(|slot| slot.generation == id.generation && slot.entity.is_some())
+        };
+        if !known.iter().flat_map(|p| p.using).all(is_there) {
+            return Err(Error::BadSave("a player uses an entity that is not there"));
+        }
+        let mut playing = HashSet::new();
+        if !(music.iter()).all(|(id, _)| is_there(*id) && playing.insert(*id)) {
             return Err(Error::BadSave("the entity that plays its music is wrong"));
         }
 
         self.steps = steps;
         self.random = random;
         self.music = music;
-        self.screens.0 = texts;
+        self.screens.0 = screen_of(None, texts);
+        self.player_hits.count = hits.len() as u64;
+        self.player_hits.last = hits.into();
         self.slots = slots;
         self.free = free;
         self.by_order = by_order;
@@ -228,7 +315,14 @@ impl World {
         self.projectiles.list = flying;
         self.projectiles.next = next_projectile;
         self.place_movers(movers.into_keys());
-        Ok(())
+        let mut using = Vec::new();
+        for player in known {
+            let Some(id) = player.id else { break };
+            self.hold(id, player.held);
+            self.screens.0.extend(screen_of(Some(id), player.screen));
+            using.push(player.using);
+        }
+        Ok(using)
     }
 
     /// Tells the physics where the last step left these shapes.
@@ -275,10 +369,19 @@ impl World {
         entity.activated = r.bool()?;
         entity.pressed = r.bool()?;
         entity.released = r.bool()?;
+        entity.user = r.player()?;
         entity.blocked = r.bool()?;
         entity.changed = r.bool()?;
         entity.noticed.start = r.bool()?;
         entity.noticed.arrival = r.option(Reader::motion)?;
+        entity.noticed.touching = r.present()?;
+        entity.noticed.riding = r.present()?;
+        entity.shots = r.list(|r| Ok((r.player()?, r.damage()?)))?;
+        if entity.shots.len() > MAX_SHOOTERS {
+            return Err(Error::BadSave("an entity was hit by too many players"));
+        }
+        // Until the caller turns it around.
+        entity.hits_heard = r.u64()?;
         entity.blow = Blow {
             damage: r.f32()?,
             push: r.vec3()?,
@@ -299,7 +402,7 @@ impl World {
                 model: Item::new(r.text()?).map_err(|_| WRONG)?,
                 position: r.vec3()?,
                 velocity: r.vec3()?,
-                by: None,
+                by: r.player()?,
                 falls: r.bool()?,
                 bounces: r.bool()?,
                 damage: r.f32()?,
@@ -344,7 +447,7 @@ impl World {
             is_there: r.bool()?,
             blocked: r.bool()?,
             loose: r.bool()?,
-            carried_by: r.bool()?.then_some(LEFT),
+            carried_by: r.player()?,
             pressed: r.option(Reader::u32)?,
             ..*self.body(id)?
         })
@@ -365,31 +468,81 @@ struct SavedType {
     properties: Vec<Option<usize>>,
 }
 
-struct Writer(Vec<u8>);
+struct SavedPlayer {
+    /// `None` for one who doesn't come back.
+    id: Option<PlayerId>,
+    using: Option<EntityId>,
+    held: Option<Item>,
+    screen: Vec<(ScreenPlace, ScreenText)>,
+}
+
+fn screen_of(
+    player: Option<PlayerId>,
+    texts: Vec<(ScreenPlace, ScreenText)>,
+) -> BTreeMap<(Option<PlayerId>, ScreenPlace), ScreenText> {
+    let texts = texts.into_iter();
+    texts.map(|(place, text)| ((player, place), text)).collect()
+}
+
+/// How a player is written: these, or from 2 on the position in the list of players.
+const NOBODY: u32 = 0;
+const SOMEONE_WHO_LEFT: u32 = 1;
+
+struct Writer {
+    bytes: Vec<u8>,
+    players: Vec<PlayerId>,
+}
 
 impl Writer {
     fn u32(&mut self, value: u32) {
-        self.0.extend(value.to_le_bytes());
+        self.bytes.extend(value.to_le_bytes());
     }
     fn u64(&mut self, value: u64) {
-        self.0.extend(value.to_le_bytes());
+        self.bytes.extend(value.to_le_bytes());
     }
     fn bool(&mut self, value: bool) {
-        self.0.push(value.into());
+        self.bytes.push(value.into());
     }
     fn count(&mut self, count: usize) {
         self.u32(count as u32);
     }
+    fn position(&self, player: PlayerId) -> Option<usize> {
+        self.players.iter().position(|id| *id == player)
+    }
+    fn player(&mut self, player: Option<PlayerId>) {
+        self.u32(match player {
+            None => NOBODY,
+            Some(id) => (self.position(id)).map_or(SOMEONE_WHO_LEFT, |position| {
+                SOMEONE_WHO_LEFT + 1 + position as u32
+            }),
+        });
+    }
+    /// Only those who have not left.
+    fn present(&mut self, players: &[PlayerId]) {
+        let players = players.iter().copied();
+        let players: Vec<_> = players.filter(|id| self.position(*id).is_some()).collect();
+        self.count(players.len());
+        for player in players {
+            self.player(Some(player));
+        }
+    }
+    /// The texts for one player, or for everyone.
+    fn screen(&mut self, world: &World, player: Option<PlayerId>) {
+        for place in ScreenPlace::ALL {
+            let text = world.screens.0.get(&(player, place));
+            self.option(text, |w, text| w.text(text.as_str()));
+        }
+    }
     fn text(&mut self, text: &str) {
         self.count(text.len());
-        self.0.extend(text.as_bytes());
+        self.bytes.extend(text.as_bytes());
     }
     fn f32(&mut self, value: f32) {
-        self.0.extend(value.to_le_bytes());
+        self.bytes.extend(value.to_le_bytes());
     }
     fn vec3(&mut self, vector: Vec3) {
         let bytes = vector.to_array().map(f32::to_le_bytes);
-        self.0.extend(bytes.as_flattened());
+        self.bytes.extend(bytes.as_flattened());
     }
     fn option<T>(&mut self, value: Option<T>, write: impl FnOnce(&mut Self, T)) {
         self.bool(value.is_some());
@@ -400,23 +553,23 @@ impl Writer {
     fn value(&mut self, value: &Value) {
         match value {
             Value::Bool(value) => {
-                self.0.push(0);
+                self.bytes.push(0);
                 self.bool(*value);
             }
             Value::Number(number) => {
-                self.0.push(1);
+                self.bytes.push(1);
                 self.u64(number.to_bits());
             }
             Value::Text(text) => {
-                self.0.push(2);
+                self.bytes.push(2);
                 self.text(text);
             }
             Value::Vector(vector) => {
-                self.0.push(3);
+                self.bytes.push(3);
                 self.vec3(*vector);
             }
             Value::Entity(id) => {
-                self.0.push(4);
+                self.bytes.push(4);
                 self.option(*id, |w, id| w.u64(id.to_bits()));
             }
         }
@@ -429,13 +582,13 @@ impl Writer {
             w.u32(ticks);
         });
     }
-    /// Not who launched it, because they get another id when they come back.
     fn flying(&mut self, flying: &Flying) {
         self.u32(flying.id.0);
         let launch = &flying.launch;
         self.text(launch.model.name());
         self.vec3(launch.position);
         self.vec3(launch.velocity);
+        self.player(launch.by);
         self.bool(launch.falls);
         self.bool(launch.bounces);
         self.f32(launch.damage);
@@ -450,7 +603,7 @@ impl Writer {
         self.vec3(path.velocity);
         self.f32(path.fall);
         self.u32(path.start);
-        self.0.push(path.part);
+        self.bytes.push(path.part);
         self.u32(flying.since);
         self.bool(flying.rests);
     }
@@ -462,18 +615,22 @@ impl Writer {
         self.bool(body.is_there);
         self.bool(body.blocked);
         self.bool(body.loose);
-        self.bool(body.carried_by.is_some());
+        self.player(body.carried_by);
         self.option(body.pressed, Self::u32);
     }
 }
 
-struct Reader<'a>(&'a [u8]);
+struct Reader<'a> {
+    bytes: &'a [u8],
+    /// As in the save. `None` for those who don't come back.
+    players: Vec<Option<PlayerId>>,
+}
 
 impl<'a> Reader<'a> {
     fn bytes(&mut self, count: usize) -> Result<&'a [u8], Error> {
-        let split = self.0.split_at_checked(count);
+        let split = self.bytes.split_at_checked(count);
         let (bytes, rest) = split.ok_or(Error::BadSave("it is cut off"))?;
-        self.0 = rest;
+        self.bytes = rest;
         Ok(bytes)
     }
     fn array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
@@ -498,6 +655,40 @@ impl<'a> Reader<'a> {
         let length = self.u32()? as usize;
         let text = str::from_utf8(self.bytes(length)?);
         text.map_err(|_| Error::BadSave("a text is not UTF-8"))
+    }
+    fn player(&mut self) -> Result<Option<PlayerId>, Error> {
+        Ok(match self.u32()? {
+            NOBODY => None,
+            SOMEONE_WHO_LEFT => Some(LEFT),
+            position => {
+                let player = self.players.get((position - SOMEONE_WHO_LEFT - 1) as usize);
+                let player = player.ok_or(Error::BadSave("it refers to an unknown player"))?;
+                Some(player.unwrap_or(LEFT))
+            }
+        })
+    }
+    /// Without those who have left.
+    fn present(&mut self) -> Result<Vec<PlayerId>, Error> {
+        let players = self.list(Self::player)?.into_iter().flatten();
+        Ok(players.filter(|id| *id != LEFT).collect())
+    }
+    fn screen(&mut self) -> Result<Vec<(ScreenPlace, ScreenText)>, Error> {
+        let mut texts = Vec::new();
+        for place in ScreenPlace::ALL {
+            let text = self.option(|r| {
+                ScreenText::new(r.text()?)
+                    .map_err(|_| Error::BadSave("a text on the screen is wrong"))
+            })?;
+            texts.extend(text.map(|text| (place, text)));
+        }
+        Ok(texts)
+    }
+    fn damage(&mut self) -> Result<f32, Error> {
+        let damage = self.f32()?;
+        let is_right = damage >= 0.0 && damage.is_finite();
+        is_right
+            .then_some(damage)
+            .ok_or(Error::BadSave("the damage of a hit is wrong"))
     }
     fn f32(&mut self) -> Result<f32, Error> {
         Ok(f32::from_le_bytes(self.array()?))

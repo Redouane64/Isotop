@@ -6,11 +6,14 @@
 mod blocks;
 pub mod command_line;
 mod edit;
+mod exports;
+mod files;
 mod groups;
 pub mod import;
 mod installs;
 mod library;
 mod maps;
+mod menu_picture;
 mod models;
 mod names;
 mod packs;
@@ -20,6 +23,7 @@ mod reduce;
 mod screenshot;
 pub mod serve;
 pub mod terminal;
+mod texts;
 mod together;
 mod trial;
 pub mod view;
@@ -40,6 +44,7 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
     &platform_winit::WinitModule,
+    &controllers::ControllersModule,
     // The commands also work on servers, where Linux has no library for sound.
     #[cfg(target_os = "linux")]
     &audio_silent::SilentModule,
@@ -62,6 +67,7 @@ pub const MODULES: &[&dyn Module] = &[
     &shape_tools::ShapeToolsModule,
     &entity_tools::EntityToolsModule,
     &asset_browser::AssetBrowserModule,
+    &project_texts::ProjectTextsModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
@@ -86,7 +92,10 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(maps::commands()).chain(edit::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
-    let own = own.chain(library::commands()).chain(import::commands());
+    let own = own.chain(library::commands()).chain(exports::commands());
+    let own = own.chain(files::commands()).chain(menu_picture::commands());
+    let own = own.chain(texts::commands());
+    let own = own.chain(import::commands());
     for command in own.chain(view::commands()) {
         commands.register(command)?;
     }

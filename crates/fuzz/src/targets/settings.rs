@@ -128,7 +128,7 @@ pub const SETTINGS: Target = Target {
         vec![
             PROJECT.into(),
             SMALL.into(),
-            "mouse_sensitivity = 5\n".into(),
+            "mouse_sensitivity = 5\ncontroller_sensitivity = 2\ntext_size = 2\nlanguage = \"de\"\n[volume]\nall = 0.5\n".into(),
             "renderer = \"soft\"\n".into(),
             LAST_VIEW.into(),
             LOCK.into(),
@@ -150,6 +150,7 @@ fn run(input: &[u8]) -> bool {
     let player = read::<PlayerSettings>(input);
     if let Some(settings) = &player {
         assert!((0.1..=20.0).contains(&settings.mouse_sensitivity));
+        assert!((0.1..=10.0).contains(&settings.controller_sensitivity));
     }
     let machine = read::<MachineSettings>(input);
     if let Some(renderer) = machine.as_ref().and_then(|m| m.renderer.as_ref()) {

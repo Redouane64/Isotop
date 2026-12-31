@@ -6,12 +6,13 @@
 
 use assets::{Assets, Folder};
 use audio_api::*;
-use game_client::{Client, Config};
+use game_client::{Client, Config, Connection};
 use glam::Vec3;
 use isotope_game::local_server;
 use net_api::Network as _;
 use platform_api::{Event, MouseButton, Platform, WindowOptions};
 use platform_test::Scripted;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -151,28 +152,38 @@ fn play_with(
     let assets = Assets::new(vec![Box::new(folder)], importers, None);
     let recording = Arc::new(Mutex::new(Recording::default()));
     let mut last = Duration::ZERO;
+    let view_scripts = RefCell::new(view_scripts);
     let mut client = Client::new(Config {
-        transport,
-        server: address,
+        title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(Recorder(recording.clone())),
         music: registry.take().unwrap(),
-        companion: Some(Box::new(move |now| {
-            // Time stands still while the map loads.
-            network.advance(now.saturating_sub(last));
-            last = now;
-            server.update(now);
-        })),
-        mouse_sensitivity: 1.0,
-        use_hint: true,
-        view_scripts,
-        weapons,
+        settings: Default::default(),
+        load_view_scripts: Box::new(move |_| view_scripts.take()),
+        load_controls: Box::new(|_| Default::default()),
+        load_menus: Box::new(Default::default),
+        load_texts: Box::new(Default::default),
+        start_menu: None,
+        load_play: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();
+    client
+        .join(Connection {
+            transport,
+            server: address,
+            companion: Some(Box::new(move |now| {
+                // Time stands still while the map loads.
+                network.advance(now.saturating_sub(last));
+                last = now;
+                server.update(now);
+            })),
+            weapons,
+        })
+        .unwrap();
     let platform = Scripted {
         frame_time: TICK / pictures,
         frames: ticks * pictures,
@@ -183,6 +194,7 @@ fn play_with(
         title: String::new(),
         width: 32,
         height: 18,
+        icon: None,
     };
     Box::new(platform).run(window, &mut client).unwrap();
 

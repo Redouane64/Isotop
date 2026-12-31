@@ -42,7 +42,7 @@ If your change affects what people see, you can check it with a quick picture. D
 
     cargo run -p isotope_editor -- screenshot --output room.png
 
-The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. Only the commands that edit maps replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
+The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. Only the commands that edit maps and other texts replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
 
 Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
@@ -132,7 +132,7 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
 2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
 
-A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `editor_api::choose_material` is a button that chooses a material by its picture; use it wherever people choose one. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `editor_api::choose_material` is a button that chooses a material by its picture; use it wherever people choose one. `Open::files` has the other texts of the project, and pictures of its menus; `crates/project_texts` changes them. `Panel::answer` gets what a command answered. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
 
 ## Add a menu entry or a tool to the editor
 

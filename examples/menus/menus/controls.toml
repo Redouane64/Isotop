@@ -1,0 +1,117 @@
+# Choose an action, and then press the new key, mouse button or button of a controller.
+
+like = "main"
+pauses = true
+
+[[panels]]
+width = 440
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Controls"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "setting"
+text = "Mouse speed"
+setting = "mouse-sensitivity"
+
+[[panels.parts]]
+kind = "setting"
+text = "Invert the mouse"
+setting = "invert-mouse"
+
+[[panels.parts]]
+kind = "setting"
+text = "Controller speed"
+setting = "controller-sensitivity"
+
+[[panels.parts]]
+kind = "setting"
+text = "Invert the right stick"
+setting = "invert-controller"
+
+[[panels.parts]]
+kind = "key"
+action = "forward"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "back"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "left"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "right"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "walk"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "jump"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "duck"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "use"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "fire"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "reload"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "next-camera"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "quick-save"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "quick-load"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "pause"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "button"
+text = "Usual keys"
+does = "reset controls"
+asks = "Give all actions their usual keys?"
+yes = "Yes"
+no = "No"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

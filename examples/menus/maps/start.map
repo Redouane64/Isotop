@@ -1,0 +1,20 @@
+isotope-map 1
+
+# A small yard, only to have something behind the menus.
+
+ambient 40 44 58
+sky color 120 140 190  brightness 1.2
+sun direction -0.6 0.45 -0.6  color 255 214 170  brightness 2.4
+
+spawn at -5 -3 0  facing 25
+
+box min -8 -6 -0.4  max 8 6 0          texture tiles tile 2
+box min -8.4 -6.4 -0.4  max -8 6.4 3   texture bricks
+box min 8 -6.4 -0.4  max 8.4 6.4 3     texture bricks
+box min -8 -6.4 -0.4  max 8 -6 3       texture bricks
+box min -8 6 -0.4  max 8 6.4 3         texture bricks
+
+# A platform with a step, and a crate to climb.
+box min 3 1 0  max 8 6 0.8             texture concrete
+box min 2 2 0  max 3 5 0.4             texture concrete
+box min 1 -4 0  max 2 -3 1             texture crate

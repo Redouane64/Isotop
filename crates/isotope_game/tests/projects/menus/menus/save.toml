@@ -1,0 +1,46 @@
+# Three places to save in. One that is taken is in the list above the free ones, and
+# people have to confirm that they want to replace it.
+
+like = "main"
+pauses = true
+
+[[panels]]
+width = 340
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Save game"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "saves"
+does = "save"
+asks = "Replace this saved game?"
+yes = "Replace"
+no = "Keep"
+when = "has save"
+
+[[panels.parts]]
+kind = "button"
+text = "New: first"
+does = "save first"
+when = "no save first"
+
+[[panels.parts]]
+kind = "button"
+text = "New: second"
+does = "save second"
+when = "no save second"
+
+[[panels.parts]]
+kind = "button"
+text = "New: third"
+does = "save third"
+when = "no save third"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

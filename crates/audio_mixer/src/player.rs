@@ -250,6 +250,10 @@ impl Audio for Player {
         self.feed.mixer().muffle(id, muffled);
     }
 
+    fn hold(&mut self, id: PlayingId, is_held: bool) {
+        self.feed.mixer().hold(id, is_held);
+    }
+
     fn play_stream(
         &mut self,
         stream: Box<dyn Stream>,

@@ -55,12 +55,15 @@ const VIEW_DELAY: f64 = 0.1;
 const STEP: f32 = 0.14;
 const MAX_PACKETS: usize = 256;
 
+/// Ends one game, but not the program that plays it.
 #[derive(Debug)]
 pub enum SessionError {
     NoAnswer,
     Refused(Refusal),
     Map(Box<dyn Error>),
     OtherMap(String),
+    /// The map can't be prepared.
+    Loading(String),
     Untrusted(Untrusted),
     Lost,
     Closed,
@@ -76,6 +79,7 @@ impl fmt::Display for SessionError {
             }
             Self::Map(e) => write!(f, "cannot load the server's map: {e}"),
             Self::OtherMap(name) => write!(f, "the server has another version of the map {name:?}"),
+            Self::Loading(problem) => f.write_str(problem),
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Closed => write!(f, "the server closed the connection"),
@@ -103,8 +107,14 @@ pub struct Session {
 
 struct World {
     session: u64,
+    /// Of the map.
+    name: String,
     map: Arc<Map>,
-    yaw: f32,
+    first_look: [f32; 2],
+    /// The game's own actions, as the server numbers them.
+    actions: Vec<String>,
+    /// Which of these the player holds.
+    held: u16,
     physics: Box<dyn Physics>,
     /// When the server last confirmed what this player sent.
     confirmed: Duration,
@@ -249,9 +259,14 @@ impl Session {
         self.animations = animations;
     }
 
-    /// The map to show and which way to look at first, once joined.
-    pub fn map(&self) -> Option<(&Arc<Map>, f32)> {
-        self.world.as_ref().map(|w| (&w.map, w.yaw))
+    /// The map to show, and the yaw and pitch to look at first, once joined.
+    pub fn map(&self) -> Option<(&Arc<Map>, [f32; 2])> {
+        self.world.as_ref().map(|w| (&w.map, w.first_look))
+    }
+
+    /// What the server calls the map, once joined.
+    pub fn map_name(&self) -> Option<&str> {
+        self.world.as_ref().map(|w| &*w.name)
     }
 
     /// This player, as predicted. `None` until the server has answered.
@@ -264,9 +279,25 @@ impl Session {
         self.world.as_ref()?.player.as_ref()?.touched.ground
     }
 
+    /// Whether nobody else was in the game at the last word of the server.
+    pub fn is_alone(&self) -> bool {
+        self.world.as_ref().is_none_or(|w| w.others.is_empty())
+    }
+
     /// Whether the connection is so bad that the player cannot move for now.
     pub fn is_waiting(&self, now: Duration) -> bool {
         self.world.as_ref().is_some_and(|w| w.is_waiting(now))
+    }
+
+    /// Says which of the game's own actions the player holds, from the next command on.
+    /// The server's files count, so it hears nothing of those that it doesn't have.
+    pub fn hold(&mut self, actions: &[&str]) {
+        if let Some(world) = &mut self.world {
+            let names = world.actions.iter().enumerate();
+            world.held = names.fold(0, |held, (number, name)| {
+                held | u16::from(actions.contains(&&**name)) << number
+            });
+        }
     }
 
     /// Call every frame, with a clock that starts anywhere.
@@ -363,6 +394,8 @@ impl Session {
                     map: name,
                     checksum,
                     yaw,
+                    pitch,
+                    actions,
                 },
                 None,
             ) if nonce == self.nonce => {
@@ -374,7 +407,10 @@ impl Session {
                 let movers = Movers::new(map.movers.len());
                 self.world = Some(World {
                     session,
-                    yaw,
+                    name,
+                    first_look: [yaw, pitch],
+                    actions,
+                    held: 0,
                     physics: (self.physics.create)(&map),
                     map: Arc::new(map),
                     confirmed: now,
@@ -812,7 +848,11 @@ impl World {
             let view = Moment::new(self.shown);
             self.commands.push_back(Sent {
                 number: self.last_command,
-                given: Given { command, view },
+                given: Given {
+                    command,
+                    view,
+                    actions: self.held,
+                },
                 at: now,
             });
             let physics = self.physics.as_mut();

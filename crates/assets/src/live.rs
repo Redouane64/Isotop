@@ -11,10 +11,29 @@ use crate::follow::Asked;
 use crate::loader::Loader;
 use crate::source::Stamp;
 use crate::{Asset, Cache, Error, Importers, Mistake, Name, Source, Sources, Texture};
+use crate::{cache, engine_file};
 
 /// How often files are checked. A change counts when two checks in a row agree
 /// on it, so that a file is not read while something still writes to it.
 const INTERVAL: Duration = Duration::from_millis(200);
+
+/// Where an exported game keeps what [`Assets::derive`] would make.
+pub const DERIVED: &str = "derived";
+
+/// The file that spares [`Assets::derive`] the work if a source has it: its name, and
+/// what is in it. `made` is what this recipe makes from `source`.
+pub fn derived_file<T: Asset>(recipe: (&str, u32), source: &[u8], made: &T) -> (Name, Vec<u8>) {
+    (
+        derived_name::<T>(recipe, source),
+        engine_file::write::<T>(&made.encode()),
+    )
+}
+
+fn derived_name<T: Asset>(recipe: (&str, u32), source: &[u8]) -> Name {
+    let key = cache::key::<T>(recipe, source);
+    let name = format!("{DERIVED}/{}/{}.{}", &key[..32], &key[32..], cache::ENDING);
+    Name::new(&name).expect("digits are a name")
+}
 
 /// Loads assets by name.
 pub struct Assets {
@@ -109,10 +128,10 @@ impl Assets {
     }
 
     /// Something that a program makes from data that is not a file, such as the
-    /// light from the shapes of a map. `make` runs only if the cache has no
-    /// `usable` one that the same recipe made from the same `source`. A recipe
-    /// has a name and a version, to be raised whenever the same source would give
-    /// another result.
+    /// light from the shapes of a map. `make` runs only if neither a source, as
+    /// [`derived_file`], nor the cache has a `usable` one that the same recipe made
+    /// from the same `source`. A recipe has a name and a version, to be raised
+    /// whenever the same source would give another result.
     pub fn derive<T: Asset>(
         &self,
         recipe: (&str, u32),
@@ -120,6 +139,14 @@ impl Assets {
         usable: impl Fn(&T) -> bool,
         make: impl FnOnce() -> Result<T, Mistake>,
     ) -> Result<T, Error> {
+        let name = derived_name::<T>(recipe, source);
+        match self.loader.sources.read(&name, T::MAX_FILE_BYTES) {
+            Err(Error::Missing) => {}
+            kept => match kept.and_then(|file| Ok(engine_file::read(&file)?)) {
+                Ok(asset) if usable(&asset) => return Ok(asset),
+                _ => tracing::warn!(%name, "can't be used; making it again"),
+            },
+        }
         let make = || {
             let made = make()?;
             let encoded = made.encode();

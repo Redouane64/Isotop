@@ -2,16 +2,14 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 use assets::{Folder, Name, Source};
 use project::{Error, FOLDERS, ProjectSettings, SettingsFile};
-use rawzip::ZipArchiveWriter;
 
-use crate::{
-    MAX_BYTES, MAX_FILE_BYTES, MAX_FILES, PACKAGE, Package, error_in, names, too_large, too_many,
-};
+use crate::archive::pack;
+use crate::{MAX_BYTES, MAX_FILE_BYTES, MAX_FILES, Package, error_in, names, too_many};
 
 /// A package that was just built.
 #[derive(Debug)]
@@ -28,39 +26,20 @@ pub struct Built {
 ///
 /// Fails if a link leads outside the project or to a folder.
 pub fn build(folder: &Path, script_endings: &[&str]) -> Result<Built, Error> {
-    let unreadable = |error: io::Error| error_in(PACKAGE, error.kind());
     let files = Folder::open(folder).map_err(|error| error_in("project", error.kind()))?;
     let (mut names, left_out) = list(folder, script_endings)?;
     names.push(names::parse(ProjectSettings::FILE)?);
     names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
 
-    let mut bytes = Vec::new();
-    let mut zip = ZipArchiveWriter::new(&mut bytes);
-    for name in &names {
+    let content = |name: &Name| {
         let content = files.read(name, MAX_FILE_BYTES);
-        let content = content.map_err(|error| error_in(name.as_str(), error))?;
-        if zip.stream_offset() + content.len() as u64 > MAX_BYTES {
-            return Err(too_large());
-        }
-        write(&mut zip, name, &content).map_err(unreadable)?;
-    }
-    zip.finish().map_err(|error| error_in(PACKAGE, error))?;
+        content.map_err(|error| error_in(name.as_str(), error))
+    };
+    let bytes = pack(names.iter().map(|name| (name, content(name))), MAX_BYTES)?;
 
     // The checks are the same for everybody, so what is built can be opened.
     Package::from_bytes(&bytes, script_endings)?;
     Ok(Built { bytes, left_out })
-}
-
-fn write(zip: &mut ZipArchiveWriter<&mut Vec<u8>>, name: &Name, content: &[u8]) -> io::Result<()> {
-    let (mut file, config) = zip
-        .new_file(name.as_str())
-        .start()
-        .map_err(io::Error::other)?;
-    let mut writer = config.wrap(&mut file);
-    writer.write_all(content)?;
-    let (_, end) = writer.finish().map_err(io::Error::other)?;
-    file.finish(end).map_err(io::Error::other)?;
-    Ok(())
 }
 
 /// The files that belong in the package, and the sorted paths of the others.
@@ -98,7 +77,7 @@ fn list(folder: &Path, script_endings: &[&str]) -> Result<(Vec<Name>, Vec<String
                 left_out.push(own);
             }
             if names.len() > MAX_FILES {
-                return Err(too_many());
+                return Err(too_many(MAX_FILES));
             }
         }
     }

@@ -5,7 +5,7 @@
 //! the connection, because a server drops a client that stays silent.
 
 use crate::sky::Backdrop;
-use assets::{Assets, Error, Live, Material, Texture, Transparency};
+use assets::{Assets, Error, Live, Material, Name, Texture, Transparency};
 use content::Found;
 use hitboxes::Player;
 use map_api::{Brush, Map, Volume};
@@ -71,6 +71,12 @@ impl Contents {
     /// What `relight` needs later. `map` and `quality` are those that were loaded.
     pub fn lit(&self, map: &Map, quality: Quality) -> Lit {
         Lit::new(map, &looks(&self.surfaces), quality, &self.level)
+    }
+
+    /// The file with the light, for an exported game. `map` and `settings` are those that
+    /// were loaded.
+    pub fn light_file(&self, map: &Map, settings: Settings) -> (Name, Vec<u8>) {
+        map_build::light_file(map, &looks(&self.surfaces), settings, &self.level)
     }
 
     fn load_with(

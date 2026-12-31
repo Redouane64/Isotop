@@ -1,0 +1,25 @@
+like = "main"
+pauses = true
+
+[[panels]]
+width = 340
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Delete a saved game"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "saves"
+does = "delete"
+empty = "Nothing is saved."
+asks = "Delete it for good?"
+yes = "Delete"
+no = "Keep"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

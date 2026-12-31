@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::values::{Checked, Rule};
-use crate::{NewProject, Workspace, create, names};
+use crate::{NewProject, Workspace, create};
 
 /// `list-projects`, `create-project` and `check-project`.
 pub fn commands() -> [Command; 3] {
@@ -133,12 +133,12 @@ fn create_project(context: &mut Context, input: Create) -> Result<Created, Error
 
 fn check_project(context: &Context, input: Check) -> Result<Summary, Error> {
     let workspace = context.get::<Workspace>()?;
-    let (project, files) = workspace.open_files(&input.folder)?;
+    let project = workspace.open(&input.folder)?;
     project
         .read_start_map()
         .map_err(|error| error.inside(&input.folder))?;
     let settings = project.settings.clone();
-    let warnings = names::check(project, &files, workspace.find_uses)?.into_iter();
+    let warnings = workspace.mistakes(&input.folder, project)?.into_iter();
     let warnings = warnings.map(|error| error.inside(&input.folder).into());
     Ok(Summary {
         name: settings.name.to_string(),

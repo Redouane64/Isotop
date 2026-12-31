@@ -4,7 +4,7 @@
 //! Keeps finished levels in the cache for assets, so that the light of a map is
 //! calculated only once.
 
-use assets::{Asset, Assets, Mistake};
+use assets::{Asset, Assets, Mistake, Name};
 use map_api::{
     Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover, Sun, Volume,
     VolumeKind,
@@ -51,6 +51,17 @@ pub fn light(
         tracing::info!("calculating the light of the map");
         Ok(calculate(map, surfaces, settings, on_progress)?)
     })
+}
+
+/// The file that spares `light` the work if a source of the assets has it, as an
+/// exported game does. `level` is what `light` returned for the same input.
+pub fn light_file(
+    map: &Map,
+    surfaces: &[Surface],
+    settings: Settings,
+    level: &Level,
+) -> (Name, Vec<u8>) {
+    assets::derived_file(RECIPE, &source(map, surfaces, settings), level)
 }
 
 /// Everything in a map that `calculate` uses. It is not the map's file, so that

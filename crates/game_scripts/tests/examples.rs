@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
+use world::{Ask, EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -84,6 +84,63 @@ const fn example(function: &'static str, code: &'static str, works: fn(&After) -
 }
 
 const EXAMPLES: &[Example] = &[
+    example(
+        "save_game",
+        r#"-- A checkpoint, which works once.
+state("reached", false, "Whether someone was here")
+
+function touched(self, player)
+	if not get(self, "reached") then
+		set(self, "reached", true)
+		save_game("checkpoint")
+	end
+end
+
+function used(self)
+	save_game("by-hand")
+end"#,
+        |after| after.world.asks() == [Ask::Save("by-hand".into())],
+    ),
+    example(
+        "load_game",
+        r#"-- Whoever uses it goes on from the last saved game.
+function used(self)
+	load_game()
+end"#,
+        |after| after.world.asks() == [Ask::Load(None)],
+    ),
+    example(
+        "change_map",
+        r#"function used(self)
+	change_map("maps/cellar.map", "stairs")
+end"#,
+        |after| {
+            let (map, place) = ("maps/cellar.map".into(), Some("stairs".into()));
+            after.world.asks() == [Ask::ChangeMap { map, place }]
+        },
+    ),
+    example(
+        "keep",
+        r#"function used(self)
+	keep("coins", (kept("coins") or 0) + 1)
+	keep("last-coin", place(self))
+end"#,
+        |after| {
+            let kept = after.world.kept();
+            kept["coins"] == 1.0.into() && kept.contains_key("last-coin")
+        },
+    ),
+    example(
+        "kept",
+        r#"function activated(self)
+	if kept("has-key") then
+		activate(find("gate"))
+	else
+		log("the gate stays closed")
+	end
+end"#,
+        |after| after.says("the gate stays closed") && after.offset("gate") == Vec3::ZERO,
+    ),
     example(
         "activate",
         r#"function used(self)
@@ -324,6 +381,33 @@ end"#,
 	end
 end"#,
         |after| after.says("the door opens"),
+    ),
+    example(
+        "is_held",
+        r#"state("steps", 0, "For how many steps anyone has held the key")
+
+function tick(self)
+	for _, player in players() do
+		if is_held(player, "flare") then
+			set(self, "steps", get(self, "steps") + 1)
+		end
+	end
+end"#,
+        |after| {
+            let steps: f64 = after.world.get(after.find("sample"), "steps").unwrap();
+            steps == 31.0
+        },
+    ),
+    example(
+        "was_pressed",
+        r#"function tick(self)
+	for _, player in players() do
+		if was_pressed(player, "flare") then
+			show_message("No flares left", 2, player)
+		end
+	end
+end"#,
+        |after| after.effects == [(EffectKind::Message("No flares left".into()), true)],
     ),
     example(
         "player_look",
@@ -650,13 +734,16 @@ fn run(example: &Example) -> After {
         state.velocity = Vec3::Y * 6.0;
         Player::new(id, state, look)
     };
-    let user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
+    let mut user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
     let mut other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
     if example.function == "riders" {
         other.state = PlayerState::at(Vec3::new(-2.5, 0.0, 2.0));
         other.state.on_ground = true;
     }
+    // Holds the key for half a second.
+    (user.actions.held, user.actions.pressed) = (1, 1);
     world.set_players(vec![user, other]);
+    world.set_actions(vec!["flare".into()]);
     world.set_weapons([("pistol".into(), Item::new("pistol").unwrap())].into());
     let sample = world.find("sample").next();
     if let Some(sample) = sample {
@@ -669,6 +756,11 @@ fn run(example: &Example) -> After {
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
+            if step == 0 {
+                let mut players = world.players().to_vec();
+                players[0].actions.pressed = 0;
+                world.set_players(players);
+            }
             broken += world.broken().len();
             armed |= world.weapon(PLAYER) == Some("pistol");
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
@@ -737,4 +829,23 @@ fn the_list_of_functions_is_up_to_date() {
         written == list,
         "run UPDATE_DOCS=1 cargo test -p game_scripts"
     );
+}
+
+/// Those in `docs/saves.md` have to load.
+#[test]
+fn the_scripts_about_saved_games_work() {
+    let text = include_str!("../../../docs/saves.md").replace('\r', "");
+    let scripts = text.split("```luau\n").skip(1);
+    let scripts: Vec<&str> = scripts.map(|s| s.split("```").next().unwrap()).collect();
+    let names: Vec<String> = (0..scripts.len()).map(|i| format!("{i}.luau")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(scripts).collect();
+    let times = Times {
+        step: LONG,
+        call: LONG,
+    };
+    let (types, errors) = common::types(&files, times);
+    assert!(errors.is_empty(), "{errors:?}");
+    for name in ["checkpoint", "pit", "arrival"] {
+        assert!(types.get(name).is_some(), "{name}");
+    }
 }

@@ -1,0 +1,54 @@
+like = "main"
+pauses = true
+
+[[panels]]
+width = 400
+# Always as high, so that nothing moves away from under the mouse when the last parts
+# appear.
+height = 270
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Picture"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "setting"
+text = "Full screen"
+setting = "full-screen"
+
+[[panels.parts]]
+kind = "setting"
+text = "Size of texts"
+setting = "text-size"
+
+[[panels.parts]]
+kind = "setting"
+text = "Field of view"
+setting = "field-of-view"
+
+[[panels.parts]]
+kind = "setting"
+text = "Renderer (next start)"
+setting = "renderer"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"
+
+# The first two and the last could make the game unusable, so the engine takes a change
+# back after 15 seconds.
+[[panels.parts]]
+kind = "text"
+text = "Is this better? If not, just wait 15 seconds."
+style = { size = 13, color = "#e6b873" }
+when = "trying settings"
+
+[[panels.parts]]
+kind = "button"
+text = "Keep it"
+does = "keep settings"
+when = "trying settings"

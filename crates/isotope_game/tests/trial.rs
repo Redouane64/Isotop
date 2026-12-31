@@ -41,13 +41,14 @@ fn play(options: Options, escape: &[u32]) -> Client {
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     };
     platform.run(window, &mut client).unwrap();
     client
 }
 
 fn position(client: &Client) -> Vec3 {
-    client.session().player().unwrap().position
+    client.session().unwrap().player().unwrap().position
 }
 
 #[test]
@@ -97,12 +98,17 @@ fn escape_ends_a_trial_once_the_mouse_is_free() {
             is_trial: true,
             ..Options::default()
         };
-        play(options, escape).session().last_command()
+        play(options, escape).session().unwrap().last_command()
     };
     let whole = trial(&[]);
     assert_eq!(trial(&[10]), whole);
     assert!(trial(&[10, 20]) < whole);
 
-    let game = |escape: &[u32]| play(Options::default(), escape).session().last_command();
+    let game = |escape: &[u32]| {
+        play(Options::default(), escape)
+            .session()
+            .unwrap()
+            .last_command()
+    };
     assert_eq!(game(&[10, 20]), game(&[]));
 }

@@ -51,7 +51,7 @@ pub use cache::Cache;
 pub use folder::Folder;
 pub use follow::Live;
 pub use importer::{Importer, Importers};
-pub use live::{Assets, Handle};
+pub use live::{Assets, DERIVED, Handle, derived_file};
 pub use material::{Material, Transparency};
 pub use mistake::Mistake;
 pub use model::{Mesh, Model, Point};
@@ -61,7 +61,9 @@ pub use pose::Pose;
 pub use shapes::{Offset, Shape, ShapeTrack};
 pub use skeleton::{Animation, Attachment, Bone, Event, Skeleton, Skin, Track, Transform, Values};
 pub use sound::Sound;
-pub use source::{Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file};
+pub use source::{
+    Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file, too_large,
+};
 pub use texture::Texture;
 
 use std::fmt;

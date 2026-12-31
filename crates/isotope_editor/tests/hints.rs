@@ -40,6 +40,11 @@ const WITHOUT: &[(&str, &str, &str)] = &[
     ),
     ("button", "add", "only the text of a control that has one"),
     ("views", "interact", "the whole 3D view"),
+    (
+        "text",
+        "add",
+        "a large field, whose text a tooltip would hide",
+    ),
 ];
 
 /// Methods of `egui::Ui` that put a control on the screen.
@@ -325,6 +330,7 @@ fn whatever_modules_add_explains_itself() {
         entity_types: &EntityTypes::default(),
         groups: &[],
         library: &(),
+        files: &(),
         visible_marks: &(),
     };
     assert_eq!(tools.0.len(), 6);
