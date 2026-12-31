@@ -9,14 +9,15 @@ mod flat;
 mod follow;
 mod links;
 mod look;
+mod play_menu;
 mod properties;
 mod tool;
-mod trial;
 mod views;
 
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
 use crate::serve::serve;
+use crate::trial::Trial;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
@@ -30,6 +31,7 @@ use map_api::{Entity, Map, Mover};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
+use play_menu::PlayMenu;
 use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
 use properties::Properties;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
@@ -42,7 +44,6 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use tool::{Hand, Sight};
-use trial::Trial;
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
@@ -154,6 +155,7 @@ struct Shown {
     agents: &'static str,
     /// Whether someone tries out a map.
     is_playing: bool,
+    play_menu: PlayMenu,
 }
 
 /// What modules add.
@@ -314,6 +316,7 @@ impl Editor {
                 percent: None,
                 agents: NO_AGENTS,
                 is_playing: false,
+                play_menu: PlayMenu::default(),
             },
             scene: None,
             work: None,
@@ -331,6 +334,11 @@ impl Editor {
 
     pub fn is_playing(&self) -> bool {
         self.trial.is_some()
+    }
+
+    /// How the next game is played, as the menu beside Play says it.
+    pub fn plays_with(&self) -> String {
+        self.shown.play_menu.title()
     }
 
     /// What went wrong last, as the bottom of the window says it.
@@ -380,13 +388,8 @@ impl Editor {
         let Some(project) = shown.project.as_ref().filter(|_| self.trial.is_none()) else {
             return;
         };
-        let started = Trial::start(
-            &self.program,
-            &shown.workspace,
-            project,
-            &shown.name,
-            &self.look,
-        );
+        let input = shown.play_menu.input(project, &shown.name, &self.look);
+        let started = Trial::start(&self.program, &shown.workspace, "play-map", &input);
         match started {
             Ok(trial) => self.trial = Some(trial),
             Err(error) => shown.refused = Some(format!("the game can't start: {error}")),
@@ -939,6 +942,7 @@ impl Shown {
                     ui.checkbox(&mut docking.has_2d_views, "2D views");
                     self.projects(ui, asks);
                     self.play_button(ui, asks);
+                    self.play_menu.show(ui);
                 });
             });
         });

@@ -385,6 +385,27 @@ fn a_game_that_cannot_start_says_why() {
 }
 
 #[test]
+fn the_menu_beside_play_keeps_the_choice() {
+    let mut project = Project::new("players");
+    // What it says gets longer, and everything in it moves to the left.
+    let mut events = click(10, 1044.0, 14.0, MouseButton::Left);
+    events.extend(click(15, 1063.0, 63.0, MouseButton::Left));
+    events.extend(click(20, 1130.0, 109.0, MouseButton::Left));
+    // Closes the menu, and the game can't start.
+    events.extend(click(30, 760.0, 360.0, MouseButton::Left));
+    events.extend(press(35, Key::Function(5)));
+    let mut said = Vec::new();
+    project.open(40, events, |_, frame, editor| {
+        editor.play_with("no-such-program".into());
+        if [9, 19, 29, 39].contains(&frame) {
+            said.push(editor.plays_with());
+        }
+    });
+    let chosen = "3 players, 100 ms";
+    assert_eq!(said, ["1 player", "3 players", chosen, chosen]);
+}
+
+#[test]
 fn a_program_that_is_gone_is_named() {
     let mut project = Project::new("gone");
     let start = vec![(20, key(Key::Function(5), true))];

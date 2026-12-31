@@ -65,6 +65,14 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         Look("stops this window's own work on the light"),
     ),
     ("play_button", "Play", Command("run-game")),
+    (
+        "show",
+        "MenuButton",
+        Look("opens the menu; play-map takes each choice in it"),
+    ),
+    ("show", "selectable_value", Look("chooses the players")),
+    ("show", "selectable_value", Look("chooses the delay")),
+    ("show", "selectable_value", Look("chooses the lost packets")),
     ("projects", "Project", Look("opens the menu")),
     (
         "choose_project",

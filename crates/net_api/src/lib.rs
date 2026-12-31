@@ -8,6 +8,7 @@
 //! Between computers, [`Secure`] adds that nobody else reads or changes them.
 
 pub mod limit;
+pub mod slow;
 
 use std::net::SocketAddr;
 use std::path::Path;

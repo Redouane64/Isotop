@@ -101,7 +101,7 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
-/// Only what connects to servers is missing, and on Linux what a server has no library for.
+/// Only what connects to other computers is missing, and on Linux what a server has no library for.
 #[test]
 fn the_editor_plays_with_the_modules_of_the_game() {
     let editor = modules::names(isotope_editor::MODULES);
@@ -110,7 +110,7 @@ fn the_editor_plays_with_the_modules_of_the_game() {
     if cfg!(target_os = "linux") {
         missing.retain(|name| **name != "audio_mixer");
     }
-    assert_eq!(missing, [&"net_udp", &"net_noise"]);
+    assert_eq!(missing, [&"net_noise"]);
 }
 
 #[test]
@@ -148,6 +148,18 @@ fn a_map_that_cannot_be_played_is_reported() {
     );
     let (code, error) = play(&["--start", r#"{ "facing": 90 }"#]);
     assert_eq!((code, &error["error"]), (2, &json!("invalid_input")));
+    // The server of several players has a thread of its own.
+    let (code, error) = play(&["--map", "maps/gone.map", "--players", "2"]);
+    assert!(
+        code == 1 && error.to_string().contains("maps/gone.map"),
+        "{error}"
+    );
+    for input in [["--players", "5"], ["--delay", "5000"], ["--loss", "100"]] {
+        let (code, error) = play(&input);
+        assert_eq!((code, &error["error"]), (2, &json!("invalid_input")));
+        let field = &error["problems"][0]["field"];
+        assert_eq!(field, input[0].trim_start_matches('-'));
+    }
 }
 
 /// Four rooms in a row, whose doorways are at opposite sides. The last room has a

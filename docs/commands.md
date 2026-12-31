@@ -1,6 +1,6 @@
 # Command line
 
-`isotope-editor` does everything the Isotope Editor can do. Except for `play-map`, its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
+`isotope-editor` does everything the Isotope Editor can do. Except for `play-map` and `join-play-map`, its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 
@@ -26,7 +26,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts` or `view-scripts`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
-| `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. It is only on the command line, not for agents that connect, who have `run-game`. |
+| `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
@@ -51,6 +51,19 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
+
+## Several players
+
+    isotope-editor play-map --folder my-game --players 3 --delay 100 --loss 2
+
+- `--players` opens a window for each of up to 4 players. Closing the first one closes all.
+- `--delay` is how many milliseconds packets take to the server and back, up to 1000. The game handles them in steps, so it can be up to a sixtieth of a second more each way.
+- `--loss` is the percentage of packets that get lost each way, up to 50.
+- The server listens only on this computer. For players on others, use `isotope-server`.
+- `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them.
+- `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
+
+`run-game` has one player so far.
 
 ## Pictures of a game that plays
 

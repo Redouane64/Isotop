@@ -133,7 +133,7 @@ pub struct Client {
     /// It was pressed, and no command has said so yet.
     clicked: bool,
     looking: bool,
-    /// See [`Client::start_trial`].
+    /// See [`Client::end_on_escape`].
     is_trial: bool,
     mouse_speed: f32,
     use_hint: bool,
@@ -189,8 +189,13 @@ impl Client {
     /// For someone who tries out a map: they look around as soon as they see it, and
     /// Escape ends the game once the mouse is free.
     pub fn start_trial(&mut self) {
-        self.is_trial = true;
+        self.end_on_escape();
         self.looking = true;
+    }
+
+    /// Escape ends the game once the mouse is free.
+    pub fn end_on_escape(&mut self) {
+        self.is_trial = true;
     }
 
     /// How far up the player looks, in radians.

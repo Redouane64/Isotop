@@ -1259,6 +1259,7 @@ dependencies = [
 name = "game_start"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "audio_api",
  "camera_api",
  "content",
@@ -1611,6 +1612,7 @@ dependencies = [
  "music_ogg",
  "net_api",
  "net_memory",
+ "net_udp",
  "packages",
  "physics_api",
  "physics_classic",

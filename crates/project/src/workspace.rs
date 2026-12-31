@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use assets::Folder;
 use cap_std::fs::{Dir, OpenOptions};
@@ -46,6 +46,11 @@ impl Workspace {
             modules,
             find_uses: |_| Ok(Uses::default()),
         }
+    }
+
+    /// Where all the projects are.
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// `check-project` then also checks the names that this finds.

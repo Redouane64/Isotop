@@ -11,9 +11,12 @@ mod models;
 mod names;
 mod packs;
 pub mod play;
+pub mod play_map;
 mod reduce;
 mod screenshot;
 pub mod serve;
+mod together;
+mod trial;
 pub mod window;
 
 use commands::{Command, Commands, Context, RegisterError};
@@ -37,6 +40,7 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(not(target_os = "linux"))]
     &audio_mixer::MixerModule,
     &net_memory::MemoryModule,
+    &net_udp::UdpModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &material_toml::MaterialModule,

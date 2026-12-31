@@ -238,14 +238,6 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the text to commands::parse",
     ),
     (
-        "isotope_editor::window::trial::Trial::end",
-        "leaves the answer of the game to isotope_editor::window::trial::reason",
-    ),
-    (
-        "isotope_editor::window::trial::Trial::start",
-        "copies the answer of the game as it is",
-    ),
-    (
         "game_start::local_server",
         "leaves the map to game_server and physics_classic",
     ),
@@ -256,6 +248,22 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::names::in_map",
         "leaves the map to map_text",
+    ),
+    (
+        "isotope_editor::play_map::end_with_input",
+        "only waits for the end of the input",
+    ),
+    (
+        "isotope_editor::together::Together::start",
+        "waits for a thread of ours",
+    ),
+    (
+        "isotope_editor::trial::Trial::start",
+        "reads what this same program wrote",
+    ),
+    (
+        "isotope_editor::trial::Trial::end",
+        "leaves what this same program wrote to commands::parse",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
@@ -284,6 +292,14 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "map_build::file::light",
         "leaves the map to map_build::build, and what is kept to Level::decode",
+    ),
+    (
+        "net_api::slow::Endpoint::receive",
+        "copies packets as they are",
+    ),
+    (
+        "net_api::slow::Endpoint::send",
+        "copies packets as they are",
     ),
     ("net_udp::Udp::send", "sends our own packets"),
     ("net_noise::channel::Channel::seal", "sends our own packets"),
