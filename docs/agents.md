@@ -37,6 +37,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 - It can [rename, copy and delete](commands.md#rename-copy-and-delete) maps, groups and these files. What names a renamed file in `isotope.toml` and the menus follows. Deleting needs your permission.
 - It can translate a game: [`list-texts`](translations.md#find-what-is-missing) says what is missing.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
+- `list-materials` with `pictures`, such as `["crate", "tiles"]`, shows it up to 16 materials as small pictures, each after its name. Squares are behind what is see-through.
 - It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor.
 - Errors name the file, the line and the fix, as on the command line.
 - `import-models` makes models from Blender files with the Blender on your computer. It needs no permission: scripts in the files never run, and only models that it made itself are replaced.

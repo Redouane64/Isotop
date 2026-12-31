@@ -25,6 +25,7 @@ mod references;
 mod renames;
 mod screenshot;
 pub mod serve;
+mod small_pictures;
 pub mod terminal;
 mod texts;
 mod together;
