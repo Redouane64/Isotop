@@ -15,6 +15,7 @@ use map_api::{Brush, Face, MAX_COORDINATE, Map, VolumeKind};
 use physics_api::{Backend, BadStart, PLAYER_WIDTH, STANDING_HEIGHT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Closer than this is at the same place, in metres.
 const NEAR: f64 = 1e-4;
@@ -165,7 +166,8 @@ struct Hit {
     /// The material there.
     #[serde(skip_serializing_if = "Option::is_none")]
     material: Option<String>,
-    /// Whether it stops players. Water, ladders and the areas of entities don't.
+    /// Whether it stops players. Water, ladders, the areas of entities and models with
+    /// solid none don't.
     is_solid: bool,
 }
 
@@ -191,8 +193,10 @@ fn find_in_map(context: &Context, input: FindInMap) -> Result<Answer, Error> {
     let mut opened = Opened::new(context, &input.which)?;
     let physics: Backend = opened.registry.take().map_err(Error::failed)?;
     let mut things = opened.things();
-    // Their shapes are there too.
-    things.retain(|thing| thing.entity.is_none() || thing.brushes.is_empty());
+    // Their shapes and models are there too.
+    let movers = opened.map.movers.iter();
+    let have_shapes: HashSet<usize> = movers.map(|mover| mover.entity).collect();
+    things.retain(|thing| thing.entity.is_none_or(|i| !have_shapes.contains(&i)));
     let mut answer = Answer {
         map: opened.file.clone(),
         revision: opened.revision(),
@@ -460,6 +464,8 @@ impl Line {
 
     fn hit(&self, opened: &Opened, part: Part) -> Hit {
         let (side, texture) = match part.side {
+            // What players bump into there has no sides that a map can name.
+            _ if part.thing.model.is_some() => (None, None),
             SideThere::Face(face) => (face.side.as_deref().map(String::from), Some(face.paint)),
             SideThere::Normal(normal) => {
                 let axis = (0..3).find(|i| normal[*i] != 0.0).unwrap_or(0);

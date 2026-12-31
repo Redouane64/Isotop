@@ -5,12 +5,12 @@
 //! turns and scales.
 
 use crate::change::{Axes, Change, axes, single};
-use crate::group::{Kind, Names, bounds, copies_with, kind, members, name_of};
+use crate::group::{Kind, Names, bounds, copies_with, kind, members, moving, name_of};
 use crate::line::{ShapeLine, tidy, without_comment};
 use crate::solid::{Plane, Solid};
 use crate::split::{self, Cut};
 use glam::Vec3;
-use map_api::{Entity, Map};
+use map_api::{Entity, Map, PlacedModel};
 use std::collections::{BTreeMap, BTreeSet};
 use world::{EntityTypes, Property, Role, Value};
 
@@ -41,6 +41,10 @@ pub fn resizing(
     let own = shape.filter(|_| along == Axes::Own);
     let own = own.and_then(|shape| shape.corners());
     let own = own.map(|(min, max)| (min.as_vec3(), max.as_vec3()));
+    let mut models = map.models.iter();
+    let model = models.find(|model| model.line.as_ref() == all.first());
+    let model = model.filter(|_| all.len() == 1 && along == Axes::Own);
+    let own = own.or_else(|| turned_box(model?));
     let (min, max) = own
         .or_else(|| bounds(map, &all))
         .ok_or("This has no size.")?;
@@ -70,6 +74,15 @@ pub fn resizing(
             };
     }
     Ok((Change::Scale { by, axes: along }, around))
+}
+
+/// The box around a model along its own axes, where its middle is.
+fn turned_box(model: &PlacedModel) -> Option<(Vec3, Vec3)> {
+    let shape = model.shape.as_ref()?;
+    let middle = (shape.min + shape.max) / 2.0;
+    let middle = model.transform().transform_point3(middle);
+    let half = (shape.max - shape.min) / 2.0 * model.scale;
+    Some((middle - half, middle + half))
 }
 
 /// The lines of copies, each this much further than the one before. As with those of the
@@ -147,7 +160,7 @@ pub fn cut(
 }
 
 /// What lines say after the entity on this line got another name, by their numbers. Its
-/// shapes follow, and so do links to it, if nothing else has the old name.
+/// shapes and models follow, and so do links to it, if nothing else has the old name.
 pub fn renamed(
     (map, text): (&Map, &str),
     line: usize,
@@ -155,9 +168,8 @@ pub fn renamed(
     types: &EntityTypes,
 ) -> Result<BTreeMap<usize, String>, String> {
     let mut changed = BTreeMap::new();
-    let entities = map.entities.iter().enumerate();
-    let mut entities = entities.filter(|(_, entity)| entity.line == Some(line));
-    let Some((index, entity)) = entities.next() else {
+    let mut entities = map.entities.iter();
+    let Some(entity) = entities.find(|entity| entity.line == Some(line)) else {
         return Ok(changed);
     };
     let old = name_of(&entity.properties);
@@ -201,8 +213,8 @@ pub fn renamed(
         let new = shape.with_new("name", new);
         changed.insert(line, shape.replaced(vec![new]));
     }
-    let own = map.movers.iter().filter(|mover| mover.entity == index);
-    for line in own.flat_map(|mover| mover.brushes.iter().filter_map(|b| b.line)) {
+    let own = moving(map).filter(|(_, owner)| owner.line == Some(line));
+    for line in own.filter_map(|(line, _)| line) {
         if let Some(shape) = shape(line) {
             changed.insert(line, shape.with_owner(Some(new)));
         }

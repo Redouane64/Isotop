@@ -3,10 +3,10 @@
 
 //! Gives shapes to an entity, such as a door, or back to the world.
 
-use crate::group::bounds;
+use crate::group::{self, bounds, moving};
 use crate::line::{ShapeLine, number, quoted};
 use editor_api::{Open, new_name};
-use map_api::Map;
+use map_api::{Entity, Map};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, HashMap};
 use world::{EntityType, EntityTypes, Value};
@@ -35,18 +35,12 @@ pub fn owners<'a>(map: &'a Map, shapes: &BTreeMap<usize, &str>) -> Vec<Option<&'
 
 /// The name of the entity on each line of a shape that has one.
 fn by_line(map: &Map) -> HashMap<usize, &str> {
-    let shapes = map.movers.iter().flat_map(|mover| {
-        let name = name_of(map, mover.entity);
-        let lines = mover.brushes.iter().filter_map(|brush| brush.line);
-        lines.map(move |line| (line, name))
-    });
+    let shapes = moving(map).filter_map(|(line, entity)| Some((line?, name_of(entity))));
     shapes.collect()
 }
 
-fn name_of(map: &Map, entity: usize) -> &str {
-    let mut properties = map.entities[entity].properties.iter();
-    let name = properties.find(|(property, _)| property == "name");
-    name.map_or("", |(_, name)| name)
+fn name_of(entity: &Entity) -> &str {
+    group::name_of(&entity.properties).unwrap_or_default()
 }
 
 /// What the lines of the shapes say afterwards, and the edits that do it.
@@ -100,13 +94,14 @@ pub fn moved_to(
         edits.insert(*line, insert);
         lines.push(text);
     }
-    for mover in &map.movers {
+    for (i, mover) in map.movers.iter().enumerate() {
         let entity = &map.entities[mover.entity];
-        let mut left = mover.brushes.iter().filter_map(|brush| brush.line);
+        let left = mover.brushes.iter().map(|brush| brush.line);
+        let mut left = left.chain(map.models_of(i).map(|m| m.line)).flatten();
         let is_empty = left.all(|line| shapes.contains_key(&line));
         let entity_type = types.get(&entity.type_name);
         if is_empty
-            && new.as_deref() != Some(name_of(map, mover.entity))
+            && new.as_deref() != Some(name_of(entity))
             && entity_type.is_some_and(EntityType::does_need_shapes)
             && let Some(line) = entity.line
         {

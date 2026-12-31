@@ -22,6 +22,7 @@ pub mod movers;
 mod news;
 pub mod outlines;
 pub mod pieces;
+mod props;
 pub mod scene;
 pub mod screens;
 pub mod session;

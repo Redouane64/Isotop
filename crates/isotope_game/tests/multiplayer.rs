@@ -4,7 +4,7 @@
 //! Whole games in one process: a real server and real clients on a network
 //! that can be made as bad as a test needs.
 
-use assets::{Assets, Embedded, Importer, Importers, Mistake, Texture};
+use assets::{Asset, Assets, Embedded, Importer, Importers, Mistake, Model, Texture};
 use game_client::session::{Session, SessionError};
 use game_client::{Client, Config, Connection, LoadMap};
 use game_server::Server;
@@ -13,13 +13,14 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use isotope_game::local_server;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use physics_api::{Command, PlayerState};
+use physics_api::{Command, PLAYER_WIDTH, PlayerState};
 use platform_api::{
     App, ControllerStick, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
 };
 use platform_test::Scripted;
 use settings::{Settings, Value};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -39,7 +40,13 @@ const STILL: Command = Command {
 };
 
 fn load_map() -> LoadMap {
-    isotope_game::load_map(map_text::FORMAT, physics_classic::BACKEND, Rc::default())
+    let assets = Assets::new(Vec::new(), Importers::default(), None);
+    isotope_game::load_map(
+        map_text::FORMAT,
+        physics_classic::BACKEND,
+        Rc::default(),
+        assets,
+    )
 }
 
 struct Game {
@@ -166,6 +173,108 @@ fn play_together(network: Network) {
     }
     assert_eq!(game.server.player_count(), 1);
     assert!(a.figures(game.now).is_empty());
+}
+
+/// A project with one map, which places a cube of one metre three times in the way
+/// along +X: open, low enough to step onto, and as a wall. Deleted again at the end.
+struct Cubes(PathBuf);
+
+impl Drop for Cubes {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Cubes {
+    const MAP: &str = "maps/cubes.map";
+
+    fn new() -> Self {
+        let name = format!("isotope-cubes-{}", std::process::id());
+        let parent = Self(std::env::temp_dir().join(name));
+        std::fs::create_dir(&parent.0).unwrap();
+        let line = |text| project::Line::new(text).unwrap();
+        let new = project::NewProject {
+            folder: project::FolderName::new("game").unwrap(),
+            name: line("Game"),
+            author: line("Ada"),
+            license: line("MIT"),
+        };
+        project::create(&parent.0, &new).unwrap();
+        let map = "isotope-map 1
+            spawn at 0 0 0
+            box min -9 -9 -1 max 9 9 0 texture a
+            model cube at 1.5 0 0 solid none
+            model cube at 3 0 0 scale 0.4
+            model cube at 5 0 0 solid box";
+        std::fs::write(parent.0.join("game").join(Self::MAP), map).unwrap();
+        parent
+    }
+
+    /// Loads the map as a computer does where the cube is this wide.
+    fn load(&self, width: f32) -> LoadMap {
+        let mut cube = Model::placeholder();
+        for point in &mut cube.meshes[0].points {
+            point.position = point.position.map(|n| n * width);
+        }
+        let (_, file) = assets::derived_file(("cube", 1), &[], &cube);
+        let files = vec![("models/cube.glb", &*Vec::leak(file))];
+        let files = Embedded(Vec::leak(files));
+        let assets = Assets::new(vec![Box::new(files)], Importers::default(), None);
+        let project = Some(project::open(&self.0.join("game"), &[]).unwrap());
+        let maps = Rc::new(content::Maps { project });
+        isotope_game::load_map(map_text::FORMAT, physics_classic::BACKEND, maps, assets)
+    }
+}
+
+#[test]
+fn players_bump_into_the_same_models_on_every_computer() {
+    let cubes = Cubes::new();
+    let physics = physics_classic::BACKEND;
+    let network = Network::with_faults(Duration::from_millis(100), 5);
+    let map = cubes.load(1.0)(Cubes::MAP).unwrap();
+    let alone = (physics.create)(&map.0);
+    let (server, address) =
+        local_server(&network, physics, Default::default(), Cubes::MAP, map, 2).unwrap();
+    let join = |width| {
+        let endpoint = Box::new(network.endpoint());
+        Session::new(endpoint, address, physics, cubes.load(width)).unwrap()
+    };
+    let (mut same, mut other) = (join(1.0), join(1.01));
+    let mut game = Game {
+        network,
+        server,
+        address,
+        now: Duration::ZERO,
+    };
+    let refused = (0..120).find_map(|_| game.step(&mut [(&mut other, STILL)]).err());
+    assert!(
+        matches!(&refused, Some(SessionError::OtherMap(map)) if map == Cubes::MAP),
+        "{refused:?}"
+    );
+
+    for _ in 0..120 {
+        game.step(&mut [(&mut same, STILL)]).unwrap();
+    }
+    let walk = Command {
+        forward: 127,
+        ..STILL
+    };
+    let mut expected = *same.player().unwrap();
+    let mut highest = 0.0f32;
+    for _ in 0..120 {
+        game.step(&mut [(&mut same, walk)]).unwrap();
+        alone.move_player(&mut expected, &walk, &[], TICK_SECONDS);
+        let shown = same.player().unwrap();
+        let apart = shown.position.distance(expected.position);
+        assert!(apart < 0.001, "{shown:?} is not {expected:?}");
+        if shown.position.x < 2.0 {
+            assert!(shown.position.z < 0.01, "walks through the first");
+        }
+        highest = highest.max(shown.position.z);
+    }
+    assert!((0.39..0.5).contains(&highest), "steps onto the second");
+    let wall = 4.5 - PLAYER_WIDTH / 2.0;
+    assert!((expected.position.x - wall).abs() < 0.01, "{expected:?}");
 }
 
 /// The client shows its climb long before the server knows of it, and is right.

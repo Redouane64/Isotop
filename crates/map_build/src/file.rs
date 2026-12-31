@@ -6,13 +6,15 @@
 
 use assets::{Asset, Assets, Mistake, Name};
 use map_api::{
-    Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover, Sun, Volume,
-    VolumeKind,
+    Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, ModelShape, Mover,
+    PlacedModel, Sun, Volume, VolumeKind,
 };
 use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
-use crate::{Air, Level, MAX_PAGES, PAGE_SIZE, Part, Quality, Settings, Surface, calculate};
+use crate::{
+    Air, Level, MAX_PAGES, PAGE_SIZE, Part, Quality, Settings, Surface, calculate, models,
+};
 
 /// Raise the version whenever the same map would give another level.
 const RECIPE: (&str, u32) = ("light", 10);
@@ -88,6 +90,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         spawns: _,   // Only where they lead to matters.
         entities: _,
         volumes,
+        models: _, // Those that cast shadows come at the end.
     } = map;
     let mut bytes = Vec::new();
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
@@ -178,7 +181,48 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
             }
         }
     }
+    describe_models(map, &mut bytes);
     bytes
+}
+
+/// Nothing at all without models that cast shadows, so that other maps keep the light
+/// that they have in the cache.
+fn describe_models(map: &Map, bytes: &mut Vec<u8>) {
+    let (shapes, placed) = models::all(map);
+    if placed.is_empty() {
+        return;
+    }
+    let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
+    let numbers = |bytes: &mut Vec<u8>, numbers: &[f32]| {
+        bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
+    };
+    count(bytes, placed.len());
+    for (shape, model) in placed {
+        let PlacedModel {
+            line: _,
+            name: _,
+            position,
+            rotation,
+            scale,
+            solid: _, // Only for players.
+            mover: _, // None of these has one.
+            shape: _, // Below, once for all models that share it.
+            brushes: _,
+        } = model;
+        count(bytes, shape);
+        numbers(bytes, &position.to_array());
+        numbers(bytes, &rotation.to_cols_array());
+        numbers(bytes, &[*scale]);
+    }
+    for shape in shapes {
+        let ModelShape { min, max, opaque } = &**shape;
+        numbers(bytes, &min.to_array());
+        numbers(bytes, &max.to_array());
+        count(bytes, opaque.len());
+        for corner in opaque.as_flattened() {
+            numbers(bytes, &corner.to_array());
+        }
+    }
 }
 
 /// The number of pages and of parts; the visibility; for each part its mover,
@@ -477,6 +521,61 @@ mod tests {
             source(&map, &[], SETTINGS)
         };
         assert!(key("smooth") == key("") && key("sharp") != key(""));
+    }
+
+    /// Or the light of all maps would be calculated again.
+    #[test]
+    fn a_map_without_models_is_described_as_ever() {
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        // FNV-1a, a simple checksum.
+        let bytes = describe(&map, &[Surface::default(); 2]);
+        let sum = bytes.iter().fold(0xcbf29ce484222325, |sum: u64, byte| {
+            (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+        assert_eq!((bytes.len(), sum), (1608, 0x257a81ba8c6baed5), "{sum:#x}");
+    }
+
+    #[test]
+    fn models_that_cast_shadows_are_described() {
+        let describe = |change: &dyn Fn(&mut Map)| {
+            let text = ROOM.to_owned() + "\nmodel a at 0 0 2\nmodel a at 1 0 2";
+            let mut map = map_text::parse(text.as_bytes()).unwrap();
+            let shape = std::sync::Arc::new(models::tests::ball(4));
+            map.models[0].shape = Some(shape.clone());
+            map.models[1].shape = Some(shape);
+            change(&mut map);
+            describe(&map, &[])
+        };
+        fn shape(map: &mut Map) -> &mut ModelShape {
+            std::sync::Arc::make_mut(map.models[1].shape.as_mut().unwrap())
+        }
+        let usual = describe(&|_| ());
+        let changes: [&dyn Fn(&mut Map); 7] = [
+            &|map| map.models[0].position.x += 0.1,
+            &|map| map.models[0].rotation = glam::Mat3::from_diagonal([1.0, -1.0, -1.0].into()),
+            &|map| map.models[0].scale = 2.0,
+            &|map| map.models[1].shape = None,
+            &|map| map.models[1].mover = Some(0),
+            &|map| shape(map).opaque[3][1].z += 0.1,
+            &|map| map.models.clear(),
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            assert!(describe(change) != usual, "change {i}");
+        }
+        let same = |map: &mut Map| {
+            map.models[0].name = "b".into();
+            map.models[0].solid = map_api::Solid::None;
+            map.models[0].line = None;
+        };
+        assert!(describe(&same) == usual);
+
+        // Those that cast none are as if they weren't there.
+        let none = describe(&|map| map.models.clear());
+        let missing = |map: &mut Map| map.models.iter_mut().for_each(|m| m.shape = None);
+        assert!(describe(&missing) == none);
+        // A shape is there only once.
+        let triangles = 32 * 9 * 4;
+        assert!((triangles..2 * triangles).contains(&(usual.len() - none.len())));
     }
 
     #[test]

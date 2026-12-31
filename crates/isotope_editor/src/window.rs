@@ -33,7 +33,7 @@ mod tool;
 mod views;
 
 use crate::import::{Convert, convert};
-use crate::maps::{Quality, maps_of};
+use crate::maps::{Quality, maps_of, other_problems};
 use crate::point::Point;
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
@@ -741,7 +741,8 @@ impl Editor {
                 News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
                     let is_draft = self.work.as_ref().is_some_and(|work| work.is_draft);
-                    let problems = contents.problems().into_iter();
+                    let problems = shown.map.as_deref().into_iter();
+                    let problems = problems.flat_map(|map| other_problems(map, &contents));
                     let problems = problems.map(|(file, error)| format!("{file}: {error}"));
                     if matches!(quality, Quality::Preview) && !is_draft {
                         shown.warnings.extend(problems.map(Warning::from));
@@ -1609,6 +1610,9 @@ fn entity_on(map: &Map, line: usize) -> Option<usize> {
     let mut movers = map.movers.iter();
     let own = |mover: &&Mover| mover.brushes.iter().any(|b| b.line == Some(line));
     let with_shape = movers.find(own).map(|mover| mover.entity);
+    let mut models = map.models.iter();
+    let model = models.find(|model| model.line == Some(line));
+    let with_shape = with_shape.or_else(|| Some(map.movers[model?.mover?].entity));
     let mut entities = map.entities.iter();
     with_shape.or_else(|| entities.position(|entity| entity.line == Some(line)))
 }

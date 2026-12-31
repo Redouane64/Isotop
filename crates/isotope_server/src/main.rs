@@ -47,26 +47,31 @@ isotope-server [options]
   --map NAME             the map to play, such as maps/start.map in a project
                          (default: the one that opens first)
   --players NUMBER       how many may join (default 16)
+  --key-folder FOLDER    where the server's key is, in server.key (default: your own
+                         folder for Isotope)
   --licenses             show the licenses of everything in this program
 
-The server's key is in server.key, in the folder where it starts. Keep it
-secret, and keep it when you move the server, or players are warned.";
+Keep the server's key secret, and take it along when you move the server, or
+players are warned.";
 
 /// For an exported server, after its name.
 const EXPORTED_HELP: &str =
     "  --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
   --map NAME             the map to play (default: the one that opens first)
   --players NUMBER       how many may join (default 16)
+  --key-folder FOLDER    where the server's key is, in server.key (default: your own
+                         folder for this game)
   --licenses             show the licenses of everything in this program
 
-The server's key is in server.key, in the folder where it starts. Keep it
-secret, and keep it when you move the server, or players are warned.";
+Keep the server's key secret, and take it along when you move the server, or
+players are warned.";
 
 struct Options {
     listen: SocketAddr,
     project: Option<PathBuf>,
     map: Option<String>,
     players: usize,
+    key_folder: Option<PathBuf>,
 }
 
 enum Asked {
@@ -91,6 +96,7 @@ fn options(
         project: None,
         map: None,
         players: 16,
+        key_folder: None,
     };
     while let Some(name) = args.next() {
         match name.as_str() {
@@ -111,6 +117,7 @@ fn options(
             }
             "--project" if content.is_none() => options.project = Some(value()?.into()),
             "--map" => options.map = Some(value()?),
+            "--key-folder" => options.key_folder = Some(value()?.into()),
             "--players" => {
                 let v = value()?;
                 options.players = v.parse().map_err(|_| wrong(&v, "a whole number"))?;
@@ -147,12 +154,37 @@ fn no_listening(address: SocketAddr, error: &io::Error) -> String {
     format!("cannot listen on {address}: {why}")
 }
 
+/// Where the server's key is, if nobody chose a folder. Never the current one, because that
+/// can be a project from a stranger who knows the key in it.
+fn default_key_folder(content: Option<&Content>) -> Result<PathBuf, &'static str> {
+    let folder = user_folder(content).ok_or(
+        "the system names no folder for your files, so the server has no place for its key. \
+         Choose one with --key-folder",
+    )?;
+    if Path::new("server.key").exists() {
+        tracing::warn!(
+            "the server.key in the current folder is not used. If it is yours, start with \
+             --key-folder ."
+        );
+    }
+    Ok(folder)
+}
+
+/// Where the files of whoever runs the server belong.
+fn user_folder(content: Option<&Content>) -> Option<PathBuf> {
+    content.map_or_else(project::user_folder, Content::player_folder)
+}
+
 fn run(
     mut registry: Registry,
     options: Options,
     content: Option<Content>,
     script_endings: &[&str],
 ) -> Result<(), Box<dyn Error>> {
+    let key_folder = match options.key_folder {
+        Some(folder) => folder,
+        None => default_key_folder(content.as_ref())?,
+    };
     let names = modules::names(MODULES);
     let project = match (content, options.project) {
         (Some(content), _) => Some(content.project(&names)?),
@@ -165,9 +197,9 @@ fn run(
     let OnlineNetwork(network) = registry.take()?;
     let SecureConnections(secure) = registry.take()?;
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
-    let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
-    let (entity_types, _) = maps.entity_types(&mut registry);
     let mut assets = maps.assets(registry.take()?);
+    let loaded = maps.load(map_format, physics, &assets, &map_name)?;
+    let (entity_types, _) = maps.entity_types(&mut registry);
     if maps.project.is_some() {
         assets.watch()?;
     }
@@ -178,15 +210,14 @@ fn run(
     let transport = network
         .open(options.listen)
         .map_err(|error| no_listening(options.listen, &error))?;
-    // In the current folder, and not in the project, which people share.
-    let (transport, fingerprint) = secure.host(transport, Path::new("."))?;
+    let (transport, fingerprint) = secure.host(transport, &key_folder)?;
     tracing::info!(fingerprint, "players can add # and this to the address");
     tracing::info!(port = transport.address()?.port(), "listening");
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let config = game_server::Config {
-        map: &map,
+        map: &loaded.map,
         map_name,
-        map_checksum,
+        map_checksum: loaded.checksum,
         max_players: options.players,
         entity_types,
     };
@@ -222,9 +253,7 @@ fn start() -> Result<(), Box<dyn Error>> {
     diagnostics::init(diagnostics::Config {
         program: "isotope-server",
         version: env!("CARGO_PKG_VERSION"),
-        user_folder: content
-            .as_ref()
-            .map_or_else(project::user_folder, Content::player_folder),
+        user_folder: user_folder(content.as_ref()),
         console: "info",
     })?;
     let result = run(registry, options, content, &endings);

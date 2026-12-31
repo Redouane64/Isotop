@@ -20,7 +20,7 @@ pub enum Name {
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 17] = [
+const VALUES: [&str; 18] = [
     "turn",
     "pitch",
     "roll",
@@ -38,6 +38,7 @@ const VALUES: [&str; 17] = [
     "radius",
     "cone",
     "thickness",
+    "scale",
 ];
 
 pub struct ShapeLine<'a> {
@@ -133,6 +134,10 @@ impl<'a> ShapeLine<'a> {
                 currents: Vec::new(),
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
+        }
+        // The name of a model can be any word, also `at`.
+        if kind == "model" {
+            words.next()?;
         }
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
@@ -251,6 +256,11 @@ impl<'a> ShapeLine<'a> {
         let mut points = self.points.iter().rev();
         let (_, _, point) = points.find(|(other, ..)| *other == name)?;
         Some(*point)
+    }
+
+    /// Where a light, a player start or the origin of a model is.
+    pub fn at(&self) -> Option<DVec3> {
+        self.point(Name::At)
     }
 
     /// Where a spotlight is, and the place that it points to.

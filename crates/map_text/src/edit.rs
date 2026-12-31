@@ -117,8 +117,8 @@ pub fn written(line: &str) -> Result<(&'static Statement, Vec<Written<'_>>), Str
     let place = |rest: &str| text.len() - rest.len();
     let first = kind(line).unwrap_or_default();
     let known = statement(first).ok_or("this line has no values")?;
-    // Its color follows at once.
-    if first != "ambient" {
+    // Its color or name follows at once.
+    if known.value(first).is_none() {
         words.next();
     }
     let mut written = Vec::new();

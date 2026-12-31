@@ -8,6 +8,7 @@ mod editor;
 use commands::{Call, Error};
 use editor::Project;
 use serde_json::{Value, json};
+use std::fs;
 
 const MAP: &str = "isotope-map 1
 # A comment
@@ -319,6 +320,86 @@ fn a_box_says_what_is_in_it() {
     // Not the floor, which it only touches, and the door only once.
     assert_eq!(lines(&found), [3, 9, 11, 12, 13]);
     assert!(found.get("left_out").is_none());
+}
+
+#[test]
+fn models_have_a_size_and_can_be_hit() {
+    const MODELS: &str = "isotope-map 1
+spawn at 0 -5 0
+box min -9 -9 -1  max 9 9 0  texture ground
+model drum at 3 0 0  scale 2  # large
+model drum at -3 0 0  solid none
+model lost at 0 3 0
+entity door  name hall
+model drum at 0 -3 0  turn 90  solid box  entity hall
+";
+    let mut project = project("models", MODELS);
+    let folder = project.workspace.join("game/models");
+    fs::create_dir_all(&folder).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(folder.join("drum.glb"), drum).unwrap();
+    let assets = json!({ "folder": "game", "kind": "model" });
+    let assets = project.run("list-assets", assets);
+    let drum = &assets["assets"][0];
+    let corner = |name: &str| -> [f64; 3] { serde_json::from_value(drum[name].clone()).unwrap() };
+    let (min, max) = (corner("min"), corner("max"));
+    let is_near = |a: &Value, b: f64| (a.as_f64().unwrap() - b).abs() < 2e-3;
+
+    let list = project.run("list-things", input(json!({ "details": true })));
+    let things = &list["things"];
+    let large = &things[2];
+    assert_eq!(
+        (&large["line"], &large["kind"]),
+        (&4.into(), &"model".into())
+    );
+    assert_eq!(
+        large["values"],
+        json!({ "model": "drum", "at": "3 0 0", "scale": "2" })
+    );
+    assert_eq!(large["defaults"]["solid"], "hull");
+    for i in 0..3 {
+        assert!(
+            is_near(&large["size"][i], 2.0 * (max[i] - min[i])),
+            "{large}"
+        );
+        let at = [3.0, 0.0, 0.0][i];
+        assert!(
+            is_near(&large["bounds"][0][i], at + 2.0 * min[i]),
+            "{large}"
+        );
+    }
+    // Its file is missing, so nobody knows more than its place.
+    assert_eq!(things[4]["middle"], json!([0.0, 3.0, 0.0]));
+    assert!(things[4].get("size").is_none());
+    assert_eq!(things[5]["shapes"], json!([8]));
+    assert_eq!(things[5]["size"][2], things[3]["size"][2]);
+    assert_eq!(things[6]["entity"]["name"], "hall");
+
+    let mut find = |filter| lines(&project.run("list-things", input(filter)));
+    assert_eq!(find(json!({ "kind": "model" })), [4, 5, 6, 8]);
+    assert_eq!(find(json!({ "kind": "shape" })), [3]);
+    assert_eq!(find(json!({ "belongs_to": "hall" })), [8]);
+
+    let mut find = |question| project.run("find-in-map", input(question));
+    let high = (max[2] - min[2]) / 2.0;
+    let along = json!({ "from": [-8, 0, high], "direction": [1, 0, 0] });
+    let hits = find(along)["hits"].take();
+    let hits = hits.as_array().unwrap();
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    for (hit, (line, is_solid)) in hits.iter().zip([(5, false), (4, true)]) {
+        assert_eq!(
+            (&hit["line"], &hit["is_solid"]),
+            (&line.into(), &is_solid.into())
+        );
+        assert!(hit.get("material").is_none() && hit.get("side").is_none());
+    }
+    let inside = find(json!({ "at": [0, -3, high] }));
+    assert_eq!(inside["contains"][0]["line"], 8, "{inside}");
+    assert_eq!(inside["contains"].as_array().unwrap().len(), 1);
+    assert_eq!(inside["standing"], "blocked");
+    assert_eq!(find(json!({ "at": [-3, 0, 0] }))["standing"], "fits");
+    let boxed = find(json!({ "box": [[2, -1, 0.1], [4, 1, 1]] }));
+    assert_eq!(lines(&boxed), [4]);
 }
 
 #[test]

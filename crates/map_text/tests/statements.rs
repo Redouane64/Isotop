@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 13] = [
+const LINES: [&str; 14] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -20,6 +20,7 @@ const LINES: [&str; 13] = [
     "arch min 0 0 0 max 1 1 1 texture a from 0 to 90 thickness 0.1",
     "sphere min 0 0 0 max 1 1 1 texture a",
     "hull at 0 0 0 at 1 0 0 at 0 1 0 at 0 0 1 texture a",
+    "model barrel at 0 0 0",
     "ladder min 0 0 0 max 1 1 1 facing 0",
     "water min 0 0 0 max 1 1 1 texture a",
 ];
@@ -140,9 +141,10 @@ fn the_defaults_are_those_of_the_parser() {
 fn what_is_required_is_what_the_parser_needs() {
     for (line, statement, setting) in all().filter(|(_, _, setting)| setting.words > 0) {
         let name = setting.property.name.as_str();
-        // The name of the color of `ambient` is the statement itself.
-        let Some(value) = read_value(line, name).filter(|_| statement.name != "ambient") else {
-            assert!(!setting.is_required || statement.name == "ambient");
+        // The name of the color of `ambient` and of the file of `model` is the statement
+        // itself.
+        let Some(value) = read_value(line, name).filter(|_| statement.name != name) else {
+            assert!(!setting.is_required || statement.name == name);
             continue;
         };
         let without = line.replace(&format!(" {name} {value}"), "");
@@ -351,6 +353,44 @@ fn only_the_value_changes() {
 }
 
 #[test]
+fn a_model_changes_only_where_it_should() {
+    // Its name can be any word.
+    const MODEL: &str =
+        " model  at at 1 2 3  turn 9 entity \"a \\\"b\\\" # c\"\tscale 2 # solid box";
+    for (name, value) in [
+        ("model", Some("at")),
+        ("at", Some("1 2 3")),
+        ("scale", Some("2")),
+        ("solid", None),
+        ("entity", Some("a \"b\" # c")),
+    ] {
+        assert_eq!(read_value(MODEL, name).as_deref(), value);
+    }
+    for (name, value, old, new) in [
+        ("model", Some("a/b"), "  at at", "  a/b at"),
+        ("at", Some("4 5 6"), "1 2 3", "4 5 6"),
+        ("turn", None, "  turn 9", ""),
+        ("solid", Some("none"), " # solid", "  solid none # solid"),
+    ] {
+        assert_eq!(with(MODEL, name, value), MODEL.replace(old, new));
+    }
+    assert_eq!(
+        with(MODEL, "entity", None),
+        " model  at at 1 2 3  turn 9\tscale 2 # solid box"
+    );
+    for value in ["hall", "two words", "#1", "say \"no\" \\"] {
+        for line in [MODEL, "model a at 0 0 0"] {
+            let new = with(line, "entity", Some(value));
+            assert_eq!(read_value(&new, "entity").unwrap(), value);
+        }
+    }
+    for name in ["", "a b", "../a", "models/a", "a.glb", "a#b"] {
+        assert!(with_value(MODEL, "model", Some(name)).is_err(), "{name}");
+    }
+    assert_eq!(read_value("model # a", "model"), None);
+}
+
+#[test]
 fn bad_values_are_refused() {
     const BOX: &str = "box min 0 0 0 max 1 1 1 texture a";
     for (line, name, value, expected) in [
@@ -414,6 +454,26 @@ fn bad_values_are_refused() {
             "along must be x, y or z, not \"w\"",
         ),
         ("wedge rises +x", "rises", None, "a wedge needs rises"),
+        ("model a", "model", None, "a model needs model"),
+        ("model a", "at", None, "a model needs at"),
+        (
+            "model a",
+            "model",
+            Some("models/b.glb"),
+            "the name of a model has no folder models and no ending, but is \"models/b.glb\"",
+        ),
+        (
+            "model a",
+            "scale",
+            Some("0"),
+            "scale must be from 0.01 to 100, not 0",
+        ),
+        (
+            "model a",
+            "solid",
+            Some("yes"),
+            "solid must be hull, box or none, not \"yes\"",
+        ),
         (
             "entity door",
             "name",

@@ -6,7 +6,7 @@
 
 use crate::command_line::wrong;
 use crate::edited::{Compared, Inserted, Line, Preview, compare};
-use crate::maps::maps_of;
+use crate::maps::{load_parts, maps_of};
 use commands::{Command, Context, Error};
 use map_api::{MAX_FILE_BYTES, Map};
 use project::{FileKind, Step, Warning, Workspace, revision};
@@ -256,7 +256,7 @@ fn create_map(context: &mut Context, input: CreateMap) -> Result<Changed, Error>
     workspace.open(&folder)?;
     single_lines("lines", &lines)?;
     let text = lines.join("\n") + "\n";
-    check(&folder, &map, &text)?;
+    check(context, &folder, &map, &text)?;
     workspace.create(FileKind::Map, &folder, &map, text.as_bytes())?;
     changed(workspace, &folder, &map, text.as_bytes())
 }
@@ -365,8 +365,8 @@ pub fn change(
     only_try: bool,
 ) -> Result<Edited, Error> {
     let applied = apply(old, edits)?;
-    let new = check(folder, map, &applied.text)?;
-    let before = parse(map, old)?;
+    let new = check(context, folder, map, &applied.text)?;
+    let before = parse(context, folder, map, old)?;
     let Compared { new, solved } = compare(context, folder, map, before, &new, &applied)?;
     let workspace = context.get::<Workspace>()?;
     let mut now = old;
@@ -481,11 +481,11 @@ pub fn single_lines(field: &str, lines: &[String]) -> Result<(), Error> {
 }
 
 /// Refuses a map that the game could not open.
-fn check(folder: &str, map: &str, text: &str) -> Result<Map, Error> {
+fn check(context: &Context, folder: &str, map: &str, text: &str) -> Result<Read, Error> {
     if text.len() > MAX_FILE_BYTES {
         return Err(Error::failed("the map would be too large"));
     }
-    parse(map, text)?.map_err(|mut error| {
+    parse(context, folder, map, text)?.map_err(|mut error| {
         error = refused(error, text);
         // It is a line of the changed map, which nobody can read.
         error.line = None;
@@ -493,12 +493,26 @@ fn check(folder: &str, map: &str, text: &str) -> Result<Map, Error> {
     })
 }
 
+/// A map, and why some of its models are left out.
+pub type Read = (Map, Vec<project::Error>);
+
 /// Reads a map as the game does.
-fn parse(map: &str, text: &str) -> Result<Result<Map, project::Error>, Error> {
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+fn parse(
+    context: &Context,
+    folder: &str,
+    map: &str,
+    text: &str,
+) -> Result<Result<Read, project::Error>, Error> {
+    let (maps, mut registry) = match load_parts(context, Some(folder)) {
+        // Maps can be repaired in a project that doesn't open, but nobody finds its models.
+        Err(Error::Failed { .. }) => load_parts(context, None)?,
+        parts => parts?,
+    };
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;
-    Ok(content::parse(format, physics, map, text.as_bytes()))
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let bytes = text.as_bytes();
+    Ok(content::parse(format, physics, &assets, map, bytes))
 }
 
 /// Says why a file would not work with this text.

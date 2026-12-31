@@ -4,11 +4,12 @@
 //! Looks at the light on the surfaces of small maps, as a renderer shows it.
 
 use assets::{Asset, Transparency};
-use glam::{Vec2, Vec3};
-use map_api::Map;
+use glam::{BVec3, Vec2, Vec3};
+use map_api::{Map, ModelShape};
 use map_build::{Level, PAGE_SIZE, Quality, Settings, Surface, build};
 use render_api::MAX_LIGHT;
 use std::fmt::Write;
+use std::sync::Arc;
 use std::time::Instant;
 
 const FULL: Settings = Settings {
@@ -765,4 +766,177 @@ fn light_in_the_air_changes_smoothly_through_a_door_and_not_through_walls() {
     for x in [0.3, 0.6, 2.0, 4.8] {
         assert_eq!(air(&closed, x, 1.0, 1.0), 0.0, "{x}");
     }
+}
+
+/// A map whose models are all this box in their own space.
+fn with_slab(text: &str, min: Vec3, max: Vec3) -> Map {
+    let corner = |i: usize| Vec3::select(BVec3::new(i & 1 > 0, i & 2 > 0, i & 4 > 0), max, min);
+    let sides = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let halves = sides
+        .iter()
+        .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]]);
+    let opaque = halves.map(|half| half.map(corner)).collect();
+    let shape = Arc::new(ModelShape { min, max, opaque });
+    let mut map = parse(text);
+    for model in &mut map.models {
+        model.shape = Some(shape.clone());
+    }
+    map
+}
+
+const GROUND: &str = "box min -4 -4 -1 max 4 4 0 texture floor\n";
+
+/// How much darker or brighter the floor of two maps is, at most and on average. The
+/// second number says the same about the shadows of the first map, compared to a map
+/// with nothing but its floor.
+fn differences(a: &Level, b: &Level, bare: &Level) -> [[f32; 2]; 2] {
+    let places = (0..79 * 79).map(|i| ((i % 79) as f32 * 0.1 - 3.9, (i / 79) as f32 * 0.1 - 3.9));
+    let places: Vec<_> = places.collect();
+    [b, bare].map(|other| {
+        let apart = |&(x, y): &(f32, f32)| (floor(a, x, y) - floor(other, x, y)).abs();
+        let sum: f32 = places.iter().map(apart).sum();
+        let most = places.iter().map(apart).fold(0.0, f32::max);
+        [most, sum / places.len() as f32]
+    })
+}
+
+#[test]
+fn a_model_casts_the_shadow_of_a_box() {
+    let (low, high) = (Vec3::new(-0.8, -0.5, -0.05), Vec3::new(0.8, 0.5, 0.05));
+    let straight = (
+        "box min -0.8 -0.5 0.95 max 0.8 0.5 1.05 texture floor",
+        "model a at 0 0 1",
+        (low, high),
+    );
+    let turns = "turn 30 pitch 20 roll 10";
+    let turned = (
+        &*format!("box min -0.8 -0.5 0.95 max 0.8 0.5 1.05 texture floor {turns}"),
+        &*format!("model a at 0 0 1 {turns} scale 2"),
+        (low / 2.0, high / 2.0),
+    );
+    for light in [
+        "light at 0.5 0 3 radius 10\n",
+        "sun direction 1 2 -4\n",
+        "sky\n",
+    ] {
+        for (shape, model, (low, high)) in [straight, turned] {
+            let boxed = lit(&format!("{light}{GROUND}{shape}"));
+            let map = with_slab(&format!("{light}{GROUND}{model}"), low, high);
+            let level = build(&map, &[], FULL).unwrap();
+            let bare = lit(&format!("{light}{GROUND}"));
+            let [[most, wrong], [darkest, dark]] = differences(&level, &boxed, &bare);
+            let seen = format!("{light}{model}: {most} and {wrong} of {darkest} and {dark}");
+
+            assert!(most < darkest * 0.15 && wrong < dark * 0.1, "{seen}");
+        }
+    }
+}
+
+/// Light in the air has none either, so a model gets no darker because of itself.
+#[test]
+fn models_leave_the_light_in_the_air_alone() {
+    let text = format!("sky\nlight at 0 0 3 radius 10\n{GROUND}");
+    let slab = |z: f32| Vec3::new(2.0, 2.0, z);
+    let map = with_slab(&format!("{text}model a at 0 0 1"), -slab(0.05), slab(0.05));
+    let level = build(&map, &[], FULL).unwrap();
+    let bare = lit(&text);
+    assert!(floor(&level, 0.0, 0.0) < floor(&bare, 0.0, 0.0) * 0.5);
+    let above = [&level, &bare].map(|level| level.air.light(Vec3::new(0.0, 0.0, 1.0)).unwrap());
+    // Only the floor sends less back.
+    let [down, bare] = above.map(|cube| cube[4].x);
+    assert!(
+        (down - bare).abs() < bare * 0.02,
+        "{down} instead of {bare}"
+    );
+}
+
+#[test]
+fn models_without_a_surface_cast_no_shadow() {
+    let text = format!("sun direction 1 2 -4\nsky\nlight at 0 0 3 radius 10\n{GROUND}");
+    let bare = build(&parse(&text), &[], PREVIEW).unwrap().encode();
+    let with = |change: fn(&mut map_api::PlacedModel)| {
+        let mut map = with_slab(&format!("{text}model a at 0 0 1"), Vec3::NEG_ONE, Vec3::ONE);
+        change(&mut map.models[0]);
+        build(&map, &[], PREVIEW).unwrap().encode()
+    };
+    assert!(with(|_| ()) != bare);
+    assert!(with(|model| model.shape = None) == bare, "a missing one");
+    let see_through = with(|model| {
+        let shape = model.shape.as_mut().unwrap();
+        Arc::make_mut(shape).opaque.clear();
+    });
+    assert!(see_through == bare, "a see-through one");
+    // Its shadow could not move along.
+    assert!(with(|model| model.mover = Some(0)) == bare, "a moving one");
+}
+
+/// At the height of the floor, and where its light is calculated.
+#[test]
+fn a_flat_model_on_the_floor_makes_no_spots() {
+    let text = format!("sun direction 1 2 -4\nlight at 0 0 3 radius 10\n{GROUND}");
+    let bare = build(&parse(&text), &[], FULL).unwrap().encode();
+    for z in [0.0, 0.01] {
+        let size = Vec3::new(1.7, 1.3, 0.0);
+        let model = format!("{text}model a at 0.3 0.1 {z} turn 17");
+        let level = build(&with_slab(&model, -size, size), &[], FULL).unwrap();
+        assert!(level.encode() == bare, "at {z}");
+    }
+}
+
+#[test]
+fn threads_change_nothing_about_the_shadows_of_models() {
+    let models: String = (0..12)
+        .map(|i| format!("model a at {} {} 1 turn {}\n", i % 4 - 2, i / 4 - 1, i * 20))
+        .collect();
+    let text = format!("sun direction 1 2 -4\nsky\nlight at 0 0 3 radius 10\n{GROUND}{models}");
+    let map = with_slab(&text, Vec3::splat(-0.3), Vec3::splat(0.3));
+    let file = |threads| {
+        let settings = Settings { threads, ..PREVIEW };
+        build(&map, &[], settings).unwrap().encode()
+    };
+    assert!(file(1) == file(4));
+}
+
+/// Every line passes through the boxes of all models, and next to all triangles.
+#[test]
+fn crowds_of_models_are_refused_quickly() {
+    let models = "model a at 0 0 1\n".repeat(map_api::MAX_MODELS);
+    let light = "light at 0 0 3 radius 10\n".repeat(map_api::MAX_LIGHTS);
+    let mut map = parse(&format!(
+        "sun direction 1 2 -4\nsky\n{light}{GROUND}{models}"
+    ));
+    // Diagonal, so that lines meet its box and miss it.
+    let far = Vec3::new(9.0, 9.0, 9.0);
+    let shape = Arc::new(ModelShape {
+        min: -far,
+        max: far,
+        opaque: vec![[-far, Vec3::new(-9.0, -9.0, 9.0), far]; 50_000],
+    });
+    for model in &mut map.models {
+        model.shape = Some(shape.clone());
+    }
+    let start = Instant::now();
+    assert!(build(&map, &[], PREVIEW).is_err());
+    let seconds = start.elapsed().as_secs_f32();
+
+    assert!(seconds < 30.0, "{seconds}");
+}
+
+/// As the documentation of maps says about lanterns.
+#[test]
+fn a_lamp_in_a_closed_model_lights_nothing_outside() {
+    let text = format!("light at 0 0 2 radius 10\n{GROUND}model a at 0 0 2");
+    let size = Vec3::splat(0.2);
+    let map = with_slab(&text, -size, size);
+    let level = build(&map, &[], PREVIEW).unwrap();
+    assert_eq!(floor(&level, 1.0, 1.0), 0.0);
+    let bare = lit(&format!("light at 0 0 2 radius 10\n{GROUND}"));
+    assert!(floor(&bare, 1.0, 1.0) > 0.01);
 }

@@ -24,7 +24,7 @@ use std::time::Duration;
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
 
 /// What the terminal shows in each test.
-static TERMINALS: [Mutex<Vec<u8>>; 6] = [const { Mutex::new(Vec::new()) }; 6];
+static TERMINALS: [Mutex<Vec<u8>>; 7] = [const { Mutex::new(Vec::new()) }; 7];
 
 struct Terminal<const TEST: usize>;
 
@@ -563,6 +563,47 @@ fn an_agent_never_takes_the_window_from_the_person() {
     for (answer, expected) in calls.answers.iter().zip(expected) {
         assert!(error(answer).contains(expected), "{}", error(answer));
     }
+}
+
+#[test]
+fn an_agent_shows_a_model_and_sees_it() {
+    let map = format!("{MAP}model drum at 6 3 0  scale 2  entity hall\n");
+    let mut project = Project::with_map("view-model", &map);
+    let folder = project.workspace.join("game/models");
+    fs::create_dir_all(&folder).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(folder.join("drum.glb"), drum).unwrap();
+    let mut calls = Calls::default();
+    let mut events = menu(3, AGENTS.0, AGENTS.1);
+    // With them, the camera looks at the middle of the 3D view.
+    events.extend(menu(9, "View", "2D views"));
+    project.open(45, events, |project, frame, editor| {
+        calls.follow();
+        match frame {
+            0 => connect::<6>(editor),
+            15 => {
+                let input = json!({ "lines": [9], "revision": revision(project) });
+                calls.start(6, "show-in-view", show(input));
+            }
+            30 => calls.start(6, "show-view", json!({})),
+            _ => {}
+        }
+    });
+    let [pointed, seen] = &calls.answers[..] else {
+        panic!("{} answers", calls.answers.len());
+    };
+    assert_eq!(done(pointed)["has_moved"], true);
+    let shown = &done(pointed)["selection"][0];
+    // The camera looks at it.
+    let middle = &done(seen)["middle"];
+    for thing in [shown, middle] {
+        assert_eq!(
+            (&thing["line"], &thing["kind"]),
+            (&9.into(), &"model".into())
+        );
+        assert_eq!(thing["entity"]["name"], "hall");
+    }
+    assert!(middle["texture"].is_null() && middle["side"].is_null());
 }
 
 #[test]

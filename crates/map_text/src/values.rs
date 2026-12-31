@@ -4,6 +4,7 @@
 //! Reads and changes any value of a line, whatever its statement is.
 
 use crate::edit::{Written, edited, quoted, replaced, split, written};
+use crate::models::check_model_name;
 use crate::statements::listed;
 use crate::{Setting, Words, check_name, kind, shapes, with_property, without_comment};
 use map_api::{MAX_FACES, MAX_VALUE};
@@ -235,6 +236,8 @@ fn words(setting: &Setting, value: Option<&str>) -> Result<Option<Vec<String>>, 
     let allows = &setting.property.allows;
     if allows.meaning == Some(Meaning::Material) {
         check_name("a texture", words[0])?;
+    } else if name == "model" {
+        check_model_name(words[0]).map_err(|mistake| mistake.message)?;
     } else if !allows.choices.is_empty() {
         let mut choices = allows.choices.iter().map(|choice| choice.name.as_str());
         if !choices.any(|choice| choice == words[0]) {

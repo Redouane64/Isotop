@@ -4,7 +4,7 @@
 //! What an edit of a map does to it: which lines it changes, and which problems it
 //! causes or solves.
 
-use crate::edit::Applied;
+use crate::edit::{Applied, Read};
 use crate::maps::load_parts;
 use crate::packs::mistake_in;
 use crate::play::TICK;
@@ -120,8 +120,8 @@ pub fn compare(
     context: &Context,
     folder: &str,
     file: &str,
-    old: Result<Map, project::Error>,
-    new: &Map,
+    old: Result<Read, project::Error>,
+    (new, new_models): &Read,
     applied: &Applied,
 ) -> Result<Compared, Error> {
     let (maps, mut registry) = match load_parts(context, Some(folder)) {
@@ -148,11 +148,11 @@ pub fn compare(
         Err(error) => return Err(error),
     };
     let mut compared = Compared::default();
-    let old = match old {
-        Ok(map) => map,
+    let (old, old_models) = match old {
+        Ok(read) => read,
         Err(error) => {
             compared.solved.push(error.inside(folder).into());
-            Map::default()
+            Default::default()
         }
     };
 
@@ -169,6 +169,17 @@ pub fn compare(
     let (before, after) = (textures(&old), textures(new));
     compared.new = problems(&after - &before);
     compared.solved.extend(problems(&before - &after));
+
+    // The first place of each model has its problem, so another line can have it now.
+    let warning = |error: project::Error| Warning::from(error.inside(folder));
+    let mut models: Vec<Warning> = new_models.iter().cloned().map(warning).collect();
+    for old in old_models.into_iter().map(warning) {
+        match models.iter().position(|new| new.message == old.message) {
+            Some(same) => drop(models.remove(same)),
+            None => compared.solved.push(old),
+        }
+    }
+    compared.new.extend(models);
 
     let mut world = World::new(maps.entity_types(&mut registry).0, TICK);
     let mut in_entities = |map: &Map| -> Vec<Warning> {

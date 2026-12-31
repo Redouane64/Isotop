@@ -70,7 +70,7 @@ pub struct Wanted<'a> {
 const SECTION: &str = "Click to close or open this section";
 const HAS_PLACE: &str = "Shows its properties. A double click also moves the camera to it.";
 const NO_PLACE: &str = "Shows its properties. The map gives it no place, so no view shows it.";
-const SHAPE: &str = "Selects this shape. A double click also moves the camera to it.";
+const SHAPE: &str = "Selects this. A double click also moves the camera to it.";
 const LOOPS: &str = "This one is already above it, so the links go around in a circle.";
 
 pub fn rows(source: &Source, wanted: &Wanted) -> Vec<Row> {
@@ -246,6 +246,10 @@ impl<'a> Builder<'a> {
                 }
                 let brushes = self.movers.get(&i).into_iter().flat_map(|m| &m.brushes);
                 let mut shapes: Vec<usize> = brushes.filter_map(|brush| brush.line).collect();
+                let owner = |mover: usize| map.movers[mover].entity;
+                let models = map.models.iter();
+                let models = models.filter(|model| model.mover.map(owner) == Some(i));
+                shapes.extend(models.filter_map(|model| model.line));
                 // One line can make several.
                 shapes.dedup();
                 let is_open = !shapes.is_empty() && (self.wanted.is_open)(key, false);

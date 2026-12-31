@@ -483,6 +483,115 @@ fn steps_that_change_nothing_leave_nothing_to_undo() {
 }
 
 #[test]
+fn an_agent_places_turns_and_changes_models() {
+    let game = Game::new("change-models");
+    let models = game.agent.0.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(models.join("drum.glb"), drum).unwrap();
+    let after = |steps: Value| {
+        let text = game.after(steps);
+        let new = text.lines().filter(|line| !MAP.contains(line));
+        new.map(String::from).collect::<Vec<_>>()
+    };
+    let add = json!({ "add": [
+        { "kind": "model", "values": { "model": "drum", "at": [3, 3, 0], "solid": "box" } },
+        "model drum at 3 5 0  # second",
+    ] });
+    let first = "model drum  at 3 3 0  solid box";
+    let second = "model drum at 3 5 0  # second";
+    assert_eq!(after(json!([add])), [first, second]);
+    for (step, expected) in [
+        (
+            json!({ "rotate": { "axis": "z", "degrees": 30 } }),
+            "model drum  at 3 3 0  solid box  turn 30",
+        ),
+        (
+            json!({ "rotate": { "axis": "x", "degrees": 90 }, "around": [0, 0, 0] }),
+            "model drum  at 3 0 3  solid box  roll 90",
+        ),
+        (
+            json!({ "scale": 1.5 }),
+            "model drum  at 3 3 0  solid box  scale 1.5",
+        ),
+        (
+            json!({ "set": { "model": "yard/box", "solid": "none", "scale": 2 } }),
+            "model yard/box  at 3 3 0  solid none  scale 2",
+        ),
+        (
+            json!({ "move": [0, 0, 1] }),
+            "model drum  at 3 3 1  solid box",
+        ),
+    ] {
+        let mut step = step;
+        step["new"] = json!(0);
+        let one = json!({ "add": [{ "kind": "model", "values": {
+            "model": "drum", "at": [3, 3, 0], "solid": "box" } }] });
+        assert_eq!(after(json!([one, step])), [expected]);
+    }
+    // Both turn around the middle of both.
+    let turned = after(json!([add, { "new": 0, "rotate": { "axis": "z", "degrees": 180 } }]));
+    assert_eq!(turned.len(), 2);
+    assert!(turned[0].starts_with("model drum  at 3 5"), "{turned:?}");
+
+    // They can belong to an entity, and follow its name.
+    let owned = after(json!([
+        add,
+        { "new": 0, "make_entity": { "type": "door", "name": "lid" } },
+        { "names": ["lid"], "set": { "name": "big lid" } },
+        { "names": ["big lid"], "move": [1, 0, 0] },
+    ]));
+    assert_eq!(owned.len(), 3, "{owned:?}");
+    assert!(owned[0].starts_with("entity door  name \"big lid\""));
+    assert_eq!(
+        owned[1],
+        "model drum  at 4 3 0  solid box  entity \"big lid\""
+    );
+    assert_eq!(
+        owned[2],
+        "model drum at 4 5 0  entity \"big lid\"  # second"
+    );
+    let released = after(json!([
+        add,
+        { "new": 0, "make_entity": { "type": "door", "name": "lid" } },
+        { "names": ["lid"], "release": true },
+    ]));
+    assert_eq!(released, [first, second]);
+
+    for (step, why) in [
+        (json!({ "scale": [2, 1, 1] }), "all three axes alike"),
+        (json!({ "set": { "solid": "yes" } }), "hull, box or none"),
+        (json!({ "set": { "texture": "crate" } }), "it has no value"),
+        (json!({ "hollow": 0.1 }), ""),
+    ] {
+        let mut step = step;
+        step["new"] = json!(0);
+        let (message, fix) = game.refused(json!([add, step]));
+        assert!((message + &fix).contains(why), "{step}");
+    }
+    let nameless = json!([{ "add": [{ "kind": "model", "values": { "at": [0, 0, 0] } }] }]);
+    let (message, _) = game.refused(nameless);
+    assert!(message.contains("model is missing"), "{message}");
+
+    // Only a missing file is a problem, until it is gone.
+    game.write(MAP);
+    let lost = json!({ "steps": [add, { "new": 0, "set": { "model": "lost" } }] });
+    let made = game.done("change-things", lost);
+    let warnings = made["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{made}");
+    assert!(warnings[0].to_string().contains("models/lost.glb"));
+    let lines = json!([warnings[0]["line"]]);
+    let gone =
+        json!({ "revision": made["revision"], "steps": [{ "lines": lines, "delete": true }] });
+    let gone = game.done("change-things", gone);
+    // The other one still has it.
+    assert_eq!(
+        (gone["warnings"].as_array(), gone["solved"].as_array()),
+        (Some(&vec![]), Some(&vec![]))
+    );
+}
+
+#[test]
 fn one_change_can_reach_more_places_than_edit_map_takes_edits() {
     let game = Game::new("many-places");
     let lines = "box min 1 1 0  max 2 2 1  texture crate\n# another\n".repeat(1100);

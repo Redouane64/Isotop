@@ -5,12 +5,12 @@
 //! both give the same map.
 
 use crate::aim::brushes;
-use crate::group::bounds;
+use crate::group::{bounds, moving};
 use crate::line::{Edit, Name, ShapeLine, number};
 use crate::solid::{self, Solid, few_digits, tidy_near};
 use crate::turn::within_a_circle;
-use glam::{DMat3, DVec3, Vec3};
-use map_api::{Entity, MAX_COORDINATE, MIN_WATER, Map};
+use glam::{BVec3, DMat3, DVec3, Vec3};
+use map_api::{Entity, MAX_COORDINATE, MAX_SCALE, MIN_SCALE, MIN_WATER, Map, PlacedModel};
 use std::collections::{BTreeMap, BTreeSet};
 use world::{EntityType, EntityTypes, Meaning, Property, Role, Value};
 
@@ -25,6 +25,7 @@ const NO_NUMBERS: &str = "has a number that can't be read";
 const QUARTERS: &str = "can only turn around Z, by 90, 180 or 270 degrees";
 const TURNED: &str = "is turned, so it can't be scaled along only one axis of the map. Scale it alone \
      along its own axes, or all three axes alike";
+const EVENLY: &str = "is a model, so it can only be scaled along all three axes alike";
 const IDLE: &str = "has nothing that this changes";
 const UPRIGHT: &str = "can only turn around Z, because it faces a direction seen from above";
 
@@ -41,7 +42,7 @@ pub enum Change {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axes {
     World,
-    /// Those of a single shape that is turned. Everything else has those of the world.
+    /// Those of a single shape or model that is turned. Everything else has those of the world.
     Own,
 }
 
@@ -95,6 +96,14 @@ pub fn changed(
             return Err(thing.says(*line, OUTSIDE));
         }
     }
+    for model in &map.models {
+        let Some((line, thing)) = model.line.and_then(|line| things.get_key_value(&line)) else {
+            continue;
+        };
+        if corners_of(model).any(|p| is_outside(step.place(p.as_dvec3()))) {
+            return Err(thing.says(*line, OUTSIDE));
+        }
+    }
     match only(&things) {
         Some((line, thing)) if new.is_empty() && thing.is_idle(&step) => {
             Err(thing.says(*line, IDLE))
@@ -103,12 +112,29 @@ pub fn changed(
     }
 }
 
+/// The corners of the box around a model, which turns with it. None while nobody has
+/// loaded its file: then only its place counts.
+fn corners_of(model: &PlacedModel) -> impl Iterator<Item = Vec3> {
+    let place = model.transform();
+    let corners = |i| BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0);
+    let shape = model.shape.iter();
+    shape.flat_map(move |shape| {
+        let corners = (0..8).map(move |i| Vec3::select(corners(i), shape.max, shape.min));
+        corners.map(move |p| place.transform_point3(p))
+    })
+}
+
 /// The middle of all of them, around which people turn and scale. That of a single shape
-/// stays where it is however the shape turns.
+/// stays where it is however the shape turns. A single model turns and scales around its
+/// own origin instead, which its line says: such as the foot of a lamp, which then stays on
+/// the floor.
 pub fn middle((map, text): (&Map, &str), lines: &BTreeSet<usize>) -> Option<Vec3> {
     let lines = with_shapes(map, lines);
-    let own = single(&lines, text).and_then(|line| ShapeLine::new(line)?.corners());
-    if let Some((min, max)) = own {
+    let own = single(&lines, text).and_then(ShapeLine::new);
+    if let Some(model) = own.as_ref().filter(|shape| shape.kind == "model") {
+        return Some(model.at()?.as_vec3());
+    }
+    if let Some((min, max)) = own.and_then(|shape| shape.corners()) {
         return Some(((min + max) / 2.0).as_vec3());
     }
     let (min, max) = bounds(map, &lines)?;
@@ -155,7 +181,7 @@ pub fn axes(lines: &BTreeSet<usize>, text: &str, axes: Axes) -> [Vec3; 3] {
     let shape = single(lines, text)
         .filter(|_| axes == Axes::Own)
         .and_then(ShapeLine::new);
-    let turned = shape.filter(|shape| shape.corners().is_some());
+    let turned = shape.filter(|shape| shape.kind == "model" || shape.corners().is_some());
     let rotation = turned.and_then(|shape| Some(rotation(angles(&shape)?)));
     rotation.map_or(Vec3::AXES, |r| {
         [r.x_axis, r.y_axis, r.z_axis].map(|axis| axis.as_vec3())
@@ -172,13 +198,12 @@ fn only<'a, 'b>(things: &'b BTreeMap<usize, Thing<'a>>) -> Option<(&'b usize, &'
     things.first_key_value().filter(|_| things.len() == 1)
 }
 
-/// These lines and those of the shapes of their entities.
+/// These lines and those of the shapes and models of their entities.
 pub fn with_shapes(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
     let mut all = lines.clone();
-    for mover in &map.movers {
-        let entity = map.entities[mover.entity].line;
-        if entity.is_some_and(|line| lines.contains(&line)) {
-            all.extend(mover.brushes.iter().filter_map(|brush| brush.line));
+    for (line, entity) in moving(map) {
+        if entity.line.is_some_and(|line| lines.contains(&line)) {
+            all.extend(line);
         }
     }
     all
@@ -326,6 +351,7 @@ pub fn things<'a>(
             "box" | "wedge" | "cylinder" | "arch" | "sphere" | "water" | "ladder" => {
                 shape.corners().is_some()
             }
+            "model" => shape.at().is_some(),
             "hull" | "light" | "spawn" => true,
             "entity" => entities.contains_key(&Some(line)),
             _ => false,
@@ -377,6 +403,8 @@ impl Thing<'_> {
                 has(Says::Corner)
             }
             "light" | "hull" => false,
+            "model" if angles(&self.shape).is_none() => return Some(NO_NUMBERS),
+            "model" => return matches!(step.how, How::Scale(None)).then_some(EVENLY),
             _ => {
                 let Some(angles) = angles(&self.shape) else {
                     return Some(NO_NUMBERS);
@@ -425,6 +453,7 @@ impl Thing<'_> {
                 edits
             }
             "hull" => return changed_hull(shape, step, at),
+            "model" => changed_model(shape, step)?,
             _ => return changed_box(shape, step),
         };
         checked(shape.replaced(edits))
@@ -594,6 +623,21 @@ fn changed_light(
     }
 }
 
+/// It turns and grows around its own origin, which moves as any other point.
+fn changed_model(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static str> {
+    let mut edits = shape.with_points(|_, p| step.written(p));
+    edits.extend(with_turn(shape, step, angles(shape).ok_or(NO_NUMBERS)?));
+    if let How::Scale(Some(by)) = step.how {
+        let old = shape.number("scale", 1.0).ok_or(NO_NUMBERS)?;
+        let new = few_digits(DVec3::splat(old * by)).x;
+        if !(MIN_SCALE..=MAX_SCALE).contains(&(new as f32)) {
+            return Err("would have a scale that is not from 0.01 to 100");
+        }
+        edits.extend(shape.set("scale", &number(new)));
+    }
+    Ok(edits)
+}
+
 fn changed_hull(
     shape: &ShapeLine,
     step: &Step,
@@ -653,14 +697,7 @@ fn changed_box(shape: &ShapeLine, step: &Step) -> Result<String, &'static str> {
     let low = step.tidy(middle - new / 2.0, min);
     let high = step.tidy(middle + new / 2.0, max);
     let mut edits = shape.with_corners(low, high);
-    let turned = match step.how {
-        How::Turn(degrees, _) => [angles[0] + degrees, angles[1], angles[2]],
-        How::Tilt => angles_of(step.linear * old),
-        How::Move | How::Scale(_) => angles,
-    };
-    for (i, name) in ANGLES.into_iter().enumerate() {
-        edits.extend(with_angle(shape, name, angles[i], turned[i]));
-    }
+    edits.extend(with_turn(shape, step, angles));
     if shape.kind == "arch" {
         edits.extend(with_thickness(shape, by, new)?);
     }
@@ -781,6 +818,18 @@ fn angles_of(rotation: DMat3) -> [f64; 3] {
     if is_shorter { second } else { first }
 }
 
+/// Changes the angles of something as a step turns it.
+fn with_turn(shape: &ShapeLine, step: &Step, old: [f64; 3]) -> Vec<Edit> {
+    let new = match step.how {
+        How::Turn(degrees, _) => [old[0] + degrees, old[1], old[2]],
+        How::Tilt => angles_of(step.linear * rotation(old)),
+        How::Move | How::Scale(_) => old,
+    };
+    let names = ANGLES.into_iter().enumerate();
+    let edits = names.flat_map(|(i, name)| with_angle(shape, name, old[i], new[i]));
+    edits.collect()
+}
+
 fn with_angle(shape: &ShapeLine, name: &str, old: f64, new: f64) -> Vec<Edit> {
     let [new] = within_a_circle([new]);
     match (new - old).abs() > NEAR {
@@ -802,6 +851,8 @@ pub fn angle_text(angle: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use map_api::ModelShape;
+    use std::sync::Arc;
     use world::EntityType;
 
     const START: &str = "isotope-map 1\nspawn at 0 0 0 # start\n";
@@ -1012,6 +1063,106 @@ mod tests {
         }
     }
 
+    const MODELS: [&str; 4] = [
+        "model at at 1 2 0.5",
+        "model a at 1 2 0.5 turn 20 pitch 30 roll 5 scale 1.5 solid box # b",
+        "model a at 1 2 0.5 pitch 90 roll 40",
+        "model a/b scale 0.3 turn -300 at 1 2 0.5",
+    ];
+
+    /// Whether the only model of a map went where it should.
+    fn check_model(before: &str, after: &str, place: impl Fn(DVec3) -> DVec3) {
+        let [old, new] = [before, after].map(|text| parse(text).models[0].transform());
+        for p in [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z] {
+            let [old, new] = [old, new].map(|at| at.transform_point3(p).as_dvec3());
+            let off = new.distance(place(old));
+            assert!(off < 2e-4, "{off}\n{before}{after}");
+        }
+    }
+
+    #[test]
+    fn a_model_moves_turns_and_grows_as_a_whole() {
+        let mut random = Random(5);
+        for line in MODELS {
+            let text = format!("{START}{line}\n");
+            let change = |text: &str, change, around| change_all(text, &[3], change, around);
+            let by = (random.vector() * 1000.0).round() / 100.0;
+            let moved = change(&text, Change::Move(by), Vec3::ZERO).unwrap();
+            check_model(&text, &moved, |p| p + by.as_dvec3());
+
+            let mut turns: Vec<_> = (0..12)
+                .map(|_| (random.vector(), f64::from(random.next()) * 400.0))
+                .collect();
+            for axis in Vec3::AXES {
+                turns.extend([90.0, 180.0, -90.0, 45.0].map(|degrees| (axis, degrees)));
+            }
+            for (axis, degrees) in turns {
+                let around = random.vector() * 4.0;
+                let exact = around.as_dvec3();
+                let linear =
+                    DMat3::from_axis_angle(axis.as_dvec3().normalize(), degrees.to_radians());
+                let place = |p| exact + linear * (p - exact);
+                let new = change(&text, turn(axis, degrees), around).unwrap();
+                check_model(&text, &new, place);
+                let again = change(&new, turn(axis, degrees), around).unwrap();
+                check_model(&new, &again, place);
+            }
+
+            for axes in [Axes::Own, Axes::World] {
+                let around = random.vector() * 4.0;
+                let exact = around.as_dvec3();
+                let new = change(&text, scale([1.7; 3], axes), around).unwrap();
+                check_model(&text, &new, |p| exact + 1.7f32 as f64 * (p - exact));
+                let why = change(&text, scale([2.0, 1.0, 1.0], axes), around).unwrap_err();
+                assert!(why.contains("all three axes alike"), "{why}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_single_model_turns_around_its_origin_and_others_around_their_box() {
+        let text = format!("{START}model a at 5 0 1 turn 90 scale 2\nmodel a at 9 9 9\n");
+        let mut map = parse(&text);
+        // Its file reaches only to one side of the origin.
+        let shape = Arc::new(ModelShape {
+            min: Vec3::ZERO,
+            max: Vec3::new(3.0, 1.0, 1.0),
+            opaque: Vec::new(),
+        });
+        map.models[0].shape = Some(shape);
+        let middle = |lines: &[usize]| {
+            let lines = lines.iter().copied().collect();
+            middle((&map, &text), &lines).unwrap()
+        };
+        assert_eq!(middle(&[3]), Vec3::new(5.0, 0.0, 1.0));
+        // From 3 0 1 to 5 6 3, and a place without a shape.
+        assert!(middle(&[3, 4]).abs_diff_eq(Vec3::new(6.0, 4.5, 5.0), 1e-5));
+
+        // Its origin is still in the largest map, but not the rest.
+        let lines = BTreeSet::from([3]);
+        let to = |x: f32| {
+            let change = Change::Move(Vec3::Y * x);
+            changed(&lines, (&map, &text), &types(), &change, Vec3::ZERO)
+        };
+        assert_eq!(to(990.0).unwrap()[&3], "model a at 5 990 1 turn 90 scale 2");
+        assert!(to(995.0).unwrap_err().contains("1000 m"));
+        let own = axes(&lines, &text, Axes::Own);
+        assert!(own[0].abs_diff_eq(Vec3::Y, 1e-6));
+    }
+
+    #[test]
+    fn an_entity_brings_its_models() {
+        let text = format!(
+            "{START}model a at 1 0 0 entity gate\nentity door name gate move \"0 1 0\"\n\
+             model a at 1 0 0\n"
+        );
+        let turned = change_all(&text, &[4], turn(Vec3::Z, 90.0), Vec3::ZERO).unwrap();
+        let expected = text
+            .replace("1 0 0 entity gate", "0 1 0 entity gate  turn 90")
+            .replace("\"0 1 0\"", "\"-1 0 0\"");
+        assert_eq!(turned, expected);
+    }
+
     #[test]
     fn numbers_stay_easy_to_read() {
         let middle = Vec3::new(1.0, 0.5, 0.5);
@@ -1075,6 +1226,16 @@ mod tests {
                 "box min 0.33333 0 0 max 1.666667 1 1 texture a",
                 Change::Move(Vec3::new(0.0, 0.1, 0.0)),
                 "box min 0.33333 0.1 0 max 1.666667 1.1 1 texture a",
+            ),
+            (
+                "model at  at 1 0.5 0.0 solid box  scale 1.50 # scale 3",
+                turn(Vec3::X, 90.0),
+                "model at  at 1 1 0.5 solid box  scale 1.50  roll 90 # scale 3",
+            ),
+            (
+                "model a at 1 0.5 0.5",
+                scale([0.7; 3], Axes::Own),
+                "model a at 1 0.5 0.5  scale 0.7",
             ),
         ] {
             assert_eq!(change_one(old, change, middle).unwrap(), new);
@@ -1282,6 +1443,12 @@ mod tests {
                 scale([0.3, 1.0, 1.0], Axes::Own),
                 "walls",
             ),
+            (
+                "model a at 0 0 0 scale 60",
+                scale([2.0; 3], Axes::Own),
+                "from 0.01 to 100",
+            ),
+            ("model a at 0 0 0", Change::Move(Vec3::X * 1001.0), "1000 m"),
             ("ambient 1 2 3", Change::Move(Vec3::X), "Line 3 has nothing"),
         ] {
             let error = change_one(line, change, Vec3::ZERO).unwrap_err();
@@ -1323,7 +1490,8 @@ mod tests {
     fn handles_show_only_what_works() {
         let text = format!(
             "{START}box min 0 0 0 max 1 1 1 texture a turn 30\nwater min 0 0 0 max 1 1 1 texture a\n\
-             light at 0 0 3 radius 1\nentity relay name a\nentity lamp origin \"0 0 0\"\n"
+             light at 0 0 3 radius 1\nentity relay name a\nentity lamp origin \"0 0 0\"\n\
+             model a at 0 0 0 turn 30\n"
         );
         let (map, types) = (parse(&text), types());
         const ALL: [bool; 3] = [true; 3];
@@ -1345,6 +1513,8 @@ mod tests {
             (&[5], Axes::Own, allow(true, NONE, false, NONE, true)),
             (&[6], Axes::Own, Allowed::default()),
             (&[7], Axes::Own, allow(true, Z, false, NONE, false)),
+            (&[8], Axes::Own, allow(true, ALL, false, NONE, true)),
+            (&[3, 8], Axes::Own, allow(true, ALL, false, NONE, true)),
             (&[2, 5], Axes::Own, allow(true, Z, false, ALL, true)),
             (&[3, 4], Axes::Own, allow(true, Z, true, Z, true)),
         ] {

@@ -14,7 +14,7 @@ pub fn breakable() -> EntityType {
     .property("shot", true, "Weapons and explosions break it")
     .property("pieces", "", "What it breaks into, and how that sounds")
     .choices(&[
-        ("", "As its materials say"),
+        ("", "As its materials say, and stone for models"),
         ("wood", "Boards and splinters"),
         ("glass", "Shards"),
         ("metal", "Sheets of metal"),

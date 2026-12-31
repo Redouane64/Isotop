@@ -11,7 +11,7 @@ use crate::play::TICK;
 use commands::{Command, Context, Error};
 use editor_api::place;
 use glam::Vec3;
-use map_api::{Brush, Format, Map, Volume};
+use map_api::{Brush, Format, Map, PlacedModel, Volume};
 use map_text::{kind, read_value, sides, statement, statements};
 use modules::Registry;
 use project::revision;
@@ -34,8 +34,8 @@ const MAX_ALL_LINKS: usize = 100_000;
 pub fn commands() -> [Command; 1] {
     [Command::read_only(
         "list-things",
-        "Lists what is in a map as data: the line, values, place and size of each shape, light, \
-         entity and so on, also after it was turned, and which entities start which. Use it to \
+        "Lists what is in a map as data: the line, values, place and size of each shape, model, \
+         light, entity and so on, also after it was turned, and which entities start which. Use it to \
          find things by what they are, with filters that combine. Use find-in-map to ask what \
          is at a place or in a direction, and read-map for the lines as they are written.",
         list_things,
@@ -64,12 +64,15 @@ impl Opened {
             None => error,
         })?;
         let format: Format = registry.take().map_err(Error::failed)?;
-        let map = (format.parse)(&bytes).map_err(|error| Error::Failed {
+        let mut map = (format.parse)(&bytes).map_err(|error| Error::Failed {
             message: error.message,
             file: Some(file.clone()),
             line: error.line,
             fix: error.fix,
         })?;
+        // For their size, and what players bump into. `compile-map` says what is missing.
+        let assets = maps.assets(registry.take().unwrap_or_default());
+        content::place_models(&mut map, &assets, name);
         let (types, _) = maps.entity_types(&mut registry);
         Ok(Self {
             file,
@@ -92,6 +95,8 @@ impl Opened {
             let brushes = mover.brushes.iter();
             brushes.map(|brush| (brush, Some(mover.entity)))
         });
+        let models = map.models.iter().filter_map(|m| Some((m.line?, m)));
+        let models: HashMap<_, _> = models.collect();
         // One line can make several.
         let mut shapes: HashMap<usize, (Vec<&Brush>, Option<usize>)> = HashMap::new();
         for (brush, owner) in fixed.chain(moving) {
@@ -105,20 +110,30 @@ impl Opened {
         let volumes: HashMap<_, _> = volumes.collect();
         let entities = map.entities.iter().enumerate();
         let entities: HashMap<_, _> = entities.filter_map(|(i, e)| Some((e.line?, i))).collect();
-        let movers: HashMap<_, _> = map.movers.iter().map(|m| (m.entity, m)).collect();
+        let movers = map.movers.iter().enumerate();
+        let movers: HashMap<_, _> = movers.map(|(i, mover)| (mover.entity, i)).collect();
 
         let lines = self.text.lines().enumerate();
         let lines = lines.filter_map(|(i, text)| Some((i + 1, text, kind(text)?)));
         let thing = |(line, text, kind)| {
-            let (mut brushes, owner) = shapes.remove(&line).unwrap_or_default();
+            let (mut brushes, mut owner) = shapes.remove(&line).unwrap_or_default();
             let entity = entities.get(&line).copied();
-            if let Some(mover) = entity.and_then(|entity| movers.get(&entity)) {
-                brushes = mover.brushes.iter().collect();
+            let mover = entity.and_then(|entity| movers.get(&entity).copied());
+            if let Some(mover) = mover {
+                brushes = map.solids_of(mover).collect();
+            }
+            let model = models.get(&line).copied();
+            if let Some(model) = model {
+                brushes = model.brushes.iter().collect();
+                owner = model.mover.map(|mover| map.movers[mover].entity);
             }
             let volume = volumes.get(&line).copied();
             let bounds = brushes.iter().map(|brush| brush.bounds());
             let bounds = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-            let bounds = bounds
+            let bounds = model
+                .map(PlacedModel::bounds)
+                .or_else(|| map.mover_bounds(mover?))
+                .or(bounds)
                 .or_else(|| volume.map(|volume| (volume.min, volume.max)))
                 .or_else(|| place(&map.entities[entity?]))
                 .or_else(|| {
@@ -133,6 +148,7 @@ impl Opened {
                 owner,
                 brushes,
                 volume,
+                model,
                 bounds,
             }
         };
@@ -170,11 +186,13 @@ pub struct Thing<'a> {
     pub kind: &'a str,
     /// The entity that it is, as an index into `Map::entities`.
     pub entity: Option<usize>,
-    /// The entity that the shape belongs to.
+    /// The entity that the shape or model belongs to.
     pub owner: Option<usize>,
-    /// One line can make several. For an entity, those of all its shapes.
+    /// One line can make several. For an entity, those of all its shapes. For a model,
+    /// what players bump into.
     pub brushes: Vec<&'a Brush>,
     pub volume: Option<&'a Volume>,
+    pub model: Option<&'a PlacedModel>,
     /// None for what has no place, such as the sky. Both are the same for a point.
     pub bounds: Option<(Vec3, Vec3)>,
 }
@@ -193,8 +211,8 @@ pub struct WhichMap {
 struct ListThings {
     #[serde(flatten)]
     which: WhichMap,
-    /// Only this kind: the first word of a line, such as box, light, spawn, water or
-    /// entity, or shape for every solid shape.
+    /// Only this kind: the first word of a line, such as box, model, light, spawn,
+    /// water or entity, or shape for every solid shape.
     #[serde(default)]
     kind: Option<String>,
     /// Only entities of this type, such as door.
@@ -214,7 +232,7 @@ struct ListThings {
     /// only touches it doesn't count.
     #[serde(default)]
     inside: Option<Space>,
-    /// Only the shapes of the entity with this name.
+    /// Only the shapes and models of the entity with this name.
     #[serde(default)]
     belongs_to: Option<String>,
     /// Also says what counts for all that the lines don't say.
@@ -269,8 +287,8 @@ pub struct Brief {
     /// The name of an entity.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    /// The entity that the shape belongs to. The shape moves with it, and is here where
-    /// the map puts it.
+    /// The entity that the shape or model belongs to. It moves with that, and is here
+    /// where the map puts it.
     #[serde(skip_serializing_if = "Option::is_none")]
     entity: Option<Owner>,
 }
@@ -306,7 +324,7 @@ struct Listed {
     #[serde(skip_serializing_if = "Json::is_empty")]
     automatic: Json<String, serde_json::Value>,
     /// The lowest and the highest corner of the upright box around it, after it was
-    /// turned. Left out for a point, such as a light.
+    /// turned. Left out for a point, such as a light, or a model whose file is missing.
     #[serde(skip_serializing_if = "Option::is_none")]
     bounds: Option<[[f64; 3]; 2]>,
     /// The middle of bounds, or the point.
@@ -315,7 +333,7 @@ struct Listed {
     /// How large bounds is along x, y and z.
     #[serde(skip_serializing_if = "Option::is_none")]
     size: Option<[f64; 3]>,
-    /// The lines of the shapes of an entity.
+    /// The lines of the shapes and models of an entity.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<usize>,
     /// The entities that this one refers to, such as those it starts.
@@ -376,7 +394,7 @@ fn list_things(context: &Context, input: ListThings) -> Result<ThingList, Error>
     things.retain(|thing| {
         let entity = thing.entity.map(|i| &opened.map.entities[i]);
         let is_of_kind = |kind: &String| match kind.as_str() {
-            "shape" => entity.is_none() && !thing.brushes.is_empty(),
+            "shape" => entity.is_none() && thing.model.is_none() && !thing.brushes.is_empty(),
             kind => thing.kind == kind,
         };
         let has_name = |wanted: &String| {
@@ -458,9 +476,10 @@ struct Lister<'a> {
 impl<'a> Lister<'a> {
     fn new(opened: &'a Opened, details: bool) -> Self {
         let map = &opened.map;
-        let shapes = map.movers.iter().map(|mover| {
-            let lines = mover.brushes.iter().filter_map(|brush| brush.line);
-            (mover.entity, lines.collect())
+        let shapes = map.movers.iter().enumerate().map(|(i, mover)| {
+            let shapes = mover.brushes.iter().map(|brush| brush.line);
+            let lines = shapes.chain(map.models_of(i).map(|model| model.line));
+            (mover.entity, lines.flatten().collect())
         });
         let (mut to, mut from) = (BTreeMap::new(), BTreeMap::new());
         for (a, b, property) in links(&opened.types, &map.entities, MAX_ALL_LINKS) {

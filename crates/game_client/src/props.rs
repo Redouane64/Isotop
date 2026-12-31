@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The models that a map places, such as barrels. Each file is loaded once, however
+//! often the map places it.
+
+use crate::air;
+use crate::model;
+use crate::scene::{STILL, destroy_draws};
+use assets::{Assets, Error, Live, Model};
+use glam::{Mat4, Vec3};
+use map_api::{MAX_MODEL_FILES, Map};
+use map_build::Air;
+use render_api::{Draw, Material, ModelLight, RenderError, Renderer, TextureId, Transparency};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// What a file looks like.
+struct PropLook {
+    /// `None` if it is missing or broken.
+    model: Option<Arc<Model>>,
+    problem: Option<Error>,
+}
+
+impl PropLook {
+    fn load(name: &str, assets: &Assets) -> Self {
+        // Kept until the end, or `usable` would load it again.
+        let file = assets.load::<Model>(name);
+        let model = animations::usable(name, assets);
+        Self {
+            model: model.map(|model| match &model.skeleton {
+                Some(_) => Arc::new(model.at_rest()),
+                None => model,
+            }),
+            problem: file.problem(),
+        }
+    }
+}
+
+struct Place {
+    /// Index into the files.
+    file: usize,
+    transform: Mat4,
+    /// Index into `Map::movers` if it belongs to an entity.
+    mover: Option<usize>,
+}
+
+/// The files and where they are placed, before a renderer has them.
+pub(crate) struct Props {
+    names: Vec<String>,
+    /// Of the first of `names`, as far as they are loaded.
+    looks: Vec<Live<PropLook>>,
+    /// In the order of the map, up to the first that has no room.
+    places: Vec<Place>,
+}
+
+impl Props {
+    /// Loads nothing yet.
+    pub fn new(map: &Map) -> Self {
+        let mut props = Self {
+            names: Vec::new(),
+            looks: Vec::new(),
+            places: Vec::new(),
+        };
+        let mut known = HashMap::new();
+        for placed in &map.models {
+            let file = match known.get(&placed.name) {
+                Some(file) => *file,
+                None if props.names.len() == MAX_MODEL_FILES => {
+                    let max = MAX_MODEL_FILES;
+                    tracing::warn!(max, "some models don't show, because the map has too many");
+                    break;
+                }
+                None => {
+                    props.names.push(placed.file());
+                    known.insert(&placed.name, props.names.len() - 1);
+                    props.names.len() - 1
+                }
+            };
+            props.places.push(Place {
+                file,
+                transform: placed.transform(),
+                mover: placed.mover,
+            });
+        }
+        props
+    }
+
+    pub fn files(&self) -> usize {
+        self.names.len()
+    }
+
+    pub fn loaded(&self) -> usize {
+        self.looks.len()
+    }
+
+    /// Loads one more file, and returns how many bytes its textures need. `None` once
+    /// all are loaded.
+    pub fn load_next(&mut self, assets: &Assets) -> Option<usize> {
+        let name = self.names.get(self.looks.len())?.clone();
+        let look = assets.follow(&name.clone(), move |assets| PropLook::load(&name, assets));
+        let model = look.get().model.clone();
+        self.looks.push(look);
+        let textures = model.iter().flat_map(|model| &model.textures);
+        Some(textures.map(|texture| texture.rgba.len()).sum())
+    }
+
+    /// How many triangles each place draws, in the order of `Map::models`.
+    pub fn triangles(&self) -> impl Iterator<Item = usize> {
+        let looks = self.looks.iter().map(|look| look.get());
+        let triangles = looks.map(|look| look.model.as_ref().map_or(0, |model| model.triangles()));
+        let triangles: Vec<usize> = triangles.collect();
+        let places = self.places.iter();
+        places.map(move |place| triangles.get(place.file).copied().unwrap_or(0))
+    }
+
+    /// The files that have a problem, and what it is.
+    pub fn problems(&self) -> impl Iterator<Item = (&str, Error)> {
+        let files = self.names.iter().zip(&self.looks);
+        files.filter_map(|(name, look)| Some((&**name, look.get().problem.clone()?)))
+    }
+}
+
+struct ShownFile {
+    /// Which version of it is shown.
+    look: (Live<PropLook>, u64),
+    /// At the origin. Nothing without a model.
+    draws: Vec<Draw<'static>>,
+    triangles: usize,
+}
+
+struct ShownPlace {
+    place: Place,
+    /// The smallest upright box around it, where the map puts it.
+    bounds: (Vec3, Vec3),
+    /// There. Looked up only once, because the light doesn't move.
+    light: ModelLight,
+}
+
+impl ShownPlace {
+    /// How far it is from where the map puts it. `movers` is as for `Scene::draws`.
+    fn moved(&self, movers: &[Vec3]) -> Vec3 {
+        let place = self.place.mover.and_then(|mover| movers.get(mover));
+        place.copied().unwrap_or_default()
+    }
+
+    /// The box around it after it moved.
+    fn bounds(&self, moved: Vec3) -> (Vec3, Vec3) {
+        (self.bounds.0 + moved, self.bounds.1 + moved)
+    }
+
+    /// The light where it is after it moved.
+    fn light(&self, moved: Vec3, air: &Air) -> ModelLight {
+        match moved == Vec3::ZERO {
+            true => self.light,
+            false => air::model_light(air::light_around(self.bounds(moved), air)),
+        }
+    }
+}
+
+/// The models of a map as a renderer has them.
+pub(crate) struct ShownProps {
+    files: Vec<ShownFile>,
+    places: Vec<ShownPlace>,
+}
+
+impl ShownProps {
+    pub fn new(renderer: &mut dyn Renderer, props: Props, air: &Air) -> Result<Self, RenderError> {
+        let files = props.looks.into_iter().map(|look| ShownFile {
+            look: (look, 0),
+            draws: Vec::new(),
+            triangles: 0,
+        });
+        let places = props.places.into_iter().map(|place| ShownPlace {
+            place,
+            bounds: (Vec3::ZERO, Vec3::ZERO),
+            light: air::model_light(None),
+        });
+        let mut shown = Self {
+            files: files.collect(),
+            places: places.collect(),
+        };
+        shown.refresh(renderer, air)?;
+        Ok(shown)
+    }
+
+    /// Shows the newest version of every file.
+    pub fn refresh(&mut self, renderer: &mut dyn Renderer, air: &Air) -> Result<(), RenderError> {
+        for (index, file) in self.files.iter_mut().enumerate() {
+            let (look, seen) = &mut file.look;
+            let Some(new) = look.changed(seen) else {
+                continue;
+            };
+            let (mut draws, mut triangles) = (Vec::new(), 0);
+            if let Some(model) = &new.model {
+                draws = model::draws(renderer, model, STILL)?;
+                triangles = model.meshes.iter().map(|mesh| mesh.triangles.len()).sum();
+                let around = model.bounds().map(Vec3::from);
+                let places = self.places.iter_mut();
+                for shown in places.filter(|shown| shown.place.file == index) {
+                    shown.bounds = bounds(shown.place.transform, around);
+                    shown.light = air::model_light(air::light_around(shown.bounds, air));
+                }
+            }
+            destroy_draws(renderer, &std::mem::replace(&mut file.draws, draws));
+            file.triangles = triangles;
+        }
+        Ok(())
+    }
+
+    /// Frees everything that the renderer keeps for them.
+    pub fn destroy(&self, renderer: &mut dyn Renderer) {
+        for file in &self.files {
+            destroy_draws(renderer, &file.draws);
+        }
+    }
+
+    /// Those that have to be drawn, and how far they have moved. `may_show` gets the box
+    /// around each. What is gone or broken is so far away that no view shows it.
+    fn visible(
+        &self,
+        movers: &[Vec3],
+        may_show: impl Fn((Vec3, Vec3)) -> bool,
+    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Vec3)> {
+        let places = self.places.iter();
+        let places = places.map(|shown| {
+            let file = &self.files[shown.place.file];
+            (file, shown, shown.moved(movers))
+        });
+        places.filter(move |(file, shown, moved)| {
+            !file.draws.is_empty() && may_show(shown.bounds(*moved))
+        })
+    }
+
+    pub fn draws<'a>(
+        &self,
+        movers: &[Vec3],
+        air: &Air,
+        may_show: impl Fn((Vec3, Vec3)) -> bool,
+    ) -> impl Iterator<Item = Draw<'a>> {
+        let visible = self.visible(movers, may_show);
+        visible.flat_map(|(file, shown, moved)| {
+            let transform = Mat4::from_translation(moved) * shown.place.transform;
+            model::placed(&file.draws, transform, shown.light(moved, air))
+        })
+    }
+
+    /// How many triangles `draws` returns.
+    pub fn triangles(&self, movers: &[Vec3], may_show: impl Fn((Vec3, Vec3)) -> bool) -> usize {
+        let visible = self.visible(movers, may_show);
+        visible.map(|(file, ..)| file.triangles).sum()
+    }
+
+    /// The first texture of a model, a position in `Map::models`. `None` if it does not
+    /// show.
+    pub fn paint(&self, model: usize) -> Option<(TextureId, Transparency)> {
+        let shown = self.places.get(model)?;
+        match self.files[shown.place.file].draws.first()?.material {
+            Material::Model {
+                albedo,
+                transparency,
+                ..
+            } => Some((albedo, transparency)),
+            _ => None,
+        }
+    }
+}
+
+/// The smallest upright box around a box that is moved, turned and scaled.
+fn bounds(place: Mat4, [min, max]: [Vec3; 2]) -> (Vec3, Vec3) {
+    let middle = place.transform_point3((min + max) / 2.0);
+    let half = (max - min) / 2.0;
+    // Each side of the box adds how far it reaches.
+    let sides = [place.x_axis, place.y_axis, place.z_axis].map(|side| side.truncate().abs());
+    let half = sides[0] * half.x + sides[1] * half.y + sides[2] * half.z;
+    (middle - half, middle + half)
+}

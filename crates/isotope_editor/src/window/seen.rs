@@ -109,16 +109,20 @@ impl Shown {
         };
         let far = direction * 4.0 * MAX_COORDINATE;
         let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-        let brushes = map.brushes.iter().chain(moving);
+        let models = map.models.iter().flat_map(|model| &model.brushes);
+        let brushes = map.brushes.iter().chain(moving).chain(models);
         let hits = brushes.filter_map(|brush| Some((brush.hit(from, far)?, brush)));
         let ((share, normal), brush) = hits.min_by(|a, b| a.0.0.total_cmp(&b.0.0))?;
         let face = brush.faces().iter().find(|f| f.plane.normal == normal)?;
+        let thing = self.thing(map, brush.line?)?;
+        // What players bump into at a model has no textures.
+        let texture = (thing.kind != Kind::Model).then_some(face.paint.texture);
         Some(Met {
-            thing: self.thing(map, brush.line?)?,
+            thing,
             point: rounded(from + far * share),
             distance: thousandths(far.length() * share),
             side: face.side.as_deref().map(String::from),
-            texture: map.textures.get(face.paint.texture).cloned(),
+            texture: texture.and_then(|i| map.textures.get(i).cloned()),
         })
     }
 
@@ -134,6 +138,7 @@ impl Shown {
             Some(Marked::Ladder(_) | Marked::Sun) => Kind::Shape,
             None if self.is_world_light(line) => Kind::Light,
             None if owner.is_some_and(|entity| entity.line == at) => Kind::Entity,
+            None if map.models.iter().any(|model| model.line == at) => Kind::Model,
             None => Kind::Shape,
         };
         Some(Thing {

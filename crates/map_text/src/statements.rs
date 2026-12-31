@@ -5,7 +5,7 @@
 //! so nothing can be missing.
 
 use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes};
-use map_api::{Liquid, MAX_COORDINATE};
+use map_api::{Liquid, MAX_COORDINATE, Solid};
 use std::sync::LazyLock;
 use world::{Allows, Choice, Meaning, Property, Role, Value, Vec3};
 
@@ -291,35 +291,38 @@ fn lay() -> [Setting; 4] {
     ]
 }
 
-fn turns() -> [Setting; 3] {
+/// Of a shape around its middle, or of a model around its origin.
+fn turns(what: &str, around: &str) -> [Setting; 3] {
     [
         angle(
             "turn",
             0.0,
             Group::Place,
-            "Turns the shape around its middle, counter-clockwise seen from above.",
+            &format!("Turns the {what} around its {around}, counter-clockwise seen from above."),
         ),
         angle(
             "pitch",
             0.0,
             Group::Place,
-            "Tilts the shape around its middle, so that its +x side goes down.",
+            &format!("Tilts the {what} around its {around}, so that its +x side goes down."),
         ),
         angle(
             "roll",
             0.0,
             Group::Place,
-            "Tilts the shape around its middle, so that its +y side goes up.",
+            &format!("Tilts the {what} around its {around}, so that its +y side goes up."),
         ),
     ]
 }
 
-fn entity() -> [Setting; 1] {
+fn entity(what: &str) -> [Setting; 1] {
     [text(
         "entity",
         "",
         Group::Behavior,
-        "The name of the entity that this shape belongs to, such as a door. It moves with that entity.",
+        &format!(
+            "The name of the entity that this {what} belongs to, such as a door. It moves with that entity."
+        ),
     )
     .automatic("part of the world, and never moves")]
 }
@@ -391,8 +394,8 @@ fn all() -> Vec<Statement> {
             vec![material()],
             own,
             lay().to_vec(),
-            turns().to_vec(),
-            entity().to_vec(),
+            turns("shape", "middle").to_vec(),
+            entity("shape").to_vec(),
         ]
         .concat(),
         repeats: &[],
@@ -521,9 +524,16 @@ fn all() -> Vec<Statement> {
         Statement {
             name: "hull",
             description: "The smallest shape without dents around 4 to 32 points, such as a rock.",
-            values: [vec![material()], lay().to_vec(), entity().to_vec()].concat(),
+            values: [vec![material()], lay().to_vec(), entity("shape").to_vec()].concat(),
             repeats: HULL,
             called: "a hull",
+        },
+        Statement {
+            name: "model",
+            description: "A model from a file of the project, such as a barrel.",
+            values: model(),
+            repeats: &[],
+            called: "a model",
         },
         Statement {
             name: "ladder",
@@ -670,6 +680,46 @@ fn arch() -> Vec<Setting> {
             .required(),
         sides("How many flat sides go along the part of the ring that is there."),
     ]
+}
+
+fn model() -> Vec<Setting> {
+    let solids = Solid::ALL.map(|solid| {
+        let description = match solid {
+            Solid::Hull => "They bump into a close convex shape around it.",
+            Solid::Box => "They bump into the box around it, which turns with it.",
+            Solid::None => "They go through it, and so do shots.",
+        };
+        (solid.name(), description)
+    });
+    let own = vec![
+        text(
+            "model",
+            "",
+            Group::Look,
+            "Its file, without the folder models and the ending: `furniture/chair` is `models/furniture/chair.glb`.",
+        )
+        .required(),
+        place("at", [0.0; 3], "Where the origin of the model goes.").required(),
+    ];
+    let more = vec![
+        number(
+            "scale",
+            1.0,
+            Group::Shape,
+            "How many times as large it is as in its file.",
+        )
+        .range(0.01, 100.0)
+        .step(0.1),
+        text(
+            "solid",
+            Solid::default().name(),
+            Group::Behavior,
+            "What players bump into.",
+        )
+        .choices(&solids),
+    ];
+    let turns = turns("model", "origin").to_vec();
+    [own, turns, more, entity("model").to_vec()].concat()
 }
 
 fn water() -> Vec<Setting> {

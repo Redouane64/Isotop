@@ -32,6 +32,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
+- It can place [models](maps.md#models): `list-assets` with the kind `model` says how large each is, a line such as `model chair at 1 2 0` places one, and `compile-map` lists those whose file is missing, with their lines.
 - It can [ask what is in a map](commands.md#ask-what-is-in-a-map) without calculating anything: `list-things` finds things by what they are, with their size and their links, and `find-in-map` says what is at a point, along a line or in a box, and whether a player fits there.
 - It can [change things by name](commands.md#change-things-by-name) with `change-things`: "make the door `hall` half a metre wider" needs no line numbers and no corners. It uses the same code as the tools of the window, so both give the same map.
 - It can [try an edit of a map](commands.md#change-a-map) with `only_try`, also with `change-things`, which says what would change and which problems that would cause or solve, and writes nothing.

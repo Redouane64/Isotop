@@ -8,6 +8,7 @@
 use super::acts::Act;
 use super::entity_rows::{Item, Row, Source, Wanted, rows};
 use super::*;
+use map_api::PlacedModel;
 use std::collections::HashMap;
 use std::sync::Weak;
 use ui_egui::Icon;
@@ -234,9 +235,9 @@ fn row(ui: &mut egui::Ui, i: usize, row: &Row, is_selected: bool) -> Option<Clic
 
 /// Of an entity with its shapes, if the map gives it a place.
 fn bounds_of(map: &Map, entity: usize) -> Option<Bounds> {
-    let mover = map.movers.iter().find(|mover| mover.entity == entity);
+    let mover = map.movers.iter().position(|mover| mover.entity == entity);
     mover
-        .map(Mover::bounds)
+        .and_then(|mover| map.mover_bounds(mover))
         .or_else(|| place(&map.entities[entity]))
 }
 
@@ -255,7 +256,10 @@ pub fn bounds_on(map: &Map, line: usize) -> Option<Bounds> {
         let feet = start.position;
         (feet, feet + Vec3::Z * PLAYER_HEIGHT)
     });
-    let all = shapes.chain(volumes).chain(lights).chain(starts);
+    let models = map.models.iter().filter(|model| is_it(model.line));
+    let models = models.map(PlacedModel::bounds);
+    let all = shapes.chain(volumes).chain(lights);
+    let all = all.chain(starts).chain(models);
     let entity = || map.entities.iter().position(|entity| is_it(entity.line));
     all.reduce(union).or_else(|| bounds_of(map, entity()?))
 }

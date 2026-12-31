@@ -108,7 +108,7 @@ pub struct Thing {
     pub line: Option<usize>,
     /// What that line says.
     pub text: Option<String>,
-    /// The entity that the shape belongs to, or that it is.
+    /// The entity that the shape or model belongs to, or that it is.
     pub entity: Option<Owner>,
 }
 
@@ -116,6 +116,7 @@ pub struct Thing {
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Shape,
+    Model,
     Light,
     Spawn,
     Entity,
@@ -144,7 +145,7 @@ pub struct Met {
     pub distance: f64,
     /// The side of the shape there, such as +x, if the map can name it.
     pub side: Option<String>,
-    /// The texture there.
+    /// The texture there. A model has none that the map knows.
     pub texture: Option<String>,
 }
 

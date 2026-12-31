@@ -6,6 +6,7 @@
 
 use crate::edit::Edit;
 use crate::edited::Line;
+use assets::Assets;
 use map_api::{Format, Map, MapError};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,6 +43,8 @@ impl From<&str> for Refused {
 
 pub struct Draft {
     format: Format,
+    /// For the size of its models.
+    assets: Assets,
     old: Vec<String>,
     rows: Vec<Row>,
     next: usize,
@@ -70,8 +73,8 @@ pub struct Changes {
 }
 
 impl Draft {
-    pub fn new(text: &str, format: Format) -> Result<Self, MapError> {
-        let map = (format.parse)(text.as_bytes())?;
+    pub fn new(text: &str, format: Format, assets: Assets) -> Result<Self, MapError> {
+        let map = read(text, format, &assets)?;
         let old: Vec<String> = text.lines().map(String::from).collect();
         let rows = old.iter().enumerate().map(|(i, text)| Row {
             id: i,
@@ -80,6 +83,7 @@ impl Draft {
         });
         Ok(Self {
             format,
+            assets,
             rows: rows.collect(),
             next: old.len(),
             text: old.join("\n"),
@@ -117,7 +121,7 @@ impl Draft {
         self.rows = rows;
         let texts: Vec<&str> = self.rows.iter().map(|row| row.text.as_str()).collect();
         self.text = texts.join("\n");
-        self.map = (self.format.parse)(self.text.as_bytes()).map_err(|error| {
+        self.map = read(&self.text, self.format, &self.assets).map_err(|error| {
             let line = error.line.and_then(|line| self.line(line));
             let shown = line.map_or(String::new(), |line| {
                 format!(", in the line: {}", short(line))
@@ -248,6 +252,13 @@ impl Draft {
                 text: text.clone(),
             })
     }
+}
+
+fn read(text: &str, format: Format, assets: &Assets) -> Result<Map, MapError> {
+    let mut map = (format.parse)(text.as_bytes())?;
+    // What is wrong with them comes at the end, from `edit::change`.
+    content::place_models(&mut map, assets, "a changed map");
+    Ok(map)
 }
 
 fn short(line: &str) -> String {

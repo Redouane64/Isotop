@@ -675,9 +675,10 @@ fn added_line(new: &Added, types: &EntityTypes) -> Result<String, Refused> {
         let fix = format!("a map can have entity, {}", listed(names));
         Refused::new(format!("nothing is called {kind:?}"), fix)
     })?;
-    // Its color has no name in front of it.
+    // Its color or name has no word in front of it, so there is something to replace.
     let start = match statement.name {
         "ambient" => "ambient 0 0 0".into(),
+        "model" if values.contains_key("model") => "model none".into(),
         name => name.to_owned(),
     };
     let names = statement.values.iter();

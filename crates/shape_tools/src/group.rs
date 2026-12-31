@@ -8,7 +8,7 @@ use crate::aim::brushes;
 use crate::line::{ShapeLine, without_comment};
 use editor_api::marks;
 use glam::Vec3;
-use map_api::{Brush, Format, Map, MapError};
+use map_api::{Brush, Entity, Format, Map, MapError, PlacedModel};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use world::{EntityTypes, Role, Value};
 
@@ -19,7 +19,8 @@ const MAX_BASE: usize = 1000;
 /// The middle of a group is at a multiple of this, in metres, like what is placed.
 const GRID: f32 = 0.25;
 
-/// Shapes, water, ladders, lights, player starts and entities, around the point 0 0 0.
+/// Shapes, models, water, ladders, lights, player starts and entities, around the point
+/// 0 0 0.
 pub struct Group {
     map: Map,
     text: String,
@@ -28,7 +29,8 @@ pub struct Group {
 }
 
 impl Group {
-    /// Makes the file of a group from these lines of a map. Shapes bring their entity.
+    /// Makes the file of a group from these lines of a map. Shapes and models bring their
+    /// entity.
     pub fn save(
         lines: &[usize],
         map: &Map,
@@ -40,11 +42,9 @@ impl Group {
             return Err(not_a_member(*line));
         }
         let mut lines = BTreeSet::from_iter(lines.iter().copied());
-        for mover in &map.movers {
-            if mover.brushes.iter().any(|b| is_on(b.line, &lines)) {
-                lines.extend(map.entities[mover.entity].line);
-            }
-        }
+        let owners = moving(map).filter(|(line, _)| is_on(*line, &lines));
+        let owners: Vec<_> = owners.filter_map(|(_, entity)| entity.line).collect();
+        lines.extend(owners);
         let origin = bounds(map, &lines).map_or(Vec3::ZERO, |(min, max)| {
             let middle = ((min + max) / 2.0 / GRID).round() * GRID;
             middle.with_z(min.z)
@@ -158,10 +158,7 @@ pub fn copies_with<'a>(
     }
     own.for_each(|name| names.add(name));
     let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
-    let owners = from.movers.iter().flat_map(|mover| {
-        let owner = name_of(&from.entities[mover.entity].properties);
-        mover.brushes.iter().map(move |brush| (brush.line, owner))
-    });
+    let owners = moving(from).map(|(line, owner)| (line, name_of(&owner.properties)));
     let owners: HashMap<_, _> = owners.collect();
 
     let copy = |(i, line): (usize, &str)| {
@@ -271,14 +268,29 @@ pub fn name_of(properties: &[(String, String)]) -> Option<&str> {
     Some(name.as_str()).filter(|name| !name.is_empty())
 }
 
-/// The box around all that these lines make.
+/// The line of everything that moves with an entity, and that entity.
+pub fn moving(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
+    let shapes = map.movers.iter().flat_map(|mover| {
+        let entity = &map.entities[mover.entity];
+        mover.brushes.iter().map(move |brush| (brush.line, entity))
+    });
+    let models = map.models.iter().filter_map(|model| {
+        let mover = &map.movers[model.mover?];
+        Some((model.line, &map.entities[mover.entity]))
+    });
+    shapes.chain(models)
+}
+
+/// The box around all that these lines make. Of a model whose file nobody has loaded, it
+/// has only the place.
 pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
     let shapes = brushes(map).filter(|brush| is_on(brush.line, lines));
     let marks = marks(map).into_iter().filter(|m| is_on(m.line, lines));
     let volumes = map.volumes.iter().filter(|v| is_on(v.line, lines));
     let volumes = volumes.map(|v| (v.min, v.max));
     let all = shapes.map(Brush::bounds).chain(marks.map(|m| m.bounds));
-    let all = all.chain(volumes);
+    let models = map.models.iter().filter(|m| is_on(m.line, lines));
+    let all = all.chain(volumes).chain(models.map(PlacedModel::bounds));
     all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
@@ -289,7 +301,8 @@ pub fn members(map: &Map) -> HashSet<usize> {
     let lights = map.lights.iter().map(|light| light.line);
     let spawns = map.spawns.iter().map(|spawn| spawn.line);
     let entities = map.entities.iter().map(|entity| entity.line);
-    let all = shapes.chain(volumes).chain(lights);
+    let models = map.models.iter().map(|model| model.line);
+    let all = shapes.chain(models).chain(volumes).chain(lights);
     let all = all.chain(spawns).chain(entities);
     all.flatten().collect()
 }
@@ -308,7 +321,7 @@ fn is_empty(line: &str) -> bool {
 
 fn not_a_member(line: usize) -> MapError {
     let message = "this line can't be in a group";
-    let fix = "use only shapes, water, ladders, lights, player starts and entities";
+    let fix = "use only shapes, models, water, ladders, lights, player starts and entities";
     mistake(Some(line), message, Some(fix))
 }
 
@@ -383,6 +396,29 @@ mod tests {
         let group = read(&file).unwrap();
         let placed = group.placed(Vec3::new(2.0, 2.0, -2.0), &map(text), &types());
         assert_eq!(placed, text.lines().skip(2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn models_can_be_in_a_group() {
+        let text = "isotope-map 1\nspawn at 9 9 0\nentity door name \"big hall\"\n\
+            model at at 2 2 1 turn 90 solid none entity \"big hall\" # leaf\n\
+            model a/b scale 2 at 4 2 1\n";
+        let file = Group::save(&[4, 5], &map(text), text, map_text::FORMAT).unwrap();
+        let expected = "isotope-group 1\nentity door name \"big hall\"\n\
+            model at at -1 0 0 turn 90 solid none entity \"big hall\" # leaf\n\
+            model a/b scale 2 at 1 0 0\n";
+        assert_eq!(file, expected);
+        let placed = read(&file)
+            .unwrap()
+            .placed(Vec3::new(5.0, 0.0, 0.5), &map(text), &types());
+        let expected = [
+            "entity door name \"big hall-2\"",
+            "model at at 4 0 0.5 turn 90 solid none entity \"big hall-2\" # leaf",
+            "model a/b scale 2 at 6 0 0.5",
+        ];
+        assert_eq!(placed, expected);
+        let both = map(&(text.to_owned() + &placed.join("\n")));
+        assert_eq!(both.models[2].mover, Some(1));
     }
 
     #[test]

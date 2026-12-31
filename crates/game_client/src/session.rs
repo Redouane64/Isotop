@@ -538,7 +538,7 @@ impl Session {
                     track.and_then(|track| holder(track, time, &places))
                 }
             };
-            let shapes = world.map.movers.get(mover).map(|mover| mover.bounds());
+            let shapes = world.map.mover_bounds(mover);
             if let (Some((player, look)), Some((min, max))) = (holder, shapes)
                 && let Some(place) = places.get_mut(mover)
             {

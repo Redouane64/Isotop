@@ -97,12 +97,28 @@ impl Kind {
     }
 }
 
+/// What pieces are painted with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Paint {
+    /// A position in `Map::textures`.
+    Texture(usize),
+    /// As a model, a position in `Map::models`.
+    Model(usize),
+}
+
+/// Something that breaks into pieces: a shape of the map, or a model.
+struct Whole<'a> {
+    paint: Paint,
+    bounds: (Vec3, Vec3),
+    /// `None` for a model that is not solid. Its pieces come from the box around it.
+    brush: Option<&'a Brush>,
+}
+
 pub struct Piece {
     kind: Kind,
     /// Chooses one of the shapes of its kind.
     variant: u32,
-    /// What it is painted with, as its position in `Map::textures`.
-    texture: usize,
+    paint: Paint,
     size: f32,
     /// Its middle.
     position: Vec3,
@@ -139,8 +155,8 @@ impl Piece {
         self.variant as usize
     }
 
-    pub(crate) fn texture(&self) -> usize {
-        self.texture
+    pub(crate) fn paint(&self) -> Paint {
+        self.paint
     }
 
     /// How far any part of it can be from its middle.
@@ -302,30 +318,26 @@ impl Pieces {
         let mut first = None;
         // More shapes than this would only replace each other's pieces.
         let most = MAX_PIECES / PER_SHAPE.0 as usize;
-        let every = mover.brushes.len().div_ceil(most).max(1);
-        for brush in mover.brushes.iter().step_by(every) {
-            let texture = brush.main_texture();
-            let own = || Kind::named(made_of(texture)?);
+        let wholes = wholes(map, broken.mover);
+        let every = wholes.len().div_ceil(most).max(1);
+        for whole in wholes.iter().step_by(every) {
+            let own = || match whole.paint {
+                Paint::Texture(texture) => Kind::named(made_of(texture)?),
+                Paint::Model(_) => None,
+            };
             // Most of what says nothing about itself is a wall.
             let kind = wanted.or_else(own).unwrap_or(Kind::Stone);
             first.get_or_insert(kind);
-            self.break_shape(brush, kind, texture, broken.place, &mut dice);
+            self.break_whole(whole, kind, broken.place, &mut dice);
         }
         let excess = self.list.len().saturating_sub(MAX_PIECES);
         self.list.drain(..excess);
-        let (min, max) = mover.bounds();
+        let (min, max) = map.mover_bounds(broken.mover)?;
         Some((first?, (min + max) / 2.0 + broken.place))
     }
 
-    fn break_shape(
-        &mut self,
-        brush: &Brush,
-        kind: Kind,
-        texture: usize,
-        place: Vec3,
-        dice: &mut Dice,
-    ) {
-        let (min, max) = brush.bounds();
+    fn break_whole(&mut self, whole: &Whole, kind: Kind, place: Vec3, dice: &mut Dice) {
+        let (min, max) = whole.bounds;
         let middle = (min + max) / 2.0;
         let [x, y, z] = (max - min).to_array();
         let area = (x * y).max(y * z).max(z * x);
@@ -335,7 +347,7 @@ impl Pieces {
             let mut piece = Piece {
                 kind,
                 variant: dice.roll(),
-                texture,
+                paint: whole.paint,
                 size: (size * dice.between(0.8, 1.4)).clamp(SIZE.0, SIZE.1),
                 position: middle,
                 velocity: Vec3::ZERO,
@@ -350,7 +362,7 @@ impl Pieces {
             let half = ((max - min) / 2.0 - piece.half_thickness() - 0.01).max(Vec3::ZERO);
             for _ in 0..8 {
                 let at = middle + dice.within(1.0) * half;
-                if brush.contains(at) {
+                if whole.brush.is_none_or(|brush| brush.contains(at)) {
                     piece.position = at;
                     break;
                 }
@@ -373,6 +385,27 @@ impl Pieces {
         }
         self.list.retain(|piece| piece.left > 0.0);
     }
+}
+
+/// Everything of a mover that can be seen. A model without its file can not.
+fn wholes(map: &Map, mover: usize) -> Vec<Whole<'_>> {
+    let shapes = map.movers.get(mover).into_iter().flat_map(|m| &m.brushes);
+    let shapes = shapes.map(|brush| Whole {
+        paint: Paint::Texture(brush.main_texture()),
+        bounds: brush.bounds(),
+        brush: Some(brush),
+    });
+    let models = map.models.iter().enumerate();
+    let models = models.filter(|(_, model)| model.mover == Some(mover) && model.shape.is_some());
+    let models = models.map(|(index, model)| {
+        let brush = model.brushes.first();
+        Whole {
+            paint: Paint::Model(index),
+            bounds: brush.map_or_else(|| model.bounds(), Brush::bounds),
+            brush,
+        }
+    });
+    shapes.chain(models).collect()
 }
 
 /// What the map says that an entity breaks into, if it does.

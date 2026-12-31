@@ -58,7 +58,7 @@ struct ChangeThings {
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default)]
 struct Step {
-    /// Chooses all entities with these names, and their shapes.
+    /// Chooses all entities with these names, and their shapes and models.
     names: Option<Vec<String>>,
     /// Chooses things by their lines in that revision, whatever earlier steps did.
     lines: Option<Vec<usize>>,
@@ -81,7 +81,8 @@ struct Step {
     shift: Option<[f32; 3]>,
     /// Turns.
     rotate: Option<Rotate>,
-    /// Makes this many times as large: one number, or one for each axis.
+    /// Makes this many times as large: one number, or one for each axis. Models take only
+    /// one number.
     scale: Option<Scale>,
     /// Gives a new size in metres on x, y and z. null keeps it.
     resize: Option<[Option<f32>; 3]>,
@@ -90,10 +91,11 @@ struct Step {
     /// Only with resize and grow: the sides that stay where they are, such as ["-x", "-z"].
     /// The middle stays on the other axes.
     keep: Option<Vec<KeptSide>>,
-    /// Only with rotate and scale: the point that stays where it is. The middle unless given.
+    /// Only with rotate and scale: the point that stays where it is. Unless given, the
+    /// middle, or the origin of a single model.
     around: Option<[f32; 3]>,
     /// Only with move, rotate, scale, resize and grow: world unless given. own are those of
-    /// a single shape that is turned.
+    /// a single shape or model that is turned.
     axes: Option<AxesOf>,
     /// Puts copies further away. Their entities get free names, such as hall-2.
     copy: Option<Copies>,
@@ -303,13 +305,14 @@ fn change_things(context: &mut Context, input: ChangeThings) -> Result<ThingsCha
     let (maps, mut registry) = load_parts(context, Some(folder))?;
     let format = registry.take().map_err(Error::failed)?;
     let types = maps.entity_types(&mut registry).0;
+    let assets = maps.assets(registry.take().unwrap_or_default());
     let failed = |message: String, fix: Option<String>| Error::Failed {
         message,
         file: Some(format!("{folder}/{map}")),
         line: None,
         fix,
     };
-    let draft = Draft::new(&old, format).map_err(|error| Error::Failed {
+    let draft = Draft::new(&old, format, assets).map_err(|error| Error::Failed {
         message: error.message,
         file: Some(format!("{folder}/{map}")),
         line: error.line,
