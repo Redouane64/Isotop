@@ -174,7 +174,7 @@ fn a_model_gets_another_one_that_is_chosen_by_its_picture() {
     }
     project.add("model drum at 1.5 6 0  entity hall");
     let mut events = left(5, on("Inside of door hall"));
-    events.extend(left(12, on("model, line 9")));
+    events.extend(left(12, on("model drum, line 9")));
     // So that the others come into view.
     events.extend(left(20, on("Place rows")));
     events.extend(left(26, on("Shape rows")));
