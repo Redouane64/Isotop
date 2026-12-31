@@ -20,7 +20,6 @@ const MAX_LINKS: usize = 4096;
 #[derive(Default)]
 pub struct Known {
     pub types: Arc<EntityTypes>,
-    /// From an entity to one that it names, as indices into `Map::entities`.
     links: BTreeSet<(usize, usize)>,
     /// The entity, and what is wrong with it. The first ones, as `compile-map` says
     /// them.
@@ -40,6 +39,11 @@ impl Known {
             problems: problems.map(|w| (w.entity, w.error.to_string())).collect(),
             problem_count: warnings.total,
         }
+    }
+
+    /// From an entity to each one that it names, as indices into `Map::entities`.
+    pub fn links(&self) -> &BTreeSet<(usize, usize)> {
+        &self.links
     }
 
     /// The same map after a small change. What is wrong with the new version is found

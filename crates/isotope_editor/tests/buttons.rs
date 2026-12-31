@@ -31,7 +31,15 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         Look("answers an agent, which must never do that itself"),
     ),
     ("ask", "Allow", Look("the same")),
-    ("entities", "selectable_label", Look("selects an entity")),
+    (
+        "icon_button",
+        "Button",
+        Look("chooses how the list is sorted, or moves the camera"),
+    ),
+    ("controls", "TextEdit", Look("searches the list")),
+    ("row", "interact", Look("opens or closes a row")),
+    // Selecting something changes only this window.
+    ("row", "interact", Command("edit-map")),
     ("menu", "button", Look("opens a menu of the bar")),
     (
         "submenu",
@@ -48,7 +56,7 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("panels", "checkbox", Look("shows or hides a panel")),
     (
         "problems",
-        "selectable_label",
+        "Button",
         Look("selects the entity; compile-map lists the problems too"),
     ),
     (
@@ -81,7 +89,6 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu", "MenuButton", Look("opens the menu")),
     ("links", "checkbox", Command("edit-map")),
     ("reference", "selectable_label", Command("edit-map")),
-    ("world_light_row", "selectable_label", Command("edit-map")),
     ("world_light", "Remove", Command("edit-map")),
     ("lamp", "All directions", Command("edit-map")),
     ("lamp", "Spotlight", Command("edit-map")),

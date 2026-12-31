@@ -7,6 +7,8 @@
 mod acts;
 mod bars;
 mod docking;
+mod entities;
+mod entity_rows;
 mod files;
 mod flat;
 mod follow;
@@ -35,6 +37,7 @@ use crate::view::{Eyes, Wanted};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
+use entities::EntityList;
 use files::ProjectFiles;
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
@@ -71,8 +74,8 @@ use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::MenuConfig;
 use ui_egui::egui::{
-    self, Align, Atoms, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea,
-    Sense, Stroke, TextEdit,
+    self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
+    Stroke, TextEdit,
 };
 use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
@@ -85,6 +88,8 @@ const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
 /// Tries out the map.
 const PLAY_KEY: Key = Key::Function(5);
+/// Moves the camera to what is selected.
+const FOCUS_KEY: Key = Key::Letter('F');
 /// Opens the menus, as Alt does by itself.
 const MENU_KEY: Key = Key::Function(10);
 
@@ -177,6 +182,7 @@ struct Shown {
     follows_line: bool,
     /// About the entities of `map`.
     known: Known,
+    list: EntityList,
     properties: Properties,
     lights: Lights,
     /// What the last change added or replaced.
@@ -387,6 +393,7 @@ impl Editor {
                 line: None,
                 follows_line: false,
                 known: Known::default(),
+                list: EntityList::default(),
                 properties: Properties::default(),
                 lights: Lights::default(),
                 changed: None,
@@ -843,6 +850,7 @@ impl Editor {
         self.docking = opened.docking;
         self.shown.marks = opened.marks;
         self.shown.models = opened.models;
+        self.shown.list = EntityList::default();
         (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.shown.maps.clear();
         self.shown.project = Some(project);
@@ -913,6 +921,7 @@ impl Editor {
                 shown.map = None;
                 (shown.entity, shown.line) = (None, None);
                 shown.known = Known::default();
+                shown.list.leave_map();
                 shown.properties = Properties::default();
                 shown.lights = Lights::default();
                 shown.changed = None;
@@ -1048,6 +1057,18 @@ impl App for Editor {
                 }
                 for request in requests {
                     self.answer(window, Ask::RunWith(request))?;
+                }
+            }
+            Event::Key {
+                key: FOCUS_KEY,
+                pressed: true,
+            } if !self.look.is_on
+                && !self.held.contains(&Key::Control)
+                && !self.egui.is_writing()
+                && !self.egui.has_menu() =>
+            {
+                if let Ok(place) = self.shown.place_of_selected() {
+                    self.answer(window, Ask::LookAt(place))?;
                 }
             }
             Event::Key {
@@ -1267,7 +1288,8 @@ impl Shown {
             let tool = added.chosen.map(|_| (&mut *hand, &mut mouse));
             let shown = views.show(ui, &map, look, self.entity, tool);
             if let Some(entity) = shown.clicked {
-                self.select(entity, &map, asks);
+                (self.entity, self.line, self.lights.world) = (Some(entity), None, None);
+                ui.ctx().request_repaint();
             }
             (rest, whole, canvases) = (shown.rest, shown.rest, shown.canvases);
         }
@@ -1297,17 +1319,20 @@ impl Shown {
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
             tool.handles(&open, &mut handles);
+            let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
+            let is_clicked = mouse.iter().any(is_click);
             let line = tool.selected(&open);
             self.lights.dragged = tool.dragged_light(&open);
-            let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
+            self.list.holds &= !is_clicked;
+            let line = if self.list.holds { self.line } else { line };
             let follows = std::mem::take(&mut self.follows_line) && line.is_some();
-            if follows || mouse.iter().any(is_click) && before.or(line).is_some() {
+            if follows || is_clicked && before.or(line).is_some() {
                 self.entity = line.and_then(|line| entity_on(&map, line));
                 // The panels were perhaps drawn before.
                 ui.ctx().request_repaint();
             }
             self.line = line;
-            if line.is_some() && mouse.iter().any(is_click) {
+            if line.is_some() && is_clicked {
                 self.lights.world = None;
             }
         } else {
@@ -1324,7 +1349,9 @@ impl Shown {
                 ui.ctx().request_repaint();
             }
             if let Some(i) = self.entity {
-                self.line = map.entities[i].line;
+                // Or one of its shapes, which people chose in the list.
+                let own = self.line.filter(|line| entity_on(&map, *line) == Some(i));
+                self.line = own.or(map.entities[i].line);
             }
         }
         let painter = ui.painter().with_clip_rect(rest);
@@ -1405,11 +1432,7 @@ impl Shown {
     /// What is inside of a panel that people can move.
     fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
         if pane == Pane::Entities {
-            if let Some(map) = self.map.clone() {
-                self.problems(ui, &map, asks);
-                self.entities(ui, &map, asks);
-            }
-            return;
+            return self.entities(ui, asks);
         }
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
         list.show(ui, |ui| match pane {
@@ -1425,77 +1448,6 @@ impl Shown {
             if choice(ui, is_open, name, "Opens this map") && !is_open {
                 asks.push(Ask::Open(name.clone()));
             }
-        }
-    }
-
-    fn entities(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
-        let height = ui.text_style_height(&egui::TextStyle::Button);
-        // However little the problems leave for it.
-        let list = ScrollArea::vertical().auto_shrink([false; 2]);
-        let list = list.min_scrolled_height(0.0);
-        let count = map.entities.len();
-        list.show_rows(ui, height, count + light::ROWS, |ui, rows| {
-            for i in rows {
-                let Some(entity) = map.entities.get(i) else {
-                    self.world_light_row(ui, i - count);
-                    continue;
-                };
-                let is_open = self.entity == Some(i);
-                let has_shapes = map.movers.iter().any(|mover| mover.entity == i);
-                let has_place = has_shapes || place(entity).is_some();
-                let mut text = Atoms::new(title(entity));
-                if !has_place {
-                    text.push_right(RichText::new("no place").weak());
-                }
-                let hint = match (has_shapes, has_place) {
-                    (true, _) => "Shows its properties, and moves the camera to it",
-                    (_, true) => "Shows its properties",
-                    _ => "Shows its properties. The map gives it no place, so no view shows it.",
-                };
-                let row = ui.selectable_label(is_open, text).on_hover_text(hint);
-                if row.clicked() {
-                    if is_open {
-                        (self.entity, self.line) = (None, None);
-                    } else {
-                        self.select(i, map, asks);
-                    }
-                }
-            }
-        });
-    }
-
-    /// What is wrong with the entities, below their list.
-    fn problems(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
-        let count = self.known.problem_count;
-        if count == 0 {
-            return;
-        }
-        let mut clicked = None;
-        Panel::bottom("problems").show(ui, |ui| {
-            ui.strong(format!("Problems: {count}"));
-            let list = ScrollArea::vertical().max_height(120.0);
-            list.show(ui, |ui| {
-                for (entity, problem) in &self.known.problems {
-                    let text = format!("{}: {problem}", title(&map.entities[*entity]));
-                    let is_open = self.entity == Some(*entity);
-                    let line = ui.selectable_label(is_open, text);
-                    if line.on_hover_text("Click to select the entity").clicked() {
-                        clicked = Some(*entity);
-                    }
-                }
-            });
-        });
-        if let Some(entity) = clicked {
-            self.select(entity, map, asks);
-        }
-    }
-
-    fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
-        self.entity = Some(entity);
-        self.lights.world = None;
-        let mover = map.movers.iter().find(|mover| mover.entity == entity);
-        if let Some(mover) = mover {
-            asks.push(Ask::LookAt(mover.bounds()));
         }
     }
 }

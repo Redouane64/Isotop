@@ -714,6 +714,7 @@ fn the_map_appears_from_three_more_sides() {
             pressed: false,
         },
     ));
+    events.extend(press(66, Key::Letter('F')));
     events.extend(menu(70, "View", "2D views"));
     let mut pictures = Vec::new();
     project.open(81, events, |_, frame, editor| {
@@ -746,7 +747,7 @@ fn the_map_appears_from_three_more_sides() {
     assert!(count(zoomed, before, SELECTED) > 50);
     assert_eq!(count(pulled, before, SELECTED), 0);
     assert!(count(pulled, ABOVE, SELECTED) > 50);
-    // The click also moved the camera, as one in the list does.
+    // The key F moved the camera.
     assert!(difference(alone, end) > 5000);
     assert_eq!(count(end, FRONT, SELECTED), 0);
 }
@@ -831,6 +832,7 @@ fn links_are_lines_and_a_broken_one_leads_to_its_entity() {
     project.add("entity trigger  target \"hall nobody\"  min \"4 4 0\"  max \"5 5 1\"");
     let mut events = menu(3, "View", "2D views");
     let problem = "trigger: \"target\" refers to \"nobody\", which does not exist";
+    events.extend(left(13, on("Problems: 1")));
     events.extend(left(20, on(problem)));
     events.push((25, Event::PointerMoved { x: 700.0, y: 690.0 }));
     let mut pictures = Vec::new();
@@ -1047,16 +1049,6 @@ fn a_person_answers_an_agent_in_the_window() {
     assert_same_from(30, &pictures[0], &pictures[3]);
 }
 
-/// The rows of the list of entities.
-fn select(at: u32, row: u32) -> Vec<(u32, Event)> {
-    click(
-        at,
-        40.0,
-        ENTITIES + 41.0 + 26.0 * row as f32,
-        MouseButton::Left,
-    )
-}
-
 /// Of a door, in the panel with its properties.
 const MOVE_Z: [f32; 2] = [205.0, PROPERTIES + 133.0];
 const SPEED: [f32; 2] = [150.0, PROPERTIES + 159.0];
@@ -1075,7 +1067,7 @@ fn a_property_is_changed_in_its_line() {
     let first = door("move \"0 0 2\"");
     let file = project.workspace.join("game/maps/test.map");
     fs::write(&file, &first).unwrap();
-    let mut events = select(5, 0);
+    let mut events = left(5, on("door hall"));
     // The whole time until Enter, the map stays as it is.
     events.extend(write(15, SPEED, "3.5"));
     events.extend(press(25, Key::Enter));
@@ -1122,15 +1114,15 @@ fn a_property_is_changed_in_its_line() {
 #[test]
 fn a_number_is_dragged_in_one_change() {
     let mut project = Project::new("dragged");
-    let left = |pressed| Event::MouseButton {
+    let button = |pressed| Event::MouseButton {
         button: MouseButton::Left,
         pressed,
     };
-    let mut events = select(5, 0);
+    let mut events = left(5, on("door hall"));
     let at = |x: f32| Event::PointerMoved { x, y: SPEED[1] };
-    events.extend([(15, at(20.0)), (16, left(true))]);
+    events.extend([(15, at(20.0)), (16, button(true))]);
     events.extend((1..=20).map(|i| (16 + i, at(20.0 + 2.0 * i as f32))));
-    events.push((40, left(false)));
+    events.push((40, button(false)));
     let mut pictures = Vec::new();
     project.open(60, events, |project, frame, editor| {
         if [14, 39].contains(&frame) {
@@ -1152,7 +1144,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
     // With and without time for the window to notice.
     for noticed in [20, 1] {
         project.write_map(MAP);
-        let mut events = select(5, 0);
+        let mut events = left(5, on("door hall"));
         events.extend(write(15, SPEED, "3"));
         events.extend(press(22 + noticed, Key::Enter));
         project.open(60, events, |project, frame, _| {
@@ -1169,7 +1161,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
 
         // Both change the same thing. Whoever comes second has to insist.
         project.write_map(MAP);
-        let mut events = select(5, 0);
+        let mut events = left(5, on("door hall"));
         events.extend(write(15, SPEED, "3"));
         events.extend(press(22 + noticed, Key::Enter));
         events.extend(click(60, SPEED[0], SPEED[1], MouseButton::Left));
@@ -1194,7 +1186,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
 
         // The entity is gone, so the window says what it could not write.
         project.write_map(MAP);
-        let mut events = select(5, 0);
+        let mut events = left(5, on("door hall"));
         events.extend(write(15, SPEED, "3"));
         events.extend(press(22 + noticed, Key::Enter));
         let without = MAP.split("entity").next().unwrap();
@@ -1221,7 +1213,7 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
     let with_speed = MAP.replace("0 0 2\"\n", "0 0 2\"  speed 3\n");
     let other = "entity stop  name far\n";
     for (test, away) in [
-        ("entity", select(30, 1)),
+        ("entity", left(30, on("stop far"))),
         ("window", vec![(30, Event::CloseRequested)]),
         // Undo takes back what someone sees, not something before it.
         ("undo", menu(30, "Edit", "Undo")),
@@ -1232,7 +1224,7 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
         ),
     ] {
         project.write_map(&format!("{MAP}{other}"));
-        let mut events = select(5, 0);
+        let mut events = left(5, on("door hall"));
         events.extend(write(15, SPEED, "3"));
         events.extend(away);
         project.open(50, events, |_, _, _| {});
@@ -1244,7 +1236,7 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
 #[test]
 fn a_mistake_is_not_forgotten_when_the_game_starts() {
     let mut project = Project::new("mistake");
-    let mut events = select(5, 0);
+    let mut events = left(5, on("door hall"));
     events.extend(write(15, SPEED, "fast"));
     events.extend(press(30, Key::Function(5)));
     let mut said = None;
@@ -1263,7 +1255,8 @@ fn links_are_chosen_from_a_list() {
     let mut project = Project::new("targets");
     project.add("entity relay  name both  target \"hall gone\"");
     let target = [87.0, PROPERTIES + 111.0];
-    let mut events = select(5, 1);
+    let mut events = left(1, on("door (1)"));
+    events.extend(left(5, on("relay both")));
     events.extend(click(15, target[0], target[1], MouseButton::Left));
     // Both, gone and hall.
     events.extend(click(
@@ -1306,7 +1299,8 @@ fn a_new_type_from_a_script_appears_in_the_open_window() {
     let about = "entity_type(\"pillar\", \"Sinks into the floor\")\n";
     let height = "property(\"height\", 2, \"How far, in metres\")\n";
     fs::create_dir_all(script.parent().unwrap()).unwrap();
-    let mut events = select(5, 1);
+    let mut events = left(1, on("door (1)"));
+    events.extend(left(5, on("pillar unnamed 1")));
     events.extend(write(30, [150.0, PROPERTIES + 111.0], "2"));
     events.extend(press(40, Key::Enter));
     let mut pictures = Vec::new();
@@ -2353,7 +2347,7 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
     events.extend(left(10, on("Select")));
     events.extend(left(20, above([-2.0, 1.0], false)));
     // It is selected in the list too, where a click puts it away.
-    events.extend(select(30, 1));
+    events.extend(left(30, on("stop far")));
     let (from, to) = (above([3.0, 1.0], false), above([2.1, 1.4], false));
     events.extend(drag(40, from, to));
     events.extend(press(60, Key::Delete));
