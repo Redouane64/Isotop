@@ -21,7 +21,8 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, and about [Blender files](models.md#from-blender) that need to be imported |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one. Those of [packages](packages.md) can only be read. |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
-| `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
+| `change-things` | [Changes things of a map by name](#change-things-by-name): their values, place and size, and makes, links, copies and deletes them |
+| `undo-map`, `redo-map` | Take back what `edit-map`, `change-things` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
 | `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
 | `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
@@ -67,6 +68,47 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `--only-try` changes nothing. The answer is the same, and its `preview` has the lines that would go and those that would come, with their numbers. `place-group` can do this too.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
+
+## Change things by name
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "names": ["hall"], "grow": [0.5, 0, 0] },
+        { "names": ["hall"], "side": "-y", "set": { "texture": "crate" } },
+        { "names": ["bell"], "link": { "to": "hall" } }
+    ]'
+
+This makes the door `hall` half a metre wider, gives it another material on one side, and lets the button `bell` open it. The steps are made in their order as one change, so one `undo-map` takes all of them back. If one fails, nothing changes, and the error names the step.
+
+Each step chooses things in one way:
+
+| Input | What it chooses |
+|---|---|
+| `names` | All entities with these names, and their shapes |
+| `lines` | What is on these lines of the map. This needs the `revision` from `read-map`. The numbers stay those of that version, whatever earlier steps did. |
+| `new` | What an earlier step made or changed. The first step is 0. |
+
+`parts` says `entity`, `shapes` or `both` if only a part of the chosen entities is meant. It is seldom needed. Then the step does one thing:
+
+| Input | What it does |
+|---|---|
+| `set` | Gives values by their names, such as `{ "speed": 3, "texture": "crate" }`. A value goes to the entity if its type has one like that, and to its shapes otherwise. `null` takes a value out. A new `name` also changes the shapes of the entity and the links to it. With `side`, such as `"+x"`, it sets the `texture`, `tile` or `shift` of that side. |
+| `move` | Moves by metres along x, y and z |
+| `rotate` | Turns by `degrees` around an `axis`: `"x"`, `"y"`, `"z"` or a direction |
+| `scale` | Makes it as many times as large, with one number or three |
+| `resize`, `grow` | Gives a new size in metres, with `null` for what stays, or adds metres to the size. `keep` names the sides that stay where they are, such as `["-z"]`. Otherwise the middle stays. |
+| `copy` | Puts `count` copies there, each `by` metres further. Their entities get free names. |
+| `delete` | Removes it, if `true` |
+| `hollow` | Makes a room of a box, with walls this thick |
+| `cut` | Cuts shapes in two across an `axis`, in the middle or at the point `through`. `keep` can be `front`, the part where the axis points, or `back`. |
+| `make_entity` | Makes an entity of the shapes, with a `type`, and a `name` and `values` if you like |
+| `add_to`, `release` | Gives the shapes to the entity with this name, or back to the world. An entity that needs shapes and loses the last one goes. |
+| `link` | Lets the entity activate the one called `to`. `property` is only needed if its type has several for links. |
+| `add` | Adds things at the end of the map, and chooses nothing: whole lines, or such as `{ "kind": "light", "values": { "at": [0, 0, 2.8], "radius": 8 } }` and `{ "kind": "entity", "type": "relay", "values": { "name": "later" } }` |
+
+- `rotate` and `scale` keep the middle in its place, or the point `around`. With `"axes": "own"`, x, y and z are those of a single shape that is turned.
+- The answer is that of `edit-map`. Also, `steps` has the lines that the things of each step have now, `lines` what the first 100 changed and new lines say, and `gone` the lines that were deleted. The number `edit` in `inserted` counts changed places of the map, not steps.
+- `--only-try` changes nothing and gives the same answer, with a `preview`.
+- Use `edit-map` to write lines yourself, such as many new shapes with comments.
 
 ## Change menus, settings and scripts
 
@@ -248,7 +290,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `change-things`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command

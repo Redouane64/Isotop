@@ -32,7 +32,8 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
-- It can [try an edit of a map](commands.md#change-a-map) with `only_try`, which says what would change and which problems that would cause or solve, and writes nothing.
+- It can [change things by name](commands.md#change-things-by-name) with `change-things`: "make the door `hall` half a metre wider" needs no line numbers and no corners. It uses the same code as the tools of the window, so both give the same map.
+- It can [try an edit of a map](commands.md#change-a-map) with `only_try`, also with `change-things`, which says what would change and which problems that would cause or solve, and writes nothing.
 - It can test a map: `run-game` says where the player got, and [which entities](commands.md#what-happened-in-a-game) were activated, moved, broke or failed, and when.
 - It can do the same with menus, controls, settings, translations, scripts, weapons, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like. `list-scripts` says which scripts a map uses.
 - It can [rename, copy and delete](commands.md#rename-copy-and-delete) maps, groups and these files. What names a renamed file in `isotope.toml` and the menus follows. Deleting needs your permission.
