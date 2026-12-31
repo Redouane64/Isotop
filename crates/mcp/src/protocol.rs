@@ -5,6 +5,8 @@
 //! is to know about it. Older clients start with a handshake, but need no
 //! memory of it here, because they repeat the version in each request.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use commands::{Call, CommandInfo, Commands, Context, Effect, Error, Pictures};
@@ -29,6 +31,8 @@ pub struct Reply {
     pub status: u16,
     /// Empty for a notification.
     pub body: String,
+    /// The command panicked, so the commands and their context may be half changed.
+    pub crashed: bool,
 }
 
 /// An error of the protocol. What goes wrong in a command is a result instead,
@@ -68,23 +72,28 @@ pub fn answer(
     commands: &Commands,
     context: &mut Context,
 ) -> Reply {
-    let mut id = None;
-    match read(request, &mut id).and_then(|asked| match asked {
+    let (mut id, mut crashed) = (None, false);
+    let result = read(request, &mut id).and_then(|asked| match asked {
         None => Ok(None),
-        Some(asked) => asked.answer(instructions, commands, context).map(Some),
-    }) {
-        Ok(None) => Reply {
-            status: 202,
-            body: String::new(),
-        },
-        Ok(Some(result)) => Reply {
-            status: 200,
-            body: json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string(),
-        },
-        Err(failure) => Reply {
-            status: failure.status,
-            body: error(id, failure.code, &failure.message, failure.data),
-        },
+        Some(asked) => asked
+            .answer(instructions, commands, context, &mut crashed)
+            .map(Some),
+    });
+    let (status, body) = match result {
+        Ok(None) => (202, String::new()),
+        Ok(Some(result)) => (
+            200,
+            json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string(),
+        ),
+        Err(failure) => (
+            failure.status,
+            error(id, failure.code, &failure.message, failure.data),
+        ),
+    };
+    Reply {
+        status,
+        body,
+        crashed,
     }
 }
 
@@ -211,6 +220,7 @@ impl Asked {
         instructions: &str,
         commands: &Commands,
         context: &mut Context,
+        crashed: &mut bool,
     ) -> Result<Value, Failure> {
         let capabilities = json!({ "tools": {} });
         let (mut result, keep) = match (self.method.as_str(), self.current) {
@@ -241,7 +251,7 @@ impl Asked {
                 let tools: Vec<_> = commands.list().map(tool).collect();
                 (json!({ "tools": tools }), true)
             }
-            ("tools/call", _) => (call(self.params, commands, context)?, false),
+            ("tools/call", _) => (call(self.params, commands, context, crashed)?, false),
             (_, current) => {
                 // Older clients take 404 for a server that is gone.
                 let status = if current { 404 } else { 200 };
@@ -290,6 +300,7 @@ fn call(
     mut params: Map<String, Value>,
     commands: &Commands,
     context: &mut Context,
+    crashed: &mut bool,
 ) -> Result<Value, Failure> {
     let invalid = |message: String| failure(200, INVALID_PARAMS, message);
     let Some(Value::String(name)) = params.remove("name") else {
@@ -305,9 +316,19 @@ fn call(
         input,
         confirmed: false,
     };
-    let result = commands.run(context, call);
-    let pictures = context.insert(Pictures::default()).unwrap_or_default();
-    let text = |value: &Value| json!({ "type": "text", "text": value.to_string() });
+    let text = |text: String| json!({ "type": "text", "text": text });
+    let failed = |error: Value| json!({ "content": [text(error.to_string())], "isError": true });
+    // The caller of `answer` gets rid of what a crash leaves half done.
+    let Ok(result) = catch_unwind(AssertUnwindSafe(|| commands.run(context, call))) else {
+        *crashed = true;
+        return Ok(failed(json!({
+            "error": "crashed",
+            "message": "the command crashed, which is a mistake in Isotope. It may have done \
+                part of its work. Commands still work",
+            "fix": "look at what it changed before you try again. The newest crash report in \
+                the folder logs says what happened",
+        })));
+    };
     let result = match result {
         Ok(result) => result,
         Err(error @ Error::UnknownCommand { .. }) => return Err(invalid(error.to_string())),
@@ -318,10 +339,11 @@ fn call(
                     do and why, and let them do it themselves"
                     .into();
             }
-            return Ok(json!({ "content": [text(&value)], "isError": true }));
+            return Ok(failed(value));
         }
     };
-    let mut content = vec![text(&result)];
+    let mut content = vec![text(result.to_string())];
+    let pictures = context.insert(Pictures::default()).unwrap_or_default();
     content.extend(pictures.0.iter().map(|png| {
         let data = BASE64_STANDARD.encode(png);
         json!({ "type": "image", "data": data, "mimeType": "image/png" })

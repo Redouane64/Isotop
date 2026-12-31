@@ -49,8 +49,9 @@ These limits hold for this connection. Many agents can also run programs and cha
 | Other computers | It listens only on 127.0.0.1. |
 | Other programs and people on this computer | Each session has a new random secret of 256 bits. It is shown to you and never written to a log. The command for Claude Code contains it, though: your terminal may keep it in its history, and other people who use this computer at that moment could see it in the list of running programs. |
 | Web pages you have open | Requests with an `Origin`, which browsers add, are refused. So are those for any other `Host` than the address shown, which stops pages that point their own name at your computer. No answer allows a page to read it. |
-| Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. |
-| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. |
+| Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. The log gets the number of refused requests for each reason, at most once a minute, and nothing that they contain. |
+| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. One that still waits for its turn is dropped when its agent closes the connection. |
+| Commands that crash | The agent gets an error, and the connection keeps working. The next command starts from what is on disk, because nothing that the crash left in memory is used again. |
 
 Whoever has the secret can use the connection until you turn it off. Don't put it in a file that you share, such as one in Git.
 

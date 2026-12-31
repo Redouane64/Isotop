@@ -4,8 +4,9 @@
 //! Lets coding agents work in a project.
 
 use crate::command_line::{instructions, invitation};
-use commands::Error;
-use mcp::Mcp;
+use commands::{Commands, Context, Error};
+use mcp::{Crashed, Mcp};
+use modules::Registry;
 use project::Workspace;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -19,10 +20,14 @@ pub fn serve(
     on_start: impl FnOnce(),
     goes_on: impl Fn() -> bool,
 ) -> Result<(), Error> {
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    let commands = crate::commands(&mut registry).map_err(Error::failed)?;
-    let mut context = crate::context(workspace);
-    context.get_mut::<Workspace>()?.limit_to(project)?;
+    let assemble = || -> Result<(Registry, Commands, Context), Error> {
+        let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+        let commands = crate::commands(&mut registry).map_err(Error::failed)?;
+        let mut context = crate::context(workspace.clone());
+        context.get_mut::<Workspace>()?.limit_to(project)?;
+        Ok((registry, commands, context))
+    };
+    let (mut registry, mut commands, mut context) = assemble()?;
     let mcp: Mcp = registry.take().map_err(Error::failed)?;
     let server = mcp.start(instructions(project));
     let server =
@@ -36,7 +41,10 @@ pub fn serve(
     written.map_err(|error| Error::failed(format!("cannot show the secret: {error}")))?;
     on_start();
     while goes_on() {
-        server.answer_next(&commands, &mut context);
+        if let Err(Crashed) = server.answer_next(&commands, &mut context) {
+            // Nothing that the crash left half done is used afterwards.
+            (_, commands, context) = assemble()?;
+        }
     }
     Ok(())
 }

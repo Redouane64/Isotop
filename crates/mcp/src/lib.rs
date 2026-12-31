@@ -11,8 +11,9 @@
 
 pub mod http;
 pub mod protocol;
+mod refusals;
 
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -25,6 +26,7 @@ use modules::{Info, Module, Provides, RegisterError, Registry};
 
 use http::{Guard, Refused, Request};
 use protocol::Reply;
+use refusals::Refusals;
 
 pub const MAX_CONNECTIONS: usize = 16;
 /// For a whole request to arrive, and for a whole answer to leave.
@@ -62,18 +64,25 @@ impl Mcp {
         getrandom::fill(&mut secret)?;
         let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
         let guard = Guard::new(address, &secret);
+        let refusals = Arc::new(Refusals::default());
         let (sender, jobs) = channel();
         let stop = Arc::new(AtomicBool::new(false));
+        let door = Arc::new(Door {
+            guard,
+            jobs: sender,
+            refusals: refusals.clone(),
+        });
         let stopped = stop.clone();
         let thread = thread::Builder::new()
             .name("mcp".into())
-            .spawn(move || listen(&listener, &Arc::new(guard), &sender, &stopped))?;
+            .spawn(move || listen(&listener, &door, &stopped))?;
         tracing::info!("coding agents can connect");
         Ok(Server {
             address,
             secret,
             instructions,
             jobs,
+            refusals,
             stop,
             thread: Some(thread),
         })
@@ -86,12 +95,27 @@ pub struct Server {
     secret: String,
     instructions: String,
     jobs: Receiver<Job>,
+    refusals: Arc<Refusals>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
+/// A command panicked. The agent has its answer, but what the command worked on
+/// may be half changed.
+#[derive(Debug)]
+pub struct Crashed;
+
+/// What all connections share.
+struct Door {
+    guard: Guard,
+    jobs: Sender<Job>,
+    refusals: Arc<Refusals>,
+}
+
 struct Job {
     request: Request,
+    /// Where the agent waits.
+    stream: Arc<TcpStream>,
     /// Nobody waits for the answer after this.
     until: Instant,
     answer: Sender<Reply>,
@@ -108,17 +132,28 @@ impl Server {
         &self.secret
     }
 
-    /// Waits up to a second for a request, and answers it.
-    pub fn answer_next(&self, commands: &Commands, context: &mut Context) {
+    /// Waits up to a second for a request, and answers it unless its agent has
+    /// gone. After a crash, make new commands and a new context for the next one.
+    pub fn answer_next(&self, commands: &Commands, context: &mut Context) -> Result<(), Crashed> {
+        self.refusals.log(Instant::now());
         let job = match self.jobs.recv_timeout(Duration::from_secs(1)) {
             Ok(job) => job,
-            Err(RecvTimeoutError::Timeout) => return,
+            Err(RecvTimeoutError::Timeout) => return Ok(()),
             // The thread that listens is gone.
-            Err(RecvTimeoutError::Disconnected) => return thread::sleep(Duration::from_secs(1)),
+            Err(RecvTimeoutError::Disconnected) => {
+                thread::sleep(Duration::from_secs(1));
+                return Ok(());
+            }
         };
-        if Instant::now() < job.until {
-            let reply = protocol::answer(&job.request, &self.instructions, commands, context);
-            let _ = job.answer.send(reply);
+        if Instant::now() >= job.until || is_gone(&job.stream) {
+            return Ok(());
+        }
+        let reply = protocol::answer(&job.request, &self.instructions, commands, context);
+        let crashed = reply.crashed;
+        let _ = job.answer.send(reply);
+        match crashed {
+            true => Err(Crashed),
+            false => Ok(()),
         }
     }
 }
@@ -131,11 +166,26 @@ impl Drop for Server {
         if let Some(thread) = self.thread.take().filter(|_| woken) {
             let _ = thread.join();
         }
+        self.refusals.log_all();
         tracing::info!("coding agents can no longer connect");
     }
 }
 
-fn listen(listener: &TcpListener, guard: &Arc<Guard>, jobs: &Sender<Job>, stop: &AtomicBool) {
+/// Whether the agent has closed the connection. One that only says that it sends
+/// nothing more looks the same; agents don't do that.
+fn is_gone(stream: &TcpStream) -> bool {
+    // The thread of the connection only waits for the answer meanwhile.
+    let peeked = stream
+        .set_nonblocking(true)
+        .and_then(|()| stream.peek(&mut [0]));
+    let usable = stream.set_nonblocking(false).is_ok();
+    match peeked {
+        Ok(count) => count == 0 || !usable,
+        Err(error) => error.kind() != ErrorKind::WouldBlock || !usable,
+    }
+}
+
+fn listen(listener: &TcpListener, door: &Arc<Door>, stop: &AtomicBool) {
     // Every connection holds a copy.
     let open = Arc::new(());
     for stream in listener.incoming() {
@@ -148,60 +198,66 @@ fn listen(listener: &TcpListener, guard: &Arc<Guard>, jobs: &Sender<Job>, stop: 
             continue;
         };
         if Arc::strong_count(&open) > MAX_CONNECTIONS {
-            let reply = refusal(503, "too many connections at once");
+            let reply = door.refuse(503, "too many connections at once");
             // So short that it can't block.
             let _ = http::write(&mut stream, reply.status, &reply.body);
             continue;
         }
-        let (guard, jobs, open) = (guard.clone(), jobs.clone(), open.clone());
+        let (door, open) = (door.clone(), open.clone());
         let _ = thread::Builder::new()
             .name("mcp connection".into())
             .spawn(move || {
                 let _open = open;
                 // The agent may be gone, and there is nobody else to tell.
-                let _ = handle(&stream, &guard, &jobs);
+                let _ = door.handle(&Arc::new(stream));
             });
     }
 }
 
-fn handle(stream: &TcpStream, guard: &Guard, jobs: &Sender<Job>) -> io::Result<()> {
-    let within = |time| Timed {
-        stream,
-        until: Instant::now() + time,
-    };
-    let reply = match http::read(within(TRANSFER_TIME), guard) {
-        Ok(request) => run(request, jobs),
-        Err(Refused { status, why }) => {
-            tracing::info!(status, why, "refused a request to the agent connection");
-            refusal(status, why)
-        }
-    };
-    http::write(&mut within(TRANSFER_TIME), reply.status, &reply.body)?;
-    // Closing at once would discard an answer to a request that was only half read.
-    stream.shutdown(Shutdown::Write)?;
-    io::copy(&mut within(Duration::from_secs(1)), &mut io::sink())?;
-    Ok(())
-}
-
-/// Leaves the request to the thread that owns the commands.
-fn run(request: Request, jobs: &Sender<Job>) -> Reply {
-    let (answer, answered) = channel();
-    let job = Job {
-        request,
-        until: Instant::now() + ANSWER_TIME,
-        answer,
-    };
-    if jobs.send(job).is_err() {
-        return refusal(503, "the connection was turned off");
+impl Door {
+    fn handle(&self, stream: &Arc<TcpStream>) -> io::Result<()> {
+        let within = |time| Timed {
+            stream,
+            until: Instant::now() + time,
+        };
+        let reply = match http::read(within(TRANSFER_TIME), &self.guard) {
+            Ok(request) => self.run(request, stream.clone()),
+            Err(Refused { status, why }) => self.refuse(status, why),
+        };
+        http::write(&mut within(TRANSFER_TIME), reply.status, &reply.body)?;
+        // Closing at once would discard an answer to a request that was only half read.
+        stream.shutdown(Shutdown::Write)?;
+        io::copy(&mut within(Duration::from_secs(1)), &mut io::sink())?;
+        Ok(())
     }
-    let reply = answered.recv_timeout(ANSWER_TIME);
-    reply.unwrap_or_else(|_| refusal(504, "the command takes too long, and may still finish"))
+
+    /// Leaves the request to the thread that owns the commands.
+    fn run(&self, request: Request, stream: Arc<TcpStream>) -> Reply {
+        let (answer, answered) = channel();
+        let job = Job {
+            request,
+            stream,
+            until: Instant::now() + ANSWER_TIME,
+            answer,
+        };
+        if self.jobs.send(job).is_err() {
+            return refusal(503, "the connection was turned off");
+        }
+        let reply = answered.recv_timeout(ANSWER_TIME);
+        reply.unwrap_or_else(|_| refusal(504, "the command takes too long, and may still finish"))
+    }
+
+    fn refuse(&self, status: u16, why: &'static str) -> Reply {
+        self.refusals.add(status, why);
+        refusal(status, why)
+    }
 }
 
 fn refusal(status: u16, why: &str) -> Reply {
     Reply {
         status,
         body: protocol::error(None, protocol::INVALID_REQUEST, why, None),
+        crashed: false,
     }
 }
 

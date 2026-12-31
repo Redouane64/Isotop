@@ -147,6 +147,7 @@ fn answer(input: &[u8]) -> bool {
     commands.register(delete).unwrap();
 
     let reply = protocol::answer(&request, "", &commands, &mut Context::default());
+    assert!(!reply.crashed);
     if reply.status == 202 {
         assert!(reply.body.is_empty());
         return true;
