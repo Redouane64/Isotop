@@ -32,6 +32,7 @@ pub fn command(program: &Path, folder: &Path) -> Command {
     ] {
         command.env(variable, folder.join("settings"));
     }
+    command.env_remove("ISOTOPE_LOG_FOLDER");
     command
 }
 

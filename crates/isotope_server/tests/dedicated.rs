@@ -10,7 +10,7 @@ use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
 use net_noise::ServerKey;
 use physics_api::Command as Input;
-use running::{connect, connect_to, start};
+use running::{command, connect, connect_to, start};
 use std::net::UdpSocket;
 use std::process::Command;
 use std::sync::Arc;
@@ -187,9 +187,8 @@ fn a_mistake_in_a_project_is_explained() {
         ),
     ] {
         std::fs::write(parent.join("game/maps/start.map"), map).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
+        let output = command(SERVER.as_ref(), &parent)
             .args(["--project", "game", "--listen", "127.0.0.1:0"])
-            .current_dir(&parent)
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -197,6 +196,8 @@ fn a_mistake_in_a_project_is_explained() {
         let last = errors.lines().last().unwrap();
         assert_eq!(last, format!("maps/start.map, line 3: {message}"));
     }
+    // The folder can come from a stranger, so the log is elsewhere.
+    assert!(parent.join("settings").exists() && !parent.join("logs").exists());
     std::fs::remove_dir_all(parent).unwrap();
 }
 

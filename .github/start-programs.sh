@@ -6,6 +6,7 @@ set -euo pipefail
 programs=$(cd "$1" && pwd)
 work=$(mktemp -d)
 cd "$work"
+export ISOTOPE_LOG_FOLDER=logs
 
 # Runners have many extra libraries, so starting there proves too little.
 check_libraries() {

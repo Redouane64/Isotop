@@ -647,3 +647,22 @@ fn the_licenses_of_what_the_program_contains_are_shown() {
         assert!(text.contains(part), "{part}");
     }
 }
+
+#[test]
+fn the_log_is_not_where_the_program_was_started() {
+    let folder = std::env::temp_dir().join(format!("isotope-game-log-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let user = folder.join("settings");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_isotope-game"))
+        .args(["--project", "missing"])
+        .current_dir(&folder)
+        .envs(["XDG_CONFIG_HOME", "HOME", "APPDATA"].map(|name| (name, &user)))
+        .env_remove("ISOTOPE_LOG_FOLDER")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let made = std::fs::read_dir(&folder).unwrap();
+    let made: Vec<_> = made.map(|entry| entry.unwrap().file_name()).collect();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert_eq!(made, ["settings"]);
+}

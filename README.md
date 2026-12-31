@@ -79,7 +79,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `modules` | Builds a program from a list of modules |
 | `diagnostics` | Logging and crash reports for every program |
 
-Programs write logs and crash reports to `logs/`. Set `ISOTOPE_LOG=debug` to see more in the console.
+Programs write logs and crash reports to [your own folder for them](docs/commands.md#logs-and-crash-reports). Set `ISOTOPE_LOG=debug` to see more in the console.
 
 The design is in [docs/architecture.md](docs/architecture.md), and planned work is in the [milestones](https://github.com/Redouane64/Isotop/milestones). Coding agents should read [AGENTS.md](AGENTS.md).
 

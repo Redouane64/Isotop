@@ -234,13 +234,11 @@ impl Content {
         text
     }
 
-    /// Where the program writes its log. A player may not be able to write to the
-    /// folder that the program is in.
-    pub fn log_folder(&self) -> PathBuf {
-        match project::user_folder() {
-            Some(folder) => project::game_folder(&folder, &self.settings.name).join("logs"),
-            None => "logs".into(),
-        }
+    /// Where this person's files for the game are. `None` if the system does not say
+    /// where they belong.
+    pub fn player_folder(&self) -> Option<PathBuf> {
+        let folder = project::user_folder()?;
+        Some(project::game_folder(&folder, &self.settings.name))
     }
 }
 

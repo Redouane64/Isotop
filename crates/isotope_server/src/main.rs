@@ -154,7 +154,7 @@ fn run(
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;
-    // Beside the logs, and not in the project, which people share.
+    // In the current folder, and not in the project, which people share.
     let (transport, fingerprint) = secure.host(transport, Path::new("."))?;
     tracing::info!(fingerprint, "players can add # and this to the address");
     tracing::info!(port = transport.address()?.port(), "listening");
@@ -195,7 +195,9 @@ fn start() -> Result<(), Box<dyn Error>> {
     diagnostics::init(diagnostics::Config {
         program: "isotope-server",
         version: env!("CARGO_PKG_VERSION"),
-        directory: content.as_ref().map_or("logs".into(), Content::log_folder),
+        user_folder: content
+            .as_ref()
+            .map_or_else(project::user_folder, Content::player_folder),
         console: "info",
     })?;
     let result = run(registry, options, content, &endings);

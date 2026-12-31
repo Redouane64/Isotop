@@ -174,7 +174,9 @@ fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
     let diagnostics = diagnostics::init(diagnostics::Config {
         program: "isotope-game",
         version: env!("CARGO_PKG_VERSION"),
-        directory: content.as_ref().map_or("logs".into(), Content::log_folder),
+        user_folder: content
+            .as_ref()
+            .map_or_else(project::user_folder, Content::player_folder),
         console: "info",
     })?;
     let options = options(arguments, content, &endings);
