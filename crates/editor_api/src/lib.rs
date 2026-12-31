@@ -112,6 +112,8 @@ pub struct Mouse {
     /// How far from the pointer something in the map still counts as under it, in
     /// metres. In the 3D view, this is so one metre away, and grows with the distance.
     pub reach: f32,
+    /// Whether Shift is held, with which a click selects one more thing.
+    pub has_shift: bool,
 }
 
 /// What the left button does. A press can come without a release before it, such as
@@ -160,6 +162,8 @@ pub struct Open<'a> {
     /// Every type that an entity can have: those of modules, and those that the
     /// scripts of the project define. Empty until the map has been read.
     pub entity_types: &'a EntityTypes,
+    /// The files of all groups in the project, such as groups/table.group.
+    pub groups: &'a [String],
 }
 
 /// A command to run. One that needs confirmation is refused.

@@ -9,6 +9,7 @@
 
 mod commands;
 mod create;
+mod groups;
 mod last_view;
 mod maps;
 mod names;
@@ -34,7 +35,7 @@ pub use settings::{
     SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
+    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
     number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
@@ -42,8 +43,9 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 9] = [
+pub const FOLDERS: [&str; 10] = [
     "maps",
+    "groups",
     "materials",
     "models",
     "textures",

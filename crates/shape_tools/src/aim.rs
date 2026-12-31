@@ -240,6 +240,7 @@ mod tests {
                 action: Action::Move,
                 at: At::Flat { point, along },
                 reach: 0.1,
+                has_shift: false,
             };
             assert_eq!(hits(&map, &mouse)[0].face.side, Some(side));
         }

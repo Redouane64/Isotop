@@ -137,10 +137,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to its format and to physics_api::check_spawns",
     ),
     (
-        "isotope_editor::edit::edit_map",
-        "moves whole lines, and leaves the map to content::maps::parse",
+        "isotope_editor::edit::read_version",
+        "copies lines as they are",
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
+    (
+        "isotope_editor::names::in_lines",
+        "takes the map of a file that was read, and only looks for names",
+    ),
+    (
+        "project::groups::Project::read_group",
+        "leaves the file to shape_tools::Group::read",
+    ),
+    (
+        "project::groups::Workspace::create_group",
+        "copies files as they are",
+    ),
     (
         "project::maps::Workspace::change_map",
         "copies files as they are",

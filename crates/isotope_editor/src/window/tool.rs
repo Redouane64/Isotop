@@ -26,10 +26,15 @@ impl Hand {
         at: impl Fn(Pos2) -> At,
         found: &mut Vec<Mouse>,
     ) {
-        let pointer = ui.input(|input| input.pointer.clone());
+        let (pointer, has_shift) = ui.input(|input| (input.pointer.clone(), input.modifiers.shift));
         let mut add = |action, p| {
             let at = at(p);
-            found.push(Mouse { action, at, reach });
+            found.push(Mouse {
+                action,
+                at,
+                reach,
+                has_shift,
+            });
         };
         let latest = pointer.latest_pos();
         if view.contains_pointer()

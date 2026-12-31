@@ -15,6 +15,8 @@ enum Name {
     Min,
     Max,
     At,
+    /// Where a light shines.
+    Toward,
 }
 
 /// What has one word after it, and matters to a tool.
@@ -35,6 +37,10 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<SidePaint>,
+    /// Where the name of the entity that a shape belongs to is written, with quotes.
+    owner: Option<Range<usize>>,
+    /// The same for the value of each property of an entity.
+    properties: Vec<Range<usize>>,
 }
 
 /// Something like `on +x bricks`.
@@ -59,18 +65,21 @@ impl<'a> ShapeLine<'a> {
         let kind = &text[words.next()?];
         if kind == "entity" {
             words.next()?;
+            let properties = properties(&mut words);
             return Some(Self {
                 text,
                 kind,
-                points: entity_points(&mut words),
+                points: entity_points(text, &properties),
                 values: Vec::new(),
                 end: words.text.trim_end().len(),
                 texture: None,
                 sides: Vec::new(),
+                owner: None,
+                properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
         let (mut points, mut values) = (Vec::new(), Vec::new());
-        let (mut texture, mut sides) = (None, Vec::new());
+        let (mut texture, mut sides, mut owner) = (None, Vec::new(), None);
         loop {
             let start = words.at;
             let Some(word) = words.next() else {
@@ -80,6 +89,7 @@ impl<'a> ShapeLine<'a> {
                 "min" => Name::Min,
                 "max" => Name::Max,
                 "at" => Name::At,
+                "toward" => Name::Toward,
                 other => {
                     match other {
                         // Their names can be any word, also `min`.
@@ -93,7 +103,7 @@ impl<'a> ShapeLine<'a> {
                                 });
                             }
                         }
-                        "entity" => words.skip_name(),
+                        "entity" => owner = Some(words.name()),
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -116,6 +126,8 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
+            owner,
+            properties: Vec::new(),
         })
     }
 
@@ -178,8 +190,32 @@ impl<'a> ShapeLine<'a> {
         points.map(|(_, _, point)| *point)
     }
 
+    /// A spotlight still shines at the same place.
     pub fn moved(&self, by: Vec3) -> String {
+        self.replaced(self.with_points(|name, point| match name {
+            Name::Toward => point,
+            _ => point + tidy(by),
+        }))
+    }
+
+    /// The same if what is around it moves too. A spotlight then keeps its direction.
+    pub fn moved_with_others(&self, by: Vec3) -> String {
         self.replaced(self.with_points(|_, point| point + tidy(by)))
+    }
+
+    /// Says that the shape belongs to an entity with another name.
+    pub fn with_owner(&self, name: &str) -> String {
+        let edits = self.owner.iter().map(|place| (place.clone(), quoted(name)));
+        self.replaced(edits.collect())
+    }
+
+    /// Gives properties of the entity, by their numbers, other values.
+    pub fn with_values(&self, new: Vec<(usize, String)>) -> String {
+        let place = |i: usize| self.properties.get(i).cloned();
+        let edits = new
+            .into_iter()
+            .filter_map(|(i, value)| Some((place(i)?, quoted(&value))));
+        self.replaced(edits.collect())
     }
 
     pub fn resized(&self, min: Vec3, max: Vec3) -> String {
@@ -200,7 +236,7 @@ impl<'a> ShapeLine<'a> {
         self.with_points(|name, point| match name {
             Name::Min => min,
             Name::Max => max,
-            Name::At => point,
+            Name::At | Name::Toward => point,
         })
     }
 
@@ -307,7 +343,7 @@ pub fn number(n: f64) -> String {
 }
 
 /// A `#` in quotes is not a comment.
-fn without_comment(line: &str) -> &str {
+pub fn without_comment(line: &str) -> &str {
     let (mut is_quoted, mut is_escaped) = (false, false);
     let end = line.find(|c| {
         let is_plain = !std::mem::take(&mut is_escaped);
@@ -321,16 +357,32 @@ fn without_comment(line: &str) -> &str {
     &line[..end.unwrap_or(line.len())]
 }
 
-/// Where the properties of an entity say that it is, as `editor_api::place` reads them.
-fn entity_points(words: &mut Words) -> Vec<Point> {
-    let (mut origin, mut corners) = (None, Vec::new());
+/// Quotes go only around what needs them.
+fn quoted(value: &str) -> String {
+    let is_special = |c: char| c.is_whitespace() || c == '"' || c == '#';
+    if !value.is_empty() && !value.contains(is_special) {
+        return value.into();
+    }
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+/// Where the names and the values of an entity are written.
+fn properties(words: &mut Words) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut found = Vec::new();
     while let Some(name) = words.next() {
-        let start = words.at + words.spaces();
-        words.skip_name();
-        let value = start..words.at;
-        match &words.text[name] {
-            "origin" => origin = vector(words.text, value),
-            "min" | "max" => corners.extend(vector(words.text, value)),
+        found.push((name, words.name()));
+    }
+    found
+}
+
+/// Where the properties of an entity say that it is, as `editor_api::place` reads them.
+fn entity_points(text: &str, properties: &[(Range<usize>, Range<usize>)]) -> Vec<Point> {
+    let (mut origin, mut corners) = (None, Vec::new());
+    for (name, value) in properties {
+        match &text[name.clone()] {
+            "origin" => origin = vector(text, value.clone()),
+            "min" | "max" => corners.extend(vector(text, value.clone())),
             _ => {}
         }
     }
@@ -381,11 +433,10 @@ impl Words<'_> {
     }
 
     /// A name can have quotes around it, with anything between them.
-    fn skip_name(&mut self) {
+    fn name(&mut self) -> Range<usize> {
         let start = self.at + self.spaces();
         let Some(quoted) = self.text[start..].strip_prefix('"') else {
-            self.next();
-            return;
+            return self.next().unwrap_or(start..start);
         };
         let mut is_escaped = false;
         let end = quoted.find(|c| {
@@ -394,6 +445,7 @@ impl Words<'_> {
             c == '"' && is_plain
         });
         self.at = end.map_or(self.text.len(), |end| start + 1 + end + 1);
+        start..self.at
     }
 }
 

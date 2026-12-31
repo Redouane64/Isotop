@@ -8,12 +8,14 @@
 mod aim;
 mod boxes;
 mod cut;
+mod group;
 mod line;
 mod paint;
 mod select;
 mod split;
 mod turn;
 
+pub use group::{Group, MAX_GROUP_BYTES};
 pub use line::ShapeLine;
 
 use editor_api::egui::{Color32, TextEdit, Ui};
@@ -62,7 +64,8 @@ struct Shared {
     texture: String,
     /// The box that was last made or changed. A new one is as deep.
     last: (Vec3, Vec3),
-    selected: Option<select::Selected>,
+    /// The last one was selected last.
+    selected: Vec<select::Selected>,
 }
 
 impl Default for Shared {
@@ -71,7 +74,7 @@ impl Default for Shared {
             grid: 0.5,
             texture: "concrete".into(),
             last: (Vec3::ZERO, Vec3::ONE),
-            selected: None,
+            selected: Vec::new(),
         }
     }
 }
@@ -108,13 +111,18 @@ impl Shared {
 
 /// One change of the open map, which undo takes back at once.
 fn edit(open: &Open, edit: Value) -> Request {
+    edits(open, vec![edit])
+}
+
+/// The same with several edits.
+fn edits(open: &Open, edits: Vec<Value>) -> Request {
     Request {
         command: "edit-map".into(),
         input: json!({
             "folder": open.folder,
             "map": open.map_name,
             "revision": open.revision,
-            "edits": [edit],
+            "edits": edits,
         }),
     }
 }

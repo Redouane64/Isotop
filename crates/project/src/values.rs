@@ -117,6 +117,19 @@ impl Rule for MapPathRule {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupPathRule;
+pub type GroupPath = Checked<GroupPathRule>;
+
+impl Rule for GroupPathRule {
+    const EXPECTED: &str = "a file in the groups folder, such as \"groups/table.group\"";
+
+    fn allows(text: &str) -> bool {
+        let inside = text.strip_prefix("groups/");
+        inside.is_some_and(|name| name.ends_with(".group")) && Name::new(text).is_ok()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ModelPathRule;
 pub type ModelPath = Checked<ModelPathRule>;

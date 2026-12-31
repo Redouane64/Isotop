@@ -54,6 +54,7 @@ Only kinds of files that the engine reads, each in its own folder:
 | Folder | Endings |
 |---|---|
 | `maps` | `map` |
+| `groups` | `group` |
 | `materials`, `weapons` | `toml` |
 | `models` | `glb`, `toml` |
 | `textures` | `png` |

@@ -14,6 +14,7 @@ use crate::{WithFix, error_in};
 fn endings<'a>(folder: &str, script_endings: &'a [&'a str]) -> &'a [&'a str] {
     match folder {
         "maps" => &["map"],
+        "groups" => &["group"],
         "materials" | "weapons" => &["toml"],
         // Text files say what belongs to a model, such as its animations.
         "models" => &["glb", "toml"],

@@ -5,7 +5,7 @@
 
 use crate::aim::{box_edges, hits};
 use crate::line::ShapeLine;
-use crate::select::{Selected, outline};
+use crate::select::outline;
 use crate::split::{cut, plain_box};
 use crate::{COLOR, Shared};
 use editor_api::egui::Ui;
@@ -74,7 +74,7 @@ impl Tool for CutTool {
             Action::Press => {
                 // From now on, nobody else may change it.
                 let found = shared.found(open);
-                shared.selected = found.map(|(line, _)| Selected::new(open, line));
+                shared.select(found.map(|(line, _)| line), open);
                 self.drawn = Some(Drawn {
                     from: mouse.at,
                     to: mouse.at,
@@ -94,7 +94,7 @@ impl Tool for CutTool {
                 if !drawn.is_drag {
                     return shared.select_next(hits(map, mouse).iter().map(|hit| hit.line), open);
                 }
-                let held = shared.selected.as_ref().and_then(|s| s.held(open));
+                let held = shared.held(open);
                 if let Some((line, shape)) = held
                     && let Some((axis, at)) = drawn.place(&shared)
                     && let Some(parts) = cut(&shape, axis, at)
@@ -112,7 +112,7 @@ impl Tool for CutTool {
         };
         let mut add = |ends| lines.push(Line { ends, color: COLOR });
         outline(map, found).for_each(&mut add);
-        let held = shared.selected.as_ref().and_then(|s| s.held(open));
+        let held = shared.held(open);
         let place = self.drawn.as_ref().and_then(|drawn| drawn.place(&shared));
         if let Some((_, shape)) = held
             && let Some((axis, at)) = place

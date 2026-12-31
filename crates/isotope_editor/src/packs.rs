@@ -4,12 +4,14 @@
 //! Commands that build and inspect packages.
 
 use crate::command_line::wrong;
+use crate::groups::read_group;
 use assets::{Asset, Assets, Importers, Material, Mistake, Model, Name, Texture};
 use commands::{Command, Context, Error};
 use content::Maps;
+use map_api::Format;
 use modules::Registry;
 use packages::{Description, MAX_FILE_BYTES, Package, ReaderAt};
-use project::{NewFile, Version, Warning, Workspace};
+use project::{GroupPath, NewFile, Version, Warning, Workspace};
 use schemars::JsonSchema;
 use script_api::Languages;
 use serde::{Deserialize, Serialize};
@@ -203,6 +205,7 @@ fn problems<R: ReaderAt + Send + Sync + 'static>(
         let (folder, _) = file.split_once('/').unwrap_or_default();
         let result = match folder {
             "maps" => maps.load(format, physics, file).map(drop),
+            "groups" => group(&maps, file, format),
             "materials" => import::<Material>(&assets, name),
             "textures" => import::<Texture>(&assets, name),
             "models" if name.ending().eq_ignore_ascii_case("glb") => import::<Model>(&assets, name),
@@ -222,6 +225,14 @@ fn problems<R: ReaderAt + Send + Sync + 'static>(
     problems.extend(maps.entity_types(&mut registry).1);
     problems.extend(maps.weapons().1);
     Ok(problems)
+}
+
+fn group(maps: &Maps, file: &str, format: Format) -> Result<(), project::Error> {
+    // Others are never read.
+    let (Some(project), Some(name)) = (&maps.project, GroupPath::new(file)) else {
+        return Ok(());
+    };
+    read_group(project, &name, format).map(drop)
 }
 
 fn import<T: Asset>(assets: &Assets, name: &Name) -> Result<(), project::Error> {

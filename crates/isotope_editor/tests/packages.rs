@@ -168,6 +168,11 @@ fn a_project_that_would_not_work_for_others_is_not_packed() {
 
     for (file, bytes, line) in [
         ("maps/bad.map", &b"isotope-map 1\nbax"[..], json!(2)),
+        (
+            "groups/bad.group",
+            b"isotope-group 1\nsky top 1 2 3",
+            json!(2),
+        ),
         ("materials/bad.toml", b"color = 1\n\nshiny", json!(3)),
         ("models/bad.glb", b"glTF", Value::Null),
         ("scripts/bad.luau", b"\nfunction (", json!(2)),

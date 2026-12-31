@@ -385,6 +385,21 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 `bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks` and `tiles`. The engine draws these by code. `lamp` [shines](#light). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
 
+## Groups
+
+A group is a part of a map that is used more than once. It is a file in the folder `groups` whose name ends in `.group`:
+
+    isotope-group 1
+    # The middle of its lower side is at 0 0 0.
+    box min -1 -0.5 0  max 1 0.5 0.8  texture planks
+    light at 0 0 1.2  radius 4
+    entity door  name flap  move "0 0 0.3"
+    box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
+
+After the first line, it has the same lines as a map, but only shapes, lights, player starts and entities. A shape can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+
+[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
+
 ## Limits
 
 4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

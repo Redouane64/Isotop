@@ -116,6 +116,8 @@ struct Shown {
     new_folder: String,
     new_author: String,
     maps: Vec<String>,
+    /// Parts of maps that were saved.
+    groups: Vec<String>,
     /// The open map.
     name: String,
     /// Of the version that is shown or being prepared.
@@ -291,6 +293,7 @@ impl Editor {
                 new_folder: String::new(),
                 new_author: String::new(),
                 maps: Vec::new(),
+                groups: Vec::new(),
                 name: map,
                 revision: String::new(),
                 text: String::new(),
@@ -420,6 +423,7 @@ impl Editor {
         if let Some(project) = &maps.project {
             // Also counts if the map can't be read below.
             self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
+            self.is_outdated |= replace(&mut shown.groups, project.group_names()?);
             scripts = revision_of_scripts(project);
         }
         let file = maps.read(&shown.name)?;
@@ -997,6 +1001,7 @@ impl Shown {
             text: &self.map_text,
             revision: &self.map_revision,
             entity_types: &self.known.types,
+            groups: &self.groups,
         }
     }
 
