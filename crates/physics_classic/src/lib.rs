@@ -1073,7 +1073,8 @@ impl Physics for Classic {
         }
     }
 
-    fn move_mover(&mut self, mover: usize, to: Vec3, players: &mut [&mut PlayerState]) -> bool {
+    fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool {
+        let to = to.place();
         let Some(by) = self.movers.list.get(mover).map(|m| to - m.place) else {
             return true;
         };
@@ -1093,12 +1094,12 @@ impl Physics for Classic {
     fn sweep_mover(
         &self,
         mover: usize,
-        place: Vec3,
+        pose: Pose,
         by: Vec3,
         without: Option<usize>,
     ) -> Option<Contact> {
         let Bounds { min, max } = self.movers.list.get(mover)?.bounds;
-        let (from, half) = ((min + max) / 2.0 + place, (max - min) / 2.0);
+        let (from, half) = ((min + max) / 2.0 + pose.place(), (max - min) / 2.0);
         let wanted = |other| other != mover && Some(other) != without;
         self.first_or_stuck(from, by, half, wanted)
     }
@@ -1128,13 +1129,14 @@ impl Physics for Classic {
         }
     }
 
-    fn place_mover(&mut self, mover: usize, to: Vec3) {
+    fn place_mover(&mut self, mover: usize, to: Pose) {
+        let to = to.place();
         self.movers.put(mover, to);
     }
 
-    fn set_before(&mut self, mover: usize, before: Vec3, seconds: f32) {
+    fn set_before(&mut self, mover: usize, before: Pose, seconds: f32) {
         if let Some(mover) = self.movers.list.get_mut(mover) {
-            mover.latest = (mover.place - before, seconds);
+            mover.latest = (mover.place - before.place(), seconds);
         }
     }
 

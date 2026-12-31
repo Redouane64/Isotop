@@ -7,6 +7,7 @@
 
 use glam::{DVec3, Vec3};
 use std::fmt;
+use std::sync::Arc;
 
 /// Points of a path next to each other must be this far apart, in metres.
 pub const MIN_APART: f32 = 0.01;
@@ -36,6 +37,22 @@ pub struct Path {
     points: Vec<Point>,
     parts: Vec<Part>,
     is_closed: bool,
+}
+
+/// All paths of a map, by their number. Copies share them.
+#[derive(Clone, Debug, Default)]
+pub struct Paths(Arc<[Path]>);
+
+impl FromIterator<Path> for Paths {
+    fn from_iter<T: IntoIterator<Item = Path>>(paths: T) -> Self {
+        Self(paths.into_iter().collect())
+    }
+}
+
+impl Paths {
+    pub fn get(&self, number: u16) -> Option<&Path> {
+        self.0.get(usize::from(number))
+    }
 }
 
 /// A straight piece of a path, or a bend.

@@ -1,154 +1,492 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::MAX_COORDINATE;
-use glam::Vec3;
+use crate::{MAX_COORDINATE, Pose};
+use glam::{Quat, Vec3};
+use paths::{Path, Paths};
+use std::f32::consts::TAU;
 
 /// On each axis. Enough to get from one end of the largest map to the other.
-const MAX_PLACE: f32 = 2.0 * MAX_COORDINATE;
+pub(crate) const MAX_PLACE: f32 = 2.0 * MAX_COORDINATE;
 /// Slower than this would take longer than any game.
 const MIN_PER_TICK: f32 = 1e-4;
 /// Faster ones could jump over a player without touching them.
 const MAX_PER_TICK: f32 = 0.6;
+/// The same for turning, in radians.
+const MIN_TURN_PER_TICK: f32 = 1e-5;
+const MAX_TURN_PER_TICK: f32 = 0.2;
+/// The smallest gain in speed, in metres per tick and tick.
+const MIN_GAIN: f32 = 1e-6;
+/// Further along a path would lose digits.
+const MAX_DISTANCE: f64 = 1e9;
 
-/// Where a door, a lift or anything else that moves is at every tick: on a
-/// straight line at an even speed, then at its end. The client and the server
-/// calculate each place from this, so that it only has to be sent when it
+/// Where a door, a train or anything else that moves is at every tick. The client and
+/// the server calculate each place from this, so that it only has to be sent when it
 /// changes, and the client can tell where it will be.
 ///
-/// Places are distances from where the map puts it, and always in reach of the
-/// map.
+/// All places are always in reach of the map.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Motion {
-    from: Vec3,
-    to: Vec3,
-    start: u32,
-    ticks: u32,
+pub struct Motion(Way);
+
+/// How something moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Way {
+    Still(Pose),
+    Line(Line),
+    Turn(Turn),
+    Follow(Follow),
+    /// It broke here during this tick, and is gone since. It never forgets its past, so
+    /// whoever hears of it late still learns when and where.
+    Broken {
+        pose: Pose,
+        tick: u32,
+    },
+}
+
+/// On a straight line at an even speed, turned in the same way all the time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    pub from: Pose,
+    /// The `place` of its pose at the end.
+    pub to: Vec3,
+    pub start: u32,
+    /// Not 0.
+    pub ticks: u32,
+}
+
+/// Turning around the pivot of `base`, at an even speed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    /// Where it is at the angle 0.
+    pub base: Pose,
+    /// 1 long. Seen against its direction, angles go to the left.
+    pub axis: Vec3,
+    /// In radians, and can be more than a whole turn.
+    pub from: f32,
+    /// Infinite for something that never stops.
+    pub to: f32,
+    pub start: u32,
+    /// Radians per tick, more than 0.
+    pub speed: f32,
+}
+
+/// Along a path of the map. It gains speed evenly, goes on, and slows down in time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Follow {
+    /// Its number in `Paths`.
+    pub path: u16,
+    /// The distance on the path that belongs to where the map puts it.
+    pub home: f64,
+    /// Distances on the path, in metres.
+    pub from: f64,
+    /// Infinite for something that never stops, on a closed path.
+    pub to: f64,
+    pub start: u32,
+    /// How fast it is at the start, on its way to `to`. All speeds are in metres per tick.
+    pub enter: f32,
+    /// The fastest it gets.
+    pub speed: f32,
+    /// How much faster or slower it gets in a tick.
+    pub gain: f32,
+    /// How far apart the two places are that touch the path. A long wagon lies in a bend
+    /// like this.
+    pub axles: f32,
+    pub faces: Faces,
+}
+
+/// How something turns with its path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Faces {
+    /// Not at all.
+    #[default]
+    Nowhere,
+    /// Only to the sides, and stays level.
+    Sides,
+    /// Also uphill and downhill.
+    Everywhere,
 }
 
 impl Default for Motion {
     fn default() -> Self {
-        Self::still(Vec3::ZERO)
+        Self::still(Pose::HOME)
+    }
+}
+
+impl From<Follow> for Motion {
+    /// With all numbers brought into their limits.
+    fn from(follow: Follow) -> Self {
+        let speed = limited(follow.speed, MIN_PER_TICK, MAX_PER_TICK);
+        let finite = |distance: f64| match distance.is_nan() {
+            true => 0.0,
+            false => distance.clamp(-MAX_DISTANCE, MAX_DISTANCE),
+        };
+        Self(Way::Follow(Follow {
+            home: finite(follow.home),
+            from: finite(follow.from),
+            to: match follow.to.is_infinite() {
+                true => follow.to,
+                false => finite(follow.to),
+            },
+            enter: limited(follow.enter, 0.0, speed),
+            speed,
+            gain: limited(follow.gain, MIN_GAIN, MAX_PER_TICK),
+            axles: limited(follow.axles, 0.0, MAX_COORDINATE),
+            ..follow
+        }))
     }
 }
 
 impl Motion {
-    pub fn still(at: Vec3) -> Self {
-        let at = in_reach(at);
-        Self {
-            from: at,
-            to: at,
-            start: 0,
-            ticks: 0,
-        }
+    pub fn still(at: impl Into<Pose>) -> Self {
+        Self(Way::Still(at.into()))
     }
 
     /// Where nobody can see or touch it, for shapes that are hidden or whose entity was removed.
     pub fn gone() -> Self {
-        Self::still(Vec3::splat(-MAX_PLACE))
+        Self::still(Pose::GONE)
     }
 
-    /// Like `gone`, for something that broke here during this tick. Unlike other
-    /// motions it never forgets its past, so whoever hears of it late still
-    /// learns when and where.
-    pub fn broken(at: Vec3, tick: u32) -> Self {
-        Self {
-            from: in_reach(at),
-            start: tick.saturating_sub(1),
-            ticks: 1,
-            ..Self::gone()
+    /// Like `gone`, for something that broke here during this tick.
+    pub fn broken(pose: Pose, tick: u32) -> Self {
+        Self(Way::Broken { pose, tick })
+    }
+
+    /// Where and at which tick it broke, for a motion from `broken`.
+    pub fn broke(self) -> Option<(Pose, u32)> {
+        match self.0 {
+            Way::Broken { pose, tick } => Some((pose, tick)),
+            _ => None,
         }
     }
 
-    /// Where and at which tick it broke, for a motion from `broken`. No other
-    /// gets that far in one tick.
-    pub fn broke(self) -> Option<(Vec3, u32)> {
-        let is_broken = self.to == Self::gone().to && self.ticks == 1;
-        is_broken.then_some((self.from, self.start.saturating_add(1)))
+    /// `None` if numbers from outside are not what a motion can have.
+    pub fn checked(way: Way) -> Option<Self> {
+        let is_right = match way {
+            Way::Still(_) | Way::Broken { .. } => true,
+            Way::Line(line) => line.ticks > 0 && line.to == in_reach(line.to),
+            Way::Turn(turn) => {
+                turn.axis.is_normalized()
+                    && turn.from.is_finite()
+                    && !turn.to.is_nan()
+                    && (MIN_TURN_PER_TICK..=MAX_TURN_PER_TICK).contains(&turn.speed)
+            }
+            Way::Follow(follow) => Self::from(follow).0 == way,
+        };
+        is_right.then_some(Self(way))
     }
 
-    /// `None` if it takes no time or leads too far away.
+    pub fn way(self) -> Way {
+        self.0
+    }
+
+    /// A line without a turn. `None` if it takes no time or leads too far away.
     pub fn new(from: Vec3, to: Vec3, start: u32, ticks: u32) -> Option<Self> {
-        let valid = ticks > 0 && from == in_reach(from) && to == in_reach(to);
-        valid.then_some(Self {
+        let is_near = from == in_reach(from);
+        let from = from.into();
+        Self::checked(Way::Line(Line {
             from,
             to,
             start,
             ticks,
-        })
+        }))
+        .filter(|_| is_near)
     }
 
-    /// From where it is at tick `start` to another place, this many metres a tick.
+    /// On a straight line, this many metres a tick, until the `place` of its pose is `to`.
     ///
     /// For something that stands still, `start` can be in the future. Players
     /// who hear of it in time see it start smoothly.
-    pub fn towards(self, start: u32, to: Vec3, per_tick: f32) -> Self {
-        let (from, to) = (self.at(start), in_reach(to));
-        // Also when it is not a number.
-        let per_tick = if per_tick > MIN_PER_TICK {
-            per_tick.min(MAX_PER_TICK)
-        } else {
-            MIN_PER_TICK
-        };
-        Self {
+    pub fn line(from: Pose, to: Vec3, start: u32, per_tick: f32) -> Self {
+        let to = in_reach(to);
+        let per_tick = limited(per_tick, MIN_PER_TICK, MAX_PER_TICK);
+        // Rounding must not add a tick.
+        let ticks = (from.place().distance(to) / per_tick - 0.01).ceil();
+        Self(Way::Line(Line {
             from,
             to,
             start,
-            // Rounding must not add a tick.
-            ticks: (from.distance(to) / per_tick - 0.01).ceil().max(1.0) as u32,
+            ticks: ticks.max(1.0) as u32,
+        }))
+    }
+
+    /// Turns around the pivot of `base`, from one angle to another, this many radians a
+    /// tick. `None` for an axis without a direction, or angles that are no numbers.
+    ///
+    /// What is far from the pivot is faster. `World::turn_to` slows it down enough.
+    pub fn turning(turn: Turn) -> Option<Self> {
+        let speed = limited(turn.speed, MIN_TURN_PER_TICK, MAX_TURN_PER_TICK);
+        let axis = turn.axis.try_normalize()?;
+        Self::checked(Way::Turn(Turn {
+            axis,
+            speed,
+            ..turn
+        }))
+    }
+
+    pub fn at(self, tick: u32, paths: &Paths) -> Pose {
+        let passed = |start: u32| tick.saturating_sub(start);
+        match self.0 {
+            Way::Still(pose) => pose,
+            Way::Line(line) => {
+                let passed = passed(line.start);
+                let from = line.from.place();
+                let place = match passed >= line.ticks {
+                    true => line.to,
+                    false => from.lerp(line.to, passed as f32 / line.ticks as f32),
+                };
+                line.from.moved_to(place)
+            }
+            Way::Turn(turn) => turn.at(turn.angle(passed(turn.start))),
+            Way::Follow(follow) => follow.at(follow.distance(passed(follow.start)), paths),
+            Way::Broken { pose, tick: broke } => match tick < broke {
+                true => pose,
+                false => Pose::GONE,
+            },
         }
     }
 
-    pub fn at(self, tick: u32) -> Vec3 {
-        let passed = tick.saturating_sub(self.start);
-        if passed >= self.ticks {
-            self.to
-        } else {
-            self.from.lerp(self.to, passed as f32 / self.ticks as f32)
-        }
+    /// Whether it is on its way at some time.
+    pub fn is_still(self) -> bool {
+        matches!(self.0, Way::Still(_))
+    }
+
+    /// The first tick, and the one at which it arrives. That is `u32::MAX` for something
+    /// that never does. `None` for something that stands still.
+    pub fn time(self) -> Option<(u32, u32)> {
+        let (start, ticks) = match self.0 {
+            Way::Still(_) => return None,
+            Way::Line(line) => (line.start, line.ticks),
+            Way::Turn(turn) => (turn.start, turn.ticks()),
+            Way::Follow(follow) => (follow.start, follow.ticks()),
+            Way::Broken { tick, .. } => (tick.saturating_sub(1), 1),
+        };
+        Some((start, start.saturating_add(ticks)))
     }
 
     /// Whether it has left the place where it starts.
     pub fn has_started(self, tick: u32) -> bool {
-        tick > self.start
+        self.time().is_none_or(|(start, _)| tick > start)
     }
 
     pub fn has_arrived(self, tick: u32) -> bool {
-        tick.saturating_sub(self.start) >= self.ticks
+        self.time().is_none_or(|(_, end)| tick >= end)
     }
 
-    /// Where it ends.
-    pub fn end(self) -> Vec3 {
-        self.to
-    }
-
-    /// Where and when it starts, and how many ticks it takes. `None` for
-    /// something that stands still.
-    pub fn path(self) -> Option<(Vec3, u32, u32)> {
-        (self.ticks > 0).then_some((self.from, self.start, self.ticks))
-    }
-
-    /// The same way at the same time, but this far from it.
-    pub fn beside(self, off: Vec3) -> Self {
-        Self {
-            from: in_reach(self.from + off),
-            to: in_reach(self.to + off),
-            ..self
+    /// Whether it is somewhere else at some tick than when it starts.
+    pub fn leads_away(self) -> bool {
+        match self.0 {
+            Way::Still(_) => false,
+            Way::Line(line) => line.from.place() != line.to,
+            Way::Turn(turn) => turn.from != turn.to,
+            Way::Follow(follow) => follow.from != follow.to,
+            Way::Broken { .. } => true,
         }
     }
 
+    /// Where it is in the end, or at its last possible tick if it never stops.
+    pub fn end(self, paths: &Paths) -> Pose {
+        self.at(self.time().map_or(0, |(_, end)| end), paths)
+    }
+
+    /// The same way at the same time, but this far from it. Only for lines and what stands
+    /// still, `None` for others.
+    pub fn beside(self, off: Vec3) -> Option<Self> {
+        let way = match self.0 {
+            Way::Still(pose) => Way::Still(pose.moved(off)),
+            Way::Line(line) => Way::Line(Line {
+                from: line.from.moved(off),
+                to: in_reach(line.to + off),
+                ..line
+            }),
+            _ => return None,
+        };
+        Some(Self(way))
+    }
+
     /// The same from `tick` on, without a past that no longer matters.
-    pub fn since(self, tick: u32) -> Self {
-        if self.has_arrived(tick) && self.broke().is_none() {
-            Self::still(self.to)
-        } else {
-            self
+    pub fn since(self, tick: u32, paths: &Paths) -> Self {
+        let is_past = !self.is_still() && self.has_arrived(tick) && self.broke().is_none();
+        match is_past {
+            true => Self::still(self.end(paths)),
+            false => self,
         }
     }
 }
 
+impl Turn {
+    /// The angle this many ticks after the start.
+    pub fn angle(self, passed: u32) -> f32 {
+        if passed >= self.ticks() {
+            return self.to;
+        }
+        let gone = f64::from(self.speed) * f64::from(passed);
+        let angle = f64::from(self.from) + gone.copysign(f64::from(self.to - self.from));
+        if self.to.is_infinite() {
+            (angle % f64::from(TAU)) as f32
+        } else {
+            angle as f32
+        }
+    }
+
+    fn ticks(self) -> u32 {
+        // Rounding must not add a tick.
+        let ticks = f64::from((self.to - self.from).abs()) / f64::from(self.speed) - 0.01;
+        ticks.ceil() as u32
+    }
+
+    fn at(self, angle: f32) -> Pose {
+        let angle = if angle.is_finite() { angle } else { 0.0 };
+        if angle == 0.0 {
+            return self.base;
+        }
+        let turn = Quat::from_axis_angle(self.axis, angle) * self.base.turn();
+        self.base.turned_to(turn.normalize())
+    }
+}
+
+/// How it gains speed and slows down again.
+struct Ride {
+    /// The whole way.
+    way: f64,
+    enter: f64,
+    fastest: f64,
+    gain: f64,
+    /// The ticks of its three parts.
+    faster: f64,
+    even: f64,
+    slower: f64,
+}
+
+impl Follow {
+    fn ride(self) -> Ride {
+        let way = (self.to - self.from).abs();
+        let (enter, speed) = (f64::from(self.enter), f64::from(self.speed));
+        let braking = enter * enter / 2.0;
+        // It brakes harder if there is no other way to stop in time.
+        let gain = f64::from(self.gain).max(braking / way.max(f64::MIN_POSITIVE));
+        let gain = if gain.is_finite() {
+            gain
+        } else {
+            f64::MAX.sqrt()
+        };
+        let fastest = speed.min((gain * way + braking).sqrt()).max(enter);
+        let faster = (fastest - enter) / gain;
+        let slower = fastest / gain;
+        let rest = way - (fastest + enter) / 2.0 * faster - fastest / 2.0 * slower;
+        Ride {
+            way,
+            enter,
+            fastest,
+            gain,
+            faster,
+            even: if fastest > 0.0 {
+                (rest / fastest).max(0.0)
+            } else {
+                0.0
+            },
+            slower,
+        }
+    }
+
+    fn ticks(self) -> u32 {
+        let Ride {
+            faster,
+            even,
+            slower,
+            way,
+            ..
+        } = self.ride();
+        if way == 0.0 {
+            return 0;
+        }
+        (faster + even + slower - 0.01).ceil() as u32
+    }
+
+    /// The distance on the path this many ticks after the start. A closed path goes on
+    /// and on, so this can be more than its length.
+    pub fn distance(self, passed: u32) -> f64 {
+        if passed >= self.ticks() {
+            return self.to;
+        }
+        let ride = self.ride();
+        let passed = f64::from(passed);
+        let first = |t: f64| (ride.enter + ride.gain / 2.0 * t) * t;
+        let gone = if passed < ride.faster {
+            first(passed)
+        } else if passed < ride.faster + ride.even {
+            first(ride.faster) + ride.fastest * (passed - ride.faster)
+        } else {
+            let left = ride.faster + ride.even + ride.slower - passed;
+            ride.way - ride.gain / 2.0 * left * left
+        };
+        self.from + gone.clamp(0.0, ride.way).copysign(self.to - self.from)
+    }
+
+    /// How fast it is this many ticks after the start, in metres per tick.
+    pub fn speed_at(self, passed: u32) -> f32 {
+        if passed >= self.ticks() {
+            return 0.0;
+        }
+        let ride = self.ride();
+        let passed = f64::from(passed);
+        let left = ride.faster + ride.even + ride.slower - passed;
+        let speed = (ride.enter + ride.gain * passed).min(ride.gain * left);
+        speed.clamp(0.0, ride.fastest) as f32
+    }
+
+    /// Where it is at a distance on the path.
+    pub fn at(self, distance: f64, paths: &Paths) -> Pose {
+        let Some(path) = paths.get(self.path) else {
+            return Pose::HOME;
+        };
+        if distance == self.home || !distance.is_finite() {
+            return Pose::HOME;
+        }
+        let ((home, before), (place, turn)) =
+            (self.touch(self.home, path), self.touch(distance, path));
+        let turn = match self.faces {
+            Faces::Nowhere => Quat::IDENTITY,
+            _ => (turn * before.inverse()).normalize(),
+        };
+        Pose::new(in_reach(place - home), turn, in_reach(home)).unwrap_or(Pose::HOME)
+    }
+
+    /// The middle between the two places that touch the path, and how it is turned there.
+    fn touch(self, distance: f64, path: &Path) -> (Vec3, Quat) {
+        let half = f64::from(self.axles) / 2.0;
+        let distance = match path.is_closed() {
+            true => distance,
+            // At the ends, both have to be on the path.
+            false => distance.clamp(
+                half.min(path.length() / 2.0),
+                (path.length() - half).max(path.length() / 2.0),
+            ),
+        };
+        let spot = path.at(distance);
+        let (behind, ahead) = (
+            path.at(distance - half).place,
+            path.at(distance + half).place,
+        );
+        let (place, ahead) = match (ahead - behind).try_normalize() {
+            Some(direction) if self.axles > 0.0 => ((behind + ahead) / 2.0, direction),
+            _ => (spot.place, spot.direction),
+        };
+        let yaw = Quat::from_rotation_z(ahead.y.atan2(ahead.x));
+        let turn = match self.faces {
+            Faces::Everywhere => yaw * Quat::from_rotation_y(-ahead.z.clamp(-1.0, 1.0).asin()),
+            _ => yaw,
+        };
+        (place, turn)
+    }
+}
+
+/// Also turns "not a number" into the smallest.
+fn limited(number: f32, min: f32, max: f32) -> f32 {
+    if number > min { number.min(max) } else { min }
+}
+
 /// Also turns "not a number" into a place.
-fn in_reach(place: Vec3) -> Vec3 {
+pub(crate) fn in_reach(place: Vec3) -> Vec3 {
     Vec3::from_array(place.to_array().map(|n| {
         if n.is_nan() {
             0.0
@@ -161,56 +499,258 @@ fn in_reach(place: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use paths::Point;
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    fn none() -> Paths {
+        Paths::default()
+    }
+
+    /// Two straights of 20 m and two half circles with a radius of 5 m.
+    fn oval() -> Paths {
+        let corners = [(0.0, 0.0), (30.0, 0.0), (30.0, 10.0), (0.0, 10.0)];
+        let points = corners.map(|(x, y)| Point {
+            place: Vec3::new(x, y, 0.0),
+            radius: Some(5.0),
+        });
+        [Path::new(&points, true).unwrap()].into_iter().collect()
+    }
+
+    fn around() -> Follow {
+        Follow {
+            path: 0,
+            home: 0.0,
+            from: 0.0,
+            to: 51.0,
+            start: 100,
+            enter: 0.0,
+            speed: 0.1,
+            gain: 0.001,
+            axles: 0.0,
+            faces: Faces::Sides,
+        }
+    }
 
     #[test]
-    fn a_motion_is_even_and_ends_exactly() {
+    fn a_line_is_even_and_ends_exactly() {
         let up = Vec3::Z * 3.0;
-        let motion = Motion::still(Vec3::ZERO).towards(100, up, 0.05);
-        assert_eq!(motion.at(100), Vec3::ZERO);
-        assert_eq!(motion.at(99), Vec3::ZERO);
+        let motion = Motion::line(Pose::HOME, up, 100, 0.05);
+        let at = |tick| motion.at(tick, &none()).place();
+        assert_eq!(at(100), Vec3::ZERO);
+        assert_eq!(at(99), Vec3::ZERO);
         assert!(!motion.has_started(100) && motion.has_started(101));
-        assert!((motion.at(130).z - 1.5).abs() < 1e-5);
+        assert!((at(130).z - 1.5).abs() < 1e-5);
         assert!(!motion.has_arrived(159) && motion.has_arrived(160));
-        assert_eq!(motion.at(160), up);
-        assert_eq!(motion.at(u32::MAX), up);
-        assert_eq!(motion.since(159), motion);
-        assert_eq!(motion.since(160), Motion::still(up));
+        assert_eq!(at(160), up);
+        assert_eq!(at(u32::MAX), up);
+        assert_eq!(motion.since(159, &none()), motion);
+        assert_eq!(motion.since(160, &none()), Motion::still(up));
 
         // Turning around starts where it is.
-        let back = motion.towards(130, Vec3::ZERO, 0.05);
-        assert_eq!(back.at(130), motion.at(130));
-        assert_eq!(back.at(160), Vec3::ZERO);
+        let back = Motion::line(motion.at(130, &none()), Vec3::ZERO, 130, 0.05);
+        assert_eq!(back.at(130, &none()), motion.at(130, &none()));
+        assert_eq!(back.at(160, &none()), Pose::HOME);
     }
 
     #[test]
     fn what_broke_remembers_when_and_where() {
-        let place = Vec3::new(1.0, 2.0, 3.0);
+        let place = Pose::from(Vec3::new(1.0, 2.0, 3.0));
         let broken = Motion::broken(place, 50);
-        assert_eq!(broken.at(49), place);
-        assert_eq!(broken.at(50), Motion::gone().end());
-        assert_eq!(broken.since(9000).broke(), Some((place, 50)));
+        assert_eq!(broken.at(49, &none()), place);
+        assert_eq!(broken.at(50, &none()), Pose::GONE);
+        assert_eq!(broken.since(9000, &none()).broke(), Some((place, 50)));
         assert_eq!(Motion::gone().broke(), None);
-        let far = Motion::still(place).towards(50, Motion::gone().end(), 1e30);
-        assert_eq!(far.broke(), None);
+    }
+
+    #[test]
+    fn a_turn_is_even_and_comes_back_exactly() {
+        let base = Pose::HOME.around(Vec3::new(4.0, 0.0, 0.0));
+        let door = |from, to| Turn {
+            base,
+            axis: Vec3::Z,
+            from,
+            to,
+            start: 10,
+            speed: 0.05,
+        };
+        let opens = Motion::turning(door(0.0, FRAC_PI_2)).unwrap();
+        let yaw = |motion: Motion, tick| motion.at(tick, &none()).yaw();
+        assert_eq!(opens.at(10, &none()), base);
+        assert!((yaw(opens, 20) - 0.5).abs() < 1e-5);
+        assert!((yaw(opens, 500) - FRAC_PI_2).abs() < 1e-5);
+        assert!(!opens.has_arrived(41) && opens.has_arrived(42));
+        let corner = opens.end(&none()).apply(Vec3::ZERO);
+        assert!(corner.distance(Vec3::new(4.0, -4.0, 0.0)) < 1e-5);
+        let closes = Motion::turning(door(FRAC_PI_2, 0.0)).unwrap();
+        assert!((yaw(closes, 20) - (FRAC_PI_2 - 0.5)).abs() < 1e-5);
+        assert_eq!(closes.end(&none()), base);
+        // More than a whole turn, and without an end.
+        let twice = Motion::turning(door(0.0, 2.0 * TAU)).unwrap();
+        assert!(!twice.has_arrived(250));
+        let fan = Motion::turning(door(0.0, f32::NEG_INFINITY)).unwrap();
+        assert!(!fan.has_arrived(u32::MAX - 1));
+        assert!((yaw(fan, 20) + 0.5).abs() < 1e-5);
+        let long = 10 + 60 * 3600 * 24;
+        assert!((yaw(fan, long + 1) - yaw(fan, long) + 0.05).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_train_speeds_up_slows_down_and_arrives_exactly() {
+        let paths = oval();
+        let follow = around();
+        let motion = Motion::from(follow);
+        let (start, end) = motion.time().unwrap();
+        let mut last = (0.0, 0.0);
+        for tick in start..=end {
+            let distance = follow.distance(tick - start);
+            let speed = distance - last.0;
+            assert!((-1e-9..=0.1 + 1e-6).contains(&speed), "{speed} at {tick}");
+            assert!((speed - last.1).abs() < 0.0011, "{speed} at {tick}");
+            let told = f64::from(follow.speed_at(tick - start));
+            assert!((told - speed).abs() < 0.0011, "{told} is not {speed}");
+            last = (distance, speed);
+        }
+        assert_eq!(last.0, 51.0);
+        // 10 m to speed up and slow down, and 46 m at the full speed.
+        let ticks = end - start;
+        assert!((609..=612).contains(&ticks), "{ticks}");
+        // On the way back it looks the other way.
+        let yaw = motion.at(100 + 500, &paths).yaw();
+        assert!(yaw.abs() > PI - 1e-3, "{yaw}");
+    }
+
+    #[test]
+    fn a_change_on_the_way_goes_on_at_the_same_speed() {
+        let first = around();
+        let passed = 70;
+        let second = Follow {
+            from: first.distance(passed),
+            to: 20.0,
+            enter: first.speed_at(passed),
+            ..first
+        };
+        let step = first.distance(passed) - first.distance(passed - 1);
+        assert!((second.distance(1) - second.from - step).abs() < 0.002);
+        assert_eq!(second.distance(u32::MAX), 20.0);
+        // Too near to stop gently, but it still stops there.
+        let near = Follow {
+            to: second.from + 0.01,
+            ..second
+        };
+        assert!(near.ticks() < 5);
+        assert_eq!(near.distance(5), near.to);
+        // One that is there already.
+        let there = Follow {
+            to: second.from,
+            ..second
+        };
+        assert_eq!((there.ticks(), there.distance(0)), (0, there.to));
+    }
+
+    #[test]
+    fn a_long_wagon_touches_the_path_twice() {
+        let paths = oval();
+        let path = paths.get(0).unwrap();
+        let wagon = Follow {
+            axles: 4.0,
+            home: 10.0,
+            from: 10.0,
+            to: f64::INFINITY,
+            ..around()
+        };
+        let motion = Motion::from(wagon);
+        let home = path.at(10.0).place;
+        let (mut before, mut tick) = (Pose::HOME, 100);
+        while wagon.distance(tick - 100) < 200.0 {
+            tick += 1;
+            let pose = motion.at(tick, &paths);
+            for axle in [-2.0, 2.0] {
+                let axle = pose.apply(home + Vec3::X * axle);
+                let far = path.at(path.nearest(axle)).place.distance(axle);
+                assert!(far < 0.03, "{far} at {tick}");
+            }
+            assert!(pose.place().distance(before.place()) < 0.11);
+            before = pose;
+        }
+        assert!(!motion.has_arrived(tick));
+    }
+
+    #[test]
+    fn a_hill_tilts_only_what_faces_everywhere() {
+        let points = [0.0, 20.0].map(|x| Point {
+            place: Vec3::new(x, 0.0, x / 2.0),
+            radius: None,
+        });
+        let more = Point {
+            place: Vec3::new(40.0, 0.0, 10.0),
+            radius: Some(3.0),
+        };
+        let path = Path::new(&[points[0], points[1], more], false).unwrap();
+        let end = path.length();
+        let paths: Paths = [path].into_iter().collect();
+        for (faces, up) in [
+            (Faces::Nowhere, 0.0),
+            (Faces::Sides, 0.0),
+            (Faces::Everywhere, -0.4636),
+        ] {
+            let follow = Follow {
+                to: end,
+                faces,
+                ..around()
+            };
+            let ahead = Motion::from(follow).end(&paths).turn() * Vec3::X;
+            assert!((ahead.z.asin() - up).abs() < 1e-3, "{faces:?}: {ahead}");
+        }
     }
 
     #[test]
     fn no_number_leads_out_of_reach() {
-        let places = [f32::NAN, f32::INFINITY, -1e30, 1.0].map(Vec3::splat);
-        for place in places {
-            for speed in [f32::NAN, f32::INFINITY, -1.0, 0.0, 1e-30, 1e30] {
-                let motion = Motion::still(places[3]).towards(u32::MAX - 5, place, speed);
-                for tick in [0, u32::MAX - 5, u32::MAX - 4, u32::MAX] {
-                    let at = motion.at(tick);
-                    assert!(at.is_finite() && at.abs().max_element() <= 2000.0);
+        let bad = [f32::NAN, f32::INFINITY, -1e30, 1.0, 0.0, 1e-30, 1e30];
+        let paths = oval();
+        let check = |motion: Motion| {
+            for tick in [0, 100, 5000, u32::MAX - 5, u32::MAX] {
+                let pose = motion.at(tick, &paths);
+                assert!(pose.place().is_finite() && pose.turn().is_normalized());
+                assert!(pose.place().abs().max_element() <= MAX_PLACE);
+            }
+            assert_eq!(Motion::checked(motion.way()), Some(motion));
+        };
+        for a in bad {
+            for b in bad {
+                check(Motion::line(Pose::HOME, Vec3::splat(a), u32::MAX - 5, b));
+                let turn = Turn {
+                    base: Pose::HOME,
+                    axis: Vec3::Y,
+                    from: 0.5,
+                    to: a,
+                    start: 5,
+                    speed: b,
+                };
+                if let Some(motion) = Motion::turning(turn) {
+                    check(motion);
                 }
-                if let Some((from, start, ticks)) = motion.path() {
-                    assert_eq!(Motion::new(from, motion.end(), start, ticks), Some(motion));
+                for c in bad {
+                    check(Motion::from(Follow {
+                        home: a.into(),
+                        from: b.into(),
+                        to: c.into(),
+                        enter: a,
+                        speed: b,
+                        gain: c,
+                        axles: b,
+                        ..around()
+                    }));
                 }
             }
         }
-        assert_eq!(Motion::new(Vec3::ZERO, Vec3::X, 5, 0), None);
-        assert_eq!(Motion::new(Vec3::ZERO, places[0], 5, 1), None);
+        let line = |to, ticks| Motion::new(Vec3::ZERO, to, 5, ticks);
+        assert_eq!(line(Vec3::X, 0), None);
+        assert_eq!(line(Vec3::NAN, 1), None);
         assert_eq!(Motion::new(Vec3::splat(3000.0), Vec3::ZERO, 5, 1), None);
+        let wrong = Follow {
+            speed: 5.0,
+            ..around()
+        };
+        assert_eq!(Motion::checked(Way::Follow(wrong)), None);
     }
 }

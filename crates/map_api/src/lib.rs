@@ -13,7 +13,7 @@ mod model;
 pub use model::*;
 
 use glam::{DMat3, DVec3, Vec3, Vec4};
-use paths::Path;
+use paths::{Path, Paths};
 use std::borrow::Cow;
 use std::fmt;
 
@@ -159,6 +159,11 @@ pub struct Mover {
 }
 
 impl Map {
+    /// The paths by their position in `paths`, for what follows them.
+    pub fn numbered_paths(&self) -> Paths {
+        self.paths.iter().map(|named| named.path.clone()).collect()
+    }
+
     /// The models that belong to a mover, a position in `movers`.
     pub fn models_of(&self, mover: usize) -> impl Iterator<Item = &PlacedModel> {
         let models = self.models.iter();

@@ -11,8 +11,10 @@ use map_api::{Liquid, MAX_COORDINATE, Map, MapError};
 
 mod carrying;
 mod motion;
+mod pose;
 pub use carrying::{MAX_CARRIED_SIZE, carried_place, carried_reach};
-pub use motion::Motion;
+pub use motion::{Faces, Follow, Line, Motion, Turn, Way};
+pub use pose::Pose;
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
 /// at one inch a unit.
@@ -167,17 +169,17 @@ pub trait Physics {
     /// stand on them, or on the head of someone who does, come along, and players in
     /// the way are pushed. If one of them has no room, nothing moves and this returns false.
     ///
-    /// `mover` is a position in `Map::movers`, and places are distances from
+    /// `mover` is a position in `Map::movers`, and poses are relative to
     /// where the map puts them. Unknown movers are ignored.
-    fn move_mover(&mut self, mover: usize, to: Vec3, players: &mut [&mut PlayerState]) -> bool;
+    fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool;
 
     /// The first shape in the way of the box around a mover, on the way from
-    /// `place` by `by`. Its own shapes, those of `without` and players are not in the
+    /// `pose` by `by`. Its own shapes, those of `without` and players are not in the
     /// way. As with `sweep`, the normal is zero if it starts inside something.
     fn sweep_mover(
         &self,
         mover: usize,
-        place: Vec3,
+        pose: Pose,
         by: Vec3,
         without: Option<usize>,
     ) -> Option<Contact>;
@@ -189,13 +191,13 @@ pub trait Physics {
     fn water(&self, point: Vec3) -> Option<WaterHere>;
 
     /// Puts a mover somewhere without touching any player.
-    fn place_mover(&mut self, mover: usize, to: Vec3);
+    fn place_mover(&mut self, mover: usize, to: Pose);
 
     /// Says where a mover was `seconds` ago. Whoever leaves it keeps its speed, and
     /// whoever lands on it slides until they have the same. It counts until the mover
     /// goes elsewhere, so say it for every mover after each step, also for those that
     /// have stopped.
-    fn set_before(&mut self, mover: usize, before: Vec3, seconds: f32);
+    fn set_before(&mut self, mover: usize, before: Pose, seconds: f32);
 
     /// Whether the player stands on the head of someone with this box around them.
     fn stands_on(&self, player: &PlayerState, below: &Bounds) -> bool;
