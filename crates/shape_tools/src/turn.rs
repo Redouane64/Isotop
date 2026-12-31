@@ -106,8 +106,8 @@ impl ShapeLine<'_> {
             const WAYS: [&str; 4] = ["+x", "+y", "-x", "-y"];
             if let [x, y, z] = way.split(',').collect::<Vec<_>>()[..] {
                 return Some(match to_left {
-                    true => format!("{},{x},{z}", opposite(y)),
-                    false => format!("{y},{},{z}", opposite(x)),
+                    true => format!("{},{x},{z}", negated(y)?),
+                    false => format!("{y},{},{z}", negated(x)?),
                 });
             }
             let i = WAYS.iter().position(|other| *other == way)?;
@@ -152,15 +152,6 @@ impl ShapeLine<'_> {
             edits.extend([(x.clone(), new_x), (y.clone(), new_y)]);
         }
         Some(edits)
-    }
-}
-
-/// The same number with the other sign.
-fn opposite(number: &str) -> String {
-    match number.strip_prefix('-') {
-        Some(rest) => rest.into(),
-        None if number.parse() == Ok(0.0) => number.into(),
-        None => format!("-{}", number.trim_start_matches('+')),
     }
 }
 

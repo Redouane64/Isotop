@@ -739,7 +739,7 @@ fn look_at(project: &Project, text: &str) {
     person.button(MouseButton::Right, false);
     let places = [[500.0, 250.0], [1000.0, 250.0]];
     let mut has_selected = false;
-    for tool in ["Select", "Box", "Cut", "Paint", "Place"] {
+    for tool in ["Select", "Box", "Cut", "Corners", "Paint", "Place"] {
         person.take(tool);
         for [x, y] in places {
             person.point([x + 9.0, y + 9.0]);

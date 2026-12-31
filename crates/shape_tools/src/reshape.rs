@@ -4,17 +4,13 @@
 //! What becomes of a shape when some of its corners move.
 
 use crate::line::ShapeLine;
-use crate::solid::{NEAR, SHORT, Side, Solid, THIN, few_digits, name_again};
+use crate::solid::{NEAR, SHORT, Solid, few_digits, name_again};
 use crate::split::with_comment;
-use glam::{DVec3, Vec3, Vec4};
-use map_api::hull::{MAX_POINTS, faces};
-use map_api::{Brush, MAX_FACES, Paint};
+use glam::{DVec3, Vec3};
+use map_api::hull::MAX_POINTS;
 
-const INSIDE: &str = "A corner would end up inside the shape or on one of its sides, and be lost.";
-const FLAT: &str = "The shape would get flat, or thinner than 1 mm.";
-const SAME: &str = "Two corners would be at the same place. To take one away, cut it off.";
-const MANY_SIDES: &str = "The shape would have more than 32 sides.";
-const OUTSIDE: &str = "The shape can't reach that far.";
+const CLOSE: &str =
+    "Two corners would be closer than 5 mm. Put one exactly on the other, or further off.";
 
 /// Those of a shape that has only one part, which can move its corners.
 pub fn only(mut solids: Vec<Solid>) -> Result<Solid, &'static str> {
@@ -30,8 +26,8 @@ pub fn only(mut solids: Vec<Solid>) -> Result<Solid, &'static str> {
     }
 }
 
-/// The shape and its line after some corners moved, or why they can't. No corner is
-/// ever lost.
+/// The shape and its line after some corners moved, or why they can't. Corners that get
+/// to the place of another one become one with it. No other is ever lost.
 pub fn moved(
     shape: &ShapeLine,
     solid: &Solid,
@@ -49,59 +45,33 @@ pub fn moved(
         let stays = by.cmpeq(DVec3::ZERO) & glam::BVec3::splat(is_written);
         DVec3::select(stays, *old, few_digits(*old + by))
     };
-    let points: Vec<DVec3> = solid.corners.iter().enumerate().map(place).collect();
-    let is_same = |i: &usize| {
-        let mut others = points.iter().enumerate().filter(|(j, _)| j != i);
-        others.any(|(_, p)| p.distance(points[*i]) < SHORT)
-    };
-    if corners.iter().any(is_same) {
-        return Err(SAME);
-    }
-    // As the map format reads them.
-    let read: Vec<DVec3> = points.iter().map(|p| p.as_vec3().as_dvec3()).collect();
-    let faces = faces(&read);
-    if faces.is_empty() {
-        return Err(FLAT);
-    }
-    let mut sides = Vec::new();
-    let mut normals = Vec::new();
-    for (normal, outline) in &faces {
-        let corners = outline.iter();
-        let corners = corners.filter_map(|p| read.iter().position(|other| other == p));
-        let corners: Vec<usize> = corners.collect();
-        let heights = read.iter().map(|p| normal.dot(p - outline[0]));
-        if heights.fold(0.0, f64::min) > -THIN {
-            return Err(FLAT);
+    let mut points: Vec<DVec3> = solid.corners.iter().enumerate().map(place).collect();
+    for &i in corners {
+        let mut others = (0..points.len()).filter(|other| !corners.contains(other));
+        if let Some(other) = others.find(|&other| points[other].distance(points[i]) < SHORT) {
+            if points[other].distance(points[i]) > NEAR {
+                return Err(CLOSE);
+            }
+            points[i] = points[other];
         }
-        let look = solid.nearest_side(&corners, *normal).look.clone();
-        sides.push(Side { corners, look });
-        normals.push(*normal);
     }
-    if (0..points.len()).any(|i| sides.iter().all(|side| !side.corners.contains(&i))) {
-        return Err(INSIDE);
-    }
-    if faces.len() > MAX_FACES {
-        return Err(MANY_SIDES);
-    }
-    let paint = Paint {
-        texture: 0,
-        u: Vec4::ZERO,
-        v: Vec4::ZERO,
-    };
-    let outlines = faces.into_iter().map(|(_, outline)| {
-        let corners = outline.into_iter().map(|p| p.as_vec3());
-        (corners.collect(), paint)
+    let mut joined: Vec<DVec3> = Vec::new();
+    // The new number of each corner.
+    let numbers = points.iter().map(|p| {
+        let known = joined.iter().position(|other| other == p);
+        known.unwrap_or_else(|| {
+            joined.push(*p);
+            joined.len() - 1
+        })
     });
-    Brush::from_outlines(outlines.collect()).map_err(|_| OUTSIDE)?;
-    let new = Solid {
-        corners: points,
-        sides,
-    };
+    let numbers: Vec<usize> = numbers.collect();
+    let points = joined;
+    let (new, normals) = solid.with_corners(points, &numbers)?;
     // What a side is called now, once for each part that it broke into.
     let names = |word: &str| {
         let sides = new.sides.iter().enumerate();
         let same = sides.filter(|(_, side)| side.word() == Some(word));
-        let names = same.map(|(i, _)| name_again(word, i, &normals));
+        let names = same.filter_map(|(i, _)| name_again(word, i, &normals));
         names.collect::<Vec<_>>()
     };
     let text = if let Some((min, max)) = new.as_box().filter(|_| is_written && shape.kind == "box")
@@ -122,7 +92,7 @@ pub fn moved(
     } else {
         let words = match shape.is_turned() && !shape.is_fit() {
             // A hull is never turned, so its textures need other words to stay in place.
-            true => new.side_words(shape),
+            true => new.side_words(shape, &normals),
             false => {
                 let words = shape.with_sides(names).into_iter();
                 words.map(|(_, text)| text).collect()
@@ -135,21 +105,6 @@ pub fn moved(
 }
 
 impl Solid {
-    /// The side that one with these corners comes from: that with most of them, or else
-    /// the one that looks most the same way.
-    fn nearest_side(&self, corners: &[usize], normal: DVec3) -> &Side {
-        let alike = |side: &Side| {
-            let shared = corners.iter().filter(|i| side.corners.contains(i)).count();
-            (shared, self.normal(side).dot(normal))
-        };
-        let more = |a: &&Side, b: &&Side| {
-            let (a, b) = (alike(a), alike(b));
-            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
-        };
-        let side = self.sides.iter().max_by(more);
-        side.expect("a shape has sides")
-    }
-
     /// Its lower and its upper corner, if it is a box along the axes.
     fn as_box(&self) -> Option<(DVec3, DVec3)> {
         let min = self.corners.iter().copied().fold(DVec3::MAX, DVec3::min);
@@ -192,6 +147,7 @@ impl Solid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::solid::{FLAT, INSIDE, OUTSIDE, Side, THIN};
     use map_api::Map;
 
     fn parse(line: &str) -> Result<Map, map_api::MapError> {
@@ -291,6 +247,26 @@ mod tests {
     }
 
     #[test]
+    fn corners_that_meet_become_one() {
+        let line = "box min 0 0 0  max 2 2 2  texture a  on +x b  on +z c  on -y d # e";
+        let right = [[2.0, 0.0, 2.0], [2.0, 2.0, 2.0]];
+        let wedge = move_all(line, &right, [-2.0, 0.0, 0.0]).unwrap();
+        let expected = "hull  at 2 0 0  at 2 2 0  at 0 2 2  at 0 0 2  at 0 2 0  at 0 0 0  \
+                        texture a  on 0.7,0,0.7 b  on -y d # e";
+        let sorted = |line: &str| {
+            let mut parts: Vec<_> = line.split("  ").map(String::from).collect();
+            parts.sort();
+            parts
+        };
+        assert_eq!(sorted(&wedge), sorted(expected), "{wedge}");
+        // A single one, and then the last that is left of the slope.
+        let tip = move_all(&wedge, &[[0.0, 2.0, 2.0]], [0.0, -2.0, 0.0]).unwrap();
+        assert_eq!(tip.matches(" at ").count(), 5, "{tip}");
+        let flat = move_all(&tip, &[[0.0, 0.0, 2.0]], [0.0, 0.0, -2.0]);
+        assert_eq!(flat, Err(FLAT));
+    }
+
+    #[test]
     fn a_shape_that_is_turned_stays_in_its_place() {
         let line = "box min 0 0 0  max 2 2 2  texture a  turn 90  on +x b  shift 0.25 0";
         let moved = move_all(line, &[[2.0, 2.0, 2.0]], [0.0, 0.0, 1.0]).unwrap();
@@ -314,10 +290,11 @@ mod tests {
             (&top[..1], [-1.5, -1.5, -1.5], INSIDE),
             // On the edge that is left of the top.
             (&top[..1], [-1.0, -1.0, 0.0], INSIDE),
-            (&top[..], [0.0, 0.0, -1.9995], SAME),
+            (&top[..], [0.0, 0.0, -1.9995], CLOSE),
+            (&top[..], [0.0, 0.0, -2.0], FLAT),
             (&top[..], [0.5, 0.0, -2.0], FLAT),
             (&top[..], [0.5, 0.5, -1.9995], FLAT),
-            (&top[..2], [-2.0, 0.0, 0.0], SAME),
+            (&top[..2], [-1.996, 0.0, 0.0], CLOSE),
             (&top[..1], [2000.0, 0.0, 0.0], OUTSIDE),
         ] {
             assert_eq!(move_all(line, corners, by), Err(why), "{corners:?} {by:?}");
@@ -385,6 +362,12 @@ mod tests {
                     }
                     let mut expected = old.corners.clone();
                     corners.iter().for_each(|&i| expected[i] += by);
+                    // Those that meet become one.
+                    for i in (0..expected.len()).rev() {
+                        if expected[..i].iter().any(|p| near(p, &expected[i])) {
+                            expected.remove(i);
+                        }
+                    }
                     // What the map format makes of the same corners.
                     let points = expected
                         .iter()

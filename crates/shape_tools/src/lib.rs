@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, one selects and changes shapes, one cuts them, one moves their corners, and one gives them and their
-//! sides another texture.
+//! boxes, one selects and changes shapes, one cuts them, one moves their corners, and
+//! one gives them and their sides another texture.
 
 mod aim;
 mod boxes;

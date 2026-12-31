@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Selects shapes, water and ladders, moves them, resizes, copies, turns, hollows and deletes them. What
-//! has only a mark, such as a light, can be moved, copied and deleted, and so can several
-//! things at once.
+//! Selects shapes, water and ladders, moves them, resizes, copies, turns, hollows and
+//! deletes them. What has only a mark, such as a light, can be moved, copied and deleted,
+//! and so can several things at once.
 
 use crate::aim::{Surface, Target, box_edges, brushes, edges, targets};
 use crate::group::{bounds, copies};

@@ -4,11 +4,11 @@
 //! A convex shape as its corners and sides, whatever statement made it: read from the
 //! map, changed, and written as a `hull`.
 
-use crate::aim::brushes;
+use crate::aim::{NO_PAINT, brushes};
 use crate::line::{ShapeLine, number, tidy};
 use glam::{DVec3, DVec4, Vec3};
-use map_api::hull::MAX_POINTS;
-use map_api::{Brush, Map, Paint, paint_axes};
+use map_api::hull::{MAX_POINTS, faces};
+use map_api::{Brush, MAX_FACES, Map, Paint, paint_axes};
 use std::f64::consts::PI;
 
 /// Corners this close to a plane are on it, in metres.
@@ -27,6 +27,12 @@ const AXES: [(&str, DVec3); 6] = [
     ("+z", DVec3::Z),
     ("-z", DVec3::NEG_Z),
 ];
+
+pub const INSIDE: &str =
+    "A corner would end up inside the shape or on one of its sides, and be lost.";
+pub const FLAT: &str = "The shape would get flat, or thinner than 1 mm.";
+pub const MANY_SIDES: &str = "The shape would have more than 32 sides.";
+pub const OUTSIDE: &str = "The shape can't reach that far.";
 
 #[derive(Clone)]
 pub struct Solid {
@@ -211,21 +217,70 @@ impl Solid {
                 "Too close to a corner of the shape. Cut right through it, or further off.",
             );
         }
-        // Rounded, it must still be a shape.
-        let mut solid = self.clone();
-        solid.corners.iter_mut().for_each(|p| *p = few_digits(*p));
-        let paint = Paint {
-            texture: 0,
-            u: glam::Vec4::ZERO,
-            v: glam::Vec4::ZERO,
-        };
-        let outlines = solid.sides.iter().map(|side| {
-            let corners = solid.points(side).map(|p| p.as_vec3());
-            (corners.collect(), paint)
-        });
-        Brush::from_outlines(outlines.collect())
+        let corners = self.corners.iter().map(|p| few_digits(*p)).collect();
+        let numbers: Vec<usize> = (0..self.corners.len()).collect();
+        let (new, normals) = self
+            .with_corners(corners, &numbers)
             .map_err(|_| "A part would be too thin, or have too many sides. Cut elsewhere.")?;
-        Ok(shape.as_hull(&solid.corner_words(), &solid.side_words(shape)))
+        Ok(shape.as_hull(&new.corner_words(), &new.side_words(shape, &normals)))
+    }
+
+    /// The shape that the map format makes of other corners, and where its sides look.
+    /// Each has the look of the side that it comes from. `numbers` are the new ones of
+    /// the old corners.
+    pub fn with_corners(
+        &self,
+        corners: Vec<DVec3>,
+        numbers: &[usize],
+    ) -> Result<(Self, Vec<DVec3>), &'static str> {
+        // As the map format reads them.
+        let read: Vec<DVec3> = corners.iter().map(|p| p.as_vec3().as_dvec3()).collect();
+        let faces = faces(&read);
+        if faces.is_empty() {
+            return Err(FLAT);
+        }
+        if faces.len() > MAX_FACES {
+            return Err(MANY_SIDES);
+        }
+        let (mut sides, mut normals) = (Vec::new(), Vec::new());
+        for (normal, outline) in &faces {
+            let heights = read.iter().map(|p| normal.dot(p - outline[0]));
+            if heights.fold(0.0, f64::min) > -THIN {
+                return Err(FLAT);
+            }
+            let corners = outline.iter();
+            let corners = corners.filter_map(|p| read.iter().position(|other| other == p));
+            let corners: Vec<usize> = corners.collect();
+            let look = self.nearest_side(&corners, *normal, numbers).look.clone();
+            sides.push(Side { corners, look });
+            normals.push(*normal);
+        }
+        let is_lost = |i| sides.iter().all(|side| !side.corners.contains(&i));
+        if (0..corners.len()).any(is_lost) {
+            return Err(INSIDE);
+        }
+        let outlines = faces.into_iter().map(|(_, outline)| {
+            let corners = outline.into_iter().map(|p| p.as_vec3());
+            (corners.collect(), NO_PAINT)
+        });
+        Brush::from_outlines(outlines.collect()).map_err(|_| OUTSIDE)?;
+        Ok((Self { corners, sides }, normals))
+    }
+
+    /// The side that one with these corners comes from: that with most of them, or else
+    /// the one that looks most the same way. `numbers` are the new ones of the corners.
+    fn nearest_side(&self, corners: &[usize], normal: DVec3, numbers: &[usize]) -> &Side {
+        let alike = |side: &Side| {
+            let is_shared = |new: &&usize| side.corners.iter().any(|&i| numbers[i] == **new);
+            let shared = corners.iter().filter(is_shared).count();
+            (shared, self.normal(side).dot(normal))
+        };
+        let more = |a: &&Side, b: &&Side| {
+            let (a, b) = (alike(a), alike(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        };
+        let side = self.sides.iter().max_by(more);
+        side.expect("a shape has sides")
     }
 
     /// What the text has to say about the corners.
@@ -237,26 +292,27 @@ impl Solid {
         corners.collect()
     }
 
-    /// What the text has to say about single sides.
-    pub fn side_words(&self, shape: &ShapeLine) -> String {
-        let normals: Vec<DVec3> = self.sides.iter().map(|side| self.normal(side)).collect();
+    /// What the text has to say about single sides, which look the way of `normals`.
+    pub fn side_words(&self, shape: &ShapeLine, normals: &[DVec3]) -> String {
         let mut text = String::new();
         for (i, side) in self.sides.iter().enumerate() {
             let Some(look) = &side.look else {
                 continue;
             };
-            let name = || side_name(i, &normals);
+            let Some(name) = side_name(i, normals) else {
+                continue;
+            };
             if shape.texture() != Some(&look.texture) {
-                text += &format!("  on {} {}", name(), look.texture);
+                text += &format!("  on {name} {}", look.texture);
             }
             let Some((tile, shift)) = self.lined_up(side, normals[i], look, shape) else {
                 continue;
             };
             if let Some(tile) = tile {
-                text += &format!("  tile-on {} {}", name(), number(tile));
+                text += &format!("  tile-on {name} {}", number(tile));
             }
             if let Some([u, v]) = shift {
-                text += &format!("  shift-on {} {} {}", name(), number(u), number(v));
+                text += &format!("  shift-on {name} {} {}", number(u), number(v));
             }
         }
         text
@@ -333,29 +389,29 @@ fn around(all: &[DVec3], mut corners: Vec<usize>, normal: DVec3) -> Vec<usize> {
 }
 
 /// What a `hull` calls one of its sides: the shortest name that is clearly nearer to it
-/// than to any other.
-fn side_name(side: usize, normals: &[DVec3]) -> String {
+/// than to any other. None if another looks almost exactly the same way.
+fn side_name(side: usize, normals: &[DVec3]) -> Option<String> {
     let normal = normals[side];
     let others = normals.iter().enumerate().filter(|(i, _)| *i != side);
     let nearest = others.map(|(_, other)| other.distance(normal));
     let reach = (nearest.fold(f64::MAX, f64::min) / 3.0).min(NEAR_SIDE);
     let axis = AXES.iter().find(|(_, axis)| axis.distance(normal) < reach);
     if let Some((name, _)) = axis {
-        return (*name).into();
+        return Some((*name).into());
     }
     let rounded = |digits: i32| {
         let scale = 10f64.powi(digits);
         (normal * scale).round() / scale
     };
     let is_clear = |way: &DVec3| way.normalize_or_zero().distance(normal) < reach;
-    let short = (1..5).map(rounded).find(is_clear);
-    let way = short.unwrap_or_else(|| rounded(5));
-    way.to_array().map(number).join(",")
+    // As many digits as `number` writes.
+    let way = (1..=6).map(rounded).find(is_clear)?;
+    Some(way.to_array().map(number).join(","))
 }
 
 /// The word that a side has already, if that still means it and no other. Otherwise
 /// another one.
-pub fn name_again(word: &str, side: usize, normals: &[DVec3]) -> String {
+pub fn name_again(word: &str, side: usize, normals: &[DVec3]) -> Option<String> {
     let axis = AXES.iter().find(|(name, _)| *name == word);
     let numbers: Option<Vec<f64>> = word.split(',').map(|n| n.parse().ok()).collect();
     let way = match (axis, numbers.as_deref()) {
@@ -368,7 +424,7 @@ pub fn name_again(word: &str, side: usize, normals: &[DVec3]) -> String {
     let is_clear =
         off < 2.0 * NEAR_SIDE && others.all(|(_, other)| other.distance(way) > 2.0 * off + NEAR);
     match is_clear {
-        true => word.into(),
+        true => Some(word.into()),
         false => side_name(side, normals),
     }
 }
@@ -438,7 +494,7 @@ mod tests {
         }
     }
 
-    const SHAPES: [&str; 11] = [
+    const SHAPES: [&str; 12] = [
         "box min -2 -1 0.1  max 2 1.3 3  texture a",
         "box min -2 -1 0  max 2 1 3  texture a  turn 33 pitch 12 roll -70",
         "wedge min -1 -1 0  max 1 1 2  rises +x  texture a  tile 0.7",
@@ -450,6 +506,11 @@ mod tests {
         "sphere min -1 -1 -1  max 1 1 2  texture a",
         "arch min -3 -3 0  max 3 3 1  texture a  from 10 to 200  thickness 0.4",
         "arch min -3 -3 0  max 3 3 6  texture a  along y  from 0 to 180  thickness 0.4  sides 5",
+        // Walls that look almost the same way.
+        "hull at 1 0 0 at 0.9909 0.0086 0.9973 at 0.6235 0.7818 0 at 0.6235 0.7818 1 \
+         at -0.2225 0.9749 0 at -0.2213 0.9687 0.9924 at -0.901 0.4339 0 at -0.8865 0.4619 1.0293 \
+         at -0.901 -0.4339 0 at -0.901 -0.4339 1 at 0.6235 -0.7818 0 at 0.6235 -0.7818 1  texture a  \
+         on 0.903,0.429,0.005 b  on 0.901,0.434,0 c  on 0.223,0.975,0 d  on 0.216,0.976,0.006 e",
     ];
 
     #[test]
@@ -585,7 +646,7 @@ mod tests {
     fn a_side_has_a_short_name_that_means_no_other() {
         let name = |ways: &[[f64; 3]]| {
             let ways: Vec<_> = ways.iter().map(|w| DVec3::from(*w).normalize()).collect();
-            side_name(0, &ways)
+            side_name(0, &ways).unwrap()
         };
         assert_eq!(name(&[[0.0, 0.0001, -1.0], [1.0, 0.0, 0.0]]), "-z");
         assert_eq!(name(&[[1.0, 0.0, 1.0], [1.0, 0.0, 0.0]]), "0.7,0,0.7");

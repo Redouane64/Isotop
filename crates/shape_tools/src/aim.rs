@@ -8,6 +8,13 @@ use glam::{Vec3, Vec4};
 use map_api::{Brush, Face, MAX_COORDINATE, Map, Paint, Volume, under_water};
 use std::collections::HashSet;
 
+/// Of shapes that only a tool needs.
+pub const NO_PAINT: Paint = Paint {
+    texture: 0,
+    u: Vec4::ZERO,
+    v: Vec4::ZERO,
+};
+
 /// All shapes that never move, and then those of entities.
 pub fn brushes(map: &Map) -> impl Iterator<Item = &Brush> {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
@@ -214,12 +221,7 @@ fn waters(map: &Map, mouse: &Mouse) -> impl Iterator<Item = Hit> {
 /// The space of a ladder, which nothing shows but its mark. So in 3D it comes after
 /// everything else.
 fn ladder(volume: &Volume, mouse: &Mouse) -> Option<Hit> {
-    let paint = Paint {
-        texture: 0,
-        u: Vec4::ZERO,
-        v: Vec4::ZERO,
-    };
-    let hit = hit(&volume.shape(paint)?, volume.line?, mouse)?;
+    let hit = hit(&volume.shape(NO_PAINT)?, volume.line?, mouse)?;
     let size = match mouse.at {
         At::Flat { .. } => hit.size,
         At::Ray { .. } => f32::INFINITY,

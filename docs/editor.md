@@ -350,11 +350,13 @@ A box stays a `box` while it can. Everything else becomes a [`hull`](maps.md#cur
 - A side with a [texture, size or shift of its own](maps.md#textures-of-single-sides) keeps them, and the line then calls it by where it looks now. If it is no longer flat, it breaks into two, and both get them. If nothing is left of it, they are gone.
 - What was round or had a `turn`, `pitch` or `roll` changes as with a [cut](#cut-at-any-angle).
 
-No corner ever gets lost. If one would end up inside the shape, on one of its sides or at the place of another corner, the bottom of the window says so while you drag, the old outline stays, and letting go changes nothing. The same goes for a shape that would get flat. Spheres, most arches and shapes with more than 32 corners can't move theirs at all; give a cylinder 16 `sides` or fewer.
+Drop a corner exactly on another one to make one of both. So a box becomes a wedge if you drag an upper corner onto the other one in a 2D view. Only undo takes them apart again.
+
+No other corner ever gets lost. If one would end up inside the shape, on one of its sides or closer than 5 mm to another corner, the bottom of the window says so while you drag, the old outline stays, and letting go changes nothing. The same goes for a shape that would get flat. Spheres, most arches and shapes with more than 32 corners can't move theirs at all; give a cylinder 16 `sides` or fewer.
 
 ### Water and ladders
 
-The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
+The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
 
 - **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
 - **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
@@ -367,7 +369,7 @@ In the 3D view, a click selects them in this order, and another click at the sam
 
 In a 2D view, you can click them anywhere, and the smallest comes first, as with shapes. Use one to change how high or deep they are.
 
-Turning also turns the `facing` of a ladder and the `current` of water. They can't be saved in a [group](maps.md#groups) yet. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
+Turning also turns the `facing` of a ladder and the `current` of water. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
 
 **Paint** gives water another texture when you click its surface, and **Size** changes its `tile`. To paint the bottom, fly below the surface.
 

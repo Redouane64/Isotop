@@ -7,7 +7,7 @@ use crate::aim::{Surface, aimed_at, closest, hits, way};
 use crate::line::{ShapeLine, tidy};
 use crate::reshape::{moved, only};
 use crate::select::outline;
-use crate::solid::Solid;
+use crate::solid::{NEAR, Solid};
 use crate::{COLOR, GROUP, Shared, numbers};
 use editor_api::egui::{Color32, Ui};
 use editor_api::{Action, At, Handle, Icon, Line, Mouse, Open, Request, Tool};
@@ -34,7 +34,8 @@ impl Chosen {
     /// Their numbers. None are chosen once the shape has changed.
     fn corners(&self, text: &str, solid: &Solid) -> Vec<usize> {
         let all = solid.corners.iter().enumerate();
-        let chosen = all.filter(|(_, p)| self.text == text && self.places.contains(p));
+        let is_near = |p: &DVec3| self.places.iter().any(|place| place.distance(*p) < NEAR);
+        let chosen = all.filter(|(_, p)| self.text == text && is_near(p));
         chosen.map(|(i, _)| i).collect()
     }
 }
@@ -117,9 +118,17 @@ impl Hold {
     }
 }
 
-/// What a drag makes of a shape: its line, and the shape and its new text, or None while
-/// it is as before.
-type Dragged = (usize, Option<(Solid, String)>);
+/// What a drag makes of a shape in this line. None while it is as before.
+type Dragged = (usize, Option<New>);
+
+struct New {
+    solid: Solid,
+    text: String,
+    /// Where the corners in the hand are now.
+    places: Vec<DVec3>,
+    /// Whether some of them met others.
+    has_joined: bool,
+}
 
 const NOTHING: &str = "Click a shape to select it. Then drag one of its corners or edges.";
 const CHANGED: &str = "Someone else changed the shape meanwhile. Drag it again.";
@@ -150,7 +159,13 @@ impl CornersTool {
         if by == DVec3::ZERO {
             return Ok((line, None));
         }
-        let new = moved(&shape, &solid, &hold.all, by)?;
+        let (new, text) = moved(&shape, &solid, &hold.all, by)?;
+        let new = New {
+            places: hold.all.iter().map(|i| solid.corners[*i] + by).collect(),
+            has_joined: new.corners.len() < solid.corners.len(),
+            solid: new,
+            text,
+        };
         Ok((line, Some(new)))
     }
 
@@ -243,6 +258,9 @@ impl Tool for CornersTool {
                     let grid = shared.grid;
                     format!("Drag further. Corners go to the grid of {grid} m.")
                 }
+                Ok((_, Some(new))) if new.has_joined => {
+                    "Let go to make one of the corners that meet here.".into()
+                }
                 Ok(_) => {
                     let by = numbers(hold.by(&shared).as_vec3()).join(" ");
                     match hold.all.len() {
@@ -297,11 +315,11 @@ impl Tool for CornersTool {
                 match self.change(&shared, open, &hold) {
                     Err(why) => self.refusal = Some(why),
                     Ok((_, None)) => {}
-                    Ok((line, Some((solid, text)))) => {
+                    Ok((line, Some(New { text, places, .. }))) => {
                         // Those that were chosen before stay so.
-                        let places = hold.all.iter().filter(|_| hold.is_chosen);
+                        let places = places.into_iter().filter(|_| hold.is_chosen);
                         self.chosen = Chosen {
-                            places: places.map(|i| solid.corners[*i]).collect(),
+                            places: places.collect(),
                             text: text.clone(),
                         };
                         if let Some(bounds) = ShapeLine::new(&text).and_then(|new| new.bounds()) {
@@ -322,7 +340,7 @@ impl Tool for CornersTool {
         let mut add = |ends| lines.push(Line { ends, color: COLOR });
         let change = self.dragged().map(|hold| self.change(&shared, open, hold));
         match change {
-            Some(Ok((_, Some((solid, _))))) => solid.outline().for_each(add),
+            Some(Ok((_, Some(new)))) => new.solid.outline().for_each(add),
             _ => outline(map, found).for_each(&mut add),
         }
     }
@@ -511,6 +529,31 @@ mod tests {
         assert_eq!(line, "box min 0 0.1 0  max 2.5 2 1  texture a");
         let says = hand.drag(flat(2.5, 1.0), flat(2.7, 1.0), false);
         assert!(says.unwrap_err().starts_with("Drag a corner"));
+    }
+
+    #[test]
+    fn a_corner_that_is_dropped_on_another_one_joins_it() {
+        let mut hand = Hand::new(BOX);
+        // From the front, with the corners behind them.
+        let front = |x, z| At::Flat {
+            point: Vec3::new(x, 0.0, z),
+            along: 1,
+        };
+        hand.drag(front(2.0, 1.0), front(0.1, 1.0), false).unwrap();
+        let expected = [[0.0; 3], [0.0, 0.0, 1.0], [0.0, 2.0, 0.0], [0.0, 2.0, 1.0]];
+        let corners = hand.corners();
+        assert_eq!(corners[..4], expected);
+        assert_eq!(corners[4..], [[2.0, 0.0, 0.0], [2.0, 2.0, 0.0]]);
+    }
+
+    #[test]
+    fn corners_off_the_grid_stay_chosen_after_a_move() {
+        let mut hand = Hand::new("box min 0 0.33333 0  max 2 2 1  texture a");
+        let click = hand.drag(flat(2.0, 0.33333), flat(2.0, 0.33333), false);
+        assert!(click.unwrap_err().starts_with("Drag a corner"));
+        hand.drag(flat(2.0, 0.33333), flat(3.0, 0.33333), false)
+            .unwrap();
+        assert_eq!(hand.moving(), 2);
     }
 
     #[test]
