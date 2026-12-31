@@ -34,17 +34,17 @@ Games choose their [keys](controls.md), [menus](menus.md) and [settings](setting
 | Controls | Keys that players can change, and a memory of what they chose | The names of its actions, their usual keys and what they do |
 | Settings | Basics such as volume and mouse sensitivity, and a place to keep values | Which ones players see, and settings of its own |
 | Saved games | The state of the world and its players, written and read safely | When to save, what else to keep, and what happens next |
-| Rules | Movement, collision, entities, events, functions for scripts | Goals, scores and story, and which enemies and weapons there are |
+| Rules | Movement, collision, entities, events, functions for scripts | Goals, scores and story, and whether there are enemies, weapons or health at all |
 
 To find out where something belongs, ask: would a very different game, such as a puzzle or a race, have to change the engine to get rid of this, or to do it another way? Then it belongs in the project.
 
 - **No names from a game in the engine.** It should have no main menu, no map that must have a certain name and no key that always means the same. A project names them.
-- **Ready-made parts are optional.** Doors, buttons and weapons are modules or files. A game uses them, replaces them or leaves them out.
+- **Ready-made parts are optional.** Doors, lifts and buttons are a module. A game uses it, replaces it or leaves it out.
 - **Maps can differ too.** One project can hold maps with their own gameplay, menus and controls. What the project chooses holds for all its maps, unless one of them chooses something else.
-- **Examples live outside of the engine**, in `examples`, for games to copy and change.
+- **Examples live outside of the engine**, in `examples`, for games to copy and change. That is where [weapons](weapons.md) are: scripts make them from tools that a game without weapons needs too, such as items, blows and things that fly.
 - **Without a choice of the game, less happens.** A project without menus opens its first map at once, and one that never saves has no saved games.
 
-Some older parts don't follow this yet, such as weapons, the display of the ammunition and the name `models/player.glb`. The crosshair is the engine's too, but a game can [hide it](projects.md#choices-for-all-maps-or-one) and draw its own. New work must, and changes to those parts should bring them closer.
+Some older parts don't follow this yet, such as the name `models/player.glb` and the ways to move that its animations are named after. The crosshair is the engine's too, but a game can [hide it](projects.md#choices-for-all-maps-or-one) and draw its own. New work must, and changes to those parts should bring them closer.
 
 ## Programs
 
@@ -68,7 +68,7 @@ flowchart TD
     server["<b>Dedicated server</b><br/>Its own list of modules, with no graphics, audio or window"]
     backends["<b>Backends</b><br/>Renderer, audio output, window and input"]
     view["<b>Game view</b><br/>Camera, HUD, effects, sounds, movement prediction"]
-    rules["<b>Game rules</b><br/>Weapons, enemies, triggers, scripts"]
+    rules["<b>Game rules</b><br/>Entities, doors, triggers, scripts"]
     interfaces["<b>Interfaces</b><br/>Render, audio, platform"]
     core["<b>Engine core</b><br/>World, entities, module list, interfaces for physics, scripts, network and file formats"]
     client --> backends --> interfaces
@@ -81,7 +81,7 @@ Isotope Editor and Game · Two programs, each assembled from a list of modules. 
 Dedicated server · Its own list of modules, with · no graphics, audio or window.\
 Backends · Renderer: OpenGL, CPU · Later: Direct3D 11, Metal · Audio output · Window and input\
 Game view · First and third person camera · HUD, effects, sounds · Movement prediction\
-Game rules · Weapons, enemies, triggers · Shared by all programs · Extended with Luau scripts\
+Game rules · Entities, doors, triggers · Shared by all programs · Extended with Luau scripts\
 Interfaces · Render: meshes, textures, materials, camera · Audio: sounds, positions, volume · Platform: window size, keys, mouse, time\
 Engine core · World, entities, module list · Interfaces for physics, scripts, · network and file formats
 
@@ -240,7 +240,7 @@ There are four ways to extend Isotope, from the safest to the most powerful.
 | Way | Good for | Runs as | Can come from a server |
 | --- | --- | --- | --- |
 | Content | Maps, models, sounds, textures | Checked data | Yes |
-| Luau scripts | Game rules, weapons, triggers, HUD | Sandboxed script | Yes |
+| Luau scripts | Game rules, items, triggers, HUD | Sandboxed script | Yes |
 | WebAssembly plugins | Heavier logic such as AI or map generators | Sandboxed module | No, installed by the player |
 | Rust modules | Renderers, audio, platforms, whole games | Native code, built in | Never |
 
@@ -260,7 +260,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Moving objects | Push, pull, carry and throw | [Built](maps.md#things-to-push-and-carry) |
 | Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders, water and swimming built; the rest planned |
 | Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
-| Damage | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | Planned |
+| Examples of damage, built from scripts | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | [Weapons and explosions built](weapons.md); health and pickups planned |
 | Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
 | Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | Planned |
 
@@ -275,7 +275,7 @@ A camera is a module behind the interface in `camera_api`. For every picture, it
 - **Only the picture changes.** The server knows nothing of the camera, and the player hears with their own ears.
 - **Walls.** The camera is a box of 30 cm on an arm. The physics says how far it can go, so it stays out of all that players can't walk through. A wall in the way shortens the arm at once. Afterwards it gets longer slowly.
 - **No jumps.** The arm also looks to its sides and at where the player will be soon, and gets shorter before a corner is in the way. Someone who starts to run right beside a corner can still make it jump, because the other choice is to show the inside of the wall.
-- **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. The same happens while the player fires a weapon.
+- **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. The same happens while the player holds an item with a [script](item-scripts.md) and presses one of the game's own keys.
 
 ## Models and animation from Blender
 
@@ -322,7 +322,7 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Layers:** reload with the upper body while the legs keep running.
 - **Aiming:** bend the spine towards the target.
 - **Sharing:** characters with the same skeleton share animations.
-- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. It can also [judge a shot by what the shooter saw](multiplayer-security.md#shots-at-what-a-player-saw). [Weapons](weapons.md) do that.
+- **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. Scripts can also ask [what a player aimed at, as they saw it](multiplayer-security.md#shots-at-what-a-player-saw), with [`player_trace`](script-functions.md#player_trace).
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
@@ -460,7 +460,7 @@ The first version catches failures in our own Rust code. A crash inside a graphi
 3. **Movement:** walk around it with Half-Life-style movement and collision.
 4. **Networking:** connect two players to a dedicated server, with the game and server each built as one executable. This completes the first milestone.
 5. **Isotope Editor:** edit maps visually, import Blender models with skeletons and animations, play-test, share packages and export a game. Its commands for coding agents are built alongside each feature, starting with the first milestone.
-6. **Game systems:** audio, animation blending and layers, Luau scripts, weapons and enemies.
+6. **Game systems:** audio, animation blending and layers, Luau scripts, items and what else games need to build enemies and weapons.
 7. **Plugins:** sandboxed WebAssembly.
 
 The first map is written as text, by hand or by a coding agent, because the visual editor comes after the first milestone.
