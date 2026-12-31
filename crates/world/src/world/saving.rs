@@ -126,10 +126,12 @@ impl World {
             w.option(entity.noticed.arrival, Writer::motion);
             w.present(&entity.noticed.touching);
             w.present(&entity.noticed.riding);
-            w.count(entity.shots.len());
-            for (by, damage) in &entity.shots {
-                w.player(*by);
-                w.f32(damage.min(f32::MAX));
+            for list in [&entity.shots, &entity.strikes] {
+                w.count(list.len());
+                for (by, damage) in list {
+                    w.player(*by);
+                    w.f32(damage.min(f32::MAX));
+                }
             }
             // How many of the hits it has not heard of.
             w.u64(self.player_hits.count - entity.hits_heard);
@@ -394,9 +396,11 @@ impl World {
         entity.noticed.arrival = r.option(Reader::motion)?;
         entity.noticed.touching = r.present()?;
         entity.noticed.riding = r.present()?;
-        entity.shots = r.list(|r| Ok((r.player()?, r.damage()?)))?;
-        if entity.shots.len() > MAX_SHOOTERS {
-            return Err(Error::BadSave("an entity was hit by too many players"));
+        for list in [&mut entity.shots, &mut entity.strikes] {
+            *list = r.list(|r| Ok((r.player()?, r.damage()?)))?;
+            if list.len() > MAX_SHOOTERS {
+                return Err(Error::BadSave("an entity was hit by too many players"));
+            }
         }
         // Until the caller turns it around.
         entity.hits_heard = r.u64()?;

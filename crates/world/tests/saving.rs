@@ -194,6 +194,7 @@ fn what_waits_for_logic_still_waits() {
     before.press(a, PLAYER).unwrap();
     before.release(a).unwrap();
     before.mark_changed(a).unwrap();
+    before.strike(a, 3.0, Vec3::ZERO, None);
 
     let mut after = restored(&before.save());
     // Everything is told once, before or after it was saved.
@@ -205,6 +206,9 @@ fn what_waits_for_logic_still_waits() {
         assert_eq!(after.take_release(a), Ok(is_new));
         assert_eq!(after.take_blocked(a), Ok(is_new));
         assert_eq!(after.take_change(a), Ok(is_new));
+        let blow = is_new.then_some((None, 3.0));
+        assert_eq!(after.take_shot(a), Ok(blow));
+        assert_eq!(after.take_strike(a), Ok(blow));
         after.body_mut(a).unwrap().blocked = false;
         after = restored(&after.save());
     }
