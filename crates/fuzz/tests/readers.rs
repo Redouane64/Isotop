@@ -24,6 +24,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to music_ogg::Music",
     ),
     (
+        "audio_mixer::player::Player::start",
+        "only waits until the game uses it",
+    ),
+    (
         "audio_mixer::source::Source::read",
         "leaves the file to music_ogg::Music",
     ),
