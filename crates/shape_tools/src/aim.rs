@@ -65,8 +65,13 @@ pub fn hits<'a>(map: &'a Map, mouse: &Mouse) -> Vec<Hit<'a>> {
     let (from, direction, reach) = match mouse.at {
         At::Ray { from, direction } => (from, direction, 0.0),
         At::Flat { point, along } => {
-            let axis = Vec3::AXES[along];
-            (point + axis * 2.0 * MAX_COORDINATE, -axis, mouse.reach)
+            // From above and from the right, but the front is towards -Y.
+            let out = if along == 1 {
+                Vec3::NEG_Y
+            } else {
+                Vec3::AXES[along]
+            };
+            (point + out * 2.0 * MAX_COORDINATE, -out, mouse.reach)
         }
     };
     let mut hits: Vec<Hit> = brushes(map)
@@ -153,4 +158,27 @@ pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
         end[axis] = max[axis];
         [start, end]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::Action;
+
+    #[test]
+    fn a_2d_view_shows_the_side_that_faces_it() {
+        let map = "isotope-map 1\nspawn at 0 0 0\nbox min 0 0 0 max 2 2 2 texture a";
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        // With X or Y to the right and Z or Y up, from the right, the front and above.
+        for (along, side) in [(0, "+x"), (1, "-y"), (2, "+z")] {
+            let mut point = Vec3::ONE;
+            point[along] = 0.0;
+            let mouse = Mouse {
+                action: Action::Move,
+                at: At::Flat { point, along },
+                reach: 0.1,
+            };
+            assert_eq!(hits(&map, &mouse)[0].face.side, Some(side));
+        }
+    }
 }
