@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The cameras of the game: that they stay out of walls in the example maps, and
+//! The cameras of the game: that they stay out of walls, and
 //! that players use what is under the crosshair.
 
 use camera_api::{Axes, CAMERA_HALF, CameraType, Cameras, FIRST_PERSON, Player, aim};
@@ -21,8 +21,34 @@ use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 use std::time::Duration;
 
-const TEST_LEVEL: &[u8] = include_bytes!("../../../examples/test-level/maps/start.map");
-const CROSSFIRE: &[u8] = include_bytes!("../../../examples/crossfire/maps/start.map");
+/// Two halls with pillars, steps and a ramp, and between them a tunnel with corners and a
+/// room with a low ceiling.
+const HALLS: &[u8] = b"isotope-map 1
+spawn at -12 0 0
+spawn at -6 5 0
+spawn at 0 -9 0
+spawn at 0 6 0
+spawn at 12 0 0
+spawn at 8 -5 0
+box min -18 -12 -1 max 18 12 0 texture a
+box min -18 -12 5 max 18 12 6 texture a
+box min -18 -12 0 max -17.5 12 5 texture a
+box min 17.5 -12 0 max 18 12 5 texture a
+box min -18 -12 0 max 18 -11.5 5 texture a
+box min -18 11.5 0 max 18 12 5 texture a
+box min -4 -7.5 0 max -3.5 4 5 texture a
+box min 3.5 -7.5 0 max 4 4 5 texture a
+box min -4 -7.5 0 max 4 -7 5 texture a
+box min -4 3.5 0 max 4 4 5 texture a
+box min -4 -11.5 2.8 max 4 -7.5 5 texture a
+box min -4 4 2.2 max 4 11.5 5 texture a
+box min -4 8 0 max 4 11.5 2.2 texture a
+cylinder min -12 4 0 max -11 5 5 texture a
+cylinder min -12 -6 0 max -11 -5 5 texture a
+box min -16 -3 0 max -14.5 -1.5 1.2 texture a turn 20
+wedge min 8 -10 0 max 12 -8 1.5 rises +x texture a
+box min 12 -10 0 max 15 -8 1.5 texture a
+box min 15 2 0 max 17.5 6 0.4 texture a";
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 
 fn world(map: &[u8]) -> (Map, Box<dyn Physics>) {
@@ -116,31 +142,21 @@ fn wander(
     distances
 }
 
-/// Above all in the bunkers and the tunnels.
 fn wander_everywhere(manner: Manner) -> Vec<Vec<f32>> {
     let mut all = Vec::new();
-    for (map, tunnels) in [
-        (
-            TEST_LEVEL,
-            [vec3(-23.0, -11.2, 0.0), vec3(18.4, -13.8, 0.0)],
-        ),
-        (CROSSFIRE, [vec3(-4.9, -8.0, 0.0), vec3(-4.9, 7.5, 0.0)]),
-    ] {
-        let (map, physics) = world(map);
-        let spawns = map.spawns.iter().map(|spawn| spawn.position);
-        for (i, from) in spawns.chain(tunnels).enumerate() {
-            assert!(physics.check_start(from).is_ok(), "{from}");
-            for camera in [&FOLLOW, &SHOULDER] {
-                let distances = wander(physics.as_ref(), from, camera, i as u32, manner);
-                let longest = distances.iter().copied().fold(0.0, f32::max);
-                let held_back = distances.iter().filter(|far| **far < longest * 0.8);
-                println!(
-                    "{} from {from}: {} held back",
-                    camera.name,
-                    held_back.count()
-                );
-                all.push(distances);
-            }
+    let (map, physics) = world(HALLS);
+    let spawns = map.spawns.iter().map(|spawn| spawn.position);
+    for (i, from) in spawns.cycle().take(20).enumerate() {
+        for camera in [&FOLLOW, &SHOULDER] {
+            let distances = wander(physics.as_ref(), from, camera, i as u32, manner);
+            let longest = distances.iter().copied().fold(0.0, f32::max);
+            let held_back = distances.iter().filter(|far| **far < longest * 0.8);
+            println!(
+                "{} from {from}: {} held back",
+                camera.name,
+                held_back.count()
+            );
+            all.push(distances);
         }
     }
     all

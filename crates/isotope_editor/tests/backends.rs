@@ -308,7 +308,7 @@ box min 0 2 0 max 3 2.2 2.5 texture crate turn 10";
 #[test]
 fn backends_draw_models_the_same() {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
-    let file = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let file = include_bytes!("../../../test-files/models/drum.glb");
     let model = model_gltf::import(file, &registry.take().unwrap()).unwrap();
     let mut first: Option<Image> = None;
     for backend in backends() {
@@ -371,7 +371,7 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
         triangles: triangles.collect(),
     };
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
-    let file = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let file = include_bytes!("../../../test-files/models/drum.glb");
     let drum = model_gltf::import(file, &registry.take().unwrap()).unwrap();
     let model = Model {
         meshes: vec![mesh],
@@ -394,7 +394,7 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
 #[test]
 fn backends_bend_models_the_same() {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
-    let file = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let file = include_bytes!("../../../test-files/models/plant.glb");
     let plant = model_gltf::import(file, &registry.take().unwrap()).unwrap();
     let skeleton = plant.skeleton.as_ref().unwrap();
     let sway = skeleton.animations.iter().find(|a| a.name == "sway");
@@ -450,7 +450,7 @@ fn backends_bend_models_the_same() {
 #[test]
 fn backends_draw_models_between_maps_the_same() {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
-    let file = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let file = include_bytes!("../../../test-files/models/plant.glb");
     let plant = model_gltf::import(file, &registry.take().unwrap()).unwrap();
     let sway = plant.skeleton.as_ref().unwrap();
     let sway = sway.matrices(sway.animations.first(), 0.25);

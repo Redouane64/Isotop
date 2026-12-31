@@ -144,7 +144,7 @@ fn play_with(
     server.set_weapons(weapons.clone());
     let any = ([127, 0, 0, 1], 0).into();
     let transport = network.open(any).unwrap();
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
     let folder = Folder::open(Path::new(folder)).unwrap();
     let mut registry = modules::assemble(&[&sound_wav::WavModule, &music_ogg::OggModule]).unwrap();
     let importers = registry.take().unwrap();

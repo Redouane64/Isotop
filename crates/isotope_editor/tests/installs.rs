@@ -19,10 +19,10 @@ fn write(agent: &Agent, name: &str, text: impl AsRef<[u8]>) {
     fs::write(path, text).unwrap();
 }
 
-/// The player of the example, with a marker in an animation that the text file
+/// The default player, with a marker in an animation that the text file
 /// doesn't name.
 fn player_with_a_marker(name: &str) -> Vec<u8> {
-    let player = include_bytes!("../../../examples/test-level/models/player.glb");
+    let player = include_bytes!("../../../test-files/models/player.glb");
     let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let mut model = model_gltf::import(player, &importers.take().unwrap()).unwrap();
     let animations = &mut model.skeleton.as_mut().unwrap().animations;
