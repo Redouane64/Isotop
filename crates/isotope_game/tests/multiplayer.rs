@@ -601,7 +601,6 @@ fn play_with(
                     other.update(now, STILL).unwrap();
                 }
             })),
-            weapons: Default::default(),
             item_scripts: Default::default(),
         })
         .unwrap();
@@ -855,7 +854,6 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             companion: Some(Box::new(move |now| {
                 server.update(now);
             })),
-            weapons: Default::default(),
             item_scripts: Default::default(),
         })
         .unwrap();

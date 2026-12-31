@@ -104,7 +104,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         transport: Box::new(network.endpoint()),
         server: address,
         companion: None,
-        weapons: Default::default(),
         item_scripts: Default::default(),
     })?;
     let mut others = Vec::new();

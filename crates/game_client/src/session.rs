@@ -11,7 +11,6 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
-use crate::arms::Arms;
 use crate::burst::{Bursts, SeenBurst};
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
@@ -35,7 +34,6 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use weapons::Weapon;
 use world::{Item, ScreenPlace, ScreenText};
 
 const RESEND: Duration = Duration::from_millis(300);
@@ -105,7 +103,6 @@ pub struct Session {
     world: Option<World>,
     left: bool,
     animations: Arc<AnimationSet>,
-    weapons: Arc<BTreeMap<String, Weapon>>,
     /// Until `world` has them.
     item_scripts: ItemScripts,
 }
@@ -159,7 +156,6 @@ struct World {
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
-    arms: Arms,
     own_item: Items,
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
@@ -248,16 +244,8 @@ impl Session {
             world: None,
             left: false,
             animations: Arc::default(),
-            weapons: Arc::default(),
             item_scripts: ItemScripts::default(),
         })
-    }
-
-    /// The weapons of the project, by name, to know at once what the player's own does.
-    /// Of any other, the player hears from the server. Call this before the first
-    /// update.
-    pub fn set_weapons(&mut self, weapons: BTreeMap<String, Weapon>) {
-        self.weapons = Arc::new(weapons);
     }
 
     /// The scripts of the project's items, to know at once what the player's own does. They
@@ -468,7 +456,6 @@ impl Session {
                     steps: VecDeque::new(),
                     texts: Default::default(),
                     items: Default::default(),
-                    arms: Arms::new(Arc::clone(&self.weapons)),
                     own_item,
                     music: Default::default(),
                     flights: Flights::default(),
@@ -513,13 +500,12 @@ impl Session {
                     session,
                     tick,
                     items,
-                    weapon,
                     taking,
+                    ..
                 },
                 Some(world),
             ) if session == world.session && tick >= world.items.0 => {
                 world.items = (tick, items);
-                world.arms.weapon = weapon;
                 let name = world.item(YOU).map(|item| item.name().into());
                 if world.own_item.hold(name, taking) {
                     world.run_item_again(now);
@@ -604,10 +590,7 @@ impl Session {
         };
         let mut sounds = world.sounds.take();
         sounds.retain(|(command, sound)| {
-            command.is_none_or(|command| {
-                !world.arms.has_sounded(command, sound.name())
-                    && !world.own_item.has_sounded(command, sound.name())
-            })
+            command.is_none_or(|command| !world.own_item.has_sounded(command, sound.name()))
         });
         sounds.into_iter().map(|(_, sound)| sound).collect()
     }
@@ -632,24 +615,6 @@ impl Session {
     /// What this player holds, as the server said last.
     pub fn held(&self) -> Option<Item> {
         self.world.as_ref()?.item(YOU)
-    }
-
-    /// The name of the weapon that this player has.
-    pub fn weapon(&self) -> Option<&str> {
-        self.world.as_ref()?.arms.name()
-    }
-
-    /// Its state after the last command of this player, as predicted. If this client
-    /// doesn't know the weapon, it is the state that the server sent last. After a change
-    /// of the weapon, this and the name can arrive one after the other.
-    pub fn gun(&self) -> Option<&OwnGun> {
-        self.world.as_ref()?.arms.gun.as_ref()
-    }
-
-    /// The weapon that this player has, and its state as predicted. `None` also if this
-    /// client doesn't know the weapon.
-    pub fn armed(&self) -> Option<(&Weapon, &OwnGun)> {
-        self.world.as_ref()?.arms.armed()
     }
 
     /// The item with a script that this player holds, and its numbers by name, as predicted.
@@ -937,17 +902,6 @@ impl World {
             player.times = (player.times.1, time);
             player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
             remember(&mut self.steps, player.gait.animations(), YOU);
-            if let Some(signs) = self.arms.foretell(self.last_command, &command) {
-                if let Some(name) = signs.sound
-                    && let Ok(sound) = world::Sound::new(name, player.state.eye(), signs.range)
-                {
-                    self.sounds.add((None, sound));
-                }
-                let action = signs.action.and_then(|name| self.set.action_number(name));
-                if let Some(action) = action {
-                    player.foretell(action, self.last_command);
-                }
-            }
             let outcome = self.own_item.foretell(self.last_command, self.held);
             for sound in outcome.sounds {
                 let eye = player.state.eye();
@@ -1008,7 +962,6 @@ impl World {
         let places = self.movers.places();
         self.movers.apply(physics, &snapshot);
         let carries = self.movers.carried().iter().any(|(_, by)| *by == YOU);
-        (self.arms).confirm(snapshot.tick, snapshot.gun, carries);
         self.own_item.confirm(Confirmed {
             tick: snapshot.tick,
             command: snapshot.command,
@@ -1033,7 +986,6 @@ impl World {
             self.movers.advance(physics, sent.number, &mut state);
             self.physics
                 .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
-            self.arms.step(&sent.given.command);
         }
         self.run_item_again(now);
         match &mut self.player {

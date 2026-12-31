@@ -1276,7 +1276,6 @@ dependencies = [
  "tracing",
  "ui",
  "view_scripts",
- "weapons",
  "world",
 ]
 

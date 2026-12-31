@@ -229,7 +229,6 @@ impl Game {
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
-        session.set_weapons(loaded.weapons.clone());
         session.set_item_scripts(for_client);
 
         let mut now = Duration::ZERO;

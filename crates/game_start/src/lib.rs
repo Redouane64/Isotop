@@ -337,7 +337,6 @@ impl Games {
             transport,
             server,
             companion,
-            weapons: self.maps.weapons().0,
             // The server says which actions there are.
             item_scripts: self.maps.item_scripts(&self.languages, &[]).0,
         })
