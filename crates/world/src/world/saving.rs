@@ -13,6 +13,7 @@ use crate::{
 use glam::Vec3;
 use physics_api::Motion;
 use std::collections::{BTreeMap, HashSet};
+use std::mem;
 
 const VERSION: u32 = 3;
 
@@ -105,7 +106,8 @@ impl World {
 
     /// Goes on from what [`save`](Self::save) returned. This world must be new: made
     /// with the same map, and without a step yet. Its physics and random numbers may
-    /// be set before. If it fails, nothing changes.
+    /// be set before, and then the shapes are put in their places. If it fails, nothing
+    /// changes.
     ///
     /// The types may have changed a little: properties that a type no longer has are
     /// ignored, and new ones get their default. The bytes can come from a stranger.
@@ -135,15 +137,19 @@ impl World {
         }
 
         let types = r.list(|r| self.read_type(r))?;
-        let mut slots = r.list(|r| {
-            Ok(Slot {
-                generation: r.u32()?,
-                entity: None,
-            })
-        })?;
-        if slots.len() > MAX_ENTITIES {
+        let count = r.u32()? as usize;
+        // Before they take far more memory than the save.
+        if count > MAX_ENTITIES {
             return Err(Error::TooManyEntities);
         }
+        let mut slots = (0..count)
+            .map(|_| {
+                Ok(Slot {
+                    generation: r.u32()?,
+                    entity: None,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let free = r.list(Reader::u32)?;
         let mut is_free = vec![false; slots.len()];
         for index in &free {
@@ -217,11 +223,25 @@ impl World {
         self.free = free;
         self.by_order = by_order;
         self.by_name = by_name;
-        self.by_mover = by_mover;
+        let movers = mem::replace(&mut self.by_mover, by_mover);
         self.next_order = count.into();
         self.projectiles.list = flying;
         self.projectiles.next = next_projectile;
+        self.place_movers(movers.into_keys());
         Ok(())
+    }
+
+    /// Tells the physics where the last step left these shapes.
+    fn place_movers(&self, movers: impl Iterator<Item = usize>) {
+        let Some(physics) = &self.physics else {
+            return;
+        };
+        for mover in movers {
+            let body = self.entity_of(mover).and_then(|id| self.body(id).ok());
+            let motion = body.filter(|body| body.is_there).map(|body| body.motion);
+            let place = motion.unwrap_or(Motion::gone()).at(self.tick());
+            physics.borrow_mut().place_mover(mover, place);
+        }
     }
 
     fn read_type(&self, r: &mut Reader) -> Result<SavedType, Error> {
