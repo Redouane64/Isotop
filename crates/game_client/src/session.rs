@@ -1128,7 +1128,12 @@ impl World {
         }
         let shown = self.view_time(now);
         let last = self.seen.back().map_or(&[][..], |(_, others)| others);
-        for other in others.iter().filter(|o| o.doing != Doing::default()) {
+        for other in others {
+            if other.doing == Doing::default() {
+                // Whoever had this number before may have done something.
+                self.acts.remove(&other.id);
+                continue;
+            }
             // The server told what was heard before someone came into sight.
             let is_new = last.iter().all(|before| before.id != other.id);
             let told = if is_new {

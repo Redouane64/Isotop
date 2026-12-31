@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What a player hears of someone who goes around a corner and comes back.
+//! What a player hears of someone who goes around a corner and comes back, and sees of
+//! someone who takes the place of another.
 
-use animations::{Acts, AnimationSet};
+use animations::{Act, Acts, AnimationSet};
 use game_client::session::Session;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
@@ -52,6 +53,42 @@ fn welcome(server: &mut Endpoint) -> Option<(SocketAddr, u32)> {
     client
 }
 
+/// Someone who begins to join.
+fn join(network: &Network, server: &Endpoint, set: &Arc<AnimationSet>) -> Session {
+    let load = |_: &str| Ok((map_text::parse(ROOM).unwrap(), 1));
+    let mut session = Session::new(
+        Box::new(network.endpoint()),
+        server.address(),
+        physics_classic::BACKEND,
+        Box::new(load),
+    )
+    .unwrap();
+    session.set_animations(Arc::clone(set));
+    session
+}
+
+/// All that happens is what another player does, if they are seen.
+fn snapshot(tick: u32, command: u32, other: Option<&Other>) -> Snapshot {
+    Snapshot {
+        tick,
+        base: None,
+        command,
+        you: PlayerState::at(Vec3::ZERO),
+        is_alone: false,
+        others: other
+            .map(|other| Change::new(None, other))
+            .into_iter()
+            .collect(),
+        motions: Vec::new(),
+        shared: Vec::new(),
+        presses: Vec::new(),
+        usable: None,
+        carried: Vec::new(),
+        doing: None,
+        item: None,
+    }
+}
+
 /// The ticks at which a player hears someone who runs past, and where that was. The runner
 /// is not seen in these ticks, and shoots at the others.
 fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
@@ -65,15 +102,7 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
     let set = Arc::new(set);
     let network = Network::default();
     let mut server = network.endpoint();
-    let load = |_: &str| Ok((map_text::parse(ROOM).unwrap(), 1));
-    let mut session = Session::new(
-        Box::new(network.endpoint()),
-        server.address(),
-        physics_classic::BACKEND,
-        Box::new(load),
-    )
-    .unwrap();
-    session.set_animations(Arc::clone(&set));
+    let mut session = join(&network, &server, &set);
 
     let mut gait = Gait::new(&set, Footing::Ground, false, 0.0);
     let mut acts = Acts::default();
@@ -114,25 +143,8 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
                 doing,
                 ..Other::unknown(1)
             };
-            let snapshot = Snapshot {
-                tick,
-                base: None,
-                command: client.map_or(0, |(_, last)| last),
-                you: PlayerState::at(Vec3::ZERO),
-                is_alone: false,
-                others: is_seen
-                    .then(|| Change::new(None, &runner))
-                    .into_iter()
-                    .collect(),
-                motions: Vec::new(),
-                shared: Vec::new(),
-                presses: Vec::new(),
-                usable: None,
-                carried: Vec::new(),
-                doing: None,
-                item: None,
-            };
-            if let Some((client, _)) = client {
+            if let Some((client, last)) = client {
+                let snapshot = snapshot(tick, last, is_seen.then_some(&runner));
                 let steps = told.iter().rev().take(REPEATED).flatten().cloned();
                 for packet in [
                     ToClient::Steps {
@@ -188,4 +200,44 @@ fn someone_who_goes_out_of_sight_is_heard_as_before() {
             }
         }
     }
+}
+
+/// Between two snapshots, one player leaves and another gets their number.
+#[test]
+fn a_newcomer_does_not_go_on_with_what_the_one_before_did() {
+    let mut set = AnimationSet::default();
+    set.change(b"[actions.dance]").unwrap();
+    let network = Network::default();
+    let mut server = network.endpoint();
+    let mut session = join(&network, &server, &Arc::new(set));
+    let dancer = Other {
+        doing: Doing {
+            act: Act {
+                action: 1,
+                number: 1,
+            },
+            begun: 10,
+        },
+        ..Other::unknown(1)
+    };
+    let mut dances = |ticks: Range<u32>, other: &Other| {
+        let mut now = Duration::ZERO;
+        for tick in ticks {
+            now = Duration::from_secs_f64(tick_time(tick));
+            let client = welcome(&mut server);
+            if let Some((client, last)) = client.filter(|_| tick % TICKS_PER_SNAPSHOT == 0) {
+                let packet = ToClient::Snapshot {
+                    session: SESSION,
+                    snapshot: snapshot(tick, last, Some(other)),
+                };
+                server.send(client, &packet.encode()).unwrap();
+            }
+            session.update(now, Command::default()).unwrap();
+        }
+        let figures = session.figures(now);
+        assert_eq!(figures.len(), 1);
+        !figures[0].acting.is_empty()
+    };
+    assert!(dances(1..60, &dancer));
+    assert!(!dances(60..120, &Other::unknown(1)));
 }
