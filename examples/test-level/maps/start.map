@@ -97,6 +97,16 @@ box min 8.2 1.96 0.8   max 12.2 2 1.01  texture stripes tile 1
 entity pushable  name dock-crate
 box min 10.8 2.4 1     max 11.8 3.4 2       texture crate fit  entity dock-crate
 
+# Models from files. Players bump into the drums, and can push the one with a name.
+# Another one rides on the train, and plants to walk through are in the control room.
+model drum at -1.9 0.1 0
+model drum at -1.22 0.16 0  turn 70
+model drum at -1.62 -0.5 0  turn 200
+model drum at -1.55 -0.12 0.88  turn 30
+entity pushable  name yard-drum
+model drum at 0.1 -0.5 0  turn 120  entity yard-drum
+model plant at -13.3 -4.3 0  turn 40  scale 0.9
+
 # Things to push, pull and carry. The tall one also floats in the channel. The small
 # ones are picked up with the use key, and thrown with the left mouse button.
 entity pushable  name yard-crate
@@ -383,6 +393,9 @@ box min 21.4 5.31 4.2  max 24 5.43 4.28     texture plate
 box min 17 0 3.2       max 21 0.8 4.1       texture plate
 light at 19 1 5  color 90 220 190  brightness 1  radius 4
 
+model plant at 23.4 0.6 3.2  scale 0.8  solid none
+model plant at 15.1 0.6 3.2  scale 0.7  turn 100  solid none
+
 # Too high to jump onto, unless someone pushes the crate below it.
 entity pushable  name shelf-crate
 box min 18.5 4.6 3.2   max 19.5 5.6 4.2     texture crate fit  entity shelf-crate
@@ -497,6 +510,7 @@ box min -21.2 -7.6 0.42  max -21.1 -5.9 0.56  texture stripes tile 1 entity shun
 entity pushable  name wagon-crate
 box min -20.6 -7.3 0.42  max -19.6 -6.3 1.42  texture crate fit entity wagon-crate
 box min -18.2 -6.9 0.24  max -18 -6.6 0.36  texture metal entity shunter
+model drum at -18.8 -6.25 0.42  turn 15  entity shunter
 # The locomotive.
 box min -18 -7.6 0.22  max -15.2 -5.9 0.42  texture plate entity shunter
 box min -15.3 -7.6 0.24  max -15.2 -5.9 0.5  texture stripes tile 1 entity shunter

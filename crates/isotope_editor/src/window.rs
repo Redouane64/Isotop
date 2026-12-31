@@ -39,6 +39,7 @@ use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
 use crate::view::{self, Eyes, Wanted};
+use assets::{Name, Source};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
@@ -70,7 +71,7 @@ use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
 use script_api::MAX_SOURCE_BYTES;
 use seen::Sees;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -178,6 +179,8 @@ struct Shown {
     /// Names the version of the scripts, which bring types of entities, and of the view
     /// scripts with the choice of them.
     scripts: String,
+    /// Names the versions of the models that the map places.
+    placed_models: String,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
     map_revision: String,
@@ -408,6 +411,7 @@ impl Editor {
                 lines: HashSet::new(),
                 new: HashSet::new(),
                 scripts: String::new(),
+                placed_models: String::new(),
                 map: None,
                 map_revision: String::new(),
                 map_text: String::new(),
@@ -603,22 +607,28 @@ impl Editor {
             return Ok(replace(&mut shown.broken, None) || is_new);
         };
         let maps = maps_of(&self.context, Some(project))?;
-        let mut scripts = String::new();
+        let file = maps.read(&shown.name);
+        let (mut scripts, mut models) = (String::new(), String::new());
         if let Some(project) = &maps.project {
             // Also counts if the map can't be read below.
             self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
             self.is_outdated |= replace(&mut shown.groups, project.group_names()?);
             scripts = revision_of_scripts(project, &shown.name);
+            if let Ok(file) = &file {
+                models = revision_of_models(project, &String::from_utf8_lossy(file));
+            }
         }
-        let file = maps.read(&shown.name)?;
+        let file = file?;
         let workspace = self.context.get::<Workspace>()?;
         // It fails where nothing can be written, such as on a disk that is read-only.
         // The map can be seen all the same, and changing it says why it can't be.
         let steps = workspace.steps(FileKind::Map, project, &shown.name);
         let is_new = replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
-        let are_scripts_new = replace(&mut shown.scripts, scripts);
-        if now == shown.revision && !are_scripts_new {
+        let are_others_new = replace(&mut shown.scripts, scripts);
+        // Saving in Blender changes what the same map shows.
+        let are_others_new = replace(&mut shown.placed_models, models) || are_others_new;
+        if now == shown.revision && !are_others_new {
             return Ok(is_new);
         }
         if now != shown.revision {
@@ -1602,6 +1612,20 @@ fn revision_of_scripts(project: &Project, map: &str) -> String {
     let (views, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
     let chosen = project.settings.play(map).view_scripts;
     revision(format!("{files:?}{views:?}{chosen:?}").as_bytes())
+}
+
+/// Another one after any change of a model that the map places, or once a missing one is there.
+fn revision_of_models(project: &Project, map: &str) -> String {
+    let of_line = |line| {
+        let is_model = map_text::kind(line) == Some("model");
+        is_model.then(|| line.split_whitespace().nth(1)).flatten()
+    };
+    let names: BTreeSet<&str> = map.lines().filter_map(of_line).collect();
+    let stamps = names.into_iter().filter_map(|name| {
+        let file = Name::new(&format!("models/{name}.glb")).ok()?;
+        Some((name, project.files().stamp(&file)))
+    });
+    format!("{:?}", stamps.collect::<Vec<_>>())
 }
 
 /// Returns whether that changes anything.

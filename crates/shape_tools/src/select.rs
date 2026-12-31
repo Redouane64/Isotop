@@ -971,6 +971,19 @@ mod tests {
     }
 
     #[test]
+    fn the_size_of_a_model_is_new_after_its_file_has_changed() {
+        let mut tool = tool();
+        let large = with_models(TABLES, |open| {
+            select(&mut tool, open, &[(0.0, 0.0)]);
+            tool.label(open).unwrap()
+        });
+        // The same map, but the file is gone.
+        let none = with(TABLES, |open| tool.label(open).unwrap());
+        assert_eq!(none.1, "Model table, line 4");
+        assert_ne!(large.1, none.1);
+    }
+
+    #[test]
     fn a_model_is_selected_and_dragged_along_the_ground() {
         with_models(TABLES, |open| {
             let mut tool = tool();
