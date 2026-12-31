@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Things that fly, such as grenades and rockets. They are state of the world but
+//! Things that fly, such as balls and paper planes. They are state of the world but
 //! no entities, because they need no name, no logic and no shapes of the map.
 
 use crate::trace::enter;
-use crate::{EntityId, Error, Item, PlayerId, Sound, World};
+use crate::{EntityId, Error, Item, PlayerId, World};
 use glam::Vec3;
 use map_api::MAX_COORDINATE;
 use physics_api::{Contact, Motion};
@@ -19,8 +19,6 @@ pub const MAX_PROJECTILES: usize = 64;
 const HALF: f32 = 0.05;
 /// In metres per second, for each second.
 const GRAVITY: f32 = 20.0;
-/// The speed that a hit gives, in metres a second.
-const HIT_PUSH: f32 = 1.0;
 /// It passes through whoever launched it for this many seconds.
 const PASSES: f32 = 0.25;
 /// The part of the speed that a surface throws back, and the part along it that is
@@ -61,29 +59,11 @@ pub struct Projectile {
     pub bounces: bool,
     /// Ticks until it ends by itself.
     pub after_ticks: Option<u32>,
-    /// What each hit does, without the explosion.
-    pub damage: f32,
-    pub explosion: Option<Explosion>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Explosion {
-    /// Ticks until it explodes by itself. A hit also sets it off, unless it bounces.
-    pub after_ticks: Option<u32>,
-    /// In metres.
-    pub radius: f32,
-    /// In its middle. It gets less towards the radius.
-    pub damage: f32,
-    /// The name of a sound of the project.
-    pub sound: Option<String>,
 }
 
 impl Projectile {
     /// In metres a second.
     pub const MAX_SPEED: f32 = 200.0;
-    pub const MAX_DAMAGE: f32 = 1000.0;
-    /// In metres.
-    pub const MAX_RADIUS: f32 = 50.0;
     /// It never flies for longer, in seconds.
     pub const MAX_SECONDS: f32 = 60.0;
 
@@ -99,24 +79,6 @@ impl Projectile {
         // A direction can be a little longer than 1.
         if !(0.0..=max * 1.001).contains(&self.velocity.length()) {
             return Err(format!("it can fly at most {max} metres a second"));
-        }
-        let max = Self::MAX_DAMAGE;
-        let is_damage = |damage: f32| (0.0..=max).contains(&damage);
-        if !is_damage(self.damage) {
-            return Err(format!("the damage is from 0 to {max}"));
-        }
-        let Some(explosion) = &self.explosion else {
-            return Ok(());
-        };
-        if !is_damage(explosion.damage) {
-            return Err(format!("the damage is from 0 to {max}"));
-        }
-        let max = Self::MAX_RADIUS;
-        if !(explosion.radius > 0.0 && explosion.radius <= max) {
-            return Err(format!("the radius is from more than 0 to {max} metres"));
-        }
-        if let Some(sound) = &explosion.sound {
-            Sound::new(sound, self.position, 1.0)?;
         }
         Ok(())
     }
@@ -188,6 +150,15 @@ pub struct FlightHit {
     pub player: Option<PlayerId>,
 }
 
+/// The end of a flight, for showing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub flight: ProjectileId,
+    /// When, in ticks, and 256ths of a tick beyond.
+    pub tick: u32,
+    pub part: u8,
+}
+
 /// What an entity launched has done since its logic asked.
 #[derive(Default)]
 pub(crate) struct FlightNews {
@@ -246,12 +217,6 @@ struct Obstacle {
     entity: Option<EntityId>,
 }
 
-/// Why a flight ends.
-enum End {
-    Explodes,
-    Vanishes,
-}
-
 pub(crate) fn is_in_map(place: Vec3) -> bool {
     place.abs().cmple(Vec3::splat(MAX_COORDINATE)).all()
 }
@@ -298,31 +263,38 @@ impl World {
         &self.projectiles.list
     }
 
+    /// What ended during the last step, except for what disappeared because too much flew.
+    pub fn ended(&self) -> &[Ended] {
+        &self.ended
+    }
+
     /// Moves all of them on by one tick. Everything else is where it was after the last
     /// step.
     pub(crate) fn fly(&mut self) {
         let list = mem::take(&mut self.projectiles.list);
         let mut left = Vec::with_capacity(list.len());
         for mut flying in list {
-            let Some((end, parts)) = self.advance(&mut flying) else {
+            let Some(parts) = self.advance(&mut flying) else {
                 left.push(flying);
                 continue;
             };
             let place = flying.path.at(parts as f64 / PARTS as f64);
-            if let (End::Explodes, Some(explosion)) = (end, &flying.launch.explosion) {
-                self.explode(flying.id, parts, place, explosion, flying.launch.by);
-            }
+            self.ended.push(Ended {
+                flight: flying.id,
+                tick: (parts / PARTS) as u32,
+                part: (parts % PARTS) as u8,
+            });
             self.tell_end(&flying, place);
         }
         self.projectiles.list = left;
     }
 
-    /// Returns how and when it ends, in 256ths of a tick, if it does.
-    fn advance(&mut self, flying: &mut Flying) -> Option<(End, u64)> {
+    /// Returns when it ends, in 256ths of a tick, if it does.
+    fn advance(&mut self, flying: &mut Flying) -> Option<u64> {
         let now = u64::from(self.tick());
         let (mut parts, end) = (now * PARTS, (now + 1) * PARTS);
         if !is_in_map(flying.path.at(now as f64)) {
-            return Some((End::Vanishes, parts));
+            return Some(parts);
         }
         if flying.rests {
             self.lie(flying, now);
@@ -341,15 +313,10 @@ impl World {
             let place = from + by * (passed as f32 / (end - parts) as f32);
             parts += passed;
             let velocity = flying.path.velocity_at(parts as f64 / PARTS as f64);
-            self.hit(&flying.launch, &obstacle, velocity.normalize_or_zero());
             self.tell_hit(flying, &obstacle, place);
             if !flying.launch.bounces {
                 flying.path = Path::new(place, Vec3::ZERO, 0.0, parts);
-                let end = match flying.launch.explosion {
-                    Some(_) => End::Explodes,
-                    None => End::Vanishes,
-                };
-                return Some((end, parts));
+                return Some(parts);
             }
             let surface = obstacle.contact.mover.map_or(Vec3::ZERO, |mover| {
                 self.speed_of(mover, now as u32).unwrap_or_default()
@@ -367,12 +334,8 @@ impl World {
             };
         }
         let age = (now as u32).wrapping_sub(flying.since).saturating_add(1);
-        let after = flying.launch.explosion.as_ref().and_then(|e| e.after_ticks);
-        if after.is_some_and(|after| age >= after) {
-            return Some((End::Explodes, end));
-        }
         let is_over = flying.launch.after_ticks.is_some_and(|after| age >= after);
-        (is_over || age >= self.longest_flight()).then_some((End::Vanishes, end))
+        (is_over || age >= self.longest_flight()).then_some(end)
     }
 
     /// In ticks.
@@ -436,18 +399,6 @@ impl World {
             }
         }
         first
-    }
-
-    fn hit(&mut self, launch: &Projectile, obstacle: &Obstacle, direction: Vec3) {
-        if launch.damage > 0.0 {
-            let push = direction * HIT_PUSH;
-            if let Some(player) = obstacle.player {
-                self.strike_player(player, launch.damage, push, launch.by);
-            }
-            if let Some(entity) = obstacle.entity {
-                self.strike(entity, launch.damage, push, launch.by);
-            }
-        }
     }
 
     fn tell_hit(&mut self, flying: &Flying, obstacle: &Obstacle, place: Vec3) {

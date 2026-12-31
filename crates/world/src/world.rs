@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::explosion::{Blow, Exploded, Hit};
 use crate::held::Item;
 use crate::messages::Messages;
 use crate::music::Track;
 use crate::noticing::Noticed;
-use crate::projectile::{FlightNews, Projectiles};
+use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
-use crate::weapons::Hits;
+use crate::strike::Blow;
 use crate::{
     Ask, Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player,
     PlayerId, SharedPhysics, Sight, Sound, Value,
@@ -52,15 +51,11 @@ pub(crate) struct Entity {
     /// Another entity changed a property since its logic asked.
     pub(crate) changed: bool,
     pub(crate) noticed: Noticed,
-    /// Who hit it since its logic asked, if a player did, and how much damage that did.
-    pub(crate) shots: Vec<(Option<PlayerId>, f32)>,
-    /// The same, for logic that asks for strikes.
+    /// Who struck it since its logic asked, if a player did, and how strongly.
     pub(crate) strikes: Vec<(Option<PlayerId>, f32)>,
-    /// How many of the hits at players it has heard of.
-    pub(crate) hits_heard: u64,
-    /// The same for messages.
+    /// How many of the messages it has heard of.
     pub(crate) messages_heard: u64,
-    /// What hit it since its logic asked.
+    /// All blows since its logic asked.
     pub(crate) blow: Blow,
     pub(crate) flight_news: FlightNews,
 }
@@ -84,9 +79,7 @@ impl Entity {
             blocked: false,
             changed: false,
             noticed: Noticed::default(),
-            shots: Vec::new(),
             strikes: Vec::new(),
-            hits_heard: 0,
             messages_heard: 0,
             blow: Blow::default(),
             flight_news: FlightNews::default(),
@@ -139,19 +132,15 @@ pub struct World {
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
     pub(crate) holdings: BTreeSet<PlayerId>,
-    pub(crate) weapons: BTreeMap<String, Item>,
     pub(crate) actions: Vec<String>,
-    /// Who has which weapon.
-    pub(crate) armed: BTreeMap<PlayerId, String>,
-    pub(crate) armings: Vec<PlayerId>,
-    pub(crate) player_hits: Hits,
     pub(crate) messages: Messages,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     pub(crate) projectiles: Projectiles,
-    pub(crate) explosions: Vec<Exploded>,
-    pub(crate) hits: Vec<Hit>,
+    pub(crate) ended: Vec<Ended>,
+    /// How many counted during this step.
+    pub(crate) blows: usize,
     /// How many were followed during this step, to find out what is near a place.
     pub(crate) lines: usize,
     pub(crate) asks: Vec<Ask>,
@@ -192,17 +181,13 @@ impl World {
             screens: Screens::default(),
             held: BTreeMap::new(),
             holdings: BTreeSet::new(),
-            weapons: BTreeMap::new(),
             actions: Vec::new(),
-            armed: BTreeMap::new(),
-            armings: Vec::new(),
-            player_hits: Hits::default(),
             messages: Messages::default(),
             music: Vec::new(),
             doings: Vec::new(),
             projectiles: Projectiles::default(),
-            explosions: Vec::new(),
-            hits: Vec::new(),
+            ended: Vec::new(),
+            blows: 0,
             lines: 0,
             asks: Vec::new(),
             kept: BTreeMap::new(),
@@ -245,7 +230,6 @@ impl World {
         };
         let entity_type = &self.types.list[type_index];
         slot.entity = Some(Entity {
-            hits_heard: self.player_hits.count,
             messages_heard: self.messages.count,
             ..Entity::new(type_index, entity_type, self.next_order)
         });
@@ -407,10 +391,9 @@ impl World {
         self.bursts.clear();
         self.doings.clear();
         self.holdings.clear();
-        self.armings.clear();
         self.broken.clear();
-        self.explosions.clear();
-        self.hits.clear();
+        self.ended.clear();
+        self.blows = 0;
         self.lines = 0;
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
@@ -463,7 +446,6 @@ impl World {
             .keep(|id| players.iter().any(|player| player.id == id));
         let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
         self.held.retain(|id, _| is_there(id));
-        self.armed.retain(|id, _| is_there(id));
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are

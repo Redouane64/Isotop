@@ -5,13 +5,12 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
-use crate::explosion::{MAX_HITS, MAX_SHOOTERS};
 use crate::messages::{MAX_MESSAGES, Messages};
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
+use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, Detail, EntityId, Error, Explosion, FlightHit, Flying, Item, MAX_PROJECTILES,
-    Message, Path, PlayerHit, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track,
-    Value,
+    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Item, MAX_PROJECTILES, Message, Path,
+    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
 };
 use glam::Vec3;
 use physics_api::Motion;
@@ -27,9 +26,6 @@ const MAX_STEPS: u64 = 1 << 31;
 /// each entity.
 const MAX_SAVED_PLAYERS: usize = 256;
 
-/// What a hit can have as its [`PlayerHit::part`].
-const PARTS: [&str; 6] = ["body", "head", "chest", "stomach", "arms", "legs"];
-
 /// Nobody ever gets this id, so logic sees that whoever it was has left.
 const LEFT: PlayerId = PlayerId::from_bits(u64::MAX);
 
@@ -44,7 +40,7 @@ impl World {
         self.save_with(&[])
     }
 
-    /// The same, but these players stay, except for their weapons. Each comes with what
+    /// The same, but these players stay. Each comes with what
     /// they use: what they have pressed and not released.
     pub fn save_with(&self, players: &[(PlayerId, Option<EntityId>)]) -> Vec<u8> {
         let mut w = Writer {
@@ -56,8 +52,7 @@ impl World {
         for (id, using) in players {
             let using = using.filter(|id| self.contains(*id));
             w.option(using, |w, id| w.u64(id.to_bits()));
-            let held = self.held(*id).filter(|_| self.weapon(*id).is_none());
-            w.option(held, |w, item| w.text(item.name()));
+            w.option(self.held(*id), |w, item| w.text(item.name()));
             w.screen(self, Some(*id));
         }
         w.u64(self.steps);
@@ -68,15 +63,6 @@ impl World {
             w.text(track.name());
         }
         w.screen(self, None);
-        w.count(self.player_hits.last.len());
-        for hit in &self.player_hits.last {
-            w.player(Some(hit.victim));
-            w.player(hit.shooter);
-            w.f32(hit.damage);
-            let part = PARTS.iter().position(|part| *part == hit.part);
-            w.count(part.unwrap_or(0));
-        }
-
         let entities = || {
             self.ids()
                 .filter_map(|id| Some((id, self.entity(id).ok()?)))
@@ -134,17 +120,13 @@ impl World {
             w.option(entity.noticed.arrival, Writer::motion);
             w.present(&entity.noticed.touching);
             w.present(&entity.noticed.riding);
-            for list in [&entity.shots, &entity.strikes] {
-                w.count(list.len());
-                for (by, damage) in list {
-                    w.player(*by);
-                    w.f32(damage.min(f32::MAX));
-                }
+            w.count(entity.strikes.len());
+            for (by, strength) in &entity.strikes {
+                w.player(*by);
+                w.f32(strength.min(f32::MAX));
             }
-            // How many of the hits it has not heard of.
-            w.u64(self.player_hits.count - entity.hits_heard);
             w.count(waiting(entity).min(messages));
-            w.f32(entity.blow.damage);
+            w.f32(entity.blow.strength);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
             let news = &entity.flight_news;
@@ -224,19 +206,6 @@ impl World {
             Ok((id, track.map_err(wrong)?))
         })?;
         let texts = r.screen()?;
-        let hits = r.list(|r| {
-            Ok(PlayerHit {
-                victim: r.player()?.unwrap_or(LEFT),
-                shooter: r.player()?,
-                damage: r.damage()?,
-                part: PARTS
-                    .get(r.u32()? as usize)
-                    .ok_or(Error::BadSave("a hit is at no part of a body"))?,
-            })
-        })?;
-        if hits.len() > MAX_HITS {
-            return Err(Error::BadSave("it has too many hits"));
-        }
         let messages = r.list(Reader::message)?;
         if messages.len() > MAX_MESSAGES {
             return Err(Error::BadSave("it has too many messages"));
@@ -279,7 +248,6 @@ impl World {
                 generation: slot.generation,
             };
             let mut entity = self.read_entity(&mut r, &types, order)?;
-            entity.hits_heard = (hits.len() as u64).saturating_sub(entity.hits_heard);
             let heard = (messages.len() as u64).checked_sub(entity.messages_heard);
             entity.messages_heard =
                 heard.ok_or(Error::BadSave("an entity waits for too many messages"))?;
@@ -346,8 +314,6 @@ impl World {
         self.random = random;
         self.music = music;
         self.screens.0 = screen_of(None, texts);
-        self.player_hits.count = hits.len() as u64;
-        self.player_hits.last = hits.into();
         self.messages = Messages {
             count: messages.len() as u64,
             last: messages.into(),
@@ -422,21 +388,18 @@ impl World {
         entity.noticed.arrival = r.option(Reader::motion)?;
         entity.noticed.touching = r.present()?;
         entity.noticed.riding = r.present()?;
-        for list in [&mut entity.shots, &mut entity.strikes] {
-            *list = r.list(|r| Ok((r.player()?, r.damage()?)))?;
-            if list.len() > MAX_SHOOTERS {
-                return Err(Error::BadSave("an entity was hit by too many players"));
-            }
+        entity.strikes = r.list(|r| Ok((r.player()?, r.strength()?)))?;
+        if entity.strikes.len() > MAX_STRIKERS {
+            return Err(Error::BadSave("an entity was struck by too many players"));
         }
-        // Until the caller turns them around.
-        entity.hits_heard = r.u64()?;
+        // Until the caller turns it around.
         entity.messages_heard = r.u32()?.into();
         entity.blow = Blow {
-            damage: r.f32()?,
+            strength: r.f32()?,
             push: r.vec3()?,
         };
-        if !(entity.blow.damage >= 0.0 && entity.blow.push.length() <= 1.01 * MAX_PUSH) {
-            return Err(Error::BadSave("what hit an entity is wrong"));
+        if !(entity.blow.strength >= 0.0 && entity.blow.push.length() <= 1.01 * MAX_PUSH) {
+            return Err(Error::BadSave("what struck an entity is wrong"));
         }
         entity.body = r.option(|r| self.read_body(r))?;
         entity.flight_news = read_flight_news(r)?;
@@ -457,15 +420,6 @@ impl World {
                 falls: r.bool()?,
                 bounces: r.bool()?,
                 after_ticks: r.option(Reader::u32)?,
-                damage: r.f32()?,
-                explosion: r.option(|r| {
-                    Ok(Explosion {
-                        after_ticks: r.option(Reader::u32)?,
-                        radius: r.f32()?,
-                        damage: r.f32()?,
-                        sound: r.option(|r| Ok(r.text()?.into()))?,
-                    })
-                })?,
             },
             path: Path {
                 from: r.vec3()?,
@@ -693,13 +647,6 @@ impl Writer {
         self.bool(launch.falls);
         self.bool(launch.bounces);
         self.option(launch.after_ticks, Self::u32);
-        self.f32(launch.damage);
-        self.option(launch.explosion.as_ref(), |w, explosion| {
-            w.option(explosion.after_ticks, Self::u32);
-            w.f32(explosion.radius);
-            w.f32(explosion.damage);
-            w.option(explosion.sound.as_deref(), Self::text);
-        });
         let path = &flying.path;
         self.vec3(path.from);
         self.vec3(path.velocity);
@@ -785,12 +732,12 @@ impl<'a> Reader<'a> {
         }
         Ok(texts)
     }
-    fn damage(&mut self) -> Result<f32, Error> {
-        let damage = self.f32()?;
-        let is_right = damage >= 0.0 && damage.is_finite();
+    fn strength(&mut self) -> Result<f32, Error> {
+        let strength = self.f32()?;
+        let is_right = strength >= 0.0 && strength.is_finite();
         is_right
-            .then_some(damage)
-            .ok_or(Error::BadSave("the damage of a hit is wrong"))
+            .then_some(strength)
+            .ok_or(Error::BadSave("the strength of a blow is wrong"))
     }
     fn f32(&mut self) -> Result<f32, Error> {
         Ok(f32::from_le_bytes(self.array()?))

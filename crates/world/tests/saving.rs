@@ -6,9 +6,8 @@
 use physics_api::{Bounds, Motion, PlayerState};
 use std::time::Duration;
 use world::{
-    Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Explosion, Item, MAX_KEPT,
-    MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3,
-    World,
+    Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Item, MAX_KEPT, MapEntity,
+    Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -59,23 +58,16 @@ fn restored(saved: &[u8]) -> World {
     world
 }
 
-fn grenade() -> Projectile {
+fn ball() -> Projectile {
     Projectile {
-        model: Item::new("grenade").unwrap(),
+        model: Item::new("ball").unwrap(),
         position: Vec3::ONE,
         velocity: Vec3::new(5.5, 0.0, 1.0),
         by: Some(PLAYER),
         owner: None,
         falls: true,
         bounces: true,
-        after_ticks: None,
-        damage: 2.5,
-        explosion: Some(Explosion {
-            after_ticks: Some(90),
-            radius: 4.5,
-            damage: 60.0,
-            sound: Some("bang".into()),
-        }),
+        after_ticks: Some(90),
     }
 }
 
@@ -100,11 +92,10 @@ fn used_world() -> World {
     let ended = Projectile {
         owner: Some(a),
         after_ticks: Some(1),
-        explosion: None,
-        ..grenade()
+        ..ball()
     };
     world.launch(ended).unwrap();
-    world.launch(grenade()).unwrap();
+    world.launch(ball()).unwrap();
     let motion = Motion::new(Vec3::ZERO, Vec3::Z, 1, 100).unwrap();
     let body = world.body_mut(a).unwrap();
     body.motion = motion;
@@ -165,14 +156,14 @@ fn a_world_comes_back_as_it_was() {
     };
     let by = flying.projectile().by;
     assert!(by.is_some() && by != Some(PLAYER));
-    assert_eq!(*flying.projectile(), Projectile { by, ..grenade() });
+    assert_eq!(*flying.projectile(), Projectile { by, ..ball() });
     assert_eq!(flying.path(), before.flying()[0].path());
     let end = after.take_flight_end(a).unwrap();
     assert!(end.is_some());
     assert_eq!(before.take_flight_end(a), Ok(end));
     assert_eq!(after.take_flight_end(a), Ok(None));
     let blow = after.take_blow(a).unwrap();
-    assert_eq!(blow.unwrap().damage, 3.0);
+    assert_eq!(blow.unwrap().strength, 3.0);
     assert_eq!(before.take_blow(a), Ok(blow));
 
     // What comes later is the same too, and nobody gets the id of what was removed.
@@ -212,7 +203,6 @@ fn what_waits_for_logic_still_waits() {
         assert_eq!(after.take_blocked(a), Ok(is_new));
         assert_eq!(after.take_change(a), Ok(is_new));
         let blow = is_new.then_some((None, 3.0));
-        assert_eq!(after.take_shot(a), Ok(blow));
         assert_eq!(after.take_strike(a), Ok(blow));
         after.body_mut(a).unwrap().blocked = false;
         after = restored(&after.save());
@@ -225,7 +215,7 @@ fn what_flies_keeps_its_owner_unless_they_are_gone() {
     let [c, b] = ["c", "b"].map(|name| find(&before, name));
     for owner in [c, b] {
         let owner = Some(owner);
-        before.launch(Projectile { owner, ..grenade() }).unwrap();
+        before.launch(Projectile { owner, ..ball() }).unwrap();
     }
     before.remove(b).unwrap();
     let saved = before.save();
@@ -283,15 +273,11 @@ fn a_player_can_come_back_with_another_number() {
     before.hold(PLAYER, Some(Item::new("lamp").unwrap()));
     let text = ScreenText::new("You win").unwrap();
     before.write(ScreenPlace::Top, Some(text), Some(PLAYER));
-    before.launch(grenade()).unwrap();
+    before.launch(ball()).unwrap();
     assert_eq!(before.take_touch(a), Ok(Some(PLAYER)));
     before.strike(c, 3.0, Vec3::Y, Some(PLAYER));
     before.strike(c, 4.0, Vec3::Y, Some(OTHER));
     before.strike(c, 5.0, Vec3::Y, None);
-    // Only `b` has heard of the first hit.
-    before.strike_player(PLAYER, 6.0, Vec3::Y, Some(OTHER));
-    let hit = before.take_player_hit(b).unwrap().unwrap();
-    before.strike_player(PLAYER, 7.0, Vec3::Y, Some(PLAYER));
 
     let saved = before.save_with(&[(PLAYER, Some(a))]);
     let mut after = new_world();
@@ -310,18 +296,10 @@ fn a_player_can_come_back_with_another_number() {
     assert_eq!(after.take_release(a), Ok(false));
     after.release(a).unwrap();
     assert_eq!(after.take_release(a), Ok(true));
-    assert_eq!(after.take_shot(c), Ok(Some((Some(BACK), 3.0))));
-    let (other, damage) = after.take_shot(c).unwrap().unwrap();
-    assert!(damage == 4.0 && after.player(other.unwrap()).is_none());
-    assert_eq!(after.take_shot(c), Ok(Some((None, 5.0))));
-
-    let mut damage = |id| after.take_player_hit(id).unwrap().map(|hit| hit.damage);
-    assert_eq!(
-        [damage(a), damage(a), damage(a)],
-        [Some(6.0), Some(7.0), None]
-    );
-    assert_eq!([damage(b), damage(b)], [Some(7.0), None]);
-    assert_eq!((hit.victim, hit.damage), (PLAYER, 6.0));
+    assert_eq!(after.take_strike(c), Ok(Some((Some(BACK), 3.0))));
+    let (other, strength) = after.take_strike(c).unwrap().unwrap();
+    assert!(strength == 4.0 && after.player(other.unwrap()).is_none());
+    assert_eq!(after.take_strike(c), Ok(Some((None, 5.0))));
 }
 
 fn message(name: &str, values: Vec<Detail>) -> Message {
@@ -457,22 +435,11 @@ fn an_entity_waits_only_for_messages_that_are_there() {
         while world.take_message(id).unwrap().is_some() {}
     }
     let saved = world.save();
-    // After the hits that `a` has not heard of, before the blow that did not happen.
-    let waiting = |count: u32| [&[0; 8], &count.to_le_bytes()[..], &[0; 16]].concat();
+    // After the strikes and before the blow, none of which happened.
+    let waiting = |count: u32| [&[0; 4], &count.to_le_bytes()[..], &[0; 16]].concat();
     let bad = replace(&saved, &waiting(77), &waiting(78));
     let error = Error::BadSave("an entity waits for too many messages");
     assert_eq!(new_world().restore(&bad), Err(error));
-}
-
-#[test]
-fn a_weapon_is_not_saved() {
-    let mut before = new_world();
-    before.set_weapons([("pistol".into(), Item::new("gun").unwrap())].into());
-    before.arm(PLAYER, Some("pistol")).unwrap();
-    let mut after = new_world();
-    let saved = before.save_with(&[(PLAYER, None)]);
-    after.restore_with(&saved, &[PLAYER]).unwrap();
-    assert_eq!((after.weapon(PLAYER), after.held(PLAYER)), (None, None));
 }
 
 #[test]
