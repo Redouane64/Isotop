@@ -122,6 +122,7 @@ Choose **Select** and click the mark of a [light](#move-lights-player-starts-and
 |---|---|
 | Choose a color | Click the color, and then click or drag in the field that opens |
 | Change a number | Drag it to the left or right, or click it, write, and press Enter. Escape leaves it as it was. |
+| Make its shadows softer | Give it a larger `size`: the radius of the shining ball |
 | Make a spotlight | Click **Spotlight**. It shines on what is below at first. `toward` is the place that it points to, and `cone` how wide it shines. **All directions** removes both. |
 | Add the sun, the sky or ambient light | Click its gray row, which begins with **+** |
 | Turn the sun | `compass` is where it stands: 0 is north, which is +Y, and 90 is east. `height` goes from 0 at the horizon to 90 straight above. The sky must be open for it. |
@@ -169,10 +170,10 @@ The 3D view shows a mark for everything in the map that players never see, also 
 | A green person with an arrow | A player start, and where they look |
 | A purple speaker | An entity that makes a sound |
 | A blue box | An area, such as that of a `trigger` |
-| A turquoise box | A `ladder` |
+| A turquoise box with an arrow | A `ladder`, and where someone looks who climbs it |
 | A blue square | Any other entity that has a place but no shapes |
 
-- Click a mark, or the outline of a blue box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead. Ladders can't be selected.
+- Click a mark, or the outline of a blue or turquoise box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead.
 - **View**, **Invisible things** hides all marks, to see the map as players do, or only one kind. The 2D views still show them. The editor keeps that for each project.
 - An entity without a place, such as a `relay`, has no mark. The list of entities says "no place" beside its name.
 - New types of modules and scripts get their marks from their properties: `origin` is a place, `min` and `max` are an area, and a text called `sound` or `track` makes it a sound.
@@ -226,6 +227,8 @@ Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 | Select one | Click its mark. Marks come before shapes, and another click selects what is under it. |
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
+| Turn a player start | Select it and drag **Angle**, or click it to write one. 0 looks towards +X, and 90 towards +Y. |
+| Make water or a ladder of a box | Select it and click **Make water** or **Make ladder**: see [below](#water-and-ladders) |
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
@@ -238,7 +241,7 @@ Each change is one step to undo, and leaves the comment and everything else in t
 
 ## Change several things together
 
-Choose **Select**, click the first thing, and then hold Shift and click others: shapes, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
+Choose **Select**, click the first thing, and then hold Shift and click others: shapes, water, ladders, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
 
 | To | Do this |
 |---|---|
@@ -277,7 +280,7 @@ If the editor or the computer stops suddenly, there is nothing to save or repair
 
 ## Build with the mouse
 
-Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it away. Point at a tool, or at any other button, to read what it does. While a tool is chosen, the bottom of the window says what to do next, how large a new box gets, and why a click did nothing. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
+Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it away. Point at a tool, or at any other button, to read what it does. While a tool is chosen, the bottom of the window says what to do next, how large a new box gets, and why a click did nothing. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. With **Paint**, that is what the numbers belong to, and a pale outline shows what a click would paint. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
 
 | To | Do this |
 |---|---|
@@ -285,33 +288,90 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Choose its texture | Click the picture next to **Texture** and choose [another one](#choose-a-texture-by-its-picture) |
 | Paint a side | Choose **Paint** and a texture, and click the side in the 3D view. In a 2D view, it is the one that faces you. With **Whole shape**, all sides get the texture. |
 | Take over a texture | With **Paint**, hold Shift and click a side that has it |
-| Line up a texture | With **Paint**, click the shape, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. **Fit** stretches the texture over each side once. |
+| Line up a texture | With **Paint**, click the side, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. [They belong to this side](#line-up-a-texture), or with **Whole shape** to all of them. |
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
 | Select several | [Hold Shift](#change-several-things-together) and click them |
 | Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
-| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
+| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above. For any other angle, drag **Angle**, or click it to write one. Resize the shape first, because the mouse can't do that while it has an angle. Go back to 0 for that. |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
 | Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
-| Cut a box in two | Choose **Cut**, click the box if it is not selected yet, and drag a line across it in a 2D view. It is cut along the grid, where you started, and straight across even if the line is not quite straight. |
+| Cut a shape in two | Choose **Cut**, click the shape if it is not selected yet, and drag a line across it in a 2D view. [More about it](#cut-at-any-angle) |
+| Slant a corner off | The same, with **Left** or **Right** next to **Keep**: only the part at that side of the line stays |
+| Move a corner or an edge | Choose **Corners**, click the shape if it is not selected yet, and drag one of the squares on its corners, or an edge. [More about it](#move-corners-and-edges) |
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
-Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
+Sides of a `box`, `wedge` or `hull` can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
 
-**Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own. While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
-
-All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
+All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 
 A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
 
 Turning swaps the numbers of a shape where that gives the same shape. Its middle can then move by up to half a step, so that a shape on the grid stays there. Only something like a pillar with six sides gets a `turn`, and so can't be resized afterwards. Textures stay in line with the walls around them, and don't turn with a shape unless it has a `turn`.
 
-Only boxes without `turn`, `pitch` or `roll` can become hollow or be cut. The parts keep the texture and the entity of the box, and `fit` stretches the texture over each part. A comment stays in the first line, and a copy has none.
+Only boxes without `turn`, `pitch` or `roll` can become hollow. The parts keep the texture and the entity of the box, and `fit` stretches the texture over each part. A comment stays in the first line, and a copy has none.
 
-The window can't cut at an angle yet.
+### Line up a texture
+
+**Size** is in metres, and **Shift** counts in copies of the texture, across and down. In front of them stands what they belong to:
+
+- **Side +x**, or another side: only the side that you clicked last, which is orange. They are its [`tile-on` and `shift-on`](maps.md#textures-of-single-sides) in the map. A side that has none shows the numbers of the shape, until you change them. **Same as shape** takes its own ones away again.
+- **All sides**: the whole shape, so `tile` and `shift`. This is so while **Whole shape** is on, for shapes that can't have single sides, and until you click a side. Sides with a size or a shift of their own keep that. **Same on all sides** takes it away from all of them.
+
+**Fit** always counts for the whole shape. It stretches the texture over each side exactly once, except those with a size of their own. The size of a side that fits is shown as **fits**: change it, and only this side no longer fits. For all sides, the size does nothing while **Fit** is on.
+
+Painting changes nothing about size and shift, also with **Whole shape**. A number that you were still writing is dropped when you click another side or shape. A `tile-v` or `wrap` in the text stays as it is, but a side with a size of its own has the same size across and down.
+
+### Cut at any angle
+
+The cut goes along the line and straight into the view, through the whole shape, even if the line is shorter. While you drag, all views show the outline of the cut.
+
+- Both ends of the line go to the grid. It cuts straight across, at the place where you started, until the mouse is half a step of the grid to one side. So a line that is not quite straight still cuts straight. The bottom of the window says which of the two it will be.
+- **Keep** says what stays: **Both** parts, or only the one at the **Left** or the **Right** of the line, as seen from where you start it. The outline then shows only the part that stays.
+- A box without `turn`, `pitch` or `roll` that is cut straight gives two boxes. Everything else gives a [`hull`](maps.md#curves-and-free-shapes) for each part, which can't be resized with the mouse and is no longer smooth.
+- A sphere or an arch is several shapes, and gives a `hull` for each of them. If that makes more than 20, or if a part would have more than 32 corners, the bottom of the window says so and nothing changes. Then give the shape fewer `sides` first.
+- The parts keep the texture and the entity. The new sides get the texture of the shape. A comment stays in the first line.
+- Textures go on across the cut without a jump, and sides with their own texture keep it. There are exceptions, because a `hull` can't say everything: `fit` stretches the texture over each part anew, and round sides and those of a shape with a `turn`, `pitch` or `roll` can get theirs straightened.
+- A cut that leaves an edge shorter than 5 mm is refused. Cut right through the corner, or further away from it.
+
+### Move corners and edges
+
+Every corner of the selected shape has a small square, in all views. The orange ones move, and all views show the new outline while you drag. Corners go to the grid. One that is off the grid stays so in a direction in which you move it by less than half a step.
+
+- In a 2D view, several corners are often behind each other. They all move together, so dragging a corner of a box from above moves its whole edge, and dragging an edge moves a whole side.
+- In the 3D view, only the corner or the edge under the pointer moves, along the ground. If you look almost straight ahead, it moves across your view instead, so also up and down.
+- Shift and a click chooses more corners, or takes one back. Then drag one of them, and all move. A click on a single corner chooses only that, and a click beside the shape none.
+
+A box stays a `box` while it can. Everything else becomes a [`hull`](maps.md#curves-and-free-shapes), which can't be resized with **Select** any more, but its corners can move again. The rest of the line stays, with these exceptions:
+
+- A side with a [texture, size or shift of its own](maps.md#textures-of-single-sides) keeps them, and the line then calls it by where it looks now. If it is no longer flat, it breaks into two, and both get them. If nothing is left of it, they are gone.
+- What was round or had a `turn`, `pitch` or `roll` changes as with a [cut](#cut-at-any-angle).
+
+Drop a corner exactly on another one to make one of both. So a box becomes a wedge if you drag an upper corner onto the other one in a 2D view. Only undo takes them apart again.
+
+No other corner ever gets lost. If one would end up inside the shape, on one of its sides or closer than 5 mm to another corner, the bottom of the window says so while you drag, the old outline stays, and letting go changes nothing. The same goes for a shape that would get flat. Spheres, most arches and shapes with more than 32 corners can't move theirs at all; give a cylinder 16 `sides` or fewer.
+
+### Water and ladders
+
+The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
+
+- **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
+- **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
+
+In the 3D view, a click selects them in this order, and another click at the same place goes on to the next one:
+
+1. The mark in the middle of a ladder, and its outline, as with an area. Nothing of a ladder can be clicked while its mark is hidden.
+2. Shapes and the surface of water, the nearest first. So the bottom and what else is under water comes after the surface. The other sides of water can't be seen, so a click goes through them.
+3. The space of a ladder, after the wall behind it. Once the ladder is selected, you can drag it from anywhere in this space.
+
+In a 2D view, you can click them anywhere, and the smallest comes first, as with shapes. Use one to change how high or deep they are.
+
+Turning also turns the `facing` of a ladder and the `current` of water. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
+
+**Paint** gives water another texture when you click its surface, and **Size** changes its `tile`. To paint the bottom, fly below the surface.
 
 ## Build doors, lifts and buttons
 

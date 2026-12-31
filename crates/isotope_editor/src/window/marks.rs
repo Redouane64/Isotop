@@ -10,7 +10,7 @@ use super::tool::Sight;
 use super::views::{ENTITY, LINE, REACH, SELECTED};
 use editor_api::{Kind, Line, Mark, Thing, VisibleMarks};
 use glam::Vec3;
-use map_api::Map;
+use map_api::{Map, VolumeKind};
 use project::WindowLayout;
 use ui_egui::egui::containers::menu::{MenuConfig, SubMenuButton};
 use ui_egui::egui::{
@@ -164,7 +164,12 @@ impl Marks {
                     toward = Some(Vec3::new(yaw.cos(), yaw.sin(), 0.0));
                     "player start".into()
                 }
-                Thing::Ladder(_) => "ladder".into(),
+                Thing::Ladder(i) => {
+                    if let VolumeKind::Ladder { facing } = map.volumes[i].kind {
+                        toward = Some(facing);
+                    }
+                    "ladder".into()
+                }
                 Thing::Entity(i) => title(&map.entities[i]),
             };
             Shown {
@@ -252,8 +257,7 @@ impl Marks {
         pointer: Pos2,
         is_selected: impl Fn(&Mark) -> bool,
     ) -> Option<&Mark> {
-        let mut found = under(&self.seen(sight), pointer);
-        found.retain(|shown| can_be_selected(shown.mark.thing));
+        let found = under(&self.seen(sight), pointer);
         let last = found.iter().position(|shown| is_selected(&shown.mark));
         let next = last.map_or(0, |i| (i + 1) % found.len());
         found.get(next).map(|shown| &shown.mark)
@@ -266,11 +270,6 @@ impl VisibleMarks for Marks {
         let known = all.find(|shown| shown.mark.thing == mark.thing);
         !self.are_hidden && known.is_some_and(|shown| !self.hidden.contains(&shown.kind))
     }
-}
-
-/// Ladders have no line to select.
-fn can_be_selected(thing: Thing) -> bool {
-    !matches!(thing, Thing::Ladder(_))
 }
 
 /// Where a line of a map is in another version of it. None if it is gone.
@@ -411,6 +410,7 @@ impl Seen<'_> {
                 for y in [-0.5, 0.0, 0.5] {
                     painter.line_segment([place(-0.45, y), place(0.45, y)], stroke);
                 }
+                arrow(painter, at, way, size, stroke);
             }
             Kind::Entity => {
                 let square = Rect::from_center_size(at, Vec2::splat(size));

@@ -19,7 +19,7 @@ const MAX_BASE: usize = 1000;
 /// The middle of a group is at a multiple of this, in metres, like what is placed.
 const GRID: f32 = 0.25;
 
-/// Shapes, lights, player starts and entities, around the point 0 0 0.
+/// Shapes, water, ladders, lights, player starts and entities, around the point 0 0 0.
 pub struct Group {
     map: Map,
     text: String,
@@ -264,17 +264,22 @@ fn name_of(properties: &[(String, String)]) -> Option<&str> {
 pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
     let shapes = brushes(map).filter(|brush| is_on(brush.line, lines));
     let marks = marks(map).into_iter().filter(|m| is_on(m.line, lines));
+    let volumes = map.volumes.iter().filter(|v| is_on(v.line, lines));
+    let volumes = volumes.map(|v| (v.min, v.max));
     let all = shapes.map(Brush::bounds).chain(marks.map(|m| m.bounds));
+    let all = all.chain(volumes);
     all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
 /// The lines of everything that can be in a group.
 fn members(map: &Map) -> HashSet<usize> {
     let shapes = brushes(map).map(|brush| brush.line);
+    let volumes = map.volumes.iter().map(|volume| volume.line);
     let lights = map.lights.iter().map(|light| light.line);
     let spawns = map.spawns.iter().map(|spawn| spawn.line);
     let entities = map.entities.iter().map(|entity| entity.line);
-    let all = shapes.chain(lights).chain(spawns).chain(entities);
+    let all = shapes.chain(volumes).chain(lights);
+    let all = all.chain(spawns).chain(entities);
     all.flatten().collect()
 }
 
@@ -292,7 +297,7 @@ fn is_empty(line: &str) -> bool {
 
 fn not_a_member(line: usize) -> MapError {
     let message = "this line can't be in a group";
-    let fix = "use only shapes, lights, player starts and entities";
+    let fix = "use only shapes, water, ladders, lights, player starts and entities";
     mistake(Some(line), message, Some(fix))
 }
 
@@ -356,6 +361,20 @@ mod tests {
     }
 
     #[test]
+    fn water_and_ladders_can_be_in_a_group() {
+        let text = "isotope-map 1\nspawn at 9 9 0\n\
+            water min 0 0 -2 max 4 4 0 current 1 0 0 texture a # deep\n\
+            ladder min 1 3.5 -2 max 2 4 1 facing 90\n";
+        let file = Group::save(&[3, 4], &map(text), text, map_text::FORMAT).unwrap();
+        let expected = "isotope-group 1\nwater min -2 -2 0 max 2 2 2 current 1 0 0 texture a # deep\n\
+            ladder min -1 1.5 0 max 0 2 3 facing 90\n";
+        assert_eq!(file, expected);
+        let group = read(&file).unwrap();
+        let placed = group.placed(Vec3::new(2.0, 2.0, -2.0), &map(text), &types());
+        assert_eq!(placed, text.lines().skip(2).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn a_placed_group_has_names_that_are_free() {
         let group = read(FILE).unwrap();
         let at = Vec3::new(1.0, 1.0, 0.0);
@@ -406,11 +425,6 @@ mod tests {
             ("isotope-group 1\n\n# x", None, "nothing"),
             ("isotope-group 1\nbax", Some(2), "unknown"),
             ("isotope-group 1\n\nsky top 1 2 3", Some(3), "can't be"),
-            (
-                "isotope-group 1\nladder min 0 0 0 max 1 1 1 facing 0",
-                Some(2),
-                "can't be",
-            ),
             (
                 "isotope-group 1\nbox min 0 0 0 max 1 1 1 texture a entity b",
                 Some(2),

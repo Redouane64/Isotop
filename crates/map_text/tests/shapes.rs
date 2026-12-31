@@ -606,7 +606,7 @@ fn sides_can_have_textures_of_their_own() {
     let plain = line.replace("on +z grass", "").replace("on -x b", "");
     for (a, b) in faces(line).iter().zip(faces(&plain)) {
         assert_eq!((a.paint.u, a.paint.v), (b.paint.u, b.paint.v));
-        assert_eq!((a.corners(), a.side), (b.corners(), b.side));
+        assert_eq!((a.corners(), &a.side), (b.corners(), &b.side));
     }
     let wedge = "wedge min 0 0 0 max 1 1 1 texture a on slope grass";
     for (way, slope) in [
@@ -639,6 +639,30 @@ fn sides_can_have_textures_of_their_own() {
             "sphere min 0 0 0 max 1 1 1 texture a on +x b",
             "has no \"on\"",
         ),
+        (
+            "cylinder min 0 0 0 max 1 1 1 texture a tile-on +x 1",
+            "has no \"tile-on\"",
+        ),
+        (
+            "wedge min 0 0 0 max 1 1 1 texture a rises +x tile-on -x 2",
+            "has no side -x",
+        ),
+        (
+            "box min 0 0 0 max 1 1 1 texture a shift-on 1,0,0 2 3",
+            "the side after shift-on must be +x, -x, +y, -y, +z, -z or slope, not \"1,0,0\"",
+        ),
+        (
+            "box min 0 0 0 max 1 1 1 texture a tile-on +x 0",
+            "the size after tile-on must be from 0.01 to 1000, not 0",
+        ),
+        (
+            "box min 0 0 0 max 1 1 1 texture a shift-on +x 1",
+            "the shift after shift-on is missing",
+        ),
+        (
+            "box min 0 0 0 max 1 1 1 texture a shift-on +x 1 NaN",
+            "the shift after shift-on must be from -1000 to 1000, not NaN",
+        ),
     ] {
         let error = parse(line).unwrap_err();
         assert!(error.message.contains(message), "{error}");
@@ -658,4 +682,150 @@ fn the_main_texture_covers_the_most() {
         main("box min 0 0 0 max 1 1 1 texture crate on +x label"),
         "crate"
     );
+}
+
+#[test]
+fn a_texture_can_lie_differently_on_a_single_side() {
+    // Upright walls along X, so that U is how far right a point is.
+    let paints = |line: &str| -> Vec<(String, Paint)> {
+        let map = parse(line).unwrap();
+        let faces = map.brushes[0].faces().iter();
+        faces
+            .map(|f| (f.side.clone().unwrap().into_owned(), f.paint))
+            .collect()
+    };
+    for shape in [
+        "box min 1 1 1 max 3 4 5 texture a turn 30",
+        "wedge min 1 1 1 max 3 4 5 texture a drops +x",
+        "hull at 1 1 1 at 3 1 1 at 1 4 1 at 1 1 5 at 3 1 5 at 1 4 5 texture a",
+    ] {
+        for lay in ["", "fit", "tile 3 tile-v 0.5 shift 0.1 0.2"] {
+            let old = paints(&format!("{shape} {lay}"));
+            let same = paints(&format!("{shape} tile 0.5 shift 0.25 -1"));
+            let moved = paints(&format!("{shape} {lay} shift 0.25 -1"));
+            let sized = paints(&format!("{shape} tile 0.5"));
+            for line in [
+                format!("{shape} tile-on -y 0.5 shift-on -y 0.25 -1 {lay}"),
+                format!("{shape} {lay} shift-on -y 0.25 -1 tile-on -y 9 tile-on -y 0.5"),
+            ] {
+                for (i, new) in paints(&line).iter().enumerate() {
+                    let expected = if new.0 == "-y" { &same } else { &old };
+                    assert_eq!(*new, expected[i], "{line}");
+                }
+            }
+            let i = old.iter().position(|(side, _)| side == "-y").unwrap();
+            let only = |own: &str| paints(&format!("{shape} {lay} {own}"))[i].clone();
+            assert_eq!(only("shift-on -y 0.25 -1"), moved[i]);
+            if !lay.contains("shift") {
+                assert_eq!(only("tile-on -y 0.5"), sized[i]);
+            }
+        }
+    }
+}
+
+/// A block with a slanted corner at +X and +Z.
+const BLOCK: &str = "hull at 0 0 0 at 2 0 0 at 2 0 1 at 1 0 2 at 0 0 2 \
+                     at 0 2 0 at 2 2 0 at 2 2 1 at 1 2 2 at 0 2 2 texture a";
+
+#[test]
+fn sides_of_a_hull_have_names_too() {
+    let slant = [1.0, 0.0, 1.0];
+    for word in ["0.7,0,0.7", "1000,0,1000", "1,0.01,+1.02", "1e-9,-0,1e-9"] {
+        let line = format!("{BLOCK} on {word} b on -x c");
+        assert_eq!(texture_towards(&line, slant), "b");
+        assert_eq!(texture_towards(&line, [-1.0, 0.0, 0.0]), "c");
+        assert_eq!(texture_towards(&line, [1.0, 0.0, 0.0]), "a");
+        let map = parse(&line).unwrap();
+        // Tools find the side in the line by the word that is there.
+        let sides: Vec<_> = map.brushes[0].faces().iter().map(|f| &f.side).collect();
+        assert!(sides.contains(&&Some(word.into())), "{sides:?}");
+    }
+    for (rest, message, fix) in [
+        (
+            "on slope b",
+            "the side after on must be +x, -x, +y, -y, +z, -z or a direction such as 0.7,0,0.7, \
+             not \"slope\"",
+            None,
+        ),
+        (
+            "on 0.7,0,0.65 b",
+            "this shape has no side 0.7,0,0.65",
+            Some("name one of its sides: "),
+        ),
+        (
+            "tile-on 1,0,0 2 on +x b",
+            "1,0,0 and +x are the same side",
+            Some("write the same word for a side each time"),
+        ),
+        (
+            "tile-on 0,0,0 1",
+            "the side after tile-on must not be 0,0,0",
+            None,
+        ),
+        (
+            "shift-on NaN,0,1 1 1",
+            "the side after shift-on must be from -1000 to 1000, not NaN",
+            None,
+        ),
+        (
+            "on 1e9,0,1 b",
+            "the side after on must be from -1000 to 1000, not 1e9",
+            None,
+        ),
+        (
+            "on 1,,1 b",
+            "the side after on must have three numbers, such as 0.7,0,0.7, not \"1,,1\"",
+            None,
+        ),
+        (
+            "on 1,2 b",
+            "the side after on must have three numbers, such as 0.7,0,0.7, not \"1,2\"",
+            None,
+        ),
+        (
+            "on 1,2,3,4 b",
+            "the side after on must have three numbers, such as 0.7,0,0.7, not \"1,2,3,4\"",
+            None,
+        ),
+    ] {
+        let error = parse(&format!("{BLOCK} {rest}")).unwrap_err();
+        assert_eq!(error.message, message);
+        let found = error.fix.unwrap_or_default();
+        assert!(found.starts_with(fix.unwrap_or_default()), "{found}");
+        assert_eq!(found.is_empty(), fix.is_none());
+    }
+    let fix = parse(&format!("{BLOCK} on 0,1,1 b")).unwrap_err().fix;
+    let fix = fix.unwrap();
+    for side in ["+x", "-x", "+y", "-y", "+z", "-z", "0.707,0,0.707"] {
+        assert!(fix.contains(side), "{fix}");
+    }
+    let many: String = (1..40).map(|i| format!(" on 1,0,{i} b")).collect();
+    assert_eq!(
+        error(&(BLOCK.to_string() + &many)),
+        "a shape has up to 32 sides"
+    );
+}
+
+/// What `Face::side` says can be written into the line to mean that face alone.
+#[test]
+fn every_side_of_a_hull_can_be_found_again() {
+    let ring = |count: usize, tip: f32| -> Vec<[f32; 3]> {
+        let ring = (0..count).map(|i| {
+            let angle = i as f32 / count as f32 * std::f32::consts::TAU;
+            [angle.cos() * 9.0, angle.sin() * 9.0, 0.0]
+        });
+        ring.chain([[0.1, 0.2, tip]]).collect()
+    };
+    // The sides of the last one look less than 0.1 degrees apart from one another.
+    for points in [ring(5, 7.0), ring(31, -3.0), ring(31, 0.05)] {
+        let line = hull(&points);
+        let map = parse(&line).unwrap();
+        for (i, face) in map.brushes[0].faces().iter().enumerate() {
+            let side = face.side.as_deref().unwrap();
+            let map = parse(&format!("{line} on {side} b")).unwrap();
+            for (j, face) in map.brushes[0].faces().iter().enumerate() {
+                assert_eq!(map.textures[face.paint.texture] == "b", i == j, "{side}");
+            }
+        }
+    }
 }

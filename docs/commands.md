@@ -122,7 +122,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor save-group --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --lines '[5, 9, 10]' --group groups/table.group
     isotope-editor place-group --folder my-game --map maps/cellar.map --revision 0b94e1c27fd35a68 --group groups/table.group --at '[4, 2, 0]'
 
-- The numbers of `lines` are those from `read-map`. They can be shapes, lights, player starts and entities. A shape brings the entity that it belongs to, but not the other shapes of that entity.
+- The numbers of `lines` are those from `read-map`. They can be shapes, water, ladders, lights, player starts and entities. A shape brings the entity that it belongs to, but not the other shapes of that entity.
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.

@@ -47,7 +47,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. `top`, `horizon` and `texture` change only [what it looks like](#sky). |
 | `sun` | Light from one direction, wherever the map is open to it. `direction X Y Z`, the way the light goes, is required. `color` and `brightness` are as for the sky. |
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
-| `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. [Single sides](#textures-of-single-sides) can have another texture. |
+| `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. [Single sides](#textures-of-single-sides) can have another texture, or let it lie differently. |
 | `wedge` | Like a box, with a slope that `rises` (ramp) or `drops` (arch or vaulted ceiling) to `+x`, `-x`, `+y` or `-y`. |
 | `cylinder` | A pillar, pipe or cone, [described below](#curves-and-free-shapes). Its outermost corners reach each side of the box given by `min` and `max`. |
 | `arch` | A bent wall, a vault or a ring, [described below](#curves-and-free-shapes). |
@@ -71,12 +71,19 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 
     box min 0 0 0  max 4 0.3 3  texture bricks  on +y plaster  on +z concrete    # plastered inside
     wedge min 4 0 0  max 6 2 1  rises +x  texture concrete  on slope tiles
+    box min 7 0 0  max 9 2 2  texture metal  fit  tile-on +z 0.5  shift-on -x 0.25 0
 
-`on SIDE NAME` gives one side of a `box` or `wedge` another texture. Write it once for each such side.
+`on SIDE NAME` gives one side of a `box`, `wedge` or `hull` another texture. Write it once for each such side. Two more values change how the texture lies on one side, whether it has one of its own or not:
+
+- `tile-on SIDE SIZE`: the size of the texture there, in metres, instead of the `tile`, `tile-v` or `fit` of the shape.
+- `shift-on SIDE U V`: how far it is moved there, in copies, instead of the `shift` of the shape.
+
+The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All of them can be anywhere in the line. If one comes twice for the same side, the last one counts.
 
 - The sides are `+x`, `-x`, `+y`, `-y`, `+z` (above) and `-z` (below), and `slope` for the slope of a `wedge`. They turn with the shape: with `turn 90`, the side `+x` looks along +Y.
 - A `wedge` has no upper side if it `rises`, no lower one if it `drops`, and none at its thin end. Naming a side that isn't there is a mistake.
-- `tile`, `fit` and `shift` count for all sides.
+- The sides of a `hull` are called by where they look: `+x`, `-x`, `+y`, `-y`, `+z` or `-z`, or any other direction as three numbers with commas and no spaces, [such as `0.7,0,0.7`](#curves-and-free-shapes).
+- `tile`, `tile-v`, `fit` and `shift` count for all sides that have no `tile-on` or `shift-on`.
 - Each side has the sound of steps and the light of its own material, so a box can shine on one side only.
 - One side that is see-through makes the whole shape let light through and hide nothing, so a pane can have a frame of metal around its edges. Give the side across from it a see-through texture too, or light comes through what looks like a wall.
 - A `breakable` breaks into what covers most of the shape.
@@ -90,6 +97,7 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
     cylinder min -6 1 0.5  max -3 1.5 1  texture metal  along x  sides 16            # a pipe
     sphere min -1 -3 0  max 0.5 -1.5 1.5  texture metal  sides 20
     hull at -3 -4 0  at -1.5 -4 0  at -2 -3 0  at -3.2 -3 0  at -2.5 -3.6 0.9  texture concrete   # a rock
+    hull at 3 -4 0  at 5 -4 0  at 3 -3 0  at 5 -3 0  at 3 -4 1  at 3 -3 1  texture concrete  on 1,0,2 tiles   # a ramp
 
 | Value | For | Meaning |
 |---|---|---|
@@ -108,6 +116,7 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 - Textures go on around a curve without a seam. Around a whole one, `tile` changes a little so that whole copies fit. On a cone or ball, the texture agrees only halfway up each side.
 - On a vault, rows of bricks run along it, as on the walls below.
 - `fit` puts one copy on each flat side.
+- [Single sides](#textures-of-single-sides) of a `hull` can have another texture. `on 1,0,2 tiles` means the side that looks one metre along +X for every two metres up. The numbers can be rounded, because the side that looks most that way counts. If none is within 2 degrees, it is a mistake, and the error lists the sides that are there. Write the same word for a side each time, also after `tile-on` and `shift-on`.
 
 ## Sky
 
@@ -396,7 +405,7 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, lights, player starts and entities. A shape can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, water, ladders, lights, player starts and entities. A shape can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
 
 [The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
 

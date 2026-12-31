@@ -4,7 +4,7 @@
 //! Turns a spotlight by the place that it points to. The window draws a handle there.
 
 use crate::Shared;
-use crate::aim::{aimed_at, hits};
+use crate::aim::{aimed_at, hits, way};
 use crate::line::ShapeLine;
 use editor_api::{At, Mouse};
 use glam::Vec3;
@@ -34,12 +34,7 @@ impl Turning {
     }
 
     pub fn drag(&mut self, mouse: &Mouse, map: &Map, light: &ShapeLine, shared: &Shared) {
-        let way = match (self.start.at, mouse.at) {
-            (At::Ray { direction: a, .. }, At::Ray { direction: b, .. }) => a.distance(b),
-            (At::Flat { point: a, .. }, At::Flat { point: b, .. }) => a.distance(b),
-            _ => return,
-        };
-        self.is_drag |= way > self.start.reach;
+        self.is_drag |= way(self.start.at, mouse.at) > self.start.reach;
         if self.is_drag {
             self.to = place(mouse, map, light, shared).or(self.to);
         }

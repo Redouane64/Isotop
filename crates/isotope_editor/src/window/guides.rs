@@ -107,7 +107,7 @@ fn ring(middle: Vec3, right: Vec3, up: Vec3) -> Vec<[Vec3; 2]> {
     (0..RING).map(|i| [point(i), point(i + 1)]).collect()
 }
 
-fn handle(painter: &Painter, at: Pos2, color: Color32) {
+pub fn handle(painter: &Painter, at: Pos2, color: Color32) {
     let square = |size| Rect::from_center_size(at, Vec2::splat(size * 2.0));
     painter.rect_filled(square(HANDLE + 1.5), 0.0, Color32::BLACK);
     painter.rect_filled(square(HANDLE), 0.0, color);

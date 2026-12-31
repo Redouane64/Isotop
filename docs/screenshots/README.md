@@ -212,6 +212,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-light.png)
 
+**`editor-cut.png`**: the tool **Cut**, about to cut a corner off at an angle.
+![](editor-cut.png)
+**`editor-corners.png`**: the tool **Corners**, moving two corners down.
+![](editor-corners.png)
+**`editor-paint.png`**: the tool **Paint**, lining up the texture of a single side.
+![](editor-paint.png)
 **`editor-textures.png`**: choosing a texture for **Box**, with a larger preview of the one under the pointer.
 
 ![](editor-textures.png)

@@ -63,9 +63,10 @@ impl Space {
     }
 
     fn cap(&self, options: &Options, normal: Vec3, corners: Vec<Vec3>) -> Outline {
-        let (u, v) = options.flat(normal, (self.min, self.max));
+        let (u, v) = options.lay.flat(normal, (self.min, self.max));
         Outline {
             corners,
+            texture: None,
             normals: Vec::new(),
             u,
             v,
@@ -119,7 +120,7 @@ pub fn cylinder(options: &Options) -> Result<Vec<Brush>, Mistake> {
     let low = ring(-half.z, 1.0, end);
     let high = ring(half.z, options.top, end - slant);
     let around = ring(0.0, (1.0 + options.top) / 2.0, 0.0).places();
-    let around = options.around(&around, options.tile.x, options.shift.x, false);
+    let around = options.around(&around, options.lay.tile.x, options.lay.shift.x, false);
     Ok(vec![slab(options, &space, &low, &high, &around)?])
 }
 
@@ -155,7 +156,7 @@ pub fn sphere(options: &Options) -> Result<Vec<Brush>, Mistake> {
         });
     }
     let widest = rings[slabs / 2].places();
-    let around = options.around(&widest, options.tile.x, options.shift.x, false);
+    let around = options.around(&widest, options.lay.tile.x, options.lay.shift.x, false);
     let slabs = rings.windows(2);
     slabs
         .map(|two| slab(options, &space, &two[0], &two[1], &around))
@@ -211,11 +212,11 @@ fn slab(
         }
         faces.push(space.cap(options, normal, corners));
     }
-    let depths = match options.fit {
+    let depths = match options.lay.fit {
         true => [1.0, 0.0],
-        false => [low, high].map(|ring| ring.depth / options.tile.y),
+        false => [low, high].map(|ring| ring.depth / options.lay.tile.y),
     };
-    let [v_low, v_high] = depths.map(|v| v + options.shift.y);
+    let [v_low, v_high] = depths.map(|v| v + options.lay.shift.y);
     let along = |ring: &Ring| axis * axis.dot(ring.corners[0].at);
     let v = between((along(low), v_low), (along(high), v_high));
     for (k, &(u_left, u_right)) in around.iter().enumerate() {
@@ -311,15 +312,15 @@ fn arch_paint(options: &Options, space: &Space, at: &[Vec3], is_outer: bool) -> 
     let bounds = (space.min, space.max);
     let axis = space.axes[2];
     let stands = axis == Vec3::Z;
-    let (tile, shift) = (options.tile, options.shift);
+    let (tile, shift) = (options.lay.tile, options.lay.shift);
     let around = match stands {
         true => options.around(at, tile.x, shift.x, !is_outer),
         false => options.around(at, tile.y, shift.y, true),
     };
     let straight = match (stands, is_outer) {
-        (true, _) => options.straight(-axis, tile.y, shift.y, bounds),
-        (false, true) => options.straight(-axis, tile.x, shift.x, bounds),
-        (false, false) => options.straight(axis, tile.x, shift.x, bounds),
+        (true, _) => options.lay.straight(-axis, tile.y, shift.y, bounds),
+        (false, true) => options.lay.straight(-axis, tile.x, shift.x, bounds),
+        (false, false) => options.lay.straight(axis, tile.x, shift.x, bounds),
     };
     let sides = at.windows(2).zip(around);
     let sides = sides.map(|(edge, (start, end))| {
@@ -336,6 +337,7 @@ fn arch_paint(options: &Options, space: &Space, at: &[Vec3], is_outer: bool) -> 
 fn curved(corners: &[Corner], u: Vec4, v: Vec4) -> Outline {
     let mut face = Outline {
         corners: Vec::with_capacity(corners.len()),
+        texture: None,
         normals: Vec::with_capacity(corners.len()),
         u,
         v,
@@ -360,13 +362,13 @@ fn between((a, at_a): (Vec3, f32), (b, at_b): (Vec3, f32)) -> Vec4 {
     along.extend(at_a - along.dot(a))
 }
 
-impl Options {
+impl Options<'_> {
     /// The coordinate of the texture at the start and end of each side of a curve
     /// through these places, by the length of the way. If the curve is closed, whole
     /// copies fit around it, unless not even one does.
     fn around(&self, places: &[Vec3], tile: f32, shift: f32, is_reversed: bool) -> Vec<(f32, f32)> {
         let sides = places.windows(2);
-        if self.fit {
+        if self.lay.fit {
             let ends = if is_reversed { (1.0, 0.0) } else { (0.0, 1.0) };
             return sides.map(|_| (ends.0 + shift, ends.1 + shift)).collect();
         }

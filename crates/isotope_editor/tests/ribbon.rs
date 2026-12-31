@@ -10,7 +10,7 @@ use isotope_editor::window::Editor;
 use platform_api::Event;
 use render_api::Image;
 
-const TOOLS: [&str; 5] = ["Select", "Box", "Cut", "Paint", "Place"];
+const TOOLS: [&str; 6] = ["Select", "Box", "Cut", "Corners", "Paint", "Place"];
 /// The rest, in their order.
 const ACTS: [&str; 7] = [
     "Undo",
@@ -53,10 +53,10 @@ fn choosing_a_tool_marks_it_and_moves_nothing() {
     let clicks = TOOLS.iter().zip((10..).step_by(10));
     let mut events: Vec<_> = clicks.flat_map(|(tool, at)| left(at, on(tool))).collect();
     // The same again puts it away.
-    events.extend(left(60, on("Place")));
+    events.extend(left(70, on("Place")));
     // Away from what lights up under the pointer.
     let away = Event::PointerMoved { x: 700.0, y: 700.0 };
-    events.extend((14..70).step_by(10).map(|at| (at, away)));
+    events.extend((14..80).step_by(10).map(|at| (at, away)));
     let places = |editor: &Editor| {
         let texts = TOOLS.iter().chain(&ACTS).chain(&["Maps", "Properties"]);
         texts
@@ -64,7 +64,7 @@ fn choosing_a_tool_marks_it_and_moves_nothing() {
             .collect::<Vec<_>>()
     };
     let mut before = None;
-    project.open(70, events, |_, frame, editor| {
+    project.open(80, events, |_, frame, editor| {
         if frame % 10 != 9 {
             return;
         }
@@ -75,7 +75,7 @@ fn choosing_a_tool_marks_it_and_moves_nothing() {
         let chosen = |i: &usize| is_chosen(&image, [now[*i][0] - 18.0, now[*i][1]]);
         let chosen: Vec<_> = (0..TOOLS.len() + ACTS.len()).filter(chosen).collect();
         let expected = match frame / 10 {
-            0 | 6 => vec![],
+            0 | 7 => vec![],
             i => vec![i as usize - 1],
         };
         assert_eq!(chosen, expected, "{frame}");
@@ -110,7 +110,7 @@ fn every_button_can_be_reached_in_a_narrow_window() {
             let more = editor.place_of("More").ok();
             assert_eq!(more.is_some(), is_missing, "{width}");
             assert!(more.is_none_or(|[x, _]| x > last && x + 16.0 <= width as f32));
-            assert_eq!(is_missing, width < 500, "{width}");
+            assert_eq!(is_missing, width < 700, "{width}");
         });
     }
 }

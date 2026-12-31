@@ -7,7 +7,10 @@
 //! of flat faces. The renderer's geometry and the walls that players bump into
 //! both come from them. World space is as in `render_api`: metres, +Z up.
 
+pub mod hull;
+
 use glam::{DMat3, DVec3, Vec3, Vec4};
+use std::borrow::Cow;
 use std::fmt;
 
 /// Limits every format must respect, because a map can come from a stranger.
@@ -148,6 +151,8 @@ impl Mover {
 /// An upright box that is no shape itself, but changes how players move in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Volume {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
     pub min: Vec3,
     pub max: Vec3,
     pub kind: VolumeKind,
@@ -205,9 +210,14 @@ impl Liquid {
 impl Volume {
     /// The space of water as a shape, to light and draw it. `None` for others.
     pub fn water(&self) -> Option<Brush> {
-        let VolumeKind::Water { paint, .. } = self.kind else {
-            return None;
-        };
+        match self.kind {
+            VolumeKind::Water { paint, .. } => self.shape(paint),
+            VolumeKind::Ladder { .. } => None,
+        }
+    }
+
+    /// Its space as a shape, with this paint on all sides. `None` if it is too thin.
+    pub fn shape(&self, paint: Paint) -> Option<Brush> {
         let sides = [
             (Vec3::X, self.max.x, self.min.x),
             (Vec3::Y, self.max.y, self.min.y),
@@ -276,8 +286,9 @@ pub struct Face {
     pub plane: Plane,
     pub paint: Paint,
     /// What the file calls this side of the shape, if it can name a texture for it
-    /// alone, such as "+x". That is from before the shape was turned.
-    pub side: Option<&'static str>,
+    /// alone, such as "+x". That is from before the shape was turned. A tool can write
+    /// it into the file to mean this side.
+    pub side: Option<Cow<'static, str>>,
     corners: Vec<Vec3>,
     /// For each corner, where a curved surface faces there. Empty if it is flat.
     normals: Vec<Vec3>,
@@ -404,7 +415,7 @@ impl Brush {
     }
 
     /// Fills in `Face::side`.
-    pub fn name_sides(&mut self, name: impl Fn(&Face) -> Option<&'static str>) {
+    pub fn name_sides(&mut self, mut name: impl FnMut(&Face) -> Option<Cow<'static, str>>) {
         for face in &mut self.faces {
             face.side = name(face);
         }
@@ -476,6 +487,22 @@ impl Brush {
         }
         (enter >= 0.0 && enter < leave).then_some((enter, normal))
     }
+}
+
+/// Which way the picture's right and down point, seen from outside. Pictures
+/// stand upright on walls, and their top points to +Y on floors and ceilings.
+pub fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
+    // Rounded corners must not decide how a side at 45 degrees is painted.
+    const EVEN: f32 = 1e-4;
+    let n = normal.abs() + Vec3::new(EVEN, 0.0, 2.0 * EVEN);
+    let (facing, up) = if n.z >= n.x && n.z >= n.y {
+        (Vec3::Z * normal.z.signum(), Vec3::Y)
+    } else if n.x >= n.y {
+        (Vec3::X * normal.x.signum(), Vec3::Z)
+    } else {
+        (Vec3::Y * normal.y.signum(), Vec3::Z)
+    };
+    ((-facing).cross(up), -up)
 }
 
 /// The normal and distance of the plane through the corners of a face.
@@ -659,6 +686,7 @@ mod tests {
     #[test]
     fn water_goes_on_where_another_begins() {
         let water = |min: [f32; 3], max: [f32; 3]| Volume {
+            line: None,
             min: min.into(),
             max: max.into(),
             kind: VolumeKind::Water {
@@ -673,6 +701,7 @@ mod tests {
             },
         };
         let ladder = Volume {
+            line: None,
             min: Vec3::splat(-9.0),
             max: Vec3::splat(9.0),
             kind: VolumeKind::Ladder { facing: Vec3::X },

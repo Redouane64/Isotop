@@ -130,7 +130,12 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         }
     }
     for (index, volume) in volumes.iter().enumerate() {
-        let Volume { min, max, kind } = volume;
+        let Volume {
+            line: _,
+            min,
+            max,
+            kind,
+        } = volume;
         let VolumeKind::Water {
             paint,
             liquid: _,  // How it looks is only up to the paint.

@@ -10,7 +10,7 @@ use crate::blocks::written;
 use crate::maps::maps_of;
 use commands::Call;
 use glam::Vec3;
-use map_api::{Entity, Map, Spawn};
+use map_api::{Entity, Map, Spawn, Volume, VolumeKind};
 use project::revision;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -478,6 +478,17 @@ fn player_start(ui: &mut egui::Ui, line: usize, start: &Spawn) {
     ui.label(format!("facing {}°", start.yaw.to_degrees().round()));
 }
 
+/// The same about a ladder.
+fn ladder(ui: &mut egui::Ui, line: usize, ladder: &Volume, facing: Vec3) {
+    ui.strong("ladder");
+    ui.weak(format!("line {line} of the map"));
+    let point = |p: Vec3| format!("{} {} {}", p.x, p.y, p.z);
+    ui.label(format!("min {}", point(ladder.min)));
+    ui.label(format!("max {}", point(ladder.max)));
+    let facing = facing.y.atan2(facing.x).to_degrees().round();
+    ui.label(format!("facing {facing}°"));
+}
+
 impl Shown {
     pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
         if self.light(ui) {
@@ -485,14 +496,19 @@ impl Shown {
         }
         let Some((map, entity)) = self.map.as_ref().zip(self.entity) else {
             let line = self.line.zip(self.map.as_ref());
-            let start = line.and_then(|(line, map)| {
-                let mut starts = map.spawns.iter();
-                Some((line, starts.find(|start| start.line == Some(line))?))
-            });
-            match start {
-                Some((line, start)) => player_start(ui, line, start),
-                None => drop(ui.weak("Click an entity or a light to see its properties.")),
+            if let Some((line, map)) = line {
+                let is_it = |other: Option<usize>| other == Some(line);
+                if let Some(start) = map.spawns.iter().find(|start| is_it(start.line)) {
+                    return player_start(ui, line, start);
+                }
+                let volume = map.volumes.iter().find(|volume| is_it(volume.line));
+                if let Some(volume) = volume
+                    && let VolumeKind::Ladder { facing } = volume.kind
+                {
+                    return ladder(ui, line, volume, facing);
+                }
             }
+            ui.weak("Click an entity or a light to see its properties.");
             return;
         };
         let types = &self.known.types;

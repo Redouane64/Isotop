@@ -123,6 +123,10 @@ pub trait Tool {
     /// while the tool is chosen, after `mouse`.
     fn draw(&self, open: &Open, lines: &mut Vec<Line>);
 
+    /// Adds places that people can drag, which every view shows in front of those lines,
+    /// always equally large. It runs after `draw`.
+    fn handles(&self, _open: &Open, _handles: &mut Vec<Handle>) {}
+
     /// Draws what people can choose for the tool, in the row below the tool bar and as
     /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
     /// chosen, also before there is a map. The commands run after the frame, in order.
@@ -187,6 +191,13 @@ pub enum At {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Line {
     pub ends: [Vec3; 2],
+    pub color: egui::Color32,
+}
+
+/// A small square at a place in the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Handle {
+    pub at: Vec3,
     pub color: egui::Color32,
 }
 

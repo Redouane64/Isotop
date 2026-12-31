@@ -318,8 +318,8 @@ fn statement(
         "sun" => sun(map, words),
         "spawn" => spawn(map, line, words),
         "entity" => entity(map, line, words),
-        "ladder" => ladder(map, words),
-        "water" => water(map, words),
+        "ladder" => ladder(map, line, words),
+        "water" => water(map, line, words),
         _ if let Some(kind) = shapes::kind(kind) => {
             let (mut brushes, entity) = kind.make(map, words)?;
             for brush in &mut brushes {
@@ -472,7 +472,7 @@ fn spawn(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     Ok(())
 }
 
-fn ladder(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+fn ladder(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     let (mut min, mut max, mut facing) = (None, None, None);
     while let Some(name) = words.next() {
         match name {
@@ -490,10 +490,18 @@ fn ladder(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     let (min, max) = corners(min, max)?;
     let (sin, cos) = libm::sincosf(need(facing, "facing")?.to_radians());
     let facing = Vec3::new(cos, sin, 0.0);
-    add_volume(map, (min, max), VolumeKind::Ladder { facing })
+    add_volume(
+        map,
+        Volume {
+            line: Some(line),
+            min,
+            max,
+            kind: VolumeKind::Ladder { facing },
+        },
+    )
 }
 
-fn water(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+fn water(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     let (mut min, mut max, mut texture, mut tile) = (None, None, None, DEFAULT_TILE);
     let (mut liquid, mut drag, mut current) = (Liquid::Water, None, Vec3::ZERO);
     while let Some(name) = words.next() {
@@ -540,14 +548,22 @@ fn water(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
         drag: drag.unwrap_or(liquid.drag()),
         current,
     };
-    add_volume(map, (min, max), kind)
+    add_volume(
+        map,
+        Volume {
+            line: Some(line),
+            min,
+            max,
+            kind,
+        },
+    )
 }
 
-fn add_volume(map: &mut Map, (min, max): (Vec3, Vec3), kind: VolumeKind) -> Result<(), Mistake> {
+fn add_volume(map: &mut Map, volume: Volume) -> Result<(), Mistake> {
     if map.volumes.len() == MAX_VOLUMES {
         return Err("too many ladders and waters".into());
     }
-    map.volumes.push(Volume { min, max, kind });
+    map.volumes.push(volume);
     Ok(())
 }
 
@@ -587,20 +603,6 @@ fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> 
         properties,
     });
     Ok(())
-}
-
-/// Which way the picture's right and down point, seen from outside. Pictures
-/// stand upright on walls, and their top points to +Y on floors and ceilings.
-fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
-    let n = normal.abs();
-    let (facing, up) = if n.z >= n.x && n.z >= n.y {
-        (Vec3::Z * normal.z.signum(), Vec3::Y)
-    } else if n.x >= n.y {
-        (Vec3::X * normal.x.signum(), Vec3::Z)
-    } else {
-        (Vec3::Y * normal.y.signum(), Vec3::Z)
-    };
-    ((-facing).cross(up), -up)
 }
 
 fn check_name(of: &str, name: &str) -> Result<(), String> {
@@ -976,6 +978,7 @@ mod tests {
         let map = with(&line.repeat(MAX_VOLUMES)).unwrap();
         assert!(map.brushes.is_empty() && map.volumes.len() == MAX_VOLUMES);
         let volume = map.volumes[0];
+        assert_eq!((volume.line, map.volumes[1].line), (Some(3), Some(4)));
         assert_eq!(volume.min, Vec3::new(1.0, 2.0, 0.0));
         assert_eq!(volume.max, Vec3::new(2.0, 2.5, 3.0));
         let VolumeKind::Ladder { facing } = volume.kind else {
@@ -993,6 +996,7 @@ mod tests {
         let [volume] = map.volumes[..] else {
             panic!("there is one volume");
         };
+        assert_eq!(volume.line, Some(3));
         assert_eq!(volume.min, Vec3::new(1.0, 2.0, -3.0));
         assert_eq!(volume.max, Vec3::new(4.0, 6.0, -1.0));
         let VolumeKind::Water { paint, .. } = volume.kind else {

@@ -45,6 +45,9 @@ const WORDS: Shape = Shape::Text(&[
     "max",
     "texture",
     "on",
+    "tile-on",
+    "shift-on",
+    "0.6,0,0.8",
     "slope",
     "+z",
     "-z",
@@ -98,14 +101,14 @@ sun direction 1 2 -3 color 255 255 200 brightness 2
 spawn at 0 0 0 facing 90
 spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
-box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30
-wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30 tile-on +z 1 shift-on +x 0.5 0
+wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0 tile-on slope 3
 wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
 cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
 cylinder min 2 1 2 max 3 2 3 texture crate along x sides 5 top 0 wrap 2 smooth
 arch min -2 2 0 max 0 4 1 texture ramp along y from 0 to 180 thickness 0.2 sides 3 fit
 sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
-hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate on -z floor shift-on 0,-0.89,0.45 1 0 tile-on -z 3
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
@@ -262,6 +265,8 @@ spawn at 2 2 1
 box min 1 -1 0 max 2 0 1 texture crate on +z ramp fit turn 30
 hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
+water min -4 -4 -1 max 0 0 0 texture crate tile 3 current 0.5 -1 0
+ladder min 1 3 0 max 2 3.5 4 facing 90
 entity door name hall origin \"1 2 3\"
 entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
 entity trigger name name-2 target hall # here";
@@ -293,11 +298,14 @@ pub const GROUP: Target = Target {
         let text = String::from_utf8_lossy(input);
         let entities: Vec<_> = group.map().entities.iter().filter_map(|e| e.line).collect();
         let shapes = all_brushes(group.map()).filter_map(|brush| brush.line);
-        let all: Vec<_> = shapes.chain(entities.iter().copied()).collect();
+        let volumes = group.map().volumes.iter().filter_map(|volume| volume.line);
+        let all = shapes.chain(volumes).chain(entities.iter().copied());
+        let all: Vec<_> = all.collect();
         if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
             let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
             assert_eq!(saved.map().entities.len(), entities.len());
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
+            assert_eq!(saved.map().volumes.len(), group.map().volumes.len());
         }
 
         let mut types = EntityTypes::default();
@@ -317,6 +325,7 @@ pub const GROUP: Target = Target {
         check_names(&into, &map);
         assert_eq!(map.brushes.len(), group.map().brushes.len());
         assert_eq!(map.movers.len(), group.map().movers.len());
+        assert_eq!(map.volumes.len(), group.map().volumes.len());
         true
     },
 };
@@ -363,7 +372,12 @@ fn check_paint(text: &str, map: &Map) {
     let named = all_brushes(map).filter(|b| b.faces().iter().any(|f| f.side.is_some()));
     for brush in named.take(4) {
         let line = brush.line.unwrap();
-        for side in brush.faces().iter().map(|f| f.side).chain([None]) {
+        for side in brush
+            .faces()
+            .iter()
+            .map(|f| f.side.as_deref())
+            .chain([None])
+        {
             let mut lines: Vec<String> = text.lines().map(String::from).collect();
             let shape = ShapeLine::new(&lines[line - 1]).unwrap();
             lines[line - 1] = shape.painted(side, NEW).unwrap();
@@ -372,7 +386,7 @@ fn check_paint(text: &str, map: &Map) {
                 .find(|b| b.line == Some(line))
                 .unwrap();
             for (old, new) in brush.faces().iter().zip(new.faces()) {
-                let expected = match side.is_none() || side == old.side {
+                let expected = match side.is_none() || side == old.side.as_deref() {
                     true => NEW,
                     false => &map.textures[old.paint.texture],
                 };
@@ -407,7 +421,14 @@ fn check_alignment(text: &str, map: &Map) {
         if !["box", "wedge", "hull"].contains(&shape.kind) {
             continue;
         }
-        for (a, b) in still.faces().iter().zip(moved.faces()) {
+        // Sides with a size or a shift of their own keep it.
+        let words: Vec<&str> = shape.text.split_whitespace().collect();
+        let has_own = |face: &Face| {
+            let mut pairs = words.windows(2);
+            pairs.any(|pair| pair[0].ends_with("-on") && face.side.as_deref() == Some(pair[1]))
+        };
+        let faces = still.faces().iter().zip(moved.faces());
+        for (a, b) in faces.filter(|(face, _)| !has_own(face)) {
             let is_near = |a: f32, b: f32| (a - b).abs() < 0.002;
             assert!(is_near(a.paint.u.truncate().length(), 0.25));
             assert!(is_near(b.paint.u.w, a.paint.u.w + 0.25));
@@ -416,7 +437,7 @@ fn check_alignment(text: &str, map: &Map) {
     }
 }
 
-/// Each light, player start and entity with a place gets to another one, and the rest of
+/// Each light, player start, ladder and entity with a place gets to another one, and the rest of
 /// the map stays.
 fn check_marks(text: &str, map: &Map) {
     const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
@@ -425,7 +446,7 @@ fn check_marks(text: &str, map: &Map) {
         let is_area = matches!(mark.kind(map, &types), Kind::Area | Kind::Ladder);
         assert_eq!(is_area, mark.has_size(), "{mark:?}");
     }
-    // The sun follows the first player start, and ladders have no line.
+    // The sun follows the first player start.
     let marks = |map: &Map| -> Vec<Mark> {
         let all = marks(map).into_iter();
         all.filter(|mark| mark.line.is_some()).collect()
@@ -437,7 +458,8 @@ fn check_marks(text: &str, map: &Map) {
         let line = &mut lines[mark.line.unwrap() - 1];
         *line = ShapeLine::new(line).expect("a place").moved(BY);
         let (min, max) = mark.bounds;
-        if is_far(min) || is_far(max) {
+        let is_ladder = matches!(mark.thing, Thing::Ladder(_));
+        if is_far(min) || is_far(max) || is_ladder && is_extreme(mark.bounds) {
             continue;
         }
         let moved = match map_text::parse(lines.join("\n").as_bytes()) {
@@ -488,13 +510,14 @@ fn check_owners(text: &str, map: &Map) {
     }
 }
 
-/// Turned to either side, each shape is as wide as it was deep.
+/// Turned to either side, each shape, water and ladder is as wide as it was deep.
 fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
     let bounds = |map: &Map| {
         let mut all: BTreeMap<usize, (Vec3, Vec3)> = BTreeMap::new();
-        for brush in all_brushes(map) {
-            let (min, max) = brush.bounds();
-            let line = all.entry(brush.line.unwrap()).or_insert((min, max));
+        let volumes = map.volumes.iter().map(|v| (v.line, (v.min, v.max)));
+        let shapes = all_brushes(map).map(|b| (b.line, b.bounds()));
+        for (line, (min, max)) in shapes.chain(volumes) {
+            let line = all.entry(line.unwrap()).or_insert((min, max));
             *line = (line.0.min(min), line.1.max(max));
         }
         all
@@ -510,7 +533,8 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             Ok(turned) => bounds(&turned),
             Err(error) => {
                 let line = error.line.unwrap();
-                let is_box = lines[line - 1].trim_start().starts_with("box");
+                let kind = lines[line - 1].split_whitespace().next();
+                let is_box = matches!(kind, Some("box" | "ladder" | "water"));
                 assert!(!is_box || is_extreme(before[&line]), "{error}");
                 continue;
             }

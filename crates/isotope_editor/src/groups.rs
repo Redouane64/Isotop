@@ -24,7 +24,7 @@ pub fn commands() -> [Command; 3] {
         Command::changes_project(
             "save-group",
             "Saves lines of a map as a group in a new file, to place it again in any map of the \
-             project: shapes, lights, player starts and entities. A shape brings the entity that \
+             project: shapes, water, ladders, lights, player starts and entities. A shape brings the entity that \
              it belongs to.",
             save_group,
         ),

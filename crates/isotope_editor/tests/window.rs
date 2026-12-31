@@ -1688,6 +1688,45 @@ fn a_block_becomes_a_house_beside_a_wall() {
 }
 
 #[test]
+fn a_slanted_line_cuts_a_corner_off() {
+    let line = "box min 1 1 0  max 3 2 1  texture crate  # box";
+    let text = format!("{FLOOR}{line}\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Cut")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    events.extend(left(20, on("Left")));
+    events.extend(drag(30, above([1.4, 2.6], false), above([2.6, 0.4], false)));
+    events.extend([
+        (50, key(Key::Control, true)),
+        (50, Event::Shortcut('Z')),
+        (51, key(Key::Control, false)),
+    ]);
+    events.extend(left(60, on("Both")));
+    events.extend(drag(80, above([1.4, 2.6], true), above([2.6, 0.4], true)));
+    let mut project = Project::with_map("slant", &text);
+    // The button is still held at frame 33.
+    let maps = project.maps_at(&[33, 49, 59, 100], events, "slant");
+    let left = "hull  at 3 1 0  at 3 2 0  at 3 2 1  at 3 1 1  at 1.75 2 1  at 1.75 2 0  \
+                at 2.25 1 1  at 2.25 1 0  texture crate";
+    let right = "hull  at 1 1 0  at 1 2 0  at 1 2 1  at 1 1 1  at 1.75 2 1  at 1.75 2 0  \
+                 at 2.25 1 1  at 2.25 1 0  texture crate";
+    let words = |line: &str| {
+        let mut words: Vec<_> = line.trim().split("  ").map(String::from).collect();
+        words.sort();
+        words
+    };
+    let new = |i: usize| {
+        let lines = maps[i].strip_prefix(FLOOR).expect("the floor").lines();
+        lines.map(words).collect::<Vec<_>>()
+    };
+    assert_eq!(new(0), [words(line)]);
+    assert_eq!(new(1), [words(&format!("{left}  # box"))]);
+    assert_eq!(new(2), [words(line)]);
+    let right = format!("{right}  # box");
+    assert_eq!(new(3), [words(&right), words(left)]);
+}
+
+#[test]
 fn a_box_that_an_agent_changes_meanwhile_is_not_cut() {
     let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
     let mut events = menu(3, "View", "2D views");
@@ -1713,6 +1752,141 @@ fn a_box_that_an_agent_changes_meanwhile_is_not_cut() {
 }
 
 #[test]
+fn an_edge_is_dragged_and_then_the_corners_behind_each_other() {
+    let line = "box min 1 1 0  max 3 2 1  texture crate  on +x tiles  # box";
+    let text = format!("{FLOOR}{line}\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Corners")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    // The edge at the right, not quite on the grid.
+    events.extend(drag(
+        20,
+        above([3.0, 1.4], false),
+        above([3.55, 1.5], false),
+    ));
+    let up = |p| above(p, true);
+    // Then both corners that are there.
+    events.extend(drag(40, up([3.5, 2.0]), up([3.05, 2.6])));
+    events.extend([
+        (60, key(Key::Control, true)),
+        (60, Event::Shortcut('Z')),
+        (61, key(Key::Control, false)),
+    ]);
+    // Not from the middle.
+    events.extend(drag(80, up([2.0, 1.5]), up([2.0, 2.5])));
+    let mut project = Project::with_map("corners", &text);
+    // The button is still held at frame 23.
+    let mut maps = Vec::new();
+    let mut says = Vec::new();
+    project.open(101, events, |project, frame, editor| {
+        if let Ok(folder) = std::env::var("PICTURES")
+            && [19, 23, 44, 59].contains(&frame)
+        {
+            save(&picture(editor), &format!("{folder}/corners-{frame}.png"));
+        }
+        if [23, 39, 59, 79, 100].contains(&frame) {
+            maps.push(project.map());
+        }
+        for text in [
+            "Let go to move 4 corners by 0.5 0 0 m.",
+            "Let go to move 2 corners by -0.5 0.5 0 m.",
+            "Start on a corner or an edge of the shape to move it.",
+        ] {
+            if editor.place_of(text).is_ok() && says.last() != Some(&text) {
+                says.push(text);
+            }
+        }
+    });
+    assert_eq!(says.len(), 3, "{says:?}");
+    assert_eq!(maps[0], text);
+    let wider = text.replace("max 3 2 1", "max 3.5 2 1");
+    assert_eq!(maps[1], wider);
+    let hull = maps[2].strip_prefix(FLOOR).unwrap();
+    let mut corners: Vec<_> = hull.split("  ").filter(|w| w.starts_with("at ")).collect();
+    corners.sort_unstable();
+    let expected = [
+        "at 1 1 0",
+        "at 1 1 1",
+        "at 1 2 0",
+        "at 1 2 1",
+        "at 3 2.5 0",
+        "at 3 2.5 1",
+        "at 3.5 1 0",
+        "at 3.5 1 1",
+    ];
+    assert_eq!(corners, expected);
+    assert!(
+        hull.contains("  texture crate  on 0.9,0.3,0 tiles  # box"),
+        "{hull}"
+    );
+    assert_eq!((&maps[3], &maps[4]), (&wider, &wider));
+}
+
+#[test]
+fn a_box_becomes_a_wedge_when_its_corners_meet() {
+    let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Corners")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    // From above, two are at each place.
+    events.extend(drag(20, above([3.0, 2.0], false), above([3.1, 1.1], false)));
+    events.extend([
+        (50, key(Key::Control, true)),
+        (50, Event::Shortcut('Z')),
+        (51, key(Key::Control, false)),
+    ]);
+    let mut project = Project::with_map("wedge", &text);
+    let (mut wedge, mut has_said) = (String::new(), false);
+    project.open(60, events, |project, frame, editor| {
+        let says = "Let go to join the corners that meet here.";
+        has_said |= editor.place_of(says).is_ok();
+        if frame == 49 {
+            wedge = project.map();
+        }
+        if let Ok(folder) = std::env::var("PICTURES")
+            && [23, 49].contains(&frame)
+        {
+            save(&picture(editor), &format!("{folder}/wedge-{frame}.png"));
+        }
+    });
+    assert!(has_said);
+    let mut corners: Vec<_> = wedge.split("  ").filter(|w| w.starts_with("at ")).collect();
+    corners.sort_unstable();
+    let expected = [
+        "at 1 1 0", "at 1 1 1", "at 1 2 0", "at 1 2 1", "at 3 1 0", "at 3 1 1",
+    ];
+    assert_eq!(corners, expected, "{wedge}");
+    assert_eq!(project.map(), text);
+}
+
+#[test]
+fn a_box_that_an_agent_changes_meanwhile_keeps_its_corners() {
+    let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Corners")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    events.extend(drag(20, above([3.0, 1.5], false), above([2.5, 1.5], false)));
+    // The button is held for two seconds more.
+    events.last_mut().unwrap().0 += 20;
+    for (test, new) in [
+        ("other", text.replace("tiles", "wall")),
+        ("same", text.replace("max 3 2 1", "max 3 2 2")),
+    ] {
+        let mut project = Project::with_map(&format!("corners-{test}"), &text);
+        project.open(60, events.clone(), |project, frame, _| {
+            if frame == 25 {
+                project.write_map(&new);
+            }
+        });
+        let expected = match test {
+            "other" => new.replace("max 3 2 1", "max 2.5 2 1"),
+            _ => new,
+        };
+        assert_eq!(project.map(), expected);
+    }
+}
+
+#[test]
 fn a_click_paints_the_side_under_the_pointer() {
     const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles  turn 20  # a block";
     let mut project = Project::with_map("paint", &format!("{FLOOR}{BLOCK}\n"));
@@ -1732,9 +1906,12 @@ fn a_click_paints_the_side_under_the_pointer() {
     assert_eq!(line(4), one);
 }
 
-/// Once something was clicked with the tool Paint.
-const SIZE: [f32; 2] = [460.0, OPTIONS];
-const SHIFT_U: [f32; 2] = [586.0, OPTIONS];
+/// While the tool Paint lines up a whole shape.
+const SIZE: [f32; 2] = [512.0, OPTIONS];
+const SHIFT_U: [f32; 2] = [597.0, OPTIONS];
+/// The same for a single side.
+const SIDE_SIZE: [f32; 2] = [504.0, OPTIONS];
+const SIDE_SHIFT_U: [f32; 2] = [590.0, OPTIONS];
 
 #[test]
 fn a_texture_is_lined_up_with_the_mouse() {
@@ -1749,6 +1926,7 @@ fn a_texture_is_lined_up_with_the_mouse() {
     events.extend(left(15, above([-1.5, 1.5], false)));
     events.push((19, key(Key::Shift, false)));
     events.extend(left(25, above([1.5, 1.5], false)));
+    events.extend(left(30, on("Whole shape")));
     // Another shape under the pointer changes nothing about what is lined up.
     let [x, y] = above([-1.5, 1.5], true);
     events.push((35, Event::PointerMoved { x, y }));
@@ -1802,12 +1980,13 @@ fn a_number_that_was_only_looked_at_keeps_its_digits() {
     let text = format!("{FLOOR}{block}");
     let mut project = Project::with_map("digits", &text);
     // Behind a longer number than in other tests.
-    let shift = [631.0, OPTIONS];
+    let shift = [639.0, OPTIONS];
     let mut events = menu(3, "View", "2D views");
     events.extend(left(10, on("Paint")));
     events.push((15, key(Key::Shift, true)));
     events.extend(left(15, above([1.5, 1.5], false)));
     events.push((19, key(Key::Shift, false)));
+    events.extend(left(20, on("Whole shape")));
     events.extend(left(25, SIZE));
     events.extend(press(32, Key::Enter));
     events.extend(left(40, shift));
@@ -1819,6 +1998,90 @@ fn a_number_that_was_only_looked_at_keeps_its_digits() {
         assert_eq!(*map, text);
     }
     assert_eq!(maps[4], text.replace("0.12345", "0.1234"));
+}
+
+/// Where the texture is on each corner of the triangles of a compiled map.
+fn texture_corners(map: &str) -> Vec<(Vec3, [f32; 2])> {
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let settings = map_build::Settings::new(map_build::Quality::Preview);
+    let level = map_build::build(&map, &[], settings).unwrap();
+    let corners = level.parts.iter().flat_map(|part| {
+        let corners = part.indices.iter().map(|i| part.vertices[*i as usize]);
+        corners.map(|corner| (corner.position.into(), corner.uv))
+    });
+    corners.collect()
+}
+
+#[test]
+fn only_the_side_that_was_clicked_is_lined_up() {
+    let block = "box min 1 1 0  max 3 2 1.0  texture crate  fit";
+    let rest = "  # a block\nbox min -2 1 0  max -1 2 1  texture bricks\n";
+    let mut project = Project::with_map("side", &format!("{FLOOR}{block}{rest}"));
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Paint")));
+    // Nothing but the side is chosen.
+    let shift_and_click = |at, place| {
+        let mut events = vec![(at, key(Key::Shift, true))];
+        events.extend(left(at, place));
+        events.push((at + 4, key(Key::Shift, false)));
+        events
+    };
+    events.extend(shift_and_click(15, above([1.5, 1.5], false)));
+    // As wide as the side is, but not as high.
+    events.extend(write(25, SIDE_SIZE, "2"));
+    events.extend(press(32, Key::Enter));
+    events.extend(drag(45, SIDE_SHIFT_U, [SIDE_SHIFT_U[0] + 50.0, OPTIONS]));
+    // What was not finished is not for the next side, which is that towards -Y.
+    events.extend(write(60, SIDE_SHIFT_U, "7"));
+    events.extend(shift_and_click(70, front([1.5, 0.0])));
+    events.extend(press(80, Key::Enter));
+    events.extend(write(90, SIDE_SIZE, "0.5"));
+    // The click on the box ends it, and it still counts for the side.
+    events.extend(left(100, on("Whole shape")));
+    events.extend(left(110, on("Whole shape")));
+    events.extend(left(115, on("Same as shape")));
+    // Now it is gray.
+    events.extend(left(125, on("Same as shape")));
+    // Other paint keeps the numbers.
+    events.extend(shift_and_click(135, above([-1.5, 1.5], true)));
+    events.extend(left(145, above([1.5, 1.5], true)));
+    events.extend(left(155, on("Whole shape")));
+    events.extend(left(160, on("Same on all sides")));
+    let frames = [24, 44, 59, 89, 109, 124, 134, 154, 170];
+    let maps = project.maps_at(&frames, events, "side");
+    let words = |i: usize| {
+        let line = maps[i].strip_prefix(FLOOR).expect("the floor");
+        line.strip_suffix(rest)
+            .expect("the rest")
+            .strip_prefix(block)
+            .unwrap_or(line)
+    };
+    assert_eq!(words(0), "");
+    assert_eq!(words(1), "  tile-on +z 2");
+    let shifted = words(2);
+    let shift = shifted
+        .strip_prefix("  tile-on +z 2  shift-on +z ")
+        .unwrap();
+    let shift: f32 = shift.strip_suffix(" 0").unwrap().parse().unwrap();
+    assert!((0.3..=0.7).contains(&shift), "{shift}");
+    assert_eq!(words(3), shifted);
+    assert_eq!(words(4), format!("{shifted}  tile-on -y 0.5"));
+    assert_eq!(words(5), shifted);
+    assert_eq!(words(6), shifted);
+    let painted = "texture crate  on +z bricks";
+    let expected = maps[6].replace("texture crate", painted);
+    assert_eq!(maps[7], expected);
+    assert_eq!(maps[8], maps[0].replace("texture crate", painted));
+
+    let (old, new) = (texture_corners(&maps[0]), texture_corners(&maps[2]));
+    assert_eq!(old.len(), new.len());
+    for (old, new) in old.chunks(3).zip(new.chunks(3)) {
+        let is_above = old.iter().all(|(place, _)| place.z == 1.0 && place.x > 0.0);
+        for (old, new) in old.iter().zip(new) {
+            assert_eq!(old.0, new.0);
+            assert_eq!(old.1 != new.1, is_above, "{old:?} {new:?}");
+        }
+    }
 }
 
 /// Clicks on a place whenever the final light is being calculated.
@@ -1975,16 +2238,9 @@ fn text_looks_the_same_whatever_was_written_before() {
     }
 }
 
-/// Once a single shape is selected.
-const MAKE: [f32; 2] = [886.0, OPTIONS];
-/// In the list below it.
-const BUTTON: [f32; 2] = [880.0, OPTIONS + 52.0];
-const DOOR: [f32; 2] = [880.0, OPTIONS + 76.0];
-const LIFT: [f32; 2] = [880.0, OPTIONS + 100.0];
-
-fn make(at: u32, wanted: [f32; 2]) -> Vec<(u32, Event)> {
-    let mut events = left(at, MAKE);
-    events.extend(left(at + 5, wanted));
+fn make(at: u32, wanted: &'static str) -> Vec<(u32, Event)> {
+    let mut events = left(at, on("Make entity"));
+    events.extend(left(at + 5, on(wanted)));
     events
 }
 
@@ -2005,14 +2261,14 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
     events.extend(left(60, on("Select")));
     events.extend(left(65, up([2.25, 0.0])));
     events.extend(drag(70, front([2.25, 1.0]), front([2.25, 2.0])));
-    events.extend(make(85, DOOR));
+    events.extend(make(85, "door"));
     events.extend(left(105, up([-2.0, 0.0])));
     events.extend(left(110, on("0.25 m")));
     events.extend(drag(115, front([-2.0, 1.0]), front([-2.0, 0.25])));
-    events.extend(make(130, LIFT));
+    events.extend(make(130, "lift"));
     events.extend(left(150, TOUCH));
     events.extend(left(160, up([0.75, 1.5])));
-    events.extend(make(165, BUTTON));
+    events.extend(make(165, "button"));
     events.extend(left(185, [87.0, PROPERTIES + 111.0]));
     // In its list of targets.
     events.extend(left(190, [65.0, PROPERTIES + 139.0]));
@@ -2201,4 +2457,55 @@ fn a_texture_is_chosen_by_its_picture() {
     assert_eq!(pixels(2), [one, 0]);
     assert_eq!(pixels(3), [one, 0]);
     assert_eq!(pixels(4), [0, one]);
+}
+
+#[test]
+fn a_pool_with_a_ladder_is_made_of_boxes() {
+    const POOL: &str = "box min 1 -1 0  max 3 2 1  texture metal  tile 1  # pool";
+    const RUNGS: &str = "box min -2 -1 0  max -1.5 1 2  texture crate";
+    let mut project = Project::with_map("pool", &format!("{FLOOR}{POOL}\n{RUNGS}\n"));
+    let up = |p| above(p, true);
+    let undo = |at| {
+        [
+            (at, key(Key::Control, true)),
+            (at, Event::Shortcut('Z')),
+            (at + 1, key(Key::Control, false)),
+        ]
+    };
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(15, above([2.0, 0.5], false)));
+    events.extend(left(20, on("Make water")));
+    // It is still selected, and is no box any more.
+    events.extend(left(35, on("Hollow")));
+    events.extend(left(40, on("Make ladder")));
+    events.extend(left(45, on("Make entity")));
+    events.extend(drag(55, up([3.0, 0.5]), up([4.0, 0.5])));
+    events.extend(left(70, up([-1.75, 0.0])));
+    events.extend(left(75, on("Make ladder")));
+    events.extend(left(90, on("Turn left")));
+    events.extend(undo(105));
+    events.extend(undo(115));
+    events.extend(left(130, on("Paint")));
+    events.extend(left(135, up([2.0, 0.5])));
+
+    let frames = [34, 54, 69, 89, 104, 114, 129, 150];
+    let maps = project.maps_at(&frames, events, "pool");
+    let new = |i: usize| {
+        let lines = maps[i].strip_prefix(FLOOR).expect("the floor");
+        lines.lines().collect::<Vec<_>>()
+    };
+    let water = "water min 1 -1 0  max 3 2 1  texture metal  tile 1  # pool";
+    assert_eq!(new(0), [water, RUNGS]);
+    assert_eq!(new(1), new(0));
+    let wide = &*water.replace("max 3", "max 4");
+    assert_eq!(new(2), [wide, RUNGS]);
+    let ladder = "ladder min -2 -1 0  max -1.5 1 2  facing 0";
+    assert_eq!(new(3), [wide, ladder]);
+    let turned = "ladder min -3 0 0  max -1 0.5 2  facing 90";
+    assert_eq!(new(4), [wide, turned]);
+    assert_eq!(new(5), [wide, ladder]);
+    assert_eq!(new(6), [wide, RUNGS]);
+    let painted = &*wide.replace("texture metal", "texture concrete");
+    assert_eq!(new(7), [painted, RUNGS]);
 }
