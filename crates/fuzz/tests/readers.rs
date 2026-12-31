@@ -123,7 +123,6 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to an importer or to assets::engine_file::read",
     ),
     ("assets::source::Sources::read", "copies files as they are"),
-    ("assets::source::read_file", "copies files as they are"),
     ("assets::source::read_open", "copies files as they are"),
     (
         "content::maps::parse",
@@ -229,10 +228,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::window::trial::Trial::start",
         "copies the answer of the game as it is",
-    ),
-    (
-        "isotope_editor::window::trial::reason",
-        "leaves the answer of the game to commands::parse",
     ),
     (
         "game_start::local_server",
