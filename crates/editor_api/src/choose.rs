@@ -73,6 +73,16 @@ pub(crate) fn material_button(
     (button, is_new)
 }
 
+/// The same as `choose_material`, for the models of the project.
+pub fn choose_model(ui: &mut Ui, id: &str, open: &Open, name: &mut String) -> bool {
+    // Its details come with it.
+    open.library.model_picture(name);
+    let field = TextEdit::singleline(name).hint_text("Name of a model");
+    let field = field.id(ui.id().with(id)).desired_width(BUTTON_WIDTH);
+    let hint = "Such as chair for models/chair.glb";
+    ui.add(field).on_hover_text(hint).changed()
+}
+
 /// A search with the pictures and names of everything that it finds, which fill `height`.
 /// Only those in view are asked for. `hint` says what a click does. Returns the name of
 /// the one that people click.
