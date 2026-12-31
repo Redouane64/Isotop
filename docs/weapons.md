@@ -1,6 +1,6 @@
 # Weapons
 
-Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. Players have no health yet, so a [script](#hits) decides what a hit does.
+Players fire and reload with the actions that say `does = "fire"` and `does = "reload"` in the [controls](controls.md) of the project. The server decides when a weapon fires and what it hits. Players have no health yet, so a [script](#hits) decides what a hit does.
 
 ![A shot with the shotgun breaks glass and a crate](screenshots/weapon.png)
 
@@ -89,7 +89,7 @@ end
 
 A player has one weapon at a time. [`player_arm`](script-functions.md#player_arm) replaces the one from before, and its ammunition is gone. The new one is full and can fire at once, so a script that hands out weapons without a limit also hands out ammunition without a limit. The server reads the files when it starts. One with a mistake is left out. The log says why, and so does `isotope-editor compile-map`.
 
-While players carry something, they can't fire or reload. The left mouse button throws it.
+While players carry something, they can't fire or reload. A key that also [throws it](maps.md#things-to-push-and-carry) doesn't fire until it is pressed again.
 
 ## Ammunition on the screen
 

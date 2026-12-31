@@ -75,16 +75,6 @@ waiting = "Press a key"
 
 [[panels.parts]]
 kind = "key"
-action = "fire"
-waiting = "Press a key"
-
-[[panels.parts]]
-kind = "key"
-action = "reload"
-waiting = "Press a key"
-
-[[panels.parts]]
-kind = "key"
 action = "next-camera"
 waiting = "Press a key"
 

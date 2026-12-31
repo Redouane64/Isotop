@@ -81,7 +81,7 @@ pub struct Command {
     pub duck: bool,
     /// Uses what the player looks at. It doesn't change how the player moves.
     pub use_key: bool,
-    /// Throws what the player carries, or else fires their weapon.
+    /// Fires the weapon, unless the player carries something.
     pub fire: bool,
     /// Reloads the weapon.
     pub reload: bool,
