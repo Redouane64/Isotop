@@ -58,6 +58,9 @@ impl ServerKey {
     /// Writes a new key, unless there is one, perhaps from another server that
     /// starts at the same time. Returns what the file then holds.
     fn create(path: &Path) -> io::Result<String> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         #[cfg(unix)]

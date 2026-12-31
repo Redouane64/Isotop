@@ -158,7 +158,16 @@ fn an_exported_server_runs_and_players_join_it() {
     let beside = fs::read_to_string(temp.0.join("a/LICENSES.txt")).unwrap();
     assert_eq!(licenses.trim_end(), beside.trim_end());
 
-    let (server, address) = start(&program, &folder);
+    let (server, address) = start(&program, &folder, &[]);
+    let user = if cfg!(target_os = "macos") {
+        "settings/Library/Application Support/Isotope/games"
+    } else if cfg!(windows) {
+        "settings/Isotope/games"
+    } else {
+        "settings/isotope/games"
+    };
+    let mut games = fs::read_dir(folder.join(user)).unwrap();
+    let game = games.next().unwrap().unwrap().path();
     let maps = Maps {
         project: Some(project.unwrap()),
     };
@@ -171,7 +180,7 @@ fn an_exported_server_runs_and_players_join_it() {
         Ok((loaded.map, loaded.checksum))
     };
     let mut player = Session::new(
-        connect(&folder, address),
+        connect(&game, address),
         address,
         physics_classic::BACKEND,
         Box::new(load_map),
@@ -184,16 +193,7 @@ fn an_exported_server_runs_and_players_join_it() {
         std::thread::sleep(Duration::from_millis(5));
     }
     drop(server);
-    // The log is where a player may write, and not where the program was started.
-    assert!(!folder.join("logs").exists());
-    let user = if cfg!(target_os = "macos") {
-        "settings/Library/Application Support/Isotope/games"
-    } else if cfg!(windows) {
-        "settings/Isotope/games"
-    } else {
-        "settings/isotope/games"
-    };
-    let mut games = fs::read_dir(folder.join(user)).unwrap();
-    let game = games.next().unwrap().unwrap().path();
+    // The log and the key are where a player may write, not where the program was started.
+    assert!(!folder.join("logs").exists() && !folder.join("server.key").exists());
     assert!(fs::read_dir(game.join("logs")).unwrap().next().is_some());
 }
