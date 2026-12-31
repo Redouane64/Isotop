@@ -1448,6 +1448,10 @@ impl Shown {
                 (self.entity, self.line, self.lights.world) = match mark.thing {
                     Thing::Entity(i) => (Some(i), mark.line, None),
                     Thing::Sun => (None, None, Some(light::SUN)),
+                    Thing::Model(_) => {
+                        let owner = mark.line.and_then(|line| entity_on(&map, line));
+                        (owner, mark.line, None)
+                    }
                     _ => (None, mark.line, None),
                 };
                 self.selection.clear();

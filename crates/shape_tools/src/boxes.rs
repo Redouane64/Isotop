@@ -3,7 +3,7 @@
 
 //! Draws new boxes.
 
-use crate::aim::{Surface, box_edges, hits};
+use crate::aim::{Surface, box_edges, hits_with_models};
 use crate::line::box_line;
 use crate::{COLOR, GROUP, Shared, edit, size};
 use editor_api::egui::Ui;
@@ -41,10 +41,10 @@ impl Drawn {
                 let (axis, height) = (along, 0.0);
                 (Surface { axis, height }, None)
             }
-            At::Ray { from, .. } => match hits(open.map?, mouse).first() {
+            At::Ray { from, .. } => match hits_with_models(open.map?, mouse).first() {
                 Some(hit) => {
                     let surface = hit.surface();
-                    (surface, Some(hit.face.plane.normal[surface.axis].signum()))
+                    (surface, Some(hit.normal[surface.axis].signum()))
                 }
                 // Where the floor would be.
                 None => {

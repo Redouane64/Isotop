@@ -14,7 +14,7 @@ use editor_api::{
     At, Gizmo, GizmoKind, Handle, Home, Line, Motion, Mouse, Open, Part, towards_viewer,
 };
 use glam::{DVec3, Vec3};
-use map_api::{MAX_COORDINATE, Map};
+use map_api::{MAX_COORDINATE, Map, PlacedModel};
 use std::collections::BTreeSet;
 use world::Value;
 
@@ -191,7 +191,9 @@ fn of_entity(map: &Map, all: &BTreeSet<usize>, middle: Vec3, thing: &Thing) -> V
     let Some((entity, _)) = thing.entity else {
         return Vec::new();
     };
-    let has_shapes = brushes(map).any(|brush| brush.line.is_some_and(|line| all.contains(&line)));
+    let models = map.models.iter().map(|model| model.line);
+    let mut shapes = brushes(map).map(|brush| brush.line).chain(models).flatten();
+    let has_shapes = shapes.any(|line| all.contains(&line));
     // Beside the gizmo, which could cover the middle.
     let corner = bounds(map, all).filter(|_| has_shapes);
     let home = corner.map_or(middle, |(min, _)| min);
@@ -419,7 +421,10 @@ impl Pull {
                 if *has_shapes {
                     let own = |line| all.contains(&line);
                     let shapes = brushes(map).filter(|brush| brush.line.is_some_and(own));
-                    let edges = shapes.flat_map(edges);
+                    let models = map.models.iter().filter(|m| m.line.is_some_and(own));
+                    let models = models.filter_map(PlacedModel::around);
+                    let models = models.flat_map(|around| edges(&around).collect::<Vec<_>>());
+                    let edges = shapes.flat_map(edges).chain(models);
                     edges.for_each(|ends| add(ends.map(|p| p + by), color));
                 } else {
                     for axis in Vec3::AXES {

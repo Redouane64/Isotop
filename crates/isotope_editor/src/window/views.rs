@@ -211,6 +211,20 @@ impl Canvas {
             self.arrow(spawn.position, forward, color(Kind::PlayerStart));
         }
         let font = FontId::proportional(12.0);
+        for model in map.models.iter().filter(|model| model.shape.is_none()) {
+            if let Some(at) = self.visible(self.side.flat(model.position)) {
+                let color = color(Kind::Model);
+                square(&self.painter, at, color);
+                let beside = at + vec2(7.0, 0.0);
+                self.painter.text(
+                    beside,
+                    Align2::LEFT_CENTER,
+                    &model.name,
+                    font.clone(),
+                    color,
+                );
+            }
+        }
         for mark in &drawing.marks {
             let Some(at) = self.visible(mark.at) else {
                 continue;

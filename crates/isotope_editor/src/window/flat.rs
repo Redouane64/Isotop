@@ -87,6 +87,21 @@ impl Shape {
         }
     }
 
+    /// Only the outermost lines. What players bump into at a model has many sides, and
+    /// nobody sees them.
+    fn around(side: Side, entity: Option<usize>, brush: &Brush) -> Self {
+        let corners = brush.faces().iter().flat_map(|face| face.corners());
+        let corners = outline(corners.map(|p| side.flat(*p) + 0.0).collect());
+        let next = corners.iter().cycle().skip(1);
+        let (min, max) = brush.bounds();
+        Self {
+            entity,
+            lines: corners.iter().zip(next).map(|(&a, &b)| [a, b]).collect(),
+            min: side.flat(min),
+            max: side.flat(max),
+        }
+    }
+
     fn area(side: Side, entity: Option<usize>, (min, max): Bounds) -> Self {
         let (min, max) = (side.flat(min), side.flat(max));
         let corners = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
@@ -121,6 +136,29 @@ impl Shape {
     }
 }
 
+/// The corners of the smallest convex shape around some points.
+fn outline(mut points: Vec<Vec2>) -> Vec<Vec2> {
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    let mut corners: Vec<Vec2> = Vec::new();
+    // Below from left to right, and then above and back.
+    let back = points.iter().rev().skip(1);
+    let mut first = 1;
+    for (i, &p) in points.iter().chain(back).enumerate() {
+        if i == points.len() {
+            first = corners.len();
+        }
+        while let [.., a, b] = corners[..]
+            && corners.len() > first
+            && (b - a).perp_dot(p - b) <= 1e-7
+        {
+            corners.pop();
+        }
+        corners.push(p);
+    }
+    corners.pop();
+    corners
+}
+
 /// The place of an entity without shapes.
 pub struct Mark {
     pub entity: usize,
@@ -146,6 +184,11 @@ impl Drawing {
         for mover in &map.movers {
             let new = |brush| Shape::new(side, Some(mover.entity), brush);
             shapes.extend(mover.brushes.iter().map(new));
+        }
+        for model in &map.models {
+            let owner = model.mover.map(|mover| map.movers[mover].entity);
+            let outline = model.outline();
+            shapes.extend(outline.map(|brush| Shape::around(side, owner, &brush)));
         }
         let mut marks = Vec::new();
         for mark in editor_api::marks(map) {
@@ -310,6 +353,43 @@ mod tests {
         // From the front, a wedge that rises to +X is a triangle.
         let views = drawings("wedge min 0 0 0 max 4 2 1 texture a rises +x");
         assert_eq!(views.map(|view| view.shapes[0].lines.len()), [4, 3, 4]);
+    }
+
+    #[test]
+    fn a_model_has_only_its_outermost_lines() {
+        let [low, high] = [Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 1.0)];
+        let shape = map_api::ModelShape {
+            min: low,
+            max: high,
+            opaque: Vec::new(),
+        };
+        let ring = (0..16).map(|i| {
+            let angle = i as f32 * std::f32::consts::FRAC_PI_8;
+            Vec3::new(angle.cos(), angle.sin(), (i % 2) as f32)
+        });
+        let reach = map_api::Reach::of(ring).unwrap();
+        let map = "isotope-map 1\nspawn at 9 9 0\nmodel a at 0 0 0\n\
+            entity door name gate\nmodel a at 5 0 0 turn 45 solid none entity gate\n\
+            model lost at 9 0 0";
+        let mut map = map_text::parse(map.as_bytes()).unwrap();
+        for model in &mut map.models[..2] {
+            model.shape = Some(shape.clone().into());
+            model.brushes = reach.place(model).into_iter().collect();
+        }
+        let new = |side| Drawing::new(side, &map, &EntityTypes::default());
+        let above = new(Side::Above);
+        let [barrel, turned] = &above.shapes[..] else {
+            panic!("{} shapes", above.shapes.len());
+        };
+        // What players bump into, and else the box around it.
+        assert_eq!((barrel.entity, barrel.lines.len()), (None, 8));
+        assert_eq!((turned.entity, turned.lines.len()), (Some(0), 4));
+        assert!((turned.max.y - 2f32.sqrt()).abs() < 1e-5);
+        assert_eq!(new(Side::Front).shapes[1].lines.len(), 4);
+        let pick = |x, y| above.pick(Vec2::new(x, y), 0.01, None);
+        assert_eq!(pick(5.0, 1.3), Some(0));
+        assert_eq!(pick(6.0, 1.0), None, "beside the turned box");
+        assert_eq!(pick(0.0, 0.0), None);
     }
 
     #[test]

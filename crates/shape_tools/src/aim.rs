@@ -5,7 +5,7 @@
 
 use editor_api::{At, Mouse, Thing, VisibleMarks, marks, towards_viewer};
 use glam::{Vec3, Vec4};
-use map_api::{Brush, Face, MAX_COORDINATE, Map, Paint, Volume, under_water};
+use map_api::{Brush, Face, MAX_COORDINATE, Map, Paint, PlacedModel, Volume, under_water};
 use std::collections::HashSet;
 
 /// Of shapes that only a tool needs.
@@ -46,15 +46,17 @@ impl Surface {
     }
 }
 
-/// A shape under the pointer.
+/// A shape or a model under the pointer.
 pub struct Hit {
     /// Where it is in the file.
     pub line: usize,
     /// From the eye. Means nothing in a 2D view.
     pub distance: f32,
     pub point: Vec3,
-    /// Where it is on the shape.
-    pub face: Face,
+    /// Where the surface looks there.
+    pub normal: Vec3,
+    /// Where it is on the shape. None for a model, which has no sides.
+    pub face: Option<Face>,
     /// How large it looks in a 2D view. In 3D, what is larger comes later.
     size: f32,
 }
@@ -62,13 +64,24 @@ pub struct Hit {
 impl Hit {
     /// The surface that is most like the side of the shape.
     pub fn surface(&self) -> Surface {
-        let axis = self.face.plane.normal.abs().max_position();
+        let axis = self.normal.abs().max_position();
+        let height = self.point[axis];
+        Surface { axis, height }
+    }
+
+    /// What it moves on. Nobody sees which side of a model is flat, so it goes along the
+    /// ground like a mark.
+    fn way(&self, at: At) -> Surface {
+        let axis = match at {
+            At::Ray { direction, .. } if self.face.is_none() => ground(direction),
+            _ => return self.surface(),
+        };
         let height = self.point[axis];
         Surface { axis, height }
     }
 }
 
-/// A shape or a mark under the pointer.
+/// Something in the map or its mark under the pointer.
 pub struct Target {
     /// Where it is in the file.
     pub line: usize,
@@ -82,7 +95,8 @@ pub struct Target {
 /// the outlines of areas and ladders, because both are drawn in front of all shapes.
 pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Target> {
     let mut near = Vec::new();
-    let mut all: Vec<Hit> = shapes(map, mouse).chain(waters(map, mouse)).collect();
+    let all = shapes(map, mouse).chain(models(map, mouse));
+    let mut all: Vec<Hit> = all.chain(waters(map, mouse)).collect();
     for mark in marks(map) {
         let Some(line) = mark.line else {
             continue;
@@ -108,7 +122,7 @@ pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Targ
     let all = in_order(all).into_iter().map(|hit| Target {
         line: hit.line,
         distance: hit.distance,
-        surface: hit.surface(),
+        surface: hit.way(mouse.at),
     });
     let near = near.into_iter().map(|(.., target)| target);
     // A ladder can be there twice.
@@ -132,12 +146,7 @@ pub fn aimed_at(mouse: &Mouse, line: usize, at: Vec3) -> Option<(f32, Target)> {
                 return None;
             }
             let off = at.distance(from + direction * distance) / distance;
-            // Along the ground, unless that is hard to aim at.
-            let axis = match direction.z.abs() > 0.25 {
-                true => 2,
-                false => direction.abs().max_position(),
-            };
-            (off, distance, axis)
+            (off, distance, ground(direction))
         }
     };
     let height = at[axis];
@@ -147,6 +156,14 @@ pub fn aimed_at(mouse: &Mouse, line: usize, at: Vec3) -> Option<(f32, Target)> {
         surface: Surface { axis, height },
     };
     (off <= mouse.reach).then_some((off, target))
+}
+
+/// The axis across which something moves: along the ground, unless that is hard to aim at.
+fn ground(direction: Vec3) -> usize {
+    match direction.z.abs() > 0.25 {
+        true => 2,
+        false => direction.abs().max_position(),
+    }
 }
 
 /// How far the mouse went, to compare it with `Mouse::reach`.
@@ -182,6 +199,35 @@ pub fn hits_with_water(map: &Map, mouse: &Mouse) -> Vec<Hit> {
     in_order(shapes(map, mouse).chain(waters(map, mouse)).collect())
 }
 
+/// The same with models.
+pub fn hits_with_models(map: &Map, mouse: &Mouse) -> Vec<Hit> {
+    in_order(shapes(map, mouse).chain(models(map, mouse)).collect())
+}
+
+/// In 3D what people see of them, and in 2D their outlines. One without a file has only
+/// a mark.
+fn models(map: &Map, mouse: &Mouse) -> impl Iterator<Item = Hit> {
+    let hit = |model: &PlacedModel| {
+        let line = model.line?;
+        let At::Ray { from, direction } = mouse.at else {
+            let hit = hit(&*model.outline()?, line, mouse)?;
+            return Some(Hit { face: None, ..hit });
+        };
+        let far = 4.0 * MAX_COORDINATE;
+        let (share, normal) = model.hit(from, direction * far)?;
+        let distance = far * share;
+        Some(Hit {
+            line,
+            distance,
+            point: from + direction * distance,
+            normal,
+            face: None,
+            size: 0.0,
+        })
+    };
+    map.models.iter().filter_map(hit)
+}
+
 fn shapes(map: &Map, mouse: &Mouse) -> impl Iterator<Item = Hit> {
     brushes(map).filter_map(|brush| hit(brush, brush.line?, mouse))
 }
@@ -203,7 +249,8 @@ fn waters(map: &Map, mouse: &Mouse) -> impl Iterator<Item = Hit> {
             line,
             distance: from.distance(point),
             point,
-            face: face.clone(),
+            normal: face.plane.normal,
+            face: Some(face.clone()),
             size: 0.0,
         })
     })
@@ -242,7 +289,8 @@ fn hit(brush: &Brush, line: usize, mouse: &Mouse) -> Option<Hit> {
         line,
         distance,
         point: from + direction * distance,
-        face: face.clone(),
+        normal: face.plane.normal,
+        face: Some(face.clone()),
         size,
     })
 }
@@ -313,9 +361,75 @@ pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use editor_api::Action;
+    use map_api::{ModelShape, Reach};
+    use std::sync::Arc;
+
+    /// Gives every model called `table` its shape: a top of 2 x 2 m, 1 m above the floor,
+    /// and nothing below it.
+    pub fn with_tables(mut map: Map) -> Map {
+        let corner = |x: f32, y: f32| Vec3::new(x, y, 1.0);
+        let [a, b, c, d] = [
+            corner(-1.0, -1.0),
+            corner(1.0, -1.0),
+            corner(1.0, 1.0),
+            corner(-1.0, 1.0),
+        ];
+        let shape = ModelShape {
+            min: Vec3::new(-1.0, -1.0, 0.0),
+            max: c,
+            opaque: vec![[a, b, c], [a, c, d]],
+        };
+        let shape = Arc::new(shape);
+        let reach = Reach::of(shape.corners()).unwrap();
+        for model in map.models.iter_mut().filter(|model| model.name == "table") {
+            model.shape = Some(shape.clone());
+            model.brushes = reach.place(model).into_iter().collect();
+        }
+        map
+    }
+
+    #[test]
+    fn a_model_is_hit_where_people_see_it() {
+        let map = "isotope-map 1\nspawn at 9 9 0\n\
+            box min -9 5 -9 max 9 6 9 texture a\n\
+            model table at 0 0 0\nmodel table at 0 3 0 solid none\nmodel lost at 4 0 0\n\
+            entity door name gate\nmodel table at -4 0 0 entity gate";
+        let map = with_tables(map_text::parse(map.as_bytes()).unwrap());
+        let lines = |at| {
+            let mouse = Mouse {
+                action: Action::Press,
+                at,
+                reach: 0.05,
+                has_shift: false,
+            };
+            let found = targets(&map, &mouse, &());
+            found.iter().map(|target| target.line).collect::<Vec<_>>()
+        };
+        let ray = |from: [f32; 3], to: [f32; 3]| {
+            let (from, to) = (Vec3::from(from), Vec3::from(to));
+            let direction = (to - from).normalize();
+            At::Ray { from, direction }
+        };
+        // Down on one table, and then through the space below the other.
+        assert_eq!(lines(ray([0.0, -4.0, 3.0], [0.0, 0.0, 1.0])), [4, 3]);
+        assert_eq!(lines(ray([0.0, -4.0, 1.5], [0.0, 3.0, 1.0])), [5, 3]);
+        assert_eq!(lines(ray([0.0, -4.0, 0.5], [0.0, 3.0, 0.5])), [3]);
+        // One without a file has a mark, and that of an entity its own line.
+        assert_eq!(lines(ray([4.0, -4.0, 1.0], [4.0, 0.0, 0.0])), [6, 3]);
+        assert_eq!(lines(ray([-4.0, -4.0, 3.0], [-4.0, 0.0, 1.0])), [8, 3]);
+        // In a 2D view, all of its outline counts.
+        let front = |x, z| At::Flat {
+            point: Vec3::new(x, 0.0, z),
+            along: 1,
+        };
+        assert_eq!(lines(front(0.5, 0.5)), [4, 5, 3]);
+        assert_eq!(lines(front(1.03, 0.5)), [4, 5, 3], "close to it");
+        assert_eq!(lines(front(1.2, 0.5)), [3]);
+        assert_eq!(lines(front(4.0, 0.0)), [6, 3]);
+    }
 
     #[test]
     fn a_2d_view_shows_the_side_that_faces_it() {
@@ -331,7 +445,8 @@ mod tests {
                 reach: 0.1,
                 has_shift: false,
             };
-            assert_eq!(hits(&map, &mouse)[0].face.side.as_deref(), Some(side));
+            let face = hits(&map, &mouse).remove(0).face.unwrap();
+            assert_eq!(face.side.as_deref(), Some(side));
         }
     }
 }
