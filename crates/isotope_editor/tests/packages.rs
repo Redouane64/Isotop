@@ -123,6 +123,13 @@ fn a_package_is_the_same_on_every_system() {
 fn a_new_project_can_be_packed() {
     let agent = Agent::new("packages-new");
     agent.create_game();
+    // One with a model in its map, which can be in a folder.
+    let game = agent.0.join("game");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    write(&game, "models/yard/drum.glb", drum);
+    let map = fs::read_to_string(game.join("maps/start.map")).unwrap();
+    let map = map + "\nmodel yard/drum at 2 2 0\n";
+    write(&game, "maps/start.map", map.as_bytes());
     let built = agent.done(&[
         "build-package",
         "--folder",
@@ -133,6 +140,9 @@ fn a_new_project_can_be_packed() {
     let (_, found) = inspect(&agent, "game.package");
     assert_eq!(found["problems"], json!([]));
     assert_eq!(found["files"], built["files"]);
+    let model = json!({ "name": "models/yard/drum.glb", "bytes": drum.len() });
+    let files = found["files"].as_array().unwrap();
+    assert!(files.contains(&model), "{files:?}");
 }
 
 /// As docs/menus.md describes it.
