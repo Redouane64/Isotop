@@ -283,6 +283,7 @@ fn translated(key: Key) -> Option<egui::Key> {
         Key::Tab => "Tab".into(),
         Key::Enter => "Enter".into(),
         Key::Backspace => "Backspace".into(),
+        Key::Delete => "Delete".into(),
         Key::Escape => "Escape".into(),
         Key::Backquote => "Backtick".into(),
         Key::Shift | Key::Control | Key::Alt => return None,
@@ -305,6 +306,7 @@ mod tests {
             Key::Tab,
             Key::Enter,
             Key::Backspace,
+            Key::Delete,
             Key::Escape,
             Key::Backquote,
         ];

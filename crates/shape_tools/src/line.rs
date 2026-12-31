@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The line of a map that makes a shape. Whatever does not change in it stays as
+//! it was written, also spaces and comments.
+
+use glam::{DVec3, Vec3};
+use std::ops::Range;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Name {
+    Min,
+    Max,
+    At,
+}
+
+pub struct ShapeLine<'a> {
+    text: &'a str,
+    /// Where each point of the shape is written.
+    points: Vec<(Name, [Range<usize>; 3], DVec3)>,
+    is_turned: bool,
+}
+
+impl<'a> ShapeLine<'a> {
+    /// None if a point has no three numbers. Checks nothing else, because only a
+    /// line that the map format accepted belongs to a shape.
+    pub fn new(text: &'a str) -> Option<Self> {
+        let mut words = Words {
+            text: without_comment(text),
+            at: 0,
+        };
+        let mut points = Vec::new();
+        let mut is_turned = false;
+        while let Some(word) = words.next() {
+            let name = match &text[word] {
+                "min" => Name::Min,
+                "max" => Name::Max,
+                "at" => Name::At,
+                other => {
+                    is_turned |= ["turn", "pitch", "roll"].contains(&other);
+                    match other {
+                        // Their names can be any word, also `min`.
+                        "texture" => drop(words.next()),
+                        "entity" => words.skip_name(),
+                        _ => {}
+                    }
+                    continue;
+                }
+            };
+            let places = [words.next()?, words.next()?, words.next()?];
+            let mut point = DVec3::ZERO;
+            for (axis, place) in places.iter().enumerate() {
+                let number = text[place.clone()].parse().ok();
+                point[axis] = number.filter(|n: &f64| n.is_finite())?;
+            }
+            points.push((name, places, point));
+        }
+        Some(Self {
+            text,
+            points,
+            is_turned,
+        })
+    }
+
+    /// The box given by `min` and `max`. None if the shape has none, or is turned
+    /// in it.
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        // The last one counts.
+        let last = |name| {
+            let mut points = self.points.iter().rev();
+            points.find(|(other, ..)| *other == name)
+        };
+        let bounds = last(Name::Min).zip(last(Name::Max));
+        let bounds = bounds.map(|(min, max)| (min.2.as_vec3(), max.2.as_vec3()));
+        bounds.filter(|_| !self.is_turned)
+    }
+
+    pub fn moved(&self, by: Vec3) -> String {
+        self.with(|_, point| point + tidy(by))
+    }
+
+    pub fn resized(&self, min: Vec3, max: Vec3) -> String {
+        self.with(|name, point| match name {
+            Name::Min => tidy(min),
+            Name::Max => tidy(max),
+            Name::At => point,
+        })
+    }
+
+    fn with(&self, new: impl Fn(Name, DVec3) -> DVec3) -> String {
+        let mut text = String::with_capacity(self.text.len());
+        let mut done = 0;
+        for (name, places, old) in &self.points {
+            let new = new(*name, *old);
+            for (axis, place) in places.iter().enumerate() {
+                // As the map format reads it.
+                if new[axis] as f32 != old[axis] as f32 {
+                    text += &self.text[done..place.start];
+                    text += &number(new[axis]);
+                    done = place.end;
+                }
+            }
+        }
+        text + &self.text[done..]
+    }
+}
+
+/// A new box, as people write it in a map.
+pub fn box_line(min: Vec3, max: Vec3, texture: &str) -> String {
+    let point = |p: Vec3| tidy(p).to_array().map(number).join(" ");
+    let (min, max) = (point(min), point(max));
+    format!("box min {min}  max {max}  texture {texture}")
+}
+
+/// What was meant, such as 0.1 for 0.100000001.
+fn tidy(p: Vec3) -> DVec3 {
+    (p.as_dvec3() * 1e4).round() / 1e4
+}
+
+fn number(n: f64) -> String {
+    // Without the difference between 0 and -0.
+    ((n * 1e6).round() / 1e6 + 0.0).to_string()
+}
+
+/// A `#` in quotes is not a comment.
+fn without_comment(line: &str) -> &str {
+    let (mut is_quoted, mut is_escaped) = (false, false);
+    let end = line.find(|c| {
+        let is_plain = !std::mem::take(&mut is_escaped);
+        match c {
+            '\\' if is_quoted => is_escaped = is_plain,
+            '"' if is_plain => is_quoted = !is_quoted,
+            _ => {}
+        }
+        c == '#' && !is_quoted
+    });
+    &line[..end.unwrap_or(line.len())]
+}
+
+/// Where the words of a line are.
+struct Words<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl Words<'_> {
+    fn next(&mut self) -> Option<Range<usize>> {
+        let start = self.at + self.spaces();
+        let rest = &self.text[start..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        self.at = start + end;
+        (end > 0).then_some(start..self.at)
+    }
+
+    fn spaces(&self) -> usize {
+        let rest = &self.text[self.at..];
+        rest.len() - rest.trim_start().len()
+    }
+
+    /// A name can have quotes around it, with anything between them.
+    fn skip_name(&mut self) {
+        let start = self.at + self.spaces();
+        let Some(quoted) = self.text[start..].strip_prefix('"') else {
+            self.next();
+            return;
+        };
+        let mut is_escaped = false;
+        let end = quoted.find(|c| {
+            let is_plain = !std::mem::take(&mut is_escaped);
+            is_escaped = c == '\\' && is_plain;
+            c == '"' && is_plain
+        });
+        self.at = end.map_or(self.text.len(), |end| start + 1 + end + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_move_changes_only_the_numbers() {
+        let moved = |text, by: [f32; 3]| ShapeLine::new(text).unwrap().moved(by.into());
+        for (before, by, after) in [
+            (
+                "  box   min -1.50 0 +2\tmax 1 1e0 3  texture min fit turn 30   # at 1 2 3",
+                [0.1, 0.0, -2.0],
+                "  box   min -1.4 0 0\tmax 1.1 1e0 1  texture min fit turn 30   # at 1 2 3",
+            ),
+            (
+                "hull at 0 0 0  at 1 0 0.33333  texture a entity \"min 1 \\\" # max\" at 0 1 0# x",
+                [0.0, 0.05, 1.0],
+                "hull at 0 0.05 1  at 1 0.05 1.33333  texture a entity \"min 1 \\\" # max\" at 0 1.05 1# x",
+            ),
+        ] {
+            assert_eq!(moved(before, by), after);
+            assert_eq!(moved(before, [0.0; 3]), before);
+        }
+    }
+
+    #[test]
+    fn a_new_size_changes_only_the_sides_that_moved() {
+        let line = "wedge min 0 0.0 0 max 2.0 1 1 texture crate rises +x # ramp";
+        let shape = ShapeLine::new(line).unwrap();
+        let (min, max) = shape.bounds().unwrap();
+        let resized = shape.resized(min, max.with_y(3.0 * 0.1));
+        let expected = "wedge min 0 0.0 0 max 2.0 0.3 1 texture crate rises +x # ramp";
+        assert_eq!(resized, expected);
+    }
+
+    #[test]
+    fn only_boxes_along_the_axes_have_bounds() {
+        let bounds = |text| ShapeLine::new(text).unwrap().bounds();
+        let found = bounds("box min 0 0 0 min 1 1 1 max 2 2 2 texture turn");
+        assert_eq!(found, Some((Vec3::ONE, Vec3::ONE * 2.0)));
+        assert_eq!(bounds("box min 0 0 0 max 2 2 2 turn 30 texture a"), None);
+        assert_eq!(bounds("hull at 0 0 0 at 1 1 1 texture a"), None);
+        for wrong in ["box min 0 0", "box min 0 0 # 1", "box min 0 0 nan"] {
+            assert!(ShapeLine::new(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn new_boxes_are_written_without_needless_digits() {
+        let (min, max) = (
+            Vec3::new(-0.0, 3.0 * 0.1, -4.0),
+            Vec3::new(1.0, 500.1, 0.25),
+        );
+        let line = box_line(min, max, "tiles");
+        assert_eq!(line, "box min 0 0.3 -4  max 1 500.1 0.25  texture tiles");
+    }
+}

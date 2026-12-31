@@ -222,8 +222,9 @@ fn run(
     let name = format!("isotope-panels-{}-{test}", std::process::id());
     let folder = Folder(std::env::temp_dir().join(name));
     fs::create_dir(&folder.0).unwrap();
-    let mut list = isotope_editor::MODULES.to_vec();
-    list.push(&SampleModule);
+    // Before the others, so that its tool is the first.
+    let mut list: Vec<&dyn Module> = vec![&SampleModule];
+    list.extend(isotope_editor::MODULES);
     let mut registry = modules::assemble(&list).unwrap();
     let commands = isotope_editor::commands(&mut registry).unwrap();
     let call = Call {

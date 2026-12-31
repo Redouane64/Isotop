@@ -66,7 +66,25 @@ Undo refuses if the map was changed in another way since, such as in a text edit
 
 If the editor or the computer stops suddenly, there is nothing to save or repair. The file of the map always holds a complete version, at worst without what was changed in the last seconds, and undo still works. The window opens again at the map and the place where you left it.
 
-The window can't build maps with the mouse yet, or change properties.
+## Build with the mouse
+
+Choose a tool in the tool bar at the top, and click it again to put it away. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one line in the file of the map, and one step to undo.
+
+| To | Do this |
+|---|---|
+| Make a box | Choose **Box** and drag from one corner to the other. In a 2D view, the box is as deep as the last one that you made or changed, and at the same place; the first goes from 0 to 1. In the 3D view, it stands on the surface where you start. |
+| Choose its texture | Write the name next to **Texture**, or click **In this map** to choose one that the map already has |
+| Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
+| Move it | Drag it by its middle. Something that you just selected this way can move at once. |
+| Resize it | Select it first, and then drag an edge or a corner |
+| Delete it | Select it and press Delete, or Backspace |
+| Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
+
+All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet.
+
+A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
+
+The window can't turn or cut shapes yet, or change properties.
 
 ## For developers
 
@@ -76,7 +94,7 @@ A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its 
 
 ### Panels, menu entries and tools of modules
 
-A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). The menu **Modules** and the tool bar appear only if there is something in them. Click a tool to choose it, and again to put it away. Meanwhile, move the 2D views with the right or middle mouse button.
+A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). The menu **Modules** and the tool bar appear only if there is something in them. Click a tool to choose it, and again to put it away. The tool bar also has what a tool shows in `options`, such as its grid. The boxes and shapes come from such a module too, `crates/shape_tools`.
 
 Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 

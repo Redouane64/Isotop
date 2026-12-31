@@ -71,6 +71,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
+        "shape_tools::aim::brushes",
+        "takes a checked map, and only looks for shapes",
+    ),
+    (
+        "shape_tools::aim::hits",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
         "isotope_editor::reduce::reduce_model",
         "leaves the file to model_gltf::import_source",
     ),

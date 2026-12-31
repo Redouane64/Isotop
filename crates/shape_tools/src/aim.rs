@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! What the pointer is on in the map.
+
+use editor_api::{At, Mouse};
+use glam::Vec3;
+use map_api::{Brush, MAX_COORDINATE, Map};
+
+/// All shapes that never move, and then those of entities.
+pub fn brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+    let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
+    map.brushes.iter().chain(moving)
+}
+
+/// A flat surface that the mouse moves on, across one axis.
+#[derive(Clone, Copy)]
+pub struct Surface {
+    pub axis: usize,
+    /// Where it is on that axis.
+    pub height: f32,
+}
+
+impl Surface {
+    /// None if the pointer is not on it, such as in the sky.
+    pub fn point(self, at: At) -> Option<Vec3> {
+        let mut point = match at {
+            At::Flat { point, .. } => point,
+            At::Ray { from, direction } => {
+                let distance = (self.height - from[self.axis]) / direction[self.axis];
+                let point = from + direction * distance;
+                let is_near = point.abs().max_element() <= MAX_COORDINATE;
+                (distance > 0.0 && is_near).then_some(point)?
+            }
+        };
+        point[self.axis] = self.height;
+        Some(point)
+    }
+}
+
+/// A shape under the pointer.
+pub struct Hit {
+    /// Where it is in the file.
+    pub line: usize,
+    /// From the eye. Means nothing in a 2D view.
+    pub distance: f32,
+    pub point: Vec3,
+    /// Of the side that it is on.
+    pub normal: Vec3,
+    /// How large it looks in a 2D view.
+    size: f32,
+}
+
+impl Hit {
+    /// The surface that is most like the side of the shape.
+    pub fn surface(&self) -> Surface {
+        let axis = self.normal.abs().max_position();
+        let height = self.point[axis];
+        Surface { axis, height }
+    }
+}
+
+/// Every shape under the pointer: in 3D the nearest first, and in 2D the smallest.
+pub fn hits(map: &Map, mouse: &Mouse) -> Vec<Hit> {
+    let (from, direction, reach) = match mouse.at {
+        At::Ray { from, direction } => (from, direction, 0.0),
+        At::Flat { point, along } => {
+            let axis = Vec3::AXES[along];
+            (point + axis * 2.0 * MAX_COORDINATE, -axis, mouse.reach)
+        }
+    };
+    let mut hits: Vec<Hit> = brushes(map)
+        .filter_map(|brush| {
+            let line = brush.line?;
+            let (distance, normal) = meet(brush, from, direction, reach)?;
+            let (min, max) = brush.bounds();
+            let size = match mouse.at {
+                At::Flat { along, .. } => {
+                    let mut size = max - min;
+                    size[along] = 1.0;
+                    size.element_product()
+                }
+                At::Ray { .. } => 0.0,
+            };
+            Some(Hit {
+                line,
+                distance,
+                point: from + direction * distance,
+                normal,
+                size,
+            })
+        })
+        .collect();
+    hits.sort_by(|a, b| (a.size.total_cmp(&b.size)).then(a.distance.total_cmp(&b.distance)));
+    // One line can make several.
+    let mut lines = Vec::new();
+    hits.retain(|hit| {
+        let is_new = !lines.contains(&hit.line);
+        lines.push(hit.line);
+        is_new
+    });
+    hits
+}
+
+/// How far away a ray enters a shape that is larger by `reach` on every side, and
+/// the normal of the face there.
+fn meet(brush: &Brush, from: Vec3, direction: Vec3, reach: f32) -> Option<(f32, Vec3)> {
+    let (mut enter, mut leave) = (0.0, f32::INFINITY);
+    let mut entered = None;
+    for face in brush.faces() {
+        let plane = face.plane;
+        let outside = plane.normal.dot(from) - plane.distance - reach;
+        let speed = plane.normal.dot(direction);
+        if speed.abs() < 1e-6 {
+            if outside > 0.0 {
+                return None;
+            }
+        } else if speed > 0.0 {
+            leave = f32::min(leave, -outside / speed);
+        } else if -outside / speed > enter {
+            enter = -outside / speed;
+            entered = Some(plane.normal);
+        }
+    }
+    entered
+        .filter(|_| enter <= leave)
+        .map(|normal| (enter, normal))
+}
+
+/// The edges of a shape, once each.
+pub fn edges(brush: &Brush) -> impl Iterator<Item = [Vec3; 2]> {
+    let all = brush.faces().iter().flat_map(|face| {
+        let corners = face.corners();
+        let next = corners.iter().cycle().skip(1);
+        corners.iter().zip(next).map(|(&a, &b)| [a, b])
+    });
+    // Each belongs to two faces, once in each direction.
+    all.filter(|[a, b]| a.to_array() < b.to_array())
+}
+
+/// The same of a box.
+pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
+    (0..12).map(move |i| {
+        let axis = i / 4;
+        let mut start = min;
+        for (side, other) in [(axis + 1) % 3, (axis + 2) % 3].into_iter().enumerate() {
+            if i >> side & 1 == 1 {
+                start[other] = max[other];
+            }
+        }
+        let mut end = start;
+        end[axis] = max[axis];
+        [start, end]
+    })
+}

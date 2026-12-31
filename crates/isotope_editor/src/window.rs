@@ -107,11 +107,13 @@ struct Shown {
     name: String,
     /// Of the version that is shown or being prepared.
     revision: String,
+    text: String,
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
     map_revision: String,
+    map_text: String,
     entity: Option<usize>,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
@@ -262,9 +264,11 @@ impl Editor {
                 maps: Vec::new(),
                 name: map,
                 revision: String::new(),
+                text: String::new(),
                 lines: HashSet::new(),
                 map: None,
                 map_revision: String::new(),
+                map_text: String::new(),
                 entity: None,
                 changed: None,
                 steps: (0, 0),
@@ -346,6 +350,7 @@ impl Editor {
             new
         };
         shown.lines = text.lines().map(String::from).collect();
+        shown.text = text.into_owned();
         shown.preparing = Some("Reading the map");
         self.work = Some(Work::start(
             shown.workspace.clone(),
@@ -434,6 +439,7 @@ impl Editor {
                     shown.map = Some(map);
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.map_revision = shown.revision.clone();
+                    shown.map_text = shown.text.clone();
                     shown.entity = None;
                     shown.changed = changed;
                     shown.warnings = mistakes;
@@ -663,6 +669,19 @@ impl App for Editor {
                 self.look_around(window, false);
                 self.held.clear();
             }
+            // Most Macs have only the other one, and call it Delete.
+            Event::Key {
+                key: Key::Delete | Key::Backspace,
+                pressed: true,
+            } if !self.look.is_on && !self.egui.is_writing() => {
+                let mut requests = Vec::new();
+                if let Some(i) = self.added.chosen {
+                    self.added.tools.0[i].delete(&self.shown.open(), &mut requests);
+                }
+                for request in requests {
+                    self.answer(window, Ask::RunWith(request))?;
+                }
+            }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
             }
@@ -795,7 +814,7 @@ impl Shown {
             });
         });
         if !added.tools.0.is_empty() {
-            Panel::top("tools").show(ui, |ui| tool_bar(ui, added));
+            Panel::top("tools").show(ui, |ui| tool_bar(ui, added, &self.open()));
         }
         Panel::bottom("state").show(ui, |ui| self.state(ui));
     }
@@ -819,6 +838,7 @@ impl Shown {
             folder: self.project.as_deref().unwrap_or_default(),
             map_name: &self.name,
             map: self.map.as_deref(),
+            text: &self.map_text,
             revision: &self.map_revision,
         }
     }
@@ -1061,7 +1081,7 @@ fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
     std::mem::replace(old, new) != *old
 }
 
-fn tool_bar(ui: &mut egui::Ui, added: &mut Added) {
+fn tool_bar(ui: &mut egui::Ui, added: &mut Added, open: &Open) {
     ui.horizontal(|ui| {
         ui.weak("Tools");
         for (i, tool) in added.tools.0.iter().enumerate() {
@@ -1069,6 +1089,10 @@ fn tool_bar(ui: &mut egui::Ui, added: &mut Added) {
             if ui.selectable_label(is_chosen, tool.name()).clicked() {
                 added.chosen = (!is_chosen).then_some(i);
             }
+        }
+        if let Some(i) = added.chosen {
+            ui.separator();
+            added.tools.0[i].options(ui, open);
         }
     });
 }

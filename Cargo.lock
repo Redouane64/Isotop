@@ -1091,6 +1091,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "shape_tools",
  "sound_wav",
  "syn 2.0.119",
  "texture_png",
@@ -1508,6 +1509,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "shape_tools",
  "syn 2.0.119",
  "texture_png",
  "tracing",
@@ -3191,6 +3193,17 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "shape_tools"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "glam",
+ "map_api",
+ "modules",
+ "serde_json",
 ]
 
 [[package]]

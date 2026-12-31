@@ -79,6 +79,14 @@ pub trait Tool {
     /// Adds lines that every view shows in front of the map. Runs for every frame
     /// while the tool is chosen, after `mouse`.
     fn draw(&self, open: &Open, lines: &mut Vec<Line>);
+
+    /// What people can choose for it, in the tool bar next to the tools. Runs for every
+    /// frame while the tool is chosen.
+    fn options(&mut self, _ui: &mut egui::Ui, _open: &Open) {}
+
+    /// Runs when someone presses the Delete key while the tool is chosen, unless they
+    /// are writing somewhere.
+    fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
 }
 
 /// Every tool that modules add, in the order of their registration.
@@ -131,8 +139,11 @@ pub struct Open<'a> {
     pub map_name: &'a str,
     /// The last version without mistakes. None until the map has been read.
     pub map: Option<&'a Map>,
+    /// The file of `map`, whose lines count from 1, as in `map_api::Brush::line`.
+    pub text: &'a str,
     /// Names the version of `map`, for `edit-map`, which refuses it if the file
-    /// has changed since.
+    /// has changed since. If that was just before the map was read, `map` can already
+    /// be newer than `text` and `revision`.
     pub revision: &'a str,
 }
 
