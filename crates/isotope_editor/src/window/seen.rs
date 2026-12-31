@@ -103,7 +103,7 @@ impl Shown {
             thing: self.thing(map, brush.line?)?,
             point: rounded(from + far * share),
             distance: thousandths(far.length() * share),
-            side: face.side.map(String::from),
+            side: face.side.as_deref().map(String::from),
             texture: map.textures.get(face.paint.texture).cloned(),
         })
     }

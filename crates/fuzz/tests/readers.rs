@@ -139,6 +139,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only looks for shapes",
     ),
     (
+        "shape_tools::solid::Solid::of",
+        "takes a checked map, and only looks for shapes",
+    ),
+    (
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
     ),

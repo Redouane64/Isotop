@@ -145,17 +145,21 @@ fn closest([a, b]: [Vec3; 2], at: At) -> Vec3 {
     a + (b - a) * share.clamp(0.0, 1.0)
 }
 
+/// A 2D view along an axis looks from above, from the right or from the front, which is
+/// towards -Y.
+pub fn towards_viewer(along: usize) -> Vec3 {
+    match along {
+        1 => Vec3::NEG_Y,
+        _ => Vec3::AXES[along],
+    }
+}
+
 /// Every shape under the pointer: in 3D the nearest first, and in 2D the smallest.
 pub fn hits<'a>(map: &'a Map, mouse: &Mouse) -> Vec<Hit<'a>> {
     let (from, direction, reach) = match mouse.at {
         At::Ray { from, direction } => (from, direction, 0.0),
         At::Flat { point, along } => {
-            // From above and from the right, but the front is towards -Y.
-            let out = if along == 1 {
-                Vec3::NEG_Y
-            } else {
-                Vec3::AXES[along]
-            };
+            let out = towards_viewer(along);
             (point + out * 2.0 * MAX_COORDINATE, -out, mouse.reach)
         }
     };
@@ -264,7 +268,7 @@ mod tests {
                 reach: 0.1,
                 has_shift: false,
             };
-            assert_eq!(hits(&map, &mouse)[0].face.side, Some(side));
+            assert_eq!(hits(&map, &mouse)[0].face.side.as_deref(), Some(side));
         }
     }
 }

@@ -7,6 +7,7 @@
 use crate::{DEFAULT_TILE, Mistake, Words, corners, curves, hull, need, texture_index};
 use glam::{Vec2, Vec3, Vec4};
 use map_api::*;
+use std::borrow::Cow;
 
 /// How often a texture can go around a curve.
 const MAX_WRAP: usize = 1000;
@@ -36,8 +37,8 @@ pub fn kind(statement: &str) -> Option<&'static Kind> {
         "box" => &Kind {
             name: "a box",
             options: &[
-                "min", "max", "texture", "on", "tile", "tile-v", "fit", "shift", "turn", "pitch",
-                "roll", "entity",
+                "min", "max", "texture", "on", "tile", "tile-v", "fit", "shift", "tile-on",
+                "shift-on", "turn", "pitch", "roll", "entity",
             ],
             build: |options| flat_sided(options, None),
         },
@@ -45,7 +46,7 @@ pub fn kind(statement: &str) -> Option<&'static Kind> {
             name: "a wedge",
             options: &[
                 "min", "max", "texture", "on", "rises", "drops", "smooth", "sharp", "tile",
-                "tile-v", "fit", "shift", "turn", "pitch", "roll", "entity",
+                "tile-v", "fit", "shift", "tile-on", "shift-on", "turn", "pitch", "roll", "entity",
             ],
             build: wedge,
         },
@@ -92,7 +93,10 @@ pub fn kind(statement: &str) -> Option<&'static Kind> {
         },
         "hull" => &Kind {
             name: "a hull",
-            options: &["at", "texture", "tile", "tile-v", "fit", "shift", "entity"],
+            options: &[
+                "at", "texture", "on", "tile", "tile-v", "fit", "shift", "tile-on", "shift-on",
+                "entity",
+            ],
             build: hull::hull,
         },
         _ => return None,
@@ -106,8 +110,25 @@ pub enum Along {
     Z,
 }
 
+/// How a texture lies on flat sides.
+#[derive(Clone, Copy)]
+pub struct Lay {
+    pub fit: bool,
+    /// Metres that a copy of the texture covers to the right and down.
+    pub tile: Vec2,
+    pub shift: Vec2,
+}
+
+/// What a single side has instead of what the whole shape has.
+#[derive(Clone, Copy, Default)]
+struct Own {
+    texture: Option<usize>,
+    tile: Option<f32>,
+    shift: Option<Vec2>,
+}
+
 /// Everything that a statement can say about its shape.
-pub struct Options {
+pub struct Options<'a> {
     min: Option<Vec3>,
     max: Option<Vec3>,
     pub points: Vec<Vec3>,
@@ -123,13 +144,10 @@ pub struct Options {
     /// `None` leaves it to the shape.
     pub smooth: Option<bool>,
     texture: usize,
-    /// The sides with another texture.
-    on: Vec<(&'static str, usize)>,
-    pub fit: bool,
+    /// By the word for the side. None comes twice.
+    own: Vec<(&'a str, Own)>,
+    pub lay: Lay,
     pub wrap: Option<usize>,
-    /// Metres that a copy of the texture covers to the right and down.
-    pub tile: Vec2,
-    pub shift: Vec2,
     turn: f32,
     pitch: f32,
     roll: f32,
@@ -137,13 +155,14 @@ pub struct Options {
 
 impl Kind {
     /// Returns the shapes, and the name of the entity they belong to, if any.
-    pub(crate) fn make(
+    pub(crate) fn make<'a>(
         &self,
         map: &mut Map,
-        words: &mut Words,
+        words: &mut Words<'a>,
     ) -> Result<(Vec<Brush>, Option<String>), Mistake> {
         let (mut texture, mut entity) = (None, None);
-        let mut on: Vec<(&'static str, &str)> = Vec::new();
+        // The last one of each side counts.
+        let mut on: Vec<(&str, &str)> = Vec::new();
         let (mut tile, mut tile_v) = (DEFAULT_TILE, None);
         let mut options = Options {
             min: None,
@@ -159,11 +178,13 @@ impl Kind {
             thickness: None,
             smooth: None,
             texture: 0,
-            on: Vec::new(),
-            fit: false,
+            own: Vec::new(),
+            lay: Lay {
+                fit: false,
+                tile: Vec2::ZERO,
+                shift: Vec2::ZERO,
+            },
             wrap: None,
-            tile: Vec2::ZERO,
-            shift: Vec2::ZERO,
             turn: 0.0,
             pitch: 0.0,
             roll: 0.0,
@@ -183,33 +204,39 @@ impl Kind {
                 }
                 "texture" => texture = Some(words.word("texture")?),
                 "on" => {
-                    let side = side_name(words)?;
+                    let side = self.side_name(words, "on")?;
+                    options.own(side)?;
                     let texture = words.word("the texture after on")?;
-                    // The last one counts.
                     on.retain(|(other, _)| *other != side);
                     on.push((side, texture));
                 }
+                "tile-on" => {
+                    let side = self.side_name(words, "tile-on")?;
+                    let size = words.number("the size after tile-on", 0.01, MAX_COORDINATE)?;
+                    options.own(side)?.tile = Some(size);
+                }
+                "shift-on" => {
+                    let side = self.side_name(words, "shift-on")?;
+                    options.own(side)?.shift = Some(shift(words, "the shift after shift-on")?);
+                }
                 "tile" => {
                     tile = words.number("tile", 0.01, MAX_COORDINATE)?;
-                    options.fit = false;
+                    options.lay.fit = false;
                 }
                 "tile-v" => {
                     tile_v = Some(words.number("tile-v", 0.01, MAX_COORDINATE)?);
-                    options.fit = false;
+                    options.lay.fit = false;
                 }
                 "fit" => {
-                    options.fit = true;
+                    options.lay.fit = true;
                     options.wrap = None;
                     tile_v = None;
                 }
                 "wrap" => {
                     options.wrap = Some(whole_number(words, "wrap", 1, MAX_WRAP)?);
-                    options.fit = false;
+                    options.lay.fit = false;
                 }
-                "shift" => {
-                    let mut shift = || words.number("shift", -MAX_COORDINATE, MAX_COORDINATE);
-                    options.shift = Vec2::new(shift()?, shift()?);
-                }
+                "shift" => options.lay.shift = shift(words, "shift")?,
                 "entity" => entity = Some(words.text("the name of the entity")?),
                 "turn" => options.turn = angle(words, "turn")?,
                 "pitch" => options.pitch = angle(words, "pitch")?,
@@ -235,10 +262,32 @@ impl Kind {
         }
         options.texture = texture_index(map, need(texture, "texture")?)?;
         for (side, texture) in on {
-            options.on.push((side, texture_index(map, texture)?));
+            options.own(side)?.texture = Some(texture_index(map, texture)?);
         }
-        options.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
+        options.lay.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
         Ok(((self.build)(&options)?, entity))
+    }
+
+    /// The word for a side after `option`. Whether the shape has it, only its faces
+    /// tell.
+    fn side_name<'a>(&self, words: &mut Words<'a>, option: &str) -> Result<&'a str, Mistake> {
+        let what = format!("the side after {option}");
+        let word = words.word(&what)?;
+        if SIDES.iter().any(|(name, _)| *name == word) {
+            return Ok(word);
+        }
+        let is_hull = self.name == "a hull";
+        let other = match is_hull {
+            true => "a direction such as 0.7,0,0.7",
+            false => SLOPE,
+        };
+        if is_hull && word.contains(',') {
+            hull::direction(word, &what)?;
+        } else if is_hull || word != SLOPE {
+            let sides = "+x, -x, +y, -y, +z, -z";
+            return Err(format!("{what} must be {sides} or {other}, not {word:?}").into());
+        }
+        Ok(word)
     }
 
     fn unknown(&self, option: &str) -> Mistake {
@@ -274,12 +323,26 @@ fn side(words: &mut Words, what: &str) -> Result<Vec3, String> {
     }
 }
 
-fn side_name(words: &mut Words) -> Result<&'static str, String> {
-    let word = words.word("the side after on")?;
-    let mut names = SIDES.iter().map(|(name, _)| *name).chain([SLOPE]);
-    names.find(|name| *name == word).ok_or_else(|| {
-        format!("the side after on must be +x, -x, +y, -y, +z, -z or slope, not {word:?}")
-    })
+fn shift(words: &mut Words, what: &str) -> Result<Vec2, String> {
+    let mut shift = || words.number(what, -MAX_COORDINATE, MAX_COORDINATE);
+    Ok(Vec2::new(shift()?, shift()?))
+}
+
+/// The direction of a side by its name. None for a slope, and for other words.
+pub fn axis(name: &str) -> Option<Vec3> {
+    let (_, axis) = SIDES.iter().find(|(other, _)| *other == name)?;
+    Some(*axis)
+}
+
+/// The name of a side that looks exactly along an axis.
+pub fn axis_name(way: Vec3) -> Option<&'static str> {
+    let (name, _) = SIDES.iter().find(|(_, axis)| *axis == way)?;
+    Some(name)
+}
+
+pub fn no_side(side: &str, names: &[&str]) -> Mistake {
+    let fix = format!("name one of its sides: {}", names.join(", "));
+    Mistake::new(format!("this shape has no side {side}"), fix)
 }
 
 fn along(words: &mut Words) -> Result<Along, String> {
@@ -295,6 +358,8 @@ fn along(words: &mut Words) -> Result<Along, String> {
 pub struct Outline {
     /// Counter-clockwise, seen from outside.
     pub corners: Vec<Vec3>,
+    /// None for that of the shape.
+    pub texture: Option<usize>,
     /// Where a curve faces at each corner. Empty if the face is flat.
     pub normals: Vec<Vec3>,
     /// As in `Paint`.
@@ -302,7 +367,37 @@ pub struct Outline {
     pub v: Vec4,
 }
 
-impl Options {
+impl<'a> Options<'a> {
+    /// What this side has of its own, to add to it.
+    fn own(&mut self, side: &'a str) -> Result<&mut Own, String> {
+        let known = self.own.iter().position(|(other, _)| *other == side);
+        if known.is_none() {
+            if self.own.len() == MAX_FACES {
+                return Err(format!("a shape has up to {MAX_FACES} sides"));
+            }
+            self.own.push((side, Own::default()));
+        }
+        let at = known.unwrap_or(self.own.len() - 1);
+        Ok(&mut self.own[at].1)
+    }
+
+    /// The words for sides that have something of their own.
+    pub fn named_sides(&self) -> impl Iterator<Item = &'a str> {
+        self.own.iter().map(|(side, _)| *side)
+    }
+
+    /// The texture of a flat side, if it has one of its own, and how it lies.
+    pub fn side(&self, name: Option<&str>) -> (Option<usize>, Lay) {
+        let own = self.own.iter().find(|(side, _)| Some(*side) == name);
+        let own = own.map_or(Own::default(), |(_, own)| *own);
+        let mut lay = self.lay;
+        if let Some(size) = own.tile {
+            (lay.fit, lay.tile) = (false, Vec2::splat(size));
+        }
+        lay.shift = own.shift.unwrap_or(lay.shift);
+        (own.texture, lay)
+    }
+
     pub fn bounds(&self) -> Result<(Vec3, Vec3), String> {
         corners(self.min, self.max)
     }
@@ -318,9 +413,10 @@ impl Options {
         let place = |p: &Vec3| middle + rotation.apply(*p - middle);
         let outlines = faces.iter().map(|face| {
             let corners = face.corners.iter().map(place).collect();
+            let texture = face.texture.unwrap_or(self.texture);
             (
                 corners,
-                self.paint(self.texture, &rotation, middle, face.u, face.v),
+                self.paint(texture, &rotation, middle, face.u, face.v),
             )
         });
         let outlines: Vec<_> = outlines.collect();
@@ -344,7 +440,9 @@ impl Options {
             v: rotation.turned(v, middle),
         }
     }
+}
 
+impl Lay {
     /// The paint of a flat face, which `fit` stretches over this box.
     pub fn flat(&self, normal: Vec3, (min, max): (Vec3, Vec3)) -> (Vec4, Vec4) {
         let (right, down) = paint_axes(normal);
@@ -430,11 +528,10 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         let normal = up * size.dot(way.abs()) - way * size.z;
         normals.push((SLOPE, normal.normalize()));
     }
-    let has = |side| normals.iter().any(|(name, _)| *name == side);
-    if let Some((side, _)) = options.on.iter().find(|(side, _)| !has(*side)) {
+    let has = |side: &str| normals.iter().any(|(name, _)| *name == side);
+    if let Some(side) = options.named_sides().find(|side| !has(side)) {
         let names: Vec<_> = normals.iter().map(|(name, _)| *name).collect();
-        let fix = format!("after on, name one of its sides: {}", names.join(", "));
-        return Err(Mistake::new(format!("this shape has no side {side}"), fix));
+        return Err(no_side(side, &names));
     }
     let rotation = Rotation::new(options);
     let sides = normals.iter().map(|&(name, normal)| {
@@ -450,9 +547,9 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
             normal: plane.truncate(),
             distance: -plane.w,
         };
-        let (u, v) = options.flat(normal, (min, max));
-        let own = options.on.iter().find(|(side, _)| *side == name);
-        let texture = own.map_or(options.texture, |(_, texture)| *texture);
+        let (texture, lay) = options.side(Some(name));
+        let (u, v) = lay.flat(normal, (min, max));
+        let texture = texture.unwrap_or(options.texture);
         (plane, options.paint(texture, &rotation, middle, u, v))
     });
     let mut brush = Brush::new(&sides.collect::<Vec<_>>())?;
@@ -461,7 +558,7 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         let nearest = normals
             .iter()
             .max_by(|a, b| along(a.1).total_cmp(&along(b.1)));
-        nearest.map(|(name, _)| *name)
+        nearest.map(|(name, _)| Cow::Borrowed(*name))
     });
     if let (Some(Slope { way, is_below }), Some(true)) = (slope, options.smooth) {
         // A quarter of an ellipse: upright at the thin end, and level at the other.
@@ -475,18 +572,4 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         });
     }
     Ok(vec![brush])
-}
-
-/// Which way the picture's right and down point, seen from outside. Pictures
-/// stand upright on walls, and their top points to +Y on floors and ceilings.
-fn paint_axes(normal: Vec3) -> (Vec3, Vec3) {
-    let n = normal.abs();
-    let (facing, up) = if n.z >= n.x && n.z >= n.y {
-        (Vec3::Z * normal.z.signum(), Vec3::Y)
-    } else if n.x >= n.y {
-        (Vec3::X * normal.x.signum(), Vec3::Z)
-    } else {
-        (Vec3::Y * normal.y.signum(), Vec3::Z)
-    };
-    ((-facing).cross(up), -up)
 }
