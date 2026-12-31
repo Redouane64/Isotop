@@ -167,6 +167,25 @@ fn picture(editor: &mut Editor) -> Image {
     editor.capture().unwrap().unwrap()
 }
 
+/// Says where two pictures differ, without all of their pixels.
+fn assert_same(a: &Image, b: &Image) {
+    let pixels = a.rgba.chunks(4).zip(b.rgba.chunks(4)).enumerate();
+    let other: Vec<_> = pixels
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| (i % a.width as usize, i / a.width as usize))
+        .collect();
+    let (x, y) = (other.iter().map(|at| at.0), other.iter().map(|at| at.1));
+    assert!(
+        other.is_empty(),
+        "{} pixels differ, x {:?} to {:?}, y {:?} to {:?}",
+        other.len(),
+        x.clone().min(),
+        x.max(),
+        y.clone().min(),
+        y.max()
+    );
+}
+
 /// Of the part that shows the map: how many pixels differ.
 fn difference(a: &Image, b: &Image) -> usize {
     let mut count = 0;
@@ -381,34 +400,34 @@ fn panels_stay_where_they_were_put() {
         if let Ok(folder) = std::env::var("PICTURES") {
             save(&again, &format!("{folder}/layout-{name}.png"));
         }
-        again.rgba
+        again
     };
     let [start, moved] = &pictures[..] else {
         panic!("{} pictures", pictures.len());
     };
     assert!(difference(start, moved) > 5000);
-    assert!(reopen(&kept, Vec::new(), "again") == moved.rgba);
+    assert_same(&reopen(&kept, Vec::new(), "again"), moved);
     let half = &kept[..kept.len() / 2];
-    assert!(reopen(half, Vec::new(), "damaged") == start.rgba);
+    assert_same(&reopen(half, Vec::new(), "damaged"), start);
     let two_maps = "closed = []\nwindow = { row = [{ size = 1, part = \"map\" }, \
                     { size = 1, part = \"map\" }] }\n";
-    assert!(reopen(two_maps, Vec::new(), "two-maps") == start.rgba);
+    assert_same(&reopen(two_maps, Vec::new(), "two-maps"), start);
 
     let mut reset = click(5, 596.0, 14.0, MouseButton::Left);
     reset.extend(click(10, 600.0, 128.0, MouseButton::Left));
     // Away from everything that lights up.
     reset.push((20, at(700.0, 500.0)));
-    assert!(reopen(&kept, reset, "reset") == start.rgba);
+    assert_same(&reopen(&kept, reset, "reset"), start);
 
     // Closed with its cross, and opened with the menu again.
     let mut close = click(5, 51.0, 39.0, MouseButton::Left);
     close.push((10, at(700.0, 500.0)));
     let closed = reopen("", close.clone(), "closed");
-    assert!(closed != start.rgba);
+    assert!(closed.rgba != start.rgba);
     close.extend(click(11, 596.0, 14.0, MouseButton::Left));
     close.extend(click(14, 590.0, 42.0, MouseButton::Left));
     close.extend(click(18, 700.0, 500.0, MouseButton::Left));
-    assert!(reopen("", close, "opened") == start.rgba);
+    assert_same(&reopen("", close, "opened"), start);
 }
 
 #[test]
