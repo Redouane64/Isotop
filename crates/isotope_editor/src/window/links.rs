@@ -43,6 +43,16 @@ impl Known {
         }
     }
 
+    /// The same map after a small change. What is wrong with the new version is found
+    /// later, on another thread.
+    pub fn follow(&mut self, old: &Map, new: &Map) {
+        self.links = links(&self.types, &new.entities);
+        if old.entities.len() != new.entities.len() {
+            self.problems.clear();
+            self.problem_count = 0;
+        }
+    }
+
     /// The links between entities that have a place, as arrows, for one entity or
     /// for all.
     pub fn arrows(&self, map: &Map, of: Option<usize>, color: Color32) -> Vec<Line> {

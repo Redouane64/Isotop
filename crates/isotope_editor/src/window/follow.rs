@@ -101,8 +101,8 @@ fn prepare(
     let Loaded {
         map,
         assets,
-        mistakes,
         entity_types,
+        mistakes,
         ..
     } = loaded;
     let map = Arc::new(map);

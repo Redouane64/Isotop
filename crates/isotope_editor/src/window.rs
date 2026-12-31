@@ -9,6 +9,7 @@ mod flat;
 mod follow;
 mod links;
 mod look;
+mod properties;
 mod tool;
 mod views;
 
@@ -28,7 +29,8 @@ use map_api::{Entity, Map};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
-use project::{LastView, MapPath, WindowLayout, Workspace, revision};
+use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
+use properties::Properties;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
 use script_api::MAX_SOURCE_BYTES;
 use serde_json::{Value, json};
@@ -110,16 +112,19 @@ struct Shown {
     name: String,
     /// Of the version that is shown or being prepared.
     revision: String,
-    /// The names and texts of those that the entities can use.
-    scripts: Vec<(String, String)>,
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
+    /// The numbers of those that changed.
+    new: HashSet<usize>,
+    /// Names the version of the scripts, which bring types of entities.
+    scripts: String,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
     map_revision: String,
     entity: Option<usize>,
     /// About the entities of `map`.
     known: Known,
+    properties: Properties,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
     /// How many changes can be taken back, and made again.
@@ -269,12 +274,14 @@ impl Editor {
                 maps: Vec::new(),
                 name: map,
                 revision: String::new(),
-                scripts: Vec::new(),
                 lines: HashSet::new(),
+                new: HashSet::new(),
+                scripts: String::new(),
                 map: None,
                 map_revision: String::new(),
                 entity: None,
                 known: Known::default(),
+                properties: Properties::default(),
                 changed: None,
                 steps: (0, 0),
                 broken: None,
@@ -329,9 +336,11 @@ impl Editor {
             return Ok(replace(&mut shown.broken, None) || is_new);
         };
         let maps = maps_of(&self.context, Some(project))?;
-        if let Some(maps) = &maps.project {
+        let mut scripts = String::new();
+        if let Some(project) = &maps.project {
             // Also counts if the map can't be read below.
-            self.is_outdated |= replace(&mut shown.maps, maps.map_names()?);
+            self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
+            scripts = revision_of_scripts(project);
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
@@ -340,33 +349,30 @@ impl Editor {
         let steps = workspace.map_steps(project, &shown.name);
         let is_new = replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
-        let project_scripts = maps.project.as_ref().map(|project| {
-            let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
-            scripts
-        });
-        // They define entity types, so a map can mean something else with others.
-        let has_new_scripts = replace(&mut shown.scripts, project_scripts.unwrap_or_default());
-        if now == shown.revision && !has_new_scripts {
+        let are_scripts_new = replace(&mut shown.scripts, scripts);
+        if now == shown.revision && !are_scripts_new {
             return Ok(is_new);
         }
-        shown.revision = now;
-        let text = String::from_utf8_lossy(&file);
-        let new = text.lines().enumerate();
-        let new = new.filter(|(_, line)| !shown.lines.contains(*line));
-        let new: HashSet<usize> = new.map(|(i, _)| i + 1).collect();
-        // Everything is new in a map that was just opened.
-        let new = if shown.lines.is_empty() {
-            HashSet::new()
-        } else {
-            new
-        };
-        shown.lines = text.lines().map(String::from).collect();
+        if now != shown.revision {
+            shown.revision = now;
+            let text = String::from_utf8_lossy(&file);
+            let new = text.lines().enumerate();
+            let new = new.filter(|(_, line)| !shown.lines.contains(*line));
+            let new: HashSet<usize> = new.map(|(i, _)| i + 1).collect();
+            // Everything is new in a map that was just opened.
+            shown.new = if shown.lines.is_empty() {
+                HashSet::new()
+            } else {
+                new
+            };
+            shown.lines = text.lines().map(String::from).collect();
+        }
         shown.preparing = Some("Reading the map");
         self.work = Some(Work::start(
             shown.workspace.clone(),
             project.clone(),
             shown.name.clone(),
-            new,
+            shown.new.clone(),
         )?);
         Ok(true)
     }
@@ -446,12 +452,11 @@ impl Editor {
                         let eyes = PlayerState::at(spawn.position).eye_height();
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
-                    self.views.follow(&map);
-                    shown.map = Some(map);
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
-                    shown.map_revision = shown.revision.clone();
-                    shown.entity = None;
                     shown.known = known;
+                    let revision = shown.revision.clone();
+                    self.take_map(map, revision);
+                    let shown = &mut self.shown;
                     shown.changed = changed;
                     shown.warnings = mistakes;
                     shown.preparing = Some("Preparing a preview");
@@ -610,6 +615,7 @@ impl Editor {
                 shown.map = None;
                 shown.entity = None;
                 shown.known = Known::default();
+                shown.properties = Properties::default();
                 shown.changed = None;
                 shown.broken = None;
                 shown.warnings.clear();
@@ -662,6 +668,7 @@ impl App for Editor {
                 return Ok(Flow::Continue);
             }
             Event::CloseRequested => {
+                self.finish_writing();
                 self.keep_now();
                 return Ok(Flow::Exit);
             }
@@ -766,8 +773,13 @@ impl App for Editor {
             overlay,
         })?;
         renderer.present()?;
+        // Before a click elsewhere counts, such as on Undo.
+        let refused = self.write_properties();
         for ask in asks {
             self.answer(window, ask)?;
+        }
+        if refused.is_some() {
+            self.shown.refused = refused;
         }
         Ok(Flow::Continue)
     }
@@ -992,25 +1004,6 @@ impl Shown {
         }
     }
 
-    /// Of the selected entity.
-    fn properties(&self, ui: &mut egui::Ui) {
-        let entities = self.map.as_ref().map(|map| &map.entities);
-        let Some(entity) = entities.zip(self.entity).and_then(|(all, i)| all.get(i)) else {
-            ui.weak("Click an entity to see its properties.");
-            return;
-        };
-        ui.strong(&entity.type_name);
-        if let Some(line) = entity.line {
-            ui.weak(format!("line {line} of the map"));
-        }
-        for (name, value) in &entity.properties {
-            ui.horizontal_wrapped(|ui| {
-                ui.weak(name);
-                ui.label(value);
-            });
-        }
-    }
-
     fn actions(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         let (undo, redo) = self.steps;
         let mut button = |text: &str, enabled: bool, hint: &str, ask: Ask| {
@@ -1124,6 +1117,12 @@ impl Shown {
             asks.push(Ask::LookAt(mover.bounds()));
         }
     }
+}
+
+/// Any change of a script gives another one.
+fn revision_of_scripts(project: &Project) -> String {
+    let (files, _) = project.read_scripts(MAX_SOURCE_BYTES);
+    revision(format!("{files:?}").as_bytes())
 }
 
 /// Returns whether that changes anything.

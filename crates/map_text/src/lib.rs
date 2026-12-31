@@ -5,8 +5,11 @@
 //! that Git can compare. `docs/maps.md` describes it.
 
 mod curves;
+mod edit;
 mod hull;
 mod shapes;
+
+pub use edit::with_property;
 
 use glam::Vec3;
 use map_api::*;

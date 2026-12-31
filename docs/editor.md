@@ -22,7 +22,27 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Open another map | Click it in the list |
 | Open another project | Click it under **Project**, which lists those in the same workspace |
 | Make a project | Click **Project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
-| Look at an entity | Click it in the list. That shows its properties, and moves the camera to it if it has shapes. |
+| Look at an entity | Click it in the list. That shows its [properties](#change-an-entity), and moves the camera to it if it has shapes. |
+
+## Change an entity
+
+Select an entity in the list or in a [2D view](#2d-views). The panel **Properties** then shows everything that you can choose for its type, also for types from the scripts of the project. Point at a name to read what it means. Gray names have their default, which the map doesn't mention.
+
+| To | Do this |
+|---|---|
+| Write a number, a text or a place | Click the field, write, and press Enter or click elsewhere. Escape leaves it as it was. |
+| Change a number with the mouse | Drag its name, or the X, Y or Z in front of it, to the left or right |
+| Switch something on or off | Tick it |
+| Link to other entities | Click the button beside the name, and tick or choose them. It lists only names that would work, and those that are linked already. |
+| Go back to the default | Write the default. The property then disappears from the map. |
+
+Each change is one [`edit-map`](commands.md#change-a-map), so **Undo** takes it back. Only the line of the entity changes, and its order, spacing and comment stay. If something can't be written, the panel says why below it, and the map stays as it is. For example, an entity with shapes can't get another name, because its shapes would lose it.
+
+Coding agents can change the map meanwhile. Your change is then made on top of theirs. If they changed the same property, or the entity is gone, the window tells you instead of writing anything.
+
+A script that you save or add counts at once. You don't have to open the project again to use its types.
+
+Lights and the places where players start can't be selected yet. Change those in the text of the map.
 
 ## Arrange the panels
 
@@ -87,11 +107,9 @@ Undo refuses if the map was changed in another way since, such as in a text edit
 
 If the editor or the computer stops suddenly, there is nothing to save or repair. The file of the map always holds a complete version, at worst without what was changed in the last seconds, and undo still works. The window opens again at the map and the place where you left it.
 
-The window can't build shapes with the mouse yet, or change properties.
-
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

@@ -63,6 +63,13 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("choose_project", "TextEdit", Look("holds the new folder")),
     ("choose_project", "TextEdit", Look("holds the author")),
     ("choose_project", "Create", Command("create-project")),
+    ("property", "checkbox", Command("edit-map")),
+    ("field", "TextEdit", Command("edit-map")),
+    ("handle", "sense", Command("edit-map")),
+    ("unknown", "Remove", Command("edit-map")),
+    ("menu", "MenuButton", Look("opens the menu")),
+    ("links", "checkbox", Command("edit-map")),
+    ("reference", "selectable_label", Command("edit-map")),
     ("show", "interact", Look("moves a 2D view, or selects")),
     ("tool_bar", "selectable_label", Look("chooses a tool")),
     (

@@ -123,37 +123,21 @@ impl World {
         text: &str,
         first: u64,
     ) -> Result<(), Error> {
-        if self.role(id, property)? == Role::State {
+        let entity_type = self.type_of(id)?;
+        let setting = &entity_type.properties()[entity_type.index_of(property)?];
+        if setting.role == Role::State {
             return Err(Error::UnknownProperty {
-                type_name: self.type_of(id)?.name().into(),
+                type_name: entity_type.name().into(),
                 property: property.into(),
             });
         }
-        let current = self.value(id, property)?;
-        let bad_text = || Error::BadText {
-            property: property.into(),
-            text: text.into(),
-            expected: current.kind(),
+        let target = match setting.default {
+            Value::Entity(_) => self.find_since(first, text).next(),
+            _ => None,
         };
-        let value = match current {
-            Value::Bool(_) => match text {
-                "true" | "1" => Value::Bool(true),
-                "false" | "0" => Value::Bool(false),
-                _ => return Err(bad_text()),
-            },
-            Value::Number(_) => Value::Number(text.trim().parse().map_err(|_| bad_text())?),
-            Value::Text(_) => text.into(),
-            Value::Vector(_) => Value::Vector(parse_vector(text).ok_or_else(bad_text)?),
-            Value::Entity(_) if text.is_empty() => Value::Entity(None),
-            Value::Entity(_) => match self.find_since(first, text).next() {
-                Some(target) => target.into(),
-                None => {
-                    return Err(Error::UnknownTarget {
-                        property: property.into(),
-                        target: text.into(),
-                    });
-                }
-            },
+        let value = match target {
+            Some(target) => target.into(),
+            None => setting.value(text)?,
         };
         self.set(id, property, value)
     }
