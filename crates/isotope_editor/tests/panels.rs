@@ -237,7 +237,12 @@ fn run(
         };
         at(frame, &mut picture, &fs::read_to_string(&map).unwrap());
     };
-    let editor = Editor::open(&mut registry, commands, "game".into(), folder.0.clone());
+    let editor = Editor::open(
+        &mut registry,
+        commands,
+        Some("game".into()),
+        folder.0.clone(),
+    );
     let mut watched = Watched {
         editor: editor.unwrap(),
         frame: 0,

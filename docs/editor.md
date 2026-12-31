@@ -2,7 +2,7 @@
 
     isotope-editor --edit my-game
 
-This opens the project in the folder `my-game` and shows its start map in 3D. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. In this repository, try:
+This opens the project in the folder `my-game` and shows its start map in 3D. Without a name after `--edit`, the window first lists your projects, to open one or make another. Add `--workspace FOLDER` before it if you are not in the folder that holds your projects. In this repository, try:
 
     cargo run --release -p isotope_editor -- --workspace examples --edit test-level
 

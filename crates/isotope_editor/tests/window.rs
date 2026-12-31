@@ -103,10 +103,21 @@ impl Project {
         events: Vec<(u32, Event)>,
         at: impl FnMut(&mut Project, u32, &mut Editor),
     ) {
+        self.open_with(Some("game"), frames, events, at);
+    }
+
+    fn open_with(
+        &mut self,
+        project: Option<&str>,
+        frames: u32,
+        events: Vec<(u32, Event)>,
+        at: impl FnMut(&mut Project, u32, &mut Editor),
+    ) {
         let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
         let commands = isotope_editor::commands(&mut registry).unwrap();
         let workspace = self.workspace.clone();
-        let editor = Editor::open(&mut registry, commands, "game".into(), workspace).unwrap();
+        let project = project.map(String::from);
+        let editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
         let mut watched = Watched {
             editor,
             frame: 0,
@@ -508,6 +519,74 @@ fn projects_are_made_and_opened_from_the_window() {
     };
     assert!(view("new").contains("maps/start.map"));
     assert!(view("game").contains("maps/test.map"));
+}
+
+#[test]
+fn a_window_without_a_project_lists_them_and_makes_one() {
+    let mut project = Project::new("none");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let write = |at, text: &'static str| text.chars().map(move |c| (at, Event::Typed(c)));
+    const CREATE: [f32; 2] = [35.0, 184.0];
+    // Keys for a map do nothing yet.
+    let mut events = vec![
+        (3, key(Key::Control, true)),
+        (3, key(Key::Letter('Z'), true)),
+        (4, key(Key::Control, false)),
+    ];
+    // Without a name, it is refused.
+    events.extend(left(10, CREATE));
+    events.extend(left(20, [100.0, 132.0]));
+    events.extend(write(24, "new"));
+    events.extend(left(26, [100.0, 158.0]));
+    events.extend(write(30, "Ada"));
+    events.extend(left(32, CREATE));
+    let new = project.workspace.join("new");
+    let mut pictures = Vec::new();
+    project.open_with(None, 60, events, |project, frame, editor| {
+        if [2, 9, 19, 31, 59].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        if frame == 5 {
+            let other = json!({ "folder": "other", "author": "Ada" });
+            project.run("create-project", other);
+        }
+        assert_eq!(new.join("isotope.toml").exists(), frame > 34, "{frame}");
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/none-{i}.png"));
+        }
+    }
+    let bottom = [0, 640, 1280, 720];
+    let errors = |i: usize| count(&pictures[i], bottom, [255, 0, 0]);
+    assert_eq!((errors(1), errors(4)), (0, 0));
+    assert!(errors(2) > 20);
+    assert_ne!(
+        pictures[0].rgba, pictures[1].rgba,
+        "a project that someone made"
+    );
+    let kept = |folder: &str| {
+        project
+            .workspace
+            .join(folder)
+            .join(".isotope/last-view.toml")
+    };
+    assert!(kept("new").exists() && !kept("game").exists());
+
+    // A click opens one that is there.
+    let mut seen = Vec::new();
+    project.open_with(None, 40, left(10, [30.0, 48.0]), |_, frame, editor| {
+        if [9, 39].contains(&frame) {
+            seen.push(picture(editor));
+        }
+    });
+    assert!(difference(&seen[0], &seen[1]) > 5000);
+    assert!(
+        project
+            .workspace
+            .join("game/.isotope/last-view.toml")
+            .exists()
+    );
 }
 
 #[test]

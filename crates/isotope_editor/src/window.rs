@@ -39,7 +39,8 @@ use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
-    self, Align, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense, Stroke, TextEdit,
+    self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
+    Stroke, TextEdit,
 };
 use views::{LINE, REACH, Views};
 
@@ -83,7 +84,8 @@ pub struct Editor {
 /// What the panels say.
 struct Shown {
     workspace: PathBuf,
-    project: String,
+    /// None before people open or make one.
+    project: Option<String>,
     /// All that there are, from when the menu was opened.
     projects: Vec<String>,
     /// What people write to make another one.
@@ -160,6 +162,16 @@ struct Opened {
 }
 
 impl Opened {
+    /// Nothing but the workspace, before there is a project.
+    fn nothing(workspace: PathBuf) -> Self {
+        Self {
+            context: crate::context(workspace),
+            map: String::new(),
+            last: None,
+            docking: Docking::new(None, std::iter::empty()),
+        }
+    }
+
     fn new(workspace: PathBuf, project: &str, added: &Panels) -> Result<Self, Error> {
         let mut context = crate::context(workspace);
         context.get_mut::<Workspace>()?.limit_to(project)?;
@@ -182,10 +194,11 @@ impl Opened {
 const NO_AGENTS: &str = "Agents can't connect.";
 
 impl Editor {
+    /// Without a project, people first open or make one.
     pub fn open(
         registry: &mut Registry,
         commands: Commands,
-        project: String,
+        project: Option<String>,
         workspace: PathBuf,
     ) -> Result<Self, Error> {
         let added = Added {
@@ -200,7 +213,10 @@ impl Editor {
             map,
             last,
             docking,
-        } = Opened::new(workspace.clone(), &project, &added.panels)?;
+        } = match &project {
+            Some(project) => Opened::new(workspace.clone(), project, &added.panels)?,
+            None => Opened::nothing(workspace.clone()),
+        };
         Ok(Self {
             commands,
             context,
@@ -258,15 +274,20 @@ impl Editor {
     /// Looks for a new version of the map, and starts to prepare it.
     fn check(&mut self) -> Result<(), Error> {
         let shown = &mut self.shown;
-        let maps = maps_of(&self.context, Some(&shown.project))?;
-        if let Some(project) = &maps.project {
-            shown.maps = project.map_names()?;
+        let Some(project) = &shown.project else {
+            shown.projects = self.context.get::<Workspace>()?.projects()?;
+            shown.broken = None;
+            return Ok(());
+        };
+        let maps = maps_of(&self.context, Some(project))?;
+        if let Some(maps) = &maps.project {
+            shown.maps = maps.map_names()?;
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
         // It fails where nothing can be written, such as on a disk that is read-only.
         // The map can be seen all the same, and changing it says why it can't be.
-        let steps = workspace.map_steps(&shown.project, &shown.name);
+        let steps = workspace.map_steps(project, &shown.name);
         shown.steps = steps.unwrap_or_default();
         let now = revision(&file);
         if now == shown.revision {
@@ -287,7 +308,7 @@ impl Editor {
         shown.preparing = Some("Reading the map");
         self.work = Some(Work::start(
             shown.workspace.clone(),
-            shown.project.clone(),
+            project.clone(),
             shown.name.clone(),
             new,
         )?);
@@ -314,13 +335,16 @@ impl Editor {
     /// Lets the next window open at the same map and place, once the camera rests.
     fn keep_view(&mut self) -> Result<(), Error> {
         let shown = &self.shown;
+        let Some(project) = &shown.project else {
+            return Ok(());
+        };
         let map = MapPath::new(&shown.name).filter(|_| shown.map.is_some());
         let view = map.map(|map| self.look.to_keep(map));
         if view.is_some() && view == self.rested && view != self.kept {
             self.kept = view.clone();
             if let Some(view) = &view {
                 let workspace = self.context.get::<Workspace>()?;
-                workspace.keep_view(&shown.project, view)?;
+                workspace.keep_view(project, view)?;
             }
         }
         self.rested = view;
@@ -329,12 +353,15 @@ impl Editor {
 
     /// The same for the arrangement of the panels, once nobody changes it.
     fn keep_layout(&mut self) -> Result<(), Error> {
+        let Some(project) = &self.shown.project else {
+            return Ok(());
+        };
         let layout = self.docking.layout();
         if layout == self.rested_layout && layout != self.kept_layout {
             self.kept_layout = layout.clone();
             if let Some(layout) = &layout {
                 let workspace = self.context.get::<Workspace>()?;
-                workspace.keep_window_layout(&self.shown.project, layout)?;
+                workspace.keep_window_layout(project, layout)?;
             }
         }
         self.rested_layout = layout;
@@ -412,13 +439,13 @@ impl Editor {
     fn let_agents_connect(&mut self, wanted: bool) -> AppResult<()> {
         self.agents = None;
         self.shown.agents = NO_AGENTS;
-        if !wanted {
+        let Some(project) = self.shown.project.clone().filter(|_| wanted) else {
             return Ok(());
-        }
+        };
         let goes_on = Arc::new(AtomicBool::new(true));
         let (sender, news) = channel();
         let going_on = goes_on.clone();
-        let (project, workspace) = (self.shown.project.clone(), self.shown.workspace.clone());
+        let workspace = self.shown.workspace.clone();
         let work = move || {
             let on_start = || drop(sender.send(Ok(())));
             let goes_on = || going_on.load(Relaxed);
@@ -466,7 +493,7 @@ impl Editor {
         (self.rested_layout, self.kept_layout) = (None, opened.docking.layout());
         self.docking = opened.docking;
         self.shown.maps.clear();
-        self.shown.project = project;
+        self.shown.project = Some(project);
         self.set_title(window);
         Ok(())
     }
@@ -493,7 +520,9 @@ impl Editor {
     }
 
     fn set_title(&self, window: &mut dyn Window) {
-        window.set_title(&format!("{} - Isotope Editor", self.shown.project));
+        if let Some(project) = &self.shown.project {
+            window.set_title(&format!("{project} - Isotope Editor"));
+        }
     }
 
     fn answer(&mut self, window: &mut dyn Window, ask: Ask) -> AppResult<()> {
@@ -594,7 +623,9 @@ impl App for Editor {
                         (Key::Letter('Z'), true) | (Key::Letter('Y'), false) => Some(REDO),
                         _ => None,
                     };
-                    if let Some(command) = ask {
+                    if let Some(command) = ask
+                        && self.shown.project.is_some()
+                    {
                         self.answer(window, Ask::Run(command))?;
                     }
                 }
@@ -635,6 +666,9 @@ impl App for Editor {
         let (added, size) = (&mut self.added, self.size);
         let camera = camera(look.eye, look.yaw, look.pitch);
         let overlay = self.egui.show(renderer, size, scale, now, |ui| {
+            if shown.project.is_none() {
+                return shown.start_page(ui, &mut asks);
+            }
             shown.bars(ui, &mut asks, &mut views.are_on, docking, added);
             docking.show(ui, &mut |ui, pane| match pane {
                 Pane::Map => {
@@ -727,7 +761,7 @@ impl Shown {
     /// What modules see.
     fn open(&self) -> Open<'_> {
         Open {
-            folder: &self.project,
+            folder: self.project.as_deref().unwrap_or_default(),
             map_name: &self.name,
             map: self.map.as_deref(),
             revision: &self.map_revision,
@@ -792,28 +826,45 @@ impl Shown {
         let stays = PopupCloseBehavior::CloseOnClickOutside;
         let menu = MenuButton::new("Project").config(MenuConfig::new().close_behavior(stays));
         let (button, _) = menu.ui(ui, |ui| {
-            let list = ScrollArea::vertical().max_height(300.0);
-            list.show(ui, |ui| {
-                for name in &self.projects {
-                    let is_open = *name == self.project;
-                    if ui.selectable_label(is_open, name).clicked() && !is_open {
-                        asks.push(Ask::OpenProject(name.clone()));
-                        ui.close();
-                    }
-                }
-            });
-            ui.separator();
-            ui.label("New project");
-            ui.add(TextEdit::singleline(&mut self.new_folder).hint_text("Folder"));
-            ui.add(TextEdit::singleline(&mut self.new_author).hint_text("Who makes it"));
-            if ui.button("Create").clicked() {
-                asks.push(Ask::CreateProject);
+            if let Some(ask) = self.choose_project(ui) {
+                asks.push(ask);
                 ui.close();
             }
         });
         if button.clicked() {
             asks.push(Ask::ListProjects);
         }
+    }
+
+    /// Instead of everything else, before there is a project.
+    fn start_page(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        Panel::bottom("state").show(ui, |ui| self.errors(ui));
+        CentralPanel::default().show(ui, |ui| {
+            ui.heading("Projects");
+            asks.extend(self.choose_project(ui));
+        });
+    }
+
+    /// The projects, and the form to make one.
+    fn choose_project(&mut self, ui: &mut egui::Ui) -> Option<Ask> {
+        let mut ask = None;
+        let list = ScrollArea::vertical().max_height(300.0);
+        list.show(ui, |ui| {
+            for name in &self.projects {
+                let is_open = Some(name) == self.project.as_ref();
+                if ui.selectable_label(is_open, name).clicked() && !is_open {
+                    ask = Some(Ask::OpenProject(name.clone()));
+                }
+            }
+        });
+        ui.separator();
+        ui.label("New project");
+        ui.add(TextEdit::singleline(&mut self.new_folder).hint_text("Folder"));
+        ui.add(TextEdit::singleline(&mut self.new_author).hint_text("Who makes it"));
+        if ui.button("Create").clicked() {
+            ask = Some(Ask::CreateProject);
+        }
+        ask
     }
 
     /// What is inside of a panel that people can move.
@@ -888,10 +939,14 @@ impl Shown {
         ui.weak(self.agents);
     }
 
-    fn state(&self, ui: &mut egui::Ui) {
+    fn errors(&self, ui: &mut egui::Ui) {
         for text in [&self.refused, &self.broken].into_iter().flatten() {
             ui.colored_label(ui.visuals().error_fg_color, text);
         }
+    }
+
+    fn state(&self, ui: &mut egui::Ui) {
+        self.errors(ui);
         if let Some((command, result)) = &self.result {
             ui.collapsing(format!("Result of {command}"), |ui| {
                 let text = ScrollArea::vertical().max_height(120.0);
