@@ -16,6 +16,7 @@ assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
 audio_mixer = { path = "crates/audio_mixer" }
 audio_silent = { path = "crates/audio_silent" }
+blender = { path = "crates/blender" }
 box_tree = { path = "crates/box_tree" }
 camera_api = { path = "crates/camera_api" }
 cameras = { path = "crates/cameras" }

@@ -103,7 +103,7 @@ impl Blender {
         fs::write(&script, SCRIPT).map_err(no_folder)?;
         // Blender runs in another folder.
         let whole = |path: &Path| {
-            std::path::absolute(path).map_err(|e| {
+            std::path::absolute(path).map(without_prefix).map_err(|e| {
                 Problem::new(
                     format!("{} can't be found: {e}", path.display()),
                     "check its name",
@@ -178,6 +178,16 @@ impl Blender {
     }
 }
 
+/// `\\?\C:\game` as `C:\game`. Rust writes full paths of Windows in the first way, and
+/// Blender takes two slashes at the start for the folder of the file.
+fn without_prefix(path: PathBuf) -> PathBuf {
+    let short = path.to_str().and_then(|text| text.strip_prefix(r"\\?\"));
+    match short {
+        Some(short) if short.get(1..2) == Some(":") => short.into(),
+        _ => path,
+    }
+}
+
 fn no_folder(error: io::Error) -> Problem {
     Problem::new(
         format!("a temporary folder can't be made: {error}"),
@@ -210,4 +220,21 @@ fn read_model(path: &Path) -> Result<Vec<u8>, Problem> {
         ));
     }
     Ok(glb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blender_gets_the_usual_paths_of_windows() {
+        for (path, expected) in [
+            (r"\\?\C:\game\a.blend", r"C:\game\a.blend"),
+            (r"\\?\UNC\server\game", r"\\?\UNC\server\game"),
+            (r"C:\game", r"C:\game"),
+            ("/home/ada/game", "/home/ada/game"),
+        ] {
+            assert_eq!(without_prefix(path.into()), Path::new(expected));
+        }
+    }
 }

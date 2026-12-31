@@ -341,7 +341,7 @@ Each model has a type, and each type has a detail budget. A model over budget is
 Redouane approved these limits. We will check them against a real map.
 
 - **Within budget:** the model is used as it is.
-- **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed. So far, the command [`reduce-model`](models.md#heavy-models) makes the copy.
+- **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed. So far, the commands [`import-models`](models.md#from-blender) and [`reduce-model`](models.md#heavy-models) make the copy.
 - **Too many bones:** the editor names the problem and asks for a simpler rig, because removing bones automatically could break animations.
 - **Over the hard limit after reduction:** the model is refused with a clear reason. The game applies the same limit to anything a server sends.
 - **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
@@ -355,7 +355,7 @@ A test leg with an IK rig, a control bone and two animations was converted by Bl
 
 Markers do not come through Blender’s [standard converter](https://docs.blender.org/manual/en/4.4/addons/import_export/scene_gltf2.html), so our import step reads those itself, along with the cyclic setting. It writes them into the .glb, as `extras.isotope` of each animation: `{"repeats": true, "events": [{"at": 0.25, "name": "footstep"}]}`, with seconds from its start. Blender files can also contain scripts, so the import runs with automatic scripts turned off.
 
-The crate `blender` is this import step. Its [tests](models.md#blender-files) compare the points of the .glb with those of Blender 4.0 and 5.3 in every frame, for a rig, a face, cloth and a cape with two actions. All are within 0.1 mm. What is recorded is no longer moved by bones: the points of each frame are kept where they are in the world, because cloth on a body already contains what the bones do.
+The crate `blender` is this import step, and the command [`import-models`](models.md#from-blender) runs it. Its [tests](models.md#blender-files) compare the points of the .glb with those of Blender 4.0 and 5.3 in every frame, for a rig, a face, cloth and a cape with two actions. All are within 0.1 mm. What is recorded is no longer moved by bones: the points of each frame are kept where they are in the world, because cloth on a body already contains what the bones do.
 
 Further tests on simple models covered the other kinds and automatic reduction:
 

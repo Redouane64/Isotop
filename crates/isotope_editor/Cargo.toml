@@ -24,6 +24,7 @@ luau = ["dep:script_luau"]
 animations.workspace = true
 asset_browser.workspace = true
 assets.workspace = true
+blender.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
 commands.workspace = true
@@ -68,6 +69,7 @@ script_api.workspace = true
 script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 shape_tools.workspace = true
 sound_wav.workspace = true
 texture_png.workspace = true

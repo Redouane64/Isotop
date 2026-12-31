@@ -29,7 +29,7 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
-| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and [warns about names](#upper-and-lower-case) |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about [names](#upper-and-lower-case) and about [Blender files](models.md#from-blender) that need to be imported |
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
@@ -103,9 +103,11 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 | File | Holds | Settings |
 |---|---|---|
 | `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the letter below the crosshair](maps.md#the-use-key) when something can be used. Under `[volume]`, `effects`, `music` and `interface` go from 0 to 1. They are 1 unless given, and `music` is 0.5. |
-| `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. |
+| `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. `blender` is the Blender that [imports models](models.md#from-blender): the full path of the program or its folder. Without it, the editor [looks for one](models.md#blender-files). |
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures.
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures, and `blender`. Write paths of Windows in single quotes, because `\` has a meaning in others:
+
+    blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
 
 ## Mistakes
 

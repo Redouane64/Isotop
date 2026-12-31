@@ -142,6 +142,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the line to shape_tools::ShapeLine",
     ),
     (
+        "isotope_editor::import::BlendFile::mark",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_editor::import::BlendFile::place",
+        "only asks whether there is a file",
+    ),
+    (
+        "isotope_editor::import::BlendFile::present",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::reduce::fit",
+        "leaves the model to model_gltf::import_source",
+    ),
+    (
         "isotope_editor::reduce::reduce_model",
         "leaves the file to model_gltf::import_source",
     ),

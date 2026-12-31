@@ -10,7 +10,9 @@ use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
-use crate::values::{FolderName, Line, MapPath, ModelPath, Number, Version, number_within};
+use crate::values::{
+    FolderName, Line, MapPath, ModelPath, Number, ProgramPath, Version, number_within,
+};
 use crate::{Error, in_file};
 
 /// Far more than any settings need.
@@ -243,13 +245,15 @@ fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Err
     number_within(deserializer, 0.1..=20.0)
 }
 
-/// What suits one computer. These may come to name programs to run, so they are
-/// never read from a project, which could come from a stranger.
+/// What suits one computer. These can name a program to run, so they are never
+/// read from a project, which could come from a stranger.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MachineSettings {
     /// The only renderer to use. Otherwise it is the first that works.
     pub renderer: Option<Line>,
+    /// The Blender to use, or its folder. Otherwise it is searched for.
+    pub blender: Option<ProgramPath>,
 }
 
 impl SettingsFile for MachineSettings {

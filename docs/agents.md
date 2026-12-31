@@ -34,6 +34,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
 - Errors name the file, the line and the fix, as on the command line.
+- `import-models` makes models from Blender files with the Blender on your computer. It needs no permission: scripts in the files never run, and only models that it made itself are replaced.
 - Commands run one at a time.
 
 Commands reach only the open project. Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
@@ -61,7 +62,7 @@ There is one question at a time. Other commands go on meanwhile, but another one
 | Other programs and people on this computer | Each session has a new random secret of 256 bits. It is shown to you and never written to a log. The command for Claude Code contains it, though: your terminal may keep it in its history, and other people who use this computer at that moment could see it in the list of running programs. |
 | Web pages you have open | Requests with an `Origin`, which browsers add, are refused. So are those for any other `Host` than the address shown, which stops pages that point their own name at your computer. No answer allows a page to read it. |
 | Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. The log gets the number of refused requests for each reason, at most once a minute, and nothing that they contain. |
-| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. One that still waits for its turn is dropped when its agent closes the connection. |
+| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. One that still waits for its turn is dropped when its agent closes the connection. `import-models` starts no other file after 4 minutes, and says which are left. Blender gets at most 5 minutes for one file. |
 | An agent that allows its own commands | The answer never comes through the connection, so nothing an agent sends there can give it. In the question, control characters and those that change the order of letters are shown as codes. |
 | Commands that crash | The agent gets an error, and the connection keeps working. The next command starts from what is on disk, because nothing that the crash left in memory is used again. |
 

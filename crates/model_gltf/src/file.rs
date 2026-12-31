@@ -539,7 +539,7 @@ pub fn own_extras<T: DeserializeOwned>(extras: Option<&Value>) -> Result<Option<
 /// Who made a file, so that only its maker replaces it.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Mark {
-    /// Which version of the source it is from, such as the hash of a .blend file.
+    /// Which version of the source it is from, such as a hash of a .blend file.
     pub source: String,
     /// The version of what made it.
     pub importer: u32,

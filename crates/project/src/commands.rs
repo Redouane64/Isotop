@@ -27,8 +27,8 @@ pub fn commands() -> [Command; 3] {
         Command::read_only(
             "check-project",
             "Checks a project's settings and folders, and that its start map exists. Warns about \
-             files that can't be read, and names that differ from the file in upper and lower \
-             case.",
+             files that can't be read, names that differ from the file in upper and lower case, \
+             and Blender files whose models are missing or old.",
             check_project,
         ),
     ]
@@ -133,12 +133,12 @@ fn create_project(context: &mut Context, input: Create) -> Result<Created, Error
 
 fn check_project(context: &Context, input: Check) -> Result<Summary, Error> {
     let workspace = context.get::<Workspace>()?;
-    let project = workspace.open(&input.folder)?;
+    let (project, files) = workspace.open_files(&input.folder)?;
     project
         .read_start_map()
         .map_err(|error| error.inside(&input.folder))?;
     let settings = project.settings.clone();
-    let warnings = names::check(project, workspace.find_uses)?.into_iter();
+    let warnings = names::check(project, &files, workspace.find_uses)?.into_iter();
     let warnings = warnings.map(|error| error.inside(&input.folder).into());
     Ok(Summary {
         name: settings.name.to_string(),

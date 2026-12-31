@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Makes a heavy model fit its limits.
+//! Makes a heavy model fit its limits, for the commands `reduce-model` and
+//! `import-models`.
 
 use crate::command_line::wrong;
 use assets::{Asset, Importers, Mistake, Model, Name, Source};
 use commands::{Context, Error};
+use model_gltf::Mark;
 use project::{Budget, ModelType, NewFile, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -41,7 +43,7 @@ pub struct Reduced {
     warning: Option<String>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Limit {
     /// How many triangles.
     triangles: u32,
@@ -51,10 +53,20 @@ pub struct Limit {
     bones: u32,
 }
 
-#[derive(Serialize, JsonSchema)]
+impl From<Budget> for Limit {
+    fn from(budget: Budget) -> Self {
+        Self {
+            triangles: budget.triangles,
+            texture_size: budget.texture_size,
+            bones: budget.bones,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Detail {
     /// How many triangles.
-    triangles: usize,
+    pub triangles: usize,
     /// Points of all triangles. One counts several times where its material, its
     /// normal or its place on the texture changes.
     points: usize,
@@ -69,7 +81,7 @@ pub struct Detail {
 }
 
 impl Detail {
-    fn new(model: &Model, bytes: usize) -> Self {
+    pub fn new(model: &Model, bytes: usize) -> Self {
         let skeleton = model.skeleton.as_ref();
         let textures = model.textures.iter();
         let size = |t: &assets::Texture| t.reduced_from.unwrap_or((t.width, t.height)).into();
@@ -82,6 +94,40 @@ impl Detail {
             bytes,
         }
     }
+}
+
+/// Said about a model whose type the settings don't name.
+pub const NO_TYPE: &str = "the project does not say what this model is for, so it counts as a \
+    small_prop. If it is something else, name its type under [model_types] in isotope.toml";
+
+/// The model in a .glb file, and a lighter one if it is over its limits.
+pub fn fit(
+    file: &[u8],
+    importers: &Importers,
+    model_type: ModelType,
+    limit: &Budget,
+) -> Result<(Model, Option<Model>), Mistake> {
+    let source = model_gltf::import_source(file, importers, limit.texture_size)?;
+    let bones = source.skeleton.as_ref().map_or(0, |s| s.bones.len());
+    if bones > limit.bones as usize {
+        return Err(too_many_bones(bones, model_type, limit));
+    }
+    let smaller_textures = source.textures.iter().any(|t| t.reduced_from.is_some());
+    let heavy = smaller_textures || source.triangles() > limit.triangles as usize;
+    let lighter = heavy.then(|| model_reduce::reduce(&source, limit.triangles as usize));
+    let lighter = lighter.transpose()?;
+    Ok((source, lighter))
+}
+
+/// The new file, and what a game will get from it.
+pub fn write(
+    model: &Model,
+    mark: Option<&Mark>,
+    importers: &Importers,
+) -> Result<(Vec<u8>, Model), Mistake> {
+    let bytes = model_gltf::write(model, mark);
+    let model = model_gltf::import(&bytes, importers)?;
+    Ok((bytes, model))
 }
 
 pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced, Error> {
@@ -97,11 +143,7 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
     let inside = input.output.strip_prefix(&format!("{}/", input.folder));
     let model_type = inside.and_then(|name| settings.model_type(name));
     let model_type = model_type.or_else(|| settings.model_type(&input.model));
-    let warning = model_type.is_none().then(|| {
-        "the project does not say what this model is for, so it counts as a small_prop. If it is \
-         something else, name its type under [model_types] in isotope.toml"
-            .to_owned()
-    });
+    let warning = model_type.is_none().then(|| NO_TYPE.to_owned());
     let model_type = model_type.unwrap_or_default();
     let limit = settings.models.of(model_type);
 
@@ -122,22 +164,12 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
         line: None,
         fix: None,
     })?;
-    let import = |bytes: &[u8]| model_gltf::import_source(bytes, &importers, limit.texture_size);
-    let source = import(&bytes).map_err(refused)?;
+    let (source, lighter) = fit(&bytes, &importers, model_type, &limit).map_err(refused)?;
     let before = Detail::new(&source, bytes.len());
-    if before.bones > limit.bones as usize {
-        return Err(refused(too_many_bones(before.bones, model_type, &limit)));
-    }
-
-    let smaller_textures = source.textures.iter().any(|t| t.reduced_from.is_some());
-    let heavy = smaller_textures || before.triangles > limit.triangles as usize;
-    let (output, after) = match heavy {
-        false => (None, Detail::new(&source, bytes.len())),
-        true => {
-            let reduced = model_reduce::reduce(&source, limit.triangles as usize);
-            let bytes = model_gltf::write(&reduced.map_err(refused)?, None);
-            // What a game will get.
-            let reduced = model_gltf::import(&bytes, &importers).map_err(refused)?;
+    let (output, after) = match lighter {
+        None => (None, Detail::new(&source, bytes.len())),
+        Some(lighter) => {
+            let (bytes, reduced) = write(&lighter, None, &importers).map_err(refused)?;
             let after = Detail::new(&reduced, bytes.len());
             workspace.write_new(&[NewFile {
                 input: "output".into(),
@@ -151,11 +183,7 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
         model: file,
         output,
         model_type,
-        limit: Limit {
-            triangles: limit.triangles,
-            texture_size: limit.texture_size,
-            bones: limit.bones,
-        },
+        limit: limit.into(),
         before,
         after,
         warning,

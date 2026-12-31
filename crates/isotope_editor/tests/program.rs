@@ -1508,6 +1508,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "create-map",
         "create-project",
         "edit-map",
+        "import-models",
         "inspect-package",
         "install-package",
         "list-assets",
@@ -1668,6 +1669,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in [
             "check-project",
             "compile-map",
+            "import-models",
             "list-entity-types",
             "list-groups",
             "list-maps",
@@ -1710,6 +1712,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "models/../../other/models/drum.glb",
     ] {
         mcp.refused("screenshot-model", look("game", other, "game/b.png"));
+        let blend = other.replace(".glb", ".blend");
+        mcp.refused("import-models", json!({ "folder": "game", "model": blend }));
         mcp.refused("reduce-model", reduce("game", other, "game/b.glb"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));

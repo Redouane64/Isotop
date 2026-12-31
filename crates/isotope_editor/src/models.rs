@@ -129,7 +129,7 @@ impl From<BodyPart> for Part {
     }
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Length {
     /// What its author called it.
     name: String,
@@ -171,12 +171,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
 
     let skeleton = model.skeleton.as_ref();
     let bones = skeleton.map_or(0, |skeleton| skeleton.bones.len());
-    let animations = skeleton.map_or(&[][..], |skeleton| &skeleton.animations);
-    let animations = animations.iter().map(|animation| Length {
-        name: animation.name.clone(),
-        seconds: hundredths(animation.seconds()),
-    });
-    let animations = animations.collect();
+    let animations = lengths(&model);
     let (bones_now, shown) = match &input.animation {
         Some(name) => {
             let (bones, shown) = bent(&model, name, input.at.unwrap_or(0.0), &file)?;
@@ -241,10 +236,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         materials: model.meshes.iter().map(|m| m.material.clone()).collect(),
         bones,
         animations,
-        attachments: skeleton.map_or_else(Vec::new, |skeleton| {
-            let attachments = skeleton.attachments.iter();
-            attachments.map(|a| a.name.clone()).collect()
-        }),
+        attachments: attachments(&model),
         hitboxes,
         min,
         max,
@@ -281,6 +273,21 @@ fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<(Vec<Mat4
         fix: mistake.fix,
     })?;
     Ok((bones, bent))
+}
+
+pub fn lengths(model: &Model) -> Vec<Length> {
+    let animations = model.skeleton.iter().flat_map(|s| &s.animations);
+    let length = |animation: &assets::Animation| Length {
+        name: animation.name.clone(),
+        seconds: hundredths(animation.seconds()),
+    };
+    animations.map(length).collect()
+}
+
+/// The names of the points where something can be attached.
+pub fn attachments(model: &Model) -> Vec<String> {
+    let attachments = model.skeleton.iter().flat_map(|s| &s.attachments);
+    attachments.map(|a| a.name.clone()).collect()
 }
 
 fn hundredths(seconds: f32) -> f64 {

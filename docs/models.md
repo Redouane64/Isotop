@@ -1,20 +1,35 @@
 # Models
 
-A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which Blender and most other programs can write. So far, the game only shows [players](#the-players-of-a-game) with them: maps can't use models yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
+A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which most programs can write, and `isotope-editor` makes them [from Blender files](#from-blender). So far, the game only shows [players](#the-players-of-a-game) with them: maps can't use models yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
 
 ## From Blender
 
-1. Choose File > Export > glTF 2.0, with the format glTF Binary (.glb).
-2. Save it in the folder `models` of the project.
+1. Save the Blender file in the folder `models` of the project, such as `models/chair.blend`. No export and no settings are needed.
+2. Make the model from it. This needs an installed Blender 4.0 or newer:
+
+       isotope-editor import-models --folder my-game
+
 3. Look at it:
 
        isotope-editor screenshot-model --folder my-game --model models/chair.glb --output my-game/chair.png
 
 A model has the same size and the same axes as in Blender: one unit is one metre, +Z is up, and its front is -Y. The point where all axes are 0 is its origin. `--facing` and `--pitch` show it from other sides. The result also says how large it is, how many triangles it has and what its materials are called.
 
+`import-models` writes `models/chair.glb` beside the Blender file. Commit both to Git: games, servers and people without Blender only read the .glb, and packages leave the .blend out.
+
+- **Which files:** each `.blend` in `models` and the folders in it that is new or changed. `--model models/chair.blend` imports only that one. Blender's backups, such as `chair.blend1`, don't count.
+- **Limits:** a model with more triangles or larger textures than its type may have [becomes lighter](#heavy-models), and one with too many bones is refused. Name its type in `isotope.toml` as `"models/chair.glb"`.
+- **The result** says for each file whether it was imported, was up to date or failed, and why. It has the warnings, the numbers before and after, the animations and the attachment points. A file that fails doesn't stop the others, and its old model stays. The command itself then still succeeds, so look at each `state`.
+- **Exported by hand:** a .glb that Isotope didn't make is never replaced. Remove or rename it if you want Isotope to make it.
+- **Up to date:** the .glb contains the SHA-256 hash of the .blend together with the limits of its type. So a model is made again after its file, its type or its limits have changed, or with a version of Isotope that makes models in another way. A picture that the Blender file uses, but does not contain, is not noticed: delete the .glb after changing one.
+- **Reminder:** `check-project` warns about each Blender file whose model is missing or not up to date. It needs no Blender for that.
+- **Size:** a Blender file can have 1 GiB.
+
+You can also export a model yourself, from Blender or another program, as glTF Binary (.glb). The next sections say which settings that needs.
+
 ## Blender files
 
-The crate `blender` turns a .blend file into a .glb by itself, with the Blender that is installed. The editor doesn't use it yet. It needs Blender 4.0 or newer and is tested with 4.0 and 5.3. The program is the one in the settings, or the first of these that works and is new enough:
+The crate `blender` turns a .blend file into a .glb, with the Blender that is installed. It is tested with 4.0 and 5.3. The program is the one named in [`machine.toml`](projects.md#player-and-machine-settings), or else the first of these that works and is new enough:
 
 1. In a folder of `PATH`
 2. On Windows, the newest one in `Program Files\Blender Foundation`, or that of Steam. On macOS, the one in `Applications`. On Linux, the Snap.
@@ -34,6 +49,7 @@ Blender runs without a window, without the settings and add-ons of the person, a
 These tests need Blender, so they run only every Monday on GitHub, or by hand. `ISOTOPE_BLENDER` can name the program:
 
     cargo test -p blender -- --ignored
+    cargo test -p isotope_editor --test import -- --ignored
 
 ## Heavy models
 
@@ -76,8 +92,8 @@ The result also names the animations of the model and how long they take. This s
 
 - Use an armature, and give every point a weight for at least one bone. An object can also hang on a bone, as its child, or on none, if it stays where it is.
 - Each action becomes an animation with the same name. It starts at its first key, whatever its first frame is.
-- Turn on Data > Armature > Export Deformation Bones Only when you export. Then control bones are left out, and what they do is kept.
-- Keep Animation > Sampling Animations turned on, as it is unless you change it.
+- If you export it yourself, turn on Data > Armature > Export Deformation Bones Only. Then control bones are left out, and what they do is kept.
+- Also keep Animation > Sampling Animations turned on then, as it is unless you change it.
 
 ### Shape keys
 
@@ -87,7 +103,7 @@ Shape keys move points without bones, such as a smile. Give a mesh some in Blend
 - How much of a shape key shows as you export is how much shows while no animation changes it.
 - Meshes share a shape key if it has the same name and always shows as much in all of them. Otherwise, the second one becomes `smile_2`.
 - An action that is laid over the way a player moves changes only the shape keys that it animates. One that stays at rest during the whole animation doesn't count.
-- Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export with Animation > Animation mode > Scene, without Split Animation by Object.
+- Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export it yourself with Animation > Animation mode > Scene, without Split Animation by Object.
 
 A recorded cloth is the same: one shape key for each picture, each of which fades into the next. A model can have 512 shape keys, which together may move 1,000,000 points. That is enough for 10 seconds at 30 pictures a second of a cloth with 3,000 points.
 
