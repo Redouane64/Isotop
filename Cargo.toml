@@ -32,6 +32,8 @@ game_scripts = { path = "crates/game_scripts" }
 game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
 game_start = { path = "crates/game_start" }
+highlight_api = { path = "crates/highlight_api" }
+highlight_toml = { path = "crates/highlight_toml" }
 hitboxes = { path = "crates/hitboxes" }
 item_scripts = { path = "crates/item_scripts" }
 map_api = { path = "crates/map_api" }
