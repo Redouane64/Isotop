@@ -54,7 +54,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor. `entity_tools` places entities, lights and player starts, and `asset_browser` shows materials and textures. |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests, and for the editor on Linux |
-| `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
+| `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script. `controllers` reads [game controllers](docs/controls.md#controllers). |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program, `net_noise` encrypts what another one carries |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
