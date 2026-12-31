@@ -46,11 +46,9 @@ A script defines one type. The part outside its functions describes the type, an
 | `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
 | `touched(self, player)` | A player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
 | `stepped_on(self, player)` | A player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
-| `shot(self, player, damage)` | A player hit its shapes with a [weapon](weapons.md), or something that they launched did. `player` is `nil` for what nobody launched. The pellets of a shotgun count as one hit, with the damage of all that hit. |
-| `player_hit(self, victim, shooter, damage, part)` | A player hit another with a weapon, wherever this entity is, or something that flies hit one. `shooter` is `nil` if nobody launched that, and can have left. `part` is `head`, `chest`, `stomach`, `arms` or `legs`, or `body` for what flies or explodes. The pellets that hit the same part count as one hit. |
 | `flight_hit(self, flight, place, entity, player)` | Something that this entity owns hit something. `flight` is the number that [`launch`](script-functions.md#launch) returned. `entity` and `player` say what it hit, and both are `nil` for the map itself. One that bounces can hit many times. |
 | `flight_ended(self, flight, place)` | Something that this entity owns flies no more: it hit something, its time was over, it left the map, or newer ones took its place. If a hit ended it, `flight_hit` comes first. |
-| `struck(self, player, strength)` | Something gave it a blow with [`strike`](script-functions.md#strike). `player` is `nil` if no player was behind it, and can have left. Blows of the same player in one step count as one, with their strength added up. Whatever calls `shot` also calls this. |
+| `struck(self, player, strength)` | Something gave it a blow with [`strike`](script-functions.md#strike). `player` is `nil` if no player was behind it, and can have left. Blows of the same player in one step count as one, with their strength added up. |
 | `told(self, message, ...)` | A script [told](script-functions.md#tell) everyone a message, with the values that follow. See [Messages](#messages). |
 | `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |

@@ -126,7 +126,7 @@ For players, each event plays the sound with its name, and [actions](#a-file-abo
 
 ## The players of a game
 
-A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture, and shots can miss.
+A project with the file `models/player.glb` shows its players with it. Without one, or if it can't be loaded, they are simple figures made of boxes; the log then says what is wrong. The origin of the model is on the ground between the feet, and its front is -Y. No animation may reach more than 1 metre from there to any side, 0.5 metres down or 2.3 metres up, or the player can disappear at the edge of the picture, and a script that looks for them can miss.
 
 The game chooses the animation from what a player does: `idle`, `walk`, `run`, `crouch_idle`, `crouch_walk`, `jump` or `climb`. It plays them as fast as the player moves, for the speeds in the table below, and backwards for someone who walks backwards. Whoever swims is shown with `climb`. A model without one of them stands as in Blender without an animation.
 
@@ -138,7 +138,7 @@ The light on a player is that of the air around it.
 
 While a project is played, a new version of the model shows within about a second. So do changes to the files about its [animations](#a-file-about-the-animations) and [hitboxes](#hitboxes), to a model that it shares animations with, and to [things to hold](#things-to-hold) and their files. A file can also appear or disappear. Files that change together are used together.
 
-The server changes to the new files too, in the game as in `isotope-server --project`, so shots go on hitting what players see. Actions such as `reload` end at that moment, and `hold` and `carry` begin again. If the new file is broken, everything is as after a restart with it: the log says why, and players are simple figures, or have nothing in their hands, until the next good version.
+The server changes to the new files too, in the game as in `isotope-server --project`, so scripts go on finding what players see. Actions such as `wave` end at that moment, and `hold` and `carry` begin again. If the new file is broken, everything is as after a restart with it: the log says why, and players are simple figures, or have nothing in their hands, until the next good version.
 
 ### A file about the animations
 
@@ -166,7 +166,7 @@ The server changes to the new files too, in the game as in `isotope-server --pro
 - **Markers:** without `events`, a way to move or an action has the [events of its animation](#whether-it-repeats-and-events), such as the markers from Blender. The name of each is the name of its sound. One that no sound can have, such as `Step 1`, plays nothing, and only the first 16 others count; the log says so. `events = []` turns them all off. An action ends as it begins to fade out, so markers in its last moments are not heard unless it repeats.
 - **Actions** are started by scripts, with [`player_animate`](script-functions.md#player_animate). The legs of someone who reloads go on running, because `bones` leaves them out. Without `bones`, an action moves the whole body. With `repeats = true`, it goes on until the script ends it; without `repeats`, the animation of the model decides. A script can only start actions that this file names, but `[actions.reload]` alone is enough.
 - **Shared animations** work between skeletons whose bones have the same names and hang together in the same way. The bones can have other lengths. An animation that the model has itself is not replaced. Shape keys are found by their names too, and the animations repeat and have events as in the model that lends them.
-- The server needs the same files as the players, because it decides what shots hit. If the file has a mistake, the log says so and nothing in it counts.
+- The server needs the same files as the players, because it decides what a script [finds](script-functions.md#player_trace). If the file has a mistake, the log says so and nothing in it counts.
 
 ## Hitboxes
 
@@ -197,15 +197,15 @@ The server and the players agree within 0.1 mm where another player's boxes are 
 
 ## Attachment points
 
-An attachment point is a place that follows a bone, such as where a hand holds a weapon. In Blender, add an empty, and make it the child of a bone: select the armature, choose the bone in Pose Mode, and use Object > Parent > Bone. Its name becomes the name of the point, and it keeps its direction and size. `screenshot-model` lists the points of a model. A model can have 128, all with different names.
+An attachment point is a place that follows a bone, such as where a hand holds a tool. In Blender, add an empty, and make it the child of a bone: select the armature, choose the bone in Pose Mode, and use Object > Parent > Bone. Its name becomes the name of the point, and it keeps its direction and size. `screenshot-model` lists the points of a model. A model can have 128, all with different names.
 
 In code, `Pose::attachment` finds a point by its name.
 
 ### Things to hold
 
-The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. One with only [shape keys](#shape-keys) works too. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`, and [weapons](weapons.md) beside it.
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. One with only [shape keys](#shape-keys) works too. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
 
-Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and a [weapon](weapons.md) moves with each shot and reload. The light on it is that on the player, and it never goes into a wall.
+Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and an [item script](item-scripts.md) can move it with `kick` and `tilt`. The light on it is that on the player, and it never goes into a wall.
 
 `models/wrench.item.toml` says where `models/wrench.glb` is in first person. Both lines can be left out, and these are the values without the file, which suit a tool that is held upright:
 

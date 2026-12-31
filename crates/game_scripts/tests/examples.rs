@@ -14,9 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{
-    Ask, Burst, EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World,
-};
+use world::{Ask, Burst, EffectKind, EntityId, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.

@@ -64,7 +64,7 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold, their weapon, and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -599,28 +599,6 @@ function used(self)
 end
 ```
 
-## player_arm
-
-`player_arm(player, weapon?)`
-
-Gives a player a weapon of the project, instead of the one from before: into their hand, loaded, and with the spare ammunition that belongs to it at the start.
-
-| Input | Value | Description |
-| --- | --- | --- |
-| `player` | player | Which one |
-| `weapon` | text, optional | `pistol` for the file `weapons/pistol.toml`. Nothing takes their weapon away |
-
-```luau
--- A pistol to take.
-function used(self)
-	local player = user(self)
-	if player then
-		player_arm(player, "pistol")
-		remove(self)
-	end
-end
-```
-
 ## player_hold
 
 `player_hold(player, item?)`
@@ -800,33 +778,6 @@ function tick(self)
 		if liquid == "slime" and eyes == 0 then
 			log(`{feet} metres deep, and can breathe`)
 		end
-	end
-end
-```
-
-## player_weapon
-
-`player_weapon(player) -> weapon?`
-
-Tells which weapon a player has.
-
-| Input | Value | Description |
-| --- | --- | --- |
-| `player` | player | Which one |
-
-| Result | Value | Description |
-| --- | --- | --- |
-| `weapon` | text, optional | As in `player_arm` |
-
-```luau
--- A crate with more ammunition.
-function used(self)
-	local player = user(self)
-	local weapon = player and player_weapon(player)
-	if weapon then
-		player_arm(player, weapon)
-	else
-		log("nothing to load")
 	end
 end
 ```

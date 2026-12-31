@@ -13,10 +13,7 @@ use physics_api::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use world::{
-    Detail, Item, MapEntity, Message, Player, PlayerHit, PlayerId, Projectile, Sight, Sighted,
-    Vec3, World,
-};
+use world::{Detail, MapEntity, Message, Player, PlayerId, Sight, Sighted, Vec3, World};
 
 /// For tests of something else than time.
 const NO_HURRY: Times = Times {

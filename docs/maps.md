@@ -265,7 +265,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
 | `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
-| `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or a [weapon](weapons.md) or an explosion hits it | yes | yes |
+| `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or something [strikes](script-functions.md#strike) it | yes | yes |
 | `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
@@ -306,8 +306,7 @@ Properties of `train`, `stop` and `breakable`:
 | `target` of a stop | none | Names of what the train activates when it arrives |
 | `target` of a breakable | none | Names of what it activates when it breaks |
 | `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
-| `shot` of a breakable | `true` | Whether weapons break it |
-| `struck` of a breakable | `true` | Whether a blow breaks it, such as one from a [script](script-functions.md#strike). None does if this or `shot` is `false`. |
+| `struck` of a breakable | `true` | Whether a blow breaks it, which [scripts](script-functions.md#strike) give |
 | `pieces` of a breakable | as its materials say | `wood`, `glass`, `metal` or `stone`: what it breaks into, and how that sounds |
 
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
