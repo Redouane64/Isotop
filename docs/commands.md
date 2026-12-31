@@ -24,6 +24,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
+| `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts` or `view-scripts`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
@@ -53,6 +54,17 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
+
+## Find unused and missing files
+
+    isotope-editor list-assets --folder my-game --kind texture --contains brick
+
+- `--kind` is `material`, `texture`, `model`, `sound` or `music`, and `--contains` a part of the name, in upper or lower case. Without them, it lists everything directly in those folders, of the project and its packages, and the engine's own textures.
+- `file` and `package` say where each comes from. Without a `package`, the file is the project's own, and without a `file`, it is part of the engine.
+- `used` is false if no map, group, material, model, weapon or script names it, and the game doesn't use it by itself either. A script can put a name together from parts, which is not noticed, so look into the scripts before you delete a file. A word in a script or an entity that is also the name of a file counts as a use.
+- `missing` lists files that are named but not there, with the file and the line that names them first. Names in scripts are not checked.
+- `mistakes` lists files that can't be read. What only they use counts as not used.
+- It shows at most 1000. `count` says how many there are, and `--skip 1000` shows those after them. A folder with more than 10,000 files is an error.
 
 ## Several players
 

@@ -128,7 +128,7 @@ impl Shared {
     }
 
     /// Adds every shape with the same texture as the one that was selected last.
-    fn add_same_texture(&mut self, open: &Open) {
+    pub fn add_same_texture(&mut self, open: &Open) {
         let (Some(map), Some((last, text))) = (open.map, self.found(open)) else {
             return;
         };
@@ -450,16 +450,6 @@ impl Tool for SelectTool {
                 }),
             });
         }
-        let last = shared
-            .found(open)
-            .and_then(|(_, text)| ShapeLine::new(text));
-        if last.is_some_and(|shape| shape.texture().is_some()) {
-            let button = ui.button("Same texture");
-            let hint = "Adds every shape with this texture to what is selected";
-            if button.on_hover_text(hint).clicked() {
-                shared.add_same_texture(open);
-            }
-        }
         choose_owner(ui, &mut shared, open, &found, requests);
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
@@ -585,6 +575,7 @@ mod tests {
             revision: text,
             entity_types: &EntityTypes::default(),
             groups: &[],
+            library: &(),
         })
     }
 

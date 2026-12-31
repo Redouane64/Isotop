@@ -56,11 +56,11 @@ impl PaintTool {
         shared.select([hit.line], open);
         if mouse.has_shift {
             let texture = &map.textures[hit.face.paint.texture];
-            shared.texture.clone_from(texture);
+            shared.texture.set(texture);
             return None;
         }
         let (line, shape) = shared.held(open)?;
-        let new = shape.painted(self.side(hit), &shared.texture)?;
+        let new = shape.painted(self.side(hit), &shared.texture.get())?;
         (new != shape.text).then(|| shared.replace(open, line, &[new]))
     }
 
@@ -155,7 +155,7 @@ impl Tool for PaintTool {
     }
 
     fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
-        self.shared.borrow_mut().choose_texture(ui, open);
+        self.shared.borrow().choose_texture(ui, open);
         ui.separator();
         ui.checkbox(&mut self.is_whole, "Whole shape");
         ui.separator();
@@ -170,6 +170,11 @@ impl Tool for PaintTool {
         let new = ui.push_id(line, |ui| self.line_up(ui, &shape)).inner;
         if let Some(new) = new.filter(|new| new != shape.text) {
             requests.push(self.shared.borrow_mut().replace(open, line, &[new]));
+        }
+        let button = ui.button("Select same");
+        let hint = "Selects every shape with this texture, for the tool Select";
+        if button.on_hover_text(hint).clicked() {
+            self.shared.borrow_mut().add_same_texture(open);
         }
         ui.weak(format!("Line {line}"));
     }

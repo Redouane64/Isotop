@@ -145,6 +145,7 @@ mod tests {
             revision: "1",
             entity_types: &types,
             groups: &[],
+            library: &(),
         };
         let mut all: Vec<String> = text.lines().map(String::from).collect();
         let shapes = lines.iter().map(|line| (*line, text.lines().nth(line - 1)));

@@ -22,6 +22,7 @@ luau = ["dep:script_luau"]
 
 [dependencies]
 animations.workspace = true
+asset_browser.workspace = true
 assets.workspace = true
 camera_api.workspace = true
 cameras.workspace = true

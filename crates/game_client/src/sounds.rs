@@ -84,6 +84,13 @@ struct Heard {
     press: Option<u32>,
 }
 
+/// The files in the folder `sounds` that every game plays, without their ending.
+pub fn own_sounds() -> [String; 7] {
+    let [wood, glass, metal, stone] = Kind::ALL.map(|kind| format!("break-{}", kind.name()));
+    let [start, stop, button] = ["move-start", "move-stop", "button"].map(String::from);
+    [start, stop, button, wood, glass, metal, stone]
+}
+
 impl Sounds {
     pub fn new(
         mut audio: Box<dyn Audio>,
@@ -95,13 +102,13 @@ impl Sounds {
             rate: RATE,
             samples: &click(RATE),
         })?;
-        let mut load = |name| FromFile::load(audio.as_mut(), assets, name);
-        let [wood, glass, metal, stone] = Kind::ALL.map(|kind| format!("break-{}", kind.name()));
+        let mut load = |name: &str| FromFile::load(audio.as_mut(), assets, name);
+        let [start, stop, button, wood, glass, metal, stone] = own_sounds();
         Ok(Self {
             click,
-            start: load("move-start")?,
-            stop: load("move-stop")?,
-            button: load("button")?,
+            start: load(&start)?,
+            stop: load(&stop)?,
+            button: load(&button)?,
             breaks: [load(&wood)?, load(&glass)?, load(&metal)?, load(&stone)?],
             named: BTreeMap::new(),
             audio,

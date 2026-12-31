@@ -8,6 +8,7 @@ pub mod command_line;
 mod edit;
 mod groups;
 mod installs;
+mod library;
 mod maps;
 mod models;
 mod names;
@@ -58,6 +59,7 @@ pub const MODULES: &[&dyn Module] = &[
     &mcp::McpModule,
     &shape_tools::ShapeToolsModule,
     &entity_tools::EntityToolsModule,
+    &asset_browser::AssetBrowserModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
@@ -82,6 +84,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(maps::commands()).chain(edit::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
+    let own = own.chain(library::commands());
     for command in own {
         commands.register(command)?;
     }

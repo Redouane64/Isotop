@@ -687,7 +687,7 @@ fn panels_stay_where_they_were_put() {
     assert_same(&reopen(two_maps, Vec::new(), "two-maps"), start);
 
     let mut reset = click(5, 596.0, 14.0, MouseButton::Left);
-    reset.extend(click(10, 600.0, 128.0, MouseButton::Left));
+    reset.extend(click(10, 600.0, 154.0, MouseButton::Left));
     // Away from everything that lights up.
     reset.push((20, at(700.0, 500.0)));
     assert_same(&reopen(&kept, reset, "reset"), start);
@@ -2037,8 +2037,7 @@ fn a_click_paints_the_side_under_the_pointer() {
 const SIZE: [f32; 2] = [784.0, 40.0];
 const FIT: [f32; 2] = [821.0, 40.0];
 const SHIFT_U: [f32; 2] = [910.0, 40.0];
-/// While a single shape is selected.
-const SAME: [f32; 2] = [1200.0, 40.0];
+const SAME: [f32; 2] = [1010.0, 40.0];
 
 #[test]
 fn a_texture_is_lined_up_with_the_mouse() {
@@ -2071,10 +2070,8 @@ fn a_texture_is_lined_up_with_the_mouse() {
     ];
     events.extend(undo);
     // Everything made of crate is deleted together.
-    events.extend(left(120, SELECT));
-    events.extend(left(125, above([0.0, 0.0], true)));
-    events.extend(left(130, above([1.5, 1.5], true)));
-    events.extend(left(135, SAME));
+    events.extend(left(125, SAME));
+    events.extend(left(135, SELECT));
     events.push((145, key(Key::Delete, true)));
     events.push((146, key(Key::Delete, false)));
     let frames = [24, 39, 43, 54, 74, 84, 94, 119, 144, 155];
@@ -2427,4 +2424,68 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
     for (i, map) in maps.iter().enumerate() {
         assert_eq!(map, expected[i], "{i}");
     }
+}
+
+#[test]
+fn a_texture_is_chosen_by_its_picture() {
+    const PINK: [u8; 3] = [255, 0, 255];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const PANEL: [usize; 4] = [1050, 60, 1280, 680];
+    const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles";
+    let mut project = Project::with_map("assets", &format!("{FLOOR}{BLOCK}\n"));
+    let textures = project.workspace.join("game/textures");
+    let write = |name: &str, [r, g, b]: [u8; 3]| {
+        let (width, height) = (200, 100);
+        let rgba = [r, g, b, 255].repeat(width as usize * height as usize);
+        let image = Image {
+            width,
+            height,
+            rgba,
+        };
+        save(&image, textures.join(name).to_str().unwrap());
+    };
+    // Far more than fit into the panel, and this one is at the end.
+    for i in 0..300 {
+        write(&format!("many-{i}.png"), GREEN);
+    }
+    write("zebra.png", PINK);
+
+    let mut events = click(5, 596.0, 14.0, MouseButton::Left);
+    events.extend(click(10, 590.0, 120.0, MouseButton::Left));
+    events.extend(click(15, 700.0, 100.0, MouseButton::Left));
+    events.extend(click(25, 1150.0, 100.0, MouseButton::Left));
+    events.extend("ZEB".chars().map(|c| (30, Event::Typed(c))));
+    events.extend(left(35, PAINT));
+    events.extend(left(45, [1100.0, 150.0]));
+    events.extend(left(50, WHOLE));
+    events.extend(left(55, [640.0, 360.0]));
+    let mut pictures = Vec::new();
+    project.open(100, events, |project, frame, editor| {
+        if [4, 24, 44, 69, 99].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        match frame {
+            54 => assert!(project.map().contains(BLOCK)),
+            69 => assert!(project.map().contains(&BLOCK.replace("tiles", "zebra"))),
+            70 => write("zebra.png", GREEN),
+            // The clock of this window is faster than that of the files.
+            71..99 if count(&picture(editor), PANEL, GREEN) == 0 => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            _ => {}
+        }
+    });
+    save_all(&pictures, "assets");
+    let pixels = |i: usize| {
+        let picture: &Image = &pictures[i];
+        [PINK, GREEN].map(|color| count(picture, PANEL, color))
+    };
+    // Each is 64 pixels wide and half as high.
+    let one = 64 * 32;
+    assert_eq!(pixels(0), [0, 0]);
+    let [pink, green] = pixels(1);
+    assert!(pink == 0 && green > 4 * one, "{green}");
+    assert_eq!(pixels(2), [one, 0]);
+    assert_eq!(pixels(3), [one, 0]);
+    assert_eq!(pixels(4), [0, one]);
 }

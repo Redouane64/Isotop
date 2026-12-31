@@ -4,20 +4,17 @@
 //! Commands that put packages into a project and take them out.
 
 use crate::command_line::wrong;
-use crate::groups::read_group;
+use crate::names::{Word, find_uses, find_words};
 use crate::packs::{Needed, needs, problems, script_endings};
 use assets::{Folder, Name, Source};
 use commands::{Command, Context, Error};
 use content::Maps;
-use map_api::Format;
-use modules::Registry;
 use packages::{Change, Package, in_package};
 use project::{
-    FolderName, GroupPath, Project, ProjectSettings, SettingsFile, Use, UsedPackage, Warning,
-    Workspace, is_from_package, package_file,
+    FolderName, Project, ProjectSettings, SettingsFile, Use, UsedPackage, Warning, Workspace,
+    is_from_package, package_file,
 };
 use schemars::JsonSchema;
-use script_api::MAX_SOURCE_BYTES;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -276,7 +273,7 @@ fn users(project: Project, rest: Option<Project>, name: &FolderName) -> Result<V
     if own.has(start) {
         add(ProjectSettings::FILE, None, start.to_string());
     }
-    let found = crate::names::find_uses(project.clone())?;
+    let found = find_uses(project.clone())?;
     for mistake in found.mistakes {
         // Nobody can repair those in a package, and `install-package` checks them.
         if !is_from_package(&mistake.file) && project.package_of(&mistake.file).is_none() {
@@ -288,56 +285,22 @@ fn users(project: Project, rest: Option<Project>, name: &FolderName) -> Result<V
             add(&file, line, name);
         }
     }
-    let mut registry: Registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    let format: Format = registry.take().map_err(Error::failed)?;
-    let mut names_or_none = |names: Result<Vec<String>, project::Error>| {
-        names.unwrap_or_else(|error| {
-            add(&error.file, None, UNKNOWN.into());
-            Vec::new()
-        })
-    };
-    let map_names = names_or_none(project.map_names());
-    let group_names = names_or_none(project.group_names());
-    let mut maps = Vec::new();
-    for file in map_names {
-        let map = (format.parse)(&project.read_map(&file)?);
-        maps.extend(map.ok().map(|map| (file, map)));
-    }
-    for file in group_names {
-        let group = GroupPath::new(&file).map(|name| read_group(&project, &name, format));
-        let group = group.and_then(Result::ok);
-        maps.extend(group.map(|group| (file, group.map().clone())));
-    }
-    for (file, map) in maps {
-        let Some(file) = own.place_outside(&file) else {
-            continue;
-        };
-        for entity in &map.entities {
-            let line = entity.line;
-            if own.types.contains(&entity.type_name) {
-                add(&file, line, format!("the entity type {}", entity.type_name));
-            }
-            let values = entity.properties.iter().filter(|(name, _)| name != "name");
-            for uses in values.flat_map(|(_, value)| own.meant_by(value)) {
-                add(&file, line, uses);
-            }
-        }
-    }
-    let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
-    let (view_scripts, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
     let inside = format!("{}/", package_file(name));
-    for (file, source) in scripts.iter().chain(&view_scripts) {
-        if file.starts_with(&inside) {
-            continue;
+    let unknown = find_words(&project, &mut |file, line, word| {
+        let uses = match word {
+            Word::Type(name) if own.types.contains(name) => vec![format!("the entity type {name}")],
+            Word::Type(_) => Vec::new(),
+            Word::Any(word) => own.meant_by(word),
+        };
+        if uses.is_empty() || file.starts_with(&inside) {
+            return;
         }
-        for (i, line) in source.lines().enumerate() {
-            let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
-            // Between two quotes.
-            let quoted = parts.iter().skip(1).take(parts.len().saturating_sub(2));
-            for uses in quoted.flat_map(|word| own.meant_by(word)) {
-                add(file, Some(i + 1), uses);
-            }
+        if let Some(file) = own.place_outside(file) {
+            uses.into_iter().for_each(|uses| add(&file, line, uses));
         }
+    })?;
+    for folder in unknown {
+        add(&folder, None, UNKNOWN.into());
     }
     Ok(users)
 }

@@ -60,6 +60,7 @@ use view_scripts::ViewScripts;
 use views::DebugView;
 use weapons::Weapon;
 
+pub use sounds::own_sounds;
 pub use views::crosshair;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.

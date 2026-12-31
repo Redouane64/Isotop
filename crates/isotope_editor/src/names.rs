@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Which files the maps, groups, materials, models and weapons of a project name, for
-//! `check-project` and `remove-package`.
+//! `check-project`, `remove-package` and `list-assets`.
 
 use animations::AnimationSet;
 use assets::{Asset, Assets, Material};
@@ -10,13 +10,14 @@ use commands::Error;
 use content::Maps;
 use map_api::{Brush, Format, Map};
 use project::{GroupPath, Project, Uses};
+use script_api::MAX_SOURCE_BYTES;
 use weapons::{Attack, Weapon};
 
 use crate::groups::read_group;
 use crate::packs::mistake_in;
 
 /// Far more than a folder needs.
-const MAX_FILES: usize = 10_000;
+pub const MAX_FILES: usize = 10_000;
 
 pub fn find_uses(project: Project) -> Result<Uses, Error> {
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
@@ -148,6 +149,9 @@ fn in_animations(uses: &mut Uses, assets: &Assets, file: &str) -> Result<(), pro
     for lender in set.shared() {
         uses.add(file, None, lender.clone());
     }
+    for sound in set.sounds() {
+        uses.add(file, None, format!("sounds/{sound}.wav"));
+    }
     Ok(())
 }
 
@@ -162,4 +166,65 @@ fn in_weapon(uses: &mut Uses, file: &str, weapon: &Weapon) {
     for sound in sounds.chain(explosion.map(|e| &e.sound)).flatten() {
         uses.add(file, None, format!("sounds/{sound}.wav"));
     }
+}
+
+/// What maps, groups and scripts say that can be a name.
+pub enum Word<'a> {
+    /// The type of an entity in a map.
+    Type(&'a str),
+    /// A value of an entity, or a text in a script. It can also mean something else.
+    Any(&'a str),
+}
+
+/// Passes on every such word with its file and line. Scripts can put names together, so
+/// not all can be found. Files with mistakes are left out, because [`find_uses`] reports
+/// them. Returns the folders that can't be listed.
+pub fn find_words(
+    project: &Project,
+    found: &mut dyn FnMut(&str, Option<usize>, Word),
+) -> Result<Vec<String>, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let format: Format = registry.take().map_err(Error::failed)?;
+    let mut unknown = Vec::new();
+    let mut names_or_none = |names: Result<Vec<String>, project::Error>| {
+        names.unwrap_or_else(|error| {
+            unknown.push(error.file);
+            Vec::new()
+        })
+    };
+    let map_names = names_or_none(project.map_names());
+    let group_names = names_or_none(project.group_names());
+    let mut in_entities = |file: &str, map: &Map| {
+        for entity in &map.entities {
+            found(file, entity.line, Word::Type(&entity.type_name));
+            let values = entity.properties.iter().filter(|(name, _)| name != "name");
+            for (_, value) in values {
+                found(file, entity.line, Word::Any(value));
+            }
+        }
+    };
+    for file in map_names {
+        if let Ok(map) = (format.parse)(&project.read_map(&file)?) {
+            in_entities(&file, &map);
+        }
+    }
+    for file in group_names {
+        let group = GroupPath::new(&file).map(|name| read_group(project, &name, format));
+        if let Some(Ok(group)) = group {
+            in_entities(&file, group.map());
+        }
+    }
+    let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
+    let (view_scripts, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
+    for (file, source) in scripts.iter().chain(&view_scripts) {
+        for (i, line) in source.lines().enumerate() {
+            let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
+            // Between two quotes.
+            let quoted = parts.iter().skip(1).take(parts.len().saturating_sub(2));
+            for word in quoted {
+                found(file, Some(i + 1), Word::Any(word));
+            }
+        }
+    }
+    Ok(unknown)
 }

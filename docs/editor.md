@@ -199,7 +199,7 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | To | Do this |
 |---|---|
 | Make a box | Choose **Box** and drag from one corner to the other. In a 2D view, the box is as deep as the last one that you made or changed, and at the same place; the first goes from 0 to 1. In the 3D view, it stands on the surface where you start. |
-| Choose its texture | Write the name next to **Texture**, or click **In this map** to choose one that the map already has |
+| Choose its texture | Write the name next to **Texture**, or click **In this map** to choose one that the map already has, or [click its picture](#choose-a-texture-by-its-picture) |
 | Paint a side | Choose **Paint** and a texture, and click the side in the 3D view. In a 2D view, it is the one that faces you. With **Whole shape**, all sides get the texture. |
 | Take over a texture | With **Paint**, hold Shift and click a side that has it |
 | Line up a texture | With **Paint**, click the shape, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. **Fit** stretches the texture over each side once. |
@@ -207,7 +207,7 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
 | Select several | [Hold Shift](#change-several-things-together) and click them |
-| Select all with the same texture | Select one and click **Same texture**. What was selected already stays so. |
+| Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
 | Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
@@ -216,7 +216,7 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
-Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Same texture** looks only at the texture of the whole shape, not at those of single sides.
+Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
 
 **Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own. While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
 
@@ -247,9 +247,21 @@ The window can't cut at an angle yet.
 - Each of these is one step to undo, and keeps the comments of the shapes.
 - Lights and other things without shapes that are also selected stay as they are, and are then no longer selected.
 
+## Choose a texture by its picture
+
+Open **Panels**, **Assets**. The panel shows every material and texture that a map of the project can use, also those of its packages and of the engine, sorted by name.
+
+- Write a part of the name into the field at the top to find one.
+- Click a picture to use it with **Box** and **Paint**. The one in use is blue.
+- Point at a picture to read which file it comes from.
+- A file that you add or change appears by itself. One that is missing or broken has magenta and black squares.
+- A material hides a texture with the same name, as in a map. The picture shows only its texture, without its glow or movement.
+
+It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-and-missing-files) lists them, and says what nothing uses.
+
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials for the panel **Assets**, which is in `crates/asset_browser`: on a thread of its own, only while such a panel is in view, and only the pictures that can be seen. It keeps small copies of at most about a thousand. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

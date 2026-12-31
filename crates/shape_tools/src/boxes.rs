@@ -105,7 +105,7 @@ impl Tool for BoxTool {
                 let shapes = open.map.iter().flat_map(|map| &map.brushes);
                 let last = shapes.filter_map(|brush| brush.line).max();
                 let last = last.unwrap_or_else(|| open.text.lines().count());
-                let line = box_line(min, max, &shared.texture);
+                let line = box_line(min, max, &shared.texture.get());
                 requests.push(edit(open, json!({ "line": last + 1, "insert": [line] })));
                 shared.last = (min, max);
             }
