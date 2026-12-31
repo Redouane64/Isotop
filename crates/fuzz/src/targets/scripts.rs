@@ -543,12 +543,22 @@ fn run_in_a_hand(input: &[u8]) -> bool {
         assert!(state.values.iter().all(|value| value.is_finite()));
         let is_turn = |turn: item_scripts::Turn| turn.up.abs() <= 90.0 && turn.left.abs() <= 90.0;
         assert!(is_turn(state.tilt) && outcome.kick.is_none_or(|kick| is_turn(kick.turn)));
+        assert!((outcome.kick).is_none_or(|kick| (0.0..=2.0).contains(&kick.seconds)));
+        if let Some(item_scripts::Act::Begin(name)) = &outcome.act {
+            assert!(world::is_name(name, 32));
+        }
         assert!(outcome.sounds.len() <= 4 && outcome.messages.len() <= 8);
         for sound in outcome.sounds {
             world::Sound::new(&sound.name, glam::Vec3::ZERO, sound.distance).unwrap();
         }
         for message in outcome.messages {
-            assert!(message.name.len() <= 32 && message.values.len() <= 8);
+            assert!(world::is_name(&message.name, 32) && message.values.len() <= 8);
+            let is_finite = |value: &Value| match value {
+                Value::Number(number) => number.is_finite(),
+                Value::Vector(vector) => vector.is_finite(),
+                _ => true,
+            };
+            assert!(message.values.iter().all(is_finite));
             let is_short = |value: &Value| !matches!(value, Value::Text(text) if text.len() > 64);
             assert!(message.values.iter().all(is_short));
         }

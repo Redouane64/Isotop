@@ -28,13 +28,13 @@ const STEP: &str = "step";
 const MEMORY: usize = 1 << 20;
 /// To load all scripts, before the game starts. Each gets an equal part.
 const LOAD_TIME: Duration = Duration::from_secs(2);
-/// A script that makes mistakes or reaches limits rests before it goes on, about twice as
-/// long each time. It is never turned off for good, because the computer may just have
-/// been busy. That is also why the first time costs no more than the call. This many
-/// doublings make about a minute.
+/// A script that reaches limits rests before it goes on, about twice as long each time. It
+/// is never turned off for good, because the computer may just have been busy. That is also
+/// why the first time costs no more than the call. This many doublings make about a minute.
+/// Mistakes cost no rest: otherwise one player could turn an item off for all.
 const SHORTEST_REST: Duration = Duration::from_millis(33);
 const MAX_DOUBLINGS: u32 = 11;
-/// After so many good calls in a row, the next time is like the first again. Any pause of the
+/// After so many calls in a row without a limit, the next time is like the first again. Any pause of the
 /// system can end a call this short. If that counted for long, an item that many players
 /// use would rest most of the time on a busy computer.
 const FORGOTTEN_AFTER: u32 = 1000;
@@ -135,8 +135,10 @@ struct Running {
     /// How often it had to rest lately, and since it was loaded first.
     stops: u32,
     all_stops: u64,
-    /// Good calls since the last rest.
-    good: u32,
+    /// Calls that ended with a mistake since it was loaded first.
+    mistakes: u64,
+    /// Calls since the last rest.
+    calls: u32,
     /// When its last rest ends.
     rests_until: Duration,
 }
@@ -193,7 +195,8 @@ impl ItemScripts {
             defined: Arc::new(defined),
             stops: 0,
             all_stops: 0,
-            good: 0,
+            mistakes: 0,
+            calls: 0,
             rests_until: Duration::ZERO,
         };
         Ok((item.into(), running))
@@ -237,8 +240,11 @@ impl ItemScripts {
         let loaded = (self.shared).load(&running.file, &running.source, time, &mut self.host);
         self.spent = start.elapsed();
         match loaded {
-            Ok((script, defined)) if defined == *running.defined => running.script = Some(script),
-            // Players already have the values from before.
+            // The values at the start stay as they were, even if chance would change them.
+            Ok((script, defined)) if defined.names == running.defined.names => {
+                running.script = Some(script);
+            }
+            // Players already have the numbers from before, in their order.
             Ok(_) => {
                 let why = "it has other states than when the game started".into();
                 running.rest(&mistake(&running.file, why), now);
@@ -248,7 +254,7 @@ impl ItemScripts {
     }
 
     /// Runs the script of an item for one command. If it fails, rests or has no time left,
-    /// it has no effect: only the time goes on, and a press waits as long as it is held.
+    /// this call has no effect: only the time goes on, and a press waits as long as it is held.
     pub fn step(&mut self, item: &str, state: &mut ItemState, input: Input) -> Outcome {
         let held = state.advance(input);
         match self.run(item, *state, held) {
@@ -290,15 +296,20 @@ impl ItemScripts {
         self.spent += start.elapsed();
         match result {
             Ok(_) => {
-                running.good = running.good.saturating_add(1);
+                running.calls = running.calls.saturating_add(1);
                 Some((self.host.state, mem::take(&mut self.host.outcome)))
             }
             Err(error) => {
-                // A limit has ended it.
-                if !script.defines(STEP) {
+                if script.defines(STEP) {
+                    running.calls = running.calls.saturating_add(1);
+                    running.mistakes += 1;
+                    warn(&error, running.mistakes);
+                } else {
+                    // A limit has ended it, or it threw its own function away. Loading it
+                    // again takes time from the others, so both cost a rest.
                     running.script = None;
+                    running.rest(&error, self.now);
                 }
-                running.rest(&error, self.now);
                 None
             }
         }
@@ -331,17 +342,21 @@ impl Shared {
 
 impl Running {
     fn rest(&mut self, error: &Error, now: Duration) {
-        if self.good >= FORGOTTEN_AFTER {
+        if self.calls >= FORGOTTEN_AFTER {
             self.stops = 0;
         }
-        self.good = 0;
+        self.calls = 0;
         self.rests_until = now + SHORTEST_REST * ((1 << self.stops.min(MAX_DOUBLINGS)) - 1);
         self.stops += 1;
         self.all_stops += 1;
-        // Ever more rarely, so that it does not fill the log.
-        if self.all_stops.is_power_of_two() {
-            tracing::warn!(%error, times = self.all_stops, "a call of an item script failed");
-        }
+        warn(error, self.all_stops);
+    }
+}
+
+/// Ever more rarely, so that it does not fill the log.
+fn warn(error: &Error, times: u64) {
+    if times.is_power_of_two() {
+        tracing::warn!(%error, times, "a call of an item script failed");
     }
 }
 

@@ -116,7 +116,11 @@ A name that the project doesn't have is a mistake, and the log lists those that 
 
 The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. The game and the other scripts go on.
 
-When a call of `step` makes a mistake or reaches a limit, none of it counts: no number changes, no sound is heard and no message is sent. When it happens again, the script rests for all players and then goes on by itself. Each rest is about twice as long as the last, from a thirtieth of a second up to about a minute, until `step` has worked 1000 times in a row. A key that was pressed meanwhile counts afterwards if it is still held.
+When a call of `step` makes a mistake or reaches a limit, none of it counts: no number changes, no sound is heard and no message is sent. A key that was pressed counts in the next call if it is still held.
+
+A mistake ends only that one call. The next one runs as usual, and other players with the item notice nothing. The log mentions the first mistake of a script, the second, the fourth and so on.
+
+The limits of time and memory do more, because the script has to start again. When it reaches them a second time, it rests for all players and then goes on by itself. Each rest is about twice as long as the last, from a thirtieth of a second up to about a minute, until `step` was called 1000 times in a row without reaching them. The same happens to a script that removes its own function `step`.
 
 A changed script is read when the game starts again.
 
