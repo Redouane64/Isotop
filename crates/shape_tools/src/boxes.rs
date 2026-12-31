@@ -119,7 +119,7 @@ impl Tool for BoxTool {
         lines.extend(edges.map(|ends| Line { ends, color: COLOR }));
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open) {
+    fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
         let mut shared = self.shared.borrow_mut();
         shared.choose_grid(ui);
         ui.separator();

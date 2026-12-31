@@ -875,12 +875,12 @@ fn the_map_appears_from_three_more_sides() {
 
 /// In the window with 2D views.
 const TWO_D: [f32; 2] = [1262.0, 14.0];
-const PLACE: [f32; 2] = [170.0, 40.0];
+const PLACE: [f32; 2] = [224.0, 40.0];
 /// What the tool places.
-const WHAT: [f32; 2] = [230.0, 40.0];
-const SEARCH: [f32; 2] = [260.0, 70.0];
+const WHAT: [f32; 2] = [284.0, 40.0];
+const SEARCH: [f32; 2] = [314.0, 70.0];
 /// The only one that was found.
-const FOUND: [f32; 2] = [260.0, 97.0];
+const FOUND: [f32; 2] = [314.0, 97.0];
 
 fn choose(at: u32, search: &'static str) -> Vec<(u32, Event)> {
     let mut events = click(at, WHAT[0], WHAT[1], MouseButton::Left);
@@ -1615,6 +1615,95 @@ fn a_box_is_drawn_and_deleted_in_the_3d_view() {
     );
     assert_eq!(maps[2], maps[1]);
     assert_eq!(maps[3], floor);
+}
+
+const CUT: [f32; 2] = [173.0, 40.0];
+const GRID_HALF: [f32; 2] = [517.0, 40.0];
+const GRID_TWO: [f32; 2] = [616.0, 40.0];
+/// Once a shape is selected.
+const COPY: [f32; 2] = [681.0, 40.0];
+const TURN_LEFT: [f32; 2] = [746.0, 40.0];
+const HOLLOW: [f32; 2] = [902.0, 40.0];
+
+#[test]
+fn a_block_becomes_a_house_beside_a_wall() {
+    let block = "box min -3.5 1 0  max -0.5 3 3  texture bricks entity house  # home";
+    let end = "\n# the end\nentity door  name house\n";
+    let mut project = Project::with_map("house", &format!("{FLOOR}{block}{end}"));
+    let up = |p| above(p, true);
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, SELECT));
+    events.extend(left(15, above([-2.0, 2.0], false)));
+    // Too small for walls of 2 metres.
+    events.extend(left(20, GRID_TWO));
+    events.extend(left(25, HOLLOW));
+    events.extend(left(30, GRID_HALF));
+    events.extend(left(40, COPY));
+    // The copy is selected now, and then the block again.
+    events.extend(left(55, TURN_LEFT));
+    events.extend(left(70, up([-2.0, 2.0])));
+    events.extend(left(75, HOLLOW));
+    events.extend(left(90, CUT));
+    events.extend(left(95, up([1.0, 2.0])));
+    // Beside it, and then across it, but not quite straight or on the grid.
+    events.extend(drag(100, up([3.0, 1.0]), up([3.1, 2.0])));
+    events.extend(drag(115, up([-0.3, 1.9]), up([2.4, 2.1])));
+    events.extend([
+        (130, key(Key::Control, true)),
+        (130, Event::Shortcut('Z')),
+        (131, key(Key::Control, false)),
+    ]);
+    let maps = project.maps_at(&[39, 54, 69, 89, 114, 118, 129, 145], events, "house");
+    let new = |i: usize| {
+        let lines = maps[i].strip_prefix(FLOOR).expect("the floor");
+        let lines = lines.strip_suffix(end).expect("the end");
+        lines.lines().collect::<Vec<_>>()
+    };
+    assert_eq!(new(0), [block]);
+    let copy = "box min -0.5 1 0  max 2.5 3 3  texture bricks entity house";
+    assert_eq!(new(1), [block, copy]);
+    let copy = "box min 0 0.5 0  max 2 3.5 3  texture bricks entity house";
+    assert_eq!(new(2), [block, copy]);
+    let house = [
+        "box min -3.5 1 0  max -0.5 3 0.5  texture bricks entity house  # home",
+        "box min -3.5 1 2.5  max -0.5 3 3  texture bricks entity house",
+        "box min -3.5 1 0.5  max -0.5 1.5 2.5  texture bricks entity house",
+        "box min -3.5 2.5 0.5  max -0.5 3 2.5  texture bricks entity house",
+        "box min -3.5 1.5 0.5  max -3 2.5 2.5  texture bricks entity house",
+        "box min -1 1.5 0.5  max -0.5 2.5 2.5  texture bricks entity house",
+    ];
+    let with = |others: &[&'static str]| [&house[..], others].concat();
+    for i in [3, 4, 5, 7] {
+        assert_eq!(new(i), with(&[copy]), "{i}");
+    }
+    let front = "box min 0 0.5 0  max 2 2 3  texture bricks entity house";
+    let back = "box min 0 2 0  max 2 3.5 3  texture bricks entity house";
+    assert_eq!(new(6), with(&[front, back]));
+}
+
+#[test]
+fn a_box_that_an_agent_changes_meanwhile_is_not_cut() {
+    let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, CUT));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    events.extend(drag(20, above([2.0, 2.5], false), above([2.0, 0.5], false)));
+    // The button is held for two seconds more.
+    events.last_mut().unwrap().0 += 20;
+    for (test, new) in [
+        ("other", text.replace("tiles", "wall")),
+        ("same", text.replace("max 3 2 1", "max 3 2 2")),
+    ] {
+        let mut project = Project::with_map(&format!("cut-{test}"), &text);
+        project.open(60, events.clone(), |project, frame, _| {
+            if frame == 25 {
+                project.write_map(&new);
+            }
+        });
+        let is_cut = project.map().contains("max 2 2 1");
+        assert_eq!(is_cut, test == "other", "{}", project.map());
+        assert_eq!(project.map() == new, test == "same");
+    }
 }
 
 fn save(image: &Image, path: &str) {

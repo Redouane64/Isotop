@@ -83,6 +83,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
+        "shape_tools::select::Shared::select_next",
+        "takes a checked map, and only looks for shapes",
+    ),
+    (
+        "shape_tools::select::outline",
+        "leaves the line to shape_tools::ShapeLine",
+    ),
+    (
         "isotope_editor::reduce::reduce_model",
         "leaves the file to model_gltf::import_source",
     ),

@@ -109,7 +109,7 @@ If the editor or the computer stops suddenly, there is nothing to save or repair
 
 ## Build with the mouse
 
-Choose a tool in the tool bar at the top, and click it again to put it away. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one line in the file of the map, and one step to undo.
+Choose a tool in the tool bar at the top, and click it again to put it away. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
 
 | To | Do this |
 |---|---|
@@ -118,6 +118,10 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
+| Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
+| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
+| Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
+| Cut a box in two | Choose **Cut**, click the box if it is not selected yet, and drag a line across it in a 2D view. It is cut along the grid, where you started, and straight across even if the line is not quite straight. |
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
@@ -125,7 +129,11 @@ All shapes can be moved. Those with `min` and `max` can also be resized, unless 
 
 A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
 
-The window can't turn or cut shapes yet.
+Turning swaps the numbers of a shape where that gives the same shape. Its middle can then move by up to half a step, so that a shape on the grid stays there. Only something like a pillar with six sides gets a `turn`, and so can't be resized afterwards. Textures stay in line with the walls around them, and don't turn with a shape unless it has a `turn`.
+
+Only boxes without `turn`, `pitch` or `roll` can become hollow or be cut. The parts keep the texture and the entity of the box, and `fit` stretches the texture over each part. A comment stays in the first line, and a copy has none.
+
+The window can't cut at an angle yet.
 
 ## For developers
 
