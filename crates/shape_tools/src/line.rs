@@ -168,7 +168,17 @@ impl<'a> ShapeLine<'a> {
     }
 
     pub fn resized(&self, min: Vec3, max: Vec3) -> String {
-        self.replaced(self.with_corners(tidy(min), tidy(max)))
+        let (min, max) = self.tidy_corners(min, max);
+        self.replaced(self.with_corners(min, max))
+    }
+
+    /// New corners. What is as it was keeps all of its digits.
+    fn tidy_corners(&self, min: Vec3, max: Vec3) -> (DVec3, DVec3) {
+        let Some((low, high)) = self.corners() else {
+            return (tidy(min), tidy(max));
+        };
+        let keep = |new: Vec3, old: DVec3| DVec3::select(new.cmpeq(old.as_vec3()), old, tidy(new));
+        (keep(min, low), keep(max, high))
     }
 
     pub fn with_corners(&self, min: DVec3, max: DVec3) -> Vec<Edit> {
@@ -216,7 +226,7 @@ impl<'a> ShapeLine<'a> {
     /// A smaller box that was cut out of this one. Its sides inside the old box don't
     /// have the textures that single sides had.
     pub fn part(&self, min: Vec3, max: Vec3) -> String {
-        let (min, max) = (tidy(min), tidy(max));
+        let (min, max) = self.tidy_corners(min, max);
         let mut edits = self.with_corners(min, max);
         if let Some((low, high)) = self.corners() {
             let is_near = |a: f64, b: f64| (a - b).abs() < 1e-3;
@@ -365,6 +375,17 @@ mod tests {
         let resized = shape.resized(min, max.with_y(3.0 * 0.1));
         let expected = "wedge min 0 0.0 0 max 2.0 0.3 1 texture crate rises +x # ramp";
         assert_eq!(resized, expected);
+    }
+
+    #[test]
+    fn sides_that_stay_keep_all_of_their_digits() {
+        let line = "box min 0.33333 0.12345 0 max 2 1.00004 1 texture a";
+        let shape = ShapeLine::new(line).unwrap();
+        let (min, max) = shape.bounds().unwrap();
+        let resized = shape.resized(min, max.with_x(3.0));
+        assert_eq!(resized, line.replace("max 2", "max 3"));
+        let part = shape.part(min.with_x(1.0), max);
+        assert_eq!(part, line.replace("0.33333", "1"));
     }
 
     #[test]
