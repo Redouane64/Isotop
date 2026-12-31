@@ -8,7 +8,7 @@ use glam::Vec3;
 pub const MAX_SOUNDS: usize = 8;
 
 /// Whether a stranger's text can be the name of a file without its ending.
-pub(crate) fn is_name(name: &str, max: usize) -> bool {
+pub fn is_name(name: &str, max: usize) -> bool {
     let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     let starts = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
     starts && name.len() <= max && name.chars().all(valid)

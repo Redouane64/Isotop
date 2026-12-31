@@ -30,7 +30,8 @@ pub use settings::{
     SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, Line, MAX_MAP_PATH, MapPath, ModelPath, Rule, Version, number_within,
+    Checked, FolderName, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
+    number_within,
 };
 pub use workspace::{NewFile, Workspace};
 

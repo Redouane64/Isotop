@@ -1077,6 +1077,7 @@ dependencies = [
  "syn 2.0.119",
  "texture_png",
  "ui",
+ "weapons",
  "world",
 ]
 
@@ -3843,6 +3844,18 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "weapons"
+version = "0.1.0"
+dependencies = [
+ "game_shared",
+ "glam",
+ "libm",
+ "project",
+ "serde",
+ "world",
 ]
 
 [[package]]

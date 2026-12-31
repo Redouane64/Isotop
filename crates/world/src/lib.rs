@@ -68,7 +68,7 @@ pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
 pub use players::{Player, PlayerId};
 pub use screen::{ScreenPlace, ScreenText};
-pub use sound::{MAX_SOUNDS, Sound};
+pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
