@@ -42,6 +42,6 @@ impl Workspace {
         text: &[u8],
     ) -> Result<(), commands::Error> {
         let name: GroupPath = field("group", group)?;
-        self.create_file(folder, "groups", &name, text)
+        self.create_file(folder, &name, text)
     }
 }

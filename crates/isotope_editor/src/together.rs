@@ -35,8 +35,6 @@ pub struct Plan {
 
 pub struct Together {
     pub address: SocketAddr,
-    /// How far up the first player looks, in radians.
-    pub pitch: f32,
     goes_on: Arc<AtomicBool>,
     server: Option<JoinHandle<Result<(), String>>>,
 }
@@ -56,9 +54,8 @@ impl Together {
             .spawn(move || serve(plan, start_others, &ready, &is_wanted))
             .map_err(|error| error.to_string())?;
         match news.recv() {
-            Ok((address, pitch)) => Ok(Self {
+            Ok(address) => Ok(Self {
                 address,
-                pitch,
                 goes_on,
                 server: Some(server),
             }),
@@ -93,7 +90,7 @@ fn result(server: JoinHandle<Result<(), String>>) -> Result<(), String> {
 fn serve(
     plan: Plan,
     start_others: impl FnOnce(SocketAddr) -> io::Result<Vec<Trial>>,
-    ready: &Sender<(SocketAddr, f32)>,
+    ready: &Sender<SocketAddr>,
     goes_on: &AtomicBool,
 ) -> Result<(), String> {
     let mut registry = modules::assemble(crate::MODULES).map_err(|error| error.to_string())?;
@@ -109,9 +106,9 @@ fn serve(
         max_players: plan.players,
     };
     let hosted = host(&mut registry, &slow, &plan.maps, game);
-    let (mut server, address, pitch, _assets) = hosted.map_err(|error| error.to_string())?;
+    let (mut server, address, _assets) = hosted.map_err(|error| error.to_string())?;
     // Whoever waits for this is there until it comes.
-    let _ = ready.send((address, pitch));
+    let _ = ready.send(address);
 
     let start = Instant::now();
     let mut start_others = Some(start_others);
@@ -219,7 +216,6 @@ mod tests {
         };
         let together = Together::start(plan, start_others).unwrap();
         assert!(together.address.ip().is_loopback());
-        assert_eq!(together.pitch, 0.5);
         std::thread::sleep(Duration::from_millis(50));
         assert!(told.try_recv().is_err());
 
@@ -227,6 +223,7 @@ mod tests {
         play_until(&mut [&mut first], is_there);
         let feet = first.session.player().unwrap().position;
         assert!(feet.distance(spawn + vec3(1.0, 0.0, 0.0)) < 0.1, "{feet}");
+        assert_eq!(first.session.map().unwrap().1, [1.0, 0.5]);
         assert_eq!(told.recv().unwrap(), together.address);
 
         let mut second = Player::join(together.address);

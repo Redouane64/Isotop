@@ -37,6 +37,7 @@ fn window() -> WindowOptions {
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     }
 }
 
@@ -46,7 +47,7 @@ fn the_game_runs_on_other_modules() {
     let mut client = start(&mut registry, Options::default(), |_| {}).unwrap();
     let platform: Box<dyn Platform> = registry.take().unwrap();
     platform.run(window(), &mut client).unwrap();
-    assert!(client.session().player().is_some());
+    assert!(client.session().unwrap().player().is_some());
     let picture = client.capture().unwrap().unwrap();
     let colors: HashSet<_> = picture.rgba.as_chunks::<4>().0.iter().collect();
     assert!(
@@ -274,7 +275,7 @@ fn a_new_project_can_be_played() {
         let mut client = start(&mut registry, options, |_| {}).map_err(|e| e.to_string())?;
         let platform: Box<dyn Platform> = registry.take().unwrap();
         platform.run(window(), &mut client).unwrap();
-        Ok::<_, String>(client.session().player().unwrap().position)
+        Ok::<_, String>(client.session().unwrap().player().unwrap().position)
     };
     assert_eq!(play(None).unwrap().x, -3.5);
     let map = "isotope-map 1\nspawn at 7 0 0\nbox min 0 -5 -1 max 9 5 0 texture tiles";
@@ -326,6 +327,7 @@ fn picture_with(name: &str, script: &str, [width, height]: [u32; 2]) -> render_a
         title: String::new(),
         width,
         height,
+        icon: None,
     };
     platform.run(window, &mut client).unwrap();
     let picture = client.capture().unwrap().unwrap();

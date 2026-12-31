@@ -4,10 +4,16 @@
 //! What is written on top of the 3D view.
 
 use crate::session::Session;
+use controls::{Controls, Effect};
 use glam::{Vec2, Vec3, vec2};
+use project::ShortName;
+use settings::Settings;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
+use texts::{Text, Translation};
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
-use view_scripts::{Ammunition, Form, Known, Shape};
+use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -21,18 +27,36 @@ const BACK: Color = [0, 0, 0, 130];
 /// What boxes of view scripts can fill, as a multiple of the screen.
 const MAX_FILLED: f32 = 2.0;
 
+/// While a map loads and the game has no menu for that.
+pub const LOADING: &str = "Loading {percent}%";
+
 /// Shows how much of a map is prepared, from 0 to 1.
-pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
+pub fn loading(ui: &mut Ui, screen: Rect, share: f32, translation: &Translation) {
     let mut area = screen.place(vec2(0.5, 0.5), vec2(320.0, 40.0));
     let style = TextStyle {
         align: Align::Center,
         ..Default::default()
     };
-    let text = format!("Loading {}%", (share * 100.0) as u32);
+    let text = Text::new(LOADING).with("percent", (share * 100.0) as u32);
+    let text = text.translated(&|text| translation.translate(text).into());
     ui.text(area.cut_top(28.0), &text, &style);
     ui.fill(area, [48, 48, 48, 255]);
     area.max.x = area.min.x + area.size().x * share;
     ui.fill(area, [217, 153, 51, 255]);
+}
+
+/// Tells the person something, above everything else.
+pub fn message(ui: &mut Ui, screen: Rect, text: &str) {
+    let style = TextStyle {
+        align: Align::Center,
+        ..Default::default()
+    };
+    let size = ui.measure(text, &style, 360.0);
+    let area = screen.shrink(MARGIN + 8.0).place(vec2(0.5, 0.0), size);
+    let back = area.shrink(-12.0);
+    ui.fill(back, [16, 18, 22, 255]);
+    ui.frame(back, 1.0, [217, 153, 51, 255]);
+    ui.text(area, text, &style);
 }
 
 /// Shows the middle of the screen, which is what the player looks at.
@@ -48,24 +72,26 @@ pub fn crosshair(ui: &mut Ui, screen: Rect) {
     ui.cross(screen, &cross);
 }
 
-/// Shows below the crosshair that the use key reaches something.
-pub fn use_hint(ui: &mut Ui, screen: Rect, is_held: bool) {
-    let middle = (screen.min + screen.max) / 2.0;
-    let area = Rect::new(middle + vec2(-13.0, 22.0), vec2(26.0, 26.0));
+/// Shows below the crosshair that the use key reaches something. `key` is its name.
+pub fn use_hint(ui: &mut Ui, screen: Rect, key: &str, is_held: bool) {
     let (back, letter) = match is_held {
         true => ([217, 153, 51, 255], [0, 0, 0, 255]),
         false => ([0, 0, 0, 150], [255; 4]),
     };
-    ui.fill(area, back);
-    ui.frame(area, 1.0, [255, 255, 255, 200]);
     let style = TextStyle {
         size: 16.0,
         color: letter,
         align: Align::Center,
     };
-    let height = ui.measure("E", &style, 26.0).y;
-    let line = area.place(vec2(0.5, 0.5), vec2(26.0, height));
-    ui.text(line, "E", &style);
+    let size = ui.measure(key, &style, screen.size().x);
+    // A square around a single letter.
+    let width = (size.x + 12.0).max(26.0);
+    let middle = (screen.min + screen.max) / 2.0;
+    let area = Rect::new(middle + vec2(-width / 2.0, 22.0), vec2(width, 26.0));
+    ui.fill(area, back);
+    ui.frame(area, 1.0, [255, 255, 255, 200]);
+    let line = area.place(vec2(0.5, 0.5), vec2(width, size.y));
+    ui.text(line, key, &style);
 }
 
 /// The weapon that this player holds, if it needs ammunition.
@@ -98,6 +124,7 @@ pub fn texts(
     ui: &mut Ui,
     screen: Rect,
     texts: &[(ScreenPlace, ScreenText)],
+    translation: &Translation,
     free_at_bottom_right: f32,
 ) {
     let free = screen.shrink(MARGIN);
@@ -107,7 +134,7 @@ pub fn texts(
             align: Align::Center,
             ..Default::default()
         };
-        let text = plain(text);
+        let text = plain(text, translation);
         // Leaves room for the texts beside it.
         let widest = (free.size().x / 3.0 - 16.0).max(1.0);
         let size = ui.measure(&text, &style, widest);
@@ -121,8 +148,26 @@ pub fn texts(
     }
 }
 
+/// The actions of a game, as scripts for the view may read them.
+pub fn actions(
+    controls: &Controls,
+    pressed: impl Fn(&ShortName, &controls::Action) -> Pressed,
+) -> BTreeMap<String, Action> {
+    let actions = controls.actions().map(|(name, action)| {
+        let own = matches!(action.effect, Effect::Own(_)).then(|| pressed(name, action));
+        let key = action.keys.first().copied();
+        (name.to_string(), Action { key, own })
+    });
+    actions.collect()
+}
+
 /// What scripts for the view may read. `None` until the player has appeared.
-pub fn known(session: &Session) -> Option<Known> {
+pub fn known(
+    session: &Session,
+    actions: BTreeMap<String, Action>,
+    settings: &Settings,
+    translation: &Arc<Translation>,
+) -> Option<Known> {
     let player = session.player()?;
     Some(Known {
         place: player.position,
@@ -134,12 +179,23 @@ pub fn known(session: &Session) -> Option<Known> {
             is_reloading: gun.reloaded.is_some(),
         }),
         texts: session.texts().to_vec(),
+        actions,
+        translation: translation.clone(),
+        settings: settings
+            .list()
+            .filter_map(|listed| Some((listed.name.into(), settings.value(listed.name)?)))
+            .collect(),
     })
 }
 
 /// Draws what view scripts want, from back to front. Filled boxes take long where there
 /// is no graphics card, so those beyond [`MAX_FILLED`] are left out.
-pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Shape>) {
+pub fn shapes<'a>(
+    ui: &mut Ui,
+    screen: Rect,
+    shapes: impl Iterator<Item = &'a Shape>,
+    translation: &Translation,
+) {
     let free = screen.shrink(MARGIN);
     let area_of = |rect: Rect| rect.size().element_product();
     let mut left = MAX_FILLED * area_of(screen);
@@ -156,7 +212,7 @@ pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Sh
                     color: shape.color,
                     align: Align::Center,
                 };
-                let text = plain(text);
+                let text = plain(text, translation);
                 let size = ui.measure(&text, &style, free.size().x);
                 ui.text(area(size), &text, &style);
             }
@@ -184,11 +240,13 @@ fn corner(place: ScreenPlace) -> Vec2 {
     }
 }
 
-/// Each line on its own, because a server can have written them.
-fn plain(text: &ScreenText) -> String {
-    let lines = text.as_str().split('\n');
+/// What the player reads for it. Each line is on its own, because a server can have
+/// written them.
+fn plain(text: &ScreenText, translation: &Translation) -> String {
+    let text = translation.translate(text.as_str());
+    let lines = text.split('\n');
     let lines: Vec<_> = lines
-        .map(|line| ui::untrusted(line, ScreenText::MAX_BYTES))
+        .map(|line| ui::untrusted(line, Translation::MAX_CHARS))
         .collect();
     lines.join("\n")
 }

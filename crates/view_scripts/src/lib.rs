@@ -3,7 +3,7 @@
 
 //! Scripts that run in the game of each player and add to what that player sees
 //! and hears, in whatever language. They get a copy of what the client knows, and
-//! return what to show, so they can't change the game or send anything.
+//! return what to show, and what to ask the program for, as a menu can.
 //! `docs/view-scripts.md` describes them for people who write scripts.
 
 mod functions;
@@ -11,11 +11,16 @@ mod functions;
 pub use functions::{Host, functions};
 
 use content::Maps;
+use controls::Key;
 use glam::{Vec2, Vec3};
-use modules::Registry;
+use requests::Request;
 use script_api::{Error, Functions, Languages, Limits, MAX_SOURCE_BYTES, Problem, Script};
+use settings::Value;
+use std::collections::BTreeMap;
 use std::mem;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use texts::Translation;
 use world::{ScreenPlace, ScreenText};
 
 /// The function of a script that the engine calls.
@@ -70,6 +75,28 @@ pub struct Known {
     pub ammunition: Option<Ammunition>,
     /// What the server keeps on the screen.
     pub texts: Vec<(ScreenPlace, ScreenText)>,
+    /// All actions of the game, by name.
+    pub actions: BTreeMap<String, Action>,
+    /// What the player chose, or else the game or the engine, by the names of the settings.
+    pub settings: BTreeMap<String, Value>,
+    /// What this player reads instead of the texts of the game.
+    pub translation: Arc<Translation>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Action {
+    /// The first of its keys, as they are now.
+    pub key: Option<Key>,
+    /// `None` if the engine or the program does something for it, and not the game.
+    pub own: Option<Pressed>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pressed {
+    /// Also if that was only for a moment since the last [`ViewScripts::run`].
+    pub is_held: bool,
+    /// Since then.
+    pub was_pressed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -130,15 +157,39 @@ struct Running {
     shapes: Vec<Shape>,
 }
 
-/// Loads the view scripts of a project. A script with a mistake is left out, which
-/// the errors and the log explain. Call it before anything takes the languages.
-pub fn load(maps: &Maps, registry: &mut Registry) -> (ViewScripts, Vec<project::Error>) {
+/// Loads the view scripts of a project: those that it chose for a map, or all without
+/// one. A script with a mistake is left out, which the errors and the log explain.
+pub fn load(
+    maps: &Maps,
+    map: Option<&str>,
+    languages: &Languages,
+) -> (ViewScripts, Vec<project::Error>) {
     let Some(project) = &maps.project else {
         return Default::default();
     };
-    let (files, errors) = project.read_view_scripts(MAX_SOURCE_BYTES);
-    let (scripts, mistakes) = ViewScripts::new(files, registry.slot(), Times::default());
+    let (mut files, mut errors) = project.read_view_scripts(MAX_SOURCE_BYTES);
+    if let Some(chosen) = map.and_then(|map| project.settings.play(map).view_scripts) {
+        for name in &chosen {
+            if !files.iter().any(|(file, _)| name_of(file) == &**name) {
+                errors.push(project::Error {
+                    file: format!("view-scripts/{}", &**name),
+                    line: None,
+                    message: "isotope.toml names this view script, but there is no such file"
+                        .into(),
+                    fix: None,
+                });
+            }
+        }
+        files.retain(|(file, _)| chosen.iter().any(|name| name_of(file) == &**name));
+    }
+    let (scripts, mistakes) = ViewScripts::new(files, languages, Times::default());
     (scripts, content::left_out_scripts(errors, mistakes))
+}
+
+/// Without the folder and the ending.
+fn name_of(file: &str) -> &str {
+    let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
+    name.rsplit_once('.').map_or(name, |(name, _)| name)
 }
 
 impl ViewScripts {
@@ -235,6 +286,11 @@ impl ViewScripts {
     /// The names of the sounds that scripts have played since the last call.
     pub fn take_sounds(&mut self) -> Vec<String> {
         mem::take(&mut self.host.sounds)
+    }
+
+    /// What scripts asked the program for since the last call.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        mem::take(&mut self.host.requests)
     }
 }
 

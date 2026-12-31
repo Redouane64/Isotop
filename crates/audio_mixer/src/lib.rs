@@ -79,6 +79,7 @@ struct Voice {
     sound: Sound,
     stream: Option<Queue>,
     state: State,
+    is_held: bool,
     /// Where it is in the samples, and how far it goes for each one that comes
     /// out in this step. The low 32 bits are the fraction.
     at: u64,
@@ -184,6 +185,12 @@ impl Mixer {
             let wall = 1.0 - (-TAU * MUFFLED_HERTZ / self.rate as f32).exp();
             voice.open = 1.0 + (wall - 1.0) * muffled;
             voice.target = heard(&voice.play, &self.listener, &self.volumes);
+            if voice.is_held {
+                voice.target = [0.0; 2];
+                if voice.volume == voice.target || voice.state == State::New {
+                    voice.advance = 0;
+                }
+            }
             match voice.state {
                 State::New => {
                     voice.volume = voice.target;
@@ -261,6 +268,7 @@ impl Mixer {
             sound,
             stream,
             state: State::New,
+            is_held: false,
             at: 0,
             advance: 0,
             volume: [0.0; 2],
@@ -385,6 +393,12 @@ impl Audio for Mixer {
     fn muffle(&mut self, id: PlayingId, muffled: f32) {
         if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
             voice.play.muffled = muffled;
+        }
+    }
+
+    fn hold(&mut self, id: PlayingId, is_held: bool) {
+        if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
+            voice.is_held = is_held;
         }
     }
 

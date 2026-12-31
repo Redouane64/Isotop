@@ -34,9 +34,20 @@ pub struct Player {
     pub wish: Vec3,
     /// Holds the key that throws and shoots.
     pub fire: bool,
+    pub actions: Actions,
     /// Speed that logic gives them. The program that runs the world adds it to
     /// their own after each step.
     pub push: Vec3,
+}
+
+/// What a player does of the game's own actions, one bit for each, in the order of
+/// [`World::set_actions`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Actions {
+    /// Also those that were only held for a moment since the last step.
+    pub held: u16,
+    /// Began since the last step.
+    pub pressed: u16,
 }
 
 impl Player {
@@ -47,12 +58,33 @@ impl Player {
             direction,
             wish: Vec3::ZERO,
             fire: false,
+            actions: Actions::default(),
             push: Vec3::ZERO,
         }
     }
 }
 
 impl World {
+    /// The names of the actions that only the game knows. Those after the first 16 have
+    /// no bit, so they are left out. The program that runs the world calls this once.
+    pub fn set_actions(&mut self, names: Vec<String>) {
+        self.actions = names;
+        self.actions.truncate(u16::BITS as usize);
+    }
+
+    pub fn actions(&self) -> &[String] {
+        &self.actions
+    }
+
+    /// The number of the game's own action with this name.
+    pub fn action(&self, name: &str) -> Result<usize, Error> {
+        let found = self.actions.iter().position(|action| action == name);
+        found.ok_or_else(|| Error::UnknownAction {
+            name: name.into(),
+            known: self.actions.clone(),
+        })
+    }
+
     /// `None` once they have left.
     pub fn player(&self, id: PlayerId) -> Option<&Player> {
         self.players().iter().find(|player| player.id == id)

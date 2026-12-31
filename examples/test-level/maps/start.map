@@ -263,6 +263,9 @@ box min -26 -4.5 1.1  max -25.92 -3.7 1.6  texture planks fit  entity grenade-ra
 cylinder min -25.92 -4.17 1.26  max -25.84 -4.03 1.4  texture metal  entity grenade-rack
 box min -25.9 -4.12 1.4  max -25.86 -4.08 1.46  texture metal  entity grenade-rack
 
+# Q empties the hands of a player anywhere. The key is in controls/usual.toml.
+entity hands  name hands
+
 # Turns the music on, which is off at first, and off again.
 entity music  name theme  track theme  on false
 entity button  name music-switch  target theme  touch false  use true

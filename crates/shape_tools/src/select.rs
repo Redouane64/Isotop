@@ -727,6 +727,7 @@ mod tests {
             entity_types: &EntityTypes::default(),
             groups: &[],
             library: &(),
+            files: &(),
             visible_marks: &(),
         })
     }

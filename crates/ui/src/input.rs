@@ -5,7 +5,12 @@
 
 use crate::Rect;
 use glam::{Vec2, vec2};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use platform_api::{ControllerButton, ControllerStick, Event, Key, MouseButton};
+use std::time::Duration;
+
+/// How long an arrow is held until it repeats, and then the time between two.
+const REPEAT_AFTER: Duration = Duration::from_millis(400);
+const REPEAT_EVERY: Duration = Duration::from_millis(60);
 
 /// What happened to something that can have the focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -24,6 +29,8 @@ pub enum Kind {
     Button,
     /// Takes letters, and the left and right keys.
     TextField,
+    /// Takes the left and right keys, and those of the controller.
+    Steps,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +44,9 @@ pub enum Edit {
 struct Item {
     id: String,
     kind: Kind,
-    /// What can be seen of it, in pixels.
+    /// In pixels. The first is all of it, and the second what can be seen.
     rect: Rect,
+    seen: Rect,
 }
 
 #[derive(Default)]
@@ -51,17 +59,89 @@ pub struct Input {
     chosen: Option<String>,
     is_back: bool,
     edits: Vec<Edit>,
+    /// In pixels.
     pointer: Vec2,
+    /// Where the button went down on what is held or was just chosen.
+    pressed_at: Option<Vec2>,
+    /// How far the wheel turned, in pixels.
+    pub wheel: f32,
+    /// Up (-1) or down (1), where there was nothing more to have the focus.
+    pub beyond: f32,
+    /// The focus moved to something that may be out of sight.
+    is_moved: bool,
     is_shift_down: bool,
+    /// The arrow that was pressed last and is still held, and when it repeats.
+    arrow: Option<(Event, Option<Duration>)>,
+    /// Where the left stick of the controller is held, as the button that does the same.
+    pushed: Option<ControllerButton>,
+}
+
+/// Where a stick is pushed, if that is far enough. `before` holds a little longer, so that
+/// a hand that isn't steady moves the focus only once.
+fn way(at: Vec2, before: Option<ControllerButton>) -> Option<ControllerButton> {
+    use ControllerButton::{Down, Left, Right, Up};
+    let along = |button| match button {
+        Up => -at.y,
+        Down => at.y,
+        Left => -at.x,
+        _ => at.x,
+    };
+    if let Some(before) = before
+        && along(before) > 0.4
+    {
+        return Some(before);
+    }
+    let ways = [Up, Down, Left, Right].into_iter();
+    ways.max_by(|a, b| along(*a).total_cmp(&along(*b)))
+        .filter(|way| along(*way) > 0.6)
 }
 
 impl Input {
     pub fn event(&mut self, event: &Event) {
+        if let Event::ControllerStick { stick, x, y } = *event {
+            let pushed = way(vec2(x, y), self.pushed);
+            if stick == ControllerStick::Left && pushed != self.pushed {
+                let before = std::mem::replace(&mut self.pushed, pushed);
+                for (button, pressed) in [(before, false), (pushed, true)] {
+                    if let Some(button) = button {
+                        self.event(&Event::Controller { button, pressed });
+                    }
+                }
+            }
+            return;
+        }
+        if let Some((arrow, pressed)) = arrow(event) {
+            if pressed {
+                self.arrow = Some((arrow, None));
+            } else {
+                self.arrow.take_if(|(held, _)| *held == arrow);
+            }
+        }
+        self.act(event);
+    }
+
+    pub fn repeat(&mut self, now: Duration) {
+        let Some((arrow, next)) = &mut self.arrow else {
+            return;
+        };
+        let at = *next.get_or_insert(now + REPEAT_AFTER);
+        if now >= at {
+            // Not more often than there are frames.
+            *next = Some(now + REPEAT_EVERY);
+            let arrow = *arrow;
+            self.act(&arrow);
+        }
+    }
+
+    fn act(&mut self, event: &Event) {
         match *event {
             Event::PointerMoved { x, y } => {
                 self.pointer = vec2(x, y);
-                // Only when it moves, or it would take the focus from the keys.
-                if let Some(id) = self.under_pointer() {
+                // Only when it moves, or it would take the focus from the keys. What
+                // is held keeps it, such as a slider.
+                if self.held.is_none()
+                    && let Some(id) = self.under_pointer()
+                {
                     self.set_focus(id);
                 }
             }
@@ -72,6 +152,7 @@ impl Input {
                 let under = self.under_pointer();
                 if pressed {
                     self.held = under.clone();
+                    self.pressed_at = under.is_some().then_some(self.pointer);
                     if let Some(id) = under {
                         self.set_focus(id);
                     }
@@ -93,18 +174,28 @@ impl Input {
             } => match button {
                 ControllerButton::Up => self.go(Vec2::NEG_Y),
                 ControllerButton::Down => self.go(Vec2::Y),
+                ControllerButton::Left if self.has_focus(Kind::Steps) => {
+                    self.edits.push(Edit::Left);
+                }
+                ControllerButton::Right if self.has_focus(Kind::Steps) => {
+                    self.edits.push(Edit::Right);
+                }
                 ControllerButton::Left => self.go(Vec2::NEG_X),
                 ControllerButton::Right => self.go(Vec2::X),
                 ControllerButton::South => self.chosen = self.focus.clone(),
                 ControllerButton::East => self.is_back = true,
+                _ => {}
             },
             Event::Typed(c) if self.is_typing() => self.edits.push(match c {
                 '\u{8}' => Edit::Backspace,
                 c => Edit::Type(c),
             }),
+            Event::Scrolled { dy, .. } => self.wheel += dy,
             Event::FocusLost => {
                 self.held = None;
                 self.is_shift_down = false;
+                self.arrow = None;
+                self.pushed = None;
             }
             _ => {}
         }
@@ -114,8 +205,8 @@ impl Input {
         match key {
             Key::Up => self.go(Vec2::NEG_Y),
             Key::Down => self.go(Vec2::Y),
-            Key::Left if self.is_typing() => self.edits.push(Edit::Left),
-            Key::Right if self.is_typing() => self.edits.push(Edit::Right),
+            Key::Left if !self.has_focus(Kind::Button) => self.edits.push(Edit::Left),
+            Key::Right if !self.has_focus(Kind::Button) => self.edits.push(Edit::Right),
             Key::Left => self.go(Vec2::NEG_X),
             Key::Right => self.go(Vec2::X),
             Key::Tab => self.step(if self.is_shift_down { -1 } else { 1 }),
@@ -132,15 +223,18 @@ impl Input {
     }
 
     fn is_typing(&self) -> bool {
-        self.focused()
-            .is_some_and(|i| self.items[i].kind == Kind::TextField)
+        self.has_focus(Kind::TextField)
+    }
+
+    fn has_focus(&self, kind: Kind) -> bool {
+        self.focused().is_some_and(|i| self.items[i].kind == kind)
     }
 
     /// The last one drawn lies on top.
     fn under_pointer(&self) -> Option<String> {
         let inside =
             |rect: &Rect| self.pointer.cmpge(rect.min).all() && self.pointer.cmplt(rect.max).all();
-        let item = self.items.iter().rfind(|item| inside(&item.rect))?;
+        let item = self.items.iter().rfind(|item| inside(&item.seen))?;
         Some(item.id.clone())
     }
 
@@ -152,17 +246,30 @@ impl Input {
         }
     }
 
+    /// To one that may be out of sight.
+    pub fn move_focus(&mut self, id: String) {
+        self.set_focus(id);
+        self.is_moved = true;
+    }
+
+    pub fn focus(&self) -> Option<&str> {
+        self.focus.as_deref()
+    }
+
     /// To the next one in the order they are drawn in, and around.
     fn step(&mut self, by: isize) {
         let Some(at) = self.focused() else { return };
         let count = self.items.len() as isize;
         let next = (at as isize + by).rem_euclid(count) as usize;
-        self.set_focus(self.items[next].id.clone());
+        self.move_focus(self.items[next].id.clone());
     }
 
     /// To the nearest one on that side. Stays if there is none.
     fn go(&mut self, direction: Vec2) {
-        let Some(at) = self.focused() else { return };
+        let Some(at) = self.focused() else {
+            self.beyond = direction.y;
+            return;
+        };
         let middle = |rect: &Rect| (rect.min + rect.max) / 2.0;
         let from = middle(&self.items[at].rect);
         let distance = |item: &Item| {
@@ -173,16 +280,20 @@ impl Input {
         };
         let ahead = self.items.iter().filter_map(|i| Some((distance(i)?, i)));
         if let Some((_, nearest)) = ahead.min_by(|(a, _), (b, _)| a.total_cmp(b)) {
-            self.set_focus(nearest.id.clone());
+            self.move_focus(nearest.id.clone());
+        } else {
+            self.beyond = direction.y;
         }
     }
 
-    /// Adds one to this frame. `rect` is what can be seen of it, in pixels.
-    pub fn add(&mut self, id: &str, kind: Kind, rect: Rect) -> Response {
+    /// Adds one to this frame. `seen` is the part of `rect` that is in sight. Both
+    /// are in pixels.
+    pub fn add(&mut self, id: &str, kind: Kind, rect: Rect, seen: Rect) -> Response {
         self.next_items.push(Item {
             id: id.into(),
             kind,
             rect,
+            seen,
         });
         let is_this = |other: &Option<String>| other.as_deref() == Some(id);
         Response {
@@ -197,6 +308,18 @@ impl Input {
         std::mem::take(&mut self.edits)
     }
 
+    pub fn is_moved(&self) -> bool {
+        self.is_moved
+    }
+
+    pub fn pointer(&self) -> Vec2 {
+        self.pointer
+    }
+
+    pub fn pressed_at(&self) -> Option<Vec2> {
+        self.pressed_at
+    }
+
     pub fn is_back(&self) -> bool {
         self.is_back
     }
@@ -207,9 +330,38 @@ impl Input {
         self.chosen = None;
         self.is_back = false;
         self.edits.clear();
+        self.wheel = 0.0;
+        self.beyond = 0.0;
+        if self.held.is_none() {
+            self.pressed_at = None;
+        }
         // Keys and controllers need somewhere to start.
-        if self.focused().is_none() {
+        self.is_moved = self.focused().is_none();
+        if self.is_moved {
             self.focus = self.items.first().map(|item| item.id.clone());
         }
+    }
+}
+
+/// The press of an arrow or a direction of the controller, and whether this event is it
+/// or its end.
+fn arrow(event: &Event) -> Option<(Event, bool)> {
+    use ControllerButton as Pad;
+    match *event {
+        Event::Key {
+            key: key @ (Key::Up | Key::Down | Key::Left | Key::Right),
+            pressed,
+        } => Some((Event::Key { key, pressed: true }, pressed)),
+        Event::Controller {
+            button: button @ (Pad::Up | Pad::Down | Pad::Left | Pad::Right),
+            pressed,
+        } => {
+            let press = Event::Controller {
+                button,
+                pressed: true,
+            };
+            Some((press, pressed))
+        }
+        _ => None,
     }
 }

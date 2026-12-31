@@ -146,6 +146,7 @@ mod tests {
             entity_types: &types,
             groups: &[],
             library: &(),
+            files: &(),
             visible_marks: &(),
         };
         let mut all: Vec<String> = text.lines().map(String::from).collect();

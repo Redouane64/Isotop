@@ -89,6 +89,8 @@ impl Egui {
                     MouseButton::Left => PointerButton::Primary,
                     MouseButton::Right => PointerButton::Secondary,
                     MouseButton::Middle => PointerButton::Middle,
+                    MouseButton::Back => PointerButton::Extra1,
+                    MouseButton::Forward => PointerButton::Extra2,
                 },
                 pressed,
                 modifiers: self.modifiers,
@@ -386,6 +388,15 @@ fn translated(key: Key) -> Option<egui::Key> {
         Key::Escape => "Escape".into(),
         Key::Backquote => "Backtick".into(),
         Key::Shift | Key::Control | Key::Alt => return None,
+        // For games. The editor has no use for them.
+        Key::Sign(_)
+        | Key::Numpad(_)
+        | Key::NumpadEnter
+        | Key::Insert
+        | Key::Home
+        | Key::End
+        | Key::PageUp
+        | Key::PageDown => return None,
     };
     egui::Key::from_name(&name)
 }

@@ -17,7 +17,8 @@
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //! [`World::write`] leaves a text on their screens, such as a score. [`World::arm`]
 //! gives them a weapon. [`World::launch`] lets something fly, such as a rocket, and
-//! [`World::hits`] tells whom it hit.
+//! [`World::hits`] tells whom it hit. [`World::ask`] is for what goes beyond the world,
+//! such as saving the game.
 //!
 //! ```
 //! use std::time::Duration;
@@ -43,11 +44,13 @@
 //! # Ok::<(), world::Error>(())
 //! ```
 
+mod asks;
 mod body;
 mod effect;
 mod error;
 mod explosion;
 mod held;
+mod keeping;
 mod links;
 mod map;
 mod music;
@@ -63,16 +66,18 @@ mod value;
 mod weapons;
 mod world;
 
+pub use asks::Ask;
 pub use body::Body;
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
 pub use explosion::{Blow, Exploded, Hit, Target};
 pub use glam::Vec3;
 pub use held::Item;
+pub use keeping::MAX_KEPT;
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
-pub use players::{Player, PlayerId};
+pub use players::{Actions, Player, PlayerId};
 pub use projectile::{Explosion, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};

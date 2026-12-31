@@ -40,7 +40,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 17;
+pub const VERSION: u16 = 18;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -48,6 +48,9 @@ pub const MAX_PLAYERS: usize = 32;
 /// Recent commands are repeated in every packet in case some were lost.
 pub const MAX_COMMANDS: usize = 16;
 pub const MAX_NAME: usize = 64;
+/// Actions that only the game knows. Each has a bit in [`Given::actions`].
+pub const MAX_ACTIONS: usize = u16::BITS as usize;
+const MAX_ACTION_NAME: usize = 32;
 /// Movers in one snapshot. More would not fit beside a full server's players.
 pub const MAX_MOTIONS: usize = 8;
 /// Things in one snapshot that players carry.
@@ -98,8 +101,12 @@ pub enum ToClient {
         session: u64,
         map: String,
         checksum: u64,
-        /// Which way to look at first.
+        /// Which way to look at first, and how far up.
         yaw: f32,
+        pitch: f32,
+        /// The names of the game's own actions, at most [`MAX_ACTIONS`]. Their order says
+        /// which bits they have, so that a client with other files can't mix them up.
+        actions: Vec<String>,
     },
     Snapshot {
         session: u64,
@@ -162,6 +169,9 @@ pub struct Given {
     pub command: Command,
     /// The moment at which the other players were shown.
     pub view: Moment,
+    /// Which of the game's own actions the player holds, by their places in
+    /// [`ToClient::Welcome`]. They don't move the player.
+    pub actions: u16,
 }
 
 /// A time of the server's clock in two bytes: in 512ths of a second, which start again
@@ -690,9 +700,10 @@ impl ToServer {
                 };
                 commands
                     .iter()
-                    .map(|given| given.command)
-                    .fold(w, |w, c| {
-                        w.u8(c.forward as u8)
+                    .fold(w, |w, given| {
+                        let c = given.command;
+                        let w = w
+                            .u8(c.forward as u8)
                             .u8(c.side as u8)
                             .f32(c.yaw)
                             .f32(c.pitch)
@@ -700,7 +711,12 @@ impl ToServer {
                                 | u8::from(c.duck) << 1
                                 | u8::from(c.use_key) << 2
                                 | u8::from(c.fire) << 3
-                                | u8::from(c.reload) << 4)
+                                | u8::from(c.reload) << 4
+                                | u8::from(given.actions != 0) << 5);
+                        match given.actions {
+                            0 => w,
+                            actions => w.u16(actions),
+                        }
                     })
                     .0
             }
@@ -744,7 +760,7 @@ impl ToServer {
                 for view in views {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(31)?;
+                    let flags = r.flags(63)?;
                     let command = Command {
                         forward,
                         side,
@@ -756,7 +772,15 @@ impl ToServer {
                         fire: flags & 8 != 0,
                         reload: flags & 16 != 0,
                     };
-                    commands.push(Given { command, view });
+                    let actions = match flags & 32 {
+                        0 => 0,
+                        _ => r.u16()?,
+                    };
+                    commands.push(Given {
+                        command,
+                        view,
+                        actions,
+                    });
                 }
                 Self::Input {
                     session,
@@ -788,9 +812,13 @@ impl ToClient {
                 map,
                 checksum,
                 yaw,
+                pitch,
+                actions,
             } => {
                 let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
-                w.u64(*checksum).f32(*yaw).text(map).0
+                let w = w.u64(*checksum).f32(*yaw).f32(*pitch).text(map);
+                let w = w.u8(actions.len() as u8);
+                actions.iter().fold(w, |w, name| w.text(name)).0
             }
             Self::Snapshot { session, snapshot } => {
                 let you = &snapshot.you;
@@ -911,14 +939,25 @@ impl ToClient {
             },
             WELCOME => {
                 let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
-                let yaw = r.f32()?;
+                let (yaw, pitch) = (r.f32()?, r.pitch()?);
                 let map = r.text(MAX_NAME)?;
+                let count = r.count(MAX_ACTIONS)?;
+                let mut actions = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let name = r.text(MAX_ACTION_NAME)?;
+                    if !is_name(name, MAX_ACTION_NAME) {
+                        return Err(Invalid::Malformed);
+                    }
+                    actions.push(name.into());
+                }
                 Self::Welcome {
                     nonce,
                     session,
                     map: map.into(),
                     checksum,
                     yaw,
+                    pitch,
+                    actions,
                 }
             }
             SNAPSHOT => {
@@ -1096,7 +1135,11 @@ mod tests {
 
     fn given(command: Command) -> Given {
         let view = Moment::new(3.0 + f64::from(command.side) / 60.0);
-        Given { command, view }
+        Given {
+            command,
+            view,
+            actions: command.side as u16 % 3 * 0x7fff,
+        }
     }
 
     fn command(n: u8) -> Command {
@@ -1162,6 +1205,8 @@ mod tests {
                 map: "é".repeat(MAX_NAME / 2),
                 checksum: 3,
                 yaw: 0.5,
+                pitch: -0.25,
+                actions: vec!["a".repeat(MAX_ACTION_NAME); MAX_ACTIONS],
             },
             ToClient::Snapshot {
                 session: 1,
@@ -1491,6 +1536,7 @@ mod tests {
                 .map(|view| Given {
                     command: command(0),
                     view,
+                    actions: 0,
                 })
                 .into(),
         };
@@ -1502,6 +1548,23 @@ mod tests {
             .map(|given| 128.0 - given.view.seconds(128.0))
             .collect();
         assert_eq!(back, [255.0 / 512.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn own_actions_only_take_room_while_someone_holds_them() {
+        let packet = |actions| {
+            let given = Given {
+                actions,
+                ..given(command(0))
+            };
+            let input = ToServer::Input {
+                session: 1,
+                last: 1,
+                commands: vec![given],
+            };
+            input.encode().len()
+        };
+        assert_eq!(packet(1), packet(0) + 2);
     }
 
     #[test]

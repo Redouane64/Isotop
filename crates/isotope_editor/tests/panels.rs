@@ -282,6 +282,7 @@ fn run(
         title: String::new(),
         width: 1280,
         height: 720,
+        icon: None,
     };
     Box::new(platform).run(options, &mut watched).unwrap();
 }

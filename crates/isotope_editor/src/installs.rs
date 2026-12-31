@@ -152,7 +152,7 @@ fn misfit(project: Project) -> Result<Option<project::Error>, Error> {
     let maps = Maps {
         project: Some(project),
     };
-    problems.extend(view_scripts::load(&maps, &mut registry).1);
+    problems.extend(view_scripts::load(&maps, None, registry.slot()).1);
     problems.extend(maps.entity_types(&mut registry).1);
     problems.extend(maps.weapons().1);
     let mut problems = problems.into_iter();

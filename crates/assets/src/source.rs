@@ -185,7 +185,7 @@ pub fn read_open(file: File, max: usize) -> Result<Vec<u8>, Error> {
     }
 }
 
-fn too_large(max: usize) -> Error {
+pub fn too_large(max: usize) -> Error {
     Error::Other(format!("is larger than {max} bytes").into())
 }
 

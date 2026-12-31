@@ -6,7 +6,7 @@
 
 use camera_api::{Axes, CAMERA_HALF, CameraType, Cameras, FIRST_PERSON, Player, aim};
 use cameras::{CamerasModule, FOLLOW, SHOULDER};
-use game_client::{Client, Config};
+use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
 use glam::{Vec3, vec3};
@@ -380,27 +380,37 @@ impl Played {
             local_server(&network, physics, types, "test", (parsed(), 1), 1).unwrap();
         let server = Rc::new(RefCell::new(server));
         let companion = server.clone();
-        let client = Client::new(Config {
-            transport: Box::new(network.endpoint()),
-            server: address,
+        let mut client = Client::new(Config {
+            title: "Isotope".into(),
             physics,
             load_map: Box::new(move |_| Ok((parsed(), 1))),
             assets: assets::Assets::new(vec![], Default::default(), None),
             open_renderer: Box::new(render_soft::BACKEND.create),
             audio: Box::new(audio_silent::Silent::default()),
             music: Default::default(),
-            companion: Some(Box::new(move |now| {
-                network.advance(TICK);
-                companion.borrow_mut().update(now);
-            })),
-            mouse_sensitivity: 1.0,
-            use_hint: true,
-            view_scripts: Default::default(),
-            weapons: Default::default(),
+            settings: Default::default(),
+            load_view_scripts: Box::new(|_| Default::default()),
+            load_controls: Box::new(|_| Default::default()),
+            load_menus: Box::new(Default::default),
+            load_texts: Box::new(Default::default),
+            start_menu: None,
+            load_play: Box::new(|_| Default::default()),
             cameras,
-        });
+        })
+        .unwrap();
+        client
+            .join(Connection {
+                transport: Box::new(network.endpoint()),
+                server: address,
+                companion: Some(Box::new(move |now| {
+                    network.advance(TICK);
+                    companion.borrow_mut().update(now);
+                })),
+                weapons: Default::default(),
+            })
+            .unwrap();
         let mut played = Self {
-            client: client.unwrap(),
+            client,
             server,
             now: Duration::ZERO,
         };
@@ -435,12 +445,13 @@ impl Played {
     }
 
     fn at(&self) -> Vec3 {
-        self.client.session().player().unwrap().position
+        self.client.session().unwrap().player().unwrap().position
     }
 
     /// Moves the mouse until this place is under the crosshair.
     fn look_at(&mut self, place: Vec3) {
-        const STEP: f64 = 0.022 * std::f64::consts::PI / 180.0;
+        // At the usual sensitivity.
+        const STEP: f64 = 3.0 * 0.022 * std::f64::consts::PI / 180.0;
         for _ in 0..40 {
             let camera = *self.client.placement().unwrap();
             let way = place - camera.position;
@@ -528,8 +539,8 @@ box min 1.6 -0.4 1.4 max 1.7 -0.2 1.7 texture a entity left";
     let mut played = Played::new(POST, only(SHOULDER));
     played.look_at(vec3(1.6, -0.3, 1.55));
     let camera = *played.client.placement().unwrap();
-    let physics = played.client.session().physics().unwrap();
-    let eye = played.client.session().player().unwrap().eye();
+    let physics = played.client.session().unwrap().physics().unwrap();
+    let eye = played.client.session().unwrap().player().unwrap().eye();
     let found = aim(&camera, eye, physics);
     assert!(found.contact.unwrap().mover.is_some(), "{found:?}");
     assert_eq!(played.press(), [false; 2]);
@@ -569,7 +580,7 @@ fn v_goes_through_the_cameras_that_the_game_allows() {
     ] {
         played.frames(2);
         assert_eq!(played.client.camera(), name);
-        let session = played.client.session();
+        let session = played.client.session().unwrap();
         let placement = played.client.placement().unwrap();
         assert_eq!(placement.shows_player, shows_player, "{name}");
         if name == "first_person" {

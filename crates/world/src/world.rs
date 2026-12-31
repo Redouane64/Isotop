@@ -9,7 +9,7 @@ use crate::projectile::Projectiles;
 use crate::screen::Screens;
 use crate::weapons::Hits;
 use crate::{
-    Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
+    Ask, Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value,
 };
 use glam::Vec3;
@@ -128,6 +128,7 @@ pub struct World {
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
     pub(crate) weapons: BTreeMap<String, Item>,
+    pub(crate) actions: Vec<String>,
     /// Who has which weapon.
     pub(crate) armed: BTreeMap<PlayerId, String>,
     pub(crate) armings: Vec<PlayerId>,
@@ -140,6 +141,8 @@ pub struct World {
     pub(crate) hits: Vec<Hit>,
     /// What explosions have followed during this step.
     pub(crate) lines: usize,
+    pub(crate) asks: Vec<Ask>,
+    pub(crate) kept: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -174,6 +177,7 @@ impl World {
             screens: Screens::default(),
             held: BTreeMap::new(),
             weapons: BTreeMap::new(),
+            actions: Vec::new(),
             armed: BTreeMap::new(),
             armings: Vec::new(),
             player_hits: Hits::default(),
@@ -183,6 +187,8 @@ impl World {
             explosions: Vec::new(),
             hits: Vec::new(),
             lines: 0,
+            asks: Vec::new(),
+            kept: BTreeMap::new(),
             broken: HashSet::new(),
             ridden: None,
             activations: 0,

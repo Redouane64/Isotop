@@ -23,7 +23,9 @@ mod macos;
 /// Pixels for each step of a wheel, about three lines of text.
 const LINE: f32 = 50.0;
 
-struct Winit;
+struct Winit {
+    controllers: ControllerReaders,
+}
 
 pub struct WinitModule;
 
@@ -38,7 +40,8 @@ impl Module for WinitModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        registry.provide::<Box<dyn Platform>>(Box::new(Winit))
+        let controllers = registry.slot::<ControllerReaders>().clone();
+        registry.provide::<Box<dyn Platform>>(Box::new(Winit { controllers }))
     }
 }
 
@@ -54,6 +57,7 @@ impl Platform for Winit {
         let mut runner = Runner {
             options,
             app,
+            controllers: self.controllers,
             window: None,
             modifiers: ModifiersState::empty(),
             held_before_focus: HashSet::new(),
@@ -65,6 +69,12 @@ impl Platform for Winit {
         event_loop.run_app(&mut runner).map_err(unavailable)?;
         runner.result
     }
+}
+
+fn icon(icon: Icon) -> Option<winit::window::Icon> {
+    let made = winit::window::Icon::from_rgba(icon.rgba, icon.size, icon.size);
+    made.inspect_err(|error| tracing::warn!(%error, "the window has no icon"))
+        .ok()
 }
 
 struct Desktop {
@@ -106,21 +116,21 @@ impl Window for Desktop {
         self.window.set_cursor_visible(!captured);
         self.captured = captured;
     }
-}
 
-impl Desktop {
-    fn toggle_fullscreen(&self) {
-        let fullscreen = match self.window.fullscreen() {
-            Some(_) => None,
-            None => Some(Fullscreen::Borderless(None)),
-        };
+    fn set_full_screen(&mut self, is_on: bool) {
+        let fullscreen = is_on.then_some(Fullscreen::Borderless(None));
         self.window.set_fullscreen(fullscreen);
+    }
+
+    fn is_full_screen(&self) -> bool {
+        self.window.fullscreen().is_some()
     }
 }
 
 struct Runner<'a> {
     options: WindowOptions,
     app: &'a mut dyn App,
+    controllers: ControllerReaders,
     window: Option<Desktop>,
     modifiers: ModifiersState,
     /// Keys that were already down when the window got the focus.
@@ -162,6 +172,7 @@ impl ApplicationHandler for Runner<'_> {
         let size = LogicalSize::new(self.options.width, self.options.height);
         let attributes = winit::window::Window::default_attributes()
             .with_title(&self.options.title)
+            .with_window_icon(self.options.icon.take().and_then(icon))
             .with_inner_size(size);
         let window = match event_loop.create_window(attributes) {
             Ok(window) => window,
@@ -223,10 +234,10 @@ impl ApplicationHandler for Runner<'_> {
                     self.held_before_focus.remove(&code);
                 }
                 if pressed && toggles_fullscreen(self.modifiers, code) {
-                    if let Some(window) = &self.window
+                    if let Some(window) = &mut self.window
                         && !self.held_before_focus.contains(&code)
                     {
-                        window.toggle_fullscreen();
+                        window.set_full_screen(!window.is_full_screen());
                     }
                     return;
                 }
@@ -260,6 +271,8 @@ impl ApplicationHandler for Runner<'_> {
                     winit::event::MouseButton::Left => MouseButton::Left,
                     winit::event::MouseButton::Right => MouseButton::Right,
                     winit::event::MouseButton::Middle => MouseButton::Middle,
+                    winit::event::MouseButton::Back => MouseButton::Back,
+                    winit::event::MouseButton::Forward => MouseButton::Forward,
                     _ => return,
                 };
                 let pressed = state == ElementState::Pressed;
@@ -305,6 +318,12 @@ impl ApplicationHandler for Runner<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if event_loop.exiting() {
+            return;
+        }
+        for event in self.controllers.poll(self.has_focus) {
+            self.send(event_loop, event);
+        }
         if event_loop.exiting() {
             return;
         }
@@ -411,6 +430,32 @@ fn key(code: KeyCode) -> Option<Key> {
         Digit7 => Key::Digit(7),
         Digit8 => Key::Digit(8),
         Digit9 => Key::Digit(9),
+        Minus => Key::Sign('-'),
+        Equal => Key::Sign('='),
+        BracketLeft => Key::Sign('['),
+        BracketRight => Key::Sign(']'),
+        Backslash => Key::Sign('\\'),
+        Semicolon => Key::Sign(';'),
+        Quote => Key::Sign('\''),
+        Comma => Key::Sign(','),
+        Period => Key::Sign('.'),
+        Slash => Key::Sign('/'),
+        Numpad0 => Key::Numpad('0'),
+        Numpad1 => Key::Numpad('1'),
+        Numpad2 => Key::Numpad('2'),
+        Numpad3 => Key::Numpad('3'),
+        Numpad4 => Key::Numpad('4'),
+        Numpad5 => Key::Numpad('5'),
+        Numpad6 => Key::Numpad('6'),
+        Numpad7 => Key::Numpad('7'),
+        Numpad8 => Key::Numpad('8'),
+        Numpad9 => Key::Numpad('9'),
+        NumpadAdd => Key::Numpad('+'),
+        NumpadSubtract => Key::Numpad('-'),
+        NumpadMultiply => Key::Numpad('*'),
+        NumpadDivide => Key::Numpad('/'),
+        NumpadDecimal => Key::Numpad('.'),
+        NumpadEnter => Key::NumpadEnter,
         F1 => Key::Function(1),
         F2 => Key::Function(2),
         F3 => Key::Function(3),
@@ -434,7 +479,12 @@ fn key(code: KeyCode) -> Option<Key> {
         Tab => Key::Tab,
         Enter => Key::Enter,
         Backspace => Key::Backspace,
+        Insert => Key::Insert,
         Delete => Key::Delete,
+        Home => Key::Home,
+        End => Key::End,
+        PageUp => Key::PageUp,
+        PageDown => Key::PageDown,
         Escape => Key::Escape,
         Backquote => Key::Backquote,
         _ => return None,

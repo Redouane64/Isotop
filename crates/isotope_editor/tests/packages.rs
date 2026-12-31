@@ -135,6 +135,63 @@ fn a_new_project_can_be_packed() {
     assert_eq!(found["files"], built["files"]);
 }
 
+/// As docs/menus.md describes it.
+#[test]
+fn another_game_can_use_the_menus_of_the_example_as_a_package() {
+    let agent = Agent::new("packages-menus");
+    agent.create_game();
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("../isotope_game/tests/projects");
+    copy(&projects.join("menus"), &agent.0.join("menus"));
+    let package = ["--output", "menus.package"];
+    agent.done(&[&["build-package", "--folder", "menus"], &package[..]].concat());
+    let package = ["--package", "menus.package"];
+    agent.done(&[&["install-package", "--folder", "game"], &package[..]].concat());
+
+    let settings = agent.0.join("game/isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let play = "[play]\npause_menu = \"pause\"\nloading_menu = \"loading\"\ncontrols = \"usual\"\n";
+    fs::write(settings, format!("start_menu = \"main\"\n{text}\n{play}")).unwrap();
+    fs::copy(
+        agent.0.join("menus/settings.toml"),
+        agent.0.join("game/settings.toml"),
+    )
+    .unwrap();
+    // Its own menu takes the place of the one in the package, and still has its look.
+    let own = "like = \"main\"\n[[panels]]\nparts = [{ kind = \"button\", text = \"Back\", does = \"back\" }]\n";
+    write(&agent.0.join("game"), "menus/credits.toml", own.as_bytes());
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    assert_eq!(checked["warnings"], json!([]));
+
+    let game = packages::open(&agent.0.join("game"), &[], &["luau"]).unwrap();
+    let (menus, mistakes) = menus::load(Some(&game));
+    assert!(mistakes.is_empty(), "{mistakes:?}");
+    let (name, controls, mistake) = controls::load(Some(&game), Some("maps/start.map"));
+    assert!(mistake.is_none(), "{mistake:?}");
+    assert_eq!(name.as_deref(), Some("usual"));
+    let own = settings::GameSettings::of(&game).unwrap();
+    let settings = settings::Settings::new(own);
+    let missing = menus::check(&menus, |needed| match needed {
+        menus::Needed::Setting(name) => settings.get(name).is_some(),
+        menus::Needed::Action(name) => controls.actions().any(|(own, _)| &**own == name),
+        _ => false,
+    });
+    assert!(missing.is_empty(), "{missing:?}");
+    let credits = &menus["credits"];
+    assert_eq!(credits.needs().len(), 1, "it is the game's own");
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy(&entry.path(), &to),
+            false => fs::copy(entry.path(), to).map(drop).unwrap(),
+        }
+    }
+}
+
 #[test]
 fn a_project_that_would_not_work_for_others_is_not_packed() {
     let agent = agent("refused");

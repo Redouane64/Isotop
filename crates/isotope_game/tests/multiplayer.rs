@@ -6,7 +6,7 @@
 
 use assets::{Assets, Embedded, Importer, Importers, Mistake, Texture};
 use game_client::session::{Session, SessionError};
-use game_client::{Client, Config, LoadMap};
+use game_client::{Client, Config, Connection, LoadMap};
 use game_server::Server;
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
@@ -14,8 +14,11 @@ use isotope_game::local_server;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Command, PlayerState};
-use platform_api::{App, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions};
+use platform_api::{
+    App, ControllerStick, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
+};
 use platform_test::Scripted;
+use settings::{Settings, Value};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -469,7 +472,8 @@ fn sending_more_commands_does_not_make_a_player_faster() {
                 commands: vec![
                     Given {
                         command: walk,
-                        view: Moment::default()
+                        view: Moment::default(),
+                        actions: 0
                     };
                     commands_per_tick as usize
                 ],
@@ -555,13 +559,13 @@ fn frame_rate_does_not_change_movement() {
 /// Runs the real client on the screenless platform, with a second player who
 /// stands in view or does not join at all.
 fn play(events: Vec<(u32, Event)>, second_player: bool) -> (Client, render_api::Image) {
-    play_with(events, second_player, 3.0)
+    play_with(events, second_player, Settings::default())
 }
 
 fn play_with(
     events: Vec<(u32, Event)>,
     second_player: bool,
-    mouse_sensitivity: f32,
+    settings: Settings,
 ) -> (Client, render_api::Image) {
     let mut game = Game::new(Network::default(), 4);
     let transport = Box::new(game.network.endpoint());
@@ -569,28 +573,37 @@ fn play_with(
     let mut other = game.session();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut client = Client::new(Config {
-        transport,
-        server,
+        title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: load_map(),
         assets: assets::Assets::new(vec![], Default::default(), None),
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            game.server.update(now);
-            // Joins second, so the first player gets the first spawn.
-            if second_player && now >= 20 * tick {
-                other.update(now, STILL).unwrap();
-            }
-        })),
-        mouse_sensitivity,
-        use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        settings,
+        load_view_scripts: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| Default::default()),
+        load_menus: Box::new(Default::default),
+        load_texts: Box::new(Default::default),
+        start_menu: None,
+        load_play: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();
+    client
+        .join(Connection {
+            transport,
+            server,
+            companion: Some(Box::new(move |now| {
+                game.server.update(now);
+                // Joins second, so the first player gets the first spawn.
+                if second_player && now >= 20 * tick {
+                    other.update(now, STILL).unwrap();
+                }
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
     let platform = Scripted {
         frame_time: tick,
         frames: 80,
@@ -601,6 +614,7 @@ fn play_with(
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     };
     Box::new(platform).run(options, &mut client).unwrap();
     let picture = client.capture().unwrap().unwrap();
@@ -642,11 +656,43 @@ fn the_mouse_turns_the_view_as_far_as_the_player_likes() {
     };
     let picture = |dx, sensitivity| {
         let events = vec![(30, click), (31, Event::MouseMoved { dx, dy: 0.0 })];
-        play_with(events, false, sensitivity).1
+        play_with(
+            events,
+            false,
+            chosen("mouse-sensitivity", Value::Number(sensitivity)),
+        )
+        .1
     };
     let usual = picture(480.0, 3.0);
     assert_eq!(difference(&usual, &picture(240.0, 6.0)), 0);
     assert!(difference(&usual, &picture(480.0, 6.0)) > 1000);
+}
+
+fn chosen(setting: &str, value: Value) -> Settings {
+    let mut settings = Settings::default();
+    settings.set(setting, value).unwrap();
+    settings
+}
+
+#[test]
+fn what_the_player_chose_shows_in_the_picture() {
+    let click = Event::MouseButton {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    let tilt = |dy, settings| {
+        let events = vec![(30, click), (31, Event::MouseMoved { dx: 0.0, dy })];
+        play_with(events, false, settings).1
+    };
+    let usual = tilt(200.0, Settings::default());
+    assert!(difference(&usual, &tilt(-200.0, Settings::default())) > 1000);
+    let inverted = tilt(-200.0, chosen("invert-mouse", Value::Switch(true)));
+    assert_eq!(difference(&usual, &inverted), 0);
+    let wide = tilt(200.0, chosen("field-of-view", Value::Number(90.0)));
+    assert!(difference(&usual, &wide) > 1000);
+    // Only the crosshair grows, as far as the small picture lets it.
+    let large = tilt(200.0, chosen("text-size", Value::Number(2.0)));
+    assert!(difference(&usual, &large) < 1000);
 }
 
 #[test]
@@ -655,13 +701,71 @@ fn keys_move_the_player_until_released_or_unfocused() {
         key: Key::Letter('W'),
         pressed,
     };
-    let x = |events| play(events, false).0.session().player().unwrap().position.x;
+    let x = |events| {
+        play(events, false)
+            .0
+            .session()
+            .unwrap()
+            .player()
+            .unwrap()
+            .position
+            .x
+    };
     let still = x(vec![]);
     let short = x(vec![(20, key(true)), (30, key(false))]);
     let unfocused = x(vec![(20, key(true)), (30, Event::FocusLost)]);
     let long = x(vec![(20, key(true))]);
     assert!(still < short && short < long, "{still} {short} {long}");
     assert_eq!(short, unfocused);
+}
+
+/// Pushes it so far in frame 20, and lets go in frame 40.
+fn push(stick: ControllerStick, x: f32, y: f32) -> Vec<(u32, Event)> {
+    let at = |x, y| Event::ControllerStick { stick, x, y };
+    vec![(20, at(x, y)), (40, at(0.0, 0.0))]
+}
+
+#[test]
+fn the_left_stick_walks_as_fast_as_it_is_pushed() {
+    let at = |events| {
+        let client = play(events, false).0;
+        client.session().unwrap().player().unwrap().position
+    };
+    let still = at(vec![]);
+    let by_stick = |x, y| at(push(ControllerStick::Left, x, y));
+    let by_key = |key| {
+        let event = |pressed| Event::Key { key, pressed };
+        at(vec![(20, event(true)), (40, event(false))])
+    };
+    for (key, x, y) in [
+        ('W', 0.0, -1.0),
+        ('S', 0.0, 1.0),
+        ('A', -1.0, 0.0),
+        ('D', 1.0, 0.0),
+    ] {
+        assert_eq!(by_stick(x, y), by_key(Key::Letter(key)), "{key}");
+    }
+    let fast = by_stick(0.0, -1.0).distance(still);
+    let slow = by_stick(0.0, -0.4).distance(still);
+    assert!(0.1 < slow && slow < 0.6 * fast, "{slow} {fast}");
+}
+
+#[test]
+fn the_right_stick_looks_around_as_the_player_likes() {
+    let picture = |x, y, settings| {
+        let events = push(ControllerStick::Right, x, y);
+        play_with(events, false, settings).1
+    };
+    let usual = picture(0.5, 0.0, Settings::default());
+    let still = picture(0.0, 0.0, Settings::default());
+    assert!(difference(&usual, &still) > 1000);
+    let fast = chosen("controller-sensitivity", Value::Number(9.0));
+    assert!(difference(&usual, &picture(0.5, 0.0, fast)) > 1000);
+
+    let down = picture(0.0, 0.5, Settings::default());
+    let inverted = chosen("invert-controller", Value::Switch(true));
+    assert!(difference(&down, &still) > 1000);
+    assert_eq!(difference(&down, &picture(0.0, -0.5, inverted)), 0);
 }
 
 #[test]
@@ -725,25 +829,35 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         1,
     )
     .unwrap();
-    Client::new(Config {
-        transport: Box::new(network.endpoint()),
-        server: address,
+    let mut client = Client::new(Config {
+        title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok(load())),
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            server.update(now);
-        })),
-        mouse_sensitivity: 3.0,
-        use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        settings: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| Default::default()),
+        load_menus: Box::new(Default::default),
+        load_texts: Box::new(Default::default),
+        start_menu: None,
+        load_play: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
-    .unwrap()
+    .unwrap();
+    client
+        .join(Connection {
+            transport: Box::new(network.endpoint()),
+            server: address,
+            companion: Some(Box::new(move |now| {
+                server.update(now);
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
+    client
 }
 
 #[test]
@@ -782,7 +896,7 @@ fn a_map_that_loads_slowly_can_be_joined() {
             .frame(&mut window, Duration::from_millis(now))
             .unwrap();
     }
-    assert!(client.session().player().unwrap().on_ground);
+    assert!(client.session().unwrap().player().unwrap().on_ground);
     assert_eq!(client.stands_on(), Some("wood"));
     let picture = client.capture().unwrap().unwrap();
     assert_eq!(picture.rgba[..4], [255; 4], "the wall fills the view");

@@ -790,12 +790,8 @@ impl Renderer for GlRenderer {
         }
         self.check()?;
         // OpenGL returns the bottom row first.
-        let rgba = pixels
-            .chunks_exact(stride)
-            .rev()
-            .flatten()
-            .copied()
-            .collect();
+        let rows: Vec<&[u8]> = pixels.rchunks_exact(stride).collect();
+        let rgba = rows.concat();
         Ok(Image {
             width: self.width as u32,
             height: self.height as u32,

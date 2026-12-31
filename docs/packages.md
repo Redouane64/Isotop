@@ -95,7 +95,7 @@ Only kinds of files that the engine reads, each in its own folder:
 |---|---|
 | `maps` | `map` |
 | `groups` | `group` |
-| `materials`, `weapons` | `toml` |
+| `materials`, `weapons`, `menus`, `controls`, `texts` | `toml` |
 | `models` | `glb`, `toml` |
 | `textures` | `png` |
 | `sounds` | `wav` |

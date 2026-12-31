@@ -56,11 +56,11 @@ struct Built {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct PackedFile {
+pub struct PackedFile {
     /// Its path in the project.
-    name: String,
+    pub name: String,
     /// Its size.
-    bytes: u64,
+    pub bytes: u64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -111,19 +111,12 @@ fn build_package(context: &mut Context, input: BuildPackage) -> Result<Built, Er
         let expected = "a file name that ends in .package";
         return Err(wrong("output", expected, "another name"));
     }
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    let script_endings = script_endings(&mut registry);
     let workspace = context.get::<Workspace>()?;
-    let (opened, project) = workspace.open_files(&folder)?;
-    let in_folder = |error| in_package(error, &folder);
-    let needed = packages::find(&project, &opened.settings, &script_endings).map_err(in_folder)?;
-    let built = packages::build(project.path(), &script_endings).map_err(in_folder)?;
-    let bytes: Arc<[u8]> = built.bytes.into();
-    let package = Package::from_bytes(bytes.clone(), &script_endings).map_err(in_folder)?;
-    let files = files(&package);
-    if let Some(problem) = problems(package, needed, registry)?.into_iter().next() {
-        return Err(in_folder(problem).into());
-    }
+    let Packed {
+        package,
+        bytes,
+        left_out,
+    } = build_checked(workspace, &folder)?;
     workspace.write_new(&[NewFile {
         input: "output".into(),
         path: output.clone(),
@@ -132,9 +125,37 @@ fn build_package(context: &mut Context, input: BuildPackage) -> Result<Built, Er
     Ok(Built {
         output,
         bytes: bytes.len(),
-        files,
-        left_out: built.left_out,
+        files: files(&package),
+        left_out,
     })
+}
+
+/// A project as a package.
+pub struct Packed {
+    pub package: Package<Arc<[u8]>>,
+    pub bytes: Arc<[u8]>,
+    pub left_out: Vec<String>,
+}
+
+/// Packs the project in this folder. Fails if anything in it would not work.
+pub fn build_checked(workspace: &Workspace, folder: &str) -> Result<Packed, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let script_endings = script_endings(&mut registry);
+    let (opened, project) = workspace.open_files(folder)?;
+    let in_folder = |error| in_package(error, folder);
+    let needed = packages::find(&project, &opened.settings, &script_endings).map_err(in_folder)?;
+    let built = packages::build(project.path(), &script_endings).map_err(in_folder)?;
+    let bytes: Arc<[u8]> = built.bytes.into();
+    let open = || Package::from_bytes(bytes.clone(), &script_endings).map_err(in_folder);
+    let package = open()?;
+    match problems(open()?, needed, registry)?.into_iter().next() {
+        Some(problem) => Err(in_folder(problem).into()),
+        None => Ok(Packed {
+            package,
+            bytes,
+            left_out: built.left_out,
+        }),
+    }
 }
 
 fn inspect_package(context: &Context, input: InspectPackage) -> Result<Inspected, Error> {
@@ -218,7 +239,7 @@ pub fn problems<R: ReaderAt + Send + Sync + 'static>(
     }
     // This also runs the scripts, in their sandbox. The others need the languages
     // too, and take them.
-    problems.extend(view_scripts::load(&maps, &mut registry).1);
+    problems.extend(view_scripts::load(&maps, None, registry.slot()).1);
     problems.extend(maps.entity_types(&mut registry).1);
     problems.extend(maps.weapons().1);
     problems.retain(|problem| !is_from_package(&problem.file));

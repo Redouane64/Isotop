@@ -177,6 +177,7 @@ pub fn messages() -> Box<dyn FnMut()> {
             .map(|tick| Given {
                 command: command(1, tick),
                 view: Moment::new(tick_time(tick)),
+                actions: 0,
             })
             .collect(),
     };

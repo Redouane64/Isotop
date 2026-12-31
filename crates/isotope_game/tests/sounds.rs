@@ -9,7 +9,7 @@ use assets::{Assets, Folder};
 use audio_api::*;
 use audio_mixer::Mixer;
 use game_client::session::Session;
-use game_client::{Client, Config};
+use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
@@ -197,36 +197,46 @@ fn listen_through(
     }));
     let mut frame = 0;
     let mut client = Client::new(Config {
-        transport: connect(others.network.endpoint()),
-        server: address,
+        title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(Recorder(recording.clone())),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            // Time stands still while the map loads.
-            while now >= TICK * frame {
-                frame += 1;
-                if frame % 10 == 0 && others.players.len() < PRESSER {
-                    others.join();
-                }
-                others.step();
-            }
-        })),
-        mouse_sensitivity: 1.0,
-        use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        settings: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| Default::default()),
+        load_menus: Box::new(Default::default),
+        load_texts: Box::new(Default::default),
+        start_menu: None,
+        load_play: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();
+    client
+        .join(Connection {
+            transport: connect(others.network.endpoint()),
+            server: address,
+            companion: Some(Box::new(move |now| {
+                // Time stands still while the map loads.
+                while now >= TICK * frame {
+                    frame += 1;
+                    if frame % 10 == 0 && others.players.len() < PRESSER {
+                        others.join();
+                    }
+                    others.step();
+                }
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
     let click = Event::MouseButton {
         button: MouseButton::Left,
         pressed: true,
     };
-    let dx = -turn.to_degrees() / 0.022;
+    // At the usual sensitivity.
+    let dx = -turn.to_degrees() / 0.022 / 3.0;
     let platform = Scripted {
         frame_time: TICK * ticks,
         frames: 420 / ticks,
@@ -237,6 +247,7 @@ fn listen_through(
         title: String::new(),
         width: 32,
         height: 18,
+        icon: None,
     };
     Box::new(platform).run(window, &mut client).unwrap();
     drop(client);

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use assets::Folder;
 use cap_std::fs::{Dir, OpenOptions};
@@ -41,43 +41,64 @@ pub fn create(parent: &Path, new: &NewProject) -> Result<Vec<&'static str>, Erro
     settings["engine"] = value(env!("CARGO_PKG_VERSION"));
 
     // The settings come last: without them, a half-written folder is no project.
-    let files = [
+    let settings = settings.to_string();
+    let texts = [
         (".gitattributes", GIT_ATTRIBUTES),
         (".gitignore", GIT_IGNORE),
         ("maps/start.map", START_MAP),
-        (ProjectSettings::FILE, &settings.to_string()),
+        (ProjectSettings::FILE, &settings),
     ];
-    write_folder(parent, &new.folder, &files).map_err(|(message, fix)| Error {
-        fix: fix.map(String::from),
-        ..Error::new(&new.folder, None, message)
+    let files = texts.map(|(path, text)| FolderFile {
+        path,
+        bytes: text.as_bytes(),
+        is_executable: false,
+    });
+    let failed = |message: String| Error::new(&new.folder, None, message);
+    let dir = Folder::open(parent).and_then(|parent| parent.dir());
+    let dir = dir.map_err(|error| match error.kind() {
+        ErrorKind::NotFound => failed("the folder to create it in does not exist".into()),
+        _ => failed(reason(&error)),
     })?;
-    Ok(files.map(|(path, _)| path).to_vec())
+    write_folder(&dir, Path::new(&*new.folder), &FOLDERS, &files).map_err(|(message, fix)| {
+        Error {
+            fix: fix.map(String::from),
+            ..failed(message)
+        }
+    })?;
+    Ok(texts.map(|(path, _)| path).to_vec())
 }
 
-/// Fails with a message and a fix.
-fn write_folder(
-    parent: &Path,
-    folder: &str,
-    files: &[(&str, &str)],
+/// A file for a new folder.
+pub struct FolderFile<'a> {
+    /// From the new folder, with `/` after the folders in it.
+    pub path: &'a str,
+    pub bytes: &'a [u8],
+    /// Whether people can run it. Windows knows that from the name.
+    pub is_executable: bool,
+}
+
+/// Makes a folder at this place with empty `folders` and with files. Leaves nothing
+/// behind if it can't finish. Fails with a message and a fix.
+pub fn write_folder(
+    parent: &Dir,
+    place: &Path,
+    folders: &[&str],
+    files: &[FolderFile],
 ) -> Result<(), (String, Option<&'static str>)> {
-    let parent = Folder::open(parent).and_then(|parent| parent.dir());
-    let created = parent.and_then(|parent| {
-        parent.create_dir(folder)?;
-        Ok(parent)
-    });
-    let parent = created.map_err(|error| match error.kind() {
-        ErrorKind::AlreadyExists => (
-            "already exists, and is left as it is".into(),
-            Some("choose another name for the folder"),
-        ),
-        ErrorKind::NotFound => ("the folder to create it in does not exist".into(), None),
-        _ => (reason(&error), None),
-    })?;
-    let mut made = vec![folder.to_string()];
-    fill(&parent, folder, files, &mut made).map_err(|error| {
+    parent
+        .create_dir(place)
+        .map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => (
+                "already exists, and is left as it is".into(),
+                Some("choose another name for the folder"),
+            ),
+            _ => (reason(&error), None),
+        })?;
+    let mut made = vec![place.to_path_buf()];
+    fill(parent, folders, files, &mut made).map_err(|error| {
         let reason = reason(&error);
         // One by one, so that nothing is deleted that someone else put there.
-        let remove = |path: &String| {
+        let remove = |path: &PathBuf| {
             parent
                 .remove_file(path)
                 .or_else(|_| parent.remove_dir(path))
@@ -95,25 +116,38 @@ fn write_folder(
     })
 }
 
-/// Adds everything it makes to `made`.
+/// `made` starts with the new folder. Adds everything it makes to it.
 fn fill(
     parent: &Dir,
-    folder: &str,
-    files: &[(&str, &str)],
-    made: &mut Vec<String>,
+    folders: &[&str],
+    files: &[FolderFile],
+    made: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
-    for name in FOLDERS {
-        let path = format!("{folder}/{name}");
+    let place = made[0].clone();
+    for name in folders {
+        let path = place.join(name);
         parent.create_dir(&path)?;
         made.push(path);
     }
-    for (name, text) in files {
-        let path = format!("{folder}/{name}");
+    for file in files {
+        for (end, _) in file.path.match_indices('/') {
+            let folder = place.join(&file.path[..end]);
+            if !made.contains(&folder) {
+                parent.create_dir(&folder)?;
+                made.push(folder);
+            }
+        }
+        let path = place.join(file.path);
         let mut options = OpenOptions::new();
-        let options = options.write(true).create_new(true);
-        let mut file = parent.open_with(&path, options)?;
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if file.is_executable {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o777); // Without what this person's `umask` takes away.
+        }
+        let mut new = parent.open_with(&path, &options)?;
         made.push(path);
-        file.write_all(text.as_bytes())?;
+        new.write_all(file.bytes)?;
     }
     Ok(())
 }
@@ -126,8 +160,14 @@ mod tests {
     fn a_failure_leaves_nothing_behind() {
         let name = format!("isotope-half-written-{}", std::process::id());
         let parent = std::env::temp_dir();
-        let twice = [("maps/a", "a"), ("b", "b"), ("maps/a", "a")];
-        let (message, _) = write_folder(&parent, &name, &twice).unwrap_err();
+        let twice = ["maps/a", "b", "maps/a"].map(|path| FolderFile {
+            path,
+            bytes: b"a",
+            is_executable: false,
+        });
+        let dir = Folder::open(&parent).unwrap().dir().unwrap();
+        let written = write_folder(&dir, Path::new(&name), &["maps", "c"], &twice);
+        let (message, _) = written.unwrap_err();
         assert!(message.contains("nothing was created"), "{message}");
         assert!(!parent.join(name).exists());
     }

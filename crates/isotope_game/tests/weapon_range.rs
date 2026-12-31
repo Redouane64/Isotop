@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Weapons on a range: what they break, and the damage they tell, also on a slow
+//! connection.
+
+mod level;
+
+use glam::{Vec3, vec3};
+use level::Game;
+use net_memory::Network;
+use physics_api::Command;
+use std::time::Duration;
+use world::EffectKind;
+
+/// Players take a weapon in the south, and shoot to the west. Between the things is
+/// room for grenades, so that they get close to the target.
+const MAP: &[u8] = include_bytes!("projects/range/maps/start.map");
+
+const RANGE: Vec3 = vec3(1.6, 6.8, 0.0);
+const TARGET: Vec3 = vec3(-7.9, 6.7, 1.5);
+
+impl Game {
+    /// The same with the left mouse button.
+    fn fire(&mut self, target: Vec3) {
+        let fire = Command {
+            fire: true,
+            ..self.aim(target)
+        };
+        self.tap(fire);
+    }
+
+    /// Messages on the screen of a player since the last call.
+    fn messages(&mut self, player: usize) -> Vec<String> {
+        let effects = self.players[player].take_effects().into_iter();
+        let texts = effects.filter_map(|effect| match effect.kind() {
+            EffectKind::Message(text) => Some(text.clone()),
+            _ => None,
+        });
+        texts.collect()
+    }
+}
+
+/// The first player is on the range with a weapon.
+fn on_range(weapon: &str, network: Network, players: usize) -> Game {
+    let mut game = Game::new(MAP, network, players);
+    let x = match weapon {
+        "pistol" => 0.4,
+        "shotgun" => 1.3,
+        "crowbar" => 2.2,
+        "grenade" => 3.1,
+        _ => panic!("no rack for {weapon}"),
+    };
+    game.walk(vec3(x, 3.2, 0.0));
+    game.press(vec3(x, 2.1, 1.35));
+    game.stand(0.3);
+    assert_eq!(game.players[0].weapon(), Some(weapon));
+    game.walk(vec3(1.6, 4.4, 0.0));
+    game.walk(RANGE);
+    game.stand(0.5);
+    game
+}
+
+#[test]
+fn a_key_of_the_game_empties_the_hands() {
+    let mut game = on_range("pistol", Network::default(), 2);
+    game.players[1].hold(&["put-away"]);
+    game.stand(0.2);
+    assert_eq!(game.players[0].weapon(), Some("pistol"));
+    game.players[0].hold(&["put-away"]);
+    game.stand(0.2);
+    assert_eq!(game.players[0].weapon(), None);
+}
+
+/// Alone, and with 100 ms there and back.
+fn networks() -> [Network; 2] {
+    [0, 50].map(|delay| Network::with_faults(Duration::from_millis(delay), 0))
+}
+
+#[test]
+fn guns_break_things_on_the_range_and_the_target_tells_the_damage() {
+    networks().into_iter().for_each(try_guns);
+}
+
+fn try_guns(network: Network) {
+    let mut game = on_range("pistol", network.clone(), 1);
+    assert!(!game.is_broken("range-glass"));
+    game.fire(vec3(-5.4, 7.5, 0.9));
+    game.stand(0.5);
+    assert!(game.is_broken("range-glass"));
+    game.fire(TARGET);
+    game.stand(0.5);
+    assert_eq!(game.messages(0), ["Target: 8"]);
+
+    let mut game = on_range("shotgun", network, 1);
+    assert!(!game.is_broken("range-stone"));
+    game.fire(vec3(-5.0, 6.0, 0.5));
+    game.stand(1.0);
+    assert!(game.is_broken("range-stone"));
+    game.messages(0);
+    // From close by, where all pellets hit.
+    game.walk(vec3(1.6, 4.4, 0.0));
+    game.walk(vec3(-5.1, 4.4, 0.0));
+    game.walk(vec3(-5.1, 6.4, 0.0));
+    game.stand(0.5);
+    game.fire(TARGET);
+    game.stand(0.5);
+    assert_eq!(game.messages(0), ["Target: 40"]);
+}
+
+#[test]
+fn a_crowbar_breaks_what_is_close() {
+    networks().into_iter().for_each(try_crowbar);
+}
+
+fn try_crowbar(network: Network) {
+    let mut game = on_range("crowbar", network, 1);
+    game.walk(vec3(-4.4, 6.8, 0.0));
+    game.walk(vec3(-4.7, 7.6, 0.0));
+    game.stand(0.5);
+    assert!(!game.is_broken("range-glass"));
+    game.fire(vec3(-5.4, 7.6, 1.2));
+    game.stand(0.5);
+    assert!(game.is_broken("range-glass") && !game.is_broken("range-wood"));
+}
+
+#[test]
+fn a_grenade_breaks_things_on_the_range_and_hits_the_target() {
+    networks().into_iter().for_each(try_grenade);
+}
+
+fn try_grenade(network: Network) {
+    let mut game = on_range("grenade", network, 1);
+    game.fire(TARGET);
+    game.stand(2.0);
+    let names = ["range-wood", "range-glass", "range-metal", "range-stone"];
+    assert!(!names.iter().any(|name| game.is_broken(name)));
+    assert!(game.messages(0).is_empty());
+    game.stand(1.5);
+    assert!(names.iter().any(|name| game.is_broken(name)));
+    assert!(game.moved("range-crate") > 0.05);
+    let messages = game.messages(0);
+    let [message] = &messages[..] else {
+        panic!("{messages:?}");
+    };
+    let damage = message.strip_prefix("Target: ").unwrap();
+    assert!((1..=100).contains(&damage.parse::<u32>().unwrap()));
+}
+
+#[test]
+fn every_weapon_fires_with_the_click_on_a_slow_connection() {
+    let [_, slow] = networks();
+    for (weapon, left) in [
+        ("pistol", 16),
+        ("shotgun", 7),
+        ("crowbar", 0),
+        ("grenade", 4),
+    ] {
+        let mut game = on_range(weapon, slow.clone(), 1);
+        let gun = |game: &Game| game.players[0].gun().unwrap().gun;
+        let ready = gun(&game).ready;
+        game.step_first(Command {
+            fire: true,
+            ..Command::default()
+        });
+        assert_ne!(gun(&game).ready, ready, "{weapon}");
+        assert_eq!(gun(&game).magazine, left, "{weapon}");
+        game.stand(0.3);
+        // The server agrees.
+        assert_ne!(gun(&game).ready, ready, "{weapon}");
+        assert_eq!(gun(&game).magazine, left, "{weapon}");
+    }
+}
+
+#[test]
+fn a_shot_at_another_player_is_told_with_a_slow_connection() {
+    let network = Network::with_faults(Duration::from_millis(50), 0);
+    let mut game = on_range("pistol", network, 2);
+    // The other one is still where they started, at the far end.
+    let other = game.players[0].figures(game.now)[0].position;
+    assert!(other.distance(vec3(12.6, 7.0, 0.0)) < 0.1, "{other}");
+    game.fire(other + Vec3::Z * 1.1);
+    game.stand(0.5);
+    assert_eq!(game.messages(0), ["Player, chest: 8"]);
+    assert!(game.messages(1).is_empty());
+}
