@@ -176,9 +176,9 @@ impl Table {
             ui.ctx().request_repaint();
         }
         let is_open = title.is_empty() || self.header(ui, id, title);
-        for (i, row) in rows.iter().enumerate() {
+        for row in rows {
             self.follow(ui, row);
-            let has_focus = is_open && self.row(ui, open, id, i, row);
+            let has_focus = is_open && self.row(ui, open, id, row);
             self.settle(ui, row, has_focus);
         }
         if is_open {

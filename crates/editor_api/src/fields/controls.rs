@@ -12,11 +12,11 @@ use egui::text::CCursorRange;
 use egui::{
     Align, Button, Checkbox, Color32, ComboBox, CursorIcon, Event, Id, Key, Label, Layout, Margin,
     Modifiers, MouseWheelUnit, PopupCloseBehavior, Rect, Response, RichText, Role as Kind,
-    ScrollArea, Sense, Shape, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use world::{Meaning, Property, Role, Value};
 
-const HEIGHT: f32 = 22.0;
+const HEIGHT: f32 = 24.0;
 const GAP: f32 = 4.0;
 /// The column with the names gets this share of the width.
 const NAMES: f32 = 0.36;
@@ -83,9 +83,8 @@ impl Table {
     }
 
     /// Returns whether one of its fields has the focus.
-    pub(super) fn row(&mut self, ui: &mut Ui, open: &Open, id: &str, i: usize, row: &Row) -> bool {
+    pub(super) fn row(&mut self, ui: &mut Ui, open: &Open, id: &str, row: &Row) -> bool {
         let property = row.property;
-        let stripe = ui.painter().add(Shape::Noop);
         let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
         let left = ui.cursor().left();
         let width = ui.available_width();
@@ -93,7 +92,6 @@ impl Table {
         let value_width = (width - name_width - RESET_WIDTH - 2.0 * GAP).max(40.0);
 
         let (_, line) = ui.allocate_space(vec2(width, HEIGHT));
-        let top = line.top();
         let at = |x: f32, width: f32| {
             Rect::from_min_size(pos2(left + x, line.top()), vec2(width, HEIGHT))
         };
@@ -136,12 +134,10 @@ impl Table {
             });
             ui.add_space(3.0);
         }
-        if i % 2 == 1 {
-            let place = line.with_min_y(top).with_max_y(ui.cursor().top());
-            let color = ui.visuals().faint_bg_color;
-            ui.painter()
-                .set(stripe, Shape::rect_filled(place, 0.0, color));
-        }
+        let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+        let line = egui::Stroke::new(1.0, color.gamma_multiply(0.6));
+        let end = ui.cursor().top();
+        ui.painter().hline(left..=left + width, end - 0.5, line);
         ui.spacing_mut().item_spacing.y = gap;
         has_focus
     }
@@ -149,9 +145,7 @@ impl Table {
     /// The first column. People can drag it if it is a number.
     fn name(&mut self, ui: &mut Ui, row: &Row) {
         let name = &row.property.name;
-        // Those with their default stand back.
-        let is_set = row.value.is_some() || row.is_mixed;
-        let color = match is_set {
+        let color = match self.is_set(row) {
             true => ui.visuals().strong_text_color(),
             false => ui.visuals().weak_text_color(),
         };
@@ -330,11 +324,13 @@ impl Table {
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
 
         let mut parts = self.parts(row);
+        let faint = (!self.is_set(row)).then(|| ui.visuals().weak_text_color());
         let hint = if row.is_mixed { MIXED } else { "" };
         let mut field = TextEdit::singleline(&mut parts[part])
             .id(id)
             .hint_text(RichText::new(hint).weak())
             .desired_width(f32::INFINITY)
+            .text_color_opt(faint)
             .margin(Margin::symmetric(4, 2));
         let unit = property.allows.unit.as_deref();
         if let (Value::Number(_), Some(unit)) = (&property.default, unit) {
@@ -344,8 +340,8 @@ impl Table {
             let by = step(property, row.value.unwrap_or_default());
             let how = match is_number {
                 true => format!(
-                    "Press Up or Down, or turn the mouse wheel, to change it by {by}. With \
-                     Shift it is ten times that, and with Ctrl a tenth. Click it first."
+                    "Click it, then press Up or Down or turn the mouse wheel to change it by \
+                     {by}. Shift makes that ten times as much, and Ctrl a tenth."
                 ),
                 false => "Enter writes it, and Escape takes back what you typed.".into(),
             };
@@ -481,7 +477,7 @@ impl Table {
             None => text.into(),
         };
         let mut new = None;
-        let list = list(ui, &shown).show_ui(ui, |ui| {
+        let list = list(ui, &shown, self.is_set(row)).show_ui(ui, |ui| {
             for choice in choices {
                 let is_chosen = !is_unclear && choice.name == text;
                 let line = ui.selectable_label(is_chosen, title(choice));
@@ -510,6 +506,11 @@ impl Table {
         self.see(&button, row, "value").0
     }
 
+    /// Those with their default stand back.
+    fn is_set(&self, row: &Row) -> bool {
+        row.value.is_some() || row.is_mixed || self.has_draft(row)
+    }
+
     fn has_draft(&self, row: &Row) -> bool {
         let draft = self.drafts.get(&row.property.name);
         draft.is_some_and(|draft| !draft.parts.is_empty())
@@ -529,7 +530,7 @@ impl Table {
             _ => text,
         };
         let mut is_new = false;
-        let list = list(ui, shown).show_ui(ui, |ui| {
+        let list = list(ui, shown, self.is_set(row)).show_ui(ui, |ui| {
             self.search(ui, names, |ui, name| {
                 let mut is_linked = linked.contains(&name);
                 let line = ui.checkbox(&mut is_linked, name);
@@ -560,7 +561,7 @@ impl Table {
             name => name,
         };
         let mut new = None;
-        let list = list(ui, shown).show_ui(ui, |ui| {
+        let list = list(ui, shown, self.is_set(row)).show_ui(ui, |ui| {
             let none = ui.selectable_label(!is_unclear && text.is_empty(), "None");
             if none.on_hover_text("Click to refer to nothing").clicked() {
                 new = Some("");
@@ -652,9 +653,13 @@ fn select_all(ui: &Ui, field: Id, text: &str) {
 
 /// Looks like a button, as wide as the column. It stays open for a search and for more
 /// than one tick.
-fn list<'a>(ui: &Ui, shown: &str) -> ComboBox<'a> {
+fn list<'a>(ui: &Ui, shown: &str, is_set: bool) -> ComboBox<'a> {
+    let mut text = RichText::new(shown);
+    if !is_set {
+        text = text.weak();
+    }
     ComboBox::from_id_salt("list")
-        .selected_text(shown.to_owned())
+        .selected_text(text)
         .width(ui.available_width())
         .height(LIST_HEIGHT)
         .truncate()

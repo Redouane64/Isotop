@@ -439,10 +439,10 @@ fn tab_goes_through_all_rows_and_brings_them_into_view() {
     assert_eq!([0, 1, 2].map(|part| at("tint", part)), [8, 9, 10].map(Some));
     assert_eq!(at("note", 0), Some(11));
 
-    let last = stops
-        .iter()
-        .position(|stop| *stop == Some(Window::id("note", 0)));
-    for _ in stops.len()..=last.unwrap() + 13 {
+    // Around again to the last one.
+    let mut tries = 0..20;
+    while window.focused() != Some(Window::id("note", 0)) {
+        tries.next().expect("Tab doesn't come around");
         window.press(Key::Tab);
         window.wait(3);
     }
