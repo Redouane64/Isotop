@@ -14,8 +14,9 @@ use animations::{Act, Acts};
 use effects::Effects;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
+use game_shared::seen::{Seen, between};
 use game_shared::{
-    Figure, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
+    Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
@@ -64,6 +65,10 @@ const MAX_QUEUE: usize = 16;
 const CREDIT_PER_TICK: u32 = 102;
 const COMMAND_COST: u32 = 100;
 const MAX_CREDIT: u32 = 8 * COMMAND_COST;
+/// Snapshots after which to forget where a player was. One more than the time that a
+/// shot can go back, because both ends count.
+const REMEMBERED: usize =
+    (MAX_REWIND * TICKS_PER_SECOND as f64) as usize / TICKS_PER_SNAPSHOT as usize + 1;
 /// A real client stops long before it is this many commands ahead, which is 10
 /// seconds.
 const MAX_AHEAD: u32 = 10 * TICKS_PER_SECOND;
@@ -155,16 +160,23 @@ struct Player {
     /// What the player pressed and still holds.
     using: Option<EntityId>,
     /// Commands that have arrived but not run, oldest first.
-    queue: VecDeque<(u32, Command)>,
+    queue: VecDeque<(u32, Given)>,
     last_received: u32,
     last_run: u32,
+    /// The moment at which this player saw the others at the last command that ran, in
+    /// seconds.
+    view: f64,
     credit: u32,
     last_heard: Duration,
     /// Input has arrived.
     playing: bool,
     inputs: Allowance,
+    /// How others saw this player in the last snapshots, oldest first.
+    track: VecDeque<Seen>,
     /// `None` until the first snapshot.
-    seen: Option<Seen>,
+    gait: Option<Gait>,
+    /// As in `Other`.
+    jumps: u8,
     /// What the player does on top of moving. It begins with a snapshot, because
     /// clients know nothing about the ticks in between.
     acts: Acts,
@@ -172,17 +184,6 @@ struct Player {
     /// What everyone holds.
     items: Told<Vec<(u8, Item)>>,
     music: Told<Option<Track>>,
-}
-
-/// A player as others see them, since the last snapshot.
-#[derive(Clone)]
-struct Seen {
-    position: Vec3,
-    yaw: Angle,
-    ducked: bool,
-    /// The mover under the player, and where that was.
-    riding: Option<(usize, Vec3)>,
-    gait: Gait,
 }
 
 /// What a line hit first.
@@ -286,15 +287,19 @@ impl Server {
     /// between, so this is also what decides about shots.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
+        self.figures_at(time, |_| Vec3::ZERO)
+    }
+
+    fn figures_at(
+        &self,
+        time: f64,
+        carried: impl Fn(&Seen) -> Vec3,
+    ) -> impl Iterator<Item = (PlayerId, Figure)> {
         self.players.iter().flatten().filter_map(move |player| {
-            let seen = player.seen.as_ref()?;
             let figure = Figure {
-                position: seen.position,
-                yaw: seen.yaw.radians(),
-                ducked: seen.ducked,
-                animations: seen.gait.animations().playing(time),
                 acting: player.acts.at(self.body.animations(), time),
                 item: self.world.held(player.id).cloned(),
+                ..between(&player.track, time, &carried)?
             };
             Some((player.id, figure))
         })
@@ -308,7 +313,35 @@ impl Server {
         to: Vec3,
         except: Option<PlayerId>,
     ) -> Option<PlayerHit> {
-        let others = self.figures().filter(|(id, _)| Some(*id) != except);
+        self.trace_figures(self.figures(), from, to, except)
+    }
+
+    /// The same, but with the others where this player saw them at the last command
+    /// that ran, at most `MAX_REWIND` ago. So a shot hits what the player aimed at,
+    /// however long packets take. `None` also if there is no such player.
+    pub fn trace_players_as_seen_by(
+        &self,
+        player: PlayerId,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<PlayerHit> {
+        let mut players = self.players.iter().flatten();
+        let view = players.find(|p| p.id == player)?.view;
+        // Clients show movers where they are when the command runs, and those on
+        // them there too.
+        let place = |mover| self.movers.place(mover).unwrap_or_default();
+        let figures = self.figures_at(view, |seen| seen.carried(place));
+        self.trace_figures(figures, from, to, Some(player))
+    }
+
+    fn trace_figures(
+        &self,
+        figures: impl Iterator<Item = (PlayerId, Figure)>,
+        from: Vec3,
+        to: Vec3,
+        except: Option<PlayerId>,
+    ) -> Option<PlayerHit> {
+        let others = figures.filter(|(id, _)| Some(*id) != except);
         let hits = others.filter_map(|(player, figure)| {
             let hit = self.body.trace(&figure, from, to)?;
             Some(PlayerHit { player, hit })
@@ -523,11 +556,15 @@ impl Server {
             queue: VecDeque::new(),
             last_received: 0,
             last_run: 0,
+            view: tick_time(self.tick),
             credit: 0,
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
-            seen: None,
+            track: VecDeque::new(),
+            gait: None,
+            // Others may still remember who had this place before.
+            jumps: (self.joined % 4) as u8,
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
@@ -638,7 +675,7 @@ impl Server {
                 .collect();
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             while player.credit >= COMMAND_COST
-                && let Some((number, command)) = player.queue.pop_front()
+                && let Some((number, Given { command, view })) = player.queue.pop_front()
             {
                 player.credit -= COMMAND_COST;
                 self.physics.borrow().move_player(
@@ -648,6 +685,7 @@ impl Server {
                     TICK_SECONDS,
                 );
                 player.last_run = number;
+                player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
                 player.walk = [command.forward, command.side];
                 player.fire = command.fire;
@@ -656,6 +694,7 @@ impl Server {
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
                 player.state = PlayerState::at(self.spawns[0].position);
+                player.jumps = (player.jumps + 1) % 4;
             }
             self.players[index] = Some(player);
         }
@@ -807,24 +846,36 @@ impl Server {
             let footing = Footing::find(physics.as_ref(), state, &others);
             let riding = physics.ridden(state);
             let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
-            let gait = match &player.seen {
-                Some(last) => {
+            let gait = match (&player.gait, player.track.back()) {
+                (Some(gait), Some(last)) => {
                     let carried = match (last.riding, riding) {
                         (Some((a, from)), Some((b, to))) if a == b => to - from,
                         _ => Vec3::ZERO,
                     };
-                    let by = state.position - last.position - carried;
-                    last.gait.next(footing, state.ducked, by, player.yaw, time)
+                    let by = state.position - last.player.position - carried;
+                    gait.next(footing, state.ducked, by, player.yaw, time)
                 }
-                None => Gait::new(self.body.animations(), footing, state.ducked, time),
+                _ => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
-            player.seen = Some(Seen {
-                position: state.position,
-                yaw: Angle::new(player.yaw),
-                ducked: state.ducked,
+            if player.track.len() == REMEMBERED {
+                player.track.pop_front();
+            }
+            player.track.push_back(Seen {
+                time,
+                player: Other {
+                    id: index as u8,
+                    position: state.position,
+                    yaw: Angle::new(player.yaw),
+                    pitch: Angle::new(player.pitch),
+                    ducked: state.ducked,
+                    jumps: player.jumps,
+                    riding: riding.map(|(mover, _)| mover as u16),
+                    stride: gait.stride(),
+                },
                 riding,
-                gait,
+                animations: gait.animations().clone(),
             });
+            player.gait = Some(gait);
         }
     }
 
@@ -833,20 +884,8 @@ impl Server {
         let everyone: Vec<Other> = self
             .players
             .iter()
-            .enumerate()
-            .filter_map(|(id, p)| {
-                let p = p.as_ref()?;
-                let seen = p.seen.as_ref()?;
-                Some(Other {
-                    id: id as u8,
-                    position: seen.position,
-                    yaw: seen.yaw,
-                    pitch: Angle::new(p.pitch),
-                    ducked: seen.ducked,
-                    riding: seen.riding.map(|(mover, _)| mover as u16),
-                    stride: seen.gait.stride(),
-                })
-            })
+            .flatten()
+            .filter_map(|player| Some(player.track.back()?.player))
             .collect();
         let motions = self.movers.news(self.tick);
         let presses = self.movers.presses(self.tick, &self.world);
@@ -1051,19 +1090,19 @@ impl Player {
     }
 
     /// Takes the commands that have not been seen yet.
-    fn accept(&mut self, last: u32, commands: Vec<Command>) -> Result<(), Dropped> {
+    fn accept(&mut self, last: u32, commands: Vec<Given>) -> Result<(), Dropped> {
         // Taking such a number would make the player ignore all later commands.
         if last > self.last_run.saturating_add(MAX_AHEAD) {
             return Err(Dropped::Impossible);
         }
         let count = commands.len() as u32;
-        for (i, command) in (0..count).zip(commands) {
+        for (i, given) in (0..count).zip(commands) {
             let Some(number) = last.checked_sub(count - 1 - i) else {
                 continue;
             };
             if number > self.last_received && self.queue.len() < MAX_QUEUE {
                 self.last_received = number;
-                self.queue.push_back((number, command));
+                self.queue.push_back((number, given));
             }
         }
         Ok(())

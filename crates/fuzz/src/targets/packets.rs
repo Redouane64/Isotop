@@ -110,6 +110,14 @@ pub fn command() -> Command {
     }
 }
 
+pub fn given() -> Given {
+    let view = Moment::new(1.0);
+    Given {
+        command: command(),
+        view,
+    }
+}
+
 pub fn to_server() -> Vec<ToServer> {
     vec![
         ToServer::Hello { nonce: 7 },
@@ -117,12 +125,12 @@ pub fn to_server() -> Vec<ToServer> {
         ToServer::Input {
             session: 5,
             last: 3,
-            commands: vec![command(); 3],
+            commands: vec![given(); 3],
         },
         ToServer::Input {
             session: 5,
             last: 19,
-            commands: vec![command(); MAX_COMMANDS],
+            commands: vec![given(); MAX_COMMANDS],
         },
         ToServer::Bye { session: 5 },
     ]
@@ -142,6 +150,7 @@ pub fn to_client() -> Vec<ToClient> {
                     yaw: Angle::new(3.0),
                     pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
+                    jumps: id % 4,
                     riding: (id % 3 == 0).then_some(0),
                     stride: Stride::default(),
                 })

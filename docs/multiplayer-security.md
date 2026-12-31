@@ -52,7 +52,18 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 - **Memory is fixed.** The limits on cookies, handshakes, greetings and joins use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
+- **Going back in time** for a shot is limited to half a second, and never goes forward: see [Shots at what a player saw](#shots-at-what-a-player-saw).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
+
+## Shots at what a player saw
+
+Players see others a moment in the past: as long as packets take there and back, and 0.1 seconds more. So that a shot hits what they aimed at, `Server::trace_players_as_seen_by` puts everyone else back where that player saw them.
+
+- **The client says when that was,** because only it knows which snapshots arrived and how its clock follows them. Each command carries the moment that was on the screen before it. That takes one byte for each command in a packet, and one more for the packet.
+- **The server remembers** where everyone was in the snapshots of the last half second, and calculates the places in between with the same code as the client. Nobody is hit halfway between two places when they were put somewhere at once, and whoever left the game is forgotten. This took about 0.15 µs for each player and snapshot on our shared test machine.
+- **It reaches half a second back.** That is enough for packets that take 0.35 seconds there and back. With a slower connection, players have to aim ahead of whoever moves.
+- **Whoever is hit** may have just reached cover: with 100 ms there and back, the shooter still sees them where they were 0.2 seconds ago. This is the price for shots that hit what they are aimed at.
+- **A changed client** can choose any moment in that half second, for each shot. It can hit someone who took cover up to half a second ago, as a player with a slow connection can. It cannot choose where anyone was.
 
 ## What the log says
 

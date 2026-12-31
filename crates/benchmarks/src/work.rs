@@ -12,8 +12,10 @@ use game_client::session::Session;
 use game_client::view::View;
 use game_server::{Config, Server};
 use game_shared::gait::{IDLE, Stride};
-use game_shared::protocol::{Angle, MAX_PLAYERS, Other, Snapshot, ToClient, ToServer};
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
+use game_shared::protocol::{
+    Angle, Given, MAX_PLAYERS, Moment, Other, Snapshot, ToClient, ToServer,
+};
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
 use glam::Vec3;
 use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
@@ -170,7 +172,12 @@ pub fn messages() -> Box<dyn FnMut()> {
     let input = ToServer::Input {
         session: 7,
         last: 100,
-        commands: (0..8).map(|tick| command(1, tick)).collect(),
+        commands: (0..8)
+            .map(|tick| Given {
+                command: command(1, tick),
+                view: Moment::new(tick_time(tick)),
+            })
+            .collect(),
     };
     let snapshot = ToClient::Snapshot {
         session: 7,
@@ -188,6 +195,7 @@ pub fn messages() -> Box<dyn FnMut()> {
                     yaw: Angle::new(1.0),
                     pitch: Angle::new(0.5),
                     ducked: id % 2 == 0,
+                    jumps: 0,
                     riding: None,
                     stride: Stride::default(),
                 })

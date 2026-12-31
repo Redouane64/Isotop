@@ -5,6 +5,7 @@
 
 pub mod gait;
 pub mod protocol;
+pub mod seen;
 
 use animations::Acting;
 use assets::Playing;
@@ -19,6 +20,8 @@ pub const TICKS_PER_SECOND: u32 = 60;
 /// The server tells about the world after each of these.
 pub const TICKS_PER_SNAPSHOT: u32 = 2;
 pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
+/// How far back in time the server goes for a shot, in seconds.
+pub const MAX_REWIND: f64 = 0.5;
 /// How far from their eyes players can use things, in metres.
 pub const USE_REACH: f32 = 2.0;
 pub const DEFAULT_PORT: u16 = 27500;

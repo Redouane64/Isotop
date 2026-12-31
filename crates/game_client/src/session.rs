@@ -18,14 +18,14 @@ use crate::scene::Figure;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
+use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::Vec3;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
-use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched, carried_place};
+use physics_api::{Bounds, Command, Physics, PlayerState, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
-use std::f32::consts::{PI, TAU};
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -121,6 +121,8 @@ struct World {
     snapshot_tick: u32,
     /// The server's clock minus ours, in seconds.
     clock: f64,
+    /// The moment at which the others were shown last, by the server's clock.
+    shown: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
     sounds: News<world::Sound>,
@@ -143,7 +145,7 @@ struct World {
 
 struct Sent {
     number: u32,
-    command: Command,
+    given: Given,
     at: Duration,
 }
 
@@ -191,29 +193,6 @@ struct Predicted {
 
 /// Where another player was.
 type Track = VecDeque<Seen>;
-
-struct Seen {
-    /// By the server's clock, in seconds.
-    time: f64,
-    player: Other,
-    /// The mover under the player, and where that was.
-    riding: Option<(usize, Vec3)>,
-    /// How the player got here.
-    animations: Animations,
-}
-
-impl Seen {
-    /// How far the mover has taken the player since, unless it was or is hidden.
-    fn carried(&self, place: impl Fn(usize) -> Vec3) -> Vec3 {
-        let gone = Motion::gone().end();
-        match self.riding {
-            Some((mover, before)) if before != gone && place(mover) != gone => {
-                place(mover) - before
-            }
-            _ => Vec3::ZERO,
-        }
-    }
-}
 
 impl Session {
     pub fn new(
@@ -293,6 +272,7 @@ impl Session {
             return Err(SessionError::Lost);
         }
         let packets = world.run_ticks(now, command);
+        world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
         }
@@ -386,6 +366,7 @@ impl Session {
                     next_tick: now,
                     snapshot_tick: 0,
                     clock: 0.0,
+                    shown: 0.0,
                     others: BTreeMap::new(),
                     movers,
                     sounds: News::default(),
@@ -621,32 +602,9 @@ impl Session {
     }
 }
 
-/// A player at a time, between the two known ones around it. `movers`
-/// are where the movers are shown.
+/// Another player at a time. `movers` are where the movers are shown.
 fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
-    let after = track
-        .iter()
-        .position(|seen| seen.time > time)
-        .unwrap_or(track.len());
-    let a = track.get(after.saturating_sub(1))?;
-    let b = track.get(after).unwrap_or(a);
-    let share = if b.time > a.time {
-        ((time - a.time) / (b.time - a.time)).clamp(0.0, 1.0) as f32
-    } else {
-        0.0
-    };
-    // The short way around.
-    let (from, to) = (a.player.yaw.radians(), b.player.yaw.radians());
-    let turn = (to - from + PI).rem_euclid(TAU) - PI;
-    let shown = |seen: &Seen| seen.player.position + seen.carried(|mover| movers[mover]);
-    Some(Figure {
-        position: shown(a).lerp(shown(b), share),
-        yaw: from + turn * share,
-        ducked: a.player.ducked,
-        animations: b.animations.playing(time),
-        acting: Vec::new(),
-        item: None,
-    })
+    seen::between(track, time, |seen| seen.carried(|mover| movers[mover]))
 }
 
 /// Another player who carries something, and where they look.
@@ -749,9 +707,11 @@ impl World {
                 continue;
             };
             self.last_command += 1;
+            // The player aimed at what was on the screen before this command.
+            let view = Moment::new(self.shown);
             self.commands.push_back(Sent {
                 number: self.last_command,
-                command,
+                given: Given { command, view },
                 at: now,
             });
             let physics = self.physics.as_mut();
@@ -784,7 +744,7 @@ impl World {
                 .commands
                 .iter()
                 .skip(skip)
-                .map(|sent| sent.command)
+                .map(|sent| sent.given)
                 .collect(),
         }
     }
@@ -830,7 +790,7 @@ impl World {
             let physics = self.physics.as_mut();
             self.movers.advance(physics, sent.number, &mut state);
             self.physics
-                .move_player(&mut state, &sent.command, &obstacles, TICK_SECONDS);
+                .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
         }
         match &mut self.player {
             Some(player) => {

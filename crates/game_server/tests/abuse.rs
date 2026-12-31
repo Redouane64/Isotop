@@ -146,10 +146,12 @@ impl Client {
         self.last += 1;
         // Turning shows whether every command ran once and in order.
         let first = self.last.saturating_sub(MAX_COMMANDS as u32 - 1).max(1);
-        let commands = (first..=self.last).map(|number| Command {
-            forward: 127,
-            yaw: number as f32 * 0.05,
-            ..Command::default()
+        let commands = (first..=self.last).map(|number| {
+            given(Command {
+                forward: 127,
+                yaw: number as f32 * 0.05,
+                ..Command::default()
+            })
         });
         let input = ToServer::Input {
             session: self.session,
@@ -159,6 +161,11 @@ impl Client {
         self.history.push(input.clone());
         input
     }
+}
+
+fn given(command: Command) -> Given {
+    let view = Moment::default();
+    Given { command, view }
 }
 
 #[test]
@@ -200,7 +207,7 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
             victim.send(&ToServer::Input {
                 session,
                 last: 500,
-                commands: vec![Command::default()],
+                commands: vec![given(Command::default())],
             });
         }
     };
@@ -357,7 +364,7 @@ fn impossible_and_excessive_inputs_do_not_stop_the_player() {
         player.send(&ToServer::Input {
             session: player.session,
             last: u32::MAX,
-            commands: vec![Command::default(); MAX_COMMANDS],
+            commands: vec![given(Command::default()); MAX_COMMANDS],
         });
         game.step();
     }
@@ -454,7 +461,7 @@ fn a_hundred_thousand_junk_packets_a_second_do_not_disconnect_players() {
     let input = ToServer::Input {
         session: 12345,
         last: 9,
-        commands: vec![Command::default(); 9],
+        commands: vec![given(Command::default()); 9],
     };
     let junk = [
         damaged,

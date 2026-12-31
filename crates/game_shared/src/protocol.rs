@@ -26,6 +26,7 @@
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
 //! every version, so that different versions can tell each other so.
 
+use crate::MAX_REWIND;
 use crate::gait::Stride;
 use animations::Act;
 use glam::Vec3;
@@ -69,7 +70,7 @@ pub enum ToServer {
         session: u64,
         /// The number of the last command. The ones before it count down.
         last: u32,
-        commands: Vec<Command>,
+        commands: Vec<Given>,
     },
     Bye {
         session: u64,
@@ -141,6 +142,41 @@ pub enum Refusal {
     Version,
 }
 
+/// A command, and what the player saw when giving it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Given {
+    pub command: Command,
+    /// The moment at which the other players were shown.
+    pub view: Moment,
+}
+
+/// A time of the server's clock in two bytes: in 512ths of a second, which start again
+/// every 128 seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moment(u16);
+
+impl Moment {
+    const PARTS: f64 = 512.0;
+
+    pub fn new(seconds: f64) -> Self {
+        Self((seconds * Self::PARTS).round() as i64 as u16)
+    }
+
+    /// In seconds. A client can say anything, so it is never later than `now`, nor
+    /// more than `MAX_REWIND` before.
+    pub fn seconds(self, now: f64) -> f64 {
+        let later = self.0.wrapping_sub(Self::new(now).0) as i16;
+        let parts = (now * Self::PARTS).round() + f64::from(later);
+        (parts / Self::PARTS).clamp(now - MAX_REWIND, now)
+    }
+
+    /// Up to an earlier one, or the most or least that fits.
+    fn since(self, earlier: Self) -> u8 {
+        let parts = self.0.wrapping_sub(earlier.0) as i16;
+        parts.clamp(0, u8::MAX.into()) as u8
+    }
+}
+
 /// The world as one player needs to know it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -181,6 +217,8 @@ pub struct Other {
     pub yaw: Angle,
     pub pitch: Angle,
     pub ducked: bool,
+    /// Goes up when the player is put somewhere at once, and starts again after 3.
+    pub jumps: u8,
     /// The mover this player stands on.
     pub riding: Option<u16>,
     pub stride: Stride,
@@ -447,8 +485,19 @@ impl ToServer {
             } => {
                 let w = Writer::new(INPUT).u64(*session).u32(*last);
                 let w = w.u8(commands.len() as u8);
+                // One byte reaches back half a second from the last one, and the server
+                // goes no further.
+                let w = match commands.split_last() {
+                    Some((last, before)) => {
+                        let w = w.u16(last.view.0);
+                        let before = before.iter();
+                        before.fold(w, |w, given| w.u8(last.view.since(given.view)))
+                    }
+                    None => w,
+                };
                 commands
                     .iter()
+                    .map(|given| given.command)
                     .fold(w, |w, c| {
                         w.u8(c.forward as u8)
                             .u8(c.side as u8)
@@ -489,12 +538,20 @@ impl ToServer {
             INPUT => {
                 let (session, last) = (r.u64()?, r.u32()?);
                 let count = r.count(MAX_COMMANDS)?;
+                let mut views = Vec::with_capacity(count);
+                if count > 0 {
+                    let last = r.u16()?;
+                    for _ in 1..count {
+                        views.push(Moment(last.wrapping_sub(r.u8()?.into())));
+                    }
+                    views.push(Moment(last));
+                }
                 let mut commands = Vec::with_capacity(count);
-                for _ in 0..count {
+                for view in views {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
                     let flags = r.flags(15)?;
-                    commands.push(Command {
+                    let command = Command {
                         forward,
                         side,
                         yaw,
@@ -503,7 +560,8 @@ impl ToServer {
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
                         fire: flags & 8 != 0,
-                    });
+                    };
+                    commands.push(Given { command, view });
                 }
                 Self::Input {
                     session,
@@ -550,7 +608,8 @@ impl ToClient {
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
                 let w = w.u8(snapshot.others.len() as u8);
                 let w = snapshot.others.iter().fold(w, |w, o| {
-                    let flags = u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1;
+                    let flags =
+                        u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1 | o.jumps << 2;
                     let w = w.u8(o.id).vec3(o.position).angle(o.yaw).angle(o.pitch);
                     let mut w = w.u8(flags);
                     w.0.extend(o.stride.to_bytes());
@@ -667,7 +726,7 @@ impl ToClient {
                 for _ in 0..count {
                     let (id, position) = (r.u8()?, r.vec3()?);
                     let (yaw, pitch) = (r.angle()?, r.angle()?);
-                    let flags = r.flags(3)?;
+                    let flags = r.flags(15)?;
                     let stride = Stride::from_bytes(r.array()?).ok_or(Invalid::Malformed)?;
                     others.push(Other {
                         id,
@@ -675,6 +734,7 @@ impl ToClient {
                         yaw,
                         pitch,
                         ducked: flags & 1 != 0,
+                        jumps: flags >> 2,
                         riding: (flags & 2 != 0).then(|| r.u16()).transpose()?,
                         stride,
                     });
@@ -814,6 +874,11 @@ impl ToClient {
 mod tests {
     use super::*;
 
+    fn given(command: Command) -> Given {
+        let view = Moment::new(3.0 + f64::from(command.side) / 60.0);
+        Given { command, view }
+    }
+
     fn command(n: u8) -> Command {
         Command {
             forward: -127,
@@ -834,7 +899,7 @@ mod tests {
             ToServer::Input {
                 session: u64::MAX,
                 last: 100,
-                commands: (0..MAX_COMMANDS as u8).map(command).collect(),
+                commands: (0..MAX_COMMANDS as u8).map(|n| given(command(n))).collect(),
             },
             ToServer::Bye { session: 3 },
         ]
@@ -847,6 +912,7 @@ mod tests {
             yaw: Angle::new(0.5),
             pitch: Angle::new(0.1),
             ducked: id % 2 == 0,
+            jumps: id % 4,
             riding: Some(u16::from(id)),
             stride: Stride::from_bytes([id % 7, id, 1, 2]).unwrap(),
         };
@@ -1074,6 +1140,43 @@ mod tests {
     }
 
     #[test]
+    fn a_moment_is_never_far_from_now() {
+        // Before and after the numbers start again.
+        for now in [0.7, 127.9, 128.1, 100_000.0] {
+            let told = |seconds: f64| now - Moment::new(now + seconds).seconds(now);
+            for back in [0.0, 0.1, 0.25, 0.499] {
+                assert!((told(-back) - back).abs() < 0.001, "{now} {back}");
+            }
+            for (made_up, back) in [(-0.6, 0.5), (-50.0, 0.5), (0.01, 0.0), (50.0, 0.0)] {
+                assert!((told(made_up) - back).abs() < 1e-9, "{now} {made_up}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_command_from_long_before_the_last_stays_old() {
+        let views = [-9.0, 0.02, 0.0].map(|away| Moment::new(128.0 + away));
+        let packet = ToServer::Input {
+            session: 1,
+            last: 3,
+            commands: views
+                .map(|view| Given {
+                    command: command(0),
+                    view,
+                })
+                .into(),
+        };
+        let Ok(ToServer::Input { commands, .. }) = ToServer::decode(&packet.encode()) else {
+            panic!("a good packet");
+        };
+        let back: Vec<f64> = commands
+            .iter()
+            .map(|given| 128.0 - given.view.seconds(128.0))
+            .collect();
+        assert_eq!(back, [255.0 / 512.0, 0.0, 0.0]);
+    }
+
+    #[test]
     fn answers_to_strangers_are_never_larger_than_the_question() {
         for message in &to_client()[..2] {
             assert!(message.encode().len() <= HELLO_SIZE);
@@ -1097,10 +1200,10 @@ mod tests {
             let packet = ToServer::Input {
                 session: 1,
                 last: 1,
-                commands: vec![Command {
+                commands: vec![given(Command {
                     yaw: bad,
                     ..command(0)
-                }],
+                })],
             };
             let result = ToServer::decode(&packet.encode());
             assert_eq!(result, Err(Invalid::Malformed));
@@ -1113,7 +1216,7 @@ mod tests {
             let packet = ToServer::Input {
                 session: 1,
                 last: 1,
-                commands: vec![command],
+                commands: vec![given(command)],
             };
             ToServer::decode(&packet.encode())
         };
