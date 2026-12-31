@@ -51,6 +51,8 @@ The engine calls `step` for everything that the player does, 60 times a second. 
 - The player's own game runs `step` at once, without waiting for the server, so that a key works without a delay. When the server says what really happened, the game goes back to the numbers from there and runs the steps since then again. A variable would count these twice.
 - All players who hold the item share the script and its variables.
 
+The numbers begin with their first values whenever a script gives the item to the player, also when they already hold the same one. In a [saved game](saves.md) and on the way to another map they stay.
+
 A value that never changes, such as the longest time, can be an ordinary `local` outside the functions.
 
 For the same reason, `step` must do the same thing each time it gets the same numbers and keys. `math.random` gives other numbers on the server than in the player's game. Leave chance to the script on the server that hears `told`.

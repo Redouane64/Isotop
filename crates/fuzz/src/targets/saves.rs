@@ -4,9 +4,11 @@
 //! Saved games: the files, and the worlds in them with everything that the engine puts
 //! into a map.
 
+use super::scripts::item_scripts;
 use crate::{Shape, Target};
-use game_server::{Config, Luggage, Server, Traveler, Traveling};
+use game_server::{Config, ItemLuggage, Luggage, Server, Traveler, Traveling};
 use game_shared::protocol::{ToClient, ToServer};
+use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
@@ -82,6 +84,18 @@ pub const SERVER: Target = Target {
                 threw: false,
                 late: 1,
             }),
+            item: Some(ItemLuggage {
+                item: "rifle".into(),
+                values: vec![("on".into(), 1.0), ("gone".into(), -2.5)],
+                tilt: Turn {
+                    up: 9.0,
+                    left: -9.0,
+                },
+                age: 100,
+                late: 2,
+                held: 1,
+                blocked: 2,
+            }),
             yaw: 1.0,
             pitch: 0.5,
             velocity: Vec3::X,
@@ -155,6 +169,8 @@ fn new_server() -> (Server, Connected) {
     let rifle = b"kind = 'bullets'\nmodel = 'rifle'\nmagazine = 5\nspare = 9\nreload_seconds = 1";
     let rifle = Weapon::read(rifle, 60).unwrap();
     server.set_weapons([("rifle".into(), rifle)].into());
+    let script = "state('on', 0) state('new', 3) function step() end";
+    server.set_item_scripts(item_scripts(&["rifle", "lamp"], script, &[]));
     (server, connected)
 }
 

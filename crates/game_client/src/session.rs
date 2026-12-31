@@ -486,6 +486,7 @@ impl Session {
                     tick,
                     items,
                     weapon,
+                    ..
                 },
                 Some(world),
             ) if session == world.session && tick >= world.items.0 => {

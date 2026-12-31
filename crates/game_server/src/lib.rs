@@ -8,6 +8,7 @@ mod arms;
 mod bursts;
 mod effects;
 mod flights;
+mod items;
 mod movers;
 mod saving;
 mod sight;
@@ -29,6 +30,7 @@ use game_shared::{
 };
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
+use item_scripts::{ItemScripts, ItemState};
 use map_api::Map;
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
@@ -54,6 +56,7 @@ use world::{
 };
 
 pub use arms::Luggage;
+pub use items::ItemLuggage;
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -217,10 +220,15 @@ struct Player {
     armed: Option<Armed>,
     /// How often `armed` changed. It starts again after 255.
     armings: u8,
+    /// Of what the player holds, if that has a script.
+    item: Option<ItemState>,
+    /// How often the player got or lost what they hold. It starts again after 255.
+    takings: u8,
 }
 
-/// What everyone holds, and the player's own weapon, as in `ToClient::Items`.
-type Held = (Vec<(u8, Item)>, Option<(String, u8)>);
+/// What everyone holds, the player's own weapon and `Player::takings`, as in
+/// `ToClient::Items`.
+type Held = (Vec<(u8, Item)>, Option<(String, u8)>, u8);
 
 /// What a line hit first.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -238,6 +246,7 @@ pub struct Server {
     sounds: Sounds,
     effects: Effects,
     arms: Arms,
+    item_scripts: ItemScripts,
     flights: Flights,
     bursts: Bursts,
     /// What shots at players can hit.
@@ -304,6 +313,7 @@ impl Server {
             sounds: Sounds::default(),
             effects: Effects::default(),
             arms: Arms::default(),
+            item_scripts: ItemScripts::default(),
             flights: Flights::default(),
             bursts: Bursts::default(),
             transport,
@@ -656,6 +666,7 @@ impl Server {
         });
         let luggage = newcomer.weapon.as_ref();
         let armed = luggage.and_then(|luggage| self.unpack(luggage, index as u8));
+        let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
         self.players[index] = Some(Player {
             id: newcomer.id,
             number: index as u8,
@@ -690,6 +701,8 @@ impl Server {
             music: Told::default(),
             armed,
             armings: 0,
+            item,
+            takings: 0,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
@@ -781,6 +794,8 @@ impl Server {
         self.bursts.step(self.tick, &self.world);
         self.act();
         self.hand_out_weapons();
+        self.hand_out_items();
+        self.item_scripts.begin(self.now);
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -798,7 +813,13 @@ impl Server {
             self.physics.borrow_mut().as_mut(),
             &mut players,
         );
-        for index in 0..self.players.len() {
+        let players = self.players.iter().enumerate();
+        let present = players.filter_map(|(index, player)| player.as_ref().map(|_| index));
+        let mut order: Vec<usize> = present.collect();
+        // Item scripts share their time, so everyone comes first in turn.
+        let first = self.tick as usize % order.len().max(1);
+        order.rotate_left(first);
+        for index in order {
             let Some(mut player) = self.players[index].take() else {
                 continue;
             };
@@ -845,6 +866,7 @@ impl Server {
                 player.actions.pressed |= actions & !player.actions_held;
                 player.actions_held = actions;
                 self.use_weapon(&mut player, &command);
+                self.use_item(&mut player, actions);
                 self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
@@ -1103,6 +1125,10 @@ impl Server {
                     carried: carried_by(&carried, id as u8),
                     doings: doings(&acts, id as u8, self.tick),
                     gun: player.armed.as_ref().map(|armed| armed.own),
+                    item: player.item.map(|state| OwnItem {
+                        state,
+                        taking: player.takings,
+                    }),
                 },
             };
             packets.push((player.address, message));
@@ -1153,13 +1179,16 @@ impl Server {
             let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
             let weapon = self.world.weapon(player.id);
             let weapon = weapon.map(|name| (name.into(), player.armings));
-            let news = player.items.news(self.tick, (held.collect(), weapon));
-            if let Some((items, weapon)) = news {
+            let news = player
+                .items
+                .news(self.tick, (held.collect(), weapon, player.takings));
+            if let Some((items, weapon, taking)) = news {
                 let message = ToClient::Items {
                     session: player.session,
                     tick: self.tick,
                     items,
                     weapon,
+                    taking,
                 };
                 packets.push((player.address, message));
             }

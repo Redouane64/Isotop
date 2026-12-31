@@ -8,6 +8,7 @@
 //! hostile side writes in what it was sent, as an attacker would.
 
 use super::packets::{command, given, to_client, to_server};
+use super::scripts::item_scripts;
 use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
@@ -46,6 +47,19 @@ const WEAPONS: [&str; 4] = [
     "kind = \"thrown\"\nmodel = \"a\"\nbounces = true\nspare = 90\nreload_seconds = 0.1\n\
      explosion = { after = 0.5, radius = 9, damage = 9 }",
 ];
+
+/// Of the item `a`, which comes with every weapon.
+const ITEM_SCRIPT: &str = "
+state('uses', 0)
+function step(now)
+	if pressed('flare') or held('open-map') then
+		set('uses', get('uses') + 1)
+		tilt(9, now % 90)
+		act('wave')
+		play_sound('click')
+		tell('used', get('uses'))
+	end
+end";
 
 /// Gives everyone a weapon.
 fn armer() -> EntityType {
@@ -168,6 +182,9 @@ fn run_server(input: &[u8]) -> bool {
         (number.to_string(), weapon)
     });
     server.set_weapons(weapons.collect());
+    let actions = ["flare", "open-map"].map(String::from);
+    server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
+    server.set_actions(actions);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {

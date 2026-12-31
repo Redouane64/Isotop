@@ -62,12 +62,13 @@ end
 The world goes on in the middle of a movement: doors, lifts, thrown things, timers, properties and the music. So does the player: place, speed, view, weapon and ammunition, what they hold, carry and pull, and the texts on their screen. The world waits until their map is loaded.
 
 - **Variables of a script are not saved**, only properties and what `keep` keeps. Use `state` for whatever an entity must remember. Its function `started` is not called again.
+- An [item script](item-scripts.md) goes on with its numbers, by their names. One that the script no longer has is left out, and a new one begins with its first value.
 - A weapon that the project no longer has is left out. If its magazine has become smaller, the rounds that don't fit are gone.
 - Sounds, flashes and messages that have begun are not repeated.
 
 ### Another map
 
-A map is always new when the player gets there, also the second time. The player takes along what they hold, their weapon with its ammunition, and everything kept with `keep`. To remember something about a map, such as an opened gate, keep it under a name of your own, and look at it in `started`.
+A map is always new when the player gets there, also the second time. The player takes along what they hold with the numbers of its [script](item-scripts.md), their weapon with its ammunition, and everything kept with `keep`. To remember something about a map, such as an opened gate, keep it under a name of your own, and look at it in `started`.
 
 The place is the name of an entity on the new map. With shapes, such as a mat or a lift, the player appears on top of them. An entity without shapes needs a property `place`:
 

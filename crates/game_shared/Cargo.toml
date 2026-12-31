@@ -13,6 +13,7 @@ layer = "rules"
 animations.workspace = true
 assets.workspace = true
 glam.workspace = true
+item_scripts.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
 siphasher.workspace = true

@@ -188,6 +188,7 @@ pub fn messages() -> Box<dyn FnMut()> {
             carried: Vec::new(),
             doings: Vec::new(),
             gun: None,
+            item: None,
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),
