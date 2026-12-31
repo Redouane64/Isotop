@@ -19,6 +19,7 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Open another map | Click it in the list |
+| Open a panel that a module adds | Tick it under **Panels**. The button is there only if a module adds one. |
 | Look at an entity | Click it in the list. That shows its properties, and moves the camera to it if it has shapes. |
 
 Undo refuses if the map was changed in another way since, such as in a text editor, so that this work is not lost.
@@ -29,9 +30,13 @@ The window can't build maps with the mouse yet, or change properties.
 
 `crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen.
 
+### Panels of modules
+
+A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They appear on the right, and change things only by asking for commands. The bottom of the window shows the result or the error of the last command, whichever button it came from.
+
 ### Why egui
 
-Games draw their menus and HUD with our own crate [`ui`](interface.md). The editor uses [egui](https://github.com/emilk/egui) through `crates/ui_egui`, which draws it with any of our renderers. Nothing else in the engine knows egui.
+Games draw their menus and HUD with our own crate [`ui`](interface.md). The editor uses [egui](https://github.com/emilk/egui) through `crates/ui_egui`, which draws it with any of our renderers. Besides that, only panels for the editor know egui.
 
 We built the same small window with both, with a map, a list of its entities and a form for their properties. The code is [in the history](https://github.com/Redouane64/Isotop/tree/2b9e774170987136df0954168ec8f60bbbaf74f1/samples/interface).
 

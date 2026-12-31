@@ -797,6 +797,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor_api"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "map_api",
+ "serde_json",
+]
+
+[[package]]
 name = "egui"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1437,6 +1446,7 @@ dependencies = [
  "commands",
  "content",
  "diagnostics",
+ "editor_api",
  "game_client",
  "game_server",
  "game_shared",

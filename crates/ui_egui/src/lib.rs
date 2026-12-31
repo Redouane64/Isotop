@@ -115,6 +115,11 @@ impl Egui {
         self.events.push(event);
     }
 
+    /// Whether keys go to a text field.
+    pub fn is_writing(&self) -> bool {
+        self.context.text_edit_focused()
+    }
+
     fn in_points(&self) -> Pos2 {
         self.pointer / self.scale
     }

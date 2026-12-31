@@ -4,13 +4,16 @@
 //! The window: a map in 3D that follows every change of its file, whoever makes
 //! it. `docs/editor.md` explains it to people.
 
+mod added;
 mod follow;
 mod look;
 
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
 use crate::serve::serve;
+use added::Added;
 use commands::{Call, Commands, Context, Error};
+use editor_api::{Open, Request};
 use follow::{News, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
@@ -70,6 +73,8 @@ struct Shown {
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
     map: Option<Arc<Map>>,
+    /// The version that `map` was read from.
+    map_revision: String,
     entity: Option<usize>,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
@@ -79,9 +84,12 @@ struct Shown {
     broken: Option<String>,
     /// Why the last thing that was asked for did not work.
     refused: Option<String>,
+    /// The last command, and what it answered.
+    result: Option<(String, String)>,
     warnings: Vec<String>,
     preparing: Option<&'static str>,
     agents: &'static str,
+    added: Added,
 }
 
 /// Lets agents connect, until it is dropped.
@@ -98,7 +106,9 @@ impl Drop for Agents {
 
 /// What someone asked for with a button.
 enum Ask {
+    /// A command that needs only the name of the map.
     Run(&'static str),
+    RunWith(Request),
     Open(String),
     LookAt(Bounds),
     LetAgentsConnect(bool),
@@ -137,14 +147,17 @@ impl Editor {
                 revision: String::new(),
                 lines: HashSet::new(),
                 map: None,
+                map_revision: String::new(),
                 entity: None,
                 changed: None,
                 steps: (0, 0),
                 broken: None,
                 refused: None,
+                result: None,
                 warnings: Vec::new(),
                 preparing: None,
                 agents: NO_AGENTS,
+                added: Added::new(registry.take().unwrap_or_default()),
             },
             scene: None,
             work: None,
@@ -210,6 +223,8 @@ impl Editor {
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
                     shown.map = Some(map);
+                    // Of a file that changed meanwhile, this is too old, so edits are refused.
+                    shown.map_revision = shown.revision.clone();
                     shown.entity = None;
                     shown.changed = changed;
                     shown.warnings = mistakes;
@@ -280,20 +295,28 @@ impl Editor {
         Ok(())
     }
 
+    fn run(&mut self, command: &str, input: Value) {
+        let call = Call {
+            command,
+            input,
+            confirmed: false,
+        };
+        match self.commands.run(&mut self.context, call) {
+            Ok(result) => self.shown.result = Some((command.into(), format!("{result:#}"))),
+            Err(error) => self.shown.refused = Some(error.to_string()),
+        }
+        self.checked_at = None;
+    }
+
     fn answer(&mut self, ask: Ask) -> AppResult<()> {
         self.shown.refused = None;
+        self.shown.result = None;
         match ask {
             Ask::Run(command) => {
                 let input = json!({ "folder": self.shown.project, "map": self.shown.name });
-                let call = Call {
-                    command,
-                    input,
-                    confirmed: false,
-                };
-                let result: Result<Value, Error> = self.commands.run(&mut self.context, call);
-                self.shown.refused = result.err().map(|error| error.to_string());
-                self.checked_at = None;
+                self.run(command, input);
             }
+            Ask::RunWith(Request { command, input }) => self.run(&command, input),
             Ask::Open(name) => {
                 self.work = None;
                 if let (Some(old), Some(renderer)) = (self.scene.take(), &mut self.renderer) {
@@ -362,7 +385,7 @@ impl App for Editor {
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
                 let has = |key| self.held.contains(&key);
-                if has(Key::Control) && !self.look.is_on {
+                if has(Key::Control) && !self.look.is_on && !self.egui.is_writing() {
                     let ask = match (key, has(Key::Shift)) {
                         (Key::Letter('Z'), false) => Some(UNDO),
                         (Key::Letter('Z'), true) | (Key::Letter('Y'), false) => Some(REDO),
@@ -436,7 +459,10 @@ impl App for Editor {
 impl Shown {
     fn panels(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         Panel::top("actions").show(ui, |ui| {
-            ui.horizontal(|ui| self.actions(ui, asks));
+            ui.horizontal(|ui| {
+                self.actions(ui, asks);
+                self.added.menu(ui);
+            });
         });
         Panel::bottom("state").show(ui, |ui| self.state(ui));
         Panel::left("lists").default_size(230.0).show(ui, |ui| {
@@ -453,6 +479,14 @@ impl Shown {
                 self.entities(ui, &map, asks);
             }
         });
+        let open = Open {
+            folder: &self.project,
+            map_name: &self.name,
+            map: self.map.as_deref(),
+            revision: &self.map_revision,
+        };
+        let requests = self.added.show(ui, &open);
+        asks.extend(requests.into_iter().map(Ask::RunWith));
     }
 
     fn actions(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -486,6 +520,12 @@ impl Shown {
     fn state(&self, ui: &mut egui::Ui) {
         for text in [&self.refused, &self.broken].into_iter().flatten() {
             ui.colored_label(ui.visuals().error_fg_color, text);
+        }
+        if let Some((command, result)) = &self.result {
+            ui.collapsing(format!("Result of {command}"), |ui| {
+                let text = ScrollArea::vertical().max_height(120.0);
+                text.show(ui, |ui| ui.label(result));
+            });
         }
         if !self.warnings.is_empty() {
             let title = format!("Warnings: {}", self.warnings.len());
