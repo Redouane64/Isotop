@@ -377,6 +377,7 @@ mod tests {
             revision: "1",
             entity_types: &types,
             groups: &[],
+            library: &(),
         };
         let mut tool = Place {
             chosen,
@@ -492,6 +493,7 @@ mod tests {
             revision: "",
             entity_types: &types,
             groups: &["groups/lamps/desk.group".into()],
+            library: &(),
         };
         let names = |search: &str| -> Vec<String> {
             let found = choices(&open, search).into_iter();
@@ -523,6 +525,7 @@ mod tests {
             revision: "1",
             entity_types: &types(),
             groups: &[],
+            library: &(),
         };
         let mut tool = Place {
             chosen: What::Group("groups/desk.group".into()),

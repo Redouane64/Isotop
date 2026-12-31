@@ -41,7 +41,7 @@ impl PaintTool {
         let hit = hits.first()?;
         let old = open.text.lines().nth(hit.line - 1)?;
         let shape = ShapeLine::new(old)?;
-        let new = shape.painted(self.side(hit), &self.shared.borrow().texture)?;
+        let new = shape.painted(self.side(hit), &self.shared.borrow().texture.get())?;
         let change = json!({ "line": hit.line, "remove": 1, "insert": [new] });
         (new != old).then(|| edit(open, change))
     }
@@ -78,7 +78,7 @@ impl Tool for PaintTool {
     }
 
     fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
-        self.shared.borrow_mut().choose_texture(ui, open);
+        self.shared.borrow().choose_texture(ui, open);
         ui.separator();
         ui.checkbox(&mut self.is_whole, "Whole shape");
     }

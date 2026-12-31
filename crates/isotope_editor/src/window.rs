@@ -9,6 +9,7 @@ mod flat;
 mod follow;
 mod links;
 mod look;
+mod pictures;
 mod play_menu;
 mod properties;
 mod question;
@@ -32,6 +33,7 @@ use map_api::{Entity, Map, Mover};
 use mcp::Question;
 use modules::Registry;
 use physics_api::PlayerState;
+use pictures::Pictures;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
 use play_menu::PlayMenu;
 use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
@@ -167,6 +169,7 @@ struct Shown {
     /// Whether someone tries out a map.
     is_playing: bool,
     play_menu: PlayMenu,
+    pictures: Pictures,
 }
 
 /// What modules add.
@@ -331,6 +334,7 @@ impl Editor {
                 agents: NO_AGENTS,
                 is_playing: false,
                 play_menu: PlayMenu::default(),
+                pictures: Pictures::default(),
             },
             scene: None,
             work: None,
@@ -408,6 +412,7 @@ impl Editor {
             self.keep();
         }
         is_new |= self.follow_trial();
+        is_new |= self.shown.pictures.follow();
         Ok(self.follow()? || is_new)
     }
 
@@ -700,6 +705,7 @@ impl Editor {
         self.docking = opened.docking;
         self.shown.maps.clear();
         self.shown.project = Some(project);
+        self.shown.pictures = Pictures::default();
         self.set_title(window);
         Ok(())
     }
@@ -909,6 +915,7 @@ impl App for Editor {
         let mut asked = self.agents.as_mut().and_then(|a| a.asked.as_mut());
         let camera = camera(look.eye, look.yaw, look.pitch);
         let overlay = self.egui.show(renderer, size, scale, now, |ui| {
+            shown.pictures.upload(ui.ctx());
             if shown.project.is_none() {
                 return shown.start_page(ui, &mut asks);
             }
@@ -933,6 +940,9 @@ impl App for Editor {
                 asked.show(ui, now);
             }
         })?;
+        if let Some(project) = &shown.project {
+            shown.pictures.go_on(&shown.workspace, project)?;
+        }
         let area = self.docking.has_2d_views.then(|| {
             let egui::Rect { min, max } = self.free;
             [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
@@ -974,14 +984,14 @@ impl App for Editor {
         }
         let checked = self.checked_at.unwrap_or(now);
         let mut rest = (checked + CHECK).saturating_sub(now);
-        if self.work.is_some() {
+        if self.is_loading() {
             rest = rest.min(CHECK_WORK);
         }
         Ok(self.egui.rest(now).map_or(rest, |due| rest.min(due)))
     }
 
     fn is_loading(&self) -> bool {
-        self.work.is_some()
+        self.work.is_some() || self.shown.pictures.is_loading()
     }
 }
 
@@ -1064,6 +1074,7 @@ impl Shown {
             revision: &self.map_revision,
             entity_types: &self.known.types,
             groups: &self.groups,
+            library: &self.pictures,
         }
     }
 

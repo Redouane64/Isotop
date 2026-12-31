@@ -354,3 +354,90 @@ fn a_map_of_a_package_is_only_changed_in_a_copy() {
     agent.done(&[&["create-map"], &arena[..], &["--lines", &lines]].concat());
     assert_eq!(edit().0, 0);
 }
+
+#[test]
+fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
+    let agent = Agent::new("installs-assets");
+    agent.create_game();
+    package(&agent, "props", "1.0.0", PROPS);
+    assert_eq!(install(&agent, "props").0, 0);
+    let map = format!(
+        "{MAP}box min 0 0 5  max 1 1 6  texture gone\n\
+         box min 0 0 7  max 1 1 8  texture gone\nentity music  track Theme\n"
+    );
+    write(&agent, "game/maps/start.map", &map);
+    write(&agent, "game/materials/ice.toml", "texture = \"frost\"\n");
+    write(&agent, "game/materials/bricks.toml", "texture = \"wall\"\n");
+    write(&agent, "game/textures/wall.png", "never read here");
+    write(&agent, "game/textures/notes.txt", "not a texture");
+    write(&agent, "game/sounds/bell.wav", "never read here");
+    write(&agent, "game/sounds/button.wav", "never read here");
+    write(&agent, "game/sounds/hum.wav", "never read here");
+    write(&agent, "game/scripts/bell.luau", "play_sound('bell')\n");
+    let animations = "[moves.run]\nevents = [{ at = 0, sound = \"steps\" }]\n";
+    write(&agent, "game/models/player.animations.toml", animations);
+
+    let list = |more: &[&str]| agent.done(&[&["list-assets", "--folder", "game"], more].concat());
+    let all = list(&[]);
+    let found = |kind: &str, name: &str| {
+        let mut assets = all["assets"].as_array().unwrap().iter();
+        let asset = assets.find(|asset| asset["kind"] == kind && asset["name"] == name);
+        let asset = asset.unwrap_or_else(|| panic!("no {kind} {name} in {all}"));
+        let text = |field: &str| asset[field].as_str().map(String::from);
+        (
+            text("file"),
+            text("package"),
+            asset["used"].as_bool().unwrap(),
+        )
+    };
+    let own = |file: &str, used| (Some(file.to_owned()), None, used);
+    let theirs = |file: &str, used| (Some(file.to_owned()), Some("props".to_owned()), used);
+    assert_eq!(
+        found("material", "bark"),
+        theirs("materials/bark.toml", true)
+    );
+    assert_eq!(found("material", "ice"), own("materials/ice.toml", false));
+    assert_eq!(found("texture", "wall"), own("textures/wall.png", true));
+    // By the material in the package.
+    assert_eq!(found("texture", "crate"), (None, None, true));
+    assert_eq!(found("texture", "metal"), (None, None, false));
+    // The package has the script that plays it.
+    assert_eq!(found("sound", "click"), theirs("sounds/click.wav", true));
+    assert_eq!(found("sound", "bell"), own("sounds/bell.wav", true));
+    // The game plays this one by itself.
+    assert_eq!(found("sound", "button"), own("sounds/button.wav", true));
+    assert_eq!(found("sound", "hum"), own("sounds/hum.wav", false));
+    assert_eq!(all["count"], all["assets"].as_array().unwrap().len());
+    assert!(!all.to_string().contains("notes"), "{all}");
+
+    let missing = json!([
+        { "kind": "music", "file": "music/Theme.ogg", "used_by": "maps/start.map", "line": 8 },
+        { "kind": "sound", "file": "sounds/steps.wav",
+          "used_by": "models/player.animations.toml", "line": null },
+        { "kind": "texture", "file": "textures/frost.png",
+          "used_by": "materials/ice.toml", "line": null },
+        { "kind": "texture", "file": "textures/gone.png", "used_by": "maps/start.map", "line": 6 },
+    ]);
+    assert_eq!(all["missing"], missing);
+    assert_eq!(all["mistakes"], json!([]));
+
+    let some = list(&["--kind", "sound", "--contains", "B", "--skip", "1"]);
+    assert_eq!(some["count"], 2);
+    let names = some["assets"].as_array().unwrap().iter();
+    assert_eq!(names.map(|a| &a["name"]).collect::<Vec<_>>(), ["button"]);
+    assert_eq!(some["missing"], json!([]));
+
+    write(&agent, "game/maps/broken.map", "isotope-map 1\nbax");
+    let mistake = &list(&[])["mistakes"][0];
+    assert_eq!(mistake["file"], "game/maps/broken.map");
+    assert_eq!(mistake["line"], 2);
+
+    for i in 0..1001 {
+        write(&agent, &format!("game/sounds/{i}.wav"), "");
+    }
+    let many = list(&["--kind", "sound"]);
+    assert_eq!(many["count"], 1005);
+    assert_eq!(many["assets"].as_array().unwrap().len(), 1000);
+    let (code, error) = agent.json(&["list-assets", "--folder", "gone"]);
+    assert_eq!((code, &error["error"]), (1, &json!("failed")), "{error}");
+}

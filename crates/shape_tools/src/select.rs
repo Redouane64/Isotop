@@ -495,6 +495,7 @@ mod tests {
             revision: text,
             entity_types: &EntityTypes::default(),
             groups: &[],
+            library: &(),
         })
     }
 

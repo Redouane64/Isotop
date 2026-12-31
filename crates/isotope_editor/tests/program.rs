@@ -1510,6 +1510,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "edit-map",
         "inspect-package",
         "install-package",
+        "list-assets",
         "list-commands",
         "list-entity-types",
         "list-groups",

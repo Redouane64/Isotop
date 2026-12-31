@@ -20,7 +20,7 @@ mod values;
 mod window_layout;
 mod workspace;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -358,11 +358,23 @@ impl Project {
     /// sorted. Names that start with a dot are left out. The project and each of its
     /// packages can have `max` files there.
     pub fn names_in(&self, folder_name: &str, max: usize) -> Result<Vec<String>, String> {
-        let mut names = BTreeSet::new();
+        Ok(self.files_in(folder_name, max)?.into_keys().collect())
+    }
+
+    /// The same, each with the package that it comes from, or `None` if it is the
+    /// project's own.
+    pub fn files_in(
+        &self,
+        folder_name: &str,
+        max: usize,
+    ) -> Result<BTreeMap<String, Option<&FolderName>>, String> {
+        let mut files = BTreeMap::new();
         for part in &self.parts {
-            names.extend(part.names_in(folder_name, max)?);
+            for name in part.names_in(folder_name, max)? {
+                files.entry(name).or_insert(part.package.as_ref());
+            }
         }
-        Ok(names.into_iter().collect())
+        Ok(files)
     }
 
     /// The package that a file comes from. `None` if it is the project's own, or if

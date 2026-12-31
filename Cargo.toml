@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 animations = { path = "crates/animations" }
+asset_browser = { path = "crates/asset_browser" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
 audio_mixer = { path = "crates/audio_mixer" }

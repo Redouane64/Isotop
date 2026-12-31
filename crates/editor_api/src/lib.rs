@@ -33,8 +33,10 @@
 //! panels.0.push(Box::new(Lamps));
 //! ```
 
+mod library;
 mod marks;
 
+pub use library::{ChosenTexture, Library, MapMaterial};
 pub use marks::{Mark, Thing, marks, place};
 
 use glam::Vec3;
@@ -164,6 +166,8 @@ pub struct Open<'a> {
     pub entity_types: &'a EntityTypes,
     /// The files of all groups in the project, such as groups/table.group.
     pub groups: &'a [String],
+    /// The materials and textures of the project, with pictures.
+    pub library: &'a dyn Library,
 }
 
 /// A command to run. One that needs confirmation is refused.
