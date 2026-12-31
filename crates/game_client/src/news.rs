@@ -39,6 +39,11 @@ impl<T> News<T> {
             self.known.pop_front();
         }
         self.known.push_back(id);
+        self.add(item);
+    }
+
+    /// Something that this client knew before the server.
+    pub fn add(&mut self, item: T) {
         if self.waiting.len() < WAITING {
             self.waiting.push(item);
         }

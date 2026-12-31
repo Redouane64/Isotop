@@ -193,10 +193,12 @@ struct Player {
     items: Told<Held>,
     music: Told<Option<Track>>,
     armed: Option<Armed>,
+    /// How often `armed` changed. It starts again after 255.
+    armings: u8,
 }
 
-/// What everyone holds, and the name of the player's own weapon.
-type Held = (Vec<(u8, Item)>, Option<String>);
+/// What everyone holds, and the player's own weapon, as in `ToClient::Items`.
+type Held = (Vec<(u8, Item)>, Option<(String, u8)>);
 
 /// What a line hit first.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -598,6 +600,7 @@ impl Server {
             items: Told::default(),
             music: Told::default(),
             armed: None,
+            armings: 0,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -980,11 +983,11 @@ impl Server {
                     usable: usable[id],
                     carried: carried_by(&carried, id as u8),
                     doings: doings(&acts, id as u8, self.tick),
-                    gun: player.armed.as_ref().map(|armed| armed.own(id as u8)),
+                    gun: player.armed.as_ref().map(|armed| armed.own),
                 },
             };
             packets.push((player.address, message));
-            let sounds = self.sounds.heard_at(player.state.eye());
+            let sounds = self.sounds.heard_by(player.id, player.state.eye());
             if !sounds.is_empty() {
                 let session = player.session;
                 packets.push((player.address, ToClient::Sounds { session, sounds }));
@@ -1019,7 +1022,8 @@ impl Server {
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
-            let weapon = self.world.weapon(player.id).map(Into::into);
+            let weapon = self.world.weapon(player.id);
+            let weapon = weapon.map(|name| (name.into(), player.armings));
             let news = player.items.news(self.tick, (held.collect(), weapon));
             if let Some((items, weapon)) = news {
                 let message = ToClient::Items {

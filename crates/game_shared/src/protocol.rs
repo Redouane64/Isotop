@@ -33,14 +33,14 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use weapons::Gun;
+use weapons::{Event, Gun, Weapon};
 use world::{
     Effect, EffectKind, Item, MAX_SOUNDS, Path, Projectile, ProjectileId, ScreenPlace, ScreenText,
     Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 15;
+pub const VERSION: u16 = 16;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -130,8 +130,8 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         items: Vec<(u8, Item)>,
-        /// The name of this player's own weapon.
-        weapon: Option<String>,
+        /// The name of this player's own weapon, and its `OwnGun::arming`.
+        weapon: Option<(String, u8)>,
     },
     /// What plays now. The one with the latest tick counts.
     Music {
@@ -225,6 +225,29 @@ pub struct OwnGun {
     pub tick: u32,
     /// The number of this player for [`weapons::directions`].
     pub player: u8,
+    /// Differs from that of the weapon before, so that it is clear which name belongs
+    /// to this.
+    pub arming: u8,
+    /// The button that is held threw something, so it doesn't fire.
+    pub threw: bool,
+}
+
+impl OwnGun {
+    /// Goes on by one command, in this tick of the server. Whoever carries something
+    /// has no hand free.
+    pub fn step(
+        &mut self,
+        weapon: &Weapon,
+        now: u32,
+        command: &Command,
+        carries: bool,
+    ) -> Option<Event> {
+        self.tick = next_gun_tick(self.tick, now);
+        self.threw = command.fire && (self.threw || carries);
+        let fires = command.fire && !self.threw;
+        let reloads = command.reload && !carries;
+        self.gun.step(weapon, self.tick, fires, reloads)
+    }
 }
 
 /// How many ticks a weapon can catch up on. As many commands can run at once when
@@ -286,6 +309,8 @@ impl Angle {
 pub struct Played {
     pub tick: u32,
     pub number: u8,
+    /// The command with which the player who gets this caused it, if they did.
+    pub command: Option<u32>,
     pub sound: Sound,
 }
 
@@ -389,11 +414,19 @@ impl Writer {
         }
     }
     fn gun(self, own: Option<OwnGun>) -> Self {
-        let Some(OwnGun { gun, tick, player }) = own else {
+        let Some(OwnGun {
+            gun,
+            tick,
+            player,
+            arming,
+            threw,
+        }) = own
+        else {
             return self.u8(0);
         };
         let flags = 1 | u8::from(gun.released) << 1 | u8::from(gun.reloaded.is_some()) << 2;
-        let w = self.u8(flags).u8(player).u32(tick);
+        let flags = flags | u8::from(threw) << 3;
+        let w = self.u8(flags).u8(player).u8(arming).u32(tick);
         let w = w.u16(gun.magazine).u16(gun.spare).u32(gun.ready);
         match gun.reloaded {
             Some(end) => w.u32(end),
@@ -505,14 +538,14 @@ impl<'a> Reader<'a> {
         effect.map_err(|_| Invalid::Malformed)
     }
     fn gun(&mut self) -> Result<Option<OwnGun>, Invalid> {
-        let flags = self.flags(7)?;
+        let flags = self.flags(15)?;
         if flags & 1 == 0 {
             return match flags {
                 0 => Ok(None),
                 _ => Err(Invalid::Malformed),
             };
         }
-        let (player, tick) = (self.u8()?, self.u32()?);
+        let (player, arming, tick) = (self.u8()?, self.u8()?, self.u32()?);
         let gun = Gun {
             magazine: self.u16()?,
             spare: self.u16()?,
@@ -520,7 +553,13 @@ impl<'a> Reader<'a> {
             reloaded: (flags & 4 != 0).then(|| self.u32()).transpose()?,
             released: flags & 2 != 0,
         };
-        Ok(Some(OwnGun { gun, tick, player }))
+        Ok(Some(OwnGun {
+            gun,
+            tick,
+            player,
+            arming,
+            threw: flags & 8 != 0,
+        }))
     }
     fn motion(&mut self) -> Result<Motion, Invalid> {
         let to = self.vec3()?;
@@ -796,7 +835,9 @@ impl ToClient {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
                 let add = |w: Writer, played: &Played| {
                     let sound = &played.sound;
-                    let w = w.u32(played.tick).u8(played.number).text(sound.name());
+                    let w = w.u32(played.tick).u8(played.number);
+                    // The first command has the number 1.
+                    let w = w.u32(played.command.unwrap_or(0)).text(sound.name());
                     w.vec3(sound.place()).f32(sound.range())
                 };
                 sounds.iter().fold(w, add).0
@@ -827,7 +868,8 @@ impl ToClient {
                 weapon,
             } => {
                 let w = Writer::new(ITEMS).u64(*session).u32(*tick);
-                let w = w.text(weapon.as_deref().unwrap_or_default());
+                let (name, arming) = weapon.as_ref().map_or(("", 0), |(name, n)| (name, *n));
+                let w = w.text(name).u8(arming);
                 let w = w.u8(items.len() as u8);
                 let items = items.iter();
                 items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
@@ -958,12 +1000,13 @@ impl ToClient {
                 let count = r.count(MAX_SOUNDS)?;
                 let mut sounds = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let (tick, number) = (r.u32()?, r.u8()?);
+                    let (tick, number, command) = (r.u32()?, r.u8()?, r.u32()?);
                     let (name, place) = (r.text(Sound::MAX_NAME)?, r.vec3()?);
                     let sound = Sound::new(name, place, r.f32()?);
                     sounds.push(Played {
                         tick,
                         number,
+                        command: Some(command).filter(|command| *command != 0),
                         sound: sound.map_err(|_| Invalid::Malformed)?,
                     });
                 }
@@ -1006,9 +1049,11 @@ impl ToClient {
             }
             ITEMS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
-                let weapon = match r.text(weapons::MAX_NAME)? {
-                    "" => None,
-                    name if is_name(name, weapons::MAX_NAME) => Some(name.into()),
+                let weapon = match (r.text(weapons::MAX_NAME)?, r.u8()?) {
+                    ("", 0) => None,
+                    (name, arming) if is_name(name, weapons::MAX_NAME) => {
+                        Some((name.into(), arming))
+                    }
                     _ => return Err(Invalid::Malformed),
                 };
                 let count = r.count(MAX_PLAYERS)?;
@@ -1149,6 +1194,8 @@ mod tests {
                         },
                         tick: 5,
                         player: 31,
+                        arming: 255,
+                        threw: true,
                     }),
                 },
             },
@@ -1177,7 +1224,7 @@ mod tests {
                 items: (0..MAX_PLAYERS as u8)
                     .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
                     .collect(),
-                weapon: Some("w".repeat(weapons::MAX_NAME)),
+                weapon: Some(("w".repeat(weapons::MAX_NAME), 255)),
             },
             ToClient::Items {
                 session: 1,
@@ -1301,6 +1348,7 @@ mod tests {
         Played {
             tick: 5,
             number,
+            command: (number > 0).then_some(u32::MAX),
             sound: sound.unwrap(),
         }
     }
@@ -1323,8 +1371,8 @@ mod tests {
         }
         .encode();
         // After the start of a packet, the session, the count, the tick, the
-        // number and the length of the name.
-        let name = 5 + 8 + 1 + 4 + 1 + 1;
+        // number, the command and the length of the name.
+        let name = 5 + 8 + 1 + 4 + 1 + 4 + 1;
         let range = good.len() - 4;
         let with = |at: usize, bytes: &[u8]| {
             let mut packet = good.clone();

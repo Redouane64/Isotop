@@ -3,7 +3,7 @@
 Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. [Issue 38](https://github.com/Redouane64/Isotop/issues/38) has what is still missing:
 
 - Projectiles and thrown things don't fly yet. Their weapons fire, but nothing comes out.
-- The screen does not show the ammunition, and a shot is heard and seen only when the server confirms it.
+- The screen does not show the ammunition.
 - Players have no health. A [script](#hits) decides what a hit does.
 
 A weapon is a text file in the folder `weapons` of a [project](projects.md). This is a complete one, `weapons/pistol.toml`:
@@ -99,6 +99,7 @@ While players carry something, they can't fire or reload. The left mouse button 
 - A [`breakable`](maps.md#things-that-break) breaks when it is hit, unless it has `shot false`.
 - [Functions of scripts](scripts.md#your-first-script) hear of the rest: `shot` when a weapon hits shapes of the entity, and `player_hit` when one hits a player.
 - A shot is heard up to 80 metres away, and a click or a reload up to 15.
+- Players hear their own weapon and begin its action with the click, however slow the connection is. For that, their copy of the project needs the file of the weapon. Without it, they wait for the server, which always decides what a shot hits.
 
 ## Examples
 
@@ -169,7 +170,9 @@ Players have no health yet, so damage does nothing to them but push.
 
 ## For programs
 
-The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a weapon that a player has, and `Gun::step` moves it on by one tick. `directions` says where the pellets of a shot fly, from the tick and the number of the player. Server and client get the same results from the same input on every system, so a client can show a shot before the server confirms it. `Session::gun` has what a client needs for that: the state after the last command that the server ran, and the number of the player. `game_shared::protocol::next_gun_tick` says which tick belongs to the next command.
+The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a weapon that a player has, and `Gun::step` moves it on by one tick. `directions` says where the pellets of a shot fly, from the tick and the number of the player. Server and client get the same results from the same input on every system.
+
+A client uses this to go on with the player's own weapon without waiting for the server. `OwnGun::step` in `game_shared::protocol` goes on by one command, on both sides. With every snapshot, the client starts from the state that the server sent, and runs the commands that the server has not confirmed again. `Session::gun` has the result. The server says which command of the player caused a sound, so that the client can leave out what it has already played. If the server decided something else, the player hears that too, when the client learns of it.
 
 `World::launch` in the crate `world` lets a `Projectile` fly. After each step, `World::hits` lists who and what was hit, how much damage it was, and who launched it. The logic of an entity gets its own with `World::take_blow`, and `World::strike` and `World::strike_player` are for anything else that hits something.
 

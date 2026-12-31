@@ -2,8 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Weapons in the hands of players: what they hit, and that nobody gets more out of
-//! them than their files say.
+//! them than their files say. A player knows what their own weapon does before the server
+//! says so.
 
+use animations::Look;
+use assets::{Assets, Folder};
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::protocol::*;
@@ -13,7 +16,9 @@ use isotope_game::{MODULES, local_server};
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::Command;
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::Duration;
 use weapons::Weapon;
 use world::{EntityType, EntityTypes, PlayerId, Value};
@@ -46,7 +51,7 @@ const WEAPONS: &[(&str, &str)] = &[
     (
         "rifle",
         "kind = \"bullets\"\nmodel = \"rifle\"\ndamage = 1\nseconds_between_shots = 0.1\n\
-         automatic = true\nmagazine = 1000",
+         automatic = true\nmagazine = 1000\nsounds.fire = \"rattle\"",
     ),
     (
         "shotgun",
@@ -61,6 +66,14 @@ const WEAPONS: &[(&str, &str)] = &[
         "kind = \"projectile\"\nmodel = \"launcher\"\ndamage = 50",
     ),
 ];
+
+fn weapons() -> BTreeMap<String, Weapon> {
+    let read = |(name, text): &(&str, &str)| {
+        let weapon = Weapon::read(text.as_bytes(), TICKS_PER_SECOND).unwrap();
+        (name.to_string(), weapon)
+    };
+    WEAPONS.iter().map(read).collect()
+}
 
 /// Gives the first player a weapon at once.
 fn armer() -> EntityType {
@@ -128,11 +141,7 @@ impl Game {
         let physics = physics_classic::BACKEND;
         let (mut server, address) =
             local_server(&network, physics, types, "yard", (map, 1), 2).unwrap();
-        let read = |(name, text): &(&str, &str)| {
-            let weapon = Weapon::read(text.as_bytes(), TICKS_PER_SECOND).unwrap();
-            (name.to_string(), weapon)
-        };
-        server.set_weapons(WEAPONS.iter().map(read).collect());
+        server.set_weapons(weapons());
         Self {
             network,
             server,
@@ -144,7 +153,13 @@ impl Game {
 
     /// With these players, who have been there for a second.
     fn with_players(network: Network, weapon: &str, players: usize, map: &str) -> Self {
-        let mut game = Self::new(network, weapon, map);
+        Self::new(network, weapon, map).join(players, map, |session| {
+            session.set_weapons(weapons());
+        })
+    }
+
+    fn join(mut self, players: usize, map: &str, prepare: impl Fn(&mut Session)) -> Self {
+        let game = &mut self;
         let text = format!("isotope-map 1\nbox min -60 -60 -1 max 60 60 0 texture a\n{map}");
         for _ in 0..players {
             let map = map_text::parse(text.as_bytes()).unwrap();
@@ -152,12 +167,14 @@ impl Game {
             let transport = Box::new(game.network.endpoint());
             let physics = physics_classic::BACKEND;
             let session = Session::new(transport, game.address, physics, Box::new(load));
-            game.players.push(session.unwrap());
+            let mut session = session.unwrap();
+            prepare(&mut session);
+            game.players.push(session);
             // So that they join in this order.
             game.run(0.5, |_, _| STILL);
         }
         game.run(0.5, |_, _| STILL);
-        game
+        self
     }
 
     fn step_server(&mut self) {
@@ -397,6 +414,162 @@ fn a_launcher_sends_something_flying() {
     assert!(ahead.distance(look.direction()) < 1e-3);
     let eye = world.players()[0].state.eye();
     assert!(launch.position.distance(eye) < 0.01);
+}
+
+/// What the player `i` hears in each of the next ticks, in which the first player does
+/// this.
+fn heard(game: &mut Game, i: usize, seconds: f32, command: Command) -> Vec<Vec<String>> {
+    let ticks = 0..(seconds * TICKS_PER_SECOND as f32).round() as u32;
+    let listen = |_| {
+        game.run(1.0 / TICKS_PER_SECOND as f32, |_, i| match i {
+            0 => command,
+            _ => STILL,
+        });
+        let sounds = game.players[i].take_sounds().into_iter();
+        sounds.map(|sound| sound.name().to_string()).collect()
+    };
+    ticks.map(listen).collect()
+}
+
+#[test]
+fn a_player_hears_their_own_weapon_at_once_and_once() {
+    let silence = vec![Vec::<String>::new(); 11];
+    // 100 ms there and back, without and with lost packets.
+    for loss in [0, 5, 20] {
+        let network = Network::with_faults(Duration::from_millis(50), loss);
+        let mut game = Game::with_players(network, "pistol", 1, TWO);
+        let shots = [
+            "shot", "shot", "shot", "pump", "shot", "shot", "click", "click",
+        ];
+        for expected in shots {
+            let mut now = heard(&mut game, 0, 0.2, FIRE);
+            assert_eq!(now.remove(0), [expected], "{loss}");
+            assert_eq!(now, silence, "{loss}");
+            let later = heard(&mut game, 0, 0.4, STILL);
+            assert!(later.iter().all(Vec::is_empty), "{loss}: {later:?}");
+        }
+        let gun = game.players[0].gun().unwrap().gun;
+        assert_eq!((gun.magazine, gun.spare), (0, 0));
+    }
+}
+
+#[test]
+fn the_predicted_ammunition_is_that_of_the_server() {
+    let map = "spawn at -5 0 0\nentity target name plate\n\
+               box min 0 -2 0 max 1 2 4 texture a entity plate";
+    for loss in [0, 5, 20] {
+        let network = Network::with_faults(Duration::from_millis(50), loss);
+        let mut game = Game::with_players(network, "rifle", 1, map);
+        let left = |game: &Game| game.players[0].gun().unwrap().gun.magazine;
+        assert_eq!(left(&game), 1000);
+        // The first shot counts before the server knows of it.
+        let first = heard(&mut game, 0, 1.0 / 60.0, FIRE);
+        assert_eq!((first.concat().len(), left(&game)), (1, 999));
+        assert_eq!(game.damage("plate"), 0.0);
+        let others = heard(&mut game, 0, 10.0, FIRE);
+        let last = heard(&mut game, 0, 1.0, STILL);
+        let shots = 1000 - usize::from(left(&game));
+        assert!((95..=101).contains(&shots), "{loss}: {shots}");
+        assert_eq!(game.damage("plate"), shots as f64, "{loss}");
+        let sounds = 1 + others.concat().len() + last.concat().len();
+        assert_eq!(sounds, shots, "{loss}");
+    }
+}
+
+#[test]
+fn another_player_and_a_client_without_the_file_hear_what_the_server_says() {
+    let network = || Network::with_faults(Duration::from_millis(50), 0);
+    let mut both = Game::with_players(network(), "pistol", 2, TWO);
+    let mut stranger = Game::new(network(), "pistol", TWO).join(1, TWO, |_| ());
+    for (game, i) in [(&mut both, 1), (&mut stranger, 0)] {
+        for _ in 0..3 {
+            let sounds = heard(game, i, 0.3, FIRE);
+            let first = sounds.iter().position(|sounds| !sounds.is_empty()).unwrap();
+            assert!((6..12).contains(&first), "{first}");
+            assert_eq!(sounds.concat(), ["shot"]);
+            assert!(heard(game, i, 0.3, STILL).concat().is_empty());
+        }
+        assert_eq!(game.players[0].gun().unwrap().gun.magazine, 0);
+    }
+}
+
+#[test]
+fn a_shot_that_the_server_does_not_confirm_silences_no_other() {
+    let map = "spawn at -4 0 0 facing 0\n\
+               entity pushable name can carry true\n\
+               box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
+    let network = Network::with_faults(Duration::from_millis(50), 0);
+    let mut game = Game::with_players(network, "pistol", 1, map);
+    let left = |game: &Game| game.players[0].gun().unwrap().gun.magazine;
+    let take = Command {
+        use_key: true,
+        ..STILL
+    };
+    // The player can't know yet that they carry something, and the server throws it.
+    assert!(heard(&mut game, 0, 0.05, take).concat().is_empty());
+    assert_eq!(heard(&mut game, 0, 0.05, FIRE).concat(), ["shot"]);
+    assert_eq!(left(&game), 2);
+    assert!(heard(&mut game, 0, 0.3, STILL).concat().is_empty());
+    assert_eq!(left(&game), 3);
+    for expected in [2, 1] {
+        let sounds = heard(&mut game, 0, 0.1, FIRE);
+        assert_eq!(
+            (&sounds[0], sounds.concat().len()),
+            (&vec!["shot".into()], 1)
+        );
+        assert!(heard(&mut game, 0, 0.3, STILL).concat().is_empty());
+        assert_eq!(left(&game), expected);
+    }
+}
+
+#[test]
+fn a_player_sees_their_own_action_begin_at_once_and_once() {
+    let project = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
+    let folder = Folder::open(Path::new(project)).unwrap();
+    let mut registry = modules::assemble(MODULES).unwrap();
+    let assets = Assets::new(vec![Box::new(folder)], registry.take().unwrap(), None);
+    let animations = Look::load(&assets).animations;
+    let fire = animations.action_number("fire").unwrap();
+    let mut weapons = weapons();
+    for weapon in weapons.values_mut() {
+        weapon.actions.fire = Some("fire".into());
+        weapon.ticks_between_shots = 6;
+    }
+    for loss in [0, 20] {
+        let network = Network::with_faults(Duration::from_millis(50), loss);
+        let mut game = Game::new(network, "crowbar", TWO);
+        game.server.set_player_body(hitboxes::Body::load(&assets));
+        game.server.set_weapons(weapons.clone());
+        let mut game = game.join(1, TWO, |session| {
+            session.set_animations(animations.clone());
+            session.set_weapons(weapons.clone());
+        });
+        // Also while the server says that the action before has just ended.
+        for ticks in 8..60 {
+            // How long the action has gone on, in each tick.
+            let mut seen = Vec::new();
+            for tick in 0..ticks {
+                let command = if tick < 5 { FIRE } else { STILL };
+                game.run(1.0 / TICKS_PER_SECOND as f32, |_, _| command);
+                let figure = game.players[0].own_figure(game.now, 0.0).unwrap();
+                let acting = figure.acting.last().filter(|acting| acting.action == fire);
+                seen.push(acting.map_or(0.0, |acting| acting.seconds));
+            }
+            let goes_on = |pair: &[f64]| (pair[1] - pair[0] - tick_time(1)).abs() < 1e-6;
+            // At the end of a tick, the picture is on its way there.
+            let begun: Vec<f64> = seen[1..].iter().copied().take_while(|s| *s > 0.0).collect();
+            assert!(
+                begun.len() > 5 && begun[0] < 0.02,
+                "{loss} {ticks}: {seen:?}"
+            );
+            assert!(begun.windows(2).all(goes_on), "{loss} {ticks}: {seen:?}");
+            let rest = &seen[1 + begun.len()..];
+            assert!(
+                rest.iter().all(|seconds| *seconds == 0.0),
+                "{loss} {ticks}: {seen:?}"
+            );
+        }
+    }
 }
 
 /// Speaks the protocol by hand.

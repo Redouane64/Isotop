@@ -164,12 +164,14 @@ impl Game {
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
-        server.set_weapons(std::mem::take(&mut loaded.weapons));
+        let weapons = std::mem::take(&mut loaded.weapons);
+        server.set_weapons(weapons.clone());
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
+        session.set_weapons(weapons);
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.

@@ -4,7 +4,7 @@
 //! The weapons of the players: when they fire, and what they hit.
 
 use crate::{Player, Server};
-use game_shared::protocol::{OwnGun, next_gun_tick};
+use game_shared::protocol::OwnGun;
 use glam::Vec3;
 use hitboxes::BodyPart;
 use physics_api::Command;
@@ -13,20 +13,13 @@ use std::rc::Rc;
 use weapons::{Attack, Event, Flight, Gun, Weapon, directions};
 use world::{Explosion, PlayerHit, Projectile, Sound};
 
-/// How far away a shot is heard, and a click or a reload, in metres.
-const SHOT_RANGE: f32 = 80.0;
-const CLICK_RANGE: f32 = 15.0;
 /// The speed that a hit gives to things for each point of damage, in metres a second.
 const PUSH: f32 = 0.05;
 
 /// The weapon that a player has.
 pub struct Armed {
     weapon: Rc<Weapon>,
-    gun: Gun,
-    /// The tick that the gun got last.
-    tick: u32,
-    /// The button that is held threw something, so it doesn't fire.
-    threw: bool,
+    pub own: OwnGun,
 }
 
 /// The weapons that there are.
@@ -52,6 +45,7 @@ impl Server {
             if !self.world.armings().contains(&player.id) {
                 continue;
             }
+            player.armings = player.armings.wrapping_add(1);
             let name = self.world.weapon(player.id);
             player.armed = name.and_then(|name| {
                 let weapon = Rc::clone(self.arms.weapons.get(name)?);
@@ -59,48 +53,40 @@ impl Server {
                 let tick = self.tick.wrapping_sub(1);
                 let mut gun = Gun::new(&weapon, tick);
                 gun.released = !player.fire_held;
-                Some(Armed {
-                    weapon,
+                let own = OwnGun {
                     gun,
                     tick,
+                    player: player.number,
+                    arming: player.armings,
                     threw: false,
-                })
+                };
+                Some(Armed { weapon, own })
             });
         }
     }
 
     /// Goes on by one command that the player has just run.
     pub(crate) fn use_weapon(&mut self, player: &mut Player, command: &Command) {
-        // Whoever carries something has no hand free.
         let carries = player.armed.is_some() && self.carried(player.id).is_some();
-        let Some(armed) = &mut player.armed else {
+        let Some(Armed { weapon, own }) = &mut player.armed else {
             return;
         };
-        armed.tick = next_gun_tick(armed.tick, self.tick);
-        armed.threw = command.fire && (armed.threw || carries);
-        let fires = command.fire && !armed.threw;
-        let reloads = command.reload && !carries;
-        let event = (armed.gun).step(&armed.weapon, armed.tick, fires, reloads);
-        let (weapon, tick) = (Rc::clone(&armed.weapon), armed.tick);
-        let (sound, range, action) = match event {
-            Some(Event::Fired) => {
-                self.fire(player, command, &weapon, tick);
-                (&weapon.sounds.fire, SHOT_RANGE, &weapon.actions.fire)
-            }
-            Some(Event::Empty) => (&weapon.sounds.empty, CLICK_RANGE, &None),
-            Some(Event::ReloadBegan) => {
-                let (sounds, actions) = (&weapon.sounds, &weapon.actions);
-                (&sounds.reload, CLICK_RANGE, &actions.reload)
-            }
-            Some(Event::ReloadEnded) | None => return,
+        let Some(event) = own.step(weapon, self.tick, command, carries) else {
+            return;
         };
-        // Nobody hears someone who fell out of the map.
-        if let Some(name) = sound
-            && let Ok(sound) = Sound::new(name, player.state.eye(), range)
-        {
-            self.sounds.add(self.tick, sound);
+        let (weapon, tick) = (Rc::clone(weapon), own.tick);
+        if event == Event::Fired {
+            self.fire(player, command, &weapon, tick);
         }
-        if let Some(name) = action {
+        let signs = weapon.signs(event);
+        // Nobody hears someone who fell out of the map.
+        if let Some(name) = signs.sound
+            && let Ok(sound) = Sound::new(name, player.state.eye(), signs.range)
+        {
+            let by = (player.id, player.last_run);
+            self.sounds.add(self.tick, by, sound);
+        }
+        if let Some(name) = signs.action {
             self.begin(player, name);
         }
     }
@@ -182,17 +168,6 @@ impl Server {
             if let Err(error) = launched {
                 tracing::debug!(%error, "nothing was launched");
             }
-        }
-    }
-}
-
-impl Armed {
-    /// What the player `number` is told about it.
-    pub fn own(&self, number: u8) -> OwnGun {
-        OwnGun {
-            gun: self.gun,
-            tick: self.tick,
-            player: number,
         }
     }
 }

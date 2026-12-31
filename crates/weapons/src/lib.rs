@@ -98,7 +98,35 @@ pub struct Actions {
     pub reload: Option<String>,
 }
 
+/// How far away a shot is heard, and a click or a reload, in metres.
+const SHOT_RANGE: f32 = 80.0;
+const CLICK_RANGE: f32 = 15.0;
+
+/// What players notice when something happens to a weapon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Signs<'a> {
+    pub sound: Option<&'a str>,
+    /// How far away the sound is heard, in metres.
+    pub range: f32,
+    pub action: Option<&'a str>,
+}
+
 impl Weapon {
+    pub fn signs(&self, event: Event) -> Signs<'_> {
+        let (sounds, actions) = (&self.sounds, &self.actions);
+        let (sound, range, action) = match event {
+            Event::Fired => (&sounds.fire, SHOT_RANGE, &actions.fire),
+            Event::Empty => (&sounds.empty, CLICK_RANGE, &None),
+            Event::ReloadBegan => (&sounds.reload, CLICK_RANGE, &actions.reload),
+            Event::ReloadEnded => (&None, CLICK_RANGE, &None),
+        };
+        Signs {
+            sound: sound.as_deref(),
+            range,
+            action: action.as_deref(),
+        }
+    }
+
     /// Reads the text file about a weapon, which can come from a stranger.
     pub fn read(file: &[u8], ticks_per_second: u32) -> Result<Self, project::Error> {
         file::read(file, ticks_per_second)

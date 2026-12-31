@@ -12,14 +12,15 @@ use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
 use game_server::{Config, Server};
-use game_shared::TICK_SECONDS;
 use game_shared::protocol::*;
+use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
+use weapons::Weapon;
 
 const HOSTILE_CLIENTS: u8 = 3;
 /// A frame of this kind lets time pass. The others hold a packet, from the
@@ -178,7 +179,7 @@ pub const CLIENT: Target = Target {
     shape: Shape::Frames,
     seeds: || {
         let packets = to_client();
-        let play = packets[..5].iter().map(|p| frame(0, &p.encode()));
+        let play = packets[..6].iter().map(|p| frame(0, &p.encode()));
         vec![play.collect::<Vec<_>>().concat()]
     },
     max_len: 16 << 10,
@@ -202,6 +203,9 @@ fn run_client(input: &[u8]) -> bool {
         }),
     )
     .unwrap();
+    let pistol = b"kind = \"bullets\"\nmodel = \"pistol\"\nautomatic = true\nsounds.fire = \"a\"";
+    let pistol = Weapon::read(pistol, TICKS_PER_SECOND).unwrap();
+    session.set_weapons([("pistol".into(), pistol)].into());
     let mut now = Duration::ZERO;
     let mut nonce = [0; 8];
     if session.update(now, command()).is_err() {
