@@ -11,7 +11,7 @@ use crate::pieces::Kind;
 use assets::{Assets, Error, Sound};
 use audio_api::*;
 use content::Found;
-use game_shared::TICKS_PER_SECOND;
+use game_shared::{STEP_RANGE, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
 use physics_api::{Motion, Physics};
@@ -24,7 +24,6 @@ use world::Track;
 const MACHINE_RANGE: f32 = 22.0;
 const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
-const STEP_RANGE: f32 = 14.0;
 /// Files that a server and view scripts can name in one game. The project of the player
 /// has to have them, so this only bounds what others cost.
 const MAX_NAMED: usize = 256;

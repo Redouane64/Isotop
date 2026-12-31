@@ -15,7 +15,7 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Flights and Bursts when there are any
+//!                         Flights, Bursts and Steps when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -73,6 +73,8 @@ pub const MAX_EFFECTS: usize = 5;
 pub const MAX_FLIGHTS: usize = 16;
 /// Bursts in one packet. A server sends several packets if there are more.
 pub const MAX_BURSTS: usize = 32;
+/// Steps in one packet. A server sends several packets if there are more.
+pub const MAX_STEPS: usize = 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -168,6 +170,12 @@ pub enum ToClient {
     Bursts {
         session: u64,
         bursts: Vec<ShownBurst>,
+    },
+    /// The sounds in the animations of players whom this one doesn't see but can hear, each
+    /// in several packets too. At most [`MAX_STEPS`]. They don't say who it was.
+    Steps {
+        session: u64,
+        steps: Vec<Step>,
     },
     /// The game is over for this player.
     Bye {
@@ -360,6 +368,18 @@ pub struct ShownBurst {
     pub tick: u32,
     pub number: u8,
     pub burst: Burst,
+}
+
+/// A footstep, or another sound in the animation of a player. No other one has the same
+/// tick and number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub tick: u32,
+    pub number: u8,
+    /// Where the player was then.
+    pub place: Vec3,
+    /// As that of a [`Sound`].
+    pub name: String,
 }
 
 /// What became of something that flies.
@@ -705,6 +725,7 @@ const ITEMS: u8 = 136;
 const MUSIC: u8 = 137;
 const FLIGHTS: u8 = 138;
 const BURSTS: u8 = 139;
+const STEPS: u8 = 140;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -949,6 +970,14 @@ impl ToClient {
                 let w = Writer::new(BURSTS).u64(*session).u8(bursts.len() as u8);
                 bursts.iter().fold(w, Writer::burst).0
             }
+            Self::Steps { session, steps } => {
+                let w = Writer::new(STEPS).u64(*session).u8(steps.len() as u8);
+                let add = |w: Writer, step: &Step| {
+                    let w = w.u32(step.tick).u8(step.number);
+                    w.vec3(step.place).text(&step.name)
+                };
+                steps.iter().fold(w, add).0
+            }
             Self::Bye { session, reason } => {
                 let reason = match reason {
                     Farewell::Stopped => 0,
@@ -1147,6 +1176,25 @@ impl ToClient {
                 let bursts = (0..count).map(|_| r.burst()).collect::<Result<_, _>>()?;
                 Self::Bursts { session, bursts }
             }
+            STEPS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_STEPS)?;
+                let mut steps = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (tick, number, place) = (r.u32()?, r.u8()?, r.vec3()?);
+                    let name = r.text(Sound::MAX_NAME)?;
+                    if !is_name(name, Sound::MAX_NAME) {
+                        return Err(Invalid::Malformed);
+                    }
+                    steps.push(Step {
+                        tick,
+                        number,
+                        place,
+                        name: name.into(),
+                    });
+                }
+                Self::Steps { session, steps }
+            }
             SERVER_BYE => Self::Bye {
                 session: r.u64()?,
                 reason: match r.u8()? {
@@ -1336,6 +1384,7 @@ mod tests {
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
+            steps(MAX_STEPS as u8),
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
         ]
@@ -1462,6 +1511,42 @@ mod tests {
             assert!(ToClient::decode(&packet).is_err(), "{bad} at {at}");
         }
         assert!(ToClient::decode(&bursts(MAX_BURSTS as u8 + 1).encode()).is_err());
+    }
+
+    fn steps(count: u8) -> ToClient {
+        let step = |number| Step {
+            tick: 7,
+            number,
+            place: Vec3::new(1.0, -2.0, 3.0),
+            name: "s".repeat(Sound::MAX_NAME),
+        };
+        ToClient::Steps {
+            session: 1,
+            steps: (0..count).map(step).collect(),
+        }
+    }
+
+    #[test]
+    fn steps_that_no_server_can_hear_are_refused() {
+        let good = steps(1).encode();
+        // After the start of a packet, the session, the count, the tick and the number
+        // come the place, the length of the name and the name.
+        let place = 5 + 8 + 1 + 4 + 1;
+        let name = place + 12 + 1;
+        let with = |at: usize, bytes: &[u8]| {
+            let mut packet = good.clone();
+            packet[at..at + bytes.len()].copy_from_slice(bytes);
+            ToClient::decode(&packet)
+        };
+        assert!(with(name, b"b-2_c").is_ok());
+        for bad in [&b"../"[..], b"/", b"A", b"-", b"\xff"] {
+            assert_eq!(with(name, bad), Err(Invalid::Malformed), "{bad:?}");
+        }
+        for bad in [f32::NAN, 1e9] {
+            let packet = with(place, &bad.to_le_bytes());
+            assert_eq!(packet, Err(Invalid::Malformed), "{bad}");
+        }
+        assert!(ToClient::decode(&steps(MAX_STEPS as u8 + 1).encode()).is_err());
     }
 
     fn flights(flights: Vec<Flight>) -> ToClient {

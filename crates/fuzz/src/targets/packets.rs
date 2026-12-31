@@ -299,6 +299,17 @@ pub fn to_client() -> Vec<ToClient> {
                 burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
             }],
         },
+        ToClient::Steps {
+            session: 5,
+            steps: (0..2)
+                .map(|number| Step {
+                    tick: 6,
+                    number,
+                    place: Vec3::X,
+                    name: "footstep".into(),
+                })
+                .collect(),
+        },
         ToClient::Bye {
             session: 5,
             reason: Farewell::Silent,
