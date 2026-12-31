@@ -128,6 +128,15 @@ impl Motion {
         (self.ticks > 0).then_some((self.from, self.start, self.ticks))
     }
 
+    /// The same way at the same time, but this far from it.
+    pub fn beside(self, off: Vec3) -> Self {
+        Self {
+            from: in_reach(self.from + off),
+            to: in_reach(self.to + off),
+            ..self
+        }
+    }
+
     /// The same from `tick` on, without a past that no longer matters.
     pub fn since(self, tick: u32) -> Self {
         if self.has_arrived(tick) && self.broke().is_none() {

@@ -21,7 +21,7 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
 use glam::Vec3;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
-use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched};
+use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
@@ -124,6 +124,8 @@ struct World {
     sounds: News<world::Sound>,
     effects: News<world::Effect>,
     usable: Option<usize>,
+    /// Where the player looks, with a length of 1.
+    look: Vec3,
     /// What stays on the screen, and the tick from which this is known.
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
 }
@@ -340,6 +342,7 @@ impl Session {
                     sounds: News::default(),
                     effects: News::default(),
                     usable: None,
+                    look: Vec3::X,
                     texts: Default::default(),
                 });
             }
@@ -396,8 +399,29 @@ impl Session {
     /// Where the movers of the map should be drawn now, as distances from where
     /// the map puts them.
     pub fn movers(&self, now: Duration) -> Vec<Vec3> {
-        let world = self.world.as_ref();
-        world.map_or_else(Vec::new, |world| world.movers.view(world.left(now)))
+        let Some(world) = &self.world else {
+            return Vec::new();
+        };
+        let mut places = world.movers.view(world.left(now));
+        let time = world.view_time(now);
+        for &(mover, by) in world.movers.carried() {
+            let holder = match by {
+                YOU => world.holder(now),
+                _ => {
+                    let track = world.others.get(&by);
+                    track.and_then(|track| holder(track, time, &places))
+                }
+            };
+            let shapes = world.map.movers.get(mover).map(|mover| mover.bounds());
+            if let (Some((player, look)), Some((min, max))) = (holder, shapes)
+                && let Some(place) = places.get_mut(mover)
+            {
+                let half = (max - min) / 2.0;
+                let held = carried_place(world.physics.as_ref(), &player, look, half);
+                *place = held - (min + max) / 2.0;
+            }
+        }
+        places
     }
 
     /// The map and what moves in it, for sounds.
@@ -502,6 +526,21 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
     })
 }
 
+/// Another player who carries something, and where they look.
+fn holder(track: &Track, time: f64, movers: &[Vec3]) -> Option<(PlayerState, Vec3)> {
+    let figure = between(track, time, movers)?;
+    let look = Command {
+        yaw: figure.yaw,
+        pitch: track.back()?.player.pitch.radians(),
+        ..Command::default()
+    };
+    let player = PlayerState {
+        ducked: figure.ducked,
+        ..PlayerState::at(figure.position)
+    };
+    Some((player, look.direction()))
+}
+
 fn bounds(position: Vec3, ducked: bool) -> Bounds {
     let player = PlayerState {
         ducked,
@@ -511,6 +550,16 @@ fn bounds(position: Vec3, ducked: bool) -> Bounds {
 }
 
 impl World {
+    /// This player, as shown now, and where they look.
+    fn holder(&self, now: Duration) -> Option<(PlayerState, Vec3)> {
+        let player = self.player.as_ref()?;
+        let state = PlayerState {
+            position: player.feet.at(self.left(now)),
+            ..player.state
+        };
+        Some((state, self.look))
+    }
+
     /// The share of the current tick that is still to come.
     fn left(&self, now: Duration) -> f32 {
         let left = self.next_tick.saturating_sub(now).as_secs_f32() / TICK_SECONDS;
@@ -532,6 +581,7 @@ impl World {
 
     /// Moves the player for every tick that is due, and says what to send.
     fn run_ticks(&mut self, now: Duration, command: Command) -> Vec<ToServer> {
+        self.look = command.direction();
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         if now > self.next_tick + tick * MAX_COMMANDS as u32 {
             self.next_tick = now; // The program was paused.

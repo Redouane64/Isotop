@@ -22,6 +22,7 @@ const STILL: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
+    fire: false,
 };
 
 /// Goes back and forth between its place in the map and another one.

@@ -143,6 +143,9 @@ struct Player {
     state: PlayerState,
     yaw: f32,
     pitch: f32,
+    /// How fast the player wants to go forward and to the right, as in a command.
+    walk: [i8; 2],
+    fire: bool,
     /// Using something needs a new press.
     use_held: bool,
     /// What the player pressed and still holds.
@@ -500,6 +503,8 @@ impl Server {
             state: PlayerState::at(spawn.position),
             yaw: spawn.yaw,
             pitch: 0.0,
+            walk: [0; 2],
+            fire: false,
             use_held: false,
             using: None,
             queue: VecDeque::new(),
@@ -628,6 +633,8 @@ impl Server {
                 );
                 player.last_run = number;
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
+                player.walk = [command.forward, command.side];
+                player.fire = command.fire;
                 self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
@@ -646,6 +653,12 @@ impl Server {
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
+        if pressed && let Some(id) = self.carried(player.id) {
+            // It is not where a look could find it.
+            let _ = self.world.press(id, player.id);
+            let _ = self.world.release(id);
+            return;
+        }
         if !pressed && player.using.is_none() {
             return;
         }
@@ -658,6 +671,12 @@ impl Server {
         } else if player.using != target {
             self.release(player.using.take());
         }
+    }
+
+    fn carried(&self, player: PlayerId) -> Option<EntityId> {
+        let mut carried = self.movers.carried(&self.world);
+        let (mover, _) = carried.find(|(_, by)| *by == player)?;
+        self.movers.entity(mover.into())
     }
 
     /// The mover to tell a player about, because it can be used from here.
@@ -774,6 +793,15 @@ impl Server {
             .collect();
         let motions = self.movers.news(self.tick);
         let presses = self.movers.presses(self.tick, &self.world);
+        let players = self.players.iter().enumerate();
+        let ids: Vec<(PlayerId, u8)> = players
+            .filter_map(|(i, p)| Some((p.as_ref()?.id, i as u8)))
+            .collect();
+        let carried: Vec<(u16, u8)> = self
+            .movers
+            .carried(&self.world)
+            .filter_map(|(mover, by)| Some((mover, ids.iter().find(|(id, _)| *id == by)?.1)))
+            .collect();
         let usable: Vec<Option<u16>> = self
             .players
             .iter()
@@ -796,6 +824,7 @@ impl Server {
                     motions: motions.clone(),
                     presses: presses.clone(),
                     usable: usable[id],
+                    carried: carried_by(&carried, id as u8),
                 },
             };
             packets.push((player.address, message));
@@ -822,6 +851,16 @@ impl Server {
             self.send(address, &message);
         }
     }
+}
+
+/// What players carry, for one of them: their own first, and then as many as fit.
+fn carried_by(carried: &[(u16, u8)], player: u8) -> Vec<(u16, u8)> {
+    let own = carried.iter().filter(|(_, by)| *by == player);
+    let others = carried.iter().filter(|(_, by)| *by != player);
+    own.map(|(mover, _)| (*mover, YOU))
+        .chain(others.copied())
+        .take(MAX_CARRIED)
+        .collect()
 }
 
 /// The point of a box that a look passes closest to, or almost, and a little
@@ -878,7 +917,14 @@ impl Player {
             pitch: self.pitch,
             ..Command::default()
         };
-        world::Player::new(self.id, self.state, look.direction())
+        let (sin, cos) = self.yaw.sin_cos();
+        let [forward, side] = self.walk.map(|speed| f32::from(speed) / 127.0);
+        let ahead = Vec3::new(cos, sin, 0.0) * forward + Vec3::new(sin, -cos, 0.0) * side;
+        world::Player {
+            wish: ahead.clamp_length_max(1.0),
+            fire: self.fire,
+            ..world::Player::new(self.id, self.state, look.direction())
+        }
     }
 
     /// Takes the commands that have not been seen yet.

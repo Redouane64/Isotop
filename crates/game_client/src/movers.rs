@@ -25,6 +25,8 @@ pub struct Movers {
     /// How far the server's ticks were ahead of the numbers of the commands they
     /// ran, in the last snapshots.
     leads: VecDeque<i64>,
+    /// The movers that players carry, and by whom. They are in nobody's way.
+    carried: Vec<(usize, u8)>,
     /// The buttons pressed lately, and at which of the server's ticks.
     presses: Vec<(usize, u32)>,
     /// The tick of the first snapshot. What broke before is old news.
@@ -59,6 +61,7 @@ impl Movers {
             list: vec![Mover::default(); count],
             tick: 0,
             leads: VecDeque::new(),
+            carried: Vec::new(),
             presses: Vec::new(),
             joined: None,
             breaks: Vec::new(),
@@ -89,11 +92,23 @@ impl Movers {
                 });
             }
         }
+        let carried = snapshot.carried.iter();
+        let carried = carried
+            .map(|(mover, by)| (usize::from(*mover), *by))
+            .collect();
+        for (dropped, _) in std::mem::replace(&mut self.carried, carried) {
+            // It was shown elsewhere.
+            if let Some(mover) = self.list.get_mut(dropped) {
+                mover.jumped = true;
+            }
+        }
         // The snapshot has all commands up to its own tick.
         self.tick = tick.saturating_add(1);
         for (i, mover) in self.list.iter_mut().enumerate() {
             mover.place = mover.motion.at(tick);
-            physics.place_mover(i, mover.place);
+            let is_carried = self.carried.iter().any(|(carried, _)| *carried == i);
+            let gone = Motion::gone().end();
+            physics.place_mover(i, if is_carried { gone } else { mover.place });
         }
         if command > 0 {
             if self.leads.len() == MAX_LEADS {
@@ -118,6 +133,10 @@ impl Movers {
         self.tick = tick.unwrap_or(0).max(self.tick);
         for (i, mover) in self.list.iter_mut().enumerate() {
             let to = mover.motion.at(self.tick);
+            if self.carried.iter().any(|(carried, _)| *carried == i) {
+                mover.place = to;
+                continue;
+            }
             // A mover that this player blocks waits for the server's decision.
             if to != mover.place && physics.move_mover(i, to, &mut [&mut *player]) {
                 mover.place = to;
@@ -175,6 +194,12 @@ impl Movers {
         self.tick
     }
 
+    /// What players carry, by position in `Map::movers`, and who. `view` doesn't know
+    /// where it is.
+    pub fn carried(&self) -> &[(usize, u8)] {
+        &self.carried
+    }
+
     pub fn presses(&self) -> &[(usize, u32)] {
         &self.presses
     }
@@ -185,6 +210,9 @@ impl Movers {
     }
 }
 
+/// In metres.
+const NEAR: f32 = 0.5;
+
 /// Whether a mover was put somewhere at once. What only stopped early, because
 /// someone was in the way, is still on its line.
 fn is_jump(before: Motion, after: Motion) -> bool {
@@ -193,7 +221,9 @@ fn is_jump(before: Motion, after: Motion) -> bool {
     let way = to - from;
     let share = (place - from).dot(way) / way.length_squared().max(f32::MIN_POSITIVE);
     let nearest = from + way * share.clamp(0.0, 1.0);
-    after.path().is_none() && place.distance(nearest) > 0.01
+    // Nobody is put somewhere so near. It is something loose that was not where this
+    // client expected it.
+    after.path().is_none() && place.distance(nearest) > NEAR
 }
 
 #[cfg(test)]

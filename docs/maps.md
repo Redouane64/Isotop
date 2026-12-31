@@ -243,6 +243,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
 | `breakable` | [Breaks into pieces](#things-that-break) when it is activated. Weapons can't break it yet. | yes | yes |
+| `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
@@ -302,6 +303,29 @@ Properties of `train`, `stop` and `breakable`:
 - There are 256 pieces at most. When more things break, the oldest pieces disappear.
 - What a `breakable` was is gone for good. A script can let something come back whole, with [`shatter`](script-functions.md#shatter) and `show`: `examples/crossfire/scripts/fragile.luau` does.
 - Pieces are only for show. Players walk through them, each sees slightly different ones, and who joins later sees only that the object is gone.
+
+### Things to push and carry
+
+    entity pushable  name crate
+    box min 2 0 0  max 3 1 1  texture crate fit  entity crate
+    entity pushable  name can  carry true
+    box min 4 0 0  max 4.4 0.4 0.5  texture metal  entity can
+
+- Players **push** it by walking against it, and **pull** it by holding E while they walk back. Several players push together, up to twice as fast.
+- With `carry true`, E **picks it up** instead. E sets it down again, and the left mouse button **throws** it. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
+- It falls, floats, can be stacked, and rides on lifts and trains, which push it out of their way. A door or lift that can't turns around, as with a player.
+- It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns.
+- For walls and other things it is a box, the smallest around all its shapes. So avoid `turn`.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `speed` | 2.5 | How fast one player pushes it, in metres per second, up to 20 |
+| `carry` | `false` | Whether players pick it up instead of pulling it |
+| `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
+| `floats` | `true` | Whether it floats in [water](#water) or sinks |
+| `use` | `true` | Whether players see that E does something with it |
+
+The server alone calculates where it goes. Players with a slow connection see it start a moment later.
 
 ### The use key
 

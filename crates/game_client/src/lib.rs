@@ -107,6 +107,8 @@ pub struct Client {
     effects: Effects,
     camera: Chosen,
     held: HashSet<Key>,
+    /// The left mouse button is held.
+    fires: bool,
     looking: bool,
     mouse_speed: f32,
     use_hint: bool,
@@ -142,6 +144,7 @@ impl Client {
             effects: Effects::default(),
             camera: Chosen::new(&config.cameras),
             held: HashSet::new(),
+            fires: false,
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             use_hint: config.use_hint,
@@ -203,6 +206,7 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
+            fire: self.scene.is_some() && self.fires,
         };
         match self.aim().filter(|_| command.use_key) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
@@ -310,6 +314,10 @@ impl App for Client {
                 self.held.remove(&key);
             }
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
+            Event::MouseButton {
+                button: MouseButton::Left,
+                pressed,
+            } => self.fires = pressed,
             Event::MouseButton { .. }
             | Event::PointerMoved { .. }
             | Event::Scrolled { .. }
@@ -324,6 +332,7 @@ impl App for Client {
             }
             Event::FocusLost => {
                 self.held.clear();
+                self.fires = false;
                 if self.looking {
                     self.look(window, false);
                 }

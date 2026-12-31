@@ -49,6 +49,7 @@ fn command(player: usize, tick: u32) -> Command {
         jump: tick.is_multiple_of(50),
         duck: tick / 100 % 3 == 2,
         use_key: false,
+        fire: false,
     }
 }
 
@@ -175,6 +176,7 @@ pub fn messages() -> Box<dyn FnMut()> {
         session: 7,
         snapshot: Snapshot {
             usable: None,
+            carried: Vec::new(),
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),

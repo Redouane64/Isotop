@@ -30,7 +30,9 @@ impl Game {
         let parsed = || map_text::parse(MAP).unwrap();
         let network = Network::default();
         let physics = physics_classic::BACKEND;
-        let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
+        let mut registry =
+            modules::assemble(&[&mechanisms::MechanismsModule, &pushables::PushablesModule])
+                .unwrap();
         let types = registry.take().unwrap();
         let (server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
@@ -349,6 +351,40 @@ fn a_flooded_tunnel_leads_from_the_channel_to_the_west_tunnel() {
     game.leave(FRAC_PI_2, 0.0);
     game.walk(vec3(-23.0, -10.8, 0.0));
     game.walk(vec3(-23.0, -4.0, 0.0));
+}
+
+#[test]
+fn a_crate_leads_onto_the_shelf_of_the_control_room() {
+    let mut game = Game::new(4);
+    game.players.drain(..3);
+    for _ in 0..12 * TICKS_PER_SECOND {
+        game.step(|_, _| Command::default());
+    }
+    game.walk(vec3(19.0, 3.9, 3.2));
+    let pushed = |game: &Game| game.moved("shelf-crate");
+    for _ in 0..3 * TICKS_PER_SECOND {
+        // Until the crate is at the edge of the shelf, or below it.
+        if pushed(&game) > 1.4 {
+            break;
+        }
+        game.step(|_, _| Command {
+            forward: 80,
+            yaw: FRAC_PI_2,
+            ..Default::default()
+        });
+    }
+    assert!(pushed(&game) > 1.4, "{}", pushed(&game));
+    for tick in 0..4 * TICKS_PER_SECOND {
+        game.step(|_, at| Command {
+            forward: if at.y < 7.2 { 100 } else { 0 },
+            yaw: FRAC_PI_2,
+            jump: tick % 60 < 30 && at.z < 5.0,
+            duck: at.z > 4.0,
+            ..Default::default()
+        });
+    }
+    let at = game.at(0);
+    assert!((at.z - 5.2).abs() < 0.03, "{at}");
 }
 
 /// The same numbers every time.

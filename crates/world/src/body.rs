@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::PlayerId;
 use glam::Vec3;
 use physics_api::{Bounds, Motion};
 
@@ -27,6 +28,12 @@ pub struct Body {
     /// Someone was in the way during the last step. The program that runs the
     /// world then replaces the motion with standing still.
     pub blocked: bool,
+    /// Whatever moves pushes it along instead of going through it. If it has no
+    /// room, the other one is blocked. Logic sets this, and moves it.
+    pub loose: bool,
+    /// Who carries it. Then it is in nobody's way, and is shown in front of them,
+    /// wherever they look. Logic sets this.
+    pub carried_by: Option<PlayerId>,
     /// The last tick at which it worked as a button. Logic sets this so that
     /// players hear it.
     pub pressed: Option<u32>,
@@ -42,6 +49,8 @@ impl Body {
             hidden: false,
             is_there: true,
             blocked: false,
+            loose: false,
+            carried_by: None,
             pressed: None,
         }
     }

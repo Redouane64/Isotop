@@ -23,6 +23,7 @@ const MODULES: &[&dyn Module] = &[
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
+    &pushables::PushablesModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];

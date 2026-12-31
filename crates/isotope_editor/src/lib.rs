@@ -37,6 +37,7 @@ pub const MODULES: &[&dyn Module] = &[
     &model_gltf::GltfModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
+    &pushables::PushablesModule,
     &cameras::CamerasModule,
     &mcp::McpModule,
     #[cfg(feature = "luau")]

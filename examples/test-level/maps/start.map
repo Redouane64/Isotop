@@ -86,6 +86,15 @@ box min 8.2 2 0        max 12.2 4.6 1   texture wall
 box min 8.2 1.96 0.8   max 12.2 2 1.01  texture stripes tile 1
 box min 10.9 2.3 1     max 11.9 3.3 2   texture crate fit turn 5
 
+# Things to push, pull and carry. The tall one also floats in the channel. The small
+# ones are picked up with the use key, and thrown with the left mouse button.
+entity pushable  name yard-crate
+entity pushable  name yard-box  carry true
+entity pushable  name yard-can  carry true  floats false
+box min -6.6 -1.6 0   max -5.6 -0.6 1      texture crate fit  entity yard-crate
+box min -8 -1 0       max -7.4 -0.4 0.6    texture planks fit  entity yard-box
+box min 11.2 2.7 2    max 11.6 3.1 2.5     texture metal tile 1  entity yard-can
+
 # ---- Channel: y -8 to -5, with a barge ----
 
 # The water is one step below the yard, and 2 metres deep. A ford leads to the pump room, with a ramp on each side,
@@ -321,6 +330,11 @@ box min 21.4 5.34 3.2  max 24 5.4 4.2       texture fence tile 1
 box min 21.4 5.31 4.2  max 24 5.43 4.28     texture plate
 box min 17 0 3.2       max 21 0.8 4.1       texture plate
 light at 19 1 5  color 90 220 190  brightness 1  radius 4
+
+# Too high to jump onto, unless someone pushes the crate below it.
+entity pushable  name shelf-crate
+box min 18.5 4.6 3.2   max 19.5 5.6 4.2     texture crate fit  entity shelf-crate
+box min 17.4 6.9 5.1   max 20.6 8 5.2       texture planks
 
 # The window breaks when someone leans on it, and leaves a way down to the yard.
 entity breakable  name window  touch true

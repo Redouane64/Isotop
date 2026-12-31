@@ -1,0 +1,19 @@
+[package]
+name = "pushables"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "rules"
+
+[dependencies]
+modules.workspace = true
+physics_api.workspace = true
+world.workspace = true
+
+[dev-dependencies]
+game_server.workspace = true
+map_text.workspace = true

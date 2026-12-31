@@ -43,6 +43,7 @@ fn stand_still() -> Vec<Move> {
         jump: false,
         duck: false,
         use_key: false,
+        fire: false,
     }]
 }
 
@@ -77,6 +78,9 @@ pub struct Move {
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
     use_key: bool,
+    /// Holds the left mouse button, which throws what the player carries.
+    #[serde(default)]
+    fire: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -195,6 +199,7 @@ impl Game {
             jump: held.jump,
             duck: held.duck,
             use_key: held.use_key,
+            fire: held.fire,
         };
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;

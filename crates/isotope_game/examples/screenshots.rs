@@ -163,6 +163,7 @@ const NOTHING: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
+    fire: false,
 };
 
 const ACTORS: [Actor; 3] = [

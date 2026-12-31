@@ -1435,6 +1435,7 @@ dependencies = [
  "platform_winit",
  "png",
  "project",
+ "pushables",
  "render_api",
  "render_gl",
  "render_soft",
@@ -1483,6 +1484,7 @@ dependencies = [
  "platform_winit",
  "png",
  "project",
+ "pushables",
  "render_api",
  "render_gl",
  "render_soft",
@@ -1515,6 +1517,7 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "project",
+ "pushables",
  "script_luau",
  "texture_png",
  "tracing",
@@ -2631,6 +2634,17 @@ dependencies = [
  "serde_spanned",
  "sha2",
  "toml_edit",
+]
+
+[[package]]
+name = "pushables"
+version = "0.1.0"
+dependencies = [
+ "game_server",
+ "map_text",
+ "modules",
+ "physics_api",
+ "world",
 ]
 
 [[package]]

@@ -30,7 +30,7 @@ The game itself starts in the first room:
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses what you look at and V changes the camera. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses, pulls or picks up what you look at, the left mouse button throws it, and V changes the camera. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
 
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game

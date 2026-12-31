@@ -30,6 +30,10 @@ pub struct Player {
     pub state: PlayerState,
     /// Where they look, with a length of 1.
     pub direction: Vec3,
+    /// Where they want to walk, from their keys: level, and 1 long at full speed.
+    pub wish: Vec3,
+    /// Holds the key that throws and shoots.
+    pub fire: bool,
     /// Speed that logic gives them. The program that runs the world adds it to
     /// their own after each step.
     pub push: Vec3,
@@ -41,6 +45,8 @@ impl Player {
             id,
             state,
             direction,
+            wish: Vec3::ZERO,
+            fire: false,
             push: Vec3::ZERO,
         }
     }

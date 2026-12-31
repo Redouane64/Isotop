@@ -34,7 +34,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use world::{Effect, EffectKind, MAX_SOUNDS, ScreenPlace, ScreenText, Sound};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 13;
+pub const VERSION: u16 = 14;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -43,7 +43,11 @@ pub const MAX_PLAYERS: usize = 32;
 pub const MAX_COMMANDS: usize = 16;
 pub const MAX_NAME: usize = 64;
 /// Movers in one snapshot. More would not fit beside a full server's players.
-pub const MAX_MOTIONS: usize = 10;
+pub const MAX_MOTIONS: usize = 9;
+/// Things in one snapshot that players carry.
+pub const MAX_CARRIED: usize = 8;
+/// Stands for the player who gets a snapshot. Nobody else has this number.
+pub const YOU: u8 = u8::MAX;
 /// Pressed buttons in one snapshot, for the same reason.
 pub const MAX_PRESSES: usize = 4;
 /// Effects in one packet. More messages of the greatest length would not fit.
@@ -137,6 +141,9 @@ pub struct Snapshot {
     pub presses: Vec<(u16, u8)>,
     /// The mover that the use key would reach now, or that this player holds.
     pub usable: Option<u16>,
+    /// The movers that players carry, and the `Other::id` of each player, or `YOU`.
+    /// They are not in the way of anyone.
+    pub carried: Vec<(u16, u8)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -417,7 +424,10 @@ impl ToServer {
                             .u8(c.side as u8)
                             .f32(c.yaw)
                             .f32(c.pitch)
-                            .u8(u8::from(c.jump) | u8::from(c.duck) << 1 | u8::from(c.use_key) << 2)
+                            .u8(u8::from(c.jump)
+                                | u8::from(c.duck) << 1
+                                | u8::from(c.use_key) << 2
+                                | u8::from(c.fire) << 3)
                     })
                     .0
             }
@@ -453,7 +463,7 @@ impl ToServer {
                 for _ in 0..count {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(7)?;
+                    let flags = r.flags(15)?;
                     commands.push(Command {
                         forward,
                         side,
@@ -462,6 +472,7 @@ impl ToServer {
                         jump: flags & 1 != 0,
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
+                        fire: flags & 8 != 0,
                     });
                 }
                 Self::Input {
@@ -524,7 +535,10 @@ impl ToClient {
                 let w = w.u8(snapshot.presses.len() as u8);
                 let presses = snapshot.presses.iter();
                 let w = presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago));
-                w.u16(snapshot.usable.unwrap_or(NO_MOVER)).0
+                let w = w.u16(snapshot.usable.unwrap_or(NO_MOVER));
+                let w = w.u8(snapshot.carried.len() as u8);
+                let carried = snapshot.carried.iter();
+                carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by)).0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -628,6 +642,11 @@ impl ToClient {
                     off_ladder: flags & 8 != 0,
                 };
                 let usable = Some(r.u16()?).filter(|mover| *mover != NO_MOVER);
+                let count = r.count(MAX_CARRIED)?;
+                let mut carried = Vec::with_capacity(count);
+                for _ in 0..count {
+                    carried.push((r.u16()?, r.u8()?));
+                }
                 Self::Snapshot {
                     session,
                     snapshot: Snapshot {
@@ -638,6 +657,7 @@ impl ToClient {
                         motions,
                         presses,
                         usable,
+                        carried,
                     },
                 }
             }
@@ -712,6 +732,7 @@ mod tests {
             jump: n.is_multiple_of(2),
             duck: n.is_multiple_of(3),
             use_key: n.is_multiple_of(5),
+            fire: n.is_multiple_of(7),
         }
     }
 
@@ -774,6 +795,7 @@ mod tests {
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                     usable: Some(3),
+                    carried: (0..MAX_CARRIED as u16).map(|id| (id, YOU)).collect(),
                 },
             },
             ToClient::Sounds {
