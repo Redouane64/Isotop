@@ -9,7 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use commands::{Call, CommandInfo, Commands, Context, Effect, Error, Pictures};
+use commands::{Call, CommandInfo, Commands, Context, Effect, Error, Picture, Pictures};
 use serde_json::{Map, Value, json};
 
 use crate::http::Request;
@@ -344,9 +344,11 @@ fn call(
     };
     let mut content = vec![text(result.to_string())];
     let pictures = context.insert(Pictures::default()).unwrap_or_default();
-    content.extend(pictures.0.iter().map(|png| {
+    // Images have no field for a name.
+    content.extend(pictures.0.into_iter().flat_map(|Picture { name, png }| {
         let data = BASE64_STANDARD.encode(png);
-        json!({ "type": "image", "data": data, "mimeType": "image/png" })
+        let image = json!({ "type": "image", "data": data, "mimeType": "image/png" });
+        [text(name), image]
     }));
     let mut answer = json!({ "content": content, "isError": false });
     let mut list = commands.list();

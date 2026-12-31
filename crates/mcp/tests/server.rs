@@ -3,7 +3,7 @@
 
 //! Talks to a real server over the network, as agents, web pages and attackers do.
 
-use commands::{Command, Commands, Context, Error, Pictures};
+use commands::{Command, Commands, Context, Error, Picture, Pictures};
 use mcp::{MAX_CONNECTIONS, Mcp, Server};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,12 @@ fn commands() -> Commands {
         Command::read_only("length", "Counts.", |_, input: Text| Ok(input.text.len())),
         Command::changes_project("draw", "Draws.", |context, input: Text| {
             let pictures = context.get_mut::<Pictures>()?;
-            pictures.0.push(b"a picture".into());
+            for name in input.text.split(' ') {
+                pictures.0.push(Picture {
+                    name: name.into(),
+                    png: format!("picture {name}").into(),
+                });
+            }
             Ok(input)
         }),
         Command::needs_confirmation("delete", "Deletes everything.", |_, input: Text| {
@@ -212,11 +217,22 @@ fn commands_are_tools() {
 }
 
 #[test]
-fn pictures_are_images_and_belong_to_one_call() {
+fn pictures_have_names_and_belong_to_one_call() {
     let session = session();
-    let result = session.call("draw", json!({}));
-    let picture = json!({ "type": "image", "data": "YSBwaWN0dXJl", "mimeType": "image/png" });
-    assert_eq!(result["content"][1], picture);
+    let result = session.call("draw", json!({ "arguments": { "text": "b c a" } }));
+    let name = |name| json!({ "type": "text", "text": name });
+    let image = |data| json!({ "type": "image", "data": data, "mimeType": "image/png" });
+    assert_eq!(
+        result["content"].as_array().unwrap()[1..],
+        [
+            name("b"),
+            image("cGljdHVyZSBi"),
+            name("c"),
+            image("cGljdHVyZSBj"),
+            name("a"),
+            image("cGljdHVyZSBh"),
+        ]
+    );
     let next = session.call("echo", json!({}));
     assert_eq!(next["content"].as_array().unwrap().len(), 1);
 }

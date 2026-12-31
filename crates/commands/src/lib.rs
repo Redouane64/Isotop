@@ -191,10 +191,17 @@ pub struct Call<'a> {
     pub confirmed: bool,
 }
 
-/// PNG files for the caller to look at. A caller that can show them puts an empty
-/// list in the [`Context`], and a command that makes a picture adds it there.
+/// For the caller to look at. A caller that can show them puts an empty list in
+/// the [`Context`], and a command that makes pictures adds them there, in the
+/// order of its result.
 #[derive(Default)]
-pub struct Pictures(pub Vec<Vec<u8>>);
+pub struct Pictures(pub Vec<Picture>);
+
+pub struct Picture {
+    /// The file, as the result names it.
+    pub name: String,
+    pub png: Vec<u8>,
+}
 
 #[derive(Deserialize, JsonSchema)]
 struct NoInput {}

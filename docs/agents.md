@@ -32,7 +32,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types` and `list-materials` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
-- Screenshots come back as images, and are also saved in the project.
+- Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
 - Errors name the file, the line and the fix, as on the command line.
 - Commands run one at a time.
 
@@ -61,4 +61,4 @@ The crate `mcp` implements version 2026-07-28 of the [specification](https://mod
 
 It has no connection over standard input and output, where the agent starts the program itself. Then the agent would turn it on and not you, and it could not use what you have open. An agent that may start programs can use the [command line](commands.md) directly.
 
-To let agents see a picture that a command makes, add it to `commands::Pictures` if that is in the context.
+To let agents see the pictures that a command makes, add them to `commands::Pictures` if that is in the context, in the order of the result.

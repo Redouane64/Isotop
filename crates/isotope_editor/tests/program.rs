@@ -1323,7 +1323,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     let look = |folder: &str, model: &str, output: &str| json!({ "folder": folder, "model": model, "output": output, "renderer": "soft" });
     let model = "models/drum.glb";
     let (result, _) = mcp.call("screenshot-model", look("game", model, "game/drum.png"));
-    assert_eq!(result["content"][1]["mimeType"], "image/png");
+    assert_eq!(result["content"][1]["text"], "game/drum.png");
+    assert_eq!(result["content"][2]["mimeType"], "image/png");
 
     // Its texture is now too large.
     let settings = agent.0.join("game/isotope.toml");
@@ -1349,17 +1350,34 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     )
     .unwrap();
 
-    let (result, shot) = mcp.call(
-        "screenshot",
-        json!({ "folder": "game", "output": "game/a.png", "renderer": "soft" }),
-    );
-    assert_eq!(shot["output"], "game/a.png");
-    assert_eq!(result["content"][1]["mimeType"], "image/png");
-    // The start of every PNG file, as Base64.
-    let image = result["content"][1]["data"].as_str().unwrap();
-    assert!(image.starts_with("iVBORw0KGgo"), "not a PNG file");
-    let size = fs::metadata(agent.0.join("game/a.png")).unwrap().len();
-    assert_eq!(image.len() as u64, size.div_ceil(3) * 4);
+    let also = json!([
+        { "after": 0, "output": "game/z.png", "facing": 90 },
+        { "after": 0, "output": "game/a.png", "facing": 180 },
+    ]);
+    let input =
+        json!({ "folder": "game", "output": "game/m.png", "also": also, "renderer": "soft" });
+    let (result, shot) = mcp.call("screenshot", input);
+    let content = result["content"].as_array().unwrap();
+    let names = [
+        &shot["output"],
+        &shot["also"][0]["output"],
+        &shot["also"][1]["output"],
+    ];
+    assert_eq!(names, ["game/m.png", "game/z.png", "game/a.png"]);
+    assert_eq!(content.len(), 1 + 2 * names.len());
+    let mut sizes = HashSet::new();
+    for (name, shown) in names.iter().zip(content[1..].chunks(2)) {
+        assert_eq!(&shown[0]["text"], *name);
+        assert_eq!(shown[1]["mimeType"], "image/png");
+        // The start of every PNG file, as Base64.
+        let image = shown[1]["data"].as_str().unwrap();
+        assert!(image.starts_with("iVBORw0KGgo"), "not a PNG file");
+        let size = fs::metadata(agent.0.join(name.as_str().unwrap())).unwrap();
+        assert_eq!(image.len() as u64, size.len().div_ceil(3) * 4);
+        sizes.insert(image.len());
+    }
+    // So that a mix-up would have been noticed.
+    assert_eq!(sizes.len(), names.len());
 
     fs::write(agent.0.join("game/maps/bad.map"), "isotope-map 1\nbax").unwrap();
     let input = json!({ "folder": "game", "map": "maps/bad.map" });
