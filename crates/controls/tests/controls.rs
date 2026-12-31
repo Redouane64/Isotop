@@ -237,4 +237,7 @@ fn a_damaged_file_does_not_keep_players_from_changing_keys() {
     assert_eq!(controls.now(), &read(FILE));
     controls.change_key(&name("jump"), key("J")).unwrap();
     assert_eq!(temp.open(FILE, Some("usual")).now(), controls.now());
+    // Whoever made the mistake can still repair it.
+    let old = temp.file().with_file_name("controls-damaged.toml");
+    assert_eq!(fs::read_to_string(old).unwrap(), "[usual\njump =");
 }

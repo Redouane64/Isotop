@@ -14,6 +14,8 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 use crate::{Controls, Key};
 
 const FILE: &str = "controls.toml";
+/// Where a file goes that can't be read, so that a person can still repair it.
+const DAMAGED: &str = "controls-damaged.toml";
 /// The table for the controls of the engine. No file of a game can have this name.
 const ENGINE: &str = "Isotope";
 
@@ -138,10 +140,14 @@ impl PlayerControls {
         std::fs::create_dir_all(folder)?;
         // The game can run twice, with other controls.
         let _lock = project::lock_folder(folder);
-        let mut file = self
-            .read_file()
-            .and_then(|file| parse(&file))
-            .unwrap_or_default();
+        let path = folder.join(FILE);
+        let mut file = match self.read_file().and_then(|file| parse(&file)) {
+            Some(file) => file,
+            None => match std::fs::rename(&path, folder.join(DAMAGED)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => DocumentMut::new(),
+            },
+        };
         let mut table = Table::new();
         for (name, action) in self.now.actions() {
             if self.usual.get(name).map(|usual| &usual.keys) != Some(&action.keys) {
@@ -150,7 +156,7 @@ impl PlayerControls {
             }
         }
         file.insert(table_name(self.name.as_ref()), Item::Table(table));
-        project::replace_file(&folder.join(FILE), file.to_string().as_bytes())
+        project::replace_file(&path, file.to_string().as_bytes())
     }
 }
 

@@ -120,6 +120,8 @@ Changes are kept in `controls.toml`, in [the folder of the game](saves.md#where-
 
 There is a table for each file of controls, and `[Isotope]` for the keys of the engine. It only has what is different, so an update of the game still changes the rest. What no longer fits the game is ignored, and the log says so.
 
+If the file is no TOML any more, such as after a mistake in it, the keys of the game hold. The next change starts a new file, and the old one is then called `controls-damaged.toml`.
+
 ## The keys of the engine
 
     [forward]
