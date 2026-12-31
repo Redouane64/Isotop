@@ -24,7 +24,7 @@ use std::time::Duration;
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
 
 /// What the terminal shows in each test.
-static TERMINALS: [Mutex<Vec<u8>>; 2] = [const { Mutex::new(Vec::new()) }; 2];
+static TERMINALS: [Mutex<Vec<u8>>; 3] = [const { Mutex::new(Vec::new()) }; 3];
 
 struct Terminal<const TEST: usize>;
 
@@ -333,4 +333,28 @@ fn without_a_window_the_command_says_why() {
     let error = project.commands.run(&mut project.context, call);
     let error = error.unwrap_err().to_string();
     assert!(error.contains("there is no window"), "{error}");
+}
+
+#[test]
+fn an_agent_hears_of_the_ambient_light_although_a_tool_still_has_a_lamp() {
+    let mut events = menu(3, AGENTS.0, AGENTS.1);
+    events.extend(menu(12, "View", "2D views"));
+    events.extend(left(20, on("Select")));
+    events.extend(left(28, above_map([4.0, 4.0])));
+    events.extend(left(60, on("Ambient light")));
+    let mut project = Project::new("view-ambient");
+    let mut calls = Calls::default();
+    project.open(95, events, |_, frame, editor| {
+        calls.follow();
+        match frame {
+            0 => connect::<2>(editor),
+            35 | 70 => calls.start(2, "show-view", json!({})),
+            _ => {}
+        }
+    });
+    let lines = calls.answers.iter().map(|answer| {
+        let selected = &answer.as_ref().unwrap().1["selected"];
+        selected["line"].as_u64()
+    });
+    assert_eq!(lines.collect::<Vec<_>>(), [Some(6), Some(2)]);
 }

@@ -35,10 +35,12 @@ impl Shown {
             ));
         };
         let met = |p| self.met(map, sees, p);
+        // What Properties shows. The line of the tool can be of something else.
+        let own = |line: &usize| self.entity.is_none() || entity_on(map, *line) == self.entity;
         let selected = self
-            .line
+            .line_of_world_light()
+            .or(self.line.filter(own))
             .or_else(|| map.entities.get(self.entity?)?.line)
-            .or_else(|| self.line_of_world_light())
             .and_then(|line| self.thing(map, line));
         let has_light = self.preparing.is_none();
         let is_drawn = has_light || matches!(self.preparing, Some(FINAL_LIGHT | STOPPED));
