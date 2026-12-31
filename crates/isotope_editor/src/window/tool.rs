@@ -142,6 +142,12 @@ impl Sight {
         is_inside.then(|| self.on_screen(seen))
     }
 
+    /// The same, also beside the picture, but not behind the camera.
+    pub fn ahead(&self, p: Vec3) -> Option<Pos2> {
+        let seen = self.seen(p);
+        (seen.z >= self.near).then(|| self.on_screen(seen))
+    }
+
     /// The part of a flat, convex face that the camera shows, on the screen.
     pub fn face(&self, corners: &[Vec3]) -> Vec<Pos2> {
         let mut left: Vec<Vec3> = corners.iter().map(|p| self.seen(*p)).collect();

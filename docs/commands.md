@@ -19,23 +19,28 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `create-project` | Creates a project with a map to walk around in |
 | `list-projects` | Lists the folders of your projects |
 | `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, and about [Blender files](models.md#from-blender) that need to be imported |
-| `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
+| `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one. Those of [packages](packages.md) can only be read. |
+| `list-things`, `find-in-map` | Say [what is in a map and what is where](#ask-what-is-in-a-map), as data |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
-| `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
+| `change-things` | [Changes things of a map by name](#change-things-by-name): their values, place and size, and makes, links, copies and deletes them |
+| `undo-map`, `redo-map` | Take back what `edit-map`, `change-things` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
-| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm` |
-| `undo-file`, `redo-file` | Take back what these three did, and make it again |
+| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
+| `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
+| `undo-file`, `redo-file` | Take back what the first three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
-| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
+| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files. [Agents that connect](agents.md#what-an-agent-can-do) can also get small pictures of materials. |
+| `list-scripts` | Lists the scripts that a map uses, each with its entities, the view scripts that run on it, the scripts that it doesn't use, and those with mistakes |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says what is in it and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected in the window, not on the command line. |
+| `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only for agents that connected in the window. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model` |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
@@ -47,6 +52,22 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
 `isotope-editor COMMAND --help` explains one command. Without `--folder`, `compile-map`, `run-game` and `screenshot` use the engine's own map, `room`. `--map machines` is another, with a door, a lift and buttons, and `--map lights` shows sunlight, lamps and spotlights.
+
+## Ask what is in a map
+
+    isotope-editor list-things --folder my-game --kind entity --type door
+    isotope-editor find-in-map --folder my-game --at '[4, 2, 1]'
+    isotope-editor find-in-map --folder my-game --from '[4, 2, 1]' --toward '[0, 0, 3]'
+    isotope-editor find-in-map --folder my-game --box '[[0, 0, 0], [4, 4, 3]]'
+
+- `list-things` finds things by what they are. `--kind`, `--type`, `--name`, `--material`, `--lines`, `--inside` and `--belongs-to` can be combined. `--kind shape` stands for every solid shape, and `--kind model` finds the [models](maps.md#models).
+- Each thing has its line, its values, and its `bounds`, `middle` and `size` after it was turned. Entities also have the lines of their shapes, what they refer to, what refers to them, and their problems. What is empty is left out.
+- `--details` adds what counts for everything that the lines don't say.
+- It lists 200 things at most, or fewer if they are long. `next` is the `--skip` for the rest.
+- `find-in-map` finds things by where they are. `--at` says what a point is in, the floor below, what is above, how far it is to something solid in six directions, whether a standing player fits there with the feet at that point, and the 10 nearest things.
+- `--from` with `--toward` or `--direction` says what a straight line meets, in order, with the point, the distance, the side and the material. It goes on behind solid things. `is_solid` is false for water, ladders, the areas of entities and models with `solid none`. A model counts as what players bump into, or as the upright box around it with `solid none`, and has no side and material here. With `--toward`, it ends there, so no solid hit means that nothing is in the way.
+- `--box` says what is in a space.
+- Shapes and models of entities, such as doors, count where the map puts them, and name their `entity`.
 
 ## Change a map
 
@@ -60,8 +81,53 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `read-map` gives the `revision`, which names this version of the map. `edit-map` refuses to work on any other, so nobody overwrites what someone else just changed. It returns the next revision.
 - An edit removes lines from `line` on, puts others there, or both. All numbers are those of the version that was read, also with several edits at once.
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
+- `warnings` lists new problems with entities, textures and models, such as a button whose target does not exist, and `solved` those that are gone. Only the first 20 with entities are compared. `compile-map` also finds holes, flickering shapes and mistakes in scripts.
+- `inserted` says where the new lines are now.
+- `--only-try` changes nothing. The answer is the same, and its `preview` has the lines that would go and those that would come, with their numbers. `place-group` can do this too.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
+
+## Change things by name
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "names": ["hall"], "grow": [0.5, 0, 0] },
+        { "names": ["hall"], "side": "-y", "set": { "texture": "crate" } },
+        { "names": ["bell"], "link": { "to": "hall" } }
+    ]'
+
+This makes the door `hall` half a metre wider, gives it another material on one side, and lets the button `bell` open it. The steps are made in their order as one change, so one `undo-map` takes all of them back. If one fails, nothing changes, and the error names the step.
+
+Each step chooses things in one way:
+
+| Input | What it chooses |
+|---|---|
+| `names` | All entities with these names, and their shapes and models |
+| `lines` | What is on these lines of the map. This needs the `revision` from `read-map`. The numbers stay those of that version, whatever earlier steps did. |
+| `new` | What an earlier step made or changed. The first step is 0. |
+
+`parts` says `entity`, `shapes` or `both` if only a part of the chosen entities is meant. It is seldom needed. Then the step does one thing:
+
+| Input | What it does |
+|---|---|
+| `set` | Gives values by their names, such as `{ "speed": 3, "texture": "crate" }`. A value goes to the entity if its type has one like that, and to its shapes otherwise. `null` takes a value out. A new `name` also changes the shapes of the entity and the links to it. With `side`, such as `"+x"`, it sets the `texture`, `tile` or `shift` of that side. |
+| `move` | Moves by metres along x, y and z |
+| `rotate` | Turns by `degrees` around an `axis`: `"x"`, `"y"`, `"z"` or a direction |
+| `scale` | Makes it as many times as large, with one number or three |
+| `resize`, `grow` | Gives a new size in metres, with `null` for what stays, or adds metres to the size. `keep` names the sides that stay where they are, such as `["-z"]`. Otherwise the middle stays. |
+| `copy` | Puts `count` copies there, each `by` metres further. Their entities get free names. |
+| `delete` | Removes it, if `true` |
+| `hollow` | Makes a room of a box, with walls this thick |
+| `cut` | Cuts shapes in two across an `axis`, in the middle or at the point `through`. `keep` can be `front`, the part where the axis points, or `back`. |
+| `make_entity` | Makes an entity of the shapes, with a `type`, and a `name` and `values` if you like |
+| `add_to`, `release` | Gives the shapes to the entity with this name, or back to the world. An entity that needs shapes and loses the last one goes. |
+| `link` | Lets the entity activate the one called `to`. `property` is only needed if its type has several for links. |
+| `add` | Adds things at the end of the map, and chooses nothing: whole lines, or such as `{ "kind": "light", "values": { "at": [0, 0, 2.8], "radius": 8 } }` and `{ "kind": "entity", "type": "relay", "values": { "name": "later" } }` |
+
+- `rotate` and `scale` keep the middle in its place, or the point `around`. A single model turns and grows around its origin instead of its middle. With `"axes": "own"`, x, y and z are those of a single shape or model that is turned.
+- The answer has the `revision`, `warnings` and `solved` of `edit-map`. Also, `steps` has the lines that the things of each step have now, `lines` what the first 100 changed and new lines say, and `gone` the first 100 lines that were deleted.
+- A [model](maps.md#models) can do all that shapes can, except `hollow`, `cut` and `side`. It only grows evenly, so use `scale` with one number. `set` changes its file with `model`, and `add` places one: `{ "kind": "model", "values": { "model": "furniture/chair", "at": [1, 2, 0] } }`.
+- `--only-try` changes nothing and gives the same answer.
+- Use `edit-map` to write lines yourself, such as many new shapes with comments.
 
 ## Change menus, settings and scripts
 
@@ -77,11 +143,24 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 These work as the commands for [maps](#change-a-map) do, with revisions and with the same kept versions.
 
 - They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts` and `materials`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
+- `read-file` also shows the files of packages, and names the `package`. They can't be changed. To replace a script of a package, make one in the project that defines the same type. For other files, make one with the same name.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
 - What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.
 - `isotope.toml` can't be deleted, and a change after which the project would not open is refused. If someone broke it in a text editor, these commands still work, so that they can repair it.
 - `delete-file` needs `--confirm`. `undo-file` brings the file back. Making a new file is not a step that can be undone.
+
+## Rename, copy and delete
+
+    isotope-editor rename-file --folder my-game --file maps/start.map --to maps/hall.map
+    isotope-editor copy-file --folder my-game --file groups/table.group --to groups/desk.group
+    isotope-editor delete-file --folder my-game --file maps/old.map --revision 5f0c21d3a9b4e876 --confirm
+
+- They take maps, groups and all files that `list-files` lists, except that `isotope.toml` and `settings.toml` always have these names. The new file is in the same folder, and never replaces another one.
+- After `rename-file`, `isotope.toml` and the menus name the new file. `changed` lists those that were changed, and `undo-file` can take back each of them. The versions for undo come along, unless there was once another file with the new name: `keeps_history` says so. To take the whole change back, rename the file back.
+- `mentions` lists the places in maps, groups and scripts that say the old name. Some may mean something else, so nothing there is changed. For a material, this is the first line of each map that uses it.
+- `delete-file` refuses the map that opens first. `undo-map` brings back a map, and `undo-file` everything else.
+- `read-file` also shows the lines and the revision of a group.
 
 ## Pictures of a menu
 
@@ -127,6 +206,22 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes, models and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.
+
+## What happened in a game
+
+`run-game` lists what entities did in `events`, each with its `seconds` since the player appeared, and the `name`, `type` and `line` of the entity:
+
+| `what` | Meaning |
+|---|---|
+| `activated` | A link or a script started it |
+| `pressed` | It worked as a button |
+| `moved`, `rested` | It began to move by more than 1 cm, or came to rest. `offset` is how far it is then from where the map puts it, in metres. |
+| `broke` | It broke |
+| `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
+
+- These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
+- `warnings` lists scripts and other files that the game left out because of a mistake.
+- View scripts don't run. `screenshot` shows what they draw.
 
 ## Pictures of a game that plays
 
@@ -215,7 +310,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `change-things`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command

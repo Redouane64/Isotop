@@ -3,9 +3,7 @@
 
 //! Changes a line, and leaves the rest of it as someone wrote it.
 
-use crate::models::check_model_name;
-use crate::{Words, without_comment};
-use std::borrow::Cow;
+use crate::{Statement, Words, statement, without_comment};
 use std::ops::Range;
 
 /// Gives a property of the entity on this line another value, or takes it out.
@@ -40,58 +38,15 @@ pub fn with_property(line: &str, name: &str, value: Option<&str>) -> Result<Stri
     Ok(format!("{before}  {name} {}{rest}", quoted(value)))
 }
 
-/// What names the entity of a model. Only this can have quotes around it.
-const OWNER: &str = "entity";
-
-type Known = &'static [(&'static str, usize)];
-
-/// What can follow each of these statements, and how many values each has.
-/// `ambient` has its values at once, and `model` has its name first.
-const OPTIONS: [(&str, Known); 5] = [
-    ("ambient", &[("ambient", 3)]),
-    (
-        "light",
-        &[
-            ("at", 3),
-            ("color", 3),
-            ("brightness", 1),
-            ("radius", 1),
-            ("size", 1),
-            ("toward", 3),
-            ("cone", 1),
-        ],
-    ),
-    (
-        "sky",
-        &[
-            ("color", 3),
-            ("brightness", 1),
-            ("top", 3),
-            ("horizon", 3),
-            ("texture", 1),
-        ],
-    ),
-    ("sun", &[("direction", 3), ("color", 3), ("brightness", 1)]),
-    (
-        "model",
-        &[
-            ("at", 3),
-            ("turn", 1),
-            ("pitch", 1),
-            ("roll", 1),
-            ("scale", 1),
-            ("solid", 1),
-            (OWNER, 1),
-        ],
-    ),
-];
+/// The statements whose options `with_option` changes.
+const LIGHTS: [&str; 4] = ["ambient", "light", "sky", "sun"];
 
 /// Where an option and its values are written.
-struct Written<'a> {
-    name: &'a str,
+pub struct Written<'a> {
+    pub name: &'a str,
     /// All of it, with the spaces before it.
-    whole: Range<usize>,
-    values: Vec<Range<usize>>,
+    pub whole: Range<usize>,
+    pub values: Vec<Range<usize>>,
 }
 
 /// The first word of a line, which says what it is.
@@ -99,110 +54,87 @@ pub fn kind(line: &str) -> Option<&str> {
     Words(without_comment(line)).next()
 }
 
-/// The values of an option of a light, the sky, the sun, `ambient` or a model, such as the
-/// three numbers after `color`. The last one counts. They are as written, so use [`owner`]
-/// for the entity of a model.
+/// The values of an option of a light, the sky, the sun or `ambient`, such as the three
+/// numbers after `color`. The last one counts.
 pub fn option<'a>(line: &'a str, name: &str) -> Option<Vec<&'a str>> {
-    let mut all = options(line).ok()?.1.into_iter();
+    let mut all = lights(line).ok()?.1.into_iter();
     let last = all.rfind(|option| option.name == name)?;
     Some(last.values.into_iter().map(|at| &line[at]).collect())
 }
 
-/// The entity that the model on this line belongs to, without quotes.
-pub fn owner(line: &str) -> Option<String> {
-    let written = *option(line, OWNER)?.first()?;
-    Words(written).text(OWNER).ok()
-}
-
-/// The name of the model on this line, such as `furniture/chair`.
-pub fn model_name(line: &str) -> Option<&str> {
-    Some(&line[place_of_name(line)?])
-}
-
-/// Shows another model there.
-pub fn with_model_name(line: &str, name: &str) -> Result<String, String> {
-    let place = place_of_name(line).ok_or("this line has no model")?;
-    if name.is_empty() {
-        return Err("the name of the model is missing".into());
-    }
-    check_model_name(name).map_err(|mistake| mistake.message)?;
-    Ok(replaced(line, vec![(place, name)]))
-}
-
-fn place_of_name(line: &str) -> Option<Range<usize>> {
-    let text = without_comment(line);
-    let mut words = Words(text);
-    words.next().filter(|kind| *kind == "model")?;
-    let name = words.next()?;
-    let end = text.len() - words.0.len();
-    Some(end - name.len()..end)
-}
-
 /// Gives such an option other values, or takes it out. A new one comes last, before
-/// the comment. `entity` gets quotes by itself if its name needs them.
+/// the comment.
 pub fn with_option(line: &str, name: &str, value: Option<&str>) -> Result<String, String> {
-    let (known, written) = options(line)?;
-    let count = known.iter().find(|(known, _)| *known == name);
-    let (_, count) = count.ok_or_else(|| format!("this line can't have {name:?}"))?;
-    let mut same = written.iter().filter(|option| option.name == name);
-    let mut edits = Vec::new();
+    let (known, written) = lights(line)?;
+    let count = known.words(name);
+    let count = count.ok_or_else(|| format!("this line can't have {name:?}"))?;
     let Some(value) = value else {
-        edits.extend(same.map(|option| (option.whole.clone(), "")));
-        return Ok(replaced(line, edits));
+        return Ok(edited(line, &written, name, None));
     };
-    let value = match name {
-        OWNER => Cow::Owned(quoted(value)),
-        _ => Cow::Borrowed(value),
-    };
-    let new: Vec<&str> = match name {
-        OWNER => vec![&value],
-        _ => value.split_whitespace().collect(),
-    };
-    if new.len() != *count {
-        let values = if *count == 1 { "word" } else { "numbers" };
+    let new = split(name, value, count)?;
+    Ok(edited(line, &written, name, Some(&new)))
+}
+
+/// The words of a value that needs `count` of them.
+pub fn split<'a>(name: &str, value: &'a str, count: usize) -> Result<Vec<&'a str>, String> {
+    let words: Vec<&str> = value.split_whitespace().collect();
+    if words.len() != count {
+        let values = if count == 1 { "word" } else { "numbers" };
         return Err(format!("{name} needs {count} {values}, not {value:?}"));
     }
-    if name != OWNER && value.contains(['#', '"']) {
+    if value.contains(['#', '"']) {
         return Err(format!("{name} can't have # or quotes: {value}"));
     }
+    Ok(words)
+}
+
+/// Gives the last of the options with this name other values, or takes all of them out.
+pub fn edited(line: &str, written: &[Written], name: &str, new: Option<&[&str]>) -> String {
+    let mut same = written.iter().filter(|option| option.name == name);
+    let Some(new) = new else {
+        return replaced(line, same.map(|option| (option.whole.clone(), "")));
+    };
     if let Some(last) = same.next_back() {
-        edits.extend(last.values.iter().cloned().zip(new));
-        return Ok(replaced(line, edits));
+        let values = last.values.iter().cloned();
+        return replaced(line, values.zip(new.iter().copied()));
     }
     let (before, rest) = line.split_at(without_comment(line).trim_end().len());
-    Ok(format!("{before}  {name} {}{rest}", new.join(" ")))
+    let words = [&[name], new].concat().join(" ");
+    format!("{before}  {words}{rest}")
+}
+
+fn lights(line: &str) -> Result<(&'static Statement, Vec<Written<'_>>), String> {
+    match kind(line) {
+        Some(kind) if LIGHTS.contains(&kind) => written(line),
+        _ => Err("this line has no light".into()),
+    }
 }
 
 /// What the statement of a line can have, and what it has.
-fn options(line: &str) -> Result<(Known, Vec<Written<'_>>), String> {
+pub fn written(line: &str) -> Result<(&'static Statement, Vec<Written<'_>>), String> {
     let text = without_comment(line);
     let mut words = Words(text);
     let place = |rest: &str| text.len() - rest.len();
     let first = kind(line).unwrap_or_default();
-    let known = OPTIONS.iter().find(|(statement, _)| *statement == first);
-    let (_, known) = known.ok_or("this line has no light and no model")?;
-    if first != "ambient" {
+    let known = statement(first).ok_or("this line has no values")?;
+    // Its color or name follows at once.
+    if known.value(first).is_none() {
         words.next();
-    }
-    if first == "model" {
-        words.word("the name of the model")?;
     }
     let mut written = Vec::new();
     loop {
         let start = place(words.0);
-        let Some(name) = words.next() else {
+        let Some(name) = known.next(&mut words).map_err(|mistake| mistake.message)? else {
             return Ok((known, written));
         };
-        let count = known.iter().find(|(known, _)| *known == name);
-        let (_, count) = count.ok_or_else(|| format!("this line can't have {name:?}"))?;
         let mut values = Vec::new();
-        for _ in 0..*count {
-            let start = place(words.0.trim_start());
+        for _ in 0..known.words(name).unwrap_or_default() {
+            let value = place(words.0.trim_start());
             match name {
-                OWNER => drop(words.text(name)?),
+                "entity" => drop(words.text(name)?),
                 _ => drop(words.word(name)?),
             }
-            values.push(start..place(words.0));
+            values.push(value..place(words.0));
         }
         written.push(Written {
             name,
@@ -213,7 +145,10 @@ fn options(line: &str) -> Result<(Known, Vec<Written<'_>>), String> {
 }
 
 /// `edits` are in the order of the line.
-fn replaced(line: &str, edits: Vec<(Range<usize>, &str)>) -> String {
+pub fn replaced<'a>(
+    line: &str,
+    edits: impl IntoIterator<Item = (Range<usize>, &'a str)>,
+) -> String {
     let mut text = String::with_capacity(line.len());
     let mut done = 0;
     for (place, new) in edits {
@@ -225,7 +160,7 @@ fn replaced(line: &str, edits: Vec<(Range<usize>, &str)>) -> String {
 }
 
 /// Only what needs quotes gets them.
-fn quoted(value: &str) -> String {
+pub fn quoted(value: &str) -> String {
     let special = |c: char| c.is_whitespace() || c == '"' || c == '#';
     if !value.is_empty() && !value.contains(special) {
         return value.into();
@@ -323,56 +258,6 @@ mod tests {
         ] {
             assert!(with_option(line, name, Some(value)).is_err(), "{line}");
         }
-    }
-
-    #[test]
-    fn a_model_changes_only_where_it_should() {
-        // Its name can be any word.
-        const MODEL: &str =
-            " model  at at 1 2 3  turn 9 entity \"a \\\"b\\\" # c\"\tscale 2 # solid box";
-        assert_eq!(model_name(MODEL), Some("at"));
-        assert_eq!(option(MODEL, "at").unwrap(), ["1", "2", "3"]);
-        assert_eq!(option(MODEL, "solid"), None);
-        assert_eq!(owner(MODEL).unwrap(), "a \"b\" # c");
-        assert_eq!(
-            with_model_name(MODEL, "furniture/chair").unwrap(),
-            MODEL.replace("  at at", "  furniture/chair at")
-        );
-        for (name, value, expected) in [
-            ("at", Some("4 5 6"), MODEL.replace("1 2 3", "4 5 6")),
-            ("turn", None, MODEL.replace("  turn 9", "")),
-            (
-                "solid",
-                Some("none"),
-                MODEL.replace(" # solid", "  solid none # solid"),
-            ),
-            (
-                "entity",
-                Some("hall"),
-                " model  at at 1 2 3  turn 9 entity hall\tscale 2 # solid box".into(),
-            ),
-            (
-                "entity",
-                None,
-                " model  at at 1 2 3  turn 9\tscale 2 # solid box".into(),
-            ),
-        ] {
-            assert_eq!(with_option(MODEL, name, value).unwrap(), expected);
-        }
-        for value in ["hall", "two words", "#1", "say \"no\" \\"] {
-            for line in [MODEL, "model a at 0 0 0"] {
-                let new = with_option(line, "entity", Some(value)).unwrap();
-                assert_eq!(owner(&new).unwrap(), value);
-            }
-        }
-        for name in ["", "a b", "../a", "models/a", "a.glb", "a#b"] {
-            assert!(with_model_name(MODEL, name).is_err(), "{name}");
-        }
-        assert!(with_model_name("light at 0 0 0", "a").is_err());
-        assert_eq!(model_name("box min 0 0 0"), None);
-        assert_eq!(model_name("model # a"), None);
-        assert!(with_option(MODEL, "color", Some("1 2 3")).is_err());
-        assert!(with_option(MODEL, "scale", Some("1 2")).is_err());
     }
 
     #[test]

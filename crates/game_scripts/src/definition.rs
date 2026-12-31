@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::functions::short;
-use world::{EntityType, Value};
+use world::{Allows, EntityType, Value};
 
 const MAX_NAME: usize = 64;
 const MAX_PROPERTIES: usize = 32;
@@ -32,6 +32,16 @@ impl Definition {
         let named = self.0.take();
         self.0 = Some(change(named.ok_or("call `entity_type` first")?));
         Ok(())
+    }
+
+    /// Changes what a property allows that the type has by now.
+    pub fn allow(
+        &mut self,
+        property: &str,
+        change: impl FnOnce(&mut Allows),
+    ) -> Result<(), String> {
+        let entity_type = self.0.as_mut().ok_or("call `entity_type` first")?;
+        entity_type.allow_for(property, change)
     }
 
     /// Whether the type can get this property too.

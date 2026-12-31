@@ -360,14 +360,8 @@ impl Tool for CornersTool {
         };
         let corners = solid.corners.iter().enumerate();
         handles.extend(corners.map(|(i, p)| match moving.contains(&i) {
-            true => Handle {
-                at: (p + by).as_vec3(),
-                color: COLOR,
-            },
-            false => Handle {
-                at: p.as_vec3(),
-                color: STAYS,
-            },
+            true => Handle::new((p + by).as_vec3(), COLOR),
+            false => Handle::new(p.as_vec3(), STAYS),
         }));
         // The orange ones are in front of others at the same place.
         handles.sort_by_key(|handle| handle.color == COLOR);

@@ -58,6 +58,30 @@ A script defines one type. The part outside its functions describes the type, an
 
 **Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
 
+## Help whoever builds the map
+
+A script can say what its properties allow. The editor and coding agents then offer the right values:
+
+```luau
+entity_type("lift_door", "Slides away when something activates it")
+icon("door")
+property("way", vector.create(0, 0, 2), "Where it goes")
+means("way", "way")
+property("speed", 2, "How fast it goes")
+range("speed", 0.1, 10)
+unit("speed", "m/s", 0.5)
+property("mode", "once", "How often it works")
+choices("mode", "once always", { "It stays open", "It closes again" })
+```
+
+| Function | Says |
+|---|---|
+| [`choices`](script-functions.md#choices) | The only texts that a property can have. A map with another one gets a warning. |
+| [`range`](script-functions.md#range) | The smallest and the largest number that make sense. A map can still have others. |
+| [`unit`](script-functions.md#unit) | What a number counts, and by how much it usually changes |
+| [`means`](script-functions.md#means) | What a value stands for, such as a material, a sound, a color or a place |
+| [`icon`](script-functions.md#icon) | The icon of the type in the editor |
+
 ## Messages
 
 Scripts tell each other what happens in the game with `tell`, and hear it with `told`. What a message means is up to them. Here, a gong tells who rang it, and a scoreboard in a file of its own counts:

@@ -4,13 +4,14 @@
 //! Lets agents see what the person sees in the window. The agents have a thread of
 //! their own, so the command asks the window, which answers in its next frame.
 
+use crate::point::Point;
 use crate::screenshot::encode;
 use commands::{Command, Context, Error, Pictures};
 use render_api::Image;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The window looks four times a second whether someone asks, but a large map can
 /// keep it busy.
@@ -18,10 +19,22 @@ const PATIENCE: Duration = Duration::from_secs(8);
 
 /// In the context of a command while there is a window that agents may look at.
 #[derive(Clone)]
-pub struct Eyes(pub Sender<Wanted>);
+pub struct Eyes(pub Sender<Request>);
+
+pub struct Request {
+    pub wanted: Wanted,
+    /// Nobody waits for the answer after this.
+    pub until: Instant,
+}
 
 /// What the window is asked for.
-pub struct Wanted {
+pub enum Wanted {
+    Look(Look),
+    Point(Box<Point>),
+}
+
+/// To see what the person sees.
+pub struct Look {
     pub with_2d_views: bool,
     pub answer: Sender<Result<(View, Image), Error>>,
 }
@@ -64,8 +77,11 @@ pub struct View {
     pub facing: f64,
     /// How far up the camera looks, in degrees, as screenshot takes it.
     pub pitch: f64,
-    /// What the person selected, if anything.
-    pub selected: Option<Thing>,
+    /// Everything that the person selected, at most the last 100 things. The one that
+    /// they selected last is the last one.
+    pub selection: Vec<Thing>,
+    /// How many things are selected.
+    pub selected_count: usize,
     /// What is in the middle of the 3D view, unless that is the sky.
     pub middle: Option<Met>,
     /// What is under the mouse pointer in the 3D view. Nothing if the pointer is
@@ -92,7 +108,7 @@ pub struct Thing {
     pub line: Option<usize>,
     /// What that line says.
     pub text: Option<String>,
-    /// The entity that the shape belongs to, or that it is.
+    /// The entity that the shape or model belongs to, or that it is.
     pub entity: Option<Owner>,
 }
 
@@ -100,6 +116,7 @@ pub struct Thing {
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Shape,
+    Model,
     Light,
     Spawn,
     Entity,
@@ -128,11 +145,30 @@ pub struct Met {
     pub distance: f64,
     /// The side of the shape there, such as +x, if the map can name it.
     pub side: Option<String>,
-    /// The texture there.
+    /// The texture there. A model has none that the map knows.
     pub texture: Option<String>,
 }
 
 fn show_view(context: &Context, input: ShowView) -> Result<View, Error> {
+    let with_2d_views = input.with_2d_views;
+    let (view, image) = ask(context, |answer| {
+        Wanted::Look(Look {
+            with_2d_views,
+            answer,
+        })
+    })?;
+    if let Ok(pictures) = context.get::<Pictures>() {
+        let png = encode(&image).map_err(Error::failed)?;
+        pictures.add("what the person sees".into(), png);
+    }
+    Ok(view)
+}
+
+/// Sends the window a request, and waits for its answer.
+pub fn ask<T>(
+    context: &Context,
+    request: impl FnOnce(Sender<Result<T, Error>>) -> Wanted,
+) -> Result<T, Error> {
     let Ok(Eyes(window)) = context.get::<Eyes>() else {
         return Err(failed(
             "there is no window to look at: this program has none that lets agents connect",
@@ -141,9 +177,9 @@ fn show_view(context: &Context, input: ShowView) -> Result<View, Error> {
         ));
     };
     let (answer, answered) = channel();
-    let wanted = Wanted {
-        with_2d_views: input.with_2d_views,
-        answer,
+    let request = Request {
+        wanted: request(answer),
+        until: Instant::now() + PATIENCE,
     };
     // Either fails as soon as the window has let go of the other end.
     let gone = || {
@@ -152,20 +188,15 @@ fn show_view(context: &Context, input: ShowView) -> Result<View, Error> {
             "ask the person to tick Let agents connect in the window",
         )
     };
-    window.send(wanted).map_err(|_| gone())?;
+    window.send(request).map_err(|_| gone())?;
     let answer = answered.recv_timeout(PATIENCE);
-    let (view, image) = answer.map_err(|error| match error {
+    answer.map_err(|error| match error {
         RecvTimeoutError::Disconnected => gone(),
         RecvTimeoutError::Timeout => failed(
             "the window did not draw anything in time, perhaps because it is minimised",
             "ask the person to bring the window of the editor to the front, then try again",
         ),
-    })??;
-    if let Ok(pictures) = context.get::<Pictures>() {
-        let png = encode(&image).map_err(Error::failed)?;
-        pictures.add("what the person sees".into(), png);
-    }
-    Ok(view)
+    })?
 }
 
 pub fn failed(message: &str, fix: &str) -> Error {
@@ -180,7 +211,6 @@ pub fn failed(message: &str, fix: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     fn error(context: &Context) -> String {
         let input = ShowView {

@@ -4,7 +4,7 @@
 //! What becomes of a shape when some of its corners move.
 
 use crate::line::ShapeLine;
-use crate::solid::{NEAR, SHORT, Solid, few_digits, name_again};
+use crate::solid::{NEAR, SHORT, Solid, few_digits};
 use crate::split::with_comment;
 use glam::{DVec3, Vec3};
 use map_api::hull::MAX_POINTS;
@@ -67,13 +67,7 @@ pub fn moved(
     let numbers: Vec<usize> = numbers.collect();
     let points = joined;
     let (new, normals) = solid.with_corners(points, &numbers)?;
-    // What a side is called now, once for each part that it broke into.
-    let names = |word: &str| {
-        let sides = new.sides.iter().enumerate();
-        let same = sides.filter(|(_, side)| side.word() == Some(word));
-        let names = same.filter_map(|(i, _)| name_again(word, i, &normals));
-        names.collect::<Vec<_>>()
-    };
+    let names = |word: &str| new.names_again(word, &normals);
     let text = if let Some((min, max)) = new.as_box().filter(|_| is_written && shape.kind == "box")
     {
         let mut edits = shape.with_corners(min, max);

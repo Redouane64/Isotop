@@ -6,18 +6,20 @@
 
 mod draft;
 mod kind;
+mod scripts;
 
 use commands::Error;
 use draft::Draft;
+use editor_api::egui::style::ScrollAnimation;
 use editor_api::egui::{
-    Button, ComboBox, Image, Key, Label, Margin, Modifiers, RichText, ScrollArea, TextBuffer,
-    TextEdit, TextStyle, Ui, vec2,
+    Align, Button, CollapsingHeader, ComboBox, Image, Key, Label, Margin, Modifiers, RichText,
+    ScrollArea, TextBuffer, TextEdit, TextStyle, Ui, vec2,
 };
 use editor_api::{FilePicture, FileText, Open, Panel, Panels, PictureOf, Request, TextFile};
 pub use kind::{KINDS, Kind};
 use modules::{Info, Module, RegisterError, Registry};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const WRITE: &str = "write-file";
 /// Of the list of files.
@@ -51,6 +53,10 @@ struct Texts {
     /// The project that the panel shows.
     folder: String,
     chosen: Option<String>,
+    /// The text of `chosen` should come into view, because someone just opened it.
+    reveals: bool,
+    /// What someone clicked among the scripts of the map.
+    entity: Option<usize>,
     /// By project and file. What is not saved stays here, whatever else is chosen.
     drafts: HashMap<(String, String), Draft>,
     /// Which of `KINDS` a new file has.
@@ -69,28 +75,47 @@ impl Panel for Texts {
     }
 
     fn draw(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
-        if self.folder != open.folder {
-            self.folder = open.folder.into();
-            (self.chosen, self.refused, self.language) = (None, None, None);
-        }
+        self.follow(open);
         if let Some(problem) = open.files.problem() {
             ui.colored_label(ui.visuals().error_fg_color, problem);
         }
         let Some(files) = open.files.list() else {
             return;
         };
-        // Those of packages can't be changed.
-        let own = files.iter().filter(|file| file.package.is_none());
-        let own: Vec<&str> = own.map(|file| &*file.name).collect();
-        self.list(ui, &own);
+        self.scripts(ui, open);
+        self.list(ui, files);
         self.new_file(ui, requests);
         ui.separator();
         let Some(file) = self.chosen.clone() else {
             ui.weak("Choose a file, or make a new one.");
             return;
         };
-        self.file(ui, open, &file, own.contains(&&*file), requests);
+        let found = files.iter().find(|other| other.name == file);
+        let package = found.and_then(|file| file.package.as_deref());
+        match package.filter(|_| !self.is_changed(&file)) {
+            Some(package) => {
+                self.heading(ui, &file);
+                of_package(ui, open, &file, package);
+            }
+            None => self.file(
+                ui,
+                open,
+                &file,
+                found.is_some() && package.is_none(),
+                requests,
+            ),
+        }
         self.picture(ui, open, &file, files);
+    }
+
+    fn open_file(&mut self, file: &str, open: &Open) -> bool {
+        self.follow(open);
+        self.show(file);
+        true
+    }
+
+    fn take_entity(&mut self) -> Option<usize> {
+        self.entity.take()
     }
 
     fn answer(&mut self, request: &Request, result: Result<&Value, &Error>) {
@@ -151,34 +176,78 @@ fn warning(warning: &Value) -> String {
 }
 
 impl Texts {
-    fn list(&mut self, ui: &mut Ui, files: &[&str]) {
+    /// Leaves what belongs to another project.
+    fn follow(&mut self, open: &Open) {
+        if self.folder != open.folder {
+            self.folder = open.folder.into();
+            (self.chosen, self.refused, self.language) = (None, None, None);
+        }
+    }
+
+    /// What is not saved of another file stays in its draft.
+    fn show(&mut self, file: &str) {
+        (self.chosen, self.reveals) = (Some(file.into()), true);
+    }
+
+    /// The name above the text. It comes into view if someone just opened the file.
+    fn heading(&mut self, ui: &mut Ui, file: &str) {
+        let heading = ui.strong(file);
+        if std::mem::take(&mut self.reveals) {
+            heading.scroll_to_me_animation(Some(Align::TOP), ScrollAnimation::none());
+        }
+    }
+
+    /// Whether something in this file is not saved.
+    fn is_changed(&self, file: &str) -> bool {
+        let key = (self.folder.clone(), file.to_owned());
+        self.drafts.get(&key).is_some_and(Draft::is_changed)
+    }
+
+    fn list(&mut self, ui: &mut Ui, files: &[TextFile]) {
         let list = ScrollArea::vertical()
             .id_salt("files")
             .auto_shrink([false, true]);
         list.max_height(LIST_HEIGHT).show(ui, |ui| {
-            let mut last = None;
-            // Those without a folder come first.
-            let (inside, single): (Vec<&str>, Vec<&str>) =
-                files.iter().partition(|file| file.contains('/'));
-            for file in single.into_iter().chain(inside) {
-                let (folder, name) = file.split_once('/').unwrap_or(("", file));
-                if last.replace(folder) != Some(folder) && !folder.is_empty() {
-                    ui.weak(folder);
-                }
-                let key = (self.folder.clone(), file.to_string());
-                let is_changed = self.drafts.get(&key).is_some_and(Draft::is_changed);
-                let text = match is_changed {
-                    true => format!("{name} (not saved)"),
-                    false => name.into(),
+            let mut parts: BTreeMap<Option<&str>, Vec<&str>> = BTreeMap::new();
+            for file in files {
+                let part = parts.entry(file.package.as_deref()).or_default();
+                part.push(&file.name);
+            }
+            // The project's own come first.
+            for (package, files) in parts {
+                let Some(package) = package else {
+                    self.rows(ui, &files);
+                    continue;
                 };
-                let is_chosen = self.chosen.as_deref() == Some(file);
-                let row = ui.selectable_label(is_chosen, text);
-                let hint = "Shows this file. What you wrote into another one stays there.";
-                if row.on_hover_text(hint).clicked() {
-                    self.chosen = Some(file.to_string());
-                }
+                CollapsingHeader::new(format!("Package {package}"))
+                    .show(ui, |ui| self.rows(ui, &files))
+                    .header_response
+                    .on_hover_text("Files of this package, which you can only read");
             }
         });
+    }
+
+    fn rows(&mut self, ui: &mut Ui, files: &[&str]) {
+        let mut last = None;
+        // Those without a folder come first.
+        let (inside, single): (Vec<&str>, Vec<&str>) =
+            files.iter().partition(|file| file.contains('/'));
+        for file in single.into_iter().chain(inside) {
+            let (folder, name) = file.split_once('/').unwrap_or(("", file));
+            if last.replace(folder) != Some(folder) && !folder.is_empty() {
+                ui.weak(folder);
+            }
+            let text = match self.is_changed(file) {
+                true => format!("{name} (not saved)"),
+                false => name.into(),
+            };
+            let is_chosen = self.chosen.as_deref() == Some(file);
+            let row = ui.selectable_label(is_chosen, text);
+            let hint = "Shows this file. What you wrote into another one stays there.";
+            if row.on_hover_text(hint).clicked() {
+                self.chosen = Some(file.to_string());
+            }
+        }
     }
 
     fn new_file(&mut self, ui: &mut Ui, requests: &mut Vec<Request>) {
@@ -244,10 +313,10 @@ impl Texts {
         if now.is_none() && !self.drafts.contains_key(&key) {
             return;
         }
+        self.heading(ui, file);
         let draft = self.drafts.entry(key).or_default();
         let theirs = now.filter(|now| draft.follow(now));
         let mut saves = false;
-        ui.strong(file);
         ui.horizontal_wrapped(|ui| {
             let can_save = theirs.is_none() && (draft.is_changed() || !is_there);
             let save = ui.add_enabled(can_save, Button::new("Save"));
@@ -372,6 +441,22 @@ impl Texts {
     }
 }
 
+/// People can read and copy it, but not change it.
+fn of_package(ui: &mut Ui, open: &Open, file: &str, package: &str) {
+    let instead = match file.starts_with("scripts/") {
+        true => "make a script here that defines the same type",
+        false => "make a file here with the same name",
+    };
+    ui.weak(format!(
+        "From the package {package}, so it can't be changed. To replace it, {instead}."
+    ));
+    match open.files.read(file) {
+        Some(Ok(now)) => drop(text(ui, file, &mut now.text.as_str())),
+        Some(Err(why)) => drop(ui.colored_label(ui.visuals().error_fg_color, why)),
+        None => {}
+    }
+}
+
 /// Somebody else changed the file meanwhile.
 fn conflict(ui: &mut Ui, draft: &mut Draft, theirs: &FileText) {
     let text = "Somebody else has changed this file, and you have too.";
@@ -392,12 +477,14 @@ fn conflict(ui: &mut Ui, draft: &mut Draft, theirs: &FileText) {
 }
 
 /// The text with the numbers of its lines. Returns whether someone pressed Ctrl+S in it.
-fn text(ui: &mut Ui, file: &str, text: &mut String) -> bool {
+fn text(ui: &mut Ui, file: &str, text: &mut dyn TextBuffer) -> bool {
     let height = (ui.clip_rect().height() / 2.0).max(TEXT_HEIGHT);
     let area = ScrollArea::both().id_salt("text").max_height(height);
+    // Otherwise it would get only what the lists above leave of the panel.
+    let area = area.min_scrolled_height(height);
     let area = area.auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal_top(|ui| {
-            let count = text.matches('\n').count() + 1;
+            let count = text.as_str().matches('\n').count() + 1;
             let numbers: Vec<_> = (1..=count).map(|n| format!("{n:>3}")).collect();
             let numbers = RichText::new(numbers.join("\n")).monospace().weak();
             ui.add(Label::new(numbers).selectable(false).extend());

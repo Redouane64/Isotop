@@ -21,7 +21,9 @@ impl World {
     /// The same, because of what a player did.
     pub fn activate_by(&mut self, id: EntityId, player: Option<PlayerId>) -> Result<(), Error> {
         self.set_user(id, player)?;
-        self.set_activated(id, true)
+        self.set_activated(id, true)?;
+        self.add_activated(id);
+        Ok(())
     }
 
     /// Starts what a property from [`EntityType::links`](crate::EntityType::links)

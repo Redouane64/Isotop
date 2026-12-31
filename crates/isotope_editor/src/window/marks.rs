@@ -439,7 +439,7 @@ fn label(painter: &Painter, pointer: Pos2, text: &str) {
     painter.galley(place.min, text, Color32::WHITE);
 }
 
-fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
+pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
     let corner = move |i: usize| {
         let is_high = |axis: usize| i >> axis & 1 == 1;
         Vec3::from_array([0, 1, 2].map(|axis| if is_high(axis) { max[axis] } else { min[axis] }))

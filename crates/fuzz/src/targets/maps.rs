@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use world::{EntityType, EntityTypes};
 
-const WORDS: Shape = Shape::Text(&[
+pub(super) const WORDS: Shape = Shape::Text(&[
     "box",
     "wedge",
     "cylinder",
@@ -92,7 +92,7 @@ const WORDS: Shape = Shape::Text(&[
 ]);
 
 /// Every statement and option, on few enough shapes to light them quickly.
-const SMALL: &str = "isotope-map 1
+pub(super) const SMALL: &str = "isotope-map 1
 ambient 10 20 30
 light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
 light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
@@ -149,6 +149,7 @@ pub const TEXT: Target = Target {
     max_memory: 96 << 20,
     max_time: Duration::from_secs(10),
     run: |input| {
+        check_values(input);
         let Ok(map) = map_text::parse(input) else {
             return false;
         };
@@ -158,8 +159,76 @@ pub const TEXT: Target = Target {
     },
 };
 
+/// Each value of a line can be changed and taken out, also if the parser refuses the line.
+/// All other values stay, unless the new one replaces them.
+fn check_values(file: &[u8]) {
+    const RELATED: [&[&str]; 3] = [
+        &["tile", "tile-v", "wrap", "fit"],
+        &["smooth", "sharp"],
+        &["rises", "drops"],
+    ];
+    let text = String::from_utf8_lossy(file);
+    let lines = text.lines().filter(|line| line.len() < 1000);
+    // Words of the file, which can be anything.
+    let mut words = text.split_whitespace().step_by(3);
+    for line in lines.take(30) {
+        for side in map_text::sides(line).into_iter().take(4) {
+            // The parser may still refuse its name.
+            if let Ok(new) = map_text::with_side(line, &side.name, "tile", Some("3")) {
+                let sides = map_text::sides(&new);
+                let new = sides.iter().find(|new| new.name == side.name).unwrap();
+                assert_eq!(new.tile.as_deref(), Some("3"));
+                assert_eq!((&new.texture, &new.shift), (&side.texture, &side.shift));
+            }
+        }
+        let Some(known) = map_text::kind(line).and_then(map_text::statement) else {
+            _ = map_text::with_value(line, "name", words.next());
+            continue;
+        };
+        let read = |line: &str| -> Vec<Option<String>> {
+            let names = known.values.iter().map(|value| &value.property.name);
+            names.map(|name| map_text::read_value(line, name)).collect()
+        };
+        let old = read(line);
+        for (i, setting) in known.values.iter().enumerate() {
+            let name = setting.property.name.as_str();
+            let choice = setting.property.allows.choices.last();
+            let good = match (name, setting.words) {
+                ("current", _) => "1 2 3",
+                ("top", 1) => "1",
+                (_, 0) => "true",
+                (_, 1) => choice.map_or("5", |choice| &choice.name),
+                (_, 2) => "5 6",
+                _ => "5 6 7",
+            };
+            for value in [Some(good), words.next(), None] {
+                let Ok(new) = map_text::with_value(line, name, value) else {
+                    // Only a line that nobody can read refuses a good one.
+                    let is_broken = old.iter().all(Option::is_none);
+                    assert!(value != Some(good) || is_broken, "{line}: {name}");
+                    continue;
+                };
+                assert_eq!(new.lines().count(), 1, "{line}: {name}");
+                let new = read(&new);
+                match value {
+                    Some(value) if value == good => assert_eq!(new[i].as_deref(), value.into()),
+                    None => assert_eq!(new[i], None, "{line}: {name}"),
+                    _ => {}
+                }
+                for (j, other) in known.values.iter().enumerate() {
+                    let pair = [name, &other.property.name];
+                    let is_related = |names: &[&str]| pair.iter().all(|n| names.contains(n));
+                    if i != j && !RELATED.iter().any(|names| is_related(names)) {
+                        assert_eq!(new[j], old[j], "{line}: {name}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// An entity gets another value for one of its properties, and only for that. The same
-/// goes for options of lights, the sky, the sun and models.
+/// goes for options of lights, the sky and the sun.
 fn check_edits(file: &[u8], map: &Map) {
     let lines: Vec<&str> = std::str::from_utf8(file).unwrap().lines().collect();
     for (statement, name, value) in [
@@ -168,8 +237,6 @@ fn check_edits(file: &[u8], map: &Map) {
         ("light", "brightness", "7"),
         ("sky", "texture", "dunes"),
         ("sun", "direction", "0 0 -1"),
-        ("model", "scale", "3"),
-        ("model", "solid", "none"),
     ] {
         let mut same = lines.iter();
         let Some(line) = same.find(|line| map_text::kind(line) == Some(statement)) else {
@@ -178,9 +245,7 @@ fn check_edits(file: &[u8], map: &Map) {
         let new = map_text::with_option(line, name, Some(value)).unwrap();
         let expected: Vec<&str> = value.split(' ').collect();
         assert_eq!(map_text::option(&new, name), Some(expected));
-        // The entity that a model belongs to is on another line.
-        let alone = map_text::with_option(&new, "entity", None).unwrap_or(new.clone());
-        let file = format!("isotope-map 1\nspawn at 0 0 0\n{alone}");
+        let file = format!("isotope-map 1\nspawn at 0 0 0\n{new}");
         map_text::parse(file.as_bytes()).unwrap();
         for other in ["at", "radius", "toward", "color", "top"] {
             if other != name {
@@ -286,6 +351,7 @@ pub const GROUP: Target = Target {
         "shape_tools::group::Group::save",
         "shape_tools::group::bounds",
         "shape_tools::group::copies",
+        "shape_tools::group::moving",
     ],
     shape: WORDS,
     seeds: || vec![PARTS.into()],
@@ -367,7 +433,7 @@ fn check_names(old: &Map, map: &Map) {
 
 /// Whether a shape can break if it is rounded a little differently, or be too far
 /// away after a change. A turned one can have a `max` outside its bounds.
-fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
+pub(super) fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
     let (size, middle) = (max - min, (min + max) / 2.0);
     let reach = middle.abs().max_element() + size.length() / 2.0;
     size.min_element() < 0.01 || reach > 900.0
@@ -556,7 +622,7 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
     }
 }
 
-fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+pub(super) fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     map.brushes.iter().chain(moving)
 }
