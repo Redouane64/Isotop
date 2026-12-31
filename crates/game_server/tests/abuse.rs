@@ -393,10 +393,18 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
         game.step();
     }
     let answers = player.receive();
-    assert!(matches!(answers.first(), Some(ToClient::Welcome { .. })));
-    assert!(matches!(answers.last(), Some(ToClient::Bye { .. })));
+    let Some(&ToClient::Welcome { session, .. }) = answers.first() else {
+        panic!("no welcome: {answers:?}");
+    };
+    let bye = ToClient::Bye {
+        session,
+        reason: Farewell::Silent,
+    };
+    // Three times, because packets get lost.
+    let (snapshots, byes) = answers[1..].split_at(answers.len() - 4);
+    assert_eq!(byes, vec![bye; 3]);
     // Only for the first second, and not until the server gives up.
-    assert!((28..=33).contains(&answers.len()), "{}", answers.len());
+    assert!((27..=32).contains(&snapshots.len()), "{}", snapshots.len());
     assert_eq!(game.server.player_count(), 0);
 }
 

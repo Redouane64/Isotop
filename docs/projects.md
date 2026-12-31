@@ -50,6 +50,8 @@ Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does 
 
 To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. To join a server, a player needs the same project, with the same files.
 
+To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It then tells its players, whose games end at once with that reason. Don't just close its window on Windows, because that can end it before it tells them.
+
 ## Project settings
 
 `isotope.toml` is [TOML](https://toml.io):
@@ -142,7 +144,7 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 [Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md).
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md). The [logs](commands.md#logs-and-crash-reports) are there too.
 
 Write paths of Windows in single quotes, because `\` has a meaning in others:
 

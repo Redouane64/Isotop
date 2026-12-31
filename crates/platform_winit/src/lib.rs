@@ -17,6 +17,8 @@ use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, Physica
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorGrabMode, Fullscreen, WindowId};
 
+#[cfg(target_os = "linux")]
+mod libraries;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -51,9 +53,15 @@ impl Platform for Winit {
         options: WindowOptions,
         app: &mut dyn App,
     ) -> Result<(), PlatformError> {
-        let unavailable =
-            |e: winit::error::EventLoopError| PlatformError::Unavailable(e.to_string());
-        let event_loop = EventLoop::new().map_err(unavailable)?;
+        #[cfg(target_os = "linux")]
+        libraries::check().map_err(PlatformError::Unavailable)?;
+        let event_loop = EventLoop::new().map_err(|error| {
+            unavailable(
+                error,
+                "the screen can't be reached. Start the program on a desktop, as the user who \
+                 is signed in there",
+            )
+        })?;
         let mut runner = Runner {
             options,
             app,
@@ -66,9 +74,18 @@ impl Platform for Winit {
             has_news: false,
             result: Ok(()),
         };
-        event_loop.run_app(&mut runner).map_err(unavailable)?;
+        event_loop.run_app(&mut runner).map_err(|error| {
+            tracing::debug!(%error, "winit stopped");
+            PlatformError::Lost
+        })?;
         runner.result
     }
+}
+
+/// The texts of winit name its source files, so they are only for the log.
+fn unavailable(error: impl std::error::Error, why: &str) -> PlatformError {
+    tracing::debug!(%error, "winit has no window");
+    PlatformError::Unavailable(why.into())
 }
 
 fn icon(icon: Icon) -> Option<winit::window::Icon> {
@@ -176,8 +193,8 @@ impl ApplicationHandler for Runner<'_> {
             .with_inner_size(size);
         let window = match event_loop.create_window(attributes) {
             Ok(window) => window,
-            Err(e) => {
-                self.result = Err(PlatformError::Unavailable(e.to_string()));
+            Err(error) => {
+                self.result = Err(unavailable(error, "the system refused it"));
                 return event_loop.exit();
             }
         };

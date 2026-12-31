@@ -6,18 +6,18 @@
 use std::process::Command;
 use std::{env, fs, path::PathBuf};
 
-const FOLDER: &str = "ISOTOPE_CRASH_TEST_FOLDER";
+const USER_FOLDER: &str = "ISOTOPE_CRASH_TEST_FOLDER";
 
 /// Does nothing unless started by the test below.
 #[test]
 fn crashing_child() {
-    let Ok(directory) = env::var(FOLDER) else {
+    let Ok(folder) = env::var(USER_FOLDER) else {
         return;
     };
     let config = diagnostics::Config {
         program: "game",
         version: "1.2.3",
-        directory: directory.into(),
+        user_folder: Some(folder.into()),
         console: "info",
     };
     let diagnostics = diagnostics::init(config).unwrap();
@@ -26,18 +26,28 @@ fn crashing_child() {
     // Text from a server must not be able to forge log lines.
     let name = "eve\n{\"level\":\"ERROR\"}\u{1b}[31m";
     tracing::info!(name, "player joined");
-    panic!("the door has no key");
+    assert_eq!(diagnostics::crash_report(), None);
+    let crash = std::panic::catch_unwind(|| panic!("the door has no key"));
+    println!("report: {}", diagnostics::crash_report().unwrap().display());
+    std::panic::resume_unwind(crash.unwrap_err());
 }
 
 #[test]
 fn a_crash_leaves_a_log_and_a_report() {
-    let directory: PathBuf = env::temp_dir().join(format!("isotope-crash-{}", std::process::id()));
+    let folder: PathBuf = env::temp_dir().join(format!("isotope-crash-{}", std::process::id()));
     let child = Command::new(env::current_exe().unwrap())
         .args(["--exact", "crashing_child", "--nocapture"])
-        .env(FOLDER, &directory)
+        .env(USER_FOLDER, &folder)
+        .env_remove("ISOTOPE_LOG_FOLDER")
         .output()
         .unwrap();
     assert!(!child.status.success());
+
+    let directory = folder.join("logs");
+    let said = String::from_utf8(child.stdout).unwrap();
+    let (_, path) = said.split_once("report: ").unwrap();
+    let path = PathBuf::from(path.lines().next().unwrap());
+    assert!(path.is_file() && path.starts_with(&directory), "{said}");
 
     let read = |part: &str| {
         let mut files = fs::read_dir(&directory).unwrap().map(|e| e.unwrap().path());
@@ -64,5 +74,5 @@ fn a_crash_leaves_a_log_and_a_report() {
     );
     assert!(log.lines().last().unwrap().contains("the door has no key"));
     assert!(!log.contains('\u{1b}'));
-    fs::remove_dir_all(directory).unwrap();
+    fs::remove_dir_all(folder).unwrap();
 }

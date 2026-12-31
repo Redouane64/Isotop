@@ -66,7 +66,7 @@ pub enum SessionError {
     Loading(String),
     Untrusted(Untrusted),
     Lost,
-    Closed,
+    Stopped,
 }
 
 impl fmt::Display for SessionError {
@@ -82,7 +82,7 @@ impl fmt::Display for SessionError {
             Self::Loading(problem) => f.write_str(problem),
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
-            Self::Closed => write!(f, "the server closed the connection"),
+            Self::Stopped => write!(f, "the server was stopped"),
         }
     }
 }
@@ -504,11 +504,10 @@ impl Session {
                     world.flights.hear(world.snapshot_tick, id, flight);
                 }
             }
-            (ToClient::Bye { session }, Some(world)) if session == world.session => {
-                return Err(match world.is_waiting(now) {
-                    // It gave up on a player whose packets did not arrive.
-                    true => SessionError::Lost,
-                    false => SessionError::Closed,
+            (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
+                return Err(match reason {
+                    Farewell::Stopped => SessionError::Stopped,
+                    Farewell::Silent => SessionError::Lost,
                 });
             }
             _ => {}
