@@ -96,7 +96,7 @@ impl Table {
             Rect::from_min_size(pos2(left + x, line.top()), vec2(width, HEIGHT))
         };
         let is_vector = matches!(property.default, Value::Vector(_)) && !row.is_read_only;
-        let is_tall = is_vector && value_width < VECTOR_WIDTH;
+        let is_tall = is_vector && !self.shows_automatic(row) && value_width < VECTOR_WIDTH;
         let (name, value) = match is_tall {
             false => (
                 at(GAP, name_width - GAP),
@@ -191,9 +191,10 @@ impl Table {
         }
         let icon = RichText::new(Icon::Undo.letter()).font(Icon::font(12.0));
         let button = Button::new(icon).frame_when_inactive(false).small();
-        let hint = match default_text(row.property) {
-            Some(default) => format!("Go back to the default: {default}"),
-            None => "Go back to the default".into(),
+        let hint = match (row.automatic, default_text(row.property)) {
+            (Some(automatic), _) => format!("Take it away. Then: {}", sentence(automatic)),
+            (None, Some(default)) => format!("Go back to the default: {default}"),
+            _ => "Go back to the default".into(),
         };
         // Tab goes from row to row, without a stop here.
         let button = ui.add(button.sense(Sense::CLICK)).on_hover_text(hint);
@@ -217,6 +218,13 @@ impl Table {
                 .on_hover_ui(|ui| about(ui, row, "You can't change it here."));
             return false;
         }
+        let is_vector = matches!(property.default, Value::Vector(_));
+        if let Some(automatic) = row
+            .automatic()
+            .filter(|_| is_vector && self.shows_automatic(row))
+        {
+            return self.begin(ui, row, automatic);
+        }
         match (&property.default, property.role) {
             (_, Role::Links) => self.links(ui, row, &parts[0]),
             (Value::Entity(_), _) => self.reference(ui, row, &parts[0]),
@@ -228,7 +236,10 @@ impl Table {
             }
             (Value::Text(_), _) if property.allows.meaning == Some(Meaning::Material) => {
                 let mut name = parts[0].clone();
-                let empty = if row.is_mixed { MIXED } else { "None" };
+                let empty = match row.is_mixed {
+                    true => MIXED,
+                    false => row.automatic.unwrap_or("None"),
+                };
                 let look = (ui.available_width(), empty);
                 let (button, is_new) = material_button(ui, "material", open, &mut name, look);
                 if is_new {
@@ -268,6 +279,22 @@ impl Table {
             self.choose(ui, row, is_on.to_string());
         }
         self.see(&tick, row, "value").0
+    }
+
+    /// Three empty fields would say nothing.
+    fn begin(&mut self, ui: &mut Ui, row: &Row, automatic: &str) -> bool {
+        let text = RichText::new(automatic).weak();
+        let button = Button::new(text).truncate().frame_when_inactive(false);
+        let how = "Click to choose something else.";
+        let button = ui.add(button).on_hover_ui(|ui| about(ui, row, how));
+        if button.clicked() {
+            self.choose(ui, row, written(&row.property.default));
+        }
+        self.see(&button, row, "value").0
+    }
+
+    fn shows_automatic(&self, row: &Row) -> bool {
+        row.automatic().is_some() && !self.has_draft(row)
     }
 
     fn vector(&mut self, ui: &mut Ui, id: &str, row: &Row, parts: &[String]) -> bool {
@@ -325,7 +352,10 @@ impl Table {
 
         let mut parts = self.parts(row);
         let faint = (!self.is_set(row)).then(|| ui.visuals().weak_text_color());
-        let hint = if row.is_mixed { MIXED } else { "" };
+        let hint = match row.is_mixed {
+            true => MIXED,
+            false => row.automatic.unwrap_or_default(),
+        };
         let mut field = TextEdit::singleline(&mut parts[part])
             .id(id)
             .hint_text(RichText::new(hint).weak())
@@ -474,6 +504,7 @@ impl Table {
         let shown = match chosen {
             _ if is_unclear => MIXED.into(),
             Some(choice) => title(choice),
+            None if text.is_empty() => row.automatic.unwrap_or_default().into(),
             None => text.into(),
         };
         let mut new = None;
@@ -557,7 +588,7 @@ impl Table {
         let is_unclear = row.is_mixed && !self.has_draft(row);
         let shown = match text {
             _ if is_unclear => MIXED,
-            "" => "None",
+            "" => row.automatic.unwrap_or("None"),
             name => name,
         };
         let mut new = None;
@@ -671,7 +702,7 @@ fn about(ui: &mut Ui, row: &Row, how: &str) {
     ui.set_max_width(TOOLTIP_WIDTH);
     let property = row.property;
     ui.strong(&property.name);
-    ui.label(facts(property).join(" "));
+    ui.label(facts(row).join(" "));
     if row.is_mixed {
         ui.label("What is selected doesn't agree. Changing it changes all of them.");
     }
@@ -681,7 +712,8 @@ fn about(ui: &mut Ui, row: &Row, how: &str) {
 }
 
 /// As sentences.
-fn facts(property: &Property) -> Vec<String> {
+fn facts(row: &Row) -> Vec<String> {
+    let property = row.property;
     let mut facts = Vec::new();
     let description = property.description.trim();
     if !description.is_empty() {
@@ -699,8 +731,13 @@ fn facts(property: &Property) -> Vec<String> {
             [None, None] => facts.extend(unit.map(|unit| format!("Measured in {unit}."))),
         }
     }
-    let default = default_text(property);
-    facts.extend(default.map(|default| format!("Unless you change it, it is {default}.")));
+    match row.automatic {
+        Some(automatic) => facts.push(format!("Unless you change it: {}", sentence(automatic))),
+        None => {
+            let default = default_text(property).filter(|_| !row.is_required);
+            facts.extend(default.map(|default| format!("Unless you change it, it is {default}.")));
+        }
+    }
     facts
 }
 
@@ -718,9 +755,10 @@ fn default_text(property: &Property) -> Option<String> {
 }
 
 fn sentence(text: &str) -> String {
-    let text = text.trim();
+    // Maps are described with the names of their values in these.
+    let text = text.trim().replace('`', "");
     match text.ends_with(['.', '!', '?']) {
-        true => text.into(),
+        true => text,
         false => format!("{text}."),
     }
 }

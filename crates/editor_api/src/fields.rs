@@ -34,6 +34,9 @@ pub struct Row<'a> {
     pub problem: Option<String>,
     /// For links and references: the names to choose from.
     pub names: Vec<&'a str>,
+    /// What happens without a value, if that isn't the default. It then stands where the
+    /// value would, and the default is what people begin with.
+    pub automatic: Option<&'a str>,
 }
 
 impl<'a> Row<'a> {
@@ -46,13 +49,20 @@ impl<'a> Row<'a> {
             is_read_only: false,
             problem: None,
             names: Vec::new(),
+            automatic: None,
         }
     }
 
-    /// Three for a vector. Empty where things don't agree.
+    /// What happens without a value, if there is none.
+    fn automatic(&self) -> Option<&'a str> {
+        self.automatic
+            .filter(|_| self.value.is_none() && !self.is_mixed)
+    }
+
+    /// Three for a vector. Empty where things don't agree, or if there is no value.
     fn parts(&self) -> Vec<String> {
         let default = written(&self.property.default);
-        let text = match self.is_mixed {
+        let text = match self.is_mixed || self.automatic().is_some() {
             true => "",
             false => self.value.unwrap_or(&default),
         };
@@ -203,6 +213,46 @@ impl Table {
             Some(Edit { name, change })
         });
         edits.collect()
+    }
+
+    /// People begin with something else, but the rows stay, so [`Self::refused`] can still
+    /// show what they typed. Returns that, if it could be written.
+    pub fn leave(&mut self) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        for (name, draft) in &mut self.drafts {
+            let change = match draft.next.take() {
+                Some(Next::Write(text)) => Change::Write(text),
+                Some(Next::Reset) => Change::Reset,
+                Some(Next::Nothing) if draft.is_tried => Change::TakeBack,
+                Some(Next::Wrong(_, why)) => {
+                    draft.problem = Some(why);
+                    continue;
+                }
+                _ => continue,
+            };
+            (draft.is_tried, draft.due) = (false, None);
+            // The next frame forgets it, unless it is refused before that.
+            draft.written = Some((None, f64::NEG_INFINITY));
+            let name = name.clone();
+            edits.push(Edit { name, change });
+        }
+        edits
+    }
+
+    /// What people are changing and have not written yet, as far as it can be written. The
+    /// 3D view can show it already.
+    pub fn unwritten(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.drafts.iter().filter_map(|(name, draft)| {
+            let Some(Next::Write(text)) = &draft.next else {
+                return None;
+            };
+            Some((name.as_str(), text.as_str()))
+        })
+    }
+
+    /// Closes a group until people click its title.
+    pub fn close(&mut self, title: &str) {
+        self.closed.insert(title.into());
     }
 
     /// Keeps the text of an edit that could not be written, and shows why below its row.

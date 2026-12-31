@@ -64,6 +64,8 @@ struct Window {
     /// Whether the map doesn't take at once what is written.
     is_slow: bool,
     mixed: Vec<&'static str>,
+    /// What happens without some values.
+    automatic: BTreeMap<&'static str, &'static str>,
     time: f64,
     modifiers: Modifiers,
     height: f32,
@@ -87,6 +89,7 @@ impl Window {
             map: BTreeMap::new(),
             is_slow: false,
             mixed: Vec::new(),
+            automatic: BTreeMap::new(),
             time: 1.0,
             modifiers: Modifiers::NONE,
             height: 720.0,
@@ -126,6 +129,7 @@ impl Window {
             Row {
                 is_mixed: self.mixed.contains(&property.name.as_str()),
                 names: NAMES.to_vec(),
+                automatic: self.automatic.get(property.name.as_str()).copied(),
                 ..Row::new(property, self.map.get(&property.name).map(String::as_str))
             }
         };
@@ -533,6 +537,50 @@ fn finish_returns_what_is_not_written_yet() {
     window.press(Key::ArrowUp);
     assert_eq!(window.table.finish(), wrote("speed", "2.5"));
     assert_eq!(window.wait(10), []);
+}
+
+#[test]
+fn leaving_the_rows_keeps_only_what_can_not_be_written() {
+    let mut window = Window::new();
+    window.focus("note", 0);
+    window.write("bad");
+    let unwritten: Vec<_> = window.table.unwritten().collect();
+    assert_eq!(unwritten, [("note", "bad")]);
+    assert_eq!(window.table.leave(), wrote("note", "bad"));
+    assert_eq!(window.table.unwritten().count(), 0);
+    window.table.refused("note", "Not like this.".into());
+    window.wait(3);
+    assert_eq!(window.shown("note", 0), "bad");
+    assert!(window.find("Not like this.").is_some());
+    // What was taken is forgotten, and the map counts.
+    window.focus("speed", 0);
+    window.write("4");
+    assert_eq!(window.table.leave(), wrote("speed", "4"));
+    assert_eq!(window.wait(3), []);
+    assert_eq!(window.shown("speed", 0), "2");
+    window.write(" fast");
+    assert_eq!(window.table.leave(), []);
+    window.wait(3);
+    assert_eq!(window.shown("speed", 0), "2 fast");
+}
+
+#[test]
+fn without_a_value_a_row_says_what_happens() {
+    let mut window = Window::new();
+    window.automatic = BTreeMap::from([("speed", "as fast as it can"), ("tint", "from the sky")]);
+    window.wait(2);
+    assert_eq!(window.shown("speed", 0), "as fast as it can");
+    // The default is only where people begin.
+    window.focus("speed", 0);
+    let (_, last) = tried([window.press(Key::ArrowUp), window.wait(6)].concat());
+    assert_eq!(last, Some(Change::Write("2.5".into())));
+    assert_eq!(
+        window.click_on("from the sky"),
+        wrote("tint", "255 255 255")
+    );
+    window.wait(2);
+    assert!(window.find("from the sky").is_none());
+    assert_eq!(window.shown("tint", 0), "255");
 }
 
 #[test]
