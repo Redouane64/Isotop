@@ -296,6 +296,59 @@ fn a_new_project_can_be_played() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+/// Lets the game call the scripts, and look at what they show.
+#[test]
+fn view_scripts_of_a_project_draw_on_the_picture() {
+    let parent = std::env::temp_dir().join(format!("isotope-view-{}", std::process::id()));
+    std::fs::create_dir(&parent).unwrap();
+    let line = |text| project::Line::new(text).unwrap();
+    let new = project::NewProject {
+        folder: project::FolderName::new("game").unwrap(),
+        name: line("Game"),
+        author: line("Ada"),
+        license: line("MIT"),
+    };
+    project::create(&parent, &new).unwrap();
+    let folder = parent.join("game");
+    // Red only if the client knows that the player stands at the spawn.
+    let script = "function draw()
+        if own_place().x == -3.5 then
+            draw_box('bottom right', 60, 40, 10, -30, vector.create(255, 0, 0))
+        end
+    end";
+    std::fs::write(folder.join("view-scripts/box.luau"), script).unwrap();
+    let mut modules = MODULES.to_vec();
+    modules.push(&script_luau::LuauModule);
+    for size in [[960, 540], [1280, 600]] {
+        let mut registry = assemble(&modules).unwrap();
+        let project = project::open(&folder, &modules::names(&modules)).unwrap();
+        let options = Options {
+            maps: content::Maps {
+                project: Some(project),
+            },
+            ..Options::default()
+        };
+        let mut client = start(&mut registry, options, |_| {}).unwrap();
+        let platform: Box<dyn Platform> = registry.take().unwrap();
+        let [width, height] = size;
+        let window = WindowOptions {
+            title: String::new(),
+            width,
+            height,
+        };
+        platform.run(window, &mut client).unwrap();
+        let picture = client.capture().unwrap().unwrap();
+        let red = |right: u32, up: u32| {
+            let at = ((height - up) * width + width - right) as usize * 4;
+            picture.rgba[at..at + 3] == [255, 0, 0]
+        };
+        // 20 units from the edges, and then moved.
+        assert!(red(11, 51) && red(70, 90), "{size:?}");
+        assert!(!red(9, 51) && !red(72, 90) && !red(70, 92) && !red(11, 49));
+    }
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
 /// A project from before there were other cameras stays as it was.
 #[test]
 fn a_project_chooses_its_cameras() {

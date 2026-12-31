@@ -42,7 +42,7 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 8] = [
+pub const FOLDERS: [&str; 9] = [
     "maps",
     "materials",
     "models",
@@ -50,12 +50,15 @@ pub const FOLDERS: [&str; 8] = [
     "sounds",
     "music",
     "scripts",
+    "view-scripts",
     "weapons",
 ];
 
 /// Files in the folder for scripts. They share their memory, and each needs some
 /// before it does anything.
 pub const MAX_SCRIPTS: usize = 128;
+/// The same for view scripts. Every picture waits for them.
+const MAX_VIEW_SCRIPTS: usize = 16;
 /// Files in the folder for weapons.
 const MAX_WEAPONS: usize = 128;
 
@@ -212,9 +215,12 @@ impl Project {
     /// their names, and what is wrong with the others. Names that start with a
     /// dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
-        self.read_folder("scripts", MAX_SCRIPTS, max_bytes, |bytes| {
-            String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".to_string())
-        })
+        self.read_folder("scripts", MAX_SCRIPTS, max_bytes, text)
+    }
+
+    /// The same for the scripts that run in the game of each player.
+    pub fn read_view_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
+        self.read_folder("view-scripts", MAX_VIEW_SCRIPTS, max_bytes, text)
     }
 
     /// The same for the folder for weapons, but as bytes.
@@ -321,6 +327,10 @@ fn is_file(path: &Path) -> Result<(), String> {
 fn read_inside(folder: &Path, path: &str, max: usize) -> Result<Vec<u8>, Error> {
     let found = find_file(folder, path).map_err(|message| Error::new(path, None, message))?;
     read(&found, path, max)
+}
+
+fn text(bytes: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".into())
 }
 
 /// `name` is what errors call the file.

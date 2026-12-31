@@ -81,6 +81,10 @@ Four white lines with a dark edge show the middle of the screen while a map is o
 
 Scripts can [flash and shake the view and write messages](scripts.md#players). `Effects` in `crates/game_client` draws them: flashes below the crosshair, and messages above them, in the upper middle.
 
+## Displays of a game
+
+[View scripts](view-scripts.md) of a project draw texts and boxes. `views::shapes` in `crates/game_client` shows them, below the messages and above everything else.
+
 ## Debug view
 
 F3 shows and hides the average and the slowest time of the last frames, and the player's position in metres. It is off when the game starts.

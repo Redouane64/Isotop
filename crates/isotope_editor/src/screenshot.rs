@@ -27,8 +27,10 @@ use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::mem;
 use std::time::Duration;
 use ui::{Font, Ui};
+use view_scripts::ViewScripts;
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -208,6 +210,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     ui.set_font(font.get().clone());
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
+    now.view_scripts = mem::take(&mut loaded.view_scripts);
     // A camera of the game needs a player to look at.
     let has_player = !input.moves.is_empty() || shots.iter().any(|s| s.2.camera.is_some());
     let mut game = match has_player {
@@ -256,6 +259,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 now.hands
                     .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
+                if let Some(known) = views::known(session) {
+                    now.view_scripts.run(known, time);
+                }
                 now.flights.follow(session, time);
                 now.pieces
                     .follow(session, time, |texture| scene.made_of(texture));
@@ -304,6 +310,7 @@ struct Now {
     flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    view_scripts: ViewScripts,
     /// The weapon of the player, if it needs ammunition.
     gun: Option<Gun>,
     /// Whether the use key is held, if it reaches something.
@@ -328,6 +335,7 @@ impl Now {
             flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            view_scripts: ViewScripts::default(),
             gun: None,
             usable: None,
             clock: Duration::ZERO,
@@ -421,6 +429,7 @@ fn take(
                 .gun
                 .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
             views::texts(ui, screen, &now.texts, taken);
+            views::shapes(ui, screen, now.view_scripts.shapes());
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }

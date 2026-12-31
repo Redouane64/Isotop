@@ -51,6 +51,7 @@ pub static TARGETS: &[Target] = &[
     settings::SETTINGS,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
+    scripts::VIEW,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,

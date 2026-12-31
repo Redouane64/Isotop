@@ -1,0 +1,25 @@
+[package]
+name = "view_scripts"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "view"
+
+[dependencies]
+content.workspace = true
+glam.workspace = true
+modules.workspace = true
+project.workspace = true
+script_api.workspace = true
+tracing.workspace = true
+world.workspace = true
+
+[dev-dependencies]
+game_scripts.workspace = true
+script_luau.workspace = true
+serde_json.workspace = true
+tracing-subscriber.workspace = true

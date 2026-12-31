@@ -586,6 +586,7 @@ fn play_with(
         })),
         mouse_sensitivity,
         use_hint: true,
+        view_scripts: Default::default(),
         weapons: Default::default(),
         cameras: Default::default(),
     })
@@ -738,6 +739,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         })),
         mouse_sensitivity: 3.0,
         use_hint: true,
+        view_scripts: Default::default(),
         weapons: Default::default(),
         cameras: Default::default(),
     })

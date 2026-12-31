@@ -1,0 +1,211 @@
+# Functions for view scripts
+
+What a script in the game of each player can call. [View scripts](view-scripts.md) shows how to use them. This list is made from the code: `UPDATE_DOCS=1 cargo test -p view_scripts` writes it.
+
+The examples are in Luau.
+
+## draw_box
+
+`draw_box(place, width, height, right?, down?, color?, opacity?)`
+
+Fills a box on the screen, over what was drawn before.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | text | `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right` |
+| `width` | number | From 0 |
+| `height` | number | From 0 |
+| `right` | number, optional | How far to move it to the right from there. 0 unless given |
+| `down` | number, optional | How far to move it down. 0 unless given |
+| `color` | vector, optional | Red, green and blue from 0 to 255, as in maps. White unless given |
+| `opacity` | number, optional | From 0, which can't be seen, to 1, which hides what is behind it. 1 unless given |
+
+```luau
+-- A bar that shows how full the magazine is.
+function draw()
+	local magazine = own_ammunition()
+	if magazine then
+		draw_box("bottom", 124, 14, 0, 0, vector.zero, 0.5)
+		draw_box("bottom", 12 * magazine, 10, 0, -2, vector.create(217, 153, 51))
+	end
+end
+```
+
+## draw_text
+
+`draw_text(place, text, right?, down?, size?, color?)`
+
+Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | text | `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right` |
+| `text` | text | At most 150 bytes in 6 lines |
+| `right` | number, optional | How far to move it to the right from there. 0 unless given |
+| `down` | number, optional | How far to move it down. 0 unless given |
+| `size` | number, optional | Height of the letters, from 8 to 64. 20 unless given |
+| `color` | vector, optional | Red, green and blue from 0 to 255, as in maps. White unless given |
+
+```luau
+function draw()
+	-- Below the crosshair, small and yellow.
+	draw_text("middle", "Find the key", 0, 60, 16, vector.create(255, 220, 0))
+end
+```
+
+## log
+
+`log(text)`
+
+Writes a line to the log of this player's game, with the file and the line of the script.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | At most 1024 bytes |
+
+```luau
+local calls = 0
+
+function draw()
+	calls += 1
+	if calls == 1 then
+		log("the first call")
+	end
+end
+```
+
+## own_ammunition
+
+`own_ammunition() -> magazine?, spare?, reloading?`
+
+Tells what is left in the weapon of this player. Everything is nothing without a weapon that needs ammunition.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `magazine` | number, optional | Shots until the next reload |
+| `spare` | number, optional | Shots beside the magazine |
+| `reloading` | yes or no, optional | Whether a reload goes on |
+
+```luau
+function draw()
+	local magazine, spare, reloading = own_ammunition()
+	if reloading then
+		draw_text("bottom", "Reloading")
+	elseif magazine then
+		draw_text("bottom", `{magazine} shots, and {spare} more`)
+	end
+end
+```
+
+## own_place
+
+`own_place() -> feet`
+
+Tells where this player is.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `feet` | vector | In metres, as in maps |
+
+```luau
+function draw()
+	draw_text("top left", `{own_place().z // 1} metres up`)
+end
+```
+
+## own_speed
+
+`own_speed() -> speed`
+
+Tells how fast this player moves, and where to.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `speed` | vector | Metres a second |
+
+```luau
+function draw()
+	draw_text("bottom left", `{vector.magnitude(own_speed()) // 1} m/s`)
+end
+```
+
+## own_weapon
+
+`own_weapon() -> name?`
+
+Tells which weapon this player has.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `name` | text, optional | Nothing without a weapon |
+
+```luau
+function draw()
+	draw_text("bottom", own_weapon() or "no weapon")
+end
+```
+
+## play_sound
+
+`play_sound(name)`
+
+Plays a sound that only this player hears. Only 4 new ones are heard in a step, and none without its file.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | The file in the folder `sounds`, without its ending |
+
+```luau
+local before
+
+function draw()
+	local magazine = own_ammunition()
+	if magazine and magazine <= 7 and not before then
+		play_sound("few-left")
+		before = true
+	end
+end
+```
+
+## shown_text
+
+`shown_text(place) -> text?`
+
+Reads what a script on the server keeps on the screen with `show_text`.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | text | `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `text` | text, optional | Nothing if the place is empty |
+
+```luau
+-- Shows the score of the server again, large.
+function draw()
+	local score = shown_text("top right")
+	if score then
+		draw_text("top", score, 0, 40, 48)
+	end
+end
+```
+
+## time
+
+`time() -> seconds`
+
+Tells how long the game has been running on this computer.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `seconds` | number | Seconds |
+
+```luau
+-- Blinks once a second.
+function draw()
+	if time() % 1 < 0.5 then
+		draw_text("top", "Hurry")
+	end
+end
+```

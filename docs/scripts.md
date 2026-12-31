@@ -1,6 +1,6 @@
 # Scripts
 
-Scripts define what entities in a map do, without any Rust. They are text files in the `scripts` folder of a [project](projects.md), written in [Luau](https://luau.org), a small typed language made for games. They run on the server, and players see what they do.
+Scripts define what entities in a map do, without any Rust. They are text files in the `scripts` folder of a [project](projects.md), written in [Luau](https://luau.org), a small typed language made for games. They run on the server, and players see what they do. [View scripts](view-scripts.md) in a folder of their own run in the game of each player instead, for displays on the screen.
 
 ## Your first script
 

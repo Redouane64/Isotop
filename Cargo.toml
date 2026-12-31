@@ -60,6 +60,7 @@ sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 ui_egui = { path = "crates/ui_egui" }
+view_scripts = { path = "crates/view_scripts" }
 weapons = { path = "crates/weapons" }
 world = { path = "crates/world" }
 alsa = "0.11"

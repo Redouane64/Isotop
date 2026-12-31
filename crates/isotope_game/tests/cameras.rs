@@ -379,6 +379,7 @@ impl Played {
             })),
             mouse_sensitivity: 1.0,
             use_hint: true,
+            view_scripts: Default::default(),
             weapons: Default::default(),
             cameras,
         });

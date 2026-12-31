@@ -1093,6 +1093,7 @@ dependencies = [
  "syn 2.0.119",
  "texture_png",
  "ui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -1122,6 +1123,7 @@ dependencies = [
  "serde",
  "tracing",
  "ui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -1507,6 +1509,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_egui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -1556,6 +1559,7 @@ dependencies = [
  "texture_png",
  "tracing",
  "ui",
+ "view_scripts",
  "weapons",
  "world",
 ]
@@ -3692,6 +3696,23 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "view_scripts"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "game_scripts",
+ "glam",
+ "modules",
+ "project",
+ "script_api",
+ "script_luau",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "world",
+]
 
 [[package]]
 name = "wasi"
