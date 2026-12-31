@@ -102,7 +102,7 @@ While players carry something, they can't fire or reload. The left mouse button 
 
 ## Examples
 
-`examples/test-level/weapons` has these weapons and the pistol from above, with models, sounds and actions.
+`examples/test-level/weapons` has these weapons and the pistol from above, with models, sounds and actions. They hang in the bunker of its map, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range to try them, with a target that tells the damage of each hit.
 
 A shotgun:
 

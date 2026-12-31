@@ -1,4 +1,4 @@
 # Where the grenade is in first person. docs/models.md explains this file.
 
-place = [0.22, 0.45, -0.255]
+place = [0.22, 0.45, -0.235]
 turn = 60
