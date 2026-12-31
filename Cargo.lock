@@ -1135,6 +1135,7 @@ dependencies = [
  "game_shared",
  "glam",
  "hitboxes",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",
@@ -1731,6 +1732,18 @@ dependencies = [
  "script_luau",
  "texture_png",
  "tracing",
+]
+
+[[package]]
+name = "item_scripts"
+version = "0.1.0"
+dependencies = [
+ "modules",
+ "script_api",
+ "script_luau",
+ "tracing",
+ "tracing-subscriber",
+ "world",
 ]
 
 [[package]]

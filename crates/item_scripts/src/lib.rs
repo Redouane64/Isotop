@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Scripts that say what an item does in the hand of a player, in whatever language.
+//!
+//! A script runs once for each command of the player who holds its item: on the server,
+//! which decides, and ahead of it on the client of that player, which goes back to the
+//! state of the server and runs the commands again that it has not confirmed yet. So all
+//! that a script remembers is in an [`ItemState`], and all that it does in an [`Outcome`].
+//! `docs/item-scripts.md` describes them for people who write scripts.
+
+mod functions;
+mod state;
+
+pub use functions::{Host, functions};
+pub use state::{Input, ItemState, MAX_ACTIONS, MAX_VALUES, Turn};
+
+use functions::Defined;
+use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
+use std::collections::BTreeMap;
+use std::mem;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The function of a script that the engine calls.
+const STEP: &str = "step";
+/// Bytes for each script. They have nothing to remember.
+const MEMORY: usize = 1 << 20;
+/// To load all scripts, before the game starts. Each gets an equal part.
+const LOAD_TIME: Duration = Duration::from_secs(2);
+/// A script that makes mistakes or reaches limits rests before it goes on, about twice as
+/// long each time. It is never turned off for good, because the computer may just have
+/// been busy. That is also why the first time costs no more than the call. This many
+/// doublings make about a minute.
+const SHORTEST_REST: Duration = Duration::from_millis(33);
+const MAX_DOUBLINGS: u32 = 11;
+/// After so many good calls in a row, the next time is like the first again. Any pause of the
+/// system can end a call this short. If that counted for long, an item that many players
+/// use would rest most of the time on a busy computer.
+const FORGOTTEN_AFTER: u32 = 1000;
+
+/// How long a game waits for scripts.
+#[derive(Clone, Copy, Debug)]
+pub struct Times {
+    /// For everything between two calls of [`ItemScripts::begin`]. The last call that
+    /// begins within this time may still take as long as `call`.
+    pub step: Duration,
+    /// For one call of a script.
+    pub call: Duration,
+    /// To load a script again after it reached a limit. One can do so in a step.
+    pub load: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self {
+            step: Duration::from_millis(4),
+            call: Duration::from_millis(1),
+            load: Duration::from_millis(4),
+        }
+    }
+}
+
+/// What a script did in one call, beside changing its state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// At most 4.
+    pub sounds: Vec<ItemSound>,
+    pub act: Option<Act>,
+    pub kick: Option<Kick>,
+    /// For the scripts on the server. At most 8.
+    pub messages: Vec<Message>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemSound {
+    /// A valid name for [`world::Sound`].
+    pub name: String,
+    /// How many metres away it becomes silent.
+    pub distance: f32,
+}
+
+/// What the player does for others to see.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Begin(String),
+    /// Ends the last one early.
+    End,
+}
+
+/// Turns the item in the player's own view for a moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kick {
+    pub turn: Turn,
+    pub seconds: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub name: String,
+    /// At most 8 numbers, short texts, vectors, and yes or no. What the script left out
+    /// between others is [`Value::Nothing`].
+    pub values: Vec<Value>,
+}
+
+/// The item scripts of a project.
+#[derive(Default)]
+pub struct ItemScripts {
+    shared: Shared,
+    host: Host,
+    /// By the name of the item.
+    scripts: BTreeMap<String, Running>,
+    now: Duration,
+    /// Since the last [`Self::begin`].
+    spent: Duration,
+    /// Whether a script had to be left out since then, and how often that happened.
+    is_late: bool,
+    late: u64,
+}
+
+/// What all scripts have in common.
+#[derive(Default)]
+struct Shared {
+    languages: Languages,
+    functions: Functions<Host>,
+    times: Times,
+}
+
+struct Running {
+    file: String,
+    source: String,
+    /// `None` after a limit, until it is loaded again.
+    script: Option<Script>,
+    defined: Arc<Defined>,
+    /// How often it had to rest lately, and since it was loaded first.
+    stops: u32,
+    all_stops: u64,
+    /// Good calls since the last rest.
+    good: u32,
+    /// When its last rest ends.
+    rests_until: Duration,
+}
+
+impl ItemScripts {
+    /// `files` have the name and the text of each script. The name is that of its item, and
+    /// the ending says which language it is in. `actions` are the names of the project's
+    /// actions, at most [`MAX_ACTIONS`]: the first one is the lowest bit of
+    /// [`Input::held`]. A script with a mistake is left out, which the errors explain.
+    pub fn new(
+        files: Vec<(String, String)>,
+        languages: &Languages,
+        actions: &[String],
+        times: Times,
+    ) -> (Self, Vec<Error>) {
+        let mut new = Self {
+            shared: Shared {
+                languages: languages.clone(),
+                functions: functions(),
+                times,
+            },
+            host: Host::new(actions),
+            ..Default::default()
+        };
+        let time = LOAD_TIME / files.len().max(1) as u32;
+        let mut errors = Vec::new();
+        for (file, source) in files {
+            match new.load(&file, source, time) {
+                Ok((item, running)) => {
+                    new.scripts.insert(item, running);
+                }
+                Err(error) => errors.push(error),
+            }
+        }
+        (new, errors)
+    }
+
+    fn load(
+        &mut self,
+        file: &str,
+        source: String,
+        time: Duration,
+    ) -> Result<(String, Running), Error> {
+        let item = file.rsplit_once('.').map_or(file, |(item, _)| item);
+        if let Some(other) = self.scripts.get(item) {
+            let why = format!("`{item}` already has the script {}", other.file);
+            return Err(mistake(file, why));
+        }
+        let (script, defined) = self.shared.load(file, &source, time, &mut self.host)?;
+        let running = Running {
+            file: file.into(),
+            source,
+            script: Some(script),
+            defined: Arc::new(defined),
+            stops: 0,
+            all_stops: 0,
+            good: 0,
+            rests_until: Duration::ZERO,
+        };
+        Ok((item.into(), running))
+    }
+
+    /// The state for a player who takes this item, whose next command runs in this tick.
+    /// `held` are the actions that are held already, so they don't count as pressed.
+    /// `None` if the item has no script.
+    pub fn start(&self, item: &str, tick: u32, held: u16) -> Option<ItemState> {
+        let running = self.scripts.get(item)?;
+        Some(ItemState {
+            start: tick,
+            tick: tick.wrapping_sub(1),
+            values: running.defined.values,
+            tilt: Turn::default(),
+            held,
+            blocked: 0,
+        })
+    }
+
+    /// The names of [`ItemState::values`]. None for an item without a script.
+    pub fn state_names(&self, item: &str) -> &[String] {
+        let running = self.scripts.get(item);
+        running.map_or(&[], |running| &running.defined.names)
+    }
+
+    /// Gives scripts time again. Call it once before the commands of a step of the server,
+    /// and once before those that a client runs at a time. `now` only decides how long
+    /// scripts rest.
+    pub fn begin(&mut self, now: Duration) {
+        self.now = now;
+        self.spent = Duration::ZERO;
+        self.is_late = false;
+        let mut stopped = self.scripts.values_mut();
+        let due = stopped.find(|r| r.script.is_none() && now >= r.rests_until);
+        let Some(running) = due else {
+            return;
+        };
+        let start = Instant::now();
+        let time = self.shared.times.load;
+        let loaded = (self.shared).load(&running.file, &running.source, time, &mut self.host);
+        self.spent = start.elapsed();
+        match loaded {
+            Ok((script, defined)) if defined == *running.defined => running.script = Some(script),
+            // Players already have the values from before.
+            Ok(_) => {
+                let why = "it has other states than when the game started".into();
+                running.rest(&mistake(&running.file, why), now);
+            }
+            Err(error) => running.rest(&error, now),
+        }
+    }
+
+    /// Runs the script of an item for one command. If it fails, rests or has no time left,
+    /// it has no effect: only the time goes on, and a press waits as long as it is held.
+    pub fn step(&mut self, item: &str, state: &mut ItemState, input: Input) -> Outcome {
+        let held = state.advance(input);
+        match self.run(item, *state, held) {
+            Some((new, outcome)) => {
+                *state = ItemState { held, ..new };
+                outcome
+            }
+            None => {
+                state.held &= held;
+                Outcome::default()
+            }
+        }
+    }
+
+    fn run(&mut self, item: &str, state: ItemState, held: u16) -> Option<(ItemState, Outcome)> {
+        let running = self.scripts.get_mut(item)?;
+        let script = running.script.as_mut()?;
+        if self.now < running.rests_until {
+            return None;
+        }
+        if self.spent >= self.shared.times.step {
+            if !self.is_late {
+                self.is_late = true;
+                self.late += 1;
+                // Ever more rarely, so that it does not fill the log.
+                if self.late.is_power_of_two() {
+                    let times = self.late;
+                    tracing::warn!(times, "item scripts are too slow, so some were left out");
+                }
+            }
+            return None;
+        }
+        self.host.begin_call(state, held, &running.defined);
+        let start = Instant::now();
+        let inputs = [Value::Number(state.age().into())];
+        let mut engine = self.shared.functions.on(&mut self.host);
+        let result = script.call(STEP, &inputs, &mut engine);
+        drop(engine);
+        self.spent += start.elapsed();
+        match result {
+            Ok(_) => {
+                running.good = running.good.saturating_add(1);
+                Some((self.host.state, mem::take(&mut self.host.outcome)))
+            }
+            Err(error) => {
+                // A limit has ended it.
+                if !script.defines(STEP) {
+                    running.script = None;
+                }
+                running.rest(&error, self.now);
+                None
+            }
+        }
+    }
+}
+
+impl Shared {
+    fn load(
+        &self,
+        file: &str,
+        source: &str,
+        time: Duration,
+        host: &mut Host,
+    ) -> Result<(Script, Defined), Error> {
+        let limits = Limits {
+            time,
+            memory: MEMORY,
+        };
+        host.loading = Some(Defined::default());
+        let loaded = (self.languages).load(file, source, limits, &mut self.functions.on(host));
+        let defined = host.loading.take().unwrap_or_default();
+        let mut script = loaded?;
+        if !script.defines(STEP) {
+            return Err(mistake(file, format!("it needs a function `{STEP}`")));
+        }
+        script.set_time_limit(self.times.call);
+        Ok((script, defined))
+    }
+}
+
+impl Running {
+    fn rest(&mut self, error: &Error, now: Duration) {
+        if self.good >= FORGOTTEN_AFTER {
+            self.stops = 0;
+        }
+        self.good = 0;
+        self.rests_until = now + SHORTEST_REST * ((1 << self.stops.min(MAX_DOUBLINGS)) - 1);
+        self.stops += 1;
+        self.all_stops += 1;
+        // Ever more rarely, so that it does not fill the log.
+        if self.all_stops.is_power_of_two() {
+            tracing::warn!(%error, times = self.all_stops, "a call of an item script failed");
+        }
+    }
+}
+
+fn mistake(file: &str, why: String) -> Error {
+    Error {
+        file: file.into(),
+        line: None,
+        problem: Problem::Failed(why),
+    }
+}

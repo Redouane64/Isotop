@@ -30,6 +30,7 @@ game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
 game_start = { path = "crates/game_start" }
 hitboxes = { path = "crates/hitboxes" }
+item_scripts = { path = "crates/item_scripts" }
 map_api = { path = "crates/map_api" }
 map_build = { path = "crates/map_build" }
 map_text = { path = "crates/map_text" }

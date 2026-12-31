@@ -5,6 +5,7 @@
 
 use crate::{Shape, Target};
 use game_scripts::{File, register};
+use item_scripts::{Input, ItemScripts};
 use modules::{Module, assemble};
 use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter, Problem, Value};
 use std::cell::RefCell;
@@ -451,4 +452,95 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         }
     }
     errors.is_empty()
+}
+
+const HELD_ITEM: &str = r##"state ( "charge" , 60 )
+state ( "ready" , 0 )
+function step ( now )
+if pressed ( "light" ) and now >= get ( "ready" ) then
+set ( "ready" , now + 2 )
+set ( "charge" , get ( "charge" ) - 1.5 )
+play_sound ( "click" , 5 )
+play_sound ( "hum" )
+act ( "raise" )
+kick ( 2 , -1 , 0.15 )
+tell ( "light" , get ( "charge" ) , nil , true , "on" , vector.one )
+end
+if held ( "zoom" ) then tilt ( -25 , 10 ) else tilt ( 0 , 0 ) act ( ) end
+end
+"##;
+
+pub const ITEM: Target = Target {
+    name: "item-script",
+    readers: &[],
+    shape: Shape::Text(&[
+        "nil",
+        "1e308",
+        "1e39",
+        "-1",
+        "0/0",
+        "\"\"",
+        "\"charge\"",
+        "\"light\"",
+        "while true do",
+        "for i = 1 , 1000 do",
+        "end",
+        "(",
+        ")",
+        "step",
+        "state",
+        "get",
+        "set",
+        "held",
+        "pressed",
+        "play_sound",
+        "act",
+        "kick",
+        "tilt",
+        "tell",
+        "pcall",
+        "{}",
+        "string.rep(\"a\",65)",
+    ]),
+    seeds: || vec![HELD_ITEM.into()],
+    max_len: 64 << 10,
+    max_memory: 32 << 20,
+    max_time: Duration::from_secs(10),
+    run: run_in_a_hand,
+};
+
+fn run_in_a_hand(input: &[u8]) -> bool {
+    let mut registry = assemble(&[&script_luau::LuauModule]).unwrap();
+    let source = String::from_utf8_lossy(input).into();
+    let files = vec![(file_name(), source)];
+    let actions = ["light", "zoom"].map(String::from);
+    let (mut scripts, errors) =
+        ItemScripts::new(files, registry.slot(), &actions, Default::default());
+    let Some(mut state) = scripts.start("a", u32::MAX, 0) else {
+        assert_eq!(errors.len(), 1);
+        return false;
+    };
+    for i in 0..8 {
+        scripts.begin(Duration::from_secs(1) * i);
+        let input = Input {
+            tick: i.wrapping_sub(1),
+            held: [0, 1, 3, u16::MAX][i as usize % 4],
+            hands_free: i != 5,
+        };
+        let outcome = scripts.step("a", &mut state, input);
+        assert_eq!(state.tick, input.tick);
+        assert!(state.values.iter().all(|value| value.is_finite()));
+        let is_turn = |turn: item_scripts::Turn| turn.up.abs() <= 90.0 && turn.left.abs() <= 90.0;
+        assert!(is_turn(state.tilt) && outcome.kick.is_none_or(|kick| is_turn(kick.turn)));
+        assert!(outcome.sounds.len() <= 4 && outcome.messages.len() <= 8);
+        for sound in outcome.sounds {
+            world::Sound::new(&sound.name, glam::Vec3::ZERO, sound.distance).unwrap();
+        }
+        for message in outcome.messages {
+            assert!(message.name.len() <= 32 && message.values.len() <= 8);
+            let is_short = |value: &Value| !matches!(value, Value::Text(text) if text.len() > 64);
+            assert!(message.values.iter().all(is_short));
+        }
+    }
+    true
 }
