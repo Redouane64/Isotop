@@ -1824,6 +1824,7 @@ dependencies = [
  "glam",
  "hitboxes",
  "isotope_editor",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",

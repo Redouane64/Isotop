@@ -57,17 +57,12 @@ struct Noticed {
     /// The time of the item then.
     tick: u32,
     taking: u8,
-    from: From,
+    /// Whether the script did it here. Otherwise the server told of a sound first.
+    is_foretold: bool,
     /// Whether the script still does it when it runs again from the server's state.
     is_expected: bool,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum From {
-    Script,
-    /// The server told of this sound before the script ran for that command here.
-    Server,
-    Both,
+    /// The command with which the server told of this sound.
+    told: Option<u32>,
 }
 
 #[derive(PartialEq)]
@@ -96,7 +91,7 @@ impl Items {
         self.server = server;
         self.noticed.retain(|noticed| {
             let is_open = noticed.command > server.command;
-            is_open || noticed.from != From::Server && noticed.command + KEPT > server.command
+            is_open || noticed.is_foretold && noticed.command + KEPT > server.command
         });
     }
 
@@ -152,7 +147,15 @@ impl Items {
         let is_new = !self.find(number, &effect);
         if is_new {
             let tick = self.own.map_or(0, |own| own.state.tick);
-            self.remember(effect, number, tick, From::Script);
+            self.remember(Noticed {
+                effect,
+                command: number,
+                tick,
+                taking: self.taking,
+                is_foretold: true,
+                is_expected: true,
+                told: None,
+            });
         }
         is_new
     }
@@ -166,14 +169,11 @@ impl Items {
         let tick = self.own.map_or(0, |own| own.state.tick);
         let confirmed = self.server.command;
         let same = self.noticed.iter_mut().filter(|noticed| {
-            let is_free = match noticed.from {
-                From::Both => false,
-                From::Server => true,
+            let is_free = match noticed.told {
+                Some(_) => !noticed.is_foretold,
                 // The server has run that command, but it was not yet time for this.
-                From::Script if noticed.is_expected => {
-                    noticed.command <= confirmed && noticed.tick == tick
-                }
-                From::Script => true,
+                None if noticed.is_expected => noticed.command <= confirmed && noticed.tick == tick,
+                None => true,
             };
             is_free
                 && noticed.taking == self.taking
@@ -188,47 +188,56 @@ impl Items {
         let Some(noticed) = best else {
             return false;
         };
-        if noticed.from == From::Server {
-            noticed.from = From::Both;
-        }
         (noticed.command, noticed.tick) = (number, tick);
-        noticed.is_expected = true;
+        (noticed.is_foretold, noticed.is_expected) = (true, true);
         true
     }
 
     /// Whether the player has already heard what the server says they caused with a
     /// command. Each sound counts once.
     pub fn has_sounded(&mut self, command: u32, sound: &str) -> bool {
-        let same = self.noticed.iter_mut().filter(|noticed| {
-            noticed.from == From::Script
-                && matches!(&noticed.effect, Effect::Sound(name) if name == sound)
-                && noticed.command.abs_diff(command) < SAME
+        let effect = Effect::Sound(sound.into());
+        let ours = self.noticed.iter_mut();
+        let ours = ours.filter(|noticed| noticed.is_foretold && noticed.effect == effect);
+        let mut ours: Vec<_> = ours.collect();
+        ours.sort_by_key(|noticed| noticed.command);
+        // The server tells of the same sound many times, in any order, and can be late with
+        // all of them. So all are matched anew, the oldest first: with the nearest for each,
+        // one could be left over.
+        let mut told: Vec<u32> = ours.iter().filter_map(|noticed| noticed.told).collect();
+        told.push(command);
+        told.sort();
+        let mut free = 0..ours.len();
+        let matching = told.iter().map(|told| {
+            let own = free.find(|i| ours[*i].command.saturating_add(SAME) > *told)?;
+            (ours[own].command < told.saturating_add(SAME)).then_some((own, *told))
         });
-        // The oldest and not the nearest: if the server is late with all of them, the last
-        // one would be left over.
-        let first = same.min_by_key(|noticed| (!noticed.is_expected, noticed.command));
-        if let Some(noticed) = first {
-            noticed.from = From::Both;
+        if let Some(matching) = matching.collect::<Option<Vec<_>>>() {
+            ours.iter_mut().for_each(|noticed| noticed.told = None);
+            for (own, command) in matching {
+                ours[own].told = Some(command);
+            }
             return true;
         }
         if command > self.server.command {
-            self.remember(Effect::Sound(sound.into()), command, 0, From::Server);
+            self.remember(Noticed {
+                effect,
+                command,
+                tick: 0,
+                taking: self.taking,
+                is_foretold: false,
+                is_expected: true,
+                told: Some(command),
+            });
         }
         false
     }
 
-    fn remember(&mut self, effect: Effect, command: u32, tick: u32, from: From) {
+    fn remember(&mut self, noticed: Noticed) {
         if self.noticed.len() == REMEMBERED {
             self.noticed.pop_front();
         }
-        self.noticed.push_back(Noticed {
-            effect,
-            command,
-            tick,
-            taking: self.taking,
-            from,
-            is_expected: true,
-        });
+        self.noticed.push_back(noticed);
     }
 
     /// The item with a script that the player holds, and its numbers after the last
@@ -343,14 +352,9 @@ end"#;
         is_heard
     }
 
-    fn heard(items: &mut Items, mut numbers: std::ops::Range<u32>) -> Vec<u32> {
-        let mut heard = Vec::new();
-        numbers.by_ref().for_each(|number| {
-            if rattles(items, number) {
-                heard.push(number);
-            }
-        });
-        heard
+    /// The commands with which it is heard.
+    fn heard(items: &mut Items, numbers: std::ops::Range<u32>) -> Vec<u32> {
+        numbers.filter(|number| rattles(items, *number)).collect()
     }
 
     fn count(items: &Items) -> f32 {
@@ -383,6 +387,21 @@ end"#;
             }
             assert!(!items.has_sounded(28, "rattle"), "{shift}");
             assert!(!items.has_sounded(100, "rattle"));
+        }
+    }
+
+    #[test]
+    fn the_sounds_of_the_server_can_come_in_any_order() {
+        for order in [[5, 8, 11, 14], [14, 11, 8, 5], [8, 14, 5, 11]] {
+            for shift in [0, 4] {
+                let mut items = items();
+                assert_eq!(heard(&mut items, 5..17), [5, 8, 11, 14]);
+                for number in order {
+                    assert!(items.has_sounded(number + shift, "rattle"), "{order:?}");
+                }
+                assert!(!items.has_sounded(u32::MAX, "rattle"));
+                assert!(!items.has_sounded(11, "rattle"));
+            }
         }
     }
 
@@ -440,7 +459,6 @@ end"#;
                 let new = heard(&mut items, 9..30);
                 let all: Vec<u32> = (second..30).step_by(3).skip(2).collect();
                 assert_eq!(new, all, "{late} {confirmed}");
-                assert!((1..30).filter(|n| (n - 1) % 3 == 0).count() >= all.len() + 3);
             }
         }
     }
