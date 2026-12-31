@@ -436,3 +436,87 @@ fn nothing_is_pushed_through_a_wall_in_random_rooms() {
     }
     assert!(moved > 1000.0);
 }
+
+#[test]
+fn what_many_players_carry_does_not_hide_that_a_door_opens() {
+    use std::fmt::Write;
+    let count = game_shared::protocol::MAX_MOTIONS;
+    let mut map = String::from(
+        "entity door name odd move \"0 0 3\" wait -1
+        box min 6 -1 0 max 6.2 1 3 texture a entity odd
+        entity trigger min \"-5 -9 0\" max \"-3 9 2\" target odd delay 12
+        entity door name even move \"0 0 3\" wait -1
+        box min 7 -1 0 max 7.2 1 3 texture a entity even
+        entity trigger min \"-5 -9 0\" max \"-3 9 2\" target even delay 12.0167\n",
+    );
+    for i in 0..count {
+        let y = i as f32 * 2.2 - 8.0;
+        let (low, high) = (y - 0.2, y + 0.2);
+        writeln!(map, "spawn at -4 {y} 0 facing 0").unwrap();
+        writeln!(map, "entity pushable name can{i} carry true").unwrap();
+        writeln!(
+            map,
+            "box min -3 {low} 0 max -2.6 {high} 0.8 texture a entity can{i}"
+        )
+        .unwrap();
+    }
+    let mut game = Game::new(Network::default(), count, &map);
+    game.run(0.5, |_, _| Command {
+        use_key: true,
+        ..STILL
+    });
+    assert!((0..count).all(|i| game.is_carried(&format!("can{i}"))));
+    // All of them turn around all the time.
+    let mut yaw = 0.0;
+    game.run(8.0, |_, _| {
+        yaw = (yaw + 0.01) % PI;
+        Command { yaw, ..STILL }
+    });
+    // One of them began to open between two snapshots.
+    for (mover, name) in ["odd", "even"].into_iter().enumerate() {
+        let door = game.moved(name);
+        assert!(door.z > 2.9, "{door}");
+        for player in &game.players {
+            let seen = player.movers(game.now)[mover];
+            assert!(seen.distance(door) < 0.01, "{seen} {door}");
+        }
+    }
+}
+
+#[test]
+fn no_throw_is_faster_than_allowed() {
+    let map = "spawn at -4 0 0 facing 0
+        entity pushable name can carry true throw 1e300
+        box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
+    let mut game = Game::new(Network::default(), 1, map);
+    game.run(0.2, |_, _| Command {
+        use_key: true,
+        ..STILL
+    });
+    assert!(game.is_carried("can"));
+    game.run(3.0, |_, _| Command {
+        fire: true,
+        ..STILL
+    });
+    // It flies against the wall.
+    let thrown = game.moved("can");
+    assert!((12.0..12.61).contains(&thrown.x), "{thrown}");
+}
+
+#[test]
+fn nobody_pulls_what_they_stand_on() {
+    let map = "spawn at -8 0 1 facing 0
+        entity pushable name crate
+        box min -9.5 -1.5 0 max -6.5 1.5 1 texture a entity crate";
+    let mut game = Game::new(Network::default(), 1, map);
+    for forward in [0, 60] {
+        game.run(0.3, |_, _| Command {
+            use_key: true,
+            pitch: -1.5,
+            forward,
+            ..STILL
+        });
+    }
+    assert!(game.at(0).x > -7.9, "{}", game.at(0));
+    assert_eq!(game.moved("crate").x, 0.0);
+}

@@ -38,6 +38,8 @@ struct Mover {
     place: Vec3,
     /// Its entity was removed.
     is_gone: bool,
+    /// Someone carried it when it was last told.
+    is_carried: bool,
 }
 
 /// What a mover that pushes others has to deal with.
@@ -58,6 +60,7 @@ impl Movers {
                 motion: Motion::default(),
                 place: Vec3::ZERO,
                 is_gone: false,
+                is_carried: false,
             })
         };
         Self {
@@ -107,8 +110,12 @@ impl Movers {
                     mover.place = gone.end();
                     physics.place_mover(mover.index, mover.place);
                     body.is_there = false;
-                    let motion = body.motion;
-                    self.tell(i, motion);
+                    // So its place is no news, which would keep others waiting.
+                    mover.motion = body.motion;
+                    mover.is_carried = true;
+                    if !self.queue.contains(&i) {
+                        self.queue.push_back(i);
+                    }
                     continue;
                 }
                 if body.hidden || (to != mover.place && appears) {
@@ -165,9 +172,10 @@ impl Movers {
         }
     }
 
-    /// Sends a motion next, if it is a new one.
+    /// Sends a motion next, if it is a new one or nobody carries the mover any more.
     fn tell(&mut self, i: usize, motion: Motion) {
-        if motion != self.list[i].motion {
+        let was_carried = std::mem::take(&mut self.list[i].is_carried);
+        if was_carried || motion != self.list[i].motion {
             self.list[i].motion = motion;
             self.queue.retain(|other| *other != i);
             self.queue.push_front(i);

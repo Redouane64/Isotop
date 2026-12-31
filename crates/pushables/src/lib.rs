@@ -148,7 +148,7 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
     });
     if (pressed || player.fire) && is_free {
         let speed = match player.fire {
-            true => world.get::<f64>(id, "throw")? as f32,
+            true => world.get::<f64>(id, "throw")?.clamp(0.0, FASTEST.into()) as f32,
             false => 0.0,
         };
         let velocity = player.state.velocity + player.direction * speed;
@@ -210,6 +210,10 @@ fn side_of(player: &Player, min: Vec3, max: Vec3) -> Option<Vec3> {
 fn pull(player: &Player, min: Vec3, max: Vec3, speed: f32) -> Vec3 {
     let velocity = player.state.velocity.with_z(0.0).clamp_length_max(speed);
     let body = player.state.bounds();
+    if body.min.z > max.z - 0.05 {
+        // It would carry whoever stands on it, who then gets ever further.
+        return Vec3::ZERO;
+    }
     let nearest = player.state.position.clamp(min, max);
     let away = (player.state.position - nearest).with_z(0.0);
     let is_close = (body.min - PULL_GAP).cmplt(max).all() && (body.max + PULL_GAP).cmpgt(min).all();
