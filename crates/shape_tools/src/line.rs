@@ -664,7 +664,7 @@ pub fn without_comment(line: &str) -> &str {
 }
 
 /// Quotes go only around what needs them.
-fn quoted(value: &str) -> String {
+pub fn quoted(value: &str) -> String {
     let is_special = |c: char| c.is_whitespace() || c == '"' || c == '#';
     if !value.is_empty() && !value.contains(is_special) {
         return value.into();

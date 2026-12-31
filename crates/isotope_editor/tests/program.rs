@@ -1659,6 +1659,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     let names: Vec<_> = list.iter().map(|c| c["name"].as_str().unwrap()).collect();
     let checked = [
         "build-package",
+        "change-things",
         "check-project",
         "compile-map",
         "copy-file",
@@ -1870,6 +1871,9 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             let (map, group) = ("maps/start.map", "groups/a.group");
             mcp.refused(command, group_input(command, folder, map, group));
         }
+        let steps = json!([{ "add": ["# mine"] }]);
+        let things = json!({ "folder": folder, "map": "maps/start.map", "steps": steps });
+        mcp.refused("change-things", things);
         // `tests/files.rs` has more of these.
         mcp.refused("list-files", json!({ "folder": folder }));
         for command in ["read-file", "undo-file", "redo-file"] {
@@ -1907,6 +1911,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
             mcp.refused(command, change(command, "game", map));
         }
+        let things = json!({ "folder": "game", "map": map, "steps": [{ "add": ["# mine"] }] });
+        mcp.refused("change-things", things);
         for command in ["copy-file", "rename-file"] {
             for (file, to) in [(map, "maps/b.map"), ("maps/start.map", map)] {
                 let input = json!({ "folder": "game", "file": file, "to": to });

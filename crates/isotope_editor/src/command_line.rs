@@ -290,11 +290,14 @@ pub fn instructions(project: &str) -> String {
         "These are the commands of the Isotope Editor, for the open project. They reach only its \
          folder, {project}: always give {project} as `folder`, because maps of the engine \
          itself are used without it, and start the names of new files with {project}/. Errors \
-         name the file and line, and how to fix it. To change a map, use read-map, then \
-         edit-map with the revision, then compile-map and screenshot. undo-map takes changes \
-         back. Never calculate places from the lines yourself: list-things says what is in a map, \
-         with sizes and links, and find-in-map what is at a point, along a line or in a box, \
-         and whether a player fits there. show-guide, list-entity-types and list-materials say what a map can have. Menus, \
+         name the file and line, and how to fix it. Never calculate places from the lines \
+         yourself: list-things says what is in a map, with sizes and links, and find-in-map \
+         what is at a point, along a line or in a box, and whether a player fits there. To \
+         change things of a map by name, such as to resize, paint, move or link a door, use \
+         change-things. To write its lines yourself, use read-map, then edit-map with the \
+         revision. Then use compile-map and screenshot, and run-game to see what happens. \
+         undo-map takes changes back. show-guide, list-entity-types and list-materials say \
+         what a map can have. Menus, \
          controls, settings, translations, scripts, weapons, materials and isotope.toml are \
          texts too: use list-files, read-file, then write-file or edit-file with the revision, \
          and undo-file. rename-file and copy-file take these and maps and groups. list-scripts says which scripts a map uses. screenshot-menu shows a menu. No other command replaces a file. When the person says here, this, that wall or what I'm \

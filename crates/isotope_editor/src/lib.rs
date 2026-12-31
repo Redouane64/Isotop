@@ -3,6 +3,7 @@
 
 //! The Isotope Editor: commands, and a window that shows maps while they change.
 
+mod alter;
 mod blocks;
 pub mod command_line;
 mod edit;
@@ -99,6 +100,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let mut commands: Commands = registry.take().unwrap_or_default();
     let own = project::commands().into_iter();
     let own = own.chain(maps::commands()).chain(edit::commands());
+    let own = own.chain(alter::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands()).chain(exports::commands());

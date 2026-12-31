@@ -41,7 +41,9 @@ pub fn commands() -> [Command; 6] {
         ),
         Command::changes_project(
             "edit-map",
-            "Changes lines of a map: adds, replaces or removes them. Makes all the edits or, if \
+            "Changes lines of a map: adds, replaces or removes them. Use it to write text yourself, \
+             such as many new shapes or comments, and change-things to change what is there by \
+             name or by a size. Makes all the edits or, if \
              the map would have a mistake, none. Says which problems of the entities and \
              textures are new or solved. only_try changes nothing and shows what would \
              happen. undo-map takes the edits back. compile-map finds the other problems, and \
@@ -50,7 +52,7 @@ pub fn commands() -> [Command; 6] {
         ),
         Command::changes_project(
             "undo-map",
-            "Takes back the last edit-map or place-group of a map, also one from before the \
+            "Takes back the last edit-map, change-things or place-group of a map, also one from before the \
              program was started. Can be repeated.",
             |context, input| step(context, input, Step::Undo),
         ),

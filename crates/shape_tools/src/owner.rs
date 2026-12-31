@@ -4,12 +4,12 @@
 //! Gives shapes to an entity, such as a door, or back to the world.
 
 use crate::group::bounds;
-use crate::line::{ShapeLine, number};
+use crate::line::{ShapeLine, number, quoted};
 use editor_api::{Open, new_name};
 use map_api::Map;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, HashMap};
-use world::{EntityType, Value};
+use world::{EntityType, EntityTypes, Value};
 
 /// Something lower than this, in metres, is no door that opens by its own height.
 const LOWEST_DOOR: f32 = 1.0;
@@ -49,16 +49,34 @@ fn name_of(map: &Map, entity: usize) -> &str {
     name.map_or("", |(_, name)| name)
 }
 
-/// What the lines of the shapes say afterwards, and the edits that do it. An entity
-/// that needs shapes and loses its last one is removed.
+/// What the lines of the shapes say afterwards, and the edits that do it.
 pub fn given(
     open: &Open,
     shapes: &BTreeMap<usize, &str>,
     to: &Owner,
 ) -> Option<(Vec<String>, Vec<Json>)> {
-    let map = open.map?;
+    let (lines, new) = moved_to((open.map?, open.entity_types), shapes, to, None)?;
+    let edits = new.into_iter();
+    let edits = edits.map(|(line, new)| json!({ "line": line, "remove": 1, "insert": new }));
+    Some((lines, edits.collect()))
+}
+
+/// What takes the place of lines, by their numbers.
+pub type NewLines = BTreeMap<usize, Vec<String>>;
+
+/// The same with what takes the place of each line that changes. An entity that needs
+/// shapes and loses its last one is removed. A new one can get a `name`.
+pub fn moved_to(
+    (map, types): (&Map, &EntityTypes),
+    shapes: &BTreeMap<usize, &str>,
+    to: &Owner,
+    name: Option<&str>,
+) -> Option<(Vec<String>, NewLines)> {
     let new = match to {
-        Owner::New(entity_type) => Some(new_name(entity_type.name(), map)),
+        Owner::New(entity_type) => {
+            let name = name.map(String::from);
+            Some(name.unwrap_or_else(|| new_name(entity_type.name(), map)))
+        }
         Owner::Old(name) => Some((*name).to_owned()),
         Owner::World => None,
     };
@@ -71,28 +89,28 @@ pub fn given(
         _ => None,
     };
     let owners = by_line(map);
-    let (mut lines, mut edits) = (Vec::new(), Vec::new());
+    let (mut lines, mut edits) = (Vec::new(), NewLines::new());
     for (line, text) in shapes {
         if owners.get(line).copied() == new.as_deref() {
             lines.push((*text).to_owned());
             continue;
         }
         let text = ShapeLine::new(text)?.with_owner(new.as_deref());
-        let insert: Vec<_> = entity.take().into_iter().chain([text.clone()]).collect();
-        edits.push(json!({ "line": line, "remove": 1, "insert": insert }));
+        let insert = entity.take().into_iter().chain([text.clone()]).collect();
+        edits.insert(*line, insert);
         lines.push(text);
     }
     for mover in &map.movers {
         let entity = &map.entities[mover.entity];
         let mut left = mover.brushes.iter().filter_map(|brush| brush.line);
         let is_empty = left.all(|line| shapes.contains_key(&line));
-        let entity_type = open.entity_types.get(&entity.type_name);
+        let entity_type = types.get(&entity.type_name);
         if is_empty
             && new.as_deref() != Some(name_of(map, mover.entity))
             && entity_type.is_some_and(EntityType::does_need_shapes)
             && let Some(line) = entity.line
         {
-            edits.push(json!({ "line": line, "remove": 1 }));
+            edits.insert(line, Vec::new());
         }
     }
     Some((lines, edits))
@@ -102,7 +120,7 @@ pub fn given(
 /// such as a lift, keeps the way of its type.
 fn entity_line(entity_type: &EntityType, name: &str, height: f32) -> String {
     let type_name = entity_type.name();
-    let line = format!("entity {type_name}  name {name}");
+    let line = format!("entity {type_name}  name {}", quoted(name));
     let mut properties = entity_type.properties().iter();
     let moves = properties.any(|p| p.name == "move" && matches!(p.default, Value::Vector(_)));
     match moves && height >= LOWEST_DOOR {
@@ -115,7 +133,6 @@ fn entity_line(entity_type: &EntityType, name: &str, height: f32) -> String {
 mod tests {
     use super::*;
     use glam::Vec3;
-    use world::EntityTypes;
 
     const MAP: &str = "isotope-map 1\nspawn at 1 1 0\n\
         box min 0 0 0 max 1 0.2 2.4 texture a # left\n\
