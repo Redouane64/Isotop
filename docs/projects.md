@@ -5,6 +5,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
     my-game/
       isotope.toml      settings, described below
       maps/             maps, described in maps.md
+      groups/           parts of maps to use again, described in maps.md
       materials/        how surfaces look, described in materials.md
       models/           Blender and glTF files, described in models.md
       textures/         pictures, described in assets.md
@@ -36,7 +37,7 @@ Creating needs a folder name that nothing has yet, so it never changes existing 
 
 ### Upper and lower case
 
-Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does not. So that a game works everywhere, Isotope finds a file only by its exact name, on every system. `check-project` warns when a map, a material, a model, a weapon or the settings name a file whose real name has other upper and lower case letters. It also lists maps, materials and weapons that it can't read, because it can't check the names in them. It does not look into scripts.
+Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does not. So that a game works everywhere, Isotope finds a file only by its exact name, on every system. `check-project` warns when a map, a group, a material, a model, a weapon or the settings name a file whose real name has other upper and lower case letters. It also lists maps, groups, materials and weapons that it can't read, because it can't check the names in them. It does not look into scripts.
 
 ## Play it
 

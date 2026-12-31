@@ -127,7 +127,7 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 2. Click on a surface in the 3D view, or anywhere in a 2D view. White lines show where it will go.
 3. Click **Place** again to put the tool away.
 
-- The list has lights, player starts, and all types of entities that need no shapes, also those of modules and of the project's scripts. A new script appears there as soon as its file is saved.
+- The list has lights, player starts, all types of entities that need no shapes, also those of modules and of the project's scripts, and [saved groups](#use-something-again). A new script appears there as soon as its file is saved.
 - Everything goes to a grid of 0.25 metres. On a surface, only the directions along it do.
 - A 2D view does not show how high or how deep something is. So it gets that from the last place, and at first from the first player start. From above, a light hangs 2 metres higher than that.
 - An entity gets a name that is still free, such as `trigger-1`. One with an area, such as a `trigger`, gets 1 metre in each direction.
@@ -142,15 +142,45 @@ Choose **Select** in the tool bar. While a tool is chosen, the 3D view also show
 |---|---|
 | Select one | Click its mark. Marks come before shapes, and another click selects what is under it. |
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
+| Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
 - A selected entity is also selected in the list, so **Properties** shows it. The same goes for the entity of a selected shape.
 - An area, such as that of a `trigger`, has its mark in the middle, and keeps its size.
-- A spotlight that moves still shines at the same place, `toward`.
+- A spotlight that moves still shines at the same place, `toward`. If it is copied, or moved together with something else, that place moves too.
 - The last player start can't be deleted, because nobody could join. The bottom of the window says so.
 
 Each change is one step to undo, and leaves the comment and everything else in the line.
+
+## Change several things together
+
+Choose **Select**, click the first thing, and then hold Shift and click others: shapes, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
+
+| To | Do this |
+|---|---|
+| Move all of them | Drag one of them, without Shift. Nothing is resized while several are selected. |
+| Copy them | Click **Copy**. The copies are placed next to all of them, towards +X, and are selected. |
+| Delete them | Press Delete, or Backspace |
+| Select only one again | Click it without Shift |
+
+- Each of these is one step to undo.
+- A click with Shift takes what is in front. To reach what is under it, start with that one, by clicking until it is selected.
+- **Properties** shows the entity that comes last in the selection.
+- A copied entity gets a name that is still free. Links between the copies lead to the copies, and all others stay as they are.
+- A shape of an entity, such as a door, is selected alone. Its copy belongs to the same entity. To get a second door, save it as a group.
+- If someone else changes one of the things while you drag, nothing moves.
+
+## Use something again
+
+A group is a part of a map in a file of its own, such as a table with a lamp, or a door with its button. You can place it in every map of the project.
+
+1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too.
+2. Write a name next to **Copy** and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
+3. Choose **Place**, and choose the group from the list. It is at the end, and the search finds all groups with `saved`.
+4. Click where the middle of its lower side goes.
+
+Entities get names that are still free, and links between them follow. Each placed group is one step to undo. Its lines then belong to the map, so changing the file of the group later doesn't change them. [The format of groups](maps.md#groups) explains the file. To replace or remove a group, delete its file.
 
 ## Problems of entities
 
@@ -174,6 +204,7 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
+| Select several | [Hold Shift](#change-several-things-together) and click them |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
 | Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
@@ -195,7 +226,7 @@ The window can't cut at an angle yet.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

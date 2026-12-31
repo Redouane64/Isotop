@@ -1808,6 +1808,49 @@ fn moving_a_shape_changes_only_its_numbers() {
     assert_eq!(maps[1], moved.replace(rock, there));
 }
 
+/// The field for the name of a group, and the button beside it, while several things
+/// are selected.
+const GROUP: [f32; 2] = [810.0, 40.0];
+const SAVE: [f32; 2] = [897.0, 40.0];
+
+#[test]
+fn several_things_are_moved_saved_and_placed_again() {
+    let more = "box min 1 1 0  max 2 2 1  texture crate\n\
+        light at 1.5 0.5 1  radius 4\n\
+        entity trigger  name near  min \"0 1 0\"  max \"1 2 1\"\n";
+    let mut project = Project::with_map("group", &format!("{FLOOR}{more}"));
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, SELECT));
+    events.extend(left(15, above([1.75, 1.25], false)));
+    events.push((20, key(Key::Shift, true)));
+    events.extend(left(21, above([1.5, 0.5], false)));
+    events.extend(left(25, above([0.5, 1.5], false)));
+    events.push((29, key(Key::Shift, false)));
+    events.extend(drag(
+        30,
+        above([1.75, 1.25], false),
+        above([0.75, 1.25], false),
+    ));
+    events.extend(left(45, GROUP));
+    events.extend("desk".chars().map(|c| (49, Event::Typed(c))));
+    events.extend(left(51, SAVE));
+    events.extend(left(60, PLACE));
+    events.extend(choose(65, "saved"));
+    events.extend(left(85, above([-2.0, -1.0], true)));
+    let maps = project.maps_at(&[29, 44, 59, 95], events, "group");
+    let moved = "box min 0 1 0  max 1 2 1  texture crate\n\
+        light at 0.5 0.5 1  radius 4\n\
+        entity trigger  name near  min \"-1 1 0\"  max \"0 2 1\"\n";
+    assert_eq!(maps[0], format!("{FLOOR}{more}"));
+    assert_eq!(maps[1], format!("{FLOOR}{moved}"));
+    assert_eq!(maps[2], maps[1]);
+    // Its middle is at 0 1.25.
+    let placed = "box min -2 -1.25 0  max -1 -0.25 1  texture crate\n\
+        light at -1.5 -1.75 1  radius 4\n\
+        entity trigger  name near-2  min \"-3 -1.25 0\"  max \"-2 -0.25 1\"\n";
+    assert_eq!(maps[3], format!("{FLOOR}{moved}{placed}"));
+}
+
 #[test]
 fn a_map_that_an_agent_changes_during_a_drag_keeps_both_changes() {
     const CRATE: &str = "box min 1 1 0  max 2 2 1  texture crate";

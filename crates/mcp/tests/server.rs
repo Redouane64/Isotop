@@ -53,6 +53,15 @@ fn commands() -> Commands {
             DELETED.lock().unwrap().push(input.text.clone());
             Ok(input)
         }),
+        Command::may_need_confirmation("remove", "Removes.", |_, input: Text, confirmed| {
+            if input.text == "used" && !confirmed {
+                return Err(Error::NeedsConfirmation {
+                    command: "remove".into(),
+                    reason: Some("a map uses it".into()),
+                });
+            }
+            Ok(input)
+        }),
         Command::changes_project("add", "Adds one.", move |context, input: Text| {
             let mut total = total.lock().unwrap();
             let pair = context.get_mut::<Pair>()?;
@@ -378,6 +387,22 @@ fn a_person_allows_or_refuses_a_waiting_command() {
     assert_eq!(deleted.iter().filter(|text| *text == "allowed").count(), 1);
     drop(deleted);
     assert!(!is_deleted("meanwhile") && !is_deleted("again"));
+}
+
+#[test]
+fn a_command_can_find_out_that_someone_has_to_confirm_it() {
+    let (session, questions) = session_with_person();
+    let remove = |text| session.call("remove", json!({ "arguments": { "text": text } }));
+    assert_eq!(remove("unused")["structuredContent"]["text"], "unused");
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| remove("used"));
+        let question = questions.recv_timeout(SOON).unwrap();
+        let shown = [r#"reason: "a map uses it""#, r#"text: "used""#];
+        assert_eq!(question.input, shown);
+        assert!(question.answer(true));
+        let result = call.join().unwrap();
+        assert_eq!(result["structuredContent"]["text"], "used");
+    });
 }
 
 #[test]

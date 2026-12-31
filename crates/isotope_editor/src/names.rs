@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Which files the maps, materials, models and weapons of a project name, for
+//! Which files the maps, groups, materials, models and weapons of a project name, for
 //! `check-project` and `remove-package`.
 
 use animations::AnimationSet;
 use assets::{Asset, Assets, Material};
 use commands::Error;
 use content::Maps;
-use map_api::{Brush, Format};
-use project::{Project, Uses};
+use map_api::{Brush, Format, Map};
+use project::{GroupPath, Project, Uses};
 use weapons::{Attack, Weapon};
 
+use crate::groups::read_group;
 use crate::packs::mistake_in;
 
 /// Far more than a folder needs.
@@ -39,6 +40,12 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
     let materials = files_in("materials", ".toml");
     let animations = files_in("models", ".animations.toml");
     let map_names = project.map_names();
+    let groups = files_in("groups", ".group").into_iter();
+    let groups = groups.filter_map(|file| {
+        let group = read_group(&project, &GroupPath::new(&file)?, format);
+        Some((file, group))
+    });
+    let groups: Vec<_> = groups.collect();
     let maps = Maps {
         project: Some(project),
     };
@@ -52,6 +59,12 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
             }
         }
         Err(error) => uses.mistakes.push(error),
+    }
+    for (file, group) in groups {
+        match group {
+            Ok(group) => in_lines(&mut uses, &assets, &file, group.map()),
+            Err(error) => uses.mistakes.push(error),
+        }
     }
     for file in materials {
         let material = assets.load::<Material>(&file);
@@ -88,6 +101,12 @@ fn in_map(
         message: error.message,
         fix: error.fix,
     })?;
+    in_lines(uses, assets, file, &map);
+    Ok(())
+}
+
+/// The same for what was read from a map or a group.
+fn in_lines(uses: &mut Uses, assets: &Assets, file: &str, map: &Map) {
     let mut add = |line, texture: &str| {
         let material = format!("materials/{texture}.toml");
         // A material hides a texture with the same name.
@@ -116,7 +135,6 @@ fn in_map(
             uses.add(file, entity.line, format!("music/{track}.ogg"));
         }
     }
-    Ok(())
 }
 
 fn in_animations(uses: &mut Uses, assets: &Assets, file: &str) -> Result<(), project::Error> {

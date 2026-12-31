@@ -350,8 +350,13 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
         .unwrap_or_else(|| Value::Object(Map::new()));
     context.insert(Pictures::default());
     let info = commands.list().find(|info| info.name == name);
-    let is_risky = info.is_some_and(|info| info.effect == Effect::NeedsConfirmation);
-    let shown = if is_risky { lines(&input) } else { Vec::new() };
+    // Some commands only find out while they run that someone has to confirm them.
+    let can_be_risky = info.is_some_and(|info| info.effect != Effect::ReadOnly);
+    let mut shown = if can_be_risky {
+        lines(&input)
+    } else {
+        Vec::new()
+    };
     // Nothing in a request can confirm a call, because the agent writes all of it.
     let call = Call {
         command: &name,
@@ -376,7 +381,7 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
         Err(error @ Error::UnknownCommand { .. }) => return Err(invalid(error.to_string())),
         Err(error) => {
             let mut value = error.to_json();
-            if let Error::NeedsConfirmation { command } = error {
+            if let Error::NeedsConfirmation { command, reason } = error {
                 let (message, fix) = why_not(*permission);
                 value["message"] = format!("{command} did not run: {message}").into();
                 value["fix"] = fix.into();
@@ -384,6 +389,10 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
                     value["error"] = "refused".into();
                 }
                 if *permission == Permission::Unasked {
+                    // It can contain names that the agent chose, as the input does.
+                    if let Some(reason) = reason {
+                        shown.splice(..0, lines(&json!({ "reason": reason })));
+                    }
                     *wanted = info.map(|info| Wanted {
                         command,
                         description: info.description.clone(),

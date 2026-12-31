@@ -21,7 +21,8 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
-| `undo-map`, `redo-map` | Take back what `edit-map` did, and make it again |
+| `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
+| `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts` or `view-scripts`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
@@ -65,6 +66,16 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
 
 `run-game` has one player so far.
+
+## Use a part of a map again
+
+    isotope-editor save-group --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --lines '[5, 9, 10]' --group groups/table.group
+    isotope-editor place-group --folder my-game --map maps/cellar.map --revision 0b94e1c27fd35a68 --group groups/table.group --at '[4, 2, 0]'
+
+- The numbers of `lines` are those from `read-map`. They can be shapes, lights, player starts and entities. A shape brings the entity that it belongs to, but not the other shapes of that entity.
+- `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
+- An entity whose name is taken gets the next free one, such as `hall-2`. The shapes and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
+- `save-group` never replaces a file. `undo-map` takes back what `place-group` did.
 
 ## Pictures of a game that plays
 
@@ -132,7 +143,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `undo-map` and `redo-map` replace a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `place-group`, `undo-map` and `redo-map` replace a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, that is only `remove-package`, if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command

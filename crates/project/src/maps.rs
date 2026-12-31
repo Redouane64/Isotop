@@ -101,12 +101,23 @@ impl Workspace {
     /// Adds a map to a project. Never changes a file that exists.
     pub fn create_map(&self, folder: &str, map: &str, text: &[u8]) -> Result<(), commands::Error> {
         let name: MapPath = field("map", map)?;
+        self.create_file(folder, "maps", &name, text)
+    }
+
+    /// Adds a file to one of the folders of a project. Never changes one that exists.
+    pub(crate) fn create_file(
+        &self,
+        folder: &str,
+        kind: &str,
+        name: &str,
+        text: &[u8],
+    ) -> Result<(), commands::Error> {
         let (_, files) = self.open_files(folder)?;
-        let failed = |message: String| Error::new(&name, None, message).inside(folder);
+        let failed = |message: String| Error::new(name, None, message).inside(folder);
         // Git keeps no empty folders.
         let writer = Writer::new(&files).map_err(failed)?;
-        make_folder(&writer.dir, "maps").map_err(failed)?;
-        let place = new_place(&files, &name, &name).map_err(|error| error.inside(folder))?;
+        make_folder(&writer.dir, kind).map_err(failed)?;
+        let place = new_place(&files, name, name).map_err(|error| error.inside(folder))?;
         writer.write(&place, text).map_err(failed)?;
         Ok(())
     }

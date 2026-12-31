@@ -12,9 +12,10 @@ use map_build::{Level, Lit, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
-use shape_tools::ShapeLine;
+use shape_tools::{Group, MAX_GROUP_BYTES, ShapeLine};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use world::{EntityType, EntityTypes};
 
 const WORDS: Shape = Shape::Text(&[
     "box",
@@ -225,6 +226,100 @@ pub const SHAPE_LINE: Target = Target {
         true
     },
 };
+
+/// Everything that a group can have.
+const PARTS: &str = "isotope-group 1 # a door
+light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
+spawn at 2 2 1
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp fit turn 30
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
+box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
+entity door name hall origin \"1 2 3\"
+entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
+entity trigger name name-2 target hall # here";
+
+pub const GROUP: Target = Target {
+    name: "group",
+    readers: &[
+        "shape_tools::group::Group::placed",
+        "shape_tools::group::Group::read",
+        "shape_tools::group::Group::save",
+        "shape_tools::group::bounds",
+        "shape_tools::group::copies",
+    ],
+    shape: WORDS,
+    seeds: || vec![PARTS.into()],
+    // Some are too long.
+    max_len: MAX_GROUP_BYTES + 100,
+    max_memory: 96 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        let group = match Group::read(input, map_text::FORMAT) {
+            Ok(group) => group,
+            Err(error) => {
+                let count = String::from_utf8_lossy(input).lines().count();
+                assert!(error.line.is_none_or(|line| (1..=count).contains(&line)));
+                return false;
+            }
+        };
+        let text = String::from_utf8_lossy(input);
+        let entities: Vec<_> = group.map().entities.iter().filter_map(|e| e.line).collect();
+        let shapes = all_brushes(group.map()).filter_map(|brush| brush.line);
+        let all: Vec<_> = shapes.chain(entities.iter().copied()).collect();
+        if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
+            let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
+            assert_eq!(saved.map().entities.len(), entities.len());
+            assert_eq!(saved.map().movers.len(), group.map().movers.len());
+        }
+
+        let mut types = EntityTypes::default();
+        let trigger = EntityType::new("trigger", "").links("target", "");
+        types.register(trigger).unwrap();
+        // Into a map that has the same names already.
+        let lines: Vec<&str> = text.lines().collect();
+        let entities: Vec<&str> = entities.iter().map(|line| lines[line - 1]).collect();
+        let old = format!("isotope-map 1\nspawn at 0 0 0\n{}", entities.join("\n"));
+        let into = map_text::parse(old.as_bytes()).unwrap();
+        let placed = group.placed(Vec3::new(1.0, 0.0, -0.1), &into, &types);
+        let file = format!("{old}\n{}", placed.join("\n"));
+        let Ok(map) = map_text::parse(file.as_bytes()) else {
+            // Too many entities, too long a value, or a shape that breaks or is too far away.
+            return true;
+        };
+        check_names(&into, &map);
+        assert_eq!(map.brushes.len(), group.map().brushes.len());
+        assert_eq!(map.movers.len(), group.map().movers.len());
+        true
+    },
+};
+
+/// The second half of the entities are those of `old` again, with names of their own,
+/// and links that lead to the same entities among them.
+fn check_names(old: &Map, map: &Map) {
+    let (first, second) = map.entities.split_at(old.entities.len());
+    assert_eq!(first.len(), second.len());
+    let name = |e: &Entity| {
+        let mut all = e.properties.iter();
+        let name = all.find(|(property, _)| property == "name");
+        name.map(|(_, name)| name.clone())
+            .filter(|name| !name.is_empty())
+    };
+    let pairs = first.iter().zip(second);
+    let new: BTreeMap<_, _> = pairs.filter_map(|(a, b)| name(a).zip(name(b))).collect();
+    assert!(new.values().all(|name| !new.contains_key(name)));
+    for (a, b) in first.iter().zip(second) {
+        assert_eq!(name(a).map(|name| &new[&name]), name(b).as_ref());
+        let target = |e: &Entity| {
+            let mut all = e.properties.iter();
+            let (_, names) = all.find(|(property, _)| property == "target")?;
+            let names = names.split_whitespace().map(String::from);
+            (e.type_name == "trigger").then_some(names.collect::<Vec<_>>())
+        };
+        let follow = |name: String| new.get(&name).cloned().unwrap_or(name);
+        let expected = target(a).map(|names| names.into_iter().map(follow).collect());
+        assert_eq!(expected, target(b));
+    }
+}
 
 /// Whether a shape can break if it is rounded a little differently, or be too far
 /// away after a change. A turned one can have a `max` outside its bounds.

@@ -6,6 +6,7 @@
 mod blocks;
 pub mod command_line;
 mod edit;
+mod groups;
 mod installs;
 mod maps;
 mod models;
@@ -80,7 +81,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = project::commands().into_iter();
     let own = own.chain(maps::commands()).chain(edit::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
-    let own = own.chain(installs::commands());
+    let own = own.chain(installs::commands()).chain(groups::commands());
     for command in own {
         commands.register(command)?;
     }
