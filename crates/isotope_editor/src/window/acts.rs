@@ -102,6 +102,17 @@ impl Shown {
     }
 }
 
+impl Marks {
+    pub(super) fn show_marks(&self) -> Act<'static> {
+        let hint = "Shows marks in the 3D view for what players never see. Without them, you see \
+                    the map as players do.";
+        Act {
+            is_on: Some(!self.are_hidden),
+            ..Act::new("Show marks", hint, Ask::ShowMarks(self.are_hidden))
+        }
+    }
+}
+
 impl Docking {
     pub(super) fn views_2d(&self) -> Act<'static> {
         let is_on = self.has_2d_views;

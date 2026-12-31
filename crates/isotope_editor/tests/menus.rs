@@ -81,11 +81,15 @@ fn the_keyboard_alone_takes_a_change_back() {
         // Somebody's pointer rests on another title meanwhile.
         let [x, y] = on("Help");
         events.push((5, Event::PointerMoved { x, y }));
+        let mut in_bar = None;
         project.open(30, events, |project, frame, editor| {
+            // The menu has another one, in front of that in the tool bar.
+            let undo = editor.place_of("Undo").ok();
             match frame {
+                9 => in_bar = undo,
                 12 => assert!(has(editor, "Open project")),
-                14 => assert!(has(editor, "Undo") && !has(editor, "Open project")),
-                29 => assert!(!has(editor, "Undo")),
+                14 => assert!(undo != in_bar && !has(editor, "Open project")),
+                29 => assert_eq!(undo, in_bar),
                 _ => {}
             }
             assert_eq!(project.map().contains(LINE), frame < 17, "{frame}");

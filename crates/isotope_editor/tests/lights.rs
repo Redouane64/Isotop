@@ -11,24 +11,24 @@ use render_api::Image;
 use serde_json::json;
 
 /// The first row of the list of entities, and how far it is to the next.
-const ROW: [f32; 2] = [40.0, 219.0];
+const ROW: [f32; 2] = [40.0, ENTITIES + 41.0];
 const ROW_HEIGHT: f32 = 26.0;
 
 /// Of a lamp, in the panel with its values.
-const COLOR: [f32; 2] = [65.0, 461.0];
-const BRIGHTNESS: [f32; 2] = [98.0, 486.0];
-const ALL_DIRECTIONS: [f32; 2] = [62.0, 537.0];
-const SPOTLIGHT: [f32; 2] = [156.0, 537.0];
-const TOWARD_X: [f32; 2] = [26.0, 584.0];
-const CONE: [f32; 2] = [62.0, 610.0];
+const COLOR: [f32; 2] = [65.0, PROPERTIES + 97.0];
+const BRIGHTNESS: [f32; 2] = [98.0, PROPERTIES + 122.0];
+const ALL_DIRECTIONS: [f32; 2] = [62.0, PROPERTIES + 173.0];
+const SPOTLIGHT: [f32; 2] = [156.0, PROPERTIES + 173.0];
+const TOWARD_X: [f32; 2] = [26.0, PROPERTIES + 220.0];
+const CONE: [f32; 2] = [62.0, PROPERTIES + 246.0];
 /// Strong red, in the field that opens above the color.
 const PICKED: [f32; 2] = [320.0, 160.0];
 /// Of the sun.
-const COMPASS: [f32; 2] = [98.0, 462.0];
-const HEIGHT: [f32; 2] = [76.0, 488.0];
-const REMOVE_SUN: [f32; 2] = [38.0, 574.0];
+const COMPASS: [f32; 2] = [98.0, PROPERTIES + 98.0];
+const HEIGHT: [f32; 2] = [76.0, PROPERTIES + 124.0];
+const REMOVE_SUN: [f32; 2] = [38.0, PROPERTIES + 210.0];
 /// Of the sky.
-const TOP: [f32; 2] = [14.0, 533.0];
+const SKY_TOP: [f32; 2] = [14.0, PROPERTIES + 169.0];
 
 fn row(i: u32) -> [f32; 2] {
     [ROW[0], ROW[1] + ROW_HEIGHT * i as f32]
@@ -42,15 +42,10 @@ box min -4 3 0  max 4 3.2 3  texture tiles
 ";
 const LAMP: &str = "light  at 0 0 2\tradius 6.123456   # a lamp\n";
 
-/// A point in the view from above.
-fn above([x, y]: [f32; 2]) -> [f32; 2] {
-    [1018.5 + x * 47.9, 214.0 - y * 47.9]
-}
-
 fn select_lamp() -> Vec<(u32, Event)> {
     let mut events = menu(2, "View", "2D views");
     events.extend(left(10, on("Select")));
-    events.extend(left(20, above([0.0, 0.0])));
+    events.extend(left(20, above([0.0, 0.0], false)));
     events
 }
 
@@ -91,7 +86,8 @@ fn changed<'a>(before: &str, after: &'a str) -> &'a str {
 
 /// How many pixels of the 3D view shine red.
 fn red(image: &Image) -> usize {
-    let pixels = (60..370).flat_map(|y| (240..750).map(move |x| (y * 1280 + x) * 4));
+    let [left, top, right, bottom] = IN_3D;
+    let pixels = (top..bottom).flat_map(|y| (left..right).map(move |x| (y * 1280 + x) * 4));
     let is_red = |i: &usize| image.rgba[*i] > 60 && image.rgba[*i] / 2 > image.rgba[i + 1];
     pixels.filter(is_red).count()
 }
@@ -155,7 +151,7 @@ fn a_light_is_seen_before_the_map_changes() {
     events.extend(hold(80, BRIGHTNESS, 100.0));
     events.extend(press(95, Key::Escape));
     // Digits that nobody sees stay.
-    events.extend(left(120, [95.0, 512.0]));
+    events.extend(left(120, [95.0, PROPERTIES + 148.0]));
     events.extend(press(125, Key::Enter));
     let mut pictures = Vec::new();
     let mut maps = Vec::new();
@@ -227,7 +223,7 @@ fn the_sky_gets_other_colors_and_a_picture() {
     let text = format!("{ROOM}{sky}\n");
     let mut project = Project::with_map("sky", &text);
     let mut events = left(10, row(2));
-    events.extend(left(20, TOP));
+    events.extend(left(20, SKY_TOP));
     events.extend(left(30, on("None")));
     events.extend("dunes".chars().map(|c| (40, Event::Typed(c))));
     events.extend(left(50, on("Use the name \"dunes\" anyway")));
@@ -250,7 +246,7 @@ fn an_agent_and_a_person_change_lights_at_once() {
     let mut project = Project::with_map("both", &text);
     let mut events = select_lamp();
     events.extend(hold(40, BRIGHTNESS, 100.0));
-    events.extend(left(70, above([0.0, 0.0])));
+    events.extend(left(70, above([0.0, 0.0], false)));
     events.extend(hold(80, BRIGHTNESS, 100.0));
     let mut refused = Vec::new();
     project.open(120, events, |project, frame, editor| match frame {

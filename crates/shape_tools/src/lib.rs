@@ -28,6 +28,9 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// Of their buttons in the tool bar.
+const GROUP: &str = "Shapes";
+
 pub struct ShapeToolsModule;
 
 impl Module for ShapeToolsModule {
@@ -47,10 +50,10 @@ impl Module for ShapeToolsModule {
         };
         let shared = Rc::new(RefCell::new(shared));
         let tools = registry.slot::<Tools>();
-        tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
         tools
             .0
             .push(Box::new(select::SelectTool::new(shared.clone())));
+        tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
         tools.0.push(Box::new(cut::CutTool::new(shared.clone())));
         tools.0.push(Box::new(paint::PaintTool::new(shared)));
         Ok(())

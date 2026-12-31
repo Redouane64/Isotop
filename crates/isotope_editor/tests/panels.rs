@@ -7,7 +7,7 @@
 mod editor;
 
 use commands::Call;
-use editor::{aim, menu, save};
+use editor::{ABOVE, FRONT, IN_3D, RIGHT, TOP, aim, left, menu, on, save};
 use editor_api::{
     Action, At, Line, MenuEntries, MenuEntry, Mouse, Open, Panel, Panels, Request, Tool, Tools,
     egui,
@@ -78,7 +78,7 @@ struct BoxTool {
 
 impl Tool for BoxTool {
     fn name(&self) -> &str {
-        "Box"
+        "Brick"
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
@@ -282,10 +282,10 @@ fn run(
 fn a_module_adds_a_panel_whose_button_runs_a_command() {
     let mut events = Vec::new();
     events.extend(menu(10, "View", "Sample"));
-    events.extend(click(30, 1120.0, 122.0));
-    events.extend(click(50, 1120.0, 156.0));
+    events.extend(left(30, on("Add a box")));
+    events.extend(left(50, on("Fail")));
     // Where people write, Ctrl+Z is not for the map.
-    events.extend(click(60, 1120.0, 186.0));
+    events.extend(click(60, 1120.0, TOP + 132.0));
     let key = |key, pressed| Event::Key { key, pressed };
     events.push((65, key(Key::Control, true)));
     events.push((65, Event::Shortcut('Z')));
@@ -335,18 +335,17 @@ fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> [(u32, Event); 5] {
 
 #[test]
 fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
-    const TOOL: [f32; 2] = [67.0, 40.0];
-    const ABOVE: [[f32; 2]; 2] = [[950.0, 150.0], [1050.0, 250.0]];
+    const FLOOR: [[f32; 2]; 2] = [[950.0, 200.0], [1050.0, 300.0]];
     let mut events = Vec::new();
     // Before it is chosen, the mouse does nothing there.
     events.extend(drag(5, [600.0, 500.0], [900.0, 600.0]));
-    events.extend(click(15, TOOL[0], TOOL[1]));
+    events.extend(left(15, on("Brick")));
     events.extend(drag(20, [600.0, 500.0], [900.0, 600.0]));
     events.extend(menu(40, "View", "2D views"));
-    events.extend(drag(50, ABOVE[0], ABOVE[1]));
+    events.extend(drag(50, FLOOR[0], FLOOR[1]));
     // Put away again, the button moves the view.
-    events.extend(click(70, TOOL[0], TOOL[1]));
-    events.extend(drag(80, ABOVE[0], ABOVE[1]));
+    events.extend(left(70, on("Brick")));
+    events.extend(drag(80, FLOOR[0], FLOOR[1]));
 
     let (mut maps, mut pictures) = (Vec::new(), Vec::new());
     run("tool", 100, events, |frame, picture, map| {
@@ -355,26 +354,23 @@ fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
             pictures.push(picture());
         }
     });
-    let pink = |i: usize, [left, right]: [usize; 2], [top, bottom]: [usize; 2]| {
+    let pink = |i: usize, [left, top, right, bottom]: [usize; 4]| {
         let image: &Image = &pictures[i];
         let rows = image.rgba.chunks(image.width as usize * 4);
         let rows = rows.skip(top).take(bottom - top);
         let pixels = rows.flat_map(|row| &row.as_chunks::<4>().0[left..right]);
         pixels.filter(|p| p[..3] == PINK).count()
     };
-    let all = ([0, 1280], [0, 720]);
     // While the button is held, and not after that.
     for (i, is_drawn) in [false, false, true, false, true, false, false]
         .iter()
         .enumerate()
     {
-        assert_eq!(pink(i, all.0, all.1) > 200, *is_drawn, "picture {i}");
+        assert_eq!(pink(i, [0, 0, 1280, 720]) > 200, *is_drawn, "picture {i}");
     }
     // The one in the view from above is in the others too, also in 3D.
-    let (left, right) = ([240, 750], [770, 1280]);
-    let (top, bottom) = ([60, 350], [390, 680]);
-    for (across, down) in [(left, top), (right, top), (left, bottom), (right, bottom)] {
-        assert!(pink(4, across, down) > 50, "{across:?} {down:?}");
+    for view in [IN_3D, ABOVE, FRONT, RIGHT] {
+        assert!(pink(4, view) > 50, "{view:?}");
     }
     assert_eq!(maps[0], maps[1]);
     let boxes = |i: usize| -> Vec<Vec<f32>> {

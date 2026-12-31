@@ -10,9 +10,9 @@ use crate::group::{bounds, copies};
 use crate::line::{ShapeLine, without_comment};
 use crate::owner::{Owner, given, owners};
 use crate::split::hollowed;
-use crate::{COLOR, Shared, edit, edits};
+use crate::{COLOR, GROUP, Shared, edit, edits};
 use editor_api::egui::{Button, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, marks};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, marks};
 use glam::Vec3;
 use map_api::Map;
 use serde_json::json;
@@ -332,6 +332,14 @@ impl SelectTool {
 impl Tool for SelectTool {
     fn name(&self) -> &str {
         "Select"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Pointer
+    }
+
+    fn group(&self) -> &str {
+        GROUP
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {

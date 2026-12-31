@@ -5,9 +5,9 @@
 
 use crate::aim::{Hit, brushes, edges, face_edges, hits};
 use crate::line::{ShapeLine, number};
-use crate::{COLOR, Shared};
+use crate::{COLOR, GROUP, Shared};
 use editor_api::egui::{DragValue, Ui};
-use editor_api::{Action, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, Icon, Line, Mouse, Open, Request, Tool};
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Map};
 use std::cell::RefCell;
@@ -130,6 +130,14 @@ impl PaintTool {
 impl Tool for PaintTool {
     fn name(&self) -> &str {
         "Paint"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::PaintRoller
+    }
+
+    fn group(&self) -> &str {
+        GROUP
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {

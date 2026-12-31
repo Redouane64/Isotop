@@ -7,9 +7,9 @@ use crate::aim::{box_edges, hits};
 use crate::line::ShapeLine;
 use crate::select::outline;
 use crate::split::{cut, plain_box};
-use crate::{COLOR, Shared};
+use crate::{COLOR, GROUP, Shared};
 use editor_api::egui::Ui;
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -62,6 +62,14 @@ impl CutTool {
 impl Tool for CutTool {
     fn name(&self) -> &str {
         "Cut"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Scissors
+    }
+
+    fn group(&self) -> &str {
+        GROUP
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {

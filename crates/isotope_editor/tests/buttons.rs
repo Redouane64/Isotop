@@ -39,11 +39,7 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         Look("opens a menu inside of one"),
     ),
     ("menu", "Invisible things", Look("opens the menu")),
-    (
-        "menu",
-        "Show marks",
-        Look("shows or hides all marks, which no picture of a command has"),
-    ),
+    ("menu", "Checkbox", Look("draws one of `ACTS`, Show marks")),
     ("menu", "checkbox", Look("shows or hides one kind of marks")),
     ("entry", "Checkbox", Look("draws one of `ACTS`")),
     ("entry", "Button", Look("the same")),
@@ -92,7 +88,11 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("sky", "Clear", Command("edit-map")),
     ("drag", "DragValue", Command("edit-map")),
     ("show", "interact", Look("moves a 2D view, or selects")),
-    ("tool_bar", "selectable_label", Look("chooses a tool")),
+    (
+        "ui",
+        "interact",
+        Look("draws a tool or one of `ACTS` in the tool bar"),
+    ),
     (
         "views",
         "interact",
@@ -109,6 +109,10 @@ const ACTS: &[(&str, Does)] = &[
     (
         "Let agents connect",
         Look("lets agents connect, who have no commands before that"),
+    ),
+    (
+        "Show marks",
+        Look("shows or hides all marks, which no picture of a command has"),
     ),
     ("2D views", Look("shows or hides them")),
     ("Reset layout", Look("moves the panels back")),

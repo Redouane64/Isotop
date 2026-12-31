@@ -10,7 +10,7 @@ This opens the project in the folder `my-game` and shows its start map in 3D. Wi
 
 The window follows the file of the map. Whoever changes it, a coding agent, a [command](commands.md#change-a-map) or you in a text editor, the change appears by itself: first in a coarse light, then as the game shows it. If the map has a mistake, the window names the file and the line, and keeps showing the last version that worked.
 
-The [menu bar](#menus) at the top has everything that isn't in a panel or a tool.
+The [menu bar](#menus) at the top has everything that isn't in a panel or a tool. The [tool bar](#the-tool-bar) below it has all tools, and what people do often.
 
 | To | Do this |
 |---|---|
@@ -52,6 +52,14 @@ You can also use the menus with the keyboard alone:
 | Close the menu | Escape |
 
 While a menu is open, it has all keys: tools, shortcuts and the camera get none. If you start to look around, the menu closes.
+
+## The tool bar
+
+It has a button with an icon and a text for each tool, for **Undo** and **Redo**, for what the views show, to play and for coding agents. The buttons are in groups, and those of [modules](#panels-menu-entries-and-tools-of-modules) are there too. The tool that is chosen is blue, and what is switched on is light gray. As in the menus, what can't be used now is dark gray, and says why when you point at it.
+
+The row below has what the chosen tool offers, such as its grid and its texture. It is always there, so nothing moves when you choose another tool.
+
+In a narrow window, the texts go first: point at an icon to read its name. If that isn't enough, the last groups move into a menu, behind the button with three dots. If the tool offers more than fits into its row, turn the mouse wheel there to see the rest.
 
 ## While the light is calculated
 
@@ -190,7 +198,7 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 
 ## Place entities, lights and player starts
 
-1. Click **Place** in the tool bar, and then the button next to it, which says what will be placed. Choose something else from the list; the field above it searches names and descriptions.
+1. Click **Place** in the [tool bar](#the-tool-bar), and then the button in the row below, which says what will be placed. Choose something else from the list; the field above it searches names and descriptions.
 2. Click on a surface in the 3D view, or anywhere in a 2D view. White lines show where it will go.
 3. Click **Place** again to put the tool away.
 
@@ -261,7 +269,7 @@ If the editor or the computer stops suddenly, there is nothing to save or repair
 
 ## Build with the mouse
 
-Choose a tool in the tool bar at the top, and click it again to put it away. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
+Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it away. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
 
 | To | Do this |
 |---|---|
@@ -330,13 +338,13 @@ It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 
 ### Panels, menu entries and tools of modules
 
-A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). A menu entry names its menu, and a menu that the window lacks appears. The tool bar appears only if there is something in it. Click a tool to choose it, and again to put it away. The tool bar also has what a tool shows in `options`, such as its grid. The boxes and shapes come from such a module too, `crates/shape_tools`.
+A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). A menu entry names its menu, and a menu that the window lacks appears. A tool names its icon and its group in the tool bar. Without that, it has building bricks as its icon and is in the group **Modules**. Click a tool to choose it, and again to put it away. The row below the tool bar has what a tool shows in `options`, such as its grid. The boxes and shapes come from such a module too, `crates/shape_tools`.
 
 Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 

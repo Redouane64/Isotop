@@ -49,6 +49,7 @@ use serde_json::Value;
 use world::EntityTypes;
 
 pub use egui;
+pub use ui_egui::Icon;
 
 /// Part of the window. It changes nothing by itself: it asks for commands, so
 /// that agents can do the same.
@@ -88,6 +89,17 @@ pub trait Tool {
     /// The text of its button.
     fn name(&self) -> &str;
 
+    /// Above that text.
+    fn icon(&self) -> Icon {
+        Icon::default()
+    }
+
+    /// The title of the group of buttons that it belongs to: one that is already there,
+    /// such as Shapes, or a new one.
+    fn group(&self) -> &str {
+        "Modules"
+    }
+
     /// Runs for everything that the mouse does in a view, once there is a map. The
     /// commands run after the frame, in order.
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>);
@@ -96,8 +108,8 @@ pub trait Tool {
     /// while the tool is chosen, after `mouse`.
     fn draw(&self, open: &Open, lines: &mut Vec<Line>);
 
-    /// Draws what people can choose for the tool, next to its button and as high as
-    /// one. A longer list goes into a menu. Runs for every frame while the tool is
+    /// Draws what people can choose for the tool, in the row below the tool bar and as
+    /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
     /// chosen, also before there is a map. The commands run after the frame, in order.
     fn options(&mut self, _ui: &mut egui::Ui, _open: &Open, _requests: &mut Vec<Request>) {}
 

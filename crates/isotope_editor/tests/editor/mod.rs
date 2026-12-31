@@ -28,6 +28,30 @@ entity door  name hall  move \"0 0 2\"
 box min 1 6 0  max 2 6.2 2  texture metal  entity hall
 ";
 
+/// Where the bars at the top end, and the panels and the map begin.
+pub const TOP: f32 = 117.0;
+/// The middle of the row with what people can choose for a tool.
+pub const OPTIONS: f32 = TOP - 15.0;
+/// Where the map ends, if the bar at the bottom has only its last line.
+const BOTTOM: f32 = 693.5;
+/// The same if it also shows the result of a command, or warnings.
+const BOTTOM_WITH_LINE: f32 = BOTTOM - 24.0;
+/// Between two of the views, and between two panels.
+const GAP: f32 = 2.0;
+
+/// Where the panels at the left begin, if the bar at the bottom has that line. They have
+/// 2, 3 and 5 tenths of the height.
+pub const ENTITIES: f32 = TOP + GAP + 0.2 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
+pub const PROPERTIES: f32 = TOP + 2.0 * GAP + 0.5 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
+
+const HALFWAY: usize = ((TOP + BOTTOM_WITH_LINE) / 2.0) as usize;
+/// What is surely inside of each view of the map, as left, top, right and bottom. With
+/// the 2D views, the one in 3D is as large as the others.
+pub const IN_3D: [usize; 4] = [240, TOP as usize + 6, 750, HALFWAY - 12];
+pub const ABOVE: [usize; 4] = [770, IN_3D[1], 1270, IN_3D[3]];
+pub const FRONT: [usize; 4] = [250, HALFWAY + 28, 750, 660];
+pub const RIGHT: [usize; 4] = [770, FRONT[1], 1270, FRONT[3]];
+
 /// Of the part that no panel covers.
 pub const MIDDLE: [f32; 2] = [760.0, 360.0];
 
@@ -226,7 +250,7 @@ pub fn assert_same_from(top: usize, a: &Image, b: &Image) {
 /// Of the part that shows the map: how many pixels differ.
 pub fn difference(a: &Image, b: &Image) -> usize {
     let mut count = 0;
-    for y in 60..600 {
+    for y in TOP as usize..600 {
         for x in 300..1280 {
             let i = (y * a.width as usize + x) * 4;
             let far = |c: usize| a.rgba[i + c].abs_diff(b.rgba[i + c]) > 12;
@@ -313,6 +337,37 @@ pub fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> Vec<(u32, Event)> {
     }
     events.push((at + 5, release));
     events
+}
+
+/// The height of a 2D view.
+fn view_height(bottom: f32) -> f32 {
+    (bottom - TOP - GAP) / 2.0
+}
+
+/// The pixel of a point in the view from above of a map that is 8 metres wide, 6 long and
+/// around 0 0. `has_line` is whether the bar at the bottom has a line more than when the
+/// view was first shown, which makes it smaller.
+pub fn above([x, y]: [f32; 2], has_line: bool) -> [f32; 2] {
+    let bottom = if has_line { BOTTOM_WITH_LINE } else { BOTTOM };
+    let middle = TOP + view_height(bottom) / 2.0;
+    let scale = 0.9 * view_height(BOTTOM) / 6.0;
+    [1018.5 + x * scale, middle - y * scale]
+}
+
+/// The same in the view from the front, if the map goes from -0.5 to 0 in height, and with
+/// that line.
+pub fn front([x, z]: [f32; 2]) -> [f32; 2] {
+    let height = view_height(BOTTOM_WITH_LINE);
+    let middle = TOP + height + GAP + height / 2.0;
+    [493.5 + x * 58.8, middle - (z + 0.25) * 58.8]
+}
+
+/// The pixel of a point of `MAP` in the view from above. It has warnings.
+pub fn above_map([x, y]: [f32; 2]) -> [f32; 2] {
+    let height = view_height(BOTTOM_WITH_LINE);
+    let scale = 0.9 * height / 8.2;
+    let middle = TOP + height / 2.0;
+    [1018.5 + (x - 4.0) * scale, middle - (y - 4.1) * scale]
 }
 
 impl Project {

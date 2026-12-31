@@ -18,6 +18,7 @@ mod pictures;
 mod play_menu;
 mod properties;
 mod question;
+mod ribbon;
 mod seen;
 mod tool;
 mod views;
@@ -234,7 +235,10 @@ enum Ask {
     CreateProject,
     LookAt(Bounds),
     StopLight,
+    /// The tool that gets the mouse, by its number.
+    ChooseTool(Option<usize>),
     Show2dViews(bool),
+    ShowMarks(bool),
     ResetLayout,
     LetAgentsConnect(bool),
 }
@@ -816,9 +820,12 @@ impl Editor {
     }
 
     fn answer(&mut self, window: &mut dyn Window, ask: Ask) -> AppResult<()> {
-        self.shown.refused = None;
-        self.shown.result = None;
         self.is_outdated = true;
+        // Nothing is over because someone takes a tool or looks at something else.
+        if !matches!(ask, Ask::ChooseTool(_) | Ask::ShowMarks(_)) {
+            self.shown.refused = None;
+            self.shown.result = None;
+        }
         match ask {
             Ask::Play => self.play(),
             Ask::Run(command) => {
@@ -872,7 +879,9 @@ impl Editor {
                 self.shown.percent = None;
                 self.shown.preparing = Some(STOPPED);
             }
+            Ask::ChooseTool(tool) => self.added.chosen = tool,
             Ask::Show2dViews(wanted) => self.docking.has_2d_views = wanted,
+            Ask::ShowMarks(wanted) => self.shown.marks.are_hidden = !wanted,
             Ask::ResetLayout => self.docking.reset(),
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
         }
@@ -1336,7 +1345,9 @@ impl Shown {
 
     fn entities(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
         let height = ui.text_style_height(&egui::TextStyle::Button);
+        // However little the problems leave for it.
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
+        let list = list.min_scrolled_height(0.0);
         let count = map.entities.len();
         list.show_rows(ui, height, count + light::ROWS, |ui, rows| {
             for i in rows {

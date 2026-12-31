@@ -22,8 +22,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
-/// The door in the list of entities.
-const DOOR: [f32; 2] = [40.0, 219.0];
 
 /// What the terminal shows in each test.
 static TERMINALS: [Mutex<Vec<u8>>; 2] = [const { Mutex::new(Vec::new()) }; 2];
@@ -267,7 +265,7 @@ fn an_agent_sees_where_the_person_flew_and_changes_what_is_there() {
 #[test]
 fn an_agent_sees_what_is_selected_and_no_menus() {
     let mut events = menu(3, AGENTS.0, AGENTS.1);
-    events.extend(left(10, DOOR));
+    events.extend(left(10, on("door hall")));
     events.push((14, Event::PointerMoved { x: 640.0, y: 5.0 }));
     // The menu lies over the 3D view.
     events.extend(left(50, on("Help")));

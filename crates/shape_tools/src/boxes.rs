@@ -5,9 +5,9 @@
 
 use crate::aim::{Surface, box_edges, hits};
 use crate::line::box_line;
-use crate::{COLOR, Shared, edit};
+use crate::{COLOR, GROUP, Shared, edit};
 use editor_api::egui::Ui;
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool};
 use glam::Vec3;
 use serde_json::json;
 use std::cell::RefCell;
@@ -82,6 +82,14 @@ impl BoxTool {
 impl Tool for BoxTool {
     fn name(&self) -> &str {
         "Box"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Box
+    }
+
+    fn group(&self) -> &str {
+        GROUP
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {

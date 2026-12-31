@@ -4,9 +4,11 @@
 //! The interface of tools, made with egui and drawn by any of our renderers.
 //! `docs/editor.md` says why. Games use the crate `ui`.
 
+mod icons;
+
 use egui::epaint::{ClippedShape, ImageData, Primitive};
 use egui::{
-    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, LayerId, Modifiers,
+    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, LayerId, Modifiers, Order,
     PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2,
     vec2,
 };
@@ -19,6 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use egui;
+pub use icons::Icon;
 
 type Pictures = HashMap<Picture, (ColorImage, Option<TextureId>)>;
 
@@ -52,6 +55,10 @@ impl Default for Egui {
                 fonts.families.entry(family).or_default().push(name.into());
             }
         }
+        let icons = FontData::from_static(include_bytes!("../fonts/lucide.ttf"));
+        fonts.font_data.insert(Icon::FAMILY.into(), Arc::new(icons));
+        let family = FontFamily::Name(Icon::FAMILY.into());
+        fonts.families.insert(family, vec![Icon::FAMILY.into()]);
         context.set_fonts(fonts);
         Self {
             context,
@@ -152,9 +159,17 @@ impl Egui {
     }
 
     /// The middle of the widget with this text, or this hint in an empty field, in pixels.
-    /// An error if there is none, or more than one.
+    /// In an open menu, it comes before the same text behind it. An error if there is
+    /// none, or more than one.
     pub fn place_of(&self, text: &str) -> Result<[f32; 2], String> {
-        let mut found = self.places.iter().filter(|(other, _)| other == text);
+        let is_meant = |other: &&(String, Rect)| other.0 == text;
+        let is_in_menu = |(_, place): &(String, Rect)| {
+            let layer = self.context.layer_id_at(place.center() / self.scale);
+            layer.is_some_and(|layer| layer.order > Order::Middle)
+        };
+        let has_menu = self.places.iter().filter(is_meant).any(is_in_menu);
+        let found = self.places.iter().filter(is_meant);
+        let mut found = found.filter(|place| !has_menu || is_in_menu(place));
         match (found.next(), found.next()) {
             (Some((_, place)), None) => Ok(place.center().into()),
             (None, _) => {
@@ -395,6 +410,18 @@ mod tests {
         for key in letters.chain(digits).chain(functions).chain(named) {
             assert!(translated(key).is_some(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn every_icon_is_in_the_font() {
+        let egui = Egui::default();
+        let _ = egui.context.run_ui(RawInput::default(), |ui| {
+            for icon in Icon::ALL {
+                let font = Icon::font(20.0);
+                let has = |c| ui.fonts_mut(|fonts| fonts.has_glyph(&font, c));
+                assert!(has(icon.letter()) && !has('a'), "{icon:?}");
+            }
+        });
     }
 
     #[test]

@@ -16,7 +16,7 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
 /// The button that shows what is chosen, behind the sizes of the grid.
-const CHOSEN: [f32; 2] = [820.0, 40.0];
+const CHOSEN: [f32; 2] = [496.0, OPTIONS];
 /// The first picture of its list, as far from the button as the list places it.
 const FIRST: [f32; 2] = [CHOSEN[0] - 8.0, CHOSEN[1] + 77.0];
 
@@ -35,7 +35,7 @@ fn write_picture(project: &Project, name: &str, [r, g, b]: [u8; 3]) {
 /// How many pixels have a color, below the bars or in them.
 fn count(image: &Image, is_below: bool, color: [u8; 3]) -> usize {
     let rows = image.rgba.chunks(image.width as usize * 4).enumerate();
-    let rows = rows.filter(|(y, _)| (*y >= 54) == is_below);
+    let rows = rows.filter(|(y, _)| (*y >= TOP as usize) == is_below);
     let pixels = rows.flat_map(|(_, row)| row.chunks(4));
     pixels.filter(|pixel| pixel[..3] == color).count()
 }

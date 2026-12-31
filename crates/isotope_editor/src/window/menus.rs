@@ -118,7 +118,7 @@ impl Menus {
 }
 
 impl Act<'_> {
-    fn entry(self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+    pub fn entry(self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         let (name, shortcut) = (self.name, self.shortcut);
         let line = if let Some(mut is_on) = self.is_on {
             self.show(ui, Checkbox::new(&mut is_on, name), asks)
@@ -175,7 +175,7 @@ impl Shown {
                         "View" => {
                             docking.panels(ui);
                             ui.separator();
-                            self.marks.menu(ui);
+                            self.marks.menu(ui, asks);
                             docking.views_2d().entry(ui, asks);
                             docking.reset_layout().entry(ui, asks);
                             self.look_at_the_change().entry(ui, asks);

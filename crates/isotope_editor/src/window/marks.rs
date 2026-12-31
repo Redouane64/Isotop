@@ -4,6 +4,7 @@
 //! Shows what players never see in the 3D view, such as lights and triggers, and finds
 //! it under the pointer.
 
+use super::Ask;
 use super::title;
 use super::tool::Sight;
 use super::views::{ENTITY, LINE, REACH, SELECTED};
@@ -13,8 +14,8 @@ use map_api::Map;
 use project::WindowLayout;
 use ui_egui::egui::containers::menu::{MenuConfig, SubMenuButton};
 use ui_egui::egui::{
-    Color32, FontId, Painter, PopupCloseBehavior, Pos2, Rect, Rgba, RichText, Shape, Stroke, Ui,
-    Vec2, pos2, vec2,
+    Checkbox, Color32, FontId, Painter, PopupCloseBehavior, Pos2, Rect, Rgba, RichText, Shape,
+    Stroke, Ui, Vec2, pos2, vec2,
 };
 use world::EntityTypes;
 
@@ -56,7 +57,8 @@ pub fn color_of_light(light: Vec3) -> Color32 {
 /// Those of the open map, and which of them people hide.
 #[derive(Default)]
 pub struct Marks {
-    are_hidden: bool,
+    /// All of them.
+    pub are_hidden: bool,
     /// Those that stay hidden when the others are shown.
     hidden: Vec<Kind>,
     all: Vec<Shown>,
@@ -109,20 +111,15 @@ impl Marks {
     }
 
     /// A menu inside of another one, with the switches.
-    pub fn menu(&mut self, ui: &mut Ui) {
+    pub fn menu(&mut self, ui: &mut Ui, asks: &mut Vec<Ask>) {
         // So that several can be changed at once.
         let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
         let menu = SubMenuButton::new("Invisible things").config(stays);
         let (button, _) = menu.ui(ui, |ui| {
             let mut are_shown = !self.are_hidden;
-            let hint = "Shows marks in the 3D view for what players never see. Without them, you \
-                        see the map as players do.";
-            let all = ui
-                .checkbox(&mut are_shown, "Show marks")
-                .on_hover_text(hint);
-            if all.changed() {
-                self.are_hidden = !are_shown;
-            }
+            let all = self.show_marks();
+            let switch = Checkbox::new(&mut are_shown, all.name);
+            all.show(ui, switch, asks);
             ui.separator();
             ui.add_enabled_ui(are_shown, |ui| {
                 for kind in Kind::ALL {

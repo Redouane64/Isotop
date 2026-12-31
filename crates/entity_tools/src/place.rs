@@ -3,7 +3,7 @@
 
 use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
 use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, new_name};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, new_name};
 use glam::Vec3;
 use map_api::{Brush, MAX_COORDINATE, Map};
 use serde_json::json;
@@ -87,6 +87,14 @@ enum Seen {
 impl Tool for Place {
     fn name(&self) -> &str {
         "Place"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::PinPlus
+    }
+
+    fn group(&self) -> &str {
+        "Entities"
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {

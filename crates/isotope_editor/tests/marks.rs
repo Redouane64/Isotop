@@ -19,11 +19,11 @@ const AREA: [u8; 3] = [80, 170, 255];
 const SELECTED: [u8; 3] = [255, 135, 50];
 const LADDER: [u8; 3] = [70, 205, 195];
 /// The panel with the properties.
-const PROPERTIES: [usize; 4] = [0, 405, 230, 690];
+const PANEL: [usize; 4] = [0, PROPERTIES as usize + 41, 230, 690];
 /// The row of the first entity in the list.
-const FIRST_ROW: [usize; 4] = [6, 214, 226, 236];
+const FIRST_ROW: [usize; 4] = [6, ENTITIES as usize + 36, 226, ENTITIES as usize + 58];
 /// The 3D view, without the panels and bars around it.
-const VIEW: [usize; 4] = [240, 70, 1280, 680];
+const VIEW: [usize; 4] = [240, TOP as usize + 6, 1280, 660];
 
 /// A light, a trigger, a player start, a ladder and the thing of a script, all in front
 /// of the first player start.
@@ -145,7 +145,7 @@ fn a_type_of_a_script_and_all_others_are_shown_without_a_tool() {
 fn a_click_on_a_mark_selects_it_without_a_tool() {
     let mut project = project("marks-select");
     let ring = |image: &Image, at| count(image, around(at), SELECTED);
-    let text = |image: &Image| count(image, PROPERTIES, [200, 200, 200]);
+    let text = |image: &Image| count(image, PANEL, [200, 200, 200]);
     let chosen_row = |image: &Image| count(image, FIRST_ROW, [0, 92, 128]);
 
     let light = on_screen(Vec3::new(6.0, -1.5, 2.5));
@@ -153,7 +153,7 @@ fn a_click_on_a_mark_selects_it_without_a_tool() {
     assert_eq!(count(&before, VIEW, SELECTED), 0);
     assert!(ring(&after, light) > 30);
     // Its colour, in the panel.
-    assert!(count(&after, PROPERTIES, [255, 0, 255]) > 100);
+    assert!(count(&after, PANEL, [255, 0, 255]) > 100);
 
     let start = on_screen(Vec3::new(6.0, -3.0, 0.5));
     let [before, after] = pictures(&mut project, start, "marks-start");
@@ -191,7 +191,7 @@ fn what_is_selected_stays_so_while_the_map_changes() {
     });
     let last = last.unwrap();
     assert!(count(&last, around(light), SELECTED) > 30);
-    assert!(count(&last, PROPERTIES, [255, 0, 255]) > 100);
+    assert!(count(&last, PANEL, [255, 0, 255]) > 100);
 }
 
 #[test]

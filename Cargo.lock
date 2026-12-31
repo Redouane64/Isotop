@@ -853,6 +853,7 @@ dependencies = [
  "glam",
  "map_api",
  "serde_json",
+ "ui_egui",
  "world",
 ]
 
