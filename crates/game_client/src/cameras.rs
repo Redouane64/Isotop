@@ -45,6 +45,12 @@ impl Chosen {
         }
     }
 
+    /// The same one, in another game.
+    pub fn restart(&mut self) {
+        self.mode = (self.types[self.current].create)();
+        self.last = None;
+    }
+
     /// Call it for every picture.
     pub fn place(&mut self, player: &Player, physics: &dyn Physics, now: Duration) -> Placement {
         let since = self.last.as_ref().map_or(now, |last| last.at);

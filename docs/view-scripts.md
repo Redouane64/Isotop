@@ -11,6 +11,8 @@ View scripts add to what a player sees and hears, such as a display of the speed
 
 A view script only shows things. It can't change the game or send anything to the server. It comes from the player's own project folder, never from a server, and a dedicated server doesn't run it.
 
+All view scripts of a project run in all its maps, unless `view_scripts` in [`isotope.toml`](projects.md) chooses some of them, for all maps or for one. They start afresh with every game.
+
 ## Your first view script
 
 This warns when there are few shots left. Save it as `view-scripts/warning.luau`:

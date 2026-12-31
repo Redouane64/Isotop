@@ -218,7 +218,7 @@ pub fn problems<R: ReaderAt + Send + Sync + 'static>(
     }
     // This also runs the scripts, in their sandbox. The others need the languages
     // too, and take them.
-    problems.extend(view_scripts::load(&maps, &mut registry).1);
+    problems.extend(view_scripts::load(&maps, None, registry.slot()).1);
     problems.extend(maps.entity_types(&mut registry).1);
     problems.extend(maps.weapons().1);
     problems.retain(|problem| !is_from_package(&problem.file));

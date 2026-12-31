@@ -162,12 +162,12 @@ fn play(
 ) -> Result<Tried, Error> {
     let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
     let window = WindowOptions {
-        title: "Isotope".into(),
+        title: client.title().into(),
         width,
         height,
     };
     platform.run(window, &mut client).map_err(Error::failed)?;
-    let player = client.session().player();
+    let player = client.session().and_then(|session| session.player());
     Ok(Tried {
         position: player.map(|player| rounded(player.position)),
     })

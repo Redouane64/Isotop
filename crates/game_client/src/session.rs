@@ -55,12 +55,15 @@ const VIEW_DELAY: f64 = 0.1;
 const STEP: f32 = 0.14;
 const MAX_PACKETS: usize = 256;
 
+/// Ends one game, but not the program that plays it.
 #[derive(Debug)]
 pub enum SessionError {
     NoAnswer,
     Refused(Refusal),
     Map(Box<dyn Error>),
     OtherMap(String),
+    /// The map can't be prepared.
+    Loading(String),
     Untrusted(Untrusted),
     Lost,
     Closed,
@@ -76,6 +79,7 @@ impl fmt::Display for SessionError {
             }
             Self::Map(e) => write!(f, "cannot load the server's map: {e}"),
             Self::OtherMap(name) => write!(f, "the server has another version of the map {name:?}"),
+            Self::Loading(problem) => f.write_str(problem),
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Closed => write!(f, "the server closed the connection"),
@@ -103,6 +107,8 @@ pub struct Session {
 
 struct World {
     session: u64,
+    /// Of the map.
+    name: String,
     map: Arc<Map>,
     yaw: f32,
     physics: Box<dyn Physics>,
@@ -248,6 +254,11 @@ impl Session {
         self.world.as_ref().map(|w| (&w.map, w.yaw))
     }
 
+    /// What the server calls the map, once joined.
+    pub fn map_name(&self) -> Option<&str> {
+        self.world.as_ref().map(|w| &*w.name)
+    }
+
     /// This player, as predicted. `None` until the server has answered.
     pub fn player(&self) -> Option<&PlayerState> {
         Some(&self.world.as_ref()?.player.as_ref()?.state)
@@ -368,6 +379,7 @@ impl Session {
                 let movers = Movers::new(map.movers.len());
                 self.world = Some(World {
                     session,
+                    name,
                     yaw,
                     physics: (self.physics.create)(&map),
                     map: Arc::new(map),

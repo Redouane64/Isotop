@@ -12,7 +12,7 @@ use assets::Assets;
 use content::Maps;
 use game_client::scene::{Scene, camera};
 use game_client::session::Session;
-use game_client::{Client, Config, LoadMap};
+use game_client::{Client, Config, Connection, LoadMap};
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec2, vec2, vec3};
 use isotope_game::{MODULES, load_map, local_server};
@@ -84,20 +84,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     let players = OTHERS.len() + 1;
     let (mut server, address) = local_server(&network, physics, types, name, map, players)?;
     let mut client = Client::new(Config {
-        transport: Box::new(network.endpoint()),
-        server: address,
+        title: "Isotope".into(),
         physics,
         load_map: load(),
         assets,
         open_renderer: Box::new(move |target| renderers.open(None, target)),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        companion: None,
         mouse_sensitivity: 3.0,
         use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
         cameras: Default::default(),
+    })?;
+    client.join(Connection {
+        transport: Box::new(network.endpoint()),
+        server: address,
+        companion: None,
+        weapons: Default::default(),
     })?;
     let mut others = Vec::new();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
@@ -117,7 +120,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         client.frame(&mut window, now)?;
         // The others join one after the other, for the order of the spawns.
         if !client.is_loading()
-            && client.session().player().is_some()
+            && client.session().unwrap().player().is_some()
             && others.len() < OTHERS.len()
         {
             let transport = Box::new(network.endpoint());

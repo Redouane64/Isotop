@@ -25,5 +25,6 @@ net_api.workspace = true
 physics_api.workspace = true
 project.workspace = true
 render_api.workspace = true
+script_api.workspace = true
 view_scripts.workspace = true
 world.workspace = true

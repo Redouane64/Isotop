@@ -134,6 +134,21 @@ impl Sounds {
         Ok(())
     }
 
+    /// Ends all that is heard of a game, and forgets it.
+    pub fn end_game(&mut self) {
+        for playing in self.playing.drain(..) {
+            self.audio.stop(playing.id);
+        }
+        // Some of these play without a place.
+        for sound in std::mem::take(&mut self.named).into_values() {
+            self.audio.destroy_sound(sound.id);
+        }
+        if let Some((_, Some(id))) = self.music.take() {
+            self.audio.stop(id);
+        }
+        self.heard.clear();
+    }
+
     /// The use key was pressed. Only the server knows whether something reacts.
     pub fn use_key(&mut self) -> Result<(), AudioError> {
         self.audio.play(&Play {

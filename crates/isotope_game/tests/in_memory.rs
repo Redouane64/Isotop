@@ -84,7 +84,7 @@ fn play(source: impl Source + 'static) -> BTreeMap<String, Vec<u8>> {
         height: 90,
     };
     platform.run(window, &mut client).unwrap();
-    assert!(client.session().player().is_some());
+    assert!(client.session().unwrap().player().is_some());
     drop(client);
     std::mem::take(&mut found.lock().unwrap())
 }

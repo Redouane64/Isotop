@@ -112,7 +112,7 @@ pub fn load(
     let (map, checksum) = loaded?;
     // A program may have no importers.
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let (view_scripts, more) = view_scripts::load(&maps, &mut registry);
+    let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
     let (weapons, more) = maps.weapons();

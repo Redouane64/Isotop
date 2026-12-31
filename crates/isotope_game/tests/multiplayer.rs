@@ -6,7 +6,7 @@
 
 use assets::{Assets, Embedded, Importer, Importers, Mistake, Texture};
 use game_client::session::{Session, SessionError};
-use game_client::{Client, Config, LoadMap};
+use game_client::{Client, Config, Connection, LoadMap};
 use game_server::Server;
 use game_shared::protocol::*;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
@@ -569,28 +569,33 @@ fn play_with(
     let mut other = game.session();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut client = Client::new(Config {
-        transport,
-        server,
+        title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: load_map(),
         assets: assets::Assets::new(vec![], Default::default(), None),
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            game.server.update(now);
-            // Joins second, so the first player gets the first spawn.
-            if second_player && now >= 20 * tick {
-                other.update(now, STILL).unwrap();
-            }
-        })),
         mouse_sensitivity,
         use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();
+    client
+        .join(Connection {
+            transport,
+            server,
+            companion: Some(Box::new(move |now| {
+                game.server.update(now);
+                // Joins second, so the first player gets the first spawn.
+                if second_player && now >= 20 * tick {
+                    other.update(now, STILL).unwrap();
+                }
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
     let platform = Scripted {
         frame_time: tick,
         frames: 80,
@@ -655,7 +660,16 @@ fn keys_move_the_player_until_released_or_unfocused() {
         key: Key::Letter('W'),
         pressed,
     };
-    let x = |events| play(events, false).0.session().player().unwrap().position.x;
+    let x = |events| {
+        play(events, false)
+            .0
+            .session()
+            .unwrap()
+            .player()
+            .unwrap()
+            .position
+            .x
+    };
     let still = x(vec![]);
     let short = x(vec![(20, key(true)), (30, key(false))]);
     let unfocused = x(vec![(20, key(true)), (30, Event::FocusLost)]);
@@ -725,25 +739,31 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         1,
     )
     .unwrap();
-    Client::new(Config {
-        transport: Box::new(network.endpoint()),
-        server: address,
+    let mut client = Client::new(Config {
+        title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok(load())),
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            server.update(now);
-        })),
         mouse_sensitivity: 3.0,
         use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
-    .unwrap()
+    .unwrap();
+    client
+        .join(Connection {
+            transport: Box::new(network.endpoint()),
+            server: address,
+            companion: Some(Box::new(move |now| {
+                server.update(now);
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
+    client
 }
 
 #[test]
@@ -782,7 +802,7 @@ fn a_map_that_loads_slowly_can_be_joined() {
             .frame(&mut window, Duration::from_millis(now))
             .unwrap();
     }
-    assert!(client.session().player().unwrap().on_ground);
+    assert!(client.session().unwrap().player().unwrap().on_ground);
     assert_eq!(client.stands_on(), Some("wood"));
     let picture = client.capture().unwrap().unwrap();
     assert_eq!(picture.rgba[..4], [255; 4], "the wall fills the view");

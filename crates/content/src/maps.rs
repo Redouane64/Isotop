@@ -48,11 +48,19 @@ impl Maps {
     /// mistake is left out, which the errors and the log explain.
     pub fn entity_types(&self, registry: &mut Registry) -> (EntityTypes, Vec<Error>) {
         // A game may have none of its own.
-        let mut types: EntityTypes = registry.take().unwrap_or_default();
+        let types = registry.take().unwrap_or_default();
+        self.with_scripts(types, registry.take().unwrap_or_default())
+    }
+
+    /// The same without a registry, for a program that needs them more than once.
+    pub fn with_scripts(
+        &self,
+        mut types: EntityTypes,
+        languages: Languages,
+    ) -> (EntityTypes, Vec<Error>) {
         let Some(project) = &self.project else {
             return (types, Vec::new());
         };
-        let languages: Languages = registry.take().unwrap_or_default();
         let (scripts, errors) = project.read_scripts(MAX_SOURCE_BYTES);
         let files = scripts.into_iter();
         let files = files.map(|(name, source)| game_scripts::File {
@@ -91,6 +99,14 @@ impl Maps {
             tracing::warn!(weapon = file, line, error = message, "left out a weapon");
         }
         (weapons, errors)
+    }
+
+    /// What a window that plays them is called.
+    pub fn title(&self) -> &str {
+        match &self.project {
+            Some(project) => &project.settings.name,
+            None => "Isotope",
+        }
     }
 
     /// The name of the map that opens first.

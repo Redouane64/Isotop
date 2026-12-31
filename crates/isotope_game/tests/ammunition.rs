@@ -178,8 +178,8 @@ fn the_game_shows_it_only_for_a_weapon_that_needs_it() {
             height: 270,
         };
         platform.run(window, &mut client).unwrap();
-        assert_eq!(client.session().weapon(), Some("gun"));
-        let magazine = client.session().gun().unwrap().gun.magazine;
+        assert_eq!(client.session().unwrap().weapon(), Some("gun"));
+        let magazine = client.session().unwrap().gun().unwrap().gun.magazine;
         let image = client.capture().unwrap().unwrap();
         let rows = image.rgba.chunks(480 * 4).skip(220);
         let corner: Vec<u8> = rows.flat_map(|row| row[380 * 4..].to_vec()).collect();

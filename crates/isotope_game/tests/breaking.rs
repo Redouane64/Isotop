@@ -10,7 +10,7 @@ use audio_api::*;
 use game_client::pieces::{Kind, MAX_PIECES, Pieces};
 use game_client::scene::Scene;
 use game_client::session::Session;
-use game_client::{Client, Config};
+use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
@@ -405,26 +405,31 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
     let map = game.map.clone();
     let recorder = Recorder::default();
     let mut client = Client::new(Config {
-        transport: Box::new(game.network.endpoint()),
-        server: game.address,
+        title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok((map_text::parse(map.as_bytes()).unwrap(), 1))),
         assets: Assets::new(Vec::new(), Default::default(), None),
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(recorder.clone()),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            while game.now < now {
-                game.run(1.1 / 60.0);
-            }
-        })),
         mouse_sensitivity: 1.0,
         use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();
+    client
+        .join(Connection {
+            transport: Box::new(game.network.endpoint()),
+            server: game.address,
+            companion: Some(Box::new(move |now| {
+                while game.now < now {
+                    game.run(1.1 / 60.0);
+                }
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
     let platform = Scripted {
         frame_time: TICK,
         frames: 150,

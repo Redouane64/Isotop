@@ -9,7 +9,7 @@ use assets::{Assets, Cache, Folder};
 use audio_api::*;
 use audio_mixer::Mixer;
 use game_client::session::Session;
-use game_client::{Client, Config};
+use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
@@ -194,31 +194,36 @@ fn listen_through(
     }));
     let mut frame = 0;
     let mut client = Client::new(Config {
-        transport: connect(others.network.endpoint()),
-        server: address,
+        title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(Recorder(recording.clone())),
         music: Default::default(),
-        companion: Some(Box::new(move |now| {
-            // Time stands still while the map loads.
-            while now >= TICK * frame {
-                frame += 1;
-                if frame % 10 == 0 && others.players.len() < PRESSER {
-                    others.join();
-                }
-                others.step();
-            }
-        })),
         mouse_sensitivity: 1.0,
         use_hint: true,
-        view_scripts: Default::default(),
-        weapons: Default::default(),
+        load_view_scripts: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();
+    client
+        .join(Connection {
+            transport: connect(others.network.endpoint()),
+            server: address,
+            companion: Some(Box::new(move |now| {
+                // Time stands still while the map loads.
+                while now >= TICK * frame {
+                    frame += 1;
+                    if frame % 10 == 0 && others.players.len() < PRESSER {
+                        others.join();
+                    }
+                    others.step();
+                }
+            })),
+            weapons: Default::default(),
+        })
+        .unwrap();
     let click = Event::MouseButton {
         button: MouseButton::Left,
         pressed: true,

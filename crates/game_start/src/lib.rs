@@ -13,10 +13,11 @@ use game_server::{Config, Server};
 use glam::Vec3;
 use hitboxes::Body;
 use map_api::{Format, Map};
-use modules::Registry;
-use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections};
+use modules::{NotRegistered, Registry};
+use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
 use project::{MachineSettings, PlayerSettings};
 use render_api::{Info, Renderers};
+use script_api::Languages;
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
@@ -76,13 +77,24 @@ impl Options {
     }
 }
 
-/// Prepares the client, and a server to play alone on if it needs one.
-/// `on_renderer` runs when the renderer is ready.
+/// Prepares the client and starts what the options ask for. `on_renderer` runs when the
+/// renderer is ready.
 pub fn start(
     registry: &mut Registry,
     options: Options,
     on_renderer: impl Fn(Info) + 'static,
 ) -> Result<Client, Box<dyn Error>> {
+    let (mut client, games) = prepare(registry, options, on_renderer)?;
+    games.first(&mut client)?;
+    Ok(client)
+}
+
+/// Prepares a client without a game, and what starts games in it.
+pub fn prepare(
+    registry: &mut Registry,
+    options: Options,
+    on_renderer: impl Fn(Info) + 'static,
+) -> Result<(Client, Games), Box<dyn Error>> {
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
@@ -101,53 +113,15 @@ pub fn start(
     }
     let cameras = cameras(registry, &options.maps)?;
     let maps = Rc::new(options.maps);
-    let (weapons, _) = maps.weapons();
-    let (view_scripts, _) = view_scripts::load(&maps, registry);
-    let mut companion: Option<Companion> = None;
-    let mut pitch = 0.0;
-    let (transport, server) = if let Some(server) = options.local_server {
-        let OnlineNetwork(network) = registry.take()?;
-        (network.open(ANY_LOCAL)?, server)
-    } else if let Some(connect) = &options.connect {
-        let OnlineNetwork(network) = registry.take()?;
-        let SecureConnections(secure) = registry.take()?;
-        let (host, fingerprint) = match connect.split_once('#') {
-            Some((host, fingerprint)) => (host, Some(fingerprint)),
-            None => (connect.as_str(), None),
-        };
-        let (server, name) = resolve(host)?;
-        let any = match server {
-            SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
-            SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
-        };
-        let transport = network.open(SocketAddr::new(any, 0))?;
-        let wanted = net_api::Server {
-            address: server,
-            name: &name,
-            fingerprint,
-            folder: options.user_folder.as_deref(),
-        };
-        (secure.join(transport, wanted)?, server)
-    } else {
-        let LocalNetwork(network) = registry.take()?;
-        let game = Hosted {
-            map: options.map.as_deref(),
-            place: options.place,
-            max_players: 1,
-        };
-        let loaded = (map_format, physics, &assets);
-        let (mut local, address, up) = serve(registry, network.as_ref(), &maps, loaded, game)?;
-        pitch = up;
-        companion = Some(Box::new(move |now| {
-            local.update(now);
-        }));
-        (network.open(ANY_LOCAL)?, address)
-    };
+    let languages: Languages = registry.take().unwrap_or_default();
+    let (scripted, view_languages) = (maps.clone(), languages.clone());
     let mut client = Client::new(game_client::Config {
-        transport,
-        server,
+        title: maps.title().into(),
         physics,
-        load_map: load_map(map_format, physics, maps),
+        load_map: load_map(map_format, physics, maps.clone()),
+        load_view_scripts: Box::new(move |map| {
+            view_scripts::load(&scripted, Some(map), &view_languages).0
+        }),
         assets,
         open_renderer: Box::new(move |target| {
             let renderer = renderers.open(options.renderer.as_deref(), target)?;
@@ -156,18 +130,147 @@ pub fn start(
         }),
         audio,
         music: registry.take().unwrap_or_default(),
-        companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
         use_hint: options.player.use_hint,
-        weapons,
-        view_scripts,
         cameras,
     })?;
-    client.look_up(pitch);
     if options.is_trial {
         client.start_trial();
     }
-    Ok(client)
+    let games = Games {
+        maps,
+        map_format,
+        physics,
+        entity_types: registry.take().unwrap_or_default(),
+        languages,
+        local: registry.take(),
+        online: registry.take(),
+        secure: registry.take(),
+        user_folder: options.user_folder,
+        first: First {
+            connect: options.connect,
+            local_server: options.local_server,
+            map: options.map,
+            place: options.place,
+        },
+    };
+    Ok((client, games))
+}
+
+/// Starts one game after another in the same client. After an error, the client goes on
+/// with what it did before.
+pub struct Games {
+    maps: Rc<Maps>,
+    map_format: Format,
+    physics: physics_api::Backend,
+    /// Those of the modules.
+    entity_types: EntityTypes,
+    languages: Languages,
+    /// A program can do without the networks that it never uses.
+    local: Result<LocalNetwork, NotRegistered>,
+    online: Result<OnlineNetwork, NotRegistered>,
+    secure: Result<SecureConnections, NotRegistered>,
+    user_folder: Option<PathBuf>,
+    first: First,
+}
+
+/// What the options ask for.
+struct First {
+    connect: Option<String>,
+    local_server: Option<SocketAddr>,
+    map: Option<String>,
+    place: Option<Place>,
+}
+
+impl Games {
+    /// Starts what the options ask for.
+    pub fn first(&self, client: &mut Client) -> Result<(), Box<dyn Error>> {
+        let First {
+            connect,
+            local_server,
+            map,
+            place,
+        } = &self.first;
+        if let Some(server) = local_server {
+            let OnlineNetwork(network) = found(&self.online)?;
+            self.enter(client, network.open(ANY_LOCAL)?, *server, None)
+        } else if let Some(server) = connect {
+            self.join(client, server)
+        } else {
+            self.play(client, map.as_deref(), *place)
+        }
+    }
+
+    /// Plays alone in this map, or in the one that opens first. The player starts at the
+    /// place instead of a spawn, if there is room.
+    pub fn play(
+        &self,
+        client: &mut Client,
+        map: Option<&str>,
+        place: Option<Place>,
+    ) -> Result<(), Box<dyn Error>> {
+        let LocalNetwork(network) = found(&self.local)?;
+        // The scripts can remember something, so each game gets new ones.
+        let types = self.entity_types.clone();
+        let (types, _) = self.maps.with_scripts(types, self.languages.clone());
+        let game = Hosted {
+            map,
+            place,
+            max_players: 1,
+        };
+        let loaded = (self.map_format, self.physics, client.assets());
+        let (mut server, address, pitch) =
+            serve(types, network.as_ref(), &self.maps, loaded, game)?;
+        let companion: Companion = Box::new(move |now| {
+            server.update(now);
+        });
+        self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))?;
+        client.look_up(pitch);
+        Ok(())
+    }
+
+    /// Joins a server, perhaps with `#` and the fingerprint of its key. Whether it
+    /// answers shows later, in the frames of the client.
+    pub fn join(&self, client: &mut Client, server: &str) -> Result<(), Box<dyn Error>> {
+        let OnlineNetwork(network) = found(&self.online)?;
+        let SecureConnections(secure) = found(&self.secure)?;
+        let (host, fingerprint) = match server.split_once('#') {
+            Some((host, fingerprint)) => (host, Some(fingerprint)),
+            None => (server, None),
+        };
+        let (address, name) = resolve(host)?;
+        let any = match address {
+            SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+            SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+        };
+        let transport = network.open(SocketAddr::new(any, 0))?;
+        let wanted = net_api::Server {
+            address,
+            name: &name,
+            fingerprint,
+            folder: self.user_folder.as_deref(),
+        };
+        self.enter(client, secure.join(transport, wanted)?, address, None)
+    }
+
+    fn enter(
+        &self,
+        client: &mut Client,
+        transport: Box<dyn Transport>,
+        server: SocketAddr,
+        companion: Option<Companion>,
+    ) -> Result<(), Box<dyn Error>> {
+        client.join(game_client::Connection {
+            transport,
+            server,
+            companion,
+            weapons: self.maps.weapons().0,
+        })
+    }
+}
+
+fn found<T>(part: &Result<T, NotRegistered>) -> Result<&T, String> {
+    part.as_ref().map_err(NotRegistered::to_string)
 }
 
 /// What a server inside this program is for.
@@ -189,17 +292,17 @@ pub fn host(
 ) -> Result<(Server, SocketAddr, f32), Box<dyn Error>> {
     let (format, physics) = (registry.take()?, registry.take()?);
     let assets = maps.assets(registry.take().unwrap_or_default());
-    serve(registry, network, maps, (format, physics, &assets), game)
+    let (types, _) = maps.entity_types(registry);
+    serve(types, network, maps, (format, physics, &assets), game)
 }
 
 fn serve(
-    registry: &mut Registry,
+    entity_types: EntityTypes,
     network: &dyn Network,
     maps: &Maps,
     (format, physics, assets): (Format, physics_api::Backend, &Assets),
     game: Hosted,
 ) -> Result<(Server, SocketAddr, f32), Box<dyn Error>> {
-    let (entity_types, _) = maps.entity_types(registry);
     let map = game.map.unwrap_or(maps.start());
     let loaded = maps.load(format, physics, map)?;
     let players = game.max_players;

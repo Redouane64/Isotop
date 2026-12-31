@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! The player's side of the game: input, the connection to a server, and the
-//! picture. It only knows interfaces; the program hands it the modules.
+//! picture. One window can play one game after another. It only knows interfaces; the
+//! program hands it the modules.
 
 mod air;
 mod arms;
@@ -46,12 +47,13 @@ use pieces::Pieces;
 use platform_api::*;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
 use scene::{Figure, Scene};
-use session::Session;
+use session::{Session, SessionError};
 use sounds::Sounds;
 use std::collections::{BTreeMap, HashSet};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use ui::{Font, Ui};
@@ -82,10 +84,14 @@ pub type OpenRenderer = Box<dyn Fn(Target) -> Result<Box<dyn Renderer>, RenderEr
 pub type LoadMap = Box<dyn Fn(&str) -> Result<(Map, u64), Box<dyn Error>>>;
 /// Something to run along with the client, such as a server for playing alone.
 pub type Companion = Box<dyn FnMut(Duration)>;
+/// Loads the scripts that run in this client while a map is open, by the name a server
+/// gives. The connection waits meanwhile, so it must not take many seconds.
+pub type LoadViewScripts = Box<dyn Fn(&str) -> ViewScripts>;
 
+/// What stays the same from one game to the next.
 pub struct Config {
-    pub transport: Box<dyn Transport>,
-    pub server: SocketAddr,
+    /// What the window is called.
+    pub title: String,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
     /// The materials and textures of maps, the font and the sounds.
@@ -94,25 +100,48 @@ pub struct Config {
     pub audio: Box<dyn Audio>,
     /// The types of files that music can have.
     pub music: MusicFormats,
-    pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
     pub mouse_sensitivity: f32,
     /// Shows when something can be used.
     pub use_hint: bool,
-    /// Those of the project, by name. The player hears their own weapon at once if it is
-    /// among them, and otherwise when the server says so.
-    pub weapons: BTreeMap<String, Weapon>,
-    /// Those of the project, which run in this client.
-    pub view_scripts: ViewScripts,
-    /// Those that the player can choose from. The game starts with the first.
+    pub load_view_scripts: LoadViewScripts,
+    /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
 }
 
-pub struct Client {
+/// To the server of a game to join.
+pub struct Connection {
+    pub transport: Box<dyn Transport>,
+    pub server: SocketAddr,
+    pub companion: Option<Companion>,
+    /// Those of the project, by name. The player hears their own weapon at once if it is
+    /// among them, and otherwise when the server says so.
+    pub weapons: BTreeMap<String, Weapon>,
+}
+
+/// Everything that ends with a game.
+struct Present {
     session: Session,
+    companion: Option<Companion>,
+    view_scripts: ViewScripts,
+    loading: Option<Loading>,
+    scene: Option<Scene>,
+    pieces: Pieces,
+    flights: Shown,
+    effects: Effects,
+    hands: Hands,
+}
+
+pub struct Client {
+    title: String,
+    physics: physics_api::Backend,
+    load_map: Rc<LoadMap>,
+    load_view_scripts: LoadViewScripts,
+    game: Option<Present>,
+    /// The window has not been told yet that a game began or ended.
+    is_new: bool,
     assets: Arc<Assets>,
     open_renderer: OpenRenderer,
-    companion: Option<Companion>,
     renderer: Option<Box<dyn Renderer>>,
     sounds: Sounds,
     /// Of the picture, in pixels.
@@ -120,14 +149,7 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
-    view_scripts: ViewScripts,
-    loading: Option<Loading>,
-    scene: Option<Scene>,
-    pieces: Pieces,
-    flights: Shown,
-    effects: Effects,
     camera: Chosen,
-    hands: Hands,
     held: HashSet<Key>,
     /// The left mouse button is held.
     fires: bool,
@@ -143,38 +165,28 @@ pub struct Client {
 }
 
 impl Client {
+    /// Without a game, the window stays black until [`Client::join`].
     pub fn new(config: Config) -> Result<Self, Box<dyn Error>> {
         let own_font = (*Font::built_in()).clone();
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
-        let mut session = Session::new(
-            config.transport,
-            config.server,
-            config.physics,
-            config.load_map,
-        )?;
-        session.set_animations(Look::load(&config.assets).animations);
-        session.set_weapons(config.weapons);
         Ok(Self {
+            title: config.title,
+            physics: config.physics,
+            load_map: Rc::new(config.load_map),
+            load_view_scripts: config.load_view_scripts,
+            game: None,
+            is_new: true,
             sounds: Sounds::new(config.audio, config.music, &config.assets)?,
             assets: Arc::new(config.assets),
-            session,
             open_renderer: config.open_renderer,
-            companion: config.companion,
             renderer: None,
             size: [1; 2],
             ui,
             font,
             debug_view: DebugView::default(),
-            view_scripts: config.view_scripts,
-            loading: None,
-            scene: None,
-            pieces: Pieces::default(),
-            flights: Shown::default(),
-            effects: Effects::default(),
             camera: Chosen::new(&config.cameras),
-            hands: Hands::default(),
             held: HashSet::new(),
             fires: false,
             clicked: false,
@@ -185,6 +197,67 @@ impl Client {
             yaw: 0.0,
             pitch: 0.0,
         })
+    }
+
+    /// Starts to join a game, instead of the present one. What the player holds down and
+    /// the camera they chose stay. After an error, the present game goes on.
+    ///
+    /// Later problems come from [`App::frame`]. If one is a [`SessionError`], only the
+    /// game has ended: the client can [`leave`](Self::leave) or join another.
+    pub fn join(&mut self, game: Connection) -> Result<(), Box<dyn Error>> {
+        let load_map = self.load_map.clone();
+        let load_map: LoadMap = Box::new(move |name| load_map(name));
+        let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
+        session.set_animations(Look::load(&self.assets).animations);
+        session.set_weapons(game.weapons);
+        self.end_game();
+        self.game = Some(Present {
+            session,
+            companion: game.companion,
+            view_scripts: ViewScripts::default(),
+            loading: None,
+            scene: None,
+            pieces: Pieces::default(),
+            flights: Shown::default(),
+            effects: Effects::default(),
+            hands: Hands::default(),
+        });
+        Ok(())
+    }
+
+    /// Ends the present game, if there is one. The window stays.
+    pub fn leave(&mut self) {
+        self.end_game();
+        self.release_all();
+        self.looking = false;
+    }
+
+    /// Tells the server that the player leaves. What they saw last stays known.
+    fn say_goodbye(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.session.leave();
+        }
+    }
+
+    fn end_game(&mut self) {
+        let Some(mut game) = self.game.take() else {
+            return;
+        };
+        game.session.leave();
+        if let (Some(scene), Some(renderer)) = (game.scene, &mut self.renderer) {
+            scene.destroy(renderer.as_mut());
+        }
+        self.sounds.end_game();
+        self.camera.restart();
+        self.clicked = false;
+        (self.yaw, self.pitch) = (0.0, 0.0);
+        self.is_new = true;
+    }
+
+    fn release_all(&mut self) {
+        self.held.clear();
+        self.fires = false;
+        self.clicked = false;
     }
 
     /// For someone who tries out a map: they look around as soon as they see it, and
@@ -204,8 +277,23 @@ impl Client {
         self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
     }
 
-    pub fn session(&self) -> &Session {
-        &self.session
+    /// What the window is called.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn assets(&self) -> &Assets {
+        &self.assets
+    }
+
+    /// The connection of the present game.
+    pub fn session(&self) -> Option<&Session> {
+        self.game.as_ref().map(|game| &game.session)
+    }
+
+    /// What the player sees of the map, once it is loaded.
+    fn scene(&self) -> Option<&Scene> {
+        self.game.as_ref()?.scene.as_ref()
     }
 
     /// The name of the camera that the player has chosen.
@@ -220,8 +308,8 @@ impl Client {
 
     /// What the player stands on, such as `metal`, for sounds and effects.
     pub fn stands_on(&self) -> Option<&str> {
-        let ground = self.session.ground()?;
-        self.scene.as_ref()?.made_of(ground)
+        let ground = self.session()?.ground()?;
+        self.scene()?.made_of(ground)
     }
 
     /// The last picture, for tests and coding agents.
@@ -232,21 +320,22 @@ impl Client {
     /// Places the camera for this moment. Returns the eyes of this player too,
     /// and how others would see them. `None` until there is something to see.
     fn see(&mut self, now: Duration) -> Option<(Vec3, Placement, Figure)> {
-        self.scene.as_ref()?;
-        let figure = self.session.own_figure(now, self.yaw)?;
+        self.scene()?;
+        let session = &self.game.as_ref()?.session;
+        let figure = session.own_figure(now, self.yaw)?;
         let player = Player {
             feet: figure.position,
-            eye: self.session.eye(now)?,
+            eye: session.eye(now)?,
             yaw: self.yaw,
             pitch: self.pitch,
         };
-        let placement = self.camera.place(&player, self.session.physics()?, now);
+        let placement = self.camera.place(&player, session.physics()?, now);
         Some((player.eye, placement, figure))
     }
 
     fn command(&self) -> Command {
         // Nobody should walk before they can see.
-        let held = |key| self.scene.is_some() && self.held.contains(&key);
+        let held = |key| self.scene().is_some() && self.held.contains(&key);
         let speed = if held(Key::Shift) { WALK } else { RUN };
         let axis = |plus, minus| (i8::from(held(plus)) - i8::from(held(minus))) * speed;
         let command = Command {
@@ -257,10 +346,11 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
-            fire: self.scene.is_some() && (self.fires || self.clicked),
+            fire: self.scene().is_some() && (self.fires || self.clicked),
             reload: held(RELOAD_KEY),
         };
-        let aims = command.use_key || command.fire && self.session.weapon().is_some();
+        let aims =
+            command.use_key || command.fire && self.session().is_some_and(|s| s.weapon().is_some());
         match self.aim().filter(|_| aims) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
@@ -269,28 +359,34 @@ impl Client {
 
     /// What is under the crosshair, for a camera that is not at the eyes.
     fn aim(&self) -> Option<Aim> {
-        let eye = self.session.player()?.eye();
-        self.camera.aim(eye, self.session.physics()?)
+        let session = self.session()?;
+        let eye = session.player()?.eye();
+        self.camera.aim(eye, session.physics()?)
     }
 
     /// Starts to prepare the map once it is known, shows how far that is, and
     /// opens the map when it is done.
     fn load(&mut self, window: &mut dyn Window) -> AppResult<()> {
-        if self.scene.is_none()
-            && self.loading.is_none()
-            && let Some((map, yaw)) = self.session.map()
+        let Some(game) = &mut self.game else {
+            return Ok(());
+        };
+        if game.scene.is_none()
+            && game.loading.is_none()
+            && let (Some((map, yaw)), Some(name)) = (game.session.map(), game.session.map_name())
         {
             self.yaw = yaw;
-            self.loading = Some(Loading::start(map.clone(), self.assets.clone())?);
+            game.view_scripts = (self.load_view_scripts)(name);
+            let loading = Loading::start(map.clone(), self.assets.clone());
+            game.loading = Some(loading.map_err(|e| SessionError::Loading(e.to_string()))?);
         }
-        if let Some(loading) = self.loading.take_if(|loading| loading.is_finished()) {
-            let contents = loading.finish()?;
+        if let Some(loading) = game.loading.take_if(|loading| loading.is_finished()) {
+            let contents = loading.finish().map_err(SessionError::Loading)?;
             if let Some(renderer) = &mut self.renderer {
-                self.scene = Some(Scene::new(renderer.as_mut(), contents)?);
+                game.scene = Some(Scene::new(renderer.as_mut(), contents)?);
             }
             self.look(window, self.looking);
-        } else if let Some(percent) = self.loading.as_mut().and_then(Loading::new_percent) {
-            window.set_title(&format!("Isotope - loading {percent}%"));
+        } else if let Some(percent) = game.loading.as_mut().and_then(Loading::new_percent) {
+            window.set_title(&format!("{} - loading {percent}%", self.title));
         }
         Ok(())
     }
@@ -298,11 +394,44 @@ impl Client {
     fn look(&mut self, window: &mut dyn Window, looking: bool) {
         self.looking = looking;
         window.capture_mouse(looking);
-        window.set_title(match (looking, self.is_trial) {
-            (true, _) => "Isotope - Esc frees the mouse",
-            (false, false) => "Isotope - click to look around",
-            (false, true) => "Isotope - click to look around, Esc returns to the editor",
-        });
+        let hint = match (looking, self.is_trial) {
+            (true, _) => "Esc frees the mouse",
+            (false, false) => "click to look around",
+            (false, true) => "click to look around, Esc returns to the editor",
+        };
+        window.set_title(&format!("{} - {hint}", self.title));
+    }
+
+    /// Tells the window once when a game begins or ends.
+    fn announce(&mut self, window: &mut dyn Window) {
+        if !std::mem::take(&mut self.is_new) {
+            return;
+        }
+        if self.game.is_some() {
+            window.set_title(&format!("{} - connecting", self.title));
+        } else {
+            window.capture_mouse(false);
+            window.set_title(&self.title);
+        }
+    }
+
+    /// The picture without a game.
+    fn show_nothing(&mut self, window: &dyn Window) -> Result<(), RenderError> {
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        self.ui.begin(self.size, window.scale());
+        let overlay = self.ui.finish(renderer.as_mut())?;
+        renderer.render(&Frame {
+            camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
+            fog: None,
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            draws: &[],
+            overlay,
+        })?;
+        renderer.present()
     }
 }
 
@@ -333,7 +462,7 @@ impl App for Client {
             "renderer ready"
         );
         self.renderer = Some(renderer);
-        window.set_title("Isotope - connecting");
+        self.announce(window);
         Ok(())
     }
 
@@ -348,13 +477,19 @@ impl App for Client {
             Event::Key {
                 key: Key::Escape,
                 pressed: true,
-            } => {
-                if self.is_trial && !self.looking {
-                    self.session.leave();
-                    return Ok(Flow::Exit);
-                }
-                self.look(window, false);
+            } if self.is_trial && !self.looking => {
+                self.say_goodbye();
+                return Ok(Flow::Exit);
             }
+            Event::CloseRequested => {
+                self.say_goodbye();
+                return Ok(Flow::Exit);
+            }
+            _ if self.game.is_none() => {}
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            } => self.look(window, false),
             Event::Key {
                 key: DEBUG_KEY,
                 pressed: true,
@@ -362,10 +497,10 @@ impl App for Client {
             Event::Key { key, pressed: true } => {
                 // Holding a key down can send it many times.
                 let is_new = self.held.insert(key);
-                if is_new && key == USE_KEY && self.scene.is_some() {
+                if is_new && key == USE_KEY && self.scene().is_some() {
                     self.sounds.use_key()?;
                 }
-                if is_new && key == CAMERA_KEY && self.scene.is_some() {
+                if is_new && key == CAMERA_KEY && self.scene().is_some() {
                     self.camera.next();
                 }
             }
@@ -394,36 +529,36 @@ impl App for Client {
                 }
             }
             Event::FocusLost => {
-                self.held.clear();
-                self.fires = false;
-                self.clicked = false;
+                self.release_all();
                 if self.looking {
                     self.look(window, false);
                 }
-            }
-            Event::CloseRequested => {
-                self.session.leave();
-                return Ok(Flow::Exit);
             }
         }
         Ok(Flow::Continue)
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
-        if let Some(companion) = &mut self.companion {
+        self.announce(window);
+        let command = self.command();
+        let Some(game) = &mut self.game else {
+            self.show_nothing(window)?;
+            return Ok(Flow::Continue);
+        };
+        if let Some(companion) = &mut game.companion {
             companion(now);
         }
-        let last = self.session.last_command();
-        self.session.update(now, self.command())?;
-        if self.session.last_command() != last || self.session.is_waiting(now) {
+        let last = game.session.last_command();
+        game.session.update(now, command)?;
+        if game.session.last_command() != last || game.session.is_waiting(now) {
             self.clicked = false;
         }
         self.load(window)?;
         let seen = self.see(now);
-        let Some(renderer) = &mut self.renderer else {
+        let (Some(renderer), Some(game)) = (&mut self.renderer, &mut self.game) else {
             return Ok(Flow::Continue);
         };
-        if let Some(scene) = &mut self.scene {
+        if let Some(scene) = &mut game.scene {
             scene.refresh(renderer.as_mut(), &self.assets)?;
         }
         self.sounds.refresh()?;
@@ -432,93 +567,93 @@ impl App for Client {
         }
         let screen = self.ui.begin(self.size, window.scale());
         let posed;
-        let (camera, draws) = match (&mut self.scene, seen) {
+        let (camera, draws) = match (&mut game.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
-                self.effects.follow(&mut self.session, now);
-                self.effects.draw_flash(&mut self.ui, screen, now);
+                game.effects.follow(&mut game.session, now);
+                game.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
-                if self.use_hint && self.session.usable().is_some() {
+                if self.use_hint && game.session.usable().is_some() {
                     // At once, before the server knows of the key.
                     let is_held = self.held.contains(&USE_KEY);
                     views::use_hint(&mut self.ui, screen, is_held);
                 }
-                let gun = views::loaded_gun(&self.session);
+                let gun = views::loaded_gun(&game.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
-                views::texts(&mut self.ui, screen, self.session.texts(), taken);
-                if self.view_scripts.is_due(now)
-                    && let Some(known) = views::known(&self.session)
+                views::texts(&mut self.ui, screen, game.session.texts(), taken);
+                if game.view_scripts.is_due(now)
+                    && let Some(known) = views::known(&game.session)
                 {
-                    self.view_scripts.run(known, now);
+                    game.view_scripts.run(known, now);
                 }
-                views::shapes(&mut self.ui, screen, self.view_scripts.shapes());
-                self.effects.draw_messages(&mut self.ui, screen, now);
+                views::shapes(&mut self.ui, screen, game.view_scripts.shapes());
+                game.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
-                if let Some(physics) = self.session.physics() {
+                if let Some(physics) = game.session.physics() {
                     self.sounds.listen(eye, self.yaw, physics, now);
                 }
-                self.sounds.play_music(&self.assets, self.session.music())?;
-                if let Some((map, movers)) = self.session.machines() {
-                    self.sounds.follow(self.session.physics(), map, movers)?;
+                self.sounds.play_music(&self.assets, game.session.music())?;
+                if let Some((map, movers)) = game.session.machines() {
+                    self.sounds.follow(game.session.physics(), map, movers)?;
                 }
-                for sound in self.session.take_sounds() {
+                for sound in game.session.take_sounds() {
                     self.sounds
-                        .play(self.session.physics(), &self.assets, &sound)?;
+                        .play(game.session.physics(), &self.assets, &sound)?;
                 }
-                for name in self.view_scripts.take_sounds() {
+                for name in game.view_scripts.take_sounds() {
                     self.sounds.play_alone(&self.assets, &name)?;
                 }
-                for (sound, at) in self.session.take_steps(now) {
+                for (sound, at) in game.session.take_steps(now) {
                     self.sounds
-                        .step(self.session.physics(), &self.assets, &sound, at)?;
+                        .step(game.session.physics(), &self.assets, &sound, at)?;
                 }
                 let made_of = |texture| scene.made_of(texture);
-                for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
-                    self.sounds.shatter(self.session.physics(), kind, at)?;
+                for (kind, at) in game.pieces.follow(&mut game.session, now, made_of) {
+                    self.sounds.shatter(game.session.physics(), kind, at)?;
                 }
-                let camera = self.effects.camera(eye, &placement, now);
+                let camera = game.effects.camera(eye, &placement, now);
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
-                let (mut figures, movers) = (self.session.figures(now), self.session.movers(now));
+                let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
-                self.flights.follow(&self.session, now);
-                scene.load_projectiles(renderer.as_mut(), &self.assets, &self.flights)?;
+                game.flights.follow(&game.session, now);
+                scene.load_projectiles(renderer.as_mut(), &self.assets, &game.flights)?;
                 let item = own_figure.item.as_ref();
-                self.hands
-                    .follow(item, self.session.armed(), self.yaw, self.pitch, now);
-                let held = scene.held_draws(&self.hands, &own_figure, eye, &placement, &camera);
+                game.hands
+                    .follow(item, game.session.armed(), self.yaw, self.pitch, now);
+                let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
                 let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(held);
-                draws.extend(scene.piece_draws(Some(&view), &self.pieces));
-                draws.extend(scene.flight_draws(Some(&view), &self.flights));
+                draws.extend(scene.piece_draws(Some(&view), &game.pieces));
+                draws.extend(scene.flight_draws(Some(&view), &game.flights));
                 (camera, draws)
             }
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
-                self.session.take_sounds();
-                self.session.take_steps(now);
-                self.session.take_breaks();
-                self.session.take_effects();
-                if let Some(loading) = &self.loading {
+                game.session.take_sounds();
+                game.session.take_steps(now);
+                game.session.take_breaks();
+                game.session.take_effects();
+                if let Some(loading) = &game.loading {
                     views::loading(&mut self.ui, screen, loading.progress());
                 }
                 (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
         };
         self.debug_view.count_frame(now);
-        let position = self.session.player().map(|player| player.position);
+        let position = game.session.player().map(|player| player.position);
         self.debug_view.draw(&mut self.ui, screen, position);
         let overlay = self.ui.finish(renderer.as_mut())?;
         renderer.render(&Frame {
             camera,
-            fog: self.scene.as_ref().and_then(|s| s.fog(camera.position)),
+            fog: game.scene.as_ref().and_then(|s| s.fog(camera.position)),
             area: None,
             clear: [0.0; 3],
-            sky: self.scene.as_ref().and_then(|scene| scene.sky),
+            sky: game.scene.as_ref().and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
         })?;
@@ -527,13 +662,14 @@ impl App for Client {
     }
 
     fn is_loading(&self) -> bool {
-        self.loading.is_some()
+        let game = self.game.as_ref();
+        game.is_some_and(|game| game.loading.is_some())
     }
 }
 
 impl Drop for Client {
     fn drop(&mut self) {
-        self.session.leave();
+        self.say_goodbye();
     }
 }
 

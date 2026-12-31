@@ -12,7 +12,6 @@ pub use functions::{Host, functions};
 
 use content::Maps;
 use glam::{Vec2, Vec3};
-use modules::Registry;
 use script_api::{Error, Functions, Languages, Limits, MAX_SOURCE_BYTES, Problem, Script};
 use std::mem;
 use std::time::{Duration, Instant};
@@ -130,15 +129,39 @@ struct Running {
     shapes: Vec<Shape>,
 }
 
-/// Loads the view scripts of a project. A script with a mistake is left out, which
-/// the errors and the log explain. Call it before anything takes the languages.
-pub fn load(maps: &Maps, registry: &mut Registry) -> (ViewScripts, Vec<project::Error>) {
+/// Loads the view scripts of a project: those that it chose for a map, or all without
+/// one. A script with a mistake is left out, which the errors and the log explain.
+pub fn load(
+    maps: &Maps,
+    map: Option<&str>,
+    languages: &Languages,
+) -> (ViewScripts, Vec<project::Error>) {
     let Some(project) = &maps.project else {
         return Default::default();
     };
-    let (files, errors) = project.read_view_scripts(MAX_SOURCE_BYTES);
-    let (scripts, mistakes) = ViewScripts::new(files, registry.slot(), Times::default());
+    let (mut files, mut errors) = project.read_view_scripts(MAX_SOURCE_BYTES);
+    if let Some(chosen) = map.and_then(|map| project.settings.play(map).view_scripts) {
+        for name in &chosen {
+            if !files.iter().any(|(file, _)| name_of(file) == &**name) {
+                errors.push(project::Error {
+                    file: format!("view-scripts/{}", &**name),
+                    line: None,
+                    message: "isotope.toml names this view script, but there is no such file"
+                        .into(),
+                    fix: None,
+                });
+            }
+        }
+        files.retain(|(file, _)| chosen.iter().any(|name| name_of(file) == &**name));
+    }
+    let (scripts, mistakes) = ViewScripts::new(files, languages, Times::default());
     (scripts, content::left_out_scripts(errors, mistakes))
+}
+
+/// Without the folder and the ending.
+fn name_of(file: &str) -> &str {
+    let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
+    name.rsplit_once('.').map_or(name, |(name, _)| name)
 }
 
 impl ViewScripts {

@@ -1282,6 +1282,7 @@ dependencies = [
  "physics_api",
  "project",
  "render_api",
+ "script_api",
  "view_scripts",
  "world",
 ]

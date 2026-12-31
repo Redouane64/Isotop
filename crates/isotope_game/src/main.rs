@@ -93,7 +93,7 @@ fn run(arguments: Arguments, diagnostics: &diagnostics::Diagnostics) -> Result<(
         facts.set_fact("renderer", name);
     })?;
     let window = WindowOptions {
-        title: "Isotope".into(),
+        title: client.title().into(),
         width: 1280,
         height: 720,
     };
