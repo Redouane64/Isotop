@@ -414,7 +414,7 @@ The connection through MCP is off until the user turns it on, accepts connection
 The server decides everything, as in Half-Life. Clients send only their inputs, and the server sends back the state of the world. Single-player runs the same server code inside the game, so there is one set of game rules.
 
 - **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
-- **Outages:** when an answer of the server is 0.3 seconds later than the last ones, the player stands still, and the client repeats its last commands about 3 times per second. The game goes on by itself when packets arrive again. After 10 seconds, the connection is lost.
+- **Outages:** when an answer of the server is 0.3 seconds later than the last ones, the player stands still, and the client repeats its last commands about 3 times per second. The game goes on by itself when packets arrive again. After 10 seconds, the connection is lost. A server that is stopped tells its players, so they need not wait.
 - **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
@@ -449,7 +449,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 - Logs and reports stay on the player’s computer. Nothing is sent anywhere unless a game adds that and the player agrees.
 - Personal data is kept out of logs, because players share them when asking for help.
 - Text from servers and other players cannot forge log entries, and a log file stops growing at 10 MB.
-- The 10 newest logs and 10 newest crash reports of each program are kept.
+- The 10 newest logs and 10 newest crash reports of each program are kept, in a [folder of the user](commands.md#logs-and-crash-reports) and not in the project, which could have a link that leads elsewhere.
 
 The first version catches failures in our own Rust code. A crash inside a graphics driver ends the program before a report can be written, so a small separate watcher process will be added to catch those.
 

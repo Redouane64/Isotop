@@ -631,6 +631,33 @@ fn the_name_of_every_map_fits_in_a_packet() {
     const { assert!(project::MAX_MAP_PATH <= game_shared::protocol::MAX_NAME) }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_computer_without_a_screen_gets_a_sentence() {
+    let folder = std::env::temp_dir().join(format!("isotope-no-screen-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_isotope-game"))
+        .current_dir(&folder)
+        .env("HOME", &folder)
+        .env("ISOTOPE_LOG_FOLDER", "logs")
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .output()
+        .unwrap();
+    let logs = std::fs::read_dir(folder.join("logs")).unwrap();
+    let log: String = logs
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(!output.status.success());
+    let errors = String::from_utf8(output.stderr).unwrap();
+    let said = "cannot open a window: there is no screen, because neither WAYLAND_DISPLAY nor \
+                DISPLAY is set. Start the program on a desktop";
+    assert_eq!(errors.lines().last(), Some(said));
+    assert!(log.contains(said), "{log}");
+}
+
 #[test]
 fn the_licenses_of_what_the_program_contains_are_shown() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_isotope-game"))
@@ -646,4 +673,23 @@ fn the_licenses_of_what_the_program_contains_are_shown() {
     ] {
         assert!(text.contains(part), "{part}");
     }
+}
+
+#[test]
+fn the_log_is_not_where_the_program_was_started() {
+    let folder = std::env::temp_dir().join(format!("isotope-game-log-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let user = folder.join("settings");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_isotope-game"))
+        .args(["--project", "missing"])
+        .current_dir(&folder)
+        .envs(["XDG_CONFIG_HOME", "HOME", "APPDATA"].map(|name| (name, &user)))
+        .env_remove("ISOTOPE_LOG_FOLDER")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let made = std::fs::read_dir(&folder).unwrap();
+    let made: Vec<_> = made.map(|entry| entry.unwrap().file_name()).collect();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert_eq!(made, ["settings"]);
 }

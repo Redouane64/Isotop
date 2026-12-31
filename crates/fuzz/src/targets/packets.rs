@@ -304,6 +304,9 @@ pub fn to_client() -> Vec<ToClient> {
                 burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
             }],
         },
-        ToClient::Bye { session: 5 },
+        ToClient::Bye {
+            session: 5,
+            reason: Farewell::Silent,
+        },
     ]
 }

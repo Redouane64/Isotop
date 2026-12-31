@@ -313,7 +313,10 @@ impl Games {
             SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
             SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
         };
-        let transport = network.open(SocketAddr::new(any, 0))?;
+        let transport = network.open(SocketAddr::new(any, 0));
+        let transport = transport.map_err(|error| {
+            format!("this computer can't connect to the server {host:?}: {error}")
+        })?;
         let wanted = net_api::Server {
             address,
             name: &name,
@@ -427,7 +430,12 @@ fn resolve(host: &str) -> Result<(SocketAddr, String), Box<dyn Error>> {
         }
     };
     let first = found.ok().and_then(|mut addresses| addresses.next());
-    let first = first.ok_or_else(|| format!("cannot find the server {host:?}"))?;
+    let first = first.ok_or_else(|| {
+        format!(
+            "cannot find the server {host:?}. Check its address, and whether this computer is \
+             online"
+        )
+    })?;
     Ok((first, name))
 }
 
@@ -474,5 +482,15 @@ mod tests {
         ] {
             assert_eq!(resolve(written).unwrap().1, name);
         }
+    }
+
+    #[test]
+    fn a_wrong_address_is_explained() {
+        let error = resolve("127.0.0.1:99999").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "cannot find the server \"127.0.0.1:99999\". Check its address, and whether this \
+             computer is online"
+        );
     }
 }

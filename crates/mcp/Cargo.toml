@@ -12,6 +12,7 @@ layer = "backend"
 [dependencies]
 base64.workspace = true
 commands.workspace = true
+diagnostics.workspace = true
 getrandom.workspace = true
 httparse.workspace = true
 modules.workspace = true

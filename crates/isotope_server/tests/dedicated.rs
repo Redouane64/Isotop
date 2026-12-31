@@ -10,8 +10,9 @@ use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
 use net_noise::ServerKey;
 use physics_api::Command as Input;
-use running::{connect, connect_to, start, start_with};
-use std::net::UdpSocket;
+use running::{command, connect, connect_to, start, start_with};
+use std::net::{SocketAddr, UdpSocket};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -19,25 +20,27 @@ use std::time::{Duration, Instant};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_isotope-server");
 
+/// A player on the built-in map.
+fn session(folder: &Path, address: SocketAddr) -> Session {
+    let load_map = |name: &str| {
+        let file = content::map(name).unwrap();
+        Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
+    };
+    Session::new(
+        connect(folder, address),
+        address,
+        physics_classic::BACKEND,
+        Box::new(load_map),
+    )
+    .unwrap()
+}
+
 #[test]
 fn two_players_meet_on_the_dedicated_server() {
     let folder = std::env::temp_dir().join(format!("isotope-server-{}", std::process::id()));
     let (server, address) = start(SERVER.as_ref(), &folder);
 
-    let session = || {
-        let load_map = |name: &str| {
-            let file = content::map(name).unwrap();
-            Ok(((map_text::FORMAT.parse)(file)?, game_shared::checksum(file)))
-        };
-        Session::new(
-            connect(&folder, address),
-            address,
-            physics_classic::BACKEND,
-            Box::new(load_map),
-        )
-        .unwrap()
-    };
-    let (mut a, mut b) = (session(), session());
+    let (mut a, mut b) = (session(&folder, address), session(&folder, address));
     let start = Instant::now();
     let walk = Input {
         forward: 127,
@@ -59,6 +62,45 @@ fn two_players_meet_on_the_dedicated_server() {
     drop(server);
     std::fs::remove_dir_all(folder).unwrap();
     assert!(met, "the second player never saw the first one walk");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_stopped_tells_its_players() {
+    /// Far more than it takes, for slow computers.
+    const DEADLINE: Duration = Duration::from_secs(60);
+    for signal in ["INT", "TERM"] {
+        let name = format!("isotope-stopped-{signal}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        let (mut server, address) = start(SERVER.as_ref(), &folder);
+        let mut session = session(&folder, address);
+        let start = Instant::now();
+        let mut is_sent = false;
+        let error = loop {
+            if let Err(error) = session.update(start.elapsed(), Input::default()) {
+                break error;
+            }
+            if session.player().is_some() && !is_sent {
+                let kill = format!("kill -{signal} {}", server.0.id());
+                let kill = Command::new("sh").args(["-c", &kill]).status().unwrap();
+                assert!(kill.success());
+                is_sent = true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        // Without a word from the server, the connection would be lost.
+        assert!(is_sent, "{error}");
+        assert!(matches!(error, SessionError::Stopped), "{signal}: {error}");
+        let status = loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(start.elapsed() < DEADLINE, "{signal}: it still runs");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(status.success(), "{signal}: {status}");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }
 
 #[test]
@@ -280,17 +322,77 @@ fn a_mistake_in_a_project_is_explained() {
         ),
     ] {
         std::fs::write(parent.join("game/maps/start.map"), map).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_isotope-server"))
+        let output = command(SERVER.as_ref(), &parent)
             .args(["--project", "game", "--listen", "127.0.0.1:0"])
-            .current_dir(&parent)
             .output()
             .unwrap();
         assert!(!output.status.success());
         let errors = String::from_utf8_lossy(&output.stderr);
-        let last = errors.lines().last().unwrap();
-        assert_eq!(last, format!("maps/start.map, line 3: {message}"));
+        let expected = format!("maps/start.map, line 3: {message}");
+        assert!(errors.lines().any(|line| line == expected), "{errors}");
     }
+    // The folder can come from a stranger, so the log is elsewhere.
+    assert!(parent.join("settings").exists() && !parent.join("logs").exists());
     std::fs::remove_dir_all(parent).unwrap();
+}
+
+/// What the server says before it stops, after its log.
+fn refusal(folder: &str, arguments: &[&str]) -> Vec<String> {
+    let folder = std::env::temp_dir().join(format!("isotope-{folder}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let output = running::command(SERVER.as_ref(), &folder)
+        .args(arguments)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(!output.status.success());
+    let errors = String::from_utf8(output.stderr).unwrap();
+    let is_log = |line: &&str| line.contains(" INFO ") || line.contains(" ERROR ");
+    let said = errors.lines().filter(|line| !is_log(line));
+    said.map(String::from).collect()
+}
+
+#[test]
+fn a_port_in_use_is_explained() {
+    let other = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = other.local_addr().unwrap().to_string();
+    let said = refusal("port", &["--listen", &address]);
+    let expected = format!(
+        "cannot listen on {address}: another program already uses this port, perhaps another \
+         server. Stop it, or choose another port with --listen"
+    );
+    assert_eq!(said, [expected]);
+}
+
+#[test]
+fn wrong_options_are_explained() {
+    assert_eq!(
+        refusal("listen", &["--listen", "localhost"]),
+        ["--listen needs an address and a port, such as 0.0.0.0:27500, not \"localhost\""]
+    );
+    assert_eq!(
+        refusal("players", &["--players", "many"]),
+        ["--players needs a whole number, not \"many\""]
+    );
+}
+
+#[test]
+fn a_wrong_project_comes_with_what_to_do() {
+    let project = |folder| refusal("folder", &["--project", folder, "--listen", "127.0.0.1:0"]);
+    assert_eq!(
+        project("gone"),
+        [
+            "isotope.toml: the project folder does not exist",
+            "fix: correct the name of the folder, or make a project with create-project"
+        ]
+    );
+    assert_eq!(
+        project("."),
+        [
+            "isotope.toml: does not exist",
+            "fix: name the folder with this file, or make a project with create-project"
+        ]
+    );
 }
 
 #[test]

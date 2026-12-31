@@ -636,8 +636,9 @@ impl Client {
             fire: on(Does::Fire),
             reload: on(Does::Reload),
         };
-        let aims =
-            command.use_key || command.fire && self.session().is_some_and(|s| s.weapon().is_some());
+        let aims = command.use_key
+            || (self.session())
+                .is_some_and(|s| command.fire && s.weapon().is_some() || s.uses_item());
         match self.aim().filter(|_| aims) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
@@ -787,6 +788,14 @@ impl Client {
         let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
         let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
         let now = self.clock.follow(now, stands_still);
+        if let Some(game) = &mut self.game {
+            // Nobody should do anything before they can see.
+            let held = match game.scene {
+                Some(_) => self.keys.own_names(),
+                None => Vec::new(),
+            };
+            game.session.hold(&held);
+        }
         let command = self.command();
         if let Some(game) = &mut self.game
             && !is_paused
@@ -794,12 +803,6 @@ impl Client {
             if let Some(companion) = &mut game.companion {
                 companion(now);
             }
-            // Nobody should do anything before they can see.
-            let held = match game.scene {
-                Some(_) => self.keys.own_names(),
-                None => Vec::new(),
-            };
-            game.session.hold(&held);
             let last = game.session.last_command();
             game.session.update(now, command)?;
             if game.session.last_command() != last || game.session.is_waiting(now) {

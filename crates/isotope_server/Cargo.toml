@@ -21,6 +21,7 @@ luau = ["dep:script_luau"]
 [dependencies]
 content.workspace = true
 controls.workspace = true
+ctrlc.workspace = true
 diagnostics.workspace = true
 game_server.workspace = true
 game_shared.workspace = true

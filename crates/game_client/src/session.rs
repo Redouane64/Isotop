@@ -69,7 +69,7 @@ pub enum SessionError {
     Loading(String),
     Untrusted(Untrusted),
     Lost,
-    Closed,
+    Stopped,
 }
 
 impl fmt::Display for SessionError {
@@ -85,7 +85,7 @@ impl fmt::Display for SessionError {
             Self::Loading(problem) => f.write_str(problem),
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
-            Self::Closed => write!(f, "the server closed the connection"),
+            Self::Stopped => write!(f, "the server was stopped"),
         }
     }
 }
@@ -545,11 +545,10 @@ impl Session {
                     .into_iter()
                     .for_each(|shown| world.bursts.hear(shown));
             }
-            (ToClient::Bye { session }, Some(world)) if session == world.session => {
-                return Err(match world.is_waiting(now) {
-                    // It gave up on a player whose packets did not arrive.
-                    true => SessionError::Lost,
-                    false => SessionError::Closed,
+            (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
+                return Err(match reason {
+                    Farewell::Stopped => SessionError::Stopped,
+                    Farewell::Silent => SessionError::Lost,
                 });
             }
             _ => {}
@@ -657,6 +656,12 @@ impl Session {
     /// If this client doesn't have the script, there are no numbers.
     pub fn own_item(&self) -> Option<(&str, Vec<(&str, f32)>)> {
         self.world.as_ref()?.own_item.own()
+    }
+
+    /// Whether the player holds an item with a script, and a key of the game that it may
+    /// react to.
+    pub fn uses_item(&self) -> bool {
+        self.world.as_ref().is_some_and(|world| world.held != 0) && self.own_item().is_some()
     }
 
     /// How the script of the item turned it in the player's own view: for a moment, if it

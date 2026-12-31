@@ -368,12 +368,15 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
     // The caller of `answer` gets rid of what a crash leaves half done.
     let Ok(result) = catch_unwind(AssertUnwindSafe(|| commands.run(context, call))) else {
         *crashed = true;
+        let told = match diagnostics::crash_report() {
+            Some(path) => format!("The crash report {}", path.display()),
+            None => "Standard error of the program".into(),
+        };
         return Ok(failed(json!({
             "error": "crashed",
             "message": "the command crashed, which is a mistake in Isotope. It may have done \
                 part of its work. Commands still work",
-            "fix": "look at what it changed before you try again. The newest crash report in \
-                the folder logs says what happened",
+            "fix": format!("look at what it changed before you try again. {told} says what happened"),
         })));
     };
     let result = match result {

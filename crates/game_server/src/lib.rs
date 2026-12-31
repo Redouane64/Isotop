@@ -513,7 +513,7 @@ impl Server {
     /// Tells everyone that the server is closing.
     pub fn close(&mut self) {
         for index in 0..self.players.len() {
-            self.remove(index, "server closed");
+            self.dismiss(index, Farewell::Stopped);
         }
         self.wave.report();
     }
@@ -750,11 +750,26 @@ impl Server {
         self.spawns[index]
     }
 
+    /// Removes a player who doesn't expect it. Says so a few times, because packets
+    /// get lost.
+    fn dismiss(&mut self, index: usize, reason: Farewell) {
+        let Some(player) = &self.players[index] else {
+            return;
+        };
+        let (address, session) = (player.address, player.session);
+        for _ in 0..3 {
+            self.send(address, &ToClient::Bye { session, reason });
+        }
+        let reason = match reason {
+            Farewell::Stopped => "server closed",
+            Farewell::Silent => "timed out",
+        };
+        self.remove(index, reason);
+    }
+
     fn remove(&mut self, index: usize, reason: &'static str) {
         if let Some(player) = self.players[index].take() {
             self.release(player.using);
-            let session = player.session;
-            self.send(player.address, &ToClient::Bye { session });
             tracing::info!(
                 player = index,
                 players = self.player_count(),
@@ -770,7 +785,7 @@ impl Server {
                 .as_ref()
                 .is_some_and(|p| self.now.saturating_sub(p.last_heard) > TIMEOUT);
             if silent {
-                self.remove(index, "timed out");
+                self.dismiss(index, Farewell::Silent);
             }
         }
     }

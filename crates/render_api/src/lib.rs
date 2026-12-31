@@ -560,7 +560,7 @@ pub enum RenderError {
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unavailable(why) => write!(f, "renderer unavailable: {why}"),
+            Self::Unavailable(why) => write!(f, "cannot draw: {why}"),
             Self::InvalidData(why) => write!(f, "invalid data: {why}"),
             Self::UnknownMesh(id) => write!(f, "unknown mesh {}", id.0),
             Self::UnknownTexture(id) => write!(f, "unknown texture {}", id.0),
@@ -644,10 +644,16 @@ impl Renderers {
                 other => return other,
             }
         }
-        if reasons.is_empty() {
-            reasons.push("no such renderer in this build".into());
-        }
-        Err(RenderError::Unavailable(reasons.join("; ")))
+        let reasons = reasons.join("; ");
+        Err(RenderError::Unavailable(match name {
+            Some(name) if reasons.is_empty() => {
+                let known: Vec<_> = self.0.iter().map(|backend| backend.name).collect();
+                let known = known.join(" and ");
+                format!("this program has no renderer {name:?}, only {known}")
+            }
+            Some(_) => format!("this renderer does not work here. {reasons}"),
+            None => format!("no renderer works on this computer. {reasons}"),
+        }))
     }
 }
 

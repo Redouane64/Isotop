@@ -174,8 +174,10 @@ pub fn known(
         speed: player.velocity,
         item: session.held().map(|item| HeldItem {
             name: item.name().into(),
-            // Until the session predicts what the script of the item keeps.
-            values: Vec::new(),
+            values: session.own_item().map_or_else(Vec::new, |(_, values)| {
+                let values = values.into_iter();
+                values.map(|(name, value)| (name.into(), value)).collect()
+            }),
         }),
         weapon: session.weapon().map(Into::into),
         ammunition: loaded_gun(session).map(|gun| Ammunition {
