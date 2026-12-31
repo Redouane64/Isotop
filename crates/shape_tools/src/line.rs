@@ -54,6 +54,8 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<OnSide>,
+    /// Where the name of a path is written.
+    path: Option<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
     /// Each `fit`, with the spaces before it.
@@ -128,6 +130,7 @@ impl<'a> ShapeLine<'a> {
                 end: words.text.trim_end().len(),
                 texture: None,
                 sides: Vec::new(),
+                path: None,
                 owners: Vec::new(),
                 fits: Vec::new(),
                 shifts: Vec::new(),
@@ -135,10 +138,11 @@ impl<'a> ShapeLine<'a> {
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
-        // The name of a model can be any word, also `at`.
-        if kind == "model" {
-            words.next()?;
-        }
+        // The name of a model or path can be any word, also `at`.
+        let name = match kind {
+            "model" | "path" => Some(words.next()?),
+            _ => None,
+        };
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
         let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
@@ -196,6 +200,7 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
+            path: name.filter(|_| kind == "path"),
             owners,
             fits,
             shifts,
@@ -219,6 +224,16 @@ impl<'a> ShapeLine<'a> {
     pub fn number(&self, name: &str, default: f64) -> Option<f64> {
         let number = self.value(name).map_or(Some(default), |n| n.parse().ok());
         number.filter(|n| n.is_finite())
+    }
+
+    /// Changes the number after each `radius` of a path. None if one is no number.
+    pub fn with_radii(&self, new: impl Fn(f64) -> f64) -> Option<Vec<Edit>> {
+        let radii = self.values.iter().filter(|(name, _)| *name == "radius");
+        let edits = radii.map(|(_, place)| {
+            let old = self.text[place.clone()].parse().ok()?;
+            Some((place.clone(), number(new(old))))
+        });
+        edits.collect()
     }
 
     /// Whether it has another angle than its box.
@@ -312,6 +327,12 @@ impl<'a> ShapeLine<'a> {
             }
         };
         self.replaced(edits)
+    }
+
+    /// Gives a path another name.
+    pub fn with_path_name(&self, name: &str) -> String {
+        let edit = self.path.clone().map(|place| (place, name.into()));
+        self.replaced(edit.into_iter().collect())
     }
 
     /// Gives properties of the entity, by their numbers, other values.

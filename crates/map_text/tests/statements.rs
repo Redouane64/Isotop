@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 14] = [
+const LINES: [&str; 15] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -23,6 +23,7 @@ const LINES: [&str; 14] = [
     "model barrel at 0 0 0",
     "ladder min 0 0 0 max 1 1 1 facing 0",
     "water min 0 0 0 max 1 1 1 texture a",
+    "path a at 0 0 0 at 9 0 0 at 9 9 0",
 ];
 
 fn parse(line: &str) -> Result<String, String> {
@@ -141,8 +142,8 @@ fn the_defaults_are_those_of_the_parser() {
 fn what_is_required_is_what_the_parser_needs() {
     for (line, statement, setting) in all().filter(|(_, _, setting)| setting.words > 0) {
         let name = setting.property.name.as_str();
-        // The name of the color of `ambient` and of the file of `model` is the statement
-        // itself.
+        // The name of the color of `ambient`, of the file of `model` and of the name of
+        // `path` is the statement itself.
         let Some(value) = read_value(line, name).filter(|_| statement.name != name) else {
             assert!(!setting.is_required || statement.name == name);
             continue;
@@ -246,14 +247,23 @@ fn repeats_have_as_many_words_as_the_parser_reads() {
         for (name, words) in statement.repeats {
             let value = match *name {
                 "at" => "0.1 0.1 0.1",
+                "radius" => "1",
                 "on" => "-z b",
                 "tile-on" => "-z 3",
                 _ => "-z 0.5 0",
             };
             assert_eq!(value.split(' ').count(), *words);
-            let line = format!("{line} {name} {value} tile 3");
+            // The value after it is still there.
+            let (after, expected) = match statement.name {
+                "path" => ("closed", "true"),
+                _ => ("tile 3", "3"),
+            };
+            let line = format!("{line} {name} {value} {after}");
             parse(&line).unwrap_or_else(|error| panic!("{line}: {error}"));
-            assert_eq!(read_value(&line, "tile").unwrap(), "3");
+            assert_eq!(
+                read_value(&line, after.split(' ').next().unwrap()).unwrap(),
+                expected
+            );
             assert!(with_value(&line, name, None).is_err());
         }
     }
@@ -454,6 +464,12 @@ fn bad_values_are_refused() {
             "along must be x, y or z, not \"w\"",
         ),
         ("wedge rises +x", "rises", None, "a wedge needs rises"),
+        (
+            "path a",
+            "path",
+            Some("a/b"),
+            "the name of a path has up to 64 letters, digits, - and _",
+        ),
         ("model a", "model", None, "a model needs model"),
         ("model a", "at", None, "a model needs at"),
         (

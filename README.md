@@ -67,6 +67,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program, `net_noise` encrypts what another one carries |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
+| `paths` | Calculates the [paths of a map](docs/maps.md#paths): how long one is, and where it leads at any distance |
 | `box_tree` | Finds the shapes near a place quickly, for physics and the light on players |
 | `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds), `music_ogg` reads [music](docs/assets.md#music) |
 | `model_reduce` | Makes [heavy models](docs/models.md#heavy-models) lighter, only in the editor |

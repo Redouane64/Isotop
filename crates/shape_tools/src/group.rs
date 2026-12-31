@@ -16,11 +16,13 @@ const FIRST_LINE: &str = "isotope-group 1";
 pub const MAX_GROUP_BYTES: usize = 1 << 20;
 /// Of a name before its new number, in bytes. A value in a map has a limit too.
 const MAX_BASE: usize = 1000;
+/// The same for a path, whose whole name has at most 64.
+const MAX_PATH_BASE: usize = 56;
 /// The middle of a group is at a multiple of this, in metres, like what is placed.
 const GRID: f32 = 0.25;
 
-/// Shapes, models, water, ladders, lights, player starts and entities, around the point
-/// 0 0 0.
+/// Shapes, models, water, ladders, lights, player starts, paths and entities, around the
+/// point 0 0 0.
 pub struct Group {
     map: Map,
     text: String,
@@ -119,8 +121,8 @@ impl Group {
     }
 }
 
-/// Lines of one map for use in the same or another one. Entities get names that are
-/// still free there, and what refers to them inside of these lines follows.
+/// Lines of one map for use in the same or another one. Entities and paths get names that
+/// are still free there, and what refers to an entity inside of these lines follows.
 pub fn copies(
     lines: &[usize],
     (from, text): (&Map, &str),
@@ -136,11 +138,20 @@ pub fn copies_with<'a>(
     lines: &[usize],
     (from, text): (&'a Map, &str),
     by: Vec3,
-    names: &mut Names<'a>,
+    Names { entities, paths }: &mut Names<'a>,
     types: &EntityTypes,
 ) -> Vec<String> {
-    names.new.clear();
     let lines: BTreeSet<usize> = lines.iter().copied().collect();
+    paths.new.clear();
+    let own_paths = from.paths.iter().filter(|path| is_on(path.line, &lines));
+    own_paths.for_each(|path| paths.add(&path.name, MAX_PATH_BASE));
+    let path_names = from
+        .paths
+        .iter()
+        .map(|path| (path.line, path.name.as_str()));
+    let path_names: HashMap<_, _> = path_names.collect();
+    let names = entities;
+    names.new.clear();
     let entities = from.entities.iter().filter(|e| is_on(e.line, &lines));
     let own = entities.clone().filter_map(|e| name_of(&e.properties));
     let is_own: HashSet<&str> = own.clone().collect();
@@ -156,7 +167,7 @@ pub fn copies_with<'a>(
             names.taken.extend(outside.map(String::from));
         }
     }
-    own.for_each(|name| names.add(name));
+    own.for_each(|name| names.add(name, MAX_BASE));
     let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
     let owners = moving(from).map(|(line, owner)| (line, name_of(&owner.properties)));
     let owners: HashMap<_, _> = owners.collect();
@@ -184,6 +195,9 @@ pub fn copies_with<'a>(
                 Some((i, new))
             });
             return shape.with_values(new.collect());
+        }
+        if let Some(new) = path_names.get(&Some(i)).and_then(|old| paths.get(old)) {
+            return shape.with_path_name(new);
         }
         let owner = owners.get(&Some(i)).copied().flatten();
         match owner.and_then(|owner| names.get(owner)) {
@@ -216,8 +230,25 @@ pub fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind
     }
 }
 
-/// Names for the entities of a copy.
+/// Names for the entities and paths of a copy.
 pub struct Names<'a> {
+    entities: Free<'a>,
+    paths: Free<'a>,
+}
+
+impl Names<'_> {
+    pub fn new(into: &Map) -> Self {
+        let entities = into.entities.iter().filter_map(|e| name_of(&e.properties));
+        let paths = into.paths.iter().map(|path| path.name.as_str());
+        Self {
+            entities: Free::new(entities),
+            paths: Free::new(paths),
+        }
+    }
+}
+
+/// Names for things of one kind.
+struct Free<'a> {
     taken: HashSet<String>,
     /// By the old ones.
     new: HashMap<&'a str, String>,
@@ -225,9 +256,8 @@ pub struct Names<'a> {
     next: HashMap<&'a str, usize>,
 }
 
-impl<'a> Names<'a> {
-    pub fn new(into: &Map) -> Self {
-        let taken = into.entities.iter().filter_map(|e| name_of(&e.properties));
+impl<'a> Free<'a> {
+    fn new<'b>(taken: impl Iterator<Item = &'b str>) -> Self {
         Self {
             taken: taken.map(String::from).collect(),
             new: HashMap::new(),
@@ -235,7 +265,8 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn add(&mut self, old: &'a str) {
+    /// Gives a copy of `old` a name. Before its number are at most `longest` bytes.
+    fn add(&mut self, old: &'a str, longest: usize) {
         if self.new.contains_key(old) {
             return;
         }
@@ -245,7 +276,7 @@ impl<'a> Names<'a> {
                 Some((base, number)) if number.parse::<usize>().is_ok() => base,
                 _ => old,
             };
-            let base = &base[..base.floor_char_boundary(MAX_BASE)];
+            let base = &base[..base.floor_char_boundary(longest)];
             let next = self.next.entry(base).or_insert(1);
             while self.taken.contains(&name) {
                 *next += 1;
@@ -288,7 +319,11 @@ pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
     let marks = marks(map).into_iter().filter(|m| is_on(m.line, lines));
     let volumes = map.volumes.iter().filter(|v| is_on(v.line, lines));
     let volumes = volumes.map(|v| (v.min, v.max));
+    let paths = map.paths.iter().filter(|path| is_on(path.line, lines));
+    let points = paths.flat_map(|path| path.path.points());
+    let points = points.map(|point| (point.place, point.place));
     let all = shapes.map(Brush::bounds).chain(marks.map(|m| m.bounds));
+    let all = all.chain(points);
     let models = map.models.iter().filter(|m| is_on(m.line, lines));
     let all = all.chain(volumes).chain(models.map(PlacedModel::bounds));
     all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
@@ -302,8 +337,9 @@ pub fn members(map: &Map) -> HashSet<usize> {
     let spawns = map.spawns.iter().map(|spawn| spawn.line);
     let entities = map.entities.iter().map(|entity| entity.line);
     let models = map.models.iter().map(|model| model.line);
+    let paths = map.paths.iter().map(|path| path.line);
     let all = shapes.chain(models).chain(volumes).chain(lights);
-    let all = all.chain(spawns).chain(entities);
+    let all = all.chain(spawns).chain(paths).chain(entities);
     all.flatten().collect()
 }
 
@@ -321,7 +357,7 @@ fn is_empty(line: &str) -> bool {
 
 fn not_a_member(line: usize) -> MapError {
     let message = "this line can't be in a group";
-    let fix = "use only shapes, models, water, ladders, lights, player starts and entities";
+    let fix = "use only shapes, models, water, ladders, lights, player starts, paths and entities";
     mistake(Some(line), message, Some(fix))
 }
 
@@ -396,6 +432,40 @@ mod tests {
         let group = read(&file).unwrap();
         let placed = group.placed(Vec3::new(2.0, 2.0, -2.0), &map(text), &types());
         assert_eq!(placed, text.lines().skip(2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn paths_can_be_in_a_group() {
+        let text = "isotope-map 1\nspawn at 9 9 0\n\
+            path at at 0 0 1 at 8 0 1 radius 2 at 8 4 1 # rails\n\
+            path loop-1 closed at 0 0 1 at 8 0 1 at 8 4 1\nentity at name at\n";
+        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT).unwrap();
+        let expected = "isotope-group 1\n\
+            path at at -4 -2 0 at 4 -2 0 radius 2 at 4 2 0 # rails\n\
+            path loop-1 closed at -4 -2 0 at 4 -2 0 at 4 2 0\nentity at name at\n";
+        assert_eq!(file, expected);
+        let group = read(&file).unwrap();
+        let at = Vec3::new(4.0, 2.0, 1.0);
+        let placed = group.placed(at, &map(text), &types());
+        let expected = [
+            "path at-2 at 0 0 1 at 8 0 1 radius 2 at 8 4 1 # rails",
+            "path loop-2 closed at 0 0 1 at 8 0 1 at 8 4 1",
+            "entity at name at-2",
+        ];
+        assert_eq!(placed, expected);
+        // An entity can have the name of a path.
+        let other = map("isotope-map 1\nspawn at 0 0 0\nentity a name loop-1");
+        let placed = group.placed(at, &other, &types());
+        assert_eq!(placed, text.lines().skip(2).collect::<Vec<_>>());
+
+        let long = format!("path {} at 0 0 0 at 1 0 0\n", "n".repeat(64));
+        let into = map(&format!("isotope-map 1\nspawn at 0 0 0\n{long}"));
+        let group = read(&format!("isotope-group 1\n{long}")).unwrap();
+        let placed = group.placed(Vec3::ZERO, &into, &types());
+        map(&format!(
+            "isotope-map 1\nspawn at 0 0 0\n{long}{}",
+            placed[0]
+        ));
     }
 
     #[test]

@@ -2169,6 +2169,7 @@ name = "map_api"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "paths",
 ]
 
 [[package]]
@@ -2192,6 +2193,7 @@ dependencies = [
  "libm",
  "map_api",
  "modules",
+ "paths",
  "world",
 ]
 
@@ -2916,6 +2918,13 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "paths"
+version = "0.1.0"
+dependencies = [
+ "glam",
 ]
 
 [[package]]

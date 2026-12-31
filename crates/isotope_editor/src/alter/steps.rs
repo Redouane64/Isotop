@@ -679,6 +679,7 @@ fn added_line(new: &Added, types: &EntityTypes) -> Result<String, Refused> {
     let start = match statement.name {
         "ambient" => "ambient 0 0 0".into(),
         "model" if values.contains_key("model") => "model none".into(),
+        "path" if values.contains_key("path") => "path none".into(),
         name => name.to_owned(),
     };
     let names = statement.values.iter();

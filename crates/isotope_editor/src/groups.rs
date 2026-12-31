@@ -24,13 +24,13 @@ pub fn commands() -> [Command; 3] {
         Command::changes_project(
             "save-group",
             "Saves lines of a map as a group in a new file, to place it again in any map of the \
-             project: shapes, models, water, ladders, lights, player starts and entities. A shape \
+             project: shapes, models, water, ladders, lights, player starts, paths and entities. A shape \
              or model brings the entity that it belongs to.",
             save_group,
         ),
         Command::changes_project(
             "place-group",
-            "Adds the lines of a group to a map. Its entities get names that are still free, and \
+            "Adds the lines of a group to a map. Its entities and paths get names that are still free, and \
              the links between them follow. only_try changes nothing and shows what would \
              happen. undo-map takes it back.",
             place_group,

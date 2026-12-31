@@ -13,6 +13,7 @@ mod model;
 pub use model::*;
 
 use glam::{DMat3, DVec3, Vec3, Vec4};
+use paths::Path;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -26,6 +27,9 @@ pub const MAX_ENTITIES: usize = 8192;
 /// Entities with shapes of their own.
 pub const MAX_MOVERS: usize = 1024;
 pub const MAX_VOLUMES: usize = 256;
+pub const MAX_PATHS: usize = 256;
+/// Of all paths together.
+pub const MAX_PATH_POINTS: usize = 4096;
 /// For each entity.
 pub const MAX_PROPERTIES: usize = 64;
 /// Bytes in the value of one property.
@@ -61,6 +65,8 @@ pub struct Map {
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
     pub volumes: Vec<Volume>,
+    /// No two have the same name.
+    pub paths: Vec<NamedPath>,
     /// Models from files. Some belong to a mover.
     pub models: Vec<PlacedModel>,
 }
@@ -131,6 +137,15 @@ pub struct Entity {
     pub type_name: String,
     /// Names and values. No name comes twice.
     pub properties: Vec<(String, String)>,
+}
+
+/// A path that something can follow. Nobody sees it.
+#[derive(Clone, Debug)]
+pub struct NamedPath {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
+    pub name: String,
+    pub path: Path,
 }
 
 /// The shapes of one entity, which move together. The map puts them where they

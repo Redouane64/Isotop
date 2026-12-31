@@ -90,6 +90,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         spawns: _,   // Only where they lead to matters.
         entities: _,
         volumes,
+        paths: _,  // Nobody sees them.
         models: _, // Those that cast shadows come at the end.
     } = map;
     let mut bytes = Vec::new();

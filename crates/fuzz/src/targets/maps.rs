@@ -36,6 +36,8 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "x",
     "z",
     "ladder",
+    "path",
+    "closed",
     "water",
     "light",
     "spawn",
@@ -116,6 +118,8 @@ ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 model barrel at 1 2 1 turn 20 scale 0.5
+path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
+path here closed at 0 0 0 at 3 0 0 at 3 3 0
 entity crate name crate
 model barrel at 2 2 1 entity crate
 entity door name hall origin \"1 2 3\" open true
@@ -339,6 +343,8 @@ hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
 water min -4 -4 -1 max 0 0 0 texture crate tile 3 current 0.5 -1 0
 ladder min 1 3 0 max 2 3.5 4 facing 90
+path hall at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1
+path hall-2 closed at 0 0 0 at 3 0 0 at 3 3 0 # loop
 entity door name hall origin \"1 2 3\"
 entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
 entity trigger name name-2 target hall # here";
@@ -372,13 +378,16 @@ pub const GROUP: Target = Target {
         let entities: Vec<_> = group.map().entities.iter().filter_map(|e| e.line).collect();
         let shapes = all_brushes(group.map()).filter_map(|brush| brush.line);
         let volumes = group.map().volumes.iter().filter_map(|volume| volume.line);
+        let paths: Vec<_> = group.map().paths.iter().filter_map(|p| p.line).collect();
         let all = shapes.chain(volumes).chain(entities.iter().copied());
+        let all = all.chain(paths.iter().copied());
         let all: Vec<_> = all.collect();
         if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
             let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
             assert_eq!(saved.map().entities.len(), entities.len());
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
             assert_eq!(saved.map().volumes.len(), group.map().volumes.len());
+            assert_eq!(saved.map().paths.len(), paths.len());
         }
 
         let mut types = EntityTypes::default();
@@ -386,19 +395,21 @@ pub const GROUP: Target = Target {
         types.register(trigger).unwrap();
         // Into a map that has the same names already.
         let lines: Vec<&str> = text.lines().collect();
-        let entities: Vec<&str> = entities.iter().map(|line| lines[line - 1]).collect();
-        let old = format!("isotope-map 1\nspawn at 0 0 0\n{}", entities.join("\n"));
+        let named = entities.iter().chain(&paths);
+        let named: Vec<&str> = named.map(|line| lines[line - 1]).collect();
+        let old = format!("isotope-map 1\nspawn at 0 0 0\n{}", named.join("\n"));
         let into = map_text::parse(old.as_bytes()).unwrap();
         let placed = group.placed(Vec3::new(1.0, 0.0, -0.1), &into, &types);
         let file = format!("{old}\n{}", placed.join("\n"));
         let Ok(map) = map_text::parse(file.as_bytes()) else {
-            // Too many entities, too long a value, or a shape that breaks or is too far away.
+            // Too many entities or paths, too long a value, or a shape that breaks or is too far away.
             return true;
         };
         check_names(&into, &map);
         assert_eq!(map.brushes.len(), group.map().brushes.len());
         assert_eq!(map.movers.len(), group.map().movers.len());
         assert_eq!(map.volumes.len(), group.map().volumes.len());
+        assert_eq!(map.paths.len(), 2 * paths.len());
         true
     },
 };
@@ -436,7 +447,8 @@ fn check_names(old: &Map, map: &Map) {
 pub(super) fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
     let (size, middle) = (max - min, (min + max) / 2.0);
     let reach = middle.abs().max_element() + size.length() / 2.0;
-    size.min_element() < 0.01 || reach > 900.0
+    // Water can be 0.01 thin, and a little less after rounding.
+    size.min_element() < 0.0101 || reach > 900.0
 }
 
 /// Only the side that was painted has the new texture afterwards.
@@ -971,6 +983,23 @@ fn check_map(map: &Map) {
                 assert!(paint.u.is_finite() && paint.v.is_finite());
                 assert!(volume.water().is_some());
             }
+        }
+    }
+    assert!(map.paths.len() <= MAX_PATHS);
+    let points = map.paths.iter().map(|path| path.path.points().len());
+    assert!(points.sum::<usize>() <= MAX_PATH_POINTS);
+    for (i, NamedPath { line, name, path }) in map.paths.iter().enumerate() {
+        assert!(line.is_some() && map.paths[..i].iter().all(|other| other.name != *name));
+        assert!(path.length() > 0.0 && path.length().is_finite());
+        for step in 0..=10 {
+            let spot = path.at(path.length() * f64::from(step) / 10.0);
+            assert!(spot.place.abs().max_element() <= MAX_COORDINATE + 0.01);
+            assert!(is_direction(spot.direction));
+            assert!(
+                path.at(path.nearest(spot.place))
+                    .place
+                    .abs_diff_eq(spot.place, 0.01)
+            );
         }
     }
     for spawn in &map.spawns {
