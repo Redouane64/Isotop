@@ -64,7 +64,8 @@ The world goes on in the middle of a movement: doors, lifts, thrown things, time
 - **Variables of a script are not saved**, only properties and what `keep` keeps. Use `state` for whatever an entity must remember. Its function `started` is not called again.
 - An [item script](item-scripts.md) goes on with its numbers, by their names. One that the script no longer has is left out, and a new one begins with its first value.
 - A weapon that the project no longer has is left out. If its magazine has become smaller, the rounds that don't fit are gone.
-- Sounds, flashes and messages that have begun are not repeated.
+- What scripts [tell each other](scripts.md#messages) is not lost: whoever had not heard a message yet hears it after loading.
+- Sounds, flashes and lines of `show_message` that have begun are not repeated.
 
 ### Another map
 

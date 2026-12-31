@@ -20,8 +20,8 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use weapons::Weapon;
 use world::{
-    EntityType, EntityTypes, Explosion, Item, Player, PlayerHit, PlayerId, Projectile, ScreenPlace,
-    ScreenText, Track, Value, Vec3, World,
+    Detail, EntityType, EntityTypes, Explosion, Item, Message, Player, PlayerHit, PlayerId,
+    Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -181,7 +181,14 @@ fn types() -> EntityTypes {
         .property("friend", Value::Entity(None), "")
         .property("text", "", "")
         .property("place", Vec3::ZERO, "")
-        .logic(|world, id| world.take_arrival(id).map(|_| ()));
+        .state("heard", "", "")
+        .logic(|world, id| {
+            // One in a step, so that others wait.
+            if let Some(message) = world.take_message(id)? {
+                world.set(id, "heard", &*format!("{message:?}"))?;
+            }
+            world.take_arrival(id).map(|_| ())
+        });
     types.register(own).unwrap();
     types
 }
@@ -250,6 +257,13 @@ fn used_world() -> World {
         world.launch(ball).unwrap();
     }
     world.launch(grenade).unwrap();
+    for values in [
+        vec![Detail::Player(PLAYER), Detail::Value(Value::Number(1.5))],
+        vec![Detail::Value(Value::Entity(Some(own)))],
+        vec![Detail::Value("é".into()), Detail::Value(Vec3::X.into())],
+    ] {
+        world.tell(Message::new("rung", values).unwrap());
+    }
     world.step();
     world
 }

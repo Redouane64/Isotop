@@ -85,7 +85,7 @@ function told(self, message, player, points)
 end
 ```
 
-Every entity with `told` hears each message once, in the order in which they were sent: entities that have not had their turn yet in the same step, and the others in the next. Whoever tells something hears it too. An entity that was created later does not. Messages that have not been heard are not part of a saved game.
+Every entity with `told` hears each message once, in the order in which they were sent: entities that have not had their turn yet in the same step, and the others in the next. Whoever tells something hears it too. An entity that was created later does not. A [saved game](saves.md) keeps the messages that someone still has to hear.
 
 A message has a name and up to 8 values: numbers, texts, `true` or `false`, vectors, entities, players or `nil`. A player can have left by the time it is heard, and an entity can be gone, so ask `is_playing` or `exists` if you wait.
 

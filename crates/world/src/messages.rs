@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 /// Messages that wait for logic. It bounds what they take, and what logic has to look
 /// at.
-const MAX_MESSAGES: usize = 1024;
+pub(crate) const MAX_MESSAGES: usize = 1024;
 
 /// What logic tells everyone who listens. Only the game knows what it means.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +69,7 @@ impl Message {
 /// The last messages. Each has a number, so that every entity can hear each once.
 #[derive(Default)]
 pub(crate) struct Messages {
-    last: VecDeque<Message>,
+    pub last: VecDeque<Message>,
     /// How many there have ever been.
     pub count: u64,
 }
@@ -78,6 +78,11 @@ impl Messages {
     /// The number of the next one for whoever has heard this many.
     fn next(&self, heard: u64) -> u64 {
         heard.max(self.count - self.last.len() as u64)
+    }
+
+    /// How many wait for whoever has heard this many.
+    pub fn waiting(&self, heard: u64) -> usize {
+        (self.count - self.next(heard)) as usize
     }
 }
 
@@ -108,8 +113,7 @@ impl World {
     /// it hears something must take no more than this in one step, or it could go on
     /// forever.
     pub fn messages_waiting(&self, id: EntityId) -> Result<usize, Error> {
-        let next = self.messages.next(self.entity(id)?.messages_heard);
-        Ok((self.messages.count - next) as usize)
+        Ok(self.messages.waiting(self.entity(id)?.messages_heard))
     }
 }
 
