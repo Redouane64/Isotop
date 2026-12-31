@@ -324,14 +324,19 @@ pub fn left(at: u32, [x, y]: [f32; 2]) -> Vec<(u32, Event)> {
 const NAMED: f32 = -1000.0;
 
 thread_local! {
-    static NAMES: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static NAMES: RefCell<Vec<(&'static str, f32)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Stands for the place of a button, field or text, wherever that is once the pointer goes
 /// there. For `left` and the like.
 pub fn on(text: &'static str) -> [f32; 2] {
+    beside(text, 0.0)
+}
+
+/// The same some pixels further right.
+pub fn beside(text: &'static str, by: f32) -> [f32; 2] {
     NAMES.with_borrow_mut(|names| {
-        names.push(text);
+        names.push((text, by));
         [names.len() as f32 - 1.0, NAMED]
     })
 }
@@ -341,9 +346,9 @@ pub fn aim(editor: &Editor, event: Event) -> Event {
     let Event::PointerMoved { x, y: NAMED } = event else {
         return event;
     };
-    let text = NAMES.with_borrow(|names| names[x as usize]);
+    let (text, by) = NAMES.with_borrow(|names| names[x as usize]);
     let [x, y] = editor.place_of(text).unwrap();
-    Event::PointerMoved { x, y }
+    Event::PointerMoved { x: x + by, y }
 }
 
 /// Seven frames that open a menu and click on something in it.

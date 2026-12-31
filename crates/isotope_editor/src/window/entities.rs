@@ -433,7 +433,7 @@ impl Shown {
     }
 
     fn choose(&mut self, item: Item, map: &Map) {
-        self.list.holds = true;
+        (self.list.holds, self.shows_owner) = (true, false);
         self.selection.clear();
         (self.entity, self.line, self.lights.world) = match item {
             Item::Entity(i) => (Some(i), map.entities[i].line, None),

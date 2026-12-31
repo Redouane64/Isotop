@@ -20,12 +20,16 @@ const REPEAT: f64 = 0.05;
 /// How long to show what was written until the map says it too.
 const PATIENCE: f64 = 1.0;
 
+/// A number that everything keeps as it has it.
+pub const KEPT: &str = "_";
+
 /// One value of what is selected.
 pub struct Row<'a> {
     pub property: &'a Property,
     /// What the map says. None: the default counts.
     pub value: Option<&'a str>,
-    /// Several things are selected and don't agree.
+    /// Several things are selected and don't agree. For three numbers of which some agree,
+    /// `value` can have [`KEPT`] in place of the others.
     pub is_mixed: bool,
     /// It can't go back to the default, because the map has to say something.
     pub is_required: bool,
@@ -34,6 +38,9 @@ pub struct Row<'a> {
     pub problem: Option<String>,
     /// For links and references: the names to choose from.
     pub names: Vec<&'a str>,
+    /// What happens without a value, if that isn't the default. It then stands where the
+    /// value would, and the default is what people begin with.
+    pub automatic: Option<&'a str>,
 }
 
 impl<'a> Row<'a> {
@@ -46,15 +53,25 @@ impl<'a> Row<'a> {
             is_read_only: false,
             problem: None,
             names: Vec::new(),
+            automatic: None,
         }
     }
 
-    /// Three for a vector. Empty where things don't agree.
+    /// What happens without a value, if there is none.
+    fn automatic(&self) -> Option<&'a str> {
+        self.automatic
+            .filter(|_| self.value.is_none() && !self.is_mixed)
+    }
+
+    /// Three for a vector. Empty where things don't agree, or if there is no value.
     fn parts(&self) -> Vec<String> {
         let default = written(&self.property.default);
-        let text = match self.is_mixed {
-            true => "",
-            false => self.value.unwrap_or(&default),
+        let text = match self.value {
+            // Of three numbers, some can be the same everywhere.
+            Some(value) if self.is_mixed && !value.contains(KEPT) => "",
+            Some(value) => value,
+            None if self.is_mixed || self.automatic.is_some() => "",
+            None => &default,
         };
         split(self.property, text)
     }
@@ -62,8 +79,11 @@ impl<'a> Row<'a> {
     /// What a step starts from if the field is empty.
     fn start(&self, part: usize) -> Option<f64> {
         let default = written(&self.property.default);
-        let text = self.value.unwrap_or(&default);
-        split(self.property, text)[part].trim().parse().ok()
+        let texts = [self.value.unwrap_or_default(), &default];
+        let mut numbers = texts
+            .iter()
+            .map(|text| split(self.property, text)[part].parse());
+        numbers.find_map(Result::ok)
     }
 }
 
@@ -79,7 +99,8 @@ pub enum Change {
     /// People are still dragging or turning the wheel. The 3D view can show it already.
     /// One of the others follows.
     Try(String),
-    /// Belongs into the map, as one step to undo. It can be the same as the default.
+    /// Belongs into the map, as one step to undo. It can be the same as the default. If
+    /// things don't agree, [`KEPT`] stands for each number of three that nobody wrote.
     Write(String),
     /// Back to the default, so the map doesn't have to say it.
     Reset,
@@ -151,7 +172,9 @@ fn split(property: &Property, text: &str) -> Vec<String> {
     if !matches!(property.default, Value::Vector(_)) {
         return vec![text.into()];
     }
-    let mut parts: Vec<String> = text.split_whitespace().map(String::from).collect();
+    let words = text.split_whitespace();
+    let words = words.map(|word| if word == KEPT { "" } else { word });
+    let mut parts: Vec<String> = words.map(String::from).collect();
     parts.resize(3, String::new());
     parts
 }
@@ -203,6 +226,42 @@ impl Table {
             Some(Edit { name, change })
         });
         edits.collect()
+    }
+
+    /// People begin with something else, but the rows stay, so [`Self::refused`] can still
+    /// show what they typed. Returns that. What is no number stays, until its row is left.
+    pub fn leave(&mut self) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        for (name, draft) in &mut self.drafts {
+            let change = match &draft.next {
+                Some(Next::Write(text)) => Change::Write(text.clone()),
+                Some(Next::Reset) => Change::Reset,
+                Some(Next::Nothing) if draft.is_tried => Change::TakeBack,
+                _ => continue,
+            };
+            (draft.next, draft.is_tried, draft.due) = (None, false, None);
+            // The next frame forgets it, unless it is refused before that.
+            draft.written = Some((None, f64::NEG_INFINITY));
+            let name = name.clone();
+            edits.push(Edit { name, change });
+        }
+        edits
+    }
+
+    /// What people are changing and have not written yet, as far as it can be written. The
+    /// 3D view can show it already.
+    pub fn unwritten(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.drafts.iter().filter_map(|(name, draft)| {
+            let Some(Next::Write(text)) = &draft.next else {
+                return None;
+            };
+            Some((name.as_str(), text.as_str()))
+        })
+    }
+
+    /// Closes a group until people click its title.
+    pub fn close(&mut self, title: &str) {
+        self.closed.insert(title.into());
     }
 
     /// Keeps the text of an edit that could not be written, and shows why below its row.
@@ -433,7 +492,9 @@ fn next(row: &Row, parts: &[String], is_row_old: bool) -> Next {
             Next::Nothing
         };
     }
-    if parts.iter().any(|part| part.trim().is_empty()) {
+    let is_empty = |part: &String| part.trim().is_empty();
+    let has_some = row.is_mixed && !parts.iter().all(is_empty);
+    if parts.iter().any(is_empty) && !has_some {
         let why = match parts.len() {
             1 => "Write a number.",
             _ => "Write all three numbers.",
@@ -444,6 +505,7 @@ fn next(row: &Row, parts: &[String], is_row_old: bool) -> Next {
     let parts = parts.iter().zip(&before).map(|(part, before)| {
         let part = part.trim();
         match part.parse::<f64>() {
+            _ if part.is_empty() => KEPT.into(),
             Ok(number) if part != before.trim() && number.is_finite() => {
                 let near = within(property, number);
                 if near == number {
@@ -459,7 +521,7 @@ fn next(row: &Row, parts: &[String], is_row_old: bool) -> Next {
     if is_same(&text) {
         return Next::Nothing;
     }
-    match property.value(&text) {
+    match property.value(&text.replace(KEPT, "0")) {
         Ok(_) => Next::Write(text),
         Err(why) => Next::Wrong(text, why.to_string()),
     }
