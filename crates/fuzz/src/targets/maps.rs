@@ -115,6 +115,7 @@ wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
+model barrel at 1 2 1 turn 20 scale 0.5
 entity door name hall origin \"1 2 3\" open true
 entity stop name here origin \"2 2 2\"
 entity trigger min \"0 0 0\" max \"1 1.5 2\"
@@ -554,6 +555,26 @@ fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
     map.brushes.iter().chain(moving)
 }
 
+/// Triangles in and around a box, some with impossible corners.
+fn model_shape(input: &[u8]) -> ModelShape {
+    let number = |bytes: &[u8; 4]| match bytes[0] % 32 {
+        0 => f32::from_le_bytes(*bytes),
+        _ => f32::from(bytes[1] % 32) / 8.0 - 2.0,
+    };
+    let numbers: Vec<f32> = input.as_chunks().0.iter().map(number).collect();
+    let corners: Vec<Vec3> = numbers
+        .as_chunks()
+        .0
+        .iter()
+        .map(|c| Vec3::from(*c))
+        .collect();
+    ModelShape {
+        min: Vec3::splat(-1.5),
+        max: Vec3::splat(1.5),
+        opaque: corners.as_chunks().0.to_vec(),
+    }
+}
+
 pub const BUILD: Target = Target {
     name: "map_build",
     readers: &[
@@ -561,6 +582,8 @@ pub const BUILD: Target = Target {
         "map_build::file::describe",
         "map_build::flicker::flickers",
         "map_build::lamps::all",
+        "map_build::models::Models::new",
+        "map_build::models::all",
         "map_build::relight::Lit::new",
         "map_build::relight::Lit::relight",
         "map_build::solve::Scene::new",
@@ -574,9 +597,13 @@ pub const BUILD: Target = Target {
     max_memory: 128 << 20,
     max_time: Duration::from_secs(60),
     run: |input| {
-        let Ok(map) = map_text::parse(input) else {
+        let Ok(mut map) = map_text::parse(input) else {
             return false;
         };
+        let shape = std::sync::Arc::new(model_shape(input));
+        for model in &mut map.models {
+            model.shape = Some(shape.clone());
+        }
         // Every second texture is glass, and every third shines.
         let surfaces = (0..map.textures.len()).map(|i| Surface {
             alpha: 0.5,

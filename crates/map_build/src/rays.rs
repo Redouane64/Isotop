@@ -6,36 +6,24 @@
 //! Everything here gives the same result on every computer, so it uses no
 //! functions that differ between systems, such as `f32::sin`.
 
+use crate::tree::{Boxed, Line, Tree};
 use glam::Vec3;
 use map_api::{Brush, Plane};
 
 /// Shapes grow by this much, so that no line slips between two that touch.
 const GROW: f32 = 5e-4;
-/// Shapes that are looked at together.
-const GROUP: usize = 3;
 /// For more shapes than this, the tree is faster than looking at each.
 const MANY: usize = 24;
-/// From this depth on, groups are halved, so that none can be deeper than
-/// `STACK`.
-const MAX_UNEVEN: usize = 40;
-const STACK: usize = 64;
 
 /// Shapes in a tree of boxes.
 pub struct Rays {
-    nodes: Vec<Node>,
+    tree: Tree,
+    /// In the order of the tree.
     shapes: Vec<Shape>,
     planes: Vec<Plane>,
 }
 
-#[derive(Clone, Copy)]
-struct Node {
-    min: Vec3,
-    max: Vec3,
-    /// The first of `count` shapes, or of two nodes if `count` is 0.
-    first: u32,
-    count: u32,
-}
-
+#[derive(Clone)]
 struct Shape {
     min: Vec3,
     max: Vec3,
@@ -51,123 +39,43 @@ pub struct Hit {
     pub brush: usize,
 }
 
-struct Line {
-    from: Vec3,
-    along: Vec3,
-    inverse: Vec3,
-}
-
-impl Line {
-    fn new(from: Vec3, along: Vec3) -> Self {
-        // Without zeros, no box test can divide zero by zero.
-        let safe = |n: f32| if n.abs() < 1e-12 { 1e-12 } else { n };
-        let along = Vec3::new(safe(along.x), safe(along.y), safe(along.z));
-        Self {
-            from,
-            along,
-            inverse: 1.0 / along,
-        }
-    }
-
-    /// Where it enters and leaves a box.
-    fn cross(&self, min: Vec3, max: Vec3) -> (f32, f32) {
-        let (a, b) = (
-            (min - self.from) * self.inverse,
-            (max - self.from) * self.inverse,
-        );
-        (a.min(b).max_element(), a.max(b).min_element())
-    }
-}
-
 impl Rays {
     pub fn new<'a>(brushes: impl IntoIterator<Item = &'a Brush>) -> Self {
-        let mut rays = Self {
-            nodes: Vec::new(),
-            shapes: Vec::new(),
-            planes: Vec::new(),
-        };
+        let (mut boxes, mut shapes, mut planes) = (Vec::new(), Vec::new(), Vec::new());
         for (i, brush) in brushes.into_iter().enumerate() {
             let is_straight = |plane: &Plane| plane.normal.abs().max_element() == 1.0;
-            let first = rays.planes.len() as u32;
+            let first = planes.len() as u32;
             if !brush.faces().iter().all(|face| is_straight(&face.plane)) {
-                rays.planes.extend(brush.faces().iter().map(|face| Plane {
+                planes.extend(brush.faces().iter().map(|face| Plane {
                     distance: face.plane.distance + GROW,
                     ..face.plane
                 }));
             }
             let (min, max) = brush.bounds();
-            rays.shapes.push(Shape {
-                min: min - GROW,
-                max: max + GROW,
-                brush: i as u32,
-                planes: first..rays.planes.len() as u32,
+            let (min, max, brush) = (min - GROW, max + GROW, i as u32);
+            boxes.push(Boxed {
+                min,
+                max,
+                index: brush,
+            });
+            shapes.push(Shape {
+                min,
+                max,
+                brush,
+                planes: first..planes.len() as u32,
             });
         }
-        if !rays.shapes.is_empty() {
-            rays.nodes.push(Node {
-                min: Vec3::ZERO,
-                max: Vec3::ZERO,
-                first: 0,
-                count: 0,
-            });
-            rays.split(0, 0, rays.shapes.len(), 0);
+        let tree = Tree::new(&mut boxes, usize::MAX);
+        let shapes = boxes.iter().map(|b| shapes[b.index as usize].clone());
+        Self {
+            tree,
+            shapes: shapes.collect(),
+            planes,
         }
-        rays
     }
 
     pub fn is_empty(&self) -> bool {
         self.shapes.is_empty()
-    }
-
-    /// Fills a node with shapes, and splits it where lines will meet the least.
-    fn split(&mut self, node: usize, start: usize, end: usize, depth: usize) {
-        let shapes = &mut self.shapes[start..end];
-        let (min, max) = bounds(shapes);
-        self.nodes[node] = Node {
-            min,
-            max,
-            first: start as u32,
-            count: shapes.len() as u32,
-        };
-        if shapes.len() <= GROUP {
-            return;
-        }
-        let mut best = (f32::MAX, 0, shapes.len() / 2);
-        let middle = |shape: &Shape, axis: usize| shape.min[axis] + shape.max[axis];
-        let sort = |shapes: &mut [Shape], axis| {
-            // The order must not depend on how the shapes were sorted before.
-            shapes.sort_unstable_by(|a, b| {
-                let places = middle(a, axis).total_cmp(&middle(b, axis));
-                places.then(a.brush.cmp(&b.brush))
-            });
-        };
-        if depth < MAX_UNEVEN {
-            for axis in 0..3 {
-                sort(shapes, axis);
-                // The cost of everything after a place, and then of all before it.
-                let mut after = vec![0.0; shapes.len()];
-                let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
-                for (i, shape) in shapes.iter().enumerate().rev() {
-                    (low, high) = (low.min(shape.min), high.max(shape.max));
-                    after[i] = surface(low, high) * (shapes.len() - i) as f32;
-                }
-                (low, high) = (Vec3::MAX, Vec3::MIN);
-                for (i, shape) in shapes.iter().enumerate().take(shapes.len() - 1) {
-                    (low, high) = (low.min(shape.min), high.max(shape.max));
-                    let cost = surface(low, high) * (i + 1) as f32 + after[i + 1];
-                    if cost < best.0 {
-                        best = (cost, axis, i + 1);
-                    }
-                }
-            }
-        }
-        sort(shapes, best.1);
-        let first = self.nodes.len();
-        self.nodes.extend([self.nodes[node]; 2]);
-        self.nodes[node].first = first as u32;
-        self.nodes[node].count = 0;
-        self.split(first, start, start + best.2, depth + 1);
-        self.split(first + 1, start + best.2, end, depth + 1);
     }
 
     /// Calls `meet` with the position of every shape on a line, and with where the line enters
@@ -175,50 +83,21 @@ impl Rays {
     fn follow(
         &self,
         line: &Line,
-        mut end: f32,
+        end: f32,
         work: &mut u64,
         mut meet: impl FnMut(usize, f32, f32) -> f32,
     ) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut waiting = [(0u32, 0.0f32); STACK];
-        let mut count = 1;
-        while count > 0 {
-            count -= 1;
-            let (node, start) = waiting[count];
-            if start > end {
-                continue;
-            }
-            *work += 1;
-            let node = &self.nodes[node as usize];
-            if node.count > 0 {
-                let range = node.first as usize..(node.first + node.count) as usize;
-                for i in range {
-                    let shape = &self.shapes[i];
-                    *work += 1 + u64::from(shape.planes.end - shape.planes.start) / 4;
-                    let (enter, leave) = self.cross(line, shape);
-                    if enter <= leave && leave >= 0.0 && enter <= end {
-                        end = meet(i, enter, leave);
-                    }
-                }
-                continue;
-            }
-            let children = [node.first, node.first + 1].map(|child| {
-                let Node { min, max, .. } = self.nodes[child as usize];
-                let (enter, leave) = line.cross(min, max);
-                let misses = enter > leave || leave < 0.0 || enter > end;
-                (child, if misses { f32::MAX } else { enter })
-            });
-            // The nearer one comes first.
-            let [a, b] = children;
-            for child in if a.1 <= b.1 { [b, a] } else { [a, b] } {
-                if child.1 < f32::MAX {
-                    waiting[count] = child;
-                    count += 1;
+        self.tree.follow(line, end, work, |range, mut end, work| {
+            for i in range {
+                let shape = &self.shapes[i];
+                *work += 1 + u64::from(shape.planes.end - shape.planes.start) / 4;
+                let (enter, leave) = self.cross(line, shape);
+                if enter <= leave && leave >= 0.0 && enter <= end {
+                    end = meet(i, enter, leave);
                 }
             }
-        }
+            end
+        });
     }
 
     /// Where a line enters and leaves a shape.
@@ -324,7 +203,7 @@ impl Rays {
         let mut waiting = vec![0];
         let touches = |a: Vec3, b: Vec3| a.cmple(max).all() && b.cmpge(min).all();
         while let Some(node) = waiting.pop() {
-            let Some(node) = self.nodes.get(node) else {
+            let Some(node) = self.tree.nodes.get(node) else {
                 break; // There are no shapes.
             };
             let first = node.first as usize;
@@ -383,18 +262,6 @@ impl Part<'_> {
     pub fn has(&self, point: Vec3, work: &mut u64) -> bool {
         self.is_blocked(point, point, work)
     }
-}
-
-fn bounds(shapes: &[Shape]) -> (Vec3, Vec3) {
-    let start = (Vec3::MAX, Vec3::MIN);
-    shapes.iter().fold(start, |(min, max), shape| {
-        (min.min(shape.min), max.max(shape.max))
-    })
-}
-
-fn surface(min: Vec3, max: Vec3) -> f32 {
-    let size = max - min;
-    size.x * size.y + size.y * size.z + size.z * size.x
 }
 
 #[cfg(test)]
