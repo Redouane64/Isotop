@@ -2099,6 +2099,31 @@ fn a_texture_is_lined_up_with_the_mouse() {
     assert_eq!(maps[9], format!("{FLOOR}{bricks}\n"));
 }
 
+#[test]
+fn a_number_that_was_only_looked_at_keeps_its_digits() {
+    let block = "box min 1 1 0  max 2 2 1  texture crate  tile 0.33333333  shift 0.12345 0\n";
+    let text = format!("{FLOOR}{block}");
+    let mut project = Project::with_map("digits", &text);
+    // Behind a longer number than in other tests.
+    let shift = [955.0, 40.0];
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    events.extend(left(10, PAINT));
+    events.push((15, key(Key::Shift, true)));
+    events.extend(left(15, above([1.5, 1.5], false)));
+    events.push((19, key(Key::Shift, false)));
+    events.extend(left(25, SIZE));
+    events.extend(press(32, Key::Enter));
+    events.extend(left(40, shift));
+    events.extend(press(47, Key::Enter));
+    events.extend(write(55, shift, "0.1234"));
+    events.extend(press(62, Key::Enter));
+    let maps = project.maps_at(&[27, 39, 42, 54, 75], events, "digits");
+    for map in &maps[..4] {
+        assert_eq!(*map, text);
+    }
+    assert_eq!(maps[4], text.replace("0.12345", "0.1234"));
+}
+
 /// Clicks on a place whenever the final light is being calculated.
 struct Stopper<'a> {
     editor: Editor,

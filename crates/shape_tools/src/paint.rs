@@ -78,7 +78,8 @@ impl PaintTool {
             .range(range)
             .clamp_existing_to_range(false)
             .speed(0.01)
-            .max_decimals(3)
+            // As many as `line::number` writes.
+            .max_decimals(6)
             .update_while_editing(false);
         let field = ui.add(field);
         if field.dragged() {
@@ -88,7 +89,9 @@ impl PaintTool {
         if dragged.is_some() {
             self.dragged = None;
         }
-        (value != old).then_some(value)
+        // The field rounds a number that someone only clicked. As exact as its text is.
+        let rounding = 2e-6 * old.abs().max(1.0);
+        ((value - old).abs() > rounding).then_some(value)
     }
 
     /// Draws how the texture lies, and returns the line with what was changed.
