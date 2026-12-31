@@ -805,6 +805,7 @@ name = "editor_api"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "glam",
  "map_api",
  "serde_json",
 ]

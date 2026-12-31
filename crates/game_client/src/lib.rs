@@ -352,6 +352,7 @@ impl App for Client {
             | Event::PointerMoved { .. }
             | Event::Scrolled { .. }
             | Event::Typed(_)
+            | Event::Shortcut(_)
             | Event::Controller { .. } => {}
             Event::MouseMoved { dx, dy } => {
                 if self.looking {

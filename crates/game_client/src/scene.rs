@@ -462,6 +462,14 @@ impl Scene {
     }
 
     /// Without a view, this returns everything, whether it is hidden or not.
+    /// Whether something in view moves by itself: a texture, or water.
+    pub fn is_moving(&self, view: &View) -> bool {
+        self.parts(Some(view), &[]).any(|(shown, _)| {
+            let (surface, _) = &self.surfaces[shown.part.texture];
+            shown.part.water.is_some() || surface.material.get().scroll != [0.0; 2]
+        })
+    }
+
     /// `movers` are distances from where the map puts them. They are there if the
     /// list ends early. `time` is how long textures have been scrolling, from any
     /// start.

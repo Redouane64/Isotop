@@ -44,7 +44,7 @@ fn request(args: &[&str]) -> Result<Request, Error> {
         Asked::Run(request) => Ok(request),
         Asked::Help(text) => panic!("{text}"),
         Asked::Serve { project, .. } => panic!("{project}"),
-        Asked::Edit { project, .. } => panic!("{project}"),
+        Asked::Edit { project, .. } => panic!("{project:?}"),
     }
 }
 
@@ -231,7 +231,8 @@ fn agents_connect_only_when_asked_and_with_no_calls_confirmed() {
         &["--mcp", "game", "echo"],
         &["--mcp", "game", "--input", "{}"],
         &["--mcp", "game", "--mcp", "other"],
-        &["--edit"],
+        &["--edit", "--mcp", "game"],
+        &["--edit", "--edit"],
         &["--edit", "game", "echo"],
         &["--edit", "game", "--mcp", "game"],
         &["--edit", "game", "--edit", "other"],
@@ -241,4 +242,21 @@ fn agents_connect_only_when_asked_and_with_no_calls_confirmed() {
             "{args:?}"
         );
     }
+}
+
+#[test]
+fn the_window_opens_with_a_project_or_without() {
+    let ask = |args: &[&str]| {
+        let owned = args.iter().map(|arg| arg.to_string()).collect();
+        match parse(owned, &commands(), std::io::empty()) {
+            Ok(Asked::Edit { project, workspace }) => (project, workspace),
+            _ => panic!("{args:?}"),
+        }
+    };
+    let game = Some("game".to_string());
+    assert_eq!(ask(&["--edit", "game"]), (game.clone(), ".".into()));
+    assert_eq!(ask(&["--edit=game"]), (game, ".".into()));
+    assert_eq!(ask(&["--edit"]), (None, ".".into()));
+    let elsewhere = ["--edit", "--workspace", "projects"];
+    assert_eq!(ask(&elsewhere), (None, "projects".into()));
 }

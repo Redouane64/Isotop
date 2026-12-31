@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What a module needs to add a panel to the window of the editor.
+//! What a module needs to add panels, menu entries and tools to the window of the
+//! editor.
 //!
 //! ```
 //! use editor_api::{Open, Panel, Panels, Request, egui};
@@ -32,6 +33,7 @@
 //! panels.0.push(Box::new(Lamps));
 //! ```
 
+use glam::Vec3;
 use map_api::Map;
 use serde_json::Value;
 
@@ -46,6 +48,79 @@ pub trait Panel {
     /// Runs for every frame while the panel can be seen. The commands run after the
     /// frame, in order, and the window shows their results and errors.
     fn draw(&mut self, ui: &mut egui::Ui, open: &Open, requests: &mut Vec<Request>);
+}
+
+/// Every panel that modules add, in the order of their registration.
+#[derive(Default)]
+pub struct Panels(pub Vec<Box<dyn Panel>>);
+
+/// A line in the menu of the modules, which asks for a command.
+pub struct MenuEntry {
+    pub name: String,
+    /// Runs when someone clicks it. The command then runs like that of a panel.
+    pub request: Box<dyn Fn(&Open) -> Request>,
+}
+
+/// Every menu entry that modules add, in the order of their registration.
+#[derive(Default)]
+pub struct MenuEntries(pub Vec<MenuEntry>);
+
+/// Gets the left mouse button in the views of the map while it is chosen in the
+/// tool bar. Like a panel, it asks for commands to change something. What it
+/// remembers stays when another tool or map is opened.
+pub trait Tool {
+    /// The text of its button.
+    fn name(&self) -> &str;
+
+    /// Runs for everything that the mouse does in a view, once there is a map. The
+    /// commands run after the frame, in order.
+    fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>);
+
+    /// Adds lines that every view shows in front of the map. Runs for every frame
+    /// while the tool is chosen, after `mouse`.
+    fn draw(&self, open: &Open, lines: &mut Vec<Line>);
+}
+
+/// Every tool that modules add, in the order of their registration.
+#[derive(Default)]
+pub struct Tools(pub Vec<Box<dyn Tool>>);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mouse {
+    pub action: Action,
+    pub at: At,
+    /// How far from the pointer something in the map still counts as under it, in
+    /// metres. In the 3D view, this is so one metre away, and grows with the distance.
+    pub reach: f32,
+}
+
+/// What the left button does. A press can come without a release before it, such as
+/// after another window was in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// The pointer moves without the button.
+    Move,
+    Press,
+    /// The pointer moves with the button held. It may leave the view.
+    Drag,
+    Release,
+}
+
+/// Where the pointer is in the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum At {
+    /// In the 3D view: anywhere along a ray. Its direction is 1 long.
+    Ray { from: Vec3, direction: Vec3 },
+    /// In a 2D view, which looks along one axis: 0 for X, 1 for Y or 2 for Z.
+    /// `point` is 0 on that axis.
+    Flat { point: Vec3, along: usize },
+}
+
+/// From one place in the map to another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    pub ends: [Vec3; 2],
+    pub color: egui::Color32,
 }
 
 /// What is open in the window.
@@ -66,7 +141,3 @@ pub struct Request {
     pub command: String,
     pub input: Value,
 }
-
-/// Every panel that modules add, in the order of their registration.
-#[derive(Default)]
-pub struct Panels(pub Vec<Box<dyn Panel>>);

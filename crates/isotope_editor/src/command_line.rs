@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 const HELP: &str = "\
 isotope-editor [options] COMMAND [--INPUT VALUE]...
-isotope-editor [options] --edit PROJECT
+isotope-editor [options] --edit [PROJECT]
 isotope-editor [options] --mcp PROJECT
 
   --workspace FOLDER  the folder that holds your projects (default: this one)
@@ -21,7 +21,8 @@ isotope-editor [options] --mcp PROJECT
   --json              print the result, or the error, as one line of JSON
   --confirm           the user agreed to this very call
   --edit PROJECT      open a window that shows the maps of the project in this
-                      folder, and every change to them
+                      folder, and every change to them. Without a project, the
+                      window lists them all and makes new ones
   --mcp PROJECT       let coding agents on this computer work in the project in
                       this folder, until you stop the program
   --help              explain the command, or list them all
@@ -45,9 +46,9 @@ pub enum Asked {
         workspace: PathBuf,
         json: bool,
     },
-    /// To open the window with a project.
+    /// To open the window, with a project if there is one.
     Edit {
-        project: String,
+        project: Option<String>,
         workspace: PathBuf,
     },
 }
@@ -81,7 +82,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     let mut edited = None;
     let mut fields = Map::new();
     let (mut json, mut confirmed, mut help) = (false, false, false);
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
         let Some(option) = arg.strip_prefix("--") else {
             if command.is_some() {
@@ -114,13 +115,20 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         if value.is_none() && schema.is_some_and(|schema| takes(schema, "boolean")) {
             value = Some("true".into());
         }
+        let is_last = args.peek().is_none_or(|next| next.starts_with("--"));
+        if name == "edit" && schema.is_none() && value.is_none() && is_last {
+            if edited.replace(None).is_some() {
+                return Err(wrong("--edit", "one of it", "two"));
+            }
+            continue;
+        }
         let value = value
             .or_else(|| args.next())
             .ok_or_else(|| wrong(&format!("--{name}"), "a value", "nothing"))?;
         let repeated = match (name, schema) {
             ("workspace", _) => workspace.replace(PathBuf::from(value)).is_some(),
             ("mcp", None) => project.replace(value).is_some(),
-            ("edit", None) => edited.replace(value).is_some(),
+            ("edit", None) => edited.replace(Some(value)).is_some(),
             ("input", _) => whole_input.replace(value).is_some(),
             (_, Some(schema)) => fields.insert(field, read_value(schema, value)).is_some(),
             (_, None) => {

@@ -11,5 +11,6 @@ layer = "view"
 
 [dependencies]
 egui.workspace = true
+glam.workspace = true
 map_api.workspace = true
 serde_json.workspace = true

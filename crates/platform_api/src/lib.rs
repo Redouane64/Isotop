@@ -73,6 +73,9 @@ pub enum Event {
     /// It repeats while the key is held, and comes besides `Key`. Backspace
     /// types `\u{8}`; there are no other control characters.
     Typed(char),
+    /// A key that was pressed together with Control, by the letter on it, `A` to
+    /// `Z`: on a German keyboard, `Z` is where [`Key`] has `Y`. Comes after `Key`.
+    Shortcut(char),
     MouseButton {
         button: MouseButton,
         pressed: bool,
@@ -131,6 +134,12 @@ pub trait App {
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow>;
     /// Draw one frame. `now` only moves forward, from an arbitrary start.
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow>;
+    /// How long the last frame can stay, unless an event comes before that. Zero asks
+    /// for a frame now, as games always do. A platform asks again when that time is
+    /// over, so an app can look here for changes that no event tells it about.
+    fn rest(&mut self, _now: Duration) -> AppResult<Duration> {
+        Ok(Duration::ZERO)
+    }
     /// Whether later frames depend on work that goes on beside them. A platform
     /// that plays a script holds the clock meanwhile, so that the result does not
     /// depend on how fast the computer is.
