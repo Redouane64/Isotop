@@ -461,7 +461,6 @@ impl Scene {
         figures.iter().map(pose).collect()
     }
 
-    /// Without a view, this returns everything, whether it is hidden or not.
     /// Whether something in view moves by itself: a texture, or water.
     pub fn is_moving(&self, view: &View) -> bool {
         self.parts(Some(view), &[]).any(|(shown, _)| {
@@ -470,6 +469,7 @@ impl Scene {
         })
     }
 
+    /// Without a view, this returns everything, whether it is hidden or not.
     /// `movers` are distances from where the map puts them. They are there if the
     /// list ends early. `time` is how long textures have been scrolling, from any
     /// start.
