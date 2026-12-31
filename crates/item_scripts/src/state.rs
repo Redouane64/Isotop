@@ -50,6 +50,15 @@ pub struct Input {
     pub hands_free: bool,
 }
 
+impl Turn {
+    const MOST: f32 = 90.0;
+
+    /// Whether a script could have made it, which also refuses what is not a number.
+    pub fn is_possible(self) -> bool {
+        [self.up, self.left].iter().all(|v| v.abs() <= Self::MOST)
+    }
+}
+
 impl ItemState {
     /// Goes on to this command, and returns the actions that the script may see as held.
     pub(crate) fn advance(&mut self, input: Input) -> u16 {

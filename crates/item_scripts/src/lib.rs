@@ -12,7 +12,7 @@
 mod functions;
 mod state;
 
-pub use functions::{Host, functions};
+pub use functions::{Host, MAX_NAME, functions};
 pub use state::{Input, ItemState, MAX_ACTIONS, MAX_VALUES, Turn};
 
 use functions::Defined;

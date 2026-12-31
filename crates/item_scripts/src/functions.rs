@@ -13,7 +13,7 @@ use world::{Sound, is_name};
 const MAX_SOUNDS: usize = 4;
 const MAX_MESSAGES: usize = 8;
 /// Bytes of the name of a state, a message or an action of the player.
-const MAX_NAME: usize = 32;
+pub const MAX_NAME: usize = 32;
 /// Bytes of a text in a message.
 const MAX_TEXT: usize = 64;
 const USUAL_DISTANCE: f32 = 22.0;

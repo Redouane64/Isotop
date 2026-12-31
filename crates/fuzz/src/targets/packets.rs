@@ -7,6 +7,7 @@ use crate::{Shape, Target};
 use game_shared::gait::Stride;
 use game_shared::protocol::*;
 use glam::Vec3;
+use item_scripts::{ItemState, Turn};
 use net_api::{MAX_PACKET, Transport};
 use net_udp::Udp;
 use physics_api::{Command, Motion, PlayerState};
@@ -193,6 +194,20 @@ pub fn to_client() -> Vec<ToClient> {
                 arming: 1,
                 threw: false,
             }),
+            item: (others > 0).then_some(OwnItem {
+                state: ItemState {
+                    start: 1,
+                    tick: 5,
+                    values: [17.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, f32::from(others) - 2.0],
+                    tilt: Turn {
+                        up: -25.0,
+                        left: 10.0,
+                    },
+                    held: 5,
+                    blocked: 2,
+                },
+                taking: 1,
+            }),
         },
     };
     vec![
@@ -215,6 +230,7 @@ pub fn to_client() -> Vec<ToClient> {
                 (1, Item::new("wrench").unwrap()),
             ],
             weapon: Some(("pistol".into(), 1)),
+            taking: 1,
         },
         snapshot(2, 0),
         snapshot(4, 2),

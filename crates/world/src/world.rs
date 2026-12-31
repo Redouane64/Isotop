@@ -16,7 +16,7 @@ use crate::{
 use glam::Vec3;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -138,6 +138,7 @@ pub struct World {
     pub(crate) bursts: Vec<Burst>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
+    pub(crate) holdings: BTreeSet<PlayerId>,
     pub(crate) weapons: BTreeMap<String, Item>,
     pub(crate) actions: Vec<String>,
     /// Who has which weapon.
@@ -190,6 +191,7 @@ impl World {
             bursts: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
+            holdings: BTreeSet::new(),
             weapons: BTreeMap::new(),
             actions: Vec::new(),
             armed: BTreeMap::new(),
@@ -404,6 +406,7 @@ impl World {
         self.effects.clear();
         self.bursts.clear();
         self.doings.clear();
+        self.holdings.clear();
         self.armings.clear();
         self.broken.clear();
         self.explosions.clear();
