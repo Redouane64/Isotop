@@ -10,7 +10,7 @@ use crate::group::{bounds, copies};
 use crate::line::{ShapeLine, without_comment};
 use crate::owner::{Owner, given, owners};
 use crate::split::hollowed;
-use crate::{COLOR, Shared, edit, edits};
+use crate::{COLOR, Shared, edit, edits, numbers, size};
 use editor_api::egui::{Button, ScrollArea, TextEdit, Ui};
 use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, marks};
 use glam::Vec3;
@@ -25,6 +25,8 @@ pub struct SelectTool {
     grab: Option<Grab>,
     /// What people write to save a group.
     group: String,
+    /// Why the last click or drag did nothing.
+    refusal: Option<&'static str>,
 }
 
 /// A line of a map, in one version of it.
@@ -302,6 +304,7 @@ impl SelectTool {
             shared,
             grab: None,
             group: String::new(),
+            refusal: None,
         }
     }
 
@@ -334,6 +337,42 @@ impl Tool for SelectTool {
         "Select"
     }
 
+    fn hint(&self) -> &str {
+        "Selects shapes, lights and entities. Click one, and drag it to move it. Shift and a \
+         click selects several, and Delete removes them."
+    }
+
+    fn next_step(&self, open: &Open) -> String {
+        let shared = self.shared.borrow();
+        let found = shared.all_found(open);
+        let one = found.values().next().filter(|_| found.len() == 1);
+        let shape = one.and_then(|text| ShapeLine::new(text));
+        if let Some(grab) = self.grab.as_ref().filter(|grab| grab.is_drag) {
+            let change = shape.map(|shape| grab.change(&shape, &shared));
+            return match change.unwrap_or_else(|| Change::Move(grab.way(&shared))) {
+                Change::Resize(min, max) => format!("{}. Let go to resize it.", size((min, max))),
+                Change::Move(by) => {
+                    format!("Let go to move it by {} m.", numbers(by).join(" "))
+                }
+            };
+        }
+        if let Some(why) = self.refusal {
+            return why.into();
+        }
+        if found.len() > 1 {
+            let count = found.len();
+            return format!(
+                "{count} selected. Drag one to move all, or click one to keep only it."
+            );
+        }
+        let step = match shape.map(|shape| shape.bounds().is_some()) {
+            Some(true) => "Drag its middle to move it, or an edge or a corner to resize it.",
+            _ if one.is_some() => "Drag it to move it. Another click selects what is behind it.",
+            _ => "Click a shape or a mark to select it. Shift and a click selects several.",
+        };
+        step.into()
+    }
+
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
         let Some(map) = open.map else {
             return;
@@ -343,6 +382,9 @@ impl Tool for SelectTool {
             Action::Press => {
                 let mut shared = self.shared.borrow_mut();
                 let hits = targets(map, mouse);
+                self.refusal = hits
+                    .is_empty()
+                    .then_some("Nothing is there that can be selected. Click a shape or a mark.");
                 if mouse.has_shift {
                     self.grab = None;
                     if let Some(hit) = hits.first() {
@@ -374,6 +416,9 @@ impl Tool for SelectTool {
                     return;
                 };
                 if grab.is_drag {
+                    if self.shared.borrow().all_held(open).is_none() {
+                        self.refusal = Some("Someone else changed this meanwhile. Drag it again.");
+                    }
                     requests.extend(self.finish(open, &grab));
                 } else if grab.again {
                     let mut shared = self.shared.borrow_mut();
@@ -414,13 +459,14 @@ impl Tool for SelectTool {
     fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
         let mut shared = self.shared.borrow_mut();
         shared.choose_grid(ui);
-        ui.separator();
         let found = shared.all_found(open);
         if found.is_empty() {
-            ui.weak("Click something to select it.");
             return;
         }
-        if ui.button("Copy").clicked() {
+        ui.separator();
+        let copy = ui.button("Copy");
+        let hint = "Puts a copy next to what is selected, towards +X, and selects that instead";
+        if copy.on_hover_text(hint).clicked() {
             requests.extend(shared.copy(open));
         }
         let one = found.first_key_value().filter(|_| found.len() == 1);
@@ -434,10 +480,12 @@ impl Tool for SelectTool {
             TextEdit::singleline(&mut self.group)
                 .hint_text("Group")
                 .desired_width(80.0),
-        );
+        )
+        .on_hover_text("A name for what is selected, to save it as a group");
         let button = ui.add_enabled(!self.group.is_empty(), Button::new("Save group"));
         let hint = "Saves what is selected under this name. The tool Place can then add it to \
                     any map of the project.";
+        let button = button.on_disabled_hover_text("Write a name for the group first");
         if button.on_hover_text(hint).clicked() {
             requests.push(Request {
                 command: "save-group".into(),
@@ -497,12 +545,16 @@ fn choose_owner(
         let owners = owners(map, &shapes);
         let mut chosen = None;
         for name in owners.iter().flatten().filter(|_| owners.len() > 1) {
-            if ui.button(format!("Add to {name}")).clicked() {
+            let button = ui.button(format!("Add to {name}"));
+            let hint = "Makes all selected shapes a part of this entity";
+            if button.on_hover_text(hint).clicked() {
                 chosen = Some(Owner::Old(name));
             }
         }
         if owners.iter().any(Option::is_some) {
-            if ui.button("Back to the world").clicked() {
+            let button = ui.button("Back to the world");
+            let hint = "Takes the selected shapes out of their entity";
+            if button.on_hover_text(hint).clicked() {
                 chosen = Some(Owner::World);
             }
             ui.separator();

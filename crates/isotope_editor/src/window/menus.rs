@@ -109,11 +109,16 @@ impl Menus {
     }
 
     /// An entry that opens a menu of its own.
-    fn submenu(&mut self, ui: &mut egui::Ui, name: &str, content: impl FnOnce(&mut egui::Ui)) {
+    fn submenu(
+        &mut self,
+        ui: &mut egui::Ui,
+        (name, hint): (&str, &str),
+        content: impl FnOnce(&mut egui::Ui),
+    ) {
         // Otherwise it would close when people click where they want to write.
         let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
         let (button, _) = SubMenuButton::new(name).config(stays).ui(ui, content);
-        self.is_at_submenu |= button.has_focus();
+        self.is_at_submenu |= button.on_hover_text(hint).has_focus();
     }
 }
 
@@ -207,10 +212,13 @@ impl Shown {
             asks.push(Ask::ListProjects);
         }
         let before = asks.len();
-        menus.submenu(ui, "Open project", |ui| self.projects(ui, asks));
-        menus.submenu(ui, "New project", |ui| self.new_project(ui, asks));
+        let open = ("Open project", "Lists the projects in the same workspace");
+        menus.submenu(ui, open, |ui| self.projects(ui, asks));
+        let new = ("New project", "Makes a project in a folder of its own");
+        menus.submenu(ui, new, |ui| self.new_project(ui, asks));
         ui.separator();
-        menus.submenu(ui, "Open map", |ui| {
+        let open = ("Open map", "Lists the maps of this project");
+        menus.submenu(ui, open, |ui| {
             let list = ScrollArea::vertical().max_height(LIST);
             list.show(ui, |ui| self.maps(ui, asks));
         });

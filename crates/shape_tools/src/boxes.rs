@@ -5,7 +5,7 @@
 
 use crate::aim::{Surface, box_edges, hits};
 use crate::line::box_line;
-use crate::{COLOR, Shared, edit};
+use crate::{COLOR, Shared, edit, size};
 use editor_api::egui::Ui;
 use editor_api::{Action, At, Line, Mouse, Open, Request, Tool};
 use glam::Vec3;
@@ -16,11 +16,17 @@ use std::rc::Rc;
 pub struct BoxTool {
     shared: Rc<RefCell<Shared>>,
     drawn: Option<Drawn>,
+    /// Why the last click made no box.
+    refusal: Option<String>,
 }
 
 /// While the button is held.
 struct Drawn {
     surface: Surface,
+    from: Vec3,
+    /// How far the mouse has to go before this is no click any more.
+    reach: f32,
+    is_drag: bool,
     /// On the grid.
     corners: [Vec3; 2],
     /// Which way it grows out of the surface. None in a 2D view, where it is as deep
@@ -47,9 +53,17 @@ impl Drawn {
                 }
             },
         };
-        let corner = shared.snap(surface.point(mouse.at)?);
+        let point = surface.point(mouse.at)?;
+        let corner = shared.snap(point);
+        let distance = match mouse.at {
+            At::Flat { .. } => 1.0,
+            At::Ray { from, .. } => from.distance(point),
+        };
         Some(Self {
             surface,
+            from: point,
+            reach: mouse.reach * distance,
+            is_drag: false,
             corners: [corner; 2],
             way,
         })
@@ -74,8 +88,11 @@ impl Drawn {
 
 impl BoxTool {
     pub fn new(shared: Rc<RefCell<Shared>>) -> Self {
-        let drawn = None;
-        Self { shared, drawn }
+        Self {
+            shared,
+            drawn: None,
+            refusal: None,
+        }
     }
 }
 
@@ -84,21 +101,56 @@ impl Tool for BoxTool {
         "Box"
     }
 
+    fn hint(&self) -> &str {
+        "Makes a box. Hold the left mouse button on one corner, drag to the opposite one, and let \
+         go."
+    }
+
+    fn next_step(&self, _: &Open) -> String {
+        if let Some(drawn) = &self.drawn {
+            return match drawn.bounds(&self.shared.borrow()) {
+                Some(bounds) => format!("{}. Let go to make the box.", size(bounds)),
+                None => "Drag to the opposite corner.".into(),
+            };
+        }
+        let start = "Drag from one corner to the other. In the 3D view, start on a surface.";
+        self.refusal.clone().unwrap_or_else(|| start.into())
+    }
+
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
         let mut shared = self.shared.borrow_mut();
         match mouse.action {
             Action::Move => {}
-            Action::Press => self.drawn = Drawn::start(&shared, mouse, open),
+            Action::Press => {
+                self.drawn = Drawn::start(&shared, mouse, open);
+                self.refusal = match self.drawn {
+                    Some(_) => None,
+                    None => Some("Nothing is there. Start on a surface.".into()),
+                };
+            }
             Action::Drag => {
                 if let Some(drawn) = &mut self.drawn
                     && let Some(point) = drawn.surface.point(mouse.at)
                 {
                     drawn.corners[1] = shared.snap(point);
+                    drawn.is_drag |= drawn.from.distance(point) > drawn.reach;
                 }
             }
             Action::Release => {
-                let bounds = self.drawn.take().and_then(|drawn| drawn.bounds(&shared));
-                let Some((min, max)) = bounds else {
+                let Some(drawn) = self.drawn.take() else {
+                    return;
+                };
+                let Some((min, max)) = drawn.bounds(&shared) else {
+                    self.refusal = Some(match drawn.is_drag {
+                        false => {
+                            "A box needs two corners: hold the left mouse button and drag.".into()
+                        }
+                        true => format!(
+                            "Thinner than the grid of {} m. Drag further in both directions, or \
+                             choose a smaller grid.",
+                            shared.grid
+                        ),
+                    });
                     return;
                 };
                 // After the last shape of the world, or else at the end.
@@ -121,7 +173,9 @@ impl Tool for BoxTool {
 
     fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
         let mut shared = self.shared.borrow_mut();
-        shared.choose_grid(ui);
+        if shared.choose_grid(ui) {
+            self.refusal = None;
+        }
         ui.separator();
         shared.choose_texture(ui, open);
     }

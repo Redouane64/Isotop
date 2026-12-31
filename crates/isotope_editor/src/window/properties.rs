@@ -167,20 +167,20 @@ impl Properties {
             }
             (Value::Number(_), _) => {
                 ui.horizontal(|ui| {
-                    let handle = handle(ui, label).on_hover_text(hint);
+                    let handle = handle(ui, label, &hint);
                     let parts = vec![shown.trim().into()];
                     self.field(ui, seen, name, (0, parts), Some(&handle));
                 });
             }
             (Value::Vector(_), _) => {
-                ui.label(label).on_hover_text(hint);
+                ui.label(label).on_hover_text(&hint);
                 let words = shown.split_whitespace().map(String::from);
                 let mut parts: Vec<String> = words.collect();
                 parts.resize(3, String::new());
                 ui.columns_const(|columns: &mut [egui::Ui; 3]| {
                     for (i, ui) in columns.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
-                            let handle = handle(ui, ["X", "Y", "Z"][i].into());
+                            let handle = handle(ui, ["X", "Y", "Z"][i].into(), &hint);
                             self.field(ui, seen, name, (i, parts.clone()), Some(&handle));
                         });
                     }
@@ -215,6 +215,7 @@ impl Properties {
         let id = Id::unique(("property", name, i));
         let field = TextEdit::singleline(&mut parts[i]).id(id);
         let field = ui.add(field.desired_width(f32::INFINITY));
+        let field = field.on_hover_text("Enter writes it, and Escape leaves it as it was");
         let mut is_new = field.changed();
         if field.has_focus() {
             self.open.insert(id);
@@ -269,8 +270,11 @@ impl Properties {
         ui.horizontal_wrapped(|ui| {
             ui.weak(name);
             ui.label(text);
-            if is_mistake && ui.button("Remove").clicked() {
-                self.changes.push(change(seen, name, None));
+            if is_mistake {
+                let hint = "Takes this out of the map. The game does nothing with it.";
+                if ui.button("Remove").on_hover_text(hint).clicked() {
+                    self.changes.push(change(seen, name, None));
+                }
             }
         });
         let refused = self.drafts.get(name).and_then(|d| d.problem.clone());
@@ -352,9 +356,10 @@ fn problem(seen: &Seen, property: &Property, text: &str) -> Option<String> {
 }
 
 /// A name to drag to the left or right.
-fn handle(ui: &mut egui::Ui, text: RichText) -> Response {
+fn handle(ui: &mut egui::Ui, text: RichText, hint: &str) -> Response {
     let label = Label::new(text).selectable(false).sense(Sense::drag());
     ui.add(label)
+        .on_hover_text(format!("{hint}\nDrag it to the left or right to change it"))
         .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal)
 }
 
@@ -370,7 +375,7 @@ fn links(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<String>
     let mut linked: Vec<&str> = text.split_whitespace().collect();
     let mut is_new = false;
     let title = if linked.is_empty() { "None" } else { text };
-    menu(ui, id, title, |ui| {
+    menu(ui, id, (title, "Click to link to other entities"), |ui| {
         let can_start = |entity: &Entity| {
             let known = seen.types.get(&entity.type_name);
             known.is_none_or(|known| known.is_activatable())
@@ -385,7 +390,8 @@ fn links(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<String>
         }
         for name in names {
             let mut is_linked = linked.contains(&name);
-            if ui.checkbox(&mut is_linked, name).changed() {
+            let line = ui.checkbox(&mut is_linked, name);
+            if line.on_hover_text("Tick it to link to this one").changed() {
                 is_new = true;
                 match is_linked {
                     true => linked.push(name),
@@ -401,11 +407,12 @@ fn links(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<String>
 fn reference(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<String> {
     let mut chosen = None;
     let title = if text.is_empty() { "None" } else { text };
-    menu(ui, id, title, |ui| {
+    menu(ui, id, (title, "Click to choose an entity"), |ui| {
         let all = std::iter::once("").chain(names(seen, |_| true));
         for name in all {
             let label = if name.is_empty() { "None" } else { name };
-            if ui.selectable_label(name == text, label).clicked() {
+            let line = ui.selectable_label(name == text, label);
+            if line.on_hover_text("Click to choose it").clicked() {
                 chosen = Some(name.into());
                 ui.close();
             }
@@ -414,15 +421,21 @@ fn reference(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<Str
     chosen
 }
 
-fn menu(ui: &mut egui::Ui, id: &str, title: &str, content: impl FnOnce(&mut egui::Ui)) {
+fn menu(
+    ui: &mut egui::Ui,
+    id: &str,
+    (title, hint): (&str, &str),
+    content: impl FnOnce(&mut egui::Ui),
+) {
     let stays = PopupCloseBehavior::CloseOnClickOutside;
     let button = MenuButton::new(title).config(MenuConfig::new().close_behavior(stays));
     ui.push_id(id, |ui| {
-        button.ui(ui, |ui| {
+        let (button, _) = button.ui(ui, |ui| {
             ScrollArea::vertical()
                 .max_height(300.0)
                 .show(ui, |ui| content(ui));
         });
+        button.on_hover_text(hint);
     });
 }
 

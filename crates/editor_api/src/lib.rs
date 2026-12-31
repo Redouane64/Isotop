@@ -88,6 +88,14 @@ pub trait Tool {
     /// The text of its button.
     fn name(&self) -> &str;
 
+    /// The tooltip of its button: what it does, and how to use it with the mouse.
+    fn hint(&self) -> &str;
+
+    /// What people can do now, in a sentence or two. The bottom of the window shows it
+    /// while the tool is chosen, so change it with what they are doing. If a click does
+    /// nothing, say here why and what to do instead, until the next click.
+    fn next_step(&self, open: &Open) -> String;
+
     /// Runs for everything that the mouse does in a view, once there is a map. The
     /// commands run after the frame, in order.
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>);
