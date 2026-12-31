@@ -12,9 +12,8 @@ mod names;
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
-use std::path::Path;
 
 use assets::{Entry, Name, Source, Stamp, list_names};
 use project::{Error, FolderName, Line, ProjectSettings, SettingsFile, Version};
@@ -61,17 +60,12 @@ pub struct Package<R> {
 }
 
 impl Package<FileReader> {
-    /// Opens a file. `script_endings` are those of the scripting languages that
+    /// Reads an open file. `script_endings` are those of the scripting languages that
     /// the program has.
-    pub fn open(path: &Path, script_endings: &[&str]) -> Result<Self, Error> {
+    pub fn open(file: File, script_endings: &[&str]) -> Result<Self, Error> {
         let unreadable = |error: std::io::Error| error_in(PACKAGE, error.kind());
-        let found = fs::metadata(path).map_err(unreadable)?;
-        // Opening a pipe or a device could wait forever.
-        if !found.is_file() {
-            return Err(error_in(PACKAGE, "is not a file"));
-        }
-        let file = File::open(path).map_err(unreadable)?;
-        Self::check(file.into(), found.len(), script_endings)
+        let length = file.metadata().map_err(unreadable)?.len();
+        Self::check(file.into(), length, script_endings)
     }
 }
 

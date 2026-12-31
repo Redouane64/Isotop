@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::values::{Checked, Rule};
-use crate::{NewProject, Workspace, create};
+use crate::{NewProject, Workspace, create, names};
 
 /// `list-projects`, `create-project` and `check-project`.
 pub fn commands() -> [Command; 3] {
@@ -26,7 +26,9 @@ pub fn commands() -> [Command; 3] {
         ),
         Command::read_only(
             "check-project",
-            "Checks a project's settings and folders, and that its start map exists.",
+            "Checks a project's settings and folders, and that its start map exists. Warns about \
+             files that can't be read, and names that differ from the file in upper and lower \
+             case.",
             check_project,
         ),
     ]
@@ -87,6 +89,31 @@ struct Summary {
     license: String,
     /// The map that opens first.
     start_map: String,
+    /// Mistakes that don't stop the project from opening.
+    warnings: Vec<Warning>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Warning {
+    /// The map, a script, or another file such as a material.
+    pub file: String,
+    /// Line in the file, if it is known.
+    pub line: Option<usize>,
+    /// What is wrong.
+    pub message: String,
+    /// What to do about it, if that is known.
+    pub fix: Option<String>,
+}
+
+impl From<crate::Error> for Warning {
+    fn from(error: crate::Error) -> Self {
+        Self {
+            file: error.file,
+            line: error.line,
+            message: error.message,
+            fix: error.fix,
+        }
+    }
 }
 
 fn create_project(context: &mut Context, input: Create) -> Result<Created, Error> {
@@ -110,13 +137,16 @@ fn check_project(context: &Context, input: Check) -> Result<Summary, Error> {
     project
         .read_start_map()
         .map_err(|error| error.inside(&input.folder))?;
-    let project = project.settings;
+    let settings = project.settings.clone();
+    let warnings = names::check(project, workspace.find_uses)?.into_iter();
+    let warnings = warnings.map(|error| error.inside(&input.folder).into());
     Ok(Summary {
-        name: project.name.to_string(),
-        version: project.version.to_string(),
-        author: project.author.to_string(),
-        license: project.license.to_string(),
-        start_map: project.start_map.get_ref().to_string(),
+        name: settings.name.to_string(),
+        version: settings.version.to_string(),
+        author: settings.author.to_string(),
+        license: settings.license.to_string(),
+        start_map: settings.start_map.get_ref().to_string(),
+        warnings: warnings.collect(),
     })
 }
 

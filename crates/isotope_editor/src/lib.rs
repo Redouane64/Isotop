@@ -8,6 +8,7 @@ pub mod command_line;
 mod edit;
 mod maps;
 mod models;
+mod names;
 mod packs;
 mod play;
 mod reduce;
@@ -80,6 +81,8 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
 /// What the commands work on. They reach only the projects in `workspace`.
 pub fn context(workspace: PathBuf) -> Context {
     let mut context = Context::default();
-    context.insert(Workspace::new(workspace, modules::names(MODULES)));
+    context.insert(
+        Workspace::new(workspace, modules::names(MODULES)).with_find_uses(names::find_uses),
+    );
     context
 }

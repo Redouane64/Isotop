@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use assets::Folder;
+use cap_std::fs::{Dir, OpenOptions};
 use toml_edit::{DocumentMut, value};
 
 use crate::{Error, FOLDERS, FolderName, Line, ProjectSettings, SettingsFile, reason};
@@ -46,7 +47,7 @@ pub fn create(parent: &Path, new: &NewProject) -> Result<Vec<&'static str>, Erro
         ("maps/start.map", START_MAP),
         (ProjectSettings::FILE, &settings.to_string()),
     ];
-    write_folder(&parent.join(&*new.folder), &files).map_err(|(message, fix)| Error {
+    write_folder(parent, &new.folder, &files).map_err(|(message, fix)| Error {
         fix: fix.map(String::from),
         ..Error::new(&new.folder, None, message)
     })?;
@@ -55,10 +56,16 @@ pub fn create(parent: &Path, new: &NewProject) -> Result<Vec<&'static str>, Erro
 
 /// Fails with a message and a fix.
 fn write_folder(
-    folder: &Path,
+    parent: &Path,
+    folder: &str,
     files: &[(&str, &str)],
 ) -> Result<(), (String, Option<&'static str>)> {
-    fs::create_dir(folder).map_err(|error| match error.kind() {
+    let parent = Folder::open(parent).and_then(|parent| parent.dir());
+    let created = parent.and_then(|parent| {
+        parent.create_dir(folder)?;
+        Ok(parent)
+    });
+    let parent = created.map_err(|error| match error.kind() {
         ErrorKind::AlreadyExists => (
             "already exists, and is left as it is".into(),
             Some("choose another name for the folder"),
@@ -66,11 +73,15 @@ fn write_folder(
         ErrorKind::NotFound => ("the folder to create it in does not exist".into(), None),
         _ => (reason(&error), None),
     })?;
-    let mut made = vec![folder.to_path_buf()];
-    fill(folder, files, &mut made).map_err(|error| {
+    let mut made = vec![folder.to_string()];
+    fill(&parent, folder, files, &mut made).map_err(|error| {
         let reason = reason(&error);
         // One by one, so that nothing is deleted that someone else put there.
-        let remove = |path: &PathBuf| fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+        let remove = |path: &String| {
+            parent
+                .remove_file(path)
+                .or_else(|_| parent.remove_dir(path))
+        };
         match made.iter().rev().try_for_each(remove) {
             Ok(()) => (
                 format!("could not be written ({reason}), so nothing was created"),
@@ -85,15 +96,22 @@ fn write_folder(
 }
 
 /// Adds everything it makes to `made`.
-fn fill(folder: &Path, files: &[(&str, &str)], made: &mut Vec<PathBuf>) -> io::Result<()> {
+fn fill(
+    parent: &Dir,
+    folder: &str,
+    files: &[(&str, &str)],
+    made: &mut Vec<String>,
+) -> io::Result<()> {
     for name in FOLDERS {
-        let path = folder.join(name);
-        fs::create_dir(&path)?;
+        let path = format!("{folder}/{name}");
+        parent.create_dir(&path)?;
         made.push(path);
     }
     for (name, text) in files {
-        let path = folder.join(name);
-        let mut file = File::create_new(&path)?;
+        let path = format!("{folder}/{name}");
+        let mut options = OpenOptions::new();
+        let options = options.write(true).create_new(true);
+        let mut file = parent.open_with(&path, options)?;
         made.push(path);
         file.write_all(text.as_bytes())?;
     }
@@ -107,10 +125,10 @@ mod tests {
     #[test]
     fn a_failure_leaves_nothing_behind() {
         let name = format!("isotope-half-written-{}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
+        let parent = std::env::temp_dir();
         let twice = [("maps/a", "a"), ("b", "b"), ("maps/a", "a")];
-        let (message, _) = write_folder(&folder, &twice).unwrap_err();
+        let (message, _) = write_folder(&parent, &name, &twice).unwrap_err();
         assert!(message.contains("nothing was created"), "{message}");
-        assert!(!folder.exists());
+        assert!(!parent.join(name).exists());
     }
 }
