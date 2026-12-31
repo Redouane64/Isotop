@@ -25,6 +25,7 @@ animations.workspace = true
 asset_browser.workspace = true
 assets.workspace = true
 audio_api.workspace = true
+audio_silent.workspace = true
 blender.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
@@ -50,6 +51,7 @@ map_text.workspace = true
 map_visibility.workspace = true
 material_toml.workspace = true
 mcp.workspace = true
+measurements.workspace = true
 mechanisms.workspace = true
 menus.workspace = true
 model_gltf.workspace = true
@@ -91,9 +93,6 @@ ui.workspace = true
 ui_egui.workspace = true
 view_scripts.workspace = true
 world.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-audio_silent.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 audio_mixer.workspace = true

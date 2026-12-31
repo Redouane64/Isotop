@@ -1772,6 +1772,7 @@ dependencies = [
  "map_visibility",
  "material_toml",
  "mcp",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
