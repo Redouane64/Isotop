@@ -155,6 +155,15 @@ impl Keys {
         does
     }
 
+    /// Whether this presses an action that joins a server.
+    pub fn joins(&self, request: &Request) -> bool {
+        let Request::Press(name) = request else {
+            return false;
+        };
+        let action = self.controls.now().get(name);
+        action.is_some_and(|action| matches!(action.effect, Effect::Asks(Request::Join(_))))
+    }
+
     pub fn ask(&mut self, request: Request) {
         if self.requests.len() < MAX_REQUESTS {
             self.requests.push(request);

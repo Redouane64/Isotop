@@ -818,8 +818,10 @@ impl Client {
                         game.view_scripts.run(known, now);
                     }
                     let room = MAX_REQUESTS.saturating_sub(self.asked.len());
-                    let asked = game.view_scripts.take_requests();
-                    self.asked.extend(asked.into_iter().take(room));
+                    let asked = game.view_scripts.take_requests().into_iter();
+                    // They have no way into the network, also not through an action.
+                    let asked = asked.filter(|request| !self.keys.joins(request));
+                    self.asked.extend(asked.take(room));
                 }
                 views::shapes(&mut self.ui, screen, game.view_scripts.shapes());
                 game.effects.draw_messages(&mut self.ui, screen, now);

@@ -249,3 +249,23 @@ fn what_a_player_changes_holds_the_next_time() {
     let client = play(&temp.0, None, &g, |client| client.reset_controls());
     assert_eq!(distance(&client), 0.0);
 }
+
+#[test]
+fn a_display_can_not_join_a_server_through_an_action() {
+    let temp = Temp::new("joining-display");
+    temp.choose_controls();
+    let game = temp.0.join("game");
+    let join = "[sneak]\nrequest = 'join 127.0.0.1:9'\n";
+    fs::write(game.join("controls/usual.toml"), format!("{USUAL}{join}")).unwrap();
+    let display = "function draw()
+        request('press sneak')
+        request('save map')
+    end";
+    fs::create_dir_all(game.join("view-scripts")).unwrap();
+    fs::write(game.join("view-scripts/display.luau"), display).unwrap();
+    let mut client = play(&temp.0, None, &[], |_| {});
+    let asked = client.take_requests();
+    assert!(!asked.is_empty());
+    let save = "save map".parse().unwrap();
+    assert!(asked.iter().all(|request| *request == save), "{asked:?}");
+}
