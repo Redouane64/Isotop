@@ -24,6 +24,9 @@ pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 pub const MAX_REWIND: f64 = 0.5;
 /// How far from their eyes players can use things, in metres.
 pub const USE_REACH: f32 = 2.0;
+/// How far away the steps and other sounds in the animations of players can be heard, in
+/// metres.
+pub const STEP_RANGE: f32 = 14.0;
 pub const DEFAULT_PORT: u16 = 27500;
 
 /// When a tick was, in seconds.

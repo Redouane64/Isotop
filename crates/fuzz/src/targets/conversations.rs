@@ -153,6 +153,7 @@ impl Client {
                 | ToClient::Music { .. }
                 | ToClient::Flights { .. }
                 | ToClient::Bursts { .. }
+                | ToClient::Steps { .. }
                 | ToClient::Bye { .. } => {}
             }
         }

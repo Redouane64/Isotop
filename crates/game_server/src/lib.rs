@@ -13,6 +13,7 @@ mod movers;
 mod saving;
 mod sight;
 mod sounds;
+mod steps;
 mod told;
 
 use abuse::{Dropped, Wave};
@@ -49,6 +50,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use steps::Unseen;
 use told::Told;
 use world::{
     Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings,
@@ -208,6 +210,7 @@ struct Player {
     /// clients know nothing about the ticks in between.
     acts: Acts,
     known: Known,
+    unseen: Unseen,
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
@@ -682,6 +685,7 @@ impl Server {
             // Others may still remember who had this place before.
             jumps: (self.joined % 4) as u8,
             known: Known::default(),
+            unseen: Unseen::default(),
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
@@ -1071,6 +1075,31 @@ impl Server {
         !(1 << viewer)
     }
 
+    /// The sounds in the animations of all players since the last snapshot, and whose they
+    /// are.
+    fn steps(&self) -> Vec<(u8, Step)> {
+        let set = self.body.animations();
+        let mut steps = Vec::new();
+        for (id, player) in self.players.iter().enumerate() {
+            let Some((player, gait)) = player.as_ref().and_then(|p| Some((p, p.gait.as_ref()?)))
+            else {
+                continue;
+            };
+            let sounds = steps::sounds(gait, &player.acts, set, self.tick);
+            // Nobody could tell more of them apart.
+            for name in sounds.take(usize::from(u8::MAX) - steps.len()) {
+                let step = Step {
+                    tick: self.tick,
+                    number: steps.len() as u8,
+                    place: player.state.position,
+                    name: name.into(),
+                };
+                steps.push((id as u8, step));
+            }
+        }
+        steps
+    }
+
     fn send_snapshots(&mut self) {
         self.look_at_players();
         let everyone: Vec<Other> = self
@@ -1100,6 +1129,7 @@ impl Server {
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
         let seen: Vec<u32> = (0..self.players.len()).map(|id| self.seen_by(id)).collect();
+        let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
         let mut packets = Vec::new();
@@ -1116,6 +1146,17 @@ impl Server {
             let is_shown = |mover: u16| shown.iter().any(|(other, _)| *other == mover);
             let hidden = carried.iter().map(|(mover, _)| *mover);
             let hidden: Vec<u16> = hidden.filter(|mover| !is_shown(*mover)).collect();
+            let known = others.iter().fold(0, |known, other| known | 1 << other.id);
+            let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
+            let ears = player.state.eye();
+            let heard = player.unseen.hear(self.tick, ears, known, by_others);
+            for steps in heard.chunks(MAX_STEPS) {
+                let message = ToClient::Steps {
+                    session: player.session,
+                    steps: steps.to_vec(),
+                };
+                packets.push((player.address, message));
+            }
             let base = player.known.base(self.tick);
             let before = |id| base?.others.iter().find(|other| other.id == id);
             let changes = others.iter().map(|now| Change::new(before(now.id), now));
