@@ -19,8 +19,8 @@ mod turn;
 pub use group::{Group, MAX_GROUP_BYTES};
 pub use line::ShapeLine;
 
-use editor_api::egui::{Color32, TextEdit, Ui};
-use editor_api::{ChosenTexture, Open, Request, Tools};
+use editor_api::egui::{Color32, Ui};
+use editor_api::{ChosenTexture, Open, Request, Tools, choose_material};
 use glam::Vec3;
 use map_api::MAX_COORDINATE;
 use modules::{Info, Module, RegisterError, Registry};
@@ -99,19 +99,9 @@ impl Shared {
     fn choose_texture(&self, ui: &mut Ui, open: &Open) {
         ui.weak("Texture");
         let mut texture = self.texture.get();
-        ui.add(TextEdit::singleline(&mut texture).desired_width(120.0));
-        // In a map, these would end its name.
-        let is_allowed = |c: char| !c.is_whitespace() && !['#', '"'].contains(&c);
-        texture.retain(is_allowed);
-        let used = open.map.map_or(&[][..], |map| &map.textures);
-        ui.menu_button("In this map", |ui| {
-            for name in used {
-                if ui.button(name).clicked() {
-                    texture.clone_from(name);
-                }
-            }
-        });
-        self.texture.set(&texture);
+        if choose_material(ui, "texture", open, &mut texture) {
+            self.texture.set(&texture);
+        }
     }
 }
 
