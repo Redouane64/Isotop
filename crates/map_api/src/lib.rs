@@ -8,6 +8,7 @@
 //! both come from them. World space is as in `render_api`: metres, +Z up.
 
 use glam::{DMat3, DVec3, Vec3, Vec4};
+use std::borrow::Cow;
 use std::fmt;
 
 /// Limits every format must respect, because a map can come from a stranger.
@@ -276,8 +277,9 @@ pub struct Face {
     pub plane: Plane,
     pub paint: Paint,
     /// What the file calls this side of the shape, if it can name a texture for it
-    /// alone, such as "+x". That is from before the shape was turned.
-    pub side: Option<&'static str>,
+    /// alone, such as "+x". That is from before the shape was turned. A tool can write
+    /// it into the file to mean this side.
+    pub side: Option<Cow<'static, str>>,
     corners: Vec<Vec3>,
     /// For each corner, where a curved surface faces there. Empty if it is flat.
     normals: Vec<Vec3>,
@@ -404,7 +406,7 @@ impl Brush {
     }
 
     /// Fills in `Face::side`.
-    pub fn name_sides(&mut self, name: impl Fn(&Face) -> Option<&'static str>) {
+    pub fn name_sides(&mut self, mut name: impl FnMut(&Face) -> Option<Cow<'static, str>>) {
         for face in &mut self.faces {
             face.side = name(face);
         }

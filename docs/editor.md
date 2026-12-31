@@ -300,9 +300,9 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
-Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
+Sides of a `box`, `wedge` or `hull` can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
 
-**Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own. While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
+**Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own, except where the text has a [`tile-on` or `shift-on`](maps.md#textures-of-single-sides). While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
 
 All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 

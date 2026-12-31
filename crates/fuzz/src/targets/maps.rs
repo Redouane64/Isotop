@@ -45,6 +45,9 @@ const WORDS: Shape = Shape::Text(&[
     "max",
     "texture",
     "on",
+    "tile-on",
+    "shift-on",
+    "0.6,0,0.8",
     "slope",
     "+z",
     "-z",
@@ -98,14 +101,14 @@ sun direction 1 2 -3 color 255 255 200 brightness 2
 spawn at 0 0 0 facing 90
 spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
-box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30
-wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30 tile-on +z 1 shift-on +x 0.5 0
+wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0 tile-on slope 3
 wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
 cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
 cylinder min 2 1 2 max 3 2 3 texture crate along x sides 5 top 0 wrap 2 smooth
 arch min -2 2 0 max 0 4 1 texture ramp along y from 0 to 180 thickness 0.2 sides 3 fit
 sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
-hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate on -z floor shift-on 0,-0.89,0.45 1 0 tile-on -z 3
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
@@ -363,7 +366,12 @@ fn check_paint(text: &str, map: &Map) {
     let named = all_brushes(map).filter(|b| b.faces().iter().any(|f| f.side.is_some()));
     for brush in named.take(4) {
         let line = brush.line.unwrap();
-        for side in brush.faces().iter().map(|f| f.side).chain([None]) {
+        for side in brush
+            .faces()
+            .iter()
+            .map(|f| f.side.as_deref())
+            .chain([None])
+        {
             let mut lines: Vec<String> = text.lines().map(String::from).collect();
             let shape = ShapeLine::new(&lines[line - 1]).unwrap();
             lines[line - 1] = shape.painted(side, NEW).unwrap();
@@ -372,7 +380,7 @@ fn check_paint(text: &str, map: &Map) {
                 .find(|b| b.line == Some(line))
                 .unwrap();
             for (old, new) in brush.faces().iter().zip(new.faces()) {
-                let expected = match side.is_none() || side == old.side {
+                let expected = match side.is_none() || side == old.side.as_deref() {
                     true => NEW,
                     false => &map.textures[old.paint.texture],
                 };
@@ -407,7 +415,14 @@ fn check_alignment(text: &str, map: &Map) {
         if !["box", "wedge", "hull"].contains(&shape.kind) {
             continue;
         }
-        for (a, b) in still.faces().iter().zip(moved.faces()) {
+        // Sides with a size or a shift of their own keep it.
+        let words: Vec<&str> = shape.text.split_whitespace().collect();
+        let has_own = |face: &Face| {
+            let mut pairs = words.windows(2);
+            pairs.any(|pair| pair[0].ends_with("-on") && face.side.as_deref() == Some(pair[1]))
+        };
+        let faces = still.faces().iter().zip(moved.faces());
+        for (a, b) in faces.filter(|(face, _)| !has_own(face)) {
             let is_near = |a: f32, b: f32| (a - b).abs() < 0.002;
             assert!(is_near(a.paint.u.truncate().length(), 0.25));
             assert!(is_near(b.paint.u.w, a.paint.u.w + 0.25));
