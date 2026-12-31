@@ -126,6 +126,15 @@ enum Vertices {
     Model(Vec<ModelVertex>),
 }
 
+impl Vertices {
+    fn len(&self) -> usize {
+        match self {
+            Self::Fixed(vertices) => vertices.len(),
+            Self::Model(vertices) => vertices.len(),
+        }
+    }
+}
+
 /// Where bones move a vertex, and its normal there, which stays at right angles
 /// to the surface.
 fn bent(vertex: &ModelVertex, bones: &[Mat4]) -> (Vec3, Vec3) {
@@ -459,7 +468,7 @@ impl Renderer for Soft {
                 .meshes
                 .get(&draw.mesh)
                 .ok_or(RenderError::UnknownMesh(draw.mesh))?;
-            draw.validate(mesh.bones)?;
+            draw.validate(mesh.vertices.len(), mesh.bones)?;
             let (paint, uv_scale, uv_offset) = match draw.material {
                 Material::Unlit { albedo } => {
                     let paint = paint(albedo, Light::Full, Transparency::None, None)?;
@@ -520,6 +529,10 @@ impl Renderer for Soft {
                     vertices.iter().map(corner).collect()
                 }
                 Vertices::Model(vertices) => {
+                    let vertices = match draw.vertices {
+                        [] => vertices,
+                        others => others,
+                    };
                     let bones = draw.bones.iter().map(|bone| draw.transform * bone);
                     let bones: Vec<_> = bones.collect();
                     let towards = match paint.light {

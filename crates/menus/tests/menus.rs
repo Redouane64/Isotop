@@ -848,3 +848,14 @@ fn the_examples_in_the_documentation_are_valid() {
     menu(&format!("[[panels]]\n{saves}{new}"));
     menu(&format!("{plain}[[panels]]"));
 }
+
+#[test]
+fn a_menu_shows_the_saved_games_only_a_few_times() {
+    let menu = |count: usize| {
+        let list = "{ kind = 'saves', does = 'load' },".repeat(count);
+        menus::Menu::read(format!("[[panels]]\nparts = [{list}]").as_bytes())
+    };
+    assert!(menu(4).is_ok());
+    let error = menu(5).unwrap_err().to_string();
+    assert!(error.contains("at most 4"), "{error}");
+}

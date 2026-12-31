@@ -7,6 +7,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::{Deref, RangeInclusive};
+use std::path::Path;
 
 use assets::{Name, is_portable_name};
 use serde::de::{Deserialize, Deserializer, Error, Unexpected, Visitor};
@@ -226,6 +227,20 @@ impl Rule for NewFilePathRule {
 
     fn allows(text: &str) -> bool {
         Name::new(text).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramPathRule;
+/// Where a program is on this computer.
+pub type ProgramPath = Checked<ProgramPathRule>;
+
+impl Rule for ProgramPathRule {
+    /// Any other path would depend on the current folder, which can be a stranger's.
+    const EXPECTED: &str = "a full path, which starts at the root or at a drive";
+
+    fn allows(text: &str) -> bool {
+        text.len() <= 1000 && Path::new(text).is_absolute() && !text.chars().any(char::is_control)
     }
 }
 

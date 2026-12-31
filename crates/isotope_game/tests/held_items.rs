@@ -98,8 +98,12 @@ impl Studio {
         let shown = placement.shows_player.then(|| self.figure.clone());
         let posed = self.scene.pose(shown.as_slice());
         let others = self.scene.draws(None, &posed, &[], Duration::ZERO);
-        // The bones are not compared.
-        let others = others.into_iter().map(|draw| Draw { bones: &[], ..draw });
+        // The bones and vertices are not compared.
+        let others = others.into_iter().map(|draw| Draw {
+            bones: &[],
+            vertices: &[],
+            ..draw
+        });
         [held, others.collect()]
     }
 

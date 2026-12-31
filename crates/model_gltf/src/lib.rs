@@ -4,18 +4,21 @@
 //! Makes models from glTF Binary files. `docs/models.md` describes them.
 
 mod file;
+mod shapes;
 mod skeleton;
 mod write;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use assets::{
-    Asset, Importer, Importers, Material, Mesh, Mistake, Model, Point, Skeleton, Skin, Texture,
-    Transparency,
+    Asset, Importer, Importers, Material, Mesh, Mistake, Model, Offset, Point, Skeleton, Skin,
+    Texture, Transparency,
 };
 use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
+pub use file::{Mark, mark};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
+use shapes::Shapes;
 use skeleton::{Follow, Rig, Weights};
 pub use write::write;
 
@@ -32,7 +35,7 @@ impl Module for GltfModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::with_others("gltf", 3, &["glb"], import);
+        let importer = Importer::with_others("gltf", 4, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -84,7 +87,9 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         rig.read_skin(&file, skin)?;
     }
     let loose = |place: &Place| place.skin.is_none() && place.bone.is_none();
-    let still = match !rig.bones.is_empty() && places.iter().any(loose) {
+    let shapes = Shapes::read(&file, &places)?;
+    let moves = !rig.bones.is_empty() || !shapes.all.is_empty();
+    let still = match moves && places.iter().any(loose) {
         true => Some(rig.add_still()?),
         false => None,
     };
@@ -95,15 +100,18 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         meshes: BTreeMap::new(),
         textures: Vec::new(),
         looks: HashMap::new(),
+        shapes: shapes.all.len(),
+        offsets: 0,
+        looked: 0,
     };
-    for place in places {
+    for (place, keys) in places.into_iter().zip(&shapes.places) {
         let (matrix, follow) = match (place.skin, place.bone) {
             (Some(skin), _) => rig.skin(skin),
             (None, Some(bone)) => rig.held(bone, place.matrix),
             (None, None) => (place.matrix, still.map_or(Follow::Nothing, Follow::One)),
         };
         for primitive in &file.document.meshes[place.mesh].primitives {
-            builder.add(primitive, matrix, &follow)?;
+            builder.add(primitive, matrix, &follow, keys)?;
         }
     }
     let skeleton = match rig.bones.is_empty() {
@@ -115,7 +123,8 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
             ));
         }
         false => Some(Skeleton {
-            animations: rig.animations(&file)?,
+            shapes: shapes.all.clone(),
+            animations: rig.animations(&file, shapes)?,
             bones: rig.bones,
             attachments: rig.attachments,
         }),
@@ -124,15 +133,9 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
     Ok((meshes, builder.textures, skeleton))
 }
 
-fn shape_keys() -> Mistake {
-    Mistake::with_fix(
-        "has shape keys, but they can't be used yet",
-        format!("{EXPORT_AGAIN}, without shape keys"),
-    )
-}
-
 /// A mesh of the scene.
 struct Place {
+    node: usize,
     mesh: usize,
     skin: Option<usize>,
     /// The nearest bone that it hangs on.
@@ -168,6 +171,7 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
         if let Some(mesh) = node.mesh {
             get(&document.meshes, mesh, "a mesh")?;
             places.push(Place {
+                node: index,
                 mesh,
                 skin: node.skin,
                 bone,
@@ -214,9 +218,6 @@ fn triangles_of(file: &File, primitive: &Primitive) -> Result<usize, Mistake> {
             format!("{EXPORT_AGAIN}, without loose edges and points"),
         ));
     }
-    if !primitive.targets.is_empty() {
-        return Err(shape_keys());
-    }
     let corners = match primitive.indices {
         Some(indices) => file.elements(indices, "SCALAR", &[U8, U16, U32])?,
         None => file.elements(position(primitive)?, "VEC3", &[F32])?,
@@ -233,6 +234,20 @@ fn position(primitive: &Primitive) -> Result<usize, Mistake> {
     Ok(*position.ok_or("has a part without positions")?)
 }
 
+/// A small file can use the same shape keys in many places. Even if they move
+/// nothing, finding that out takes time.
+fn check_looked(count: usize) -> Result<(), Mistake> {
+    /// Half a million points with 64 shape keys, which takes a few seconds.
+    const MAX: usize = 32_000_000;
+    match count <= MAX {
+        true => Ok(()),
+        false => Err(Mistake::with_fix(
+            format!("has more than {MAX} points, counted once for each shape key"),
+            "use fewer points or shape keys",
+        )),
+    }
+}
+
 struct Builder<'a> {
     file: &'a File<'a>,
     importers: &'a Importers,
@@ -244,10 +259,23 @@ struct Builder<'a> {
     /// The texture for each picture in the file and the color that it is
     /// multiplied with.
     looks: HashMap<(Option<usize>, [u8; 4]), u32>,
+    /// How many the model has.
+    shapes: usize,
+    /// How many points they move so far, together.
+    offsets: usize,
+    /// The same, also with those that a shape turned out not to move.
+    looked: usize,
 }
 
 impl Builder<'_> {
-    fn add(&mut self, primitive: &Primitive, place: Mat4, follow: &Follow) -> Result<(), Mistake> {
+    /// `shapes` are those of the targets of its mesh.
+    fn add(
+        &mut self,
+        primitive: &Primitive,
+        place: Mat4,
+        follow: &Follow,
+        shapes: &[u32],
+    ) -> Result<(), Mistake> {
         let file = self.file;
         let material = primitive.material;
         let material = material.map(|index| get(&file.document.materials, index, "a material"));
@@ -282,13 +310,21 @@ impl Builder<'_> {
             Follow::Nothing | Follow::One(_) => None,
         };
 
+        let targets = primitive.targets.iter().zip(shapes);
+        let targets = targets.map(|(target, shape)| {
+            let of = |accessor| file.offsets(accessor, positions.count);
+            Ok((*shape as usize, of(target.position)?, of(target.normal)?))
+        });
+        let targets = targets.collect::<Result<Vec<_>, Mistake>>()?;
+
         // What a mirror shows has its triangles the wrong way round.
         let mirrored = Mat3::from_mat4(place).determinant() < 0.0;
         // Only the points that are used, at their new places.
         let mut known: HashMap<u32, u32> = HashMap::new();
+        let order = if mirrored { [0, 2, 1] } else { [0, 1, 2] };
         for triangle in 0..corners.as_ref().map_or(positions.count, |c| c.count) / 3 {
             let mut new = [0; 3];
-            for (i, new) in new.iter_mut().enumerate() {
+            for (new, i) in new.iter_mut().zip(order) {
                 let at = triangle * 3 + i;
                 let old = match &corners {
                     Some(corners) => corners.whole::<1>(at)?[0],
@@ -314,6 +350,21 @@ impl Builder<'_> {
                 };
                 *new = mesh.points.len() as u32;
                 mesh.points.push(point.moved(&place));
+                self.looked += targets.len();
+                check_looked(self.looked)?;
+                for (shape, positions, normals) in &targets {
+                    let offset = Offset {
+                        point: *new,
+                        position: positions.at(index)?,
+                        normal: normals.at(index)?,
+                    };
+                    let offset = offset.moved(&point, &place);
+                    if offset.is_visible() {
+                        self.offsets += 1;
+                        Model::check_offsets(self.offsets)?;
+                        mesh.shapes[*shape].push(offset);
+                    }
+                }
                 match (follow, &weights) {
                     (Follow::Bones(bones), Some(weights)) => {
                         mesh.skins.push(weights.skin(index, bones)?);
@@ -326,17 +377,10 @@ impl Builder<'_> {
                     known.insert(old, *new);
                 }
             }
-            if mirrored {
-                new.swap(1, 2);
-            }
-            if normals.is_none() {
-                let [a, b, c] = new.map(|i| Vec3::from(mesh.points[i as usize].position));
-                let flat = (b - a).cross(c - a).try_normalize().unwrap_or(Vec3::Z);
-                for i in new {
-                    mesh.points[i as usize].normal = flat.into();
-                }
-            }
             mesh.triangles.push(new);
+            if normals.is_none() {
+                mesh.flatten();
+            }
         }
         Ok(())
     }
@@ -373,6 +417,7 @@ impl Builder<'_> {
             },
             points: Vec::new(),
             skins: Vec::new(),
+            shapes: vec![Vec::new(); self.shapes],
             triangles: Vec::new(),
         })
     }

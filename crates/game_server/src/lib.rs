@@ -15,6 +15,7 @@ mod told;
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use arms::{Armed, Arms};
+use assets::Live;
 use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
@@ -251,7 +252,9 @@ pub struct Server {
     arms: Arms,
     flights: Flights,
     /// What shots at players can hit.
-    body: PlayerBody,
+    body: Arc<PlayerBody>,
+    /// Where `body` comes from, and which version of it that is.
+    look: Option<(Live<hitboxes::Player>, u64)>,
     spawns: Vec<Start>,
     next_spawn: usize,
     /// Whoever joins next goes on as this player. The world waits for them.
@@ -316,7 +319,8 @@ impl Server {
             transport,
             physics: shared,
             world,
-            body: PlayerBody::default(),
+            body: Arc::default(),
+            look: None,
             spawns: spawns.collect(),
             next_spawn: 0,
             expected: None,
@@ -337,8 +341,27 @@ impl Server {
     }
 
     /// Says what the players look like. Until then, they are simple figures.
-    pub fn set_player_body(&mut self, body: PlayerBody) {
-        self.body = body;
+    pub fn set_player_body(&mut self, body: impl Into<Arc<PlayerBody>>) {
+        self.body = body.into();
+        for player in self.players.iter_mut().flatten() {
+            player.acts.forget();
+            if let Some(gait) = &mut player.gait {
+                gait.use_set(self.body.animations());
+            }
+        }
+    }
+
+    /// The same, and it changes with its files.
+    pub fn follow_player(&mut self, look: Live<hitboxes::Player>) {
+        self.look = Some((look, 0));
+        self.refresh();
+    }
+
+    fn refresh(&mut self) {
+        let look = self.look.as_mut();
+        if let Some(new) = look.and_then(|(look, seen)| look.changed(seen)) {
+            self.set_player_body(Arc::clone(&new.body));
+        }
     }
 
     /// The names of the actions that only the game knows, for logic and the clients. Call
@@ -463,6 +486,7 @@ impl Server {
     /// program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
         self.now = now;
+        self.refresh();
         if self.receive() > FLOOD {
             self.flood_until = now + FLOOD_WATCH;
         }

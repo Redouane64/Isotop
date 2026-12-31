@@ -9,6 +9,7 @@ mod edit;
 mod exports;
 mod files;
 mod groups;
+pub mod import;
 mod installs;
 mod library;
 mod maps;
@@ -94,6 +95,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(library::commands()).chain(exports::commands());
     let own = own.chain(files::commands()).chain(menu_picture::commands());
     let own = own.chain(texts::commands());
+    let own = own.chain(import::commands());
     for command in own.chain(view::commands()) {
         commands.register(command)?;
     }
@@ -113,7 +115,12 @@ pub fn context(workspace: PathBuf) -> Context {
     let script_endings = packs::script_endings(&mut registry);
     context.insert(
         Workspace::new(workspace, modules::names(MODULES))
-            .with_find_uses(names::find_uses)
+            .with_find_uses(|project, files| {
+                let outdated = import::outdated(&project.settings, files);
+                let mut uses = names::find_uses(project)?;
+                uses.mistakes.extend(outdated);
+                Ok(uses)
+            })
             .with_packages(Box::new(move |files, settings| {
                 packages::find(files, settings, &script_endings)
             })),

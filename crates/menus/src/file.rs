@@ -19,6 +19,8 @@ use crate::style::StyleFile;
 const MAX_PANELS: usize = 16;
 const MAX_PARTS: usize = 128;
 const MAX_REQUESTS: usize = 16;
+/// Each can show a button and a picture for hundreds of saved games.
+const MAX_SAVES: usize = 4;
 const MAX_TEXT: usize = 2000;
 
 /// A screen of a game.
@@ -561,6 +563,11 @@ impl Menu {
         {
             let message = "[question] only says how questions look, so it has no parts";
             return Err(mistake(message, "use asks, yes and no of a button"));
+        }
+        let is_saves = |part: &&Spanned<Part>| matches!(part.get_ref().kind, Kind::Saves { .. });
+        if menu.parts().filter(is_saves).count() > MAX_SAVES {
+            let message = format!("a menu can have at most {MAX_SAVES} lists of saved games");
+            return Err(mistake(&message, "use fewer parts of the kind saves"));
         }
         let ends = file.iter().enumerate().filter(|(_, b)| **b == b'\n');
         menu.lines = [0].into_iter().chain(ends.map(|(at, _)| at + 1)).collect();

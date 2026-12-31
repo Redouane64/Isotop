@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use animations::AnimationSet;
+use animations::{AnimationSet, Look, PLAYER_MODEL};
 use assets::{Asset, Assets, Material, Name, Source};
 use audio_api::MusicFormats;
 use commands::Error;
@@ -88,6 +88,7 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         let read = in_animations(&mut uses, &assets, &file);
         uses.mistakes.extend(read.err());
     }
+    in_player_model(&mut uses, &assets);
     let (weapons, mistakes) = maps.weapons();
     uses.mistakes.extend(mistakes);
     for (name, weapon) in weapons {
@@ -276,6 +277,17 @@ fn in_animations(uses: &mut Uses, assets: &Assets, file: &str) -> Result<(), pro
         uses.add(file, None, format!("sounds/{sound}.wav"));
     }
     Ok(())
+}
+
+/// The sounds of its markers, which no text file names.
+fn in_player_model(uses: &mut Uses, assets: &Assets) {
+    let look = Look::load(assets);
+    for sound in look.animations.sounds() {
+        let file = format!("sounds/{sound}.wav");
+        if !uses.uses.iter().any(|found| found.name == file) {
+            uses.add(PLAYER_MODEL, None, file);
+        }
+    }
 }
 
 fn in_weapon(uses: &mut Uses, file: &str, weapon: &Weapon) {

@@ -28,6 +28,17 @@ const NOT_READERS: &[(&str, &str)] = &[
         "waits for controllers and leaves them to Device::read",
     ),
     (
+        "blender::read_model",
+        "leaves the file to model_gltf::import",
+    ),
+    (
+        "blender::read_report",
+        "reads what our own script writes, with serde_json",
+    ),
+    ("blender::run::collect", "copies bytes as they are"),
+    ("blender::run::end_all", "only starts and ends programs"),
+    ("blender::run::run", "copies what a program writes"),
+    (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
     ),
@@ -160,6 +171,22 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "shape_tools::select::outline",
         "leaves the line to shape_tools::ShapeLine",
+    ),
+    (
+        "isotope_editor::import::BlendFile::mark",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_editor::import::BlendFile::place",
+        "only asks whether there is a file",
+    ),
+    (
+        "isotope_editor::import::BlendFile::present",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::reduce::fit",
+        "leaves the model to model_gltf::import_source",
     ),
     (
         "isotope_editor::reduce::reduce_model",

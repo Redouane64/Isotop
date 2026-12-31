@@ -7,7 +7,7 @@
 
 use crate::{Axis, Change, Report, send};
 use platform_api::ControllerButton;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
@@ -80,7 +80,7 @@ struct Device {
 /// `layout` returns nothing for a file that isn't a controller.
 fn watch(folder: &Path, layout: fn(&File, &OsStr) -> Option<Layout>, reports: &Sender<Report>) {
     let mut devices: Vec<Device> = Vec::new();
-    let mut known = HashSet::new();
+    let mut known = HashMap::new();
     let mut count = 0;
     let mut next_look = Instant::now();
     loop {
@@ -121,24 +121,35 @@ fn watch(folder: &Path, layout: fn(&File, &OsStr) -> Option<Layout>, reports: &S
 }
 
 /// Those that weren't there before, by their name and number on the disk. A file that can't
-/// be opened may be allowed a moment later, so it is tried again.
-fn new_files(folder: &Path, known: &mut HashSet<(OsString, u64)>) -> Vec<(File, OsString)> {
+/// be opened may be allowed a moment later, so it is tried again. `known` says which are open.
+fn new_files(folder: &Path, known: &mut HashMap<(OsString, u64), bool>) -> Vec<(File, OsString)> {
     // Without this folder, there is nothing to read.
     let entries = folder.read_dir().into_iter().flatten().flatten();
     let there: HashSet<_> = entries
         .map(|entry| (entry.file_name(), entry.ino()))
         .filter(|(name, _)| name.as_encoded_bytes().starts_with(b"event"))
         .collect();
-    known.retain(|entry| there.contains(entry));
+    known.retain(|entry, _| there.contains(entry));
     let mut files = Vec::new();
     for entry in there {
         let mut options = OpenOptions::new();
         options.read(true).custom_flags(libc::O_NONBLOCK);
-        if !known.contains(&entry)
-            && let Ok(file) = options.open(folder.join(&entry.0))
-        {
-            files.push((file, entry.0.clone()));
-            known.insert(entry);
+        if known.get(&entry) == Some(&true) {
+            continue;
+        }
+        match options.open(folder.join(&entry.0)) {
+            Ok(file) => {
+                files.push((file, entry.0.clone()));
+                known.insert(entry, true);
+            }
+            // Most systems allow controllers, but not keyboards and mice, so this is no problem
+            // by itself.
+            Err(error) => {
+                if !known.contains_key(&entry) {
+                    tracing::debug!(name = ?entry.0, %error, "an input device can't be read");
+                }
+                known.insert(entry, false);
+            }
         }
     }
     files

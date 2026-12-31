@@ -61,8 +61,8 @@ impl Workspace {
     }
 
     /// What `check-project` warns about.
-    pub fn mistakes(&self, project: Project) -> Result<Vec<Error>, commands::Error> {
-        names::check(project, self.find_uses)
+    pub fn mistakes(&self, folder: &str, project: Project) -> Result<Vec<Error>, commands::Error> {
+        names::check(project, &self.find_files(folder)?, self.find_uses)
     }
 }
 

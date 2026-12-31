@@ -4,7 +4,7 @@
 //! Shows a single model, to look at it from all sides.
 
 use crate::scene::{create_texture, transparency};
-use assets::{Model, Skin};
+use assets::{Mesh, Model, Point, Skin};
 use glam::{Mat4, Vec3};
 use render_api::*;
 
@@ -22,9 +22,40 @@ pub fn still(model: &Model) -> Vec<Mat4> {
     vec![Mat4::IDENTITY; bones]
 }
 
+fn vertices(mesh: &Mesh, points: &[Point]) -> Vec<ModelVertex> {
+    // The list is empty without a skeleton.
+    let skins = mesh.skins.iter().copied();
+    let skins = skins.chain(std::iter::repeat(Skin::one(0)));
+    let vertices = points.iter().zip(skins);
+    let vertices = vertices.map(|(point, skin)| ModelVertex {
+        position: point.position,
+        normal: point.normal,
+        uv: point.uv,
+        bones: skin.bones,
+        weights: skin.weights,
+    });
+    vertices.collect()
+}
+
+/// For each mesh, what `Draw::vertices` needs while its shapes show this much, from
+/// `Pose::shapes`. Those that look as at rest have none.
+pub fn shaped(model: &Model, shapes: &[f32]) -> Vec<Vec<ModelVertex>> {
+    let rest = model.skeleton.iter().flat_map(|skeleton| &skeleton.shapes);
+    let differs: Vec<_> = rest.zip(shapes).map(|(s, now)| s.rest != *now).collect();
+    let meshes = model.meshes.iter().map(|mesh| {
+        let mut offsets = mesh.shapes.iter().zip(&differs);
+        match offsets.any(|(offsets, differs)| *differs && !offsets.is_empty()) {
+            true => vertices(mesh, &mesh.shaped(shapes)),
+            false => Vec::new(),
+        }
+    });
+    meshes.collect()
+}
+
 /// Hands a model to the renderer, in a simple light that stays the same wherever
 /// the camera is. `bones` are from `still` or `Skeleton::matrices`. To show it
-/// again with others or somewhere else, change them in what this returns.
+/// again with others or somewhere else, change them in what this returns. Its shapes
+/// show as much as at rest, unless `vertices` are those from `shaped`.
 pub fn draws<'a>(
     renderer: &mut dyn Renderer,
     model: &Model,
@@ -39,19 +70,10 @@ pub fn draws<'a>(
     let textures = model.textures.iter();
     let textures = textures.map(|texture| create_texture(renderer, texture));
     let textures = textures.collect::<Result<Vec<_>, _>>()?;
+    let skeleton = model.skeleton.as_ref();
+    let shapes = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_shapes());
     let meshes = model.meshes.iter().map(|mesh| {
-        // The list is empty without a skeleton.
-        let skins = mesh.skins.iter().copied();
-        let skins = skins.chain(std::iter::repeat(Skin::one(0)));
-        let vertices = mesh.points.iter().zip(skins);
-        let vertices = vertices.map(|(point, skin)| ModelVertex {
-            position: point.position,
-            normal: point.normal,
-            uv: point.uv,
-            bones: skin.bones,
-            weights: skin.weights,
-        });
-        let vertices: Vec<_> = vertices.collect();
+        let vertices = vertices(mesh, &mesh.shaped(&shapes));
         let mesh_id = renderer.create_model_mesh(&ModelMeshData {
             vertices: &vertices,
             indices: mesh.triangles.as_flattened(),
@@ -66,6 +88,7 @@ pub fn draws<'a>(
             },
             transform: Mat4::IDENTITY,
             bones,
+            vertices: &[],
         })
     });
     meshes.collect()

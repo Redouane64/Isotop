@@ -6,8 +6,8 @@
 use crate::{Shape, Target};
 use animations::{Act, Acts, AnimationSet};
 use assets::{
-    Animation, Asset, Attachment, Bone, Importers, Model, Skeleton, Skin, Texture, Track,
-    Transform, Values,
+    Animation, Asset, Attachment, Bone, Event, Importers, Model, Offset, ShapeTrack, Skeleton,
+    Skin, Texture, Track, Transform, Values,
 };
 use game_client::item_file::ItemPlace;
 use game_shared::Figure;
@@ -26,7 +26,8 @@ const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MA
 /// Two triangles with every attribute, in a stretched, mirrored and turned object
 /// inside another, and one without indices, normals or a material. Then a rig: a
 /// triangle that follows two bones in a turned object, with an animation of both.
-const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
+/// The triangles without normals and those of the rig also have shape keys.
+const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 } } } , "scene" : 0 ,
 "scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
 "nodes" : [
 { "children" : [ 1 ] , "translation" : [ 1 , 2 , 3 ] , "rotation" : [ 0 , 1 , 0 , 1 ] } ,
@@ -41,14 +42,18 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
 "animations" : [ { "name" : "walk" , "channels" : [
 { "sampler" : 0 , "target" : { "node" : 5 , "path" : "rotation" } } ,
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "translation" } } ,
-{ "sampler" : 1 , "target" : { "node" : 4 , "path" : "scale" } } ] , "samplers" : [
+{ "sampler" : 1 , "target" : { "node" : 4 , "path" : "scale" } } ,
+{ "sampler" : 2 , "target" : { "node" : 6 , "path" : "weights" } } ] , "samplers" : [
 { "input" : 7 , "output" : 8 , "interpolation" : "LINEAR" } ,
-{ "input" : 7 , "output" : 9 , "interpolation" : "STEP" } ] } ] ,
+{ "input" : 7 , "output" : 9 , "interpolation" : "STEP" } ,
+{ "input" : 7 , "output" : 12 } ] ,
+"extras" : { "isotope" : { "repeats" : true , "events" : [ { "at" : 0.5 , "name" : "step" } ] } } } ] ,
 "meshes" : [
 { "primitives" : [ { "attributes" : { "POSITION" : 0 , "NORMAL" : 1 , "TEXCOORD_0" : 2 } , "indices" : 3 , "material" : 0 , "mode" : 4 } ,
 { "attributes" : { "POSITION" : 0 , "TEXCOORD_1" : 4 } , "indices" : 3 , "material" : 1 } ] } ,
-{ "primitives" : [ { "attributes" : { "POSITION" : 5 } } ] } ,
-{ "primitives" : [ { "attributes" : { "POSITION" : 5 , "JOINTS_0" : 10 , "WEIGHTS_0" : 11 } } ] } ] ,
+{ "primitives" : [ { "attributes" : { "POSITION" : 5 } , "targets" : [ { "POSITION" : 13 } ] } ] , "weights" : [ 0.5 ] } ,
+{ "primitives" : [ { "attributes" : { "POSITION" : 5 , "JOINTS_0" : 10 , "WEIGHTS_0" : 11 } , "targets" : [ { "POSITION" : 13 , "NORMAL" : 14 } , { "NORMAL" : 13 } ] } ] ,
+"weights" : [ 0 , 1 ] , "extras" : { "targetNames" : [ "smile" , "frown" ] } } ] ,
 "materials" : [
 { "name" : "Paint.001" , "alphaMode" : "BLEND" , "pbrMetallicRoughness" : { "baseColorFactor" : [ 1 , 0.5 , 0 , 0.5 ] , "baseColorTexture" : { "index" : 0 } } } ,
 { "alphaMode" : "MASK" , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
@@ -66,7 +71,10 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" } , "scene" : 0 ,
 { "bufferView" : 3 , "byteOffset" : 136 , "componentType" : 5126 , "count" : 2 , "type" : "VEC4" } ,
 { "bufferView" : 3 , "byteOffset" : 168 , "componentType" : 5126 , "count" : 2 , "type" : "VEC3" } ,
 { "bufferView" : 3 , "byteOffset" : 192 , "componentType" : 5121 , "count" : 3 , "type" : "VEC4" } ,
-{ "bufferView" : 3 , "byteOffset" : 204 , "componentType" : 5121 , "normalized" : true , "count" : 3 , "type" : "VEC4" } ] ,
+{ "bufferView" : 3 , "byteOffset" : 204 , "componentType" : 5121 , "normalized" : true , "count" : 3 , "type" : "VEC4" } ,
+{ "bufferView" : 3 , "byteOffset" : 128 , "componentType" : 5126 , "count" : 4 , "type" : "SCALAR" } ,
+{ "componentType" : 5126 , "count" : 3 , "type" : "VEC3" , "sparse" : { "count" : 2 , "indices" : { "bufferView" : 1 , "componentType" : 5123 } , "values" : { "bufferView" : 3 , "byteOffset" : 168 } } } ,
+{ "bufferView" : 3 , "byteOffset" : 168 , "componentType" : 5126 , "count" : 3 , "type" : "VEC3" } ] ,
 "bufferViews" : [
 { "buffer" : 0 , "byteOffset" : 0 , "byteLength" : 128 , "byteStride" : 32 } ,
 { "buffer" : 0 , "byteOffset" : 128 , "byteLength" : 12 } ,
@@ -137,6 +145,9 @@ fn import(file: &[u8]) -> bool {
         };
     }
     IMPORTERS.with(|importers| reduce(file, importers));
+    if let Some(mark) = model_gltf::mark(file) {
+        assert!(mark.source.len() <= file.len());
+    }
     match IMPORTERS.with(|importers| model_gltf::import(file, importers)) {
         Ok(model) => {
             check(&model);
@@ -164,7 +175,7 @@ fn reduce(file: &[u8], importers: &Importers) {
         check(&reduced);
         assert!(reduced.triangles() <= triangles);
         // It can refuse a skeleton that is only just allowed.
-        if let Ok(read) = model_gltf::import(&model_gltf::write(&reduced), importers) {
+        if let Ok(read) = model_gltf::import(&model_gltf::write(&reduced, None), importers) {
             assert_eq!(read.triangles(), reduced.triangles());
         }
     }
@@ -203,15 +214,20 @@ fn check(model: &Model) {
             for attachment in &skeleton.attachments {
                 assert!(pose.attachment(skeleton, &attachment.name).is_some());
             }
-            let bones = pose.matrices(skeleton);
+            let (bones, shapes) = (pose.matrices(skeleton), pose.shapes());
+            assert!(shapes.iter().all(|weight| weight.abs() <= 10.0));
             for mesh in &model.meshes {
-                assert_eq!(mesh.bent(&bones).len(), mesh.points.len());
+                assert_eq!(mesh.bent(&bones, shapes).len(), mesh.points.len());
+                for point in mesh.shaped(shapes) {
+                    let normal = Vec3::from(point.normal).length();
+                    assert!((normal - 1.0).abs() < 0.02);
+                }
             }
         }
     }
 }
 
-/// The placeholder on two bones, with an animation.
+/// The placeholder on two bones and with a shape key, with an animation.
 fn moving() -> Model {
     let mut model = Model::placeholder();
     model.limit(4);
@@ -236,7 +252,22 @@ fn moving() -> Model {
         bones: vec![bone("low", None), bone("high", Some(0))],
         animations: vec![Animation {
             name: "walk".into(),
+            repeats: true,
+            events: vec![Event {
+                at: 0.5,
+                name: "step".into(),
+            }],
             tracks,
+            shapes: vec![ShapeTrack {
+                shape: 0,
+                step: false,
+                times: vec![0.0, 1.0],
+                weights: vec![0.0, 1.0],
+            }],
+        }],
+        shapes: vec![assets::Shape {
+            name: "smile".into(),
+            rest: 0.5,
         }],
         attachments: vec![Attachment {
             name: "hand".into(),
@@ -246,6 +277,11 @@ fn moving() -> Model {
     });
     for mesh in &mut model.meshes {
         mesh.skins = vec![Skin::one(1); mesh.points.len()];
+        mesh.shapes = vec![vec![Offset {
+            point: 3,
+            position: [0.0, 0.0, 1.0],
+            normal: [1.0, 0.0, 0.0],
+        }]];
     }
     model
 }
@@ -257,6 +293,7 @@ pub const GLTF: Target = Target {
         "model_gltf::import_source",
         "model_gltf::file::File::read",
         "model_gltf::skeleton::Weights::skin",
+        "model_gltf::file::mark",
     ],
     shape: Shape::Packet,
     seeds: || vec![glb(description().as_bytes(), &data())],
@@ -318,6 +355,9 @@ pub const GLTF_DESCRIPTION: Target = Target {
         "\"MAT4\"",
         "\"targets\"",
         "\"sparse\"",
+        "\"isotope\"",
+        "\"events\"",
+        "\"targetNames\"",
         "\"uri\"",
         "\"children\"",
         "\"mesh\"",

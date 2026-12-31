@@ -32,7 +32,6 @@ pub mod view;
 pub mod views;
 mod water;
 
-use animations::Look;
 use assets::Assets;
 use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
@@ -275,7 +274,7 @@ impl Client {
         let load_map = self.load_map.clone();
         let load_map: LoadMap = Box::new(move |name| load_map(name));
         let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
-        session.set_animations(Look::load(&self.assets).animations);
+        // What the players look like is known once the scene is there.
         session.set_weapons(game.weapons);
         self.end_game();
         self.game = Some(Present {
@@ -810,6 +809,8 @@ impl Client {
         };
         if let Some(scene) = &mut game.scene {
             scene.refresh(renderer.as_mut(), &self.assets)?;
+            // Both have to mean the same by the number of an action.
+            game.session.set_animations(scene.animations());
         }
         self.sounds.refresh()?;
         if self.font.refresh() {

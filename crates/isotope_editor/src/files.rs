@@ -446,7 +446,7 @@ fn mistakes(
     };
     // Two scripts could define the same thing.
     let mut all = maps.entity_types(&mut registry).1;
-    all.extend(workspace.mistakes(project)?);
+    all.extend(workspace.mistakes(folder, project)?);
     let in_folder = |error: project::Error| error.inside(folder);
     Ok(Mistakes {
         opens: true,

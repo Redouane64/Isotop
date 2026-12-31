@@ -965,12 +965,25 @@ fn player_and_machine_settings_have_their_own_files() {
         "mouse_sensitivity = 5\nuse_hint = false\n[volume]\nmusic = 0",
     )
     .unwrap();
-    fs::write(temp.join("machine.toml"), "renderer = \"soft\"").unwrap();
+    let program = if cfg!(windows) {
+        r"C:\blender.exe"
+    } else {
+        "/opt/blender"
+    };
+    let text = format!("renderer = \"soft\"\nblender = '{program}'");
+    fs::write(temp.join("machine.toml"), text).unwrap();
     let (player, machine) = load_both();
     assert_eq!((player.mouse_sensitivity, player.use_hint), (5.0, false));
     assert_eq!((player.volume.music, player.volume.effects), (0.0, 1.0));
     assert!(PlayerSettings::default().use_hint);
     assert_eq!(machine.renderer.as_deref(), Some("soft"));
+    assert_eq!(machine.blender.as_deref(), Some(program));
+    // It could be a program in the folder of a stranger's project.
+    for path in ["blender", "./blender", "../blender", ""] {
+        fs::write(temp.join("machine.toml"), format!("blender = '{path}'")).unwrap();
+        let error = load::<MachineSettings>(&temp).unwrap_err();
+        assert!(error.message.contains("expected a full path"), "{error}");
+    }
 
     for value in ["0", "21", "nan", "inf", "\"fast\""] {
         let text = format!("\nmouse_sensitivity = {value}");
@@ -983,7 +996,11 @@ fn player_and_machine_settings_have_their_own_files() {
         );
     }
     // Neither may come with a project.
-    for text in ["renderer = \"soft\"", "mouse_sensitivity = 5"] {
+    for text in [
+        "renderer = \"soft\"",
+        "blender = \"/opt/blender\"",
+        "mouse_sensitivity = 5",
+    ] {
         assert!(error_with(text).message.contains("unknown field"));
     }
 }

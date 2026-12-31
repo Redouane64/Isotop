@@ -30,6 +30,7 @@
 mod cache;
 mod engine_file;
 mod folder;
+mod follow;
 mod importer;
 mod live;
 mod loader;
@@ -40,6 +41,7 @@ mod name;
 mod playback;
 mod pose;
 mod rest;
+mod shapes;
 mod skeleton;
 mod sound;
 mod source;
@@ -47,6 +49,7 @@ mod texture;
 
 pub use cache::Cache;
 pub use folder::Folder;
+pub use follow::Live;
 pub use importer::{Importer, Importers};
 pub use live::{Assets, DERIVED, Handle, derived_file};
 pub use material::{Material, Transparency};
@@ -55,7 +58,8 @@ pub use model::{Mesh, Model, Point};
 pub use name::{Name, is_portable_name};
 pub use playback::{Clip, Playback, Playing};
 pub use pose::Pose;
-pub use skeleton::{Animation, Attachment, Bone, Skeleton, Skin, Track, Transform, Values};
+pub use shapes::{Offset, Shape, ShapeTrack};
+pub use skeleton::{Animation, Attachment, Bone, Event, Skeleton, Skin, Track, Transform, Values};
 pub use sound::Sound;
 pub use source::{
     Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file, too_large,

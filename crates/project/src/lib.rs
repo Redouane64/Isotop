@@ -47,7 +47,7 @@ pub use settings::{
 };
 pub use values::{
     Checked, FilePath, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number,
-    PicturePath, Rule, ShortName, ShortText, Version, number_within,
+    PicturePath, ProgramPath, Rule, ShortName, ShortText, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};

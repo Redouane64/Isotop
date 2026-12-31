@@ -25,6 +25,7 @@ animations.workspace = true
 asset_browser.workspace = true
 assets.workspace = true
 audio_api.workspace = true
+blender.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
 commands.workspace = true
@@ -78,6 +79,7 @@ script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 settings.workspace = true
+sha2.workspace = true
 shape_tools.workspace = true
 sound_wav.workspace = true
 texts.workspace = true

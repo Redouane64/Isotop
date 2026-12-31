@@ -11,7 +11,7 @@ fn import(file: &[u8]) -> Result<Model, Mistake> {
 
 /// Finds the point of Blender's model that each point of ours is, while nothing
 /// moves, and then looks how far both are apart in every animation.
-/// `tests/data/make.py` made both files.
+/// The scripts in `tests/data` made both files.
 #[track_caller]
 fn assert_as_in_blender(file: &[u8], expected: &str, frames: usize) -> Model {
     let model = import(file).unwrap();
@@ -22,7 +22,9 @@ fn assert_as_in_blender(file: &[u8], expected: &str, frames: usize) -> Model {
         points.into_iter().map(Vec3::from).collect()
     };
     let rest = points(&expected["rest"]);
-    let own = model.meshes.iter().flat_map(|mesh| &mesh.points);
+    let still = skeleton.pose(None, 0.0);
+    let meshes = model.meshes.iter();
+    let own = meshes.flat_map(|mesh| mesh.shaped(still.shapes()));
     let same = own.map(|point| {
         let near = |at: &Vec3| at.distance(point.position.into()) < 2e-5;
         rest.iter()
@@ -40,8 +42,10 @@ fn assert_as_in_blender(file: &[u8], expected: &str, frames: usize) -> Model {
         for (frame, at) in frames.as_object().unwrap() {
             let expected = points(at);
             let seconds = frame.parse::<f32>().unwrap() / 24.0;
-            let bones = skeleton.matrices(Some(animation), seconds);
-            let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones));
+            let pose = skeleton.pose(Some(animation), seconds);
+            let bones = pose.matrices(skeleton);
+            let meshes = model.meshes.iter();
+            let bent = meshes.flat_map(|mesh| mesh.bent(&bones, pose.shapes()));
             for (point, &same) in bent.zip(&same) {
                 let away = expected[same].distance(point.position.into());
                 assert!(away < 1e-4, "{name} is {away} m off at {frame}");
@@ -87,6 +91,22 @@ fn a_plant_bends_as_in_blender() {
     };
     assert_eq!(used("stem"), Some(4));
     assert_eq!(used("flower"), Some(1));
+}
+
+/// Shape keys of a face that also follows a bone, some of them in sparse lists, and
+/// of an eye that is there twice, once in a mirror. `tests/data/face.py` made it.
+#[test]
+fn a_face_moves_as_in_blender() {
+    let expected = include_str!("data/face.json");
+    let model = assert_as_in_blender(include_bytes!("data/face.glb"), expected, 6);
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let mut shapes: Vec<_> = skeleton.shapes.iter().map(|s| s.name.as_str()).collect();
+    shapes.sort_unstable();
+    assert_eq!(shapes, ["blink", "frown", "smile", "wide"]);
+    // The animation doesn't change `wide`, which shows a little all the time.
+    let wide = skeleton.shapes.iter().find(|s| s.name == "wide").unwrap();
+    assert_eq!(wide.rest, 0.25);
+    assert_eq!(skeleton.animations[0].shapes.len(), 3);
 }
 
 /// A file whose numbers are each in a view of their own.
@@ -210,7 +230,7 @@ fn glb(description: &Value, data: &[u8]) -> Vec<u8> {
 fn assert_corners(model: &Model, seconds: f32, expected: [[f32; 3]; 3]) {
     let skeleton = model.skeleton.as_ref().unwrap();
     let bones = skeleton.matrices(skeleton.animations.first(), seconds);
-    let points = model.meshes[0].bent(&bones);
+    let points = model.meshes[0].bent(&bones, &[]);
     for (point, expected) in points.iter().zip(expected) {
         let away = Vec3::from(point.position).distance(expected.into());
         assert!(away < 1e-4, "{points:?}");
@@ -289,7 +309,7 @@ fn empties_on_bones_become_attachment_points() {
     let found: Vec<_> = found.map(|a| (a.name.as_str(), a.bone)).collect();
     assert_eq!(found, [("holder", 1), ("hand", 1)]);
     // 1.5 m along a bone that has turned by 90 degrees and is 2 m high.
-    let written = model_gltf::write(&model);
+    let written = model_gltf::write(&model, None);
     let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let again = model_gltf::import(&written, &modules.take().unwrap()).unwrap();
     for skeleton in [skeleton, again.skeleton.as_ref().unwrap()] {
@@ -341,7 +361,7 @@ fn broken_skeletons_are_refused_with_a_reason() {
         (
             format!("{channel}/target/path"),
             json!("weights"),
-            "shape keys",
+            "shape keys that nothing",
         ),
         (format!("{channel}/target/path"), json!("pointer"), "a type"),
         (format!("{channel}/sampler"), json!(1), "a type"),

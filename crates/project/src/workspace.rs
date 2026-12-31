@@ -47,7 +47,7 @@ impl Workspace {
             folder,
             project: None,
             modules,
-            find_uses: |_| Ok(Uses::default()),
+            find_uses: |_, _| Ok(Uses::default()),
             find_packages: Box::new(packages::none),
         }
     }
@@ -57,7 +57,8 @@ impl Workspace {
         &self.folder
     }
 
-    /// `check-project` then also checks the names that this finds.
+    /// `check-project` then also checks the names that this finds, and reports its
+    /// mistakes.
     pub fn with_find_uses(mut self, find_uses: FindUses) -> Self {
         self.find_uses = find_uses;
         self

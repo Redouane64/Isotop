@@ -16,7 +16,7 @@ use controls::PlayerControls;
 use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
 use glam::Vec3;
-use hitboxes::Body;
+use hitboxes::Player;
 use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
@@ -354,17 +354,23 @@ pub struct Hosted<'a> {
 }
 
 /// A server for players on this computer, with everything that the modules and the
-/// project add. Also returns its address.
+/// project add. Also returns its address, and the assets, which someone has to keep so that
+/// the server follows a project's files.
 pub fn host(
     registry: &mut Registry,
     network: &dyn Network,
     maps: &Maps,
     game: Hosted,
-) -> Result<(Server, SocketAddr), Box<dyn Error>> {
+) -> Result<(Server, SocketAddr, Assets), Box<dyn Error>> {
     let (format, physics) = (registry.take()?, registry.take()?);
-    let assets = maps.assets(registry.take().unwrap_or_default());
+    let mut assets = maps.assets(registry.take().unwrap_or_default());
+    if maps.project.is_some() {
+        assets.watch()?;
+    }
     let (types, _) = maps.entity_types(registry);
-    serve(types, network, maps, (format, physics, &assets), game)
+    let loaded = (format, physics, &assets);
+    let (server, address) = serve(types, network, maps, loaded, game)?;
+    Ok((server, address, assets))
 }
 
 fn serve(
@@ -378,7 +384,7 @@ fn serve(
     let loaded = maps.load(format, physics, map)?;
     let players = game.max_players;
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
-    server.set_player_body(Body::load(assets));
+    server.follow_player(Player::follow(assets));
     server.set_weapons(maps.weapons().0);
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
     server.set_actions(controls.own().map(|name| name.to_string()));

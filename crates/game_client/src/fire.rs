@@ -65,6 +65,7 @@ impl Fire {
                     place + direction * reach * way,
                 ),
                 bones: &[],
+                vertices: &[],
             }
         })
     }

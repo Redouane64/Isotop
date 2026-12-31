@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
 use crate::values::{
-    FolderName, Line, MapPath, ModelPath, Number, PicturePath, ShortName, ShortText, Version,
-    number_within,
+    FolderName, Line, MapPath, ModelPath, Number, PicturePath, ProgramPath, ShortName, ShortText,
+    Version, number_within,
 };
 use crate::{Error, in_file, revision};
 
@@ -338,14 +338,16 @@ fn field_of_view<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::E
     number_within(deserializer, 50.0..=90.0)
 }
 
-/// What suits one computer. These may come to name programs to run, so they are
-/// never read from a project, which could come from a stranger.
+/// What suits one computer. These can name a program to run, so they are never
+/// read from a project, which could come from a stranger.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MachineSettings {
     /// The only renderer to use. Otherwise it is the first that works.
     pub renderer: Option<Line>,
     pub full_screen: bool,
+    /// The Blender to use, or its folder. Otherwise it is searched for.
+    pub blender: Option<ProgramPath>,
 }
 
 impl SettingsFile for MachineSettings {

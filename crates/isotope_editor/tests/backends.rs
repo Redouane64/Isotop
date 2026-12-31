@@ -367,6 +367,7 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
         transparency: assets::Transparency::None,
         points,
         skins,
+        shapes: Vec::new(),
         triangles: triangles.collect(),
     };
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
@@ -415,7 +416,7 @@ fn backends_bend_models_the_same() {
         let mut expected = model.clone();
         expected.skeleton = None;
         for mesh in &mut expected.meshes {
-            let points = mesh.bent(bones);
+            let points = mesh.bent(bones, &[]);
             mesh.points = points.iter().map(|p| p.moved(&transform)).collect();
             mesh.skins.clear();
         }
@@ -494,6 +495,81 @@ fn backends_draw_models_between_maps_the_same() {
     }
 }
 
+/// The points of a model as a renderer wants them, each moved by `change`.
+fn changed(model: &Model, change: impl Fn(&Point) -> Point) -> Vec<ModelVertex> {
+    let mesh = &model.meshes[0];
+    let vertices = mesh.points.iter().zip(&mesh.skins).map(|(point, skin)| {
+        let point = change(point);
+        ModelVertex {
+            position: point.position,
+            normal: point.normal,
+            uv: point.uv,
+            bones: skin.bones,
+            weights: skin.weights,
+        }
+    });
+    vertices.collect()
+}
+
+/// The point further from the axis of the column, or nearer to it.
+fn wider(point: &Point, by: f32) -> Point {
+    let [x, y, z] = point.position;
+    Point {
+        position: [x * by, y * by, z],
+        ..*point
+    }
+}
+
+#[test]
+fn backends_draw_vertices_of_a_draw_the_same() {
+    let (model, bones) = column(MAX_BONES as u8);
+    let (thin, thick) = (|p: &Point| wider(p, 0.4), |p: &Point| wider(p, 2.0));
+    let shapes = [changed(&model, thin), changed(&model, thick), Vec::new()];
+    // The same three shapes, each as a mesh of its own.
+    let with_points = |change: fn(&Point) -> Point| {
+        let mut model = model.clone();
+        let points = &mut model.meshes[0].points;
+        points.iter_mut().for_each(|p| *p = change(p));
+        model
+    };
+    let models = [with_points(thin), with_points(thick), model.clone()];
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, -0.1);
+    let place = |i: usize| Mat4::from_translation(Vec3::X * (i as f32 * 2.0 - 2.5));
+
+    let mut soft = open(Some("soft")).unwrap();
+    let mut picture = |models: [&Model; 3]| {
+        let draws = models.into_iter().enumerate().map(|(i, model)| Draw {
+            transform: place(i),
+            ..model::draws(soft.as_mut(), model, &bones).unwrap()[0]
+        });
+        let draws: Vec<_> = draws.collect();
+        draw(soft.as_mut(), view, &draws).unwrap();
+        soft.capture().unwrap()
+    };
+    let expected = picture([&models[0], &models[1], &models[2]]);
+    let unchanged = picture([&model; 3]);
+    let percent = difference(&expected, &unchanged);
+    assert!(percent > 2.0, "the shapes change only {percent}%");
+
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let one = model::draws(renderer.as_mut(), &model, &bones).unwrap()[0];
+        let mut check = |shapes: [&[ModelVertex]; 3], expected| {
+            let mut draws = [one; 3];
+            for (i, (draw, vertices)) in draws.iter_mut().zip(shapes).enumerate() {
+                draw.transform = place(i);
+                draw.vertices = vertices;
+            }
+            draw(renderer.as_mut(), view, &draws).unwrap();
+            let percent = difference(&renderer.capture().unwrap(), expected);
+            assert!(percent < 0.5, "{}: {percent:.3}% differs", backend.name);
+        };
+        check([&shapes[0], &shapes[1], &shapes[2]], &expected);
+        // Nothing of them stays for the next frame.
+        check([&[]; 3], &unchanged);
+    }
+}
+
 /// Mesa can pretend to be as old as the oldest OpenGL we support. Other drivers
 /// ignore this.
 #[test]
@@ -505,6 +581,7 @@ fn models_water_and_sky_work_with_opengl_3_1() {
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",
             "backends_draw_the_sky_the_same_behind_everything",
+            "backends_draw_vertices_of_a_draw_the_same",
             "backends_draw_water_the_same_from_above_and_below",
             "glass_and_water_mix_in_the_right_order",
         ])
@@ -1047,23 +1124,34 @@ fn backends_reject_bad_data_and_stale_ids() {
             light,
         };
         let bones = [Mat4::IDENTITY; MAX_BONES + 1];
-        let mut try_draw = |material, bones| {
+        let far = ModelVertex {
+            bones: [0, 3, 0, 0],
+            ..v
+        };
+        let (own, own_far) = ([v; 4], [v, v, far]);
+        let mut try_draw = |material, bones, vertices| {
             let transform = Mat4::IDENTITY;
             let one = Draw {
                 mesh,
                 material,
                 transform,
                 bones,
+                vertices,
             };
             draw(r.as_mut(), inside(), &[one])
         };
         // The mesh follows its third bone.
-        try_draw(material, &bones[..3]).unwrap();
-        try_draw(material, &bones[..MAX_BONES]).unwrap();
+        try_draw(material, &bones[..3], &[]).unwrap();
+        try_draw(material, &bones[..MAX_BONES], &[]).unwrap();
+        try_draw(material, &bones[..3], &own[..3]).unwrap();
+        try_draw(material, &bones[..4], &own_far).unwrap();
         for bad in [
-            try_draw(material, &bones[..2]),
-            try_draw(material, &bones),
-            try_draw(Material::Unlit { albedo }, &bones[..3]),
+            try_draw(material, &bones[..2], &[]),
+            try_draw(material, &bones, &[]),
+            try_draw(Material::Unlit { albedo }, &bones[..3], &[]),
+            try_draw(material, &bones[..3], &own[..2]),
+            try_draw(material, &bones[..3], &own),
+            try_draw(material, &bones[..3], &own_far),
         ] {
             assert!(matches!(bad, Err(RenderError::InvalidData(_))));
         }
@@ -1099,14 +1187,21 @@ fn backends_reject_bad_data_and_stale_ids() {
         let result = draw(r.as_mut(), inside(), &draws);
         assert!(matches!(result, Err(RenderError::UnknownMesh(m)) if m == mesh));
 
-        // A map's mesh has no bones, so it can't have a model's material.
-        let wrong = Draw {
+        // A map's mesh has no bones, so it can't have a model's material or
+        // vertices.
+        let wrong_material = Draw {
             material,
             bones: &bones[..1],
             ..draws[1]
         };
-        let result = draw(r.as_mut(), inside(), &[wrong]);
-        assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        let wrong_vertices = Draw {
+            vertices: &[v; 3],
+            ..draws[1]
+        };
+        for wrong in [wrong_material, wrong_vertices] {
+            let result = draw(r.as_mut(), inside(), &[wrong]);
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
     }
 }
 
