@@ -220,6 +220,11 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to its format and to physics_api::check_spawns",
     ),
     (
+        "content::models::place_models",
+        "leaves the files to the importer and to assets::model::Model, which checks every \
+         point; what is made of them is tried with random points in map_api",
+    ),
+    (
         "isotope_editor::edit::read_version",
         "copies lines as they are",
     ),

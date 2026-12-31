@@ -1024,6 +1024,35 @@ fn a_machine_can_choose_its_renderer() {
 }
 
 #[test]
+fn a_player_starts_on_a_model_but_never_in_one() {
+    let agent = Agent::new("on-a-model");
+    agent.create_game();
+    let models = agent.0.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(models.join("drum.glb"), drum).unwrap();
+    let create = |map: &str, spawn: &str| {
+        let floor = "box min -9 -9 -1 max 9 9 0 texture tiles";
+        let lines = json!(["isotope-map 1", floor, "model drum at 3 0 0", spawn]);
+        let in_map = ["create-map", "--folder", "game", "--map", map, "--lines"];
+        agent.json(&[&in_map[..], &[&lines.to_string()]].concat())
+    };
+    let (code, error) = create("maps/in.map", "spawn at 3 0 0");
+    assert_eq!(code, 1, "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("stuck in a shape"), "{message}");
+    assert!(!agent.0.join("game/maps/in.map").exists());
+
+    let (code, made) = create("maps/on.map", "spawn at 3 0 1");
+    assert_eq!(code, 0, "{made}");
+    let on = ["run-game", "--folder", "game", "--map", "maps/on.map"];
+    let played = agent.done(&[&on[..], &["--moves", r#"[{ "seconds": 1 }]"#]].concat());
+    let height = played["after"][0]["position"][2].as_f64().unwrap();
+    assert!((height - 0.89).abs() < 0.02, "{played}");
+    assert_eq!(played["after"][0]["on_ground"], true);
+}
+
+#[test]
 fn a_model_can_be_looked_at() {
     let agent = Agent::new("model");
     agent.create_game();

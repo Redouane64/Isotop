@@ -5,7 +5,7 @@
 //! asked to change stays as it was written. `files` does the same for other texts.
 
 use crate::command_line::wrong;
-use crate::maps::maps_of;
+use crate::maps::{load_parts, maps_of};
 use commands::{Command, Context, Error};
 use map_api::MAX_FILE_BYTES;
 use project::{FileKind, Step, Workspace, revision};
@@ -414,10 +414,7 @@ fn check(context: &Context, folder: &str, map: &str, text: &str) -> Result<(), E
     if text.len() > MAX_FILE_BYTES {
         return Err(Error::failed("the map would be too large"));
     }
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    // A mistake in another file of the project must not keep anyone from changing its
-    // maps. Then nobody knows its models.
-    let maps = maps_of(context, Some(folder)).unwrap_or_default();
+    let (maps, mut registry) = load_parts(context, Some(folder))?;
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;
     let assets = maps.assets(registry.take().unwrap_or_default());
