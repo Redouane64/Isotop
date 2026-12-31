@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What players hear when logic on the server plays a sound by its name.
+//! What players hear when logic on the server plays a sound by its name, or their weapon
+//! fires.
 
 use assets::{Assets, Folder};
 use audio_api::*;
@@ -9,11 +10,13 @@ use game_client::{Client, Config};
 use glam::Vec3;
 use isotope_game::local_server;
 use net_api::Network as _;
-use platform_api::{Platform, WindowOptions};
+use platform_api::{Event, MouseButton, Platform, WindowOptions};
 use platform_test::Scripted;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use weapons::Weapon;
 use world::{EntityType, EntityTypes, Sound};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -86,14 +89,45 @@ fn siren() -> EntityType {
 
 /// What one player hears in a bit more than three seconds.
 fn listen(map: &'static [u8]) -> Recording {
+    // Until shortly after the third second.
+    play(map, Duration::ZERO, 200, 1, &[])
+}
+
+/// Gives everyone a pistol.
+fn armory() -> EntityType {
+    EntityType::new("armory", "").logic(|world, _| {
+        let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
+        for player in players {
+            if world.weapon(player).is_none() {
+                world.arm(player, Some("pistol"))?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Packets take this long in each direction. `events` come before the picture with that
+/// number, and there are so many for each tick.
+fn play(
+    map: &'static [u8],
+    delay: Duration,
+    ticks: u32,
+    pictures: u32,
+    events: &[(u32, Event)],
+) -> Recording {
     let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
     let mut types: EntityTypes = registry.take().unwrap();
     types.register(siren()).unwrap();
+    types.register(armory()).unwrap();
+    let pistol = b"kind = \"bullets\"\nmodel = \"pistol\"\nsounds.fire = \"break-glass\"";
+    let pistol = Weapon::read(pistol, 60).unwrap();
+    let weapons = BTreeMap::from([("pistol".to_string(), pistol)]);
 
     let map = move || (map_text::parse(map).unwrap(), 1);
-    let network = net_memory::Network::default();
+    let network = net_memory::Network::with_faults(delay, 0);
     let physics = physics_classic::BACKEND;
     let (mut server, address) = local_server(&network, physics, types, "test", map(), 1).unwrap();
+    server.set_weapons(weapons.clone());
     let any = ([127, 0, 0, 1], 0).into();
     let transport = network.open(any).unwrap();
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
@@ -102,6 +136,7 @@ fn listen(map: &'static [u8]) -> Recording {
     let importers = registry.take().unwrap();
     let assets = Assets::new(vec![Box::new(folder)], importers, None);
     let recording = Arc::new(Mutex::new(Recording::default()));
+    let mut last = Duration::ZERO;
     let mut client = Client::new(Config {
         transport,
         server: address,
@@ -112,19 +147,21 @@ fn listen(map: &'static [u8]) -> Recording {
         audio: Box::new(Recorder(recording.clone())),
         music: registry.take().unwrap(),
         companion: Some(Box::new(move |now| {
-            network.advance(TICK);
+            // Time stands still while the map loads.
+            network.advance(now.saturating_sub(last));
+            last = now;
             server.update(now);
         })),
         mouse_sensitivity: 1.0,
         use_hint: true,
+        weapons,
         cameras: Default::default(),
     })
     .unwrap();
     let platform = Scripted {
-        frame_time: TICK,
-        // Until shortly after the third second.
-        frames: 200,
-        events: vec![],
+        frame_time: TICK / pictures,
+        frames: ticks * pictures,
+        events: events.to_vec(),
         scale: 1.0,
     };
     let window = WindowOptions {
@@ -193,4 +230,34 @@ box min -9 -9 -1 max 9 9 0 texture concrete
 entity music track nothing",
     );
     assert_eq!((recording.music, recording.stopped), (vec![], 0));
+}
+
+#[test]
+fn a_short_click_fires_at_once() {
+    const YARD: &[u8] = b"isotope-map 1
+spawn at 0 0 0
+box min -9 -9 -1 max 9 9 0 texture concrete
+entity armory";
+    let button = |pressed| Event::MouseButton {
+        button: MouseButton::Left,
+        pressed,
+    };
+    // The button is up again before the next picture, and not every picture has a tick.
+    for pictures in [1, 4] {
+        // The first click only lets the player look around.
+        let clicks = [60, 63].map(|tick| [true, false].map(|p| (tick * pictures, button(p))));
+        let clicks = clicks.concat();
+        // Two ticks later, the server can't know yet, and much later it does.
+        for ticks in [65, 120] {
+            let recording = play(YARD, Duration::from_millis(50), ticks, pictures, &clicks);
+            // The last file that the game read.
+            let shot = *recording.lengths.last().unwrap();
+            let shots = recording
+                .played
+                .iter()
+                .filter(|(length, _)| *length == shot);
+            assert_eq!(shots.count(), 1, "{pictures} {ticks}");
+            assert_eq!(recording.played.len(), 1);
+        }
+    }
 }

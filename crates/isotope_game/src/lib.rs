@@ -88,6 +88,7 @@ pub fn start(
         assets.watch()?;
     }
     let cameras = cameras(registry, &options.maps)?;
+    let weapons = options.maps.weapons().0;
     let maps = Rc::new(options.maps);
     let mut companion: Option<Companion> = None;
     let (transport, server) = if let Some(connect) = &options.connect {
@@ -118,7 +119,7 @@ pub fn start(
         let (mut local, address) =
             local_server(network.as_ref(), physics, entity_types, map, loaded, 1)?;
         local.set_player_body(hitboxes::Body::load(&assets));
-        local.set_weapons(maps.weapons().0);
+        local.set_weapons(weapons.clone());
         companion = Some(Box::new(move |now| {
             local.update(now);
         }));
@@ -140,6 +141,7 @@ pub fn start(
         companion,
         mouse_sensitivity: options.player.mouse_sensitivity as f32,
         use_hint: options.player.use_hint,
+        weapons,
         cameras,
     })?;
     Ok(client)

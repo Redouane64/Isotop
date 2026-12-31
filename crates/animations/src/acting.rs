@@ -44,6 +44,13 @@ impl Acts {
         }
     }
 
+    /// Gives the last one the number that the server chose for it.
+    pub fn renumber(&mut self, number: u8) {
+        if let Some((act, _)) = self.0.last_mut() {
+            act.number = number;
+        }
+    }
+
     pub fn last(&self) -> Option<(Act, f64)> {
         self.0.last().copied()
     }

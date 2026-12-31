@@ -5,6 +5,7 @@
 //! picture. It only knows interfaces; the program hands it the modules.
 
 mod air;
+mod arms;
 mod cameras;
 pub mod effects;
 mod fire;
@@ -47,7 +48,7 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use scene::{Figure, Scene};
 use session::Session;
 use sounds::Sounds;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
@@ -56,6 +57,7 @@ use std::time::Duration;
 use ui::{Font, Ui};
 use view::View;
 use views::DebugView;
+use weapons::Weapon;
 
 pub use views::crosshair;
 
@@ -95,6 +97,9 @@ pub struct Config {
     pub mouse_sensitivity: f32,
     /// Shows when something can be used.
     pub use_hint: bool,
+    /// Those of the project, by name. The player hears their own weapon at once if it is
+    /// among them, and otherwise when the server says so.
+    pub weapons: BTreeMap<String, Weapon>,
     /// Those that the player can choose from. The game starts with the first.
     pub cameras: Cameras,
 }
@@ -121,6 +126,8 @@ pub struct Client {
     held: HashSet<Key>,
     /// The left mouse button is held.
     fires: bool,
+    /// It was pressed, and no command has said so yet.
+    clicked: bool,
     looking: bool,
     mouse_speed: f32,
     use_hint: bool,
@@ -141,6 +148,7 @@ impl Client {
             config.load_map,
         )?;
         session.set_animations(Look::load(&config.assets).animations);
+        session.set_weapons(config.weapons);
         Ok(Self {
             sounds: Sounds::new(config.audio, config.music, &config.assets)?,
             assets: Arc::new(config.assets),
@@ -161,6 +169,7 @@ impl Client {
             hands: Hands::default(),
             held: HashSet::new(),
             fires: false,
+            clicked: false,
             looking: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             use_hint: config.use_hint,
@@ -222,7 +231,7 @@ impl Client {
             jump: held(Key::Space),
             duck: held(Key::Control),
             use_key: held(USE_KEY),
-            fire: self.scene.is_some() && self.fires,
+            fire: self.scene.is_some() && (self.fires || self.clicked),
             reload: held(RELOAD_KEY),
         };
         let aims = command.use_key || command.fire && self.session.weapon().is_some();
@@ -335,7 +344,10 @@ impl App for Client {
             Event::MouseButton {
                 button: MouseButton::Left,
                 pressed,
-            } => self.fires = pressed,
+            } => {
+                self.fires = pressed;
+                self.clicked |= pressed;
+            }
             Event::MouseButton { .. }
             | Event::PointerMoved { .. }
             | Event::Scrolled { .. }
@@ -351,6 +363,7 @@ impl App for Client {
             Event::FocusLost => {
                 self.held.clear();
                 self.fires = false;
+                self.clicked = false;
                 if self.looking {
                     self.look(window, false);
                 }
@@ -367,7 +380,11 @@ impl App for Client {
         if let Some(companion) = &mut self.companion {
             companion(now);
         }
+        let last = self.session.last_command();
         self.session.update(now, self.command())?;
+        if self.session.last_command() != last || self.session.is_waiting(now) {
+            self.clicked = false;
+        }
         self.load(window)?;
         let seen = self.see(now);
         let Some(renderer) = &mut self.renderer else {

@@ -189,6 +189,8 @@ pub fn to_client() -> Vec<ToClient> {
                 },
                 tick: 5,
                 player: 1,
+                arming: 1,
+                threw: false,
             }),
         },
     };
@@ -200,6 +202,16 @@ pub fn to_client() -> Vec<ToClient> {
             map: "room".into(),
             checksum: 0,
             yaw: 0.5,
+        },
+        // Before the snapshots, so that a client goes on with the weapon in them.
+        ToClient::Items {
+            session: 5,
+            tick: 6,
+            items: vec![
+                (YOU, Item::new("pistol").unwrap()),
+                (1, Item::new("wrench").unwrap()),
+            ],
+            weapon: Some(("pistol".into(), 1)),
         },
         snapshot(2, 0),
         snapshot(4, 2),
@@ -214,6 +226,7 @@ pub fn to_client() -> Vec<ToClient> {
                 .map(|number| Played {
                     tick: 6,
                     number,
+                    command: Some(number.into()).filter(|command| *command != 0),
                     sound: Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
                 })
                 .collect(),

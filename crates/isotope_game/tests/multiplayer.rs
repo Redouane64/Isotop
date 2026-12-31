@@ -586,6 +586,7 @@ fn play_with(
         })),
         mouse_sensitivity,
         use_hint: true,
+        weapons: Default::default(),
         cameras: Default::default(),
     })
     .unwrap();
@@ -737,6 +738,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         })),
         mouse_sensitivity: 3.0,
         use_hint: true,
+        weapons: Default::default(),
         cameras: Default::default(),
     })
     .unwrap()
