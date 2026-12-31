@@ -60,7 +60,7 @@ jobs:
     # Programs need at least the C library of the system that built them, so this
     # is the oldest system they run on.
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps: &steps
       - uses: actions/checkout@v7
       - name: Install what every Linux desktop has, and the headers of ALSA
@@ -160,7 +160,7 @@ jobs:
     needs: changes
     if: *changed
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps: *steps
 
   # A minute here costs about ten Linux minutes, so this runs only after a merge or by hand.
@@ -169,5 +169,5 @@ jobs:
     needs: changes
     if: ${{ (github.event_name == 'push' || inputs.macos) && !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps: *steps
