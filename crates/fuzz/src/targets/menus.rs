@@ -14,7 +14,8 @@ use render_api::TextureId;
 use requests::Request;
 use ui::Ui;
 
-const LOOK: &str = "pauses = true
+const LOOK: &str = "like = 'a'
+pauses = true
 escape_closes = false
 music = 'a'
 [background]
@@ -62,6 +63,8 @@ parts = [
  { kind = 'picture', picture = 'a', height = 9 },
  { kind = 'space', height = 9 },
  { kind = 'progress', when = 'has save' },
+ { kind = 'space', height = 9, when = 'no save a' },
+ { kind = 'space', height = 9, when = 'trying settings' },
 ]
 ";
 
@@ -199,6 +202,10 @@ impl Context for Game {
             },
             _ => Setting::Switch(true),
         })
+    }
+
+    fn is_trying_settings(&self) -> bool {
+        true
     }
 
     fn action(&self, _: &str) -> Option<Action> {

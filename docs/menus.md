@@ -12,7 +12,7 @@ While a menu is open, the mouse is free, and nothing that someone presses reache
 
 Isotope reads the files again whenever the first menu opens, so you can change one while the game runs. One with a mistake is left out. The log says why, and `check-project` finds such mistakes, as well as names of missing files, settings and actions.
 
-This is a complete menu, `menus/pause.toml`:
+[A whole set](#start-from-the-example) is ready to use and to change. This is a single menu, `menus/pause.toml`:
 
     pauses = true
 
@@ -67,10 +67,45 @@ Sizes are in units. A screen has at least 480 x 270 of them, however small the w
 
 A mistake, such as a setting that this page doesn't name, is reported with its line and what belongs there.
 
+## Start from the example
+
+`examples/menus` is a small project with everything that a game for one player usually needs: a start menu, a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`.
+
+**To have your own copy,** which is best if you want to change much, copy these into your project: the folders `menus` and `controls`, `settings.toml`, and `view-scripts/clock.luau`, which one of the settings is for.
+
+**To use it as a package,** which leaves its files in one piece:
+
+```sh
+isotope-editor build-package --folder menus --output menus.package
+isotope-editor install-package --folder my-game --package menus.package
+```
+
+A package can't have a `settings.toml`, so copy that into your project, or add its table `[clock]` to yours. Without it, "Show a clock" can't be chosen, and the log has a mistake from the clock. `check-project` doesn't warn about that, because it leaves out what is inside packages.
+
+**In both cases,** say in your `isotope.toml` that your game uses them:
+
+```toml
+start_menu = "main"            # above the first [table]
+
+[play]
+pause_menu = "pause"
+loading_menu = "loading"
+controls = "usual"
+```
+
+Then make them your own:
+
+- `menus/main.toml` has the name of the game, and the look of all of them, because the others are [`like`](#the-screen) it.
+- To change a menu of the package, make your own file with the same name, such as `menus/credits.toml`. It takes the place of the other.
+- To leave out a menu, delete the button that opens it, and the file.
+
+`examples/test-level` shows another way: a single pause menu of large words, which saves and loads without other menus, and no start menu.
+
 ## The screen
 
 | Setting | Value | Without it |
 |---|---|---|
+| `like` | The name of another menu, which gives this one its `background`, `sounds`, `style` and `question`. What the menu has itself takes the place of the whole table. The other one can be `like` a third, and so on, up to 8. | |
 | `pauses` | Whether the game and its sounds stand still while the menu is open, also behind other menus opened from it. Only possible for someone who plays alone. | `false` |
 | `escape_closes` | Whether Escape, or the right button of a controller, goes back to the menu before | `true` |
 | `music` | A file in the folder `music`, without the ending. It also plays in menus opened from this one, unless they have their own. The music of the game waits meanwhile. | |
@@ -151,6 +186,14 @@ In the list of saved games, `load`, `save` and `delete` without a name are for t
     no = "Keep"
     empty = "Nothing is saved yet."
 
+A button for a new one needs a name. This one is only there until that name is taken, and the list with `does = "save"` can then replace it:
+
+    [[panels.parts]]
+    kind = "button"
+    text = "Save in the first place"
+    does = "save first"
+    when = "no save first"
+
 ## Only sometimes
 
 `when` shows a panel or a part only when something is so. `enabled_when` always shows a part, but lets people choose it only then.
@@ -159,8 +202,10 @@ In the list of saved games, `load`, `save` and `delete` without a name are for t
 |---|---|
 | `"playing"` | A game runs behind the menu |
 | `"not playing"` | None does |
-| `"has save"` | There is a saved game |
+| `"has save"`, `"no save"` | There is a saved game, or none |
+| `"has save NAME"`, `"no save NAME"` | The same for the one with this name |
 | `"alone"` | A game runs, nobody else is in it, and nobody can join |
+| `"trying settings"` | A setting is only [being tried out](settings.md#settings-that-are-tried-out-first). This is for the button that keeps it. |
 
 ## Style
 

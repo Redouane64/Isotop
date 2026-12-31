@@ -1,0 +1,75 @@
+# What players can do, and with which keys. The left stick also moves, and the right one
+# looks around.
+# https://github.com/Redouane64/Isotop/blob/main/docs/controls.md explains this file.
+
+[forward]
+label = "Forward"
+keys = ["W", "controller up"]
+does = "forward"
+
+[back]
+label = "Back"
+keys = ["S", "controller down"]
+does = "back"
+
+[left]
+label = "Left"
+keys = ["A", "controller left"]
+does = "left"
+
+[right]
+label = "Right"
+keys = ["D", "controller right"]
+does = "right"
+
+[walk]
+label = "Walk slowly"
+keys = ["Shift", "controller left shoulder"]
+does = "walk"
+
+[jump]
+label = "Jump"
+keys = ["Space", "controller south"]
+does = "jump"
+
+[duck]
+label = "Duck"
+keys = ["Control", "controller east"]
+does = "duck"
+
+[use]
+label = "Use"
+keys = ["E", "controller west"]
+does = "use"
+
+[fire]
+label = "Fire"
+keys = ["mouse left", "controller right trigger"]
+does = "fire"
+
+[reload]
+label = "Reload"
+keys = ["R", "controller north"]
+does = "reload"
+
+[next-camera]
+label = "Change the camera"
+keys = ["V", "controller right stick"]
+does = "next-camera"
+
+[quick-save]
+label = "Quick save"
+keys = ["F5", "controller select"]
+request = "save quick"
+
+# Without a button of a controller, because it can cost progress.
+[quick-load]
+label = "Quick load"
+keys = ["F9"]
+request = "load quick"
+
+# Escape does this too, but a controller has no Escape.
+[pause]
+label = "Pause"
+keys = ["P", "controller start"]
+request = "open pause"

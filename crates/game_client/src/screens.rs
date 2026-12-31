@@ -294,6 +294,10 @@ impl Context for View<'_> {
         self.known.settings.get(name)
     }
 
+    fn is_trying_settings(&self) -> bool {
+        self.known.settings.trial().is_some()
+    }
+
     fn action(&self, name: &str) -> Option<Action> {
         let name = ShortName::new(name)?;
         let action = self.known.controls.now().get(&name)?;

@@ -15,7 +15,7 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 player=crates/model_reduce/tests/heavier/player.glb
 target/debug/examples/heavy_model "$player" 4 "$work/heavy.glb"
-cp -r examples/crossfire examples/game-modes examples/showcase examples/test-level "$work"
+cp -r examples/crossfire examples/game-modes examples/menus examples/showcase examples/test-level "$work"
 target/debug/examples/screenshots examples/showcase examples/test-level "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
@@ -178,6 +178,11 @@ shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --fa
     { "seconds": 0.82, "forward": 1, "facing": 90, "pitch": 20 },
     { "seconds": 0.3 }
 ]'
+
+menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
+menu --folder menus --menu main --output menu-main.png
+menu --folder menus --menu settings --output menu-settings.png
+menu --folder test-level --menu pause --output menu-pause.png
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null
 shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --facing 35 --pitch -8

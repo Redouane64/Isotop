@@ -93,7 +93,7 @@ impl Shell {
                 None => Playing::Joined,
             }
         };
-        Ok(Self {
+        let mut shell = Self {
             client,
             games,
             playing,
@@ -101,7 +101,10 @@ impl Shell {
             saver,
             told: None,
             has_new_saves: true,
-        })
+        };
+        // Its first button may only be there with a saved game, and gets the focus then.
+        shell.show_saves();
+        Ok(shell)
     }
 
     pub fn client(&self) -> &Client {
@@ -214,7 +217,10 @@ impl Shell {
         }
         self.client.leave();
         self.playing = Playing::Nothing;
-        self.client.open_start_menu()
+        self.finish_saving();
+        let is_open = self.client.open_start_menu();
+        self.show_saves();
+        is_open
     }
 
     /// What scripts have asked for in the last step of the world.

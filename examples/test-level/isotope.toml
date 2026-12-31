@@ -19,3 +19,4 @@ cameras = ["first_person", "follow", "shoulder"]
 
 [play]
 controls = "usual"
+pause_menu = "pause"
