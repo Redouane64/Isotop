@@ -11,6 +11,9 @@ use map_api::{Brush, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, under_water
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
+mod turning;
+use turning::{Outline, is_straight};
+
 pub const BACKEND: Backend = Backend {
     name: "classic",
     create: |map| Box::new(Classic::new(map)),
@@ -94,6 +97,9 @@ const MAX_STRAYS: usize = 64;
 /// another origin than the search. More than that is at the edge of the largest map.
 const MARGIN: f32 = 0.01;
 
+/// Planes of a shape are the same if the cosine between them is at least this.
+const SAME: f32 = 0.9999;
+
 pub struct Classic {
     fixed: Fixed,
     movers: Movers,
@@ -135,14 +141,21 @@ impl Fixed {
     }
 }
 
-/// The shapes of one entity, and how far they are from where the map puts them.
+/// The shapes of one entity, and where they are now.
 struct Mover {
-    solids: Vec<Solid>,
+    /// Where the map puts them.
+    home: Vec<Solid>,
+    /// What it takes to turn each of them.
+    outlines: Vec<Outline>,
+    /// Turned like `pose`, but not moved. Only used with a turn.
+    turned: Vec<Solid>,
     /// Around them, where the map puts them.
     bounds: Bounds,
-    place: Vec3,
-    /// How far it has come lately, and in how many seconds.
-    latest: (Vec3, f32),
+    /// Around them, turned like `pose`, but not moved.
+    around: Bounds,
+    pose: Pose,
+    /// Where it was lately, and how many seconds ago.
+    before: Option<(Pose, f32)>,
     /// It is in `Movers::strays`.
     is_stray: bool,
 }
@@ -166,15 +179,18 @@ impl Movers {
         }
     }
 
-    fn put(&mut self, mover: usize, to: Vec3) {
-        let Some(moved) = self.list.get_mut(mover) else {
-            return;
-        };
-        if moved.place == to {
-            return;
+    fn put(&mut self, mover: usize, to: Pose) {
+        if let Some(moved) = self.list.get_mut(mover)
+            && moved.pose != to
+        {
+            moved.set_pose(to);
+            self.has_moved(mover);
         }
-        moved.place = to;
-        moved.latest = (Vec3::ZERO, 1.0);
+    }
+
+    fn has_moved(&mut self, mover: usize) {
+        let moved = &mut self.list[mover];
+        moved.before = None;
         if !std::mem::replace(&mut moved.is_stray, true) {
             self.strays.push(mover);
         }
@@ -203,18 +219,28 @@ impl Movers {
 impl Mover {
     /// The box around it, where it is now.
     fn space(&self) -> Box3 {
-        let Bounds { min, max } = self.bounds;
-        (min + self.place - MARGIN, max + self.place + MARGIN)
+        let (Bounds { min, max }, place) = (self.around, self.pose.place());
+        (min + place - MARGIN, max + place + MARGIN)
+    }
+
+    /// Without the place of the pose.
+    fn solids(&self) -> &[Solid] {
+        match self.pose.is_turned() {
+            true => &self.turned,
+            false => &self.home,
+        }
     }
 
     fn sweep<'a>(&'a self, from: Vec3, to: Vec3, half: Vec3, hit: &mut Hit<'a>) {
-        for solid in &self.solids {
+        let place = self.pose.place();
+        for solid in self.solids() {
             // As if everything else had moved the other way.
-            solid.sweep(from - self.place, to - self.place, half, hit);
+            solid.sweep(from - place, to - place, half, hit);
         }
     }
 }
 
+#[derive(Clone)]
 struct Solid {
     bounds: Bounds,
     planes: Vec<Plane>,
@@ -287,8 +313,8 @@ impl Solid {
         // Growing a shape by the size of a box adds faces at its corners and
         // edges. Without these, players would catch on thin air near slopes.
         for axis in Vec3::AXES {
-            add_plane(&mut planes, axis, max.dot(axis));
-            add_plane(&mut planes, -axis, -min.dot(axis));
+            add_plane(&mut planes, axis, max.dot(axis), SAME);
+            add_plane(&mut planes, -axis, -min.dot(axis), SAME);
         }
         let corners: Vec<Vec3> = brush
             .faces()
@@ -306,7 +332,7 @@ impl Solid {
                     for normal in [normal.normalize(), -normal.normalize()] {
                         let distance = normal.dot(a);
                         if corners.iter().all(|c| normal.dot(*c) <= distance + 1e-3) {
-                            add_plane(&mut planes, normal, distance);
+                            add_plane(&mut planes, normal, distance, SAME);
                         }
                     }
                 }
@@ -386,8 +412,9 @@ impl Solid {
     }
 }
 
-fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32) {
-    if planes.iter().all(|p| p.normal.dot(normal) < 0.9999) {
+/// Unless there is one whose cosine with it is at least `same`.
+fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32, same: f32) {
+    if planes.iter().all(|p| p.normal.dot(normal) < same) {
         planes.push(Plane { normal, distance });
     }
 }
@@ -400,14 +427,23 @@ impl Classic {
             ..Solid::new(brush)
         };
         let mover = |(i, mover): (usize, &map_api::Mover)| {
-            let models = map.models_of(i).flat_map(|model| &model.brushes);
-            let shapes = mover.brushes.iter().map(Solid::new);
+            let models = || map.models_of(i).flat_map(|model| &model.brushes);
+            let outlines_of_models = models().map(|brush| Outline::new(brush).without_textures());
+            let shapes = mover.brushes.iter();
             let (min, max) = map.mover_bounds(i).unwrap_or_default();
+            let bounds = Bounds { min, max };
             Mover {
-                solids: shapes.chain(models.map(of_model)).collect(),
-                bounds: Bounds { min, max },
-                place: Vec3::ZERO,
-                latest: (Vec3::ZERO, 1.0),
+                home: shapes
+                    .clone()
+                    .map(Solid::new)
+                    .chain(models().map(of_model))
+                    .collect(),
+                outlines: shapes.map(Outline::new).chain(outlines_of_models).collect(),
+                turned: Vec::new(),
+                bounds,
+                around: bounds,
+                pose: Pose::HOME,
+                before: None,
                 is_stray: false,
             }
         };
@@ -482,14 +518,20 @@ impl Classic {
     }
 
     /// Which of these players a mover carries: those on it, and those on their heads.
-    fn riders(&self, mover: usize, players: &[&mut PlayerState]) -> Vec<bool> {
-        let mut ride: Vec<bool> = players.iter().map(|p| self.rides(p, mover)).collect();
-        let is_above_rider = |ride: &[bool], i: usize| {
-            let mut below = players.iter().zip(ride);
-            !ride[i] && below.any(|(p, rides)| *rides && self.stands_on(players[i], &p.bounds()))
+    /// For each of them, it gives the one below who stands on the mover itself.
+    fn riders(&self, mover: usize, players: &[&mut PlayerState]) -> Vec<Option<usize>> {
+        let direct = players.iter().enumerate();
+        let mut ride: Vec<Option<usize>> = direct
+            .map(|(i, p)| self.rides(p, mover).then_some(i))
+            .collect();
+        let above_rider = |ride: &[Option<usize>], i: usize| {
+            let mut below = players.iter().zip(ride).filter(|_| ride[i].is_none());
+            below.find_map(|(p, rides)| rides.filter(|_| self.stands_on(players[i], &p.bounds())))
         };
-        while let Some(i) = (0..players.len()).find(|i| is_above_rider(&ride, *i)) {
-            ride[i] = true;
+        while let Some((i, below)) =
+            (0..players.len()).find_map(|i| Some((i, above_rider(&ride, i)?)))
+        {
+            ride[i] = Some(below);
         }
         ride
     }
@@ -501,8 +543,14 @@ impl Classic {
             ..*player
         };
         self.ridden(&standing).map_or(Vec3::ZERO, |mover| {
-            let (by, seconds) = self.movers.list[mover].latest;
-            by / seconds
+            let Mover { before, pose, .. } = &self.movers.list[mover];
+            before.map_or(Vec3::ZERO, |(before, seconds)| {
+                let by = match is_straight(before, *pose) {
+                    true => pose.place() - before.place(),
+                    false => before.carry(*pose, player.position) - player.position,
+                };
+                by / seconds
+            })
         })
     }
 
@@ -1074,13 +1122,16 @@ impl Physics for Classic {
     }
 
     fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool {
-        let to = to.place();
-        let Some(by) = self.movers.list.get(mover).map(|m| to - m.place) else {
+        let Some(from) = self.movers.list.get(mover).map(|m| m.pose) else {
             return true;
         };
+        if !is_straight(from, to) {
+            return self.turn_mover(mover, to, players);
+        }
+        let by = to.place() - from.place();
         let ride = self.riders(mover, players);
         let pushed = players.iter().zip(ride);
-        let pushed = pushed.map(|(p, rides)| self.pushed(p, mover, by, rides));
+        let pushed = pushed.map(|(p, rides)| self.pushed(p, mover, by, rides.is_some()));
         let Some(pushed) = pushed.collect::<Option<Vec<_>>>() else {
             return false;
         };
@@ -1098,7 +1149,7 @@ impl Physics for Classic {
         by: Vec3,
         without: Option<usize>,
     ) -> Option<Contact> {
-        let Bounds { min, max } = self.movers.list.get(mover)?.bounds;
+        let Bounds { min, max } = self.movers.list.get(mover)?.around(pose);
         let (from, half) = ((min + max) / 2.0 + pose.place(), (max - min) / 2.0);
         let wanted = |other| other != mover && Some(other) != without;
         self.first_or_stuck(from, by, half, wanted)
@@ -1109,9 +1160,9 @@ impl Physics for Classic {
         let (Some(mover), Some(other)) = (list.get(mover), list.get(other)) else {
             return false;
         };
-        let Bounds { min, max } = other.bounds;
+        let Bounds { min, max } = other.around;
         let half = ((max - min) / 2.0 - 2.0 * GAP).max(Vec3::ZERO);
-        let from = (min + max) / 2.0 + other.place;
+        let from = (min + max) / 2.0 + other.pose.place();
         let mut hit = Hit::nothing();
         mover.sweep(from, from, half, &mut hit);
         hit.stuck
@@ -1130,13 +1181,12 @@ impl Physics for Classic {
     }
 
     fn place_mover(&mut self, mover: usize, to: Pose) {
-        let to = to.place();
         self.movers.put(mover, to);
     }
 
     fn set_before(&mut self, mover: usize, before: Pose, seconds: f32) {
         if let Some(mover) = self.movers.list.get_mut(mover) {
-            mover.latest = (mover.place - before.place(), seconds);
+            mover.before = Some((before, seconds));
         }
     }
 
@@ -1215,6 +1265,8 @@ impl Physics for Classic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod turning;
 
     const TICK: f32 = 1.0 / 60.0;
     const RUN: Command = Command {
@@ -1605,11 +1657,11 @@ mod tests {
         let start = player.position;
         for order in [[0, 1], [1, 0]] {
             for step in [Vec3::Y, Vec3::Z, -Vec3::Z, -Vec3::Y] {
-                let (from, before) = (world.movers.list[0].place, player.position);
+                let (from, before) = (world.movers.list[0].pose.place(), player.position);
                 for i in 1..=20 {
                     let to = from + step * i as f32 * 0.05;
                     for mover in order {
-                        assert!(world.move_mover(mover, to, &mut [&mut player]));
+                        assert!(world.move_mover(mover, to.into(), &mut [&mut player]));
                     }
                     world.move_player(&mut player, &Command::default(), &[], TICK);
                 }
@@ -1623,10 +1675,10 @@ mod tests {
     /// Stands on the lift, and moves it a step at a time until something is in
     /// the way.
     fn ride(world: &mut Classic, player: &mut PlayerState, step: Vec3, steps: u32) -> u32 {
-        let mut place = world.movers.list[0].place;
+        let mut place = world.movers.list[0].pose.place();
         for i in 0..steps {
             place += step;
-            if !world.move_mover(0, place, &mut [player]) {
+            if !world.move_mover(0, place.into(), &mut [player]) {
                 return i;
             }
             world.move_player(player, &Command::default(), &[], TICK);
@@ -1658,7 +1710,7 @@ mod tests {
         assert_eq!(world.ridden(&player), None);
         // Others are left alone.
         let start = player;
-        assert!(world.move_mover(0, Vec3::Z, &mut [&mut player]));
+        assert!(world.move_mover(0, Vec3::Z.into(), &mut [&mut player]));
         assert_eq!(player, start);
     }
 
@@ -1670,9 +1722,9 @@ mod tests {
 
     /// As in a game: the lift goes on by `step`, and then everyone moves.
     fn tick(world: &mut Classic, step: Vec3, player: &mut PlayerState, command: &Command) {
-        let before = world.movers.list[0].place;
-        assert!(world.move_mover(0, before + step, &mut [player]));
-        world.set_before(0, before, TICK);
+        let before = world.movers.list[0].pose.place();
+        assert!(world.move_mover(0, (before + step).into(), &mut [player]));
+        world.set_before(0, before.into(), TICK);
         world.move_player(player, command, &[], TICK);
     }
 
@@ -1693,7 +1745,7 @@ mod tests {
         for step in [sideways, Vec3::Z * 0.02, Vec3::Z * -0.002, Vec3::ZERO] {
             let (mut world, mut player) = riding(step);
             let place = |world: &Classic, player: &PlayerState| {
-                player.position - world.movers.list[0].place
+                player.position - world.movers.list[0].pose.place()
             };
             let (start, mut highest) = (place(&world, &player), 0.0f32);
             tick(&mut world, step, &mut player, &JUMP);
@@ -1751,7 +1803,7 @@ mod tests {
         // Nor by leaving one that goes down.
         let mut last = player.position.z;
         for _ in 0..40 {
-            let is_high = world.movers.list[0].place.z > 0.05;
+            let is_high = world.movers.list[0].pose.place().z > 0.05;
             let step = if is_high { Vec3::Z * -0.04 } else { Vec3::ZERO };
             tick(&mut world, step, &mut player, &RUN);
             assert!(player.position.z <= last + 1e-3, "{player:?}");
@@ -1770,7 +1822,11 @@ mod tests {
         }
         // Level with the ledge while it still moves.
         while player.position.x < 2.0 {
-            world.set_before(0, world.movers.list[0].place - Vec3::Z * 0.1, TICK);
+            world.set_before(
+                0,
+                (world.movers.list[0].pose.place() - Vec3::Z * 0.1).into(),
+                TICK,
+            );
             world.move_player(&mut player, &RUN, &[], TICK);
             assert!(player.on_ground, "{player:?}");
         }
@@ -1795,7 +1851,7 @@ mod tests {
         let before = [low, middle, high, other];
         let step = Vec3::new(0.05, 0.02, 0.01);
         let mut all = [&mut high, &mut other, &mut low, &mut middle];
-        assert!(world.move_mover(0, step, &mut all));
+        assert!(world.move_mover(0, step.into(), &mut all));
         for (after, before) in [low, middle, high].iter().zip(before) {
             assert!(after.position.distance(before.position + step) < 1e-4);
         }
@@ -1829,13 +1885,13 @@ mod tests {
         assert!((player.position.x - (9.0 - PLAYER_WIDTH / 2.0)).abs() < 0.01);
         let free = 9.0 - PLAYER_WIDTH;
         assert_eq!(steps, (free / 0.05) as u32);
-        assert!((door.movers.list[0].place.x - free).abs() < 0.06);
+        assert!((door.movers.list[0].pose.place().x - free).abs() < 0.06);
 
         // Up to the ceiling at 5, and down again on someone who stands below.
         let mut lift = world(LIFT);
         let mut player = walk(&lift, Vec3::new(0.0, 0.0, 0.3), Command::default(), 30);
         ride(&mut lift, &mut player, Vec3::Z * 0.05, 1000);
-        let top = lift.movers.list[0].place.z;
+        let top = lift.movers.list[0].pose.place().z;
         assert!(
             (4.7 - STANDING_HEIGHT..4.8 - STANDING_HEIGHT).contains(&top),
             "{top}"
@@ -1847,8 +1903,8 @@ mod tests {
         assert!(below.position.z.abs() < 0.01);
         // One who is in the way stops it for everyone.
         let (before, mut above) = (player, player);
-        let down = lift.movers.list[0].place - Vec3::Z * 0.05;
-        assert!(!lift.move_mover(0, down, &mut [&mut above, &mut below]));
+        let down = lift.movers.list[0].pose.place() - Vec3::Z * 0.05;
+        assert!(!lift.move_mover(0, down.into(), &mut [&mut above, &mut below]));
         assert_eq!(above, before);
     }
 
@@ -1858,14 +1914,14 @@ mod tests {
         let mut player = PlayerState::at(Vec3::new(0.0, 0.0, 0.1));
         assert_eq!(ride(&mut world, &mut player, Vec3::Z * 0.05, 20), 20);
         assert!(player.position.z < 0.2);
-        world.place_mover(0, Vec3::X * 5.0);
+        world.place_mover(0, (Vec3::X * 5.0).into());
         for _ in 0..30 {
             world.move_player(&mut player, &Command::default(), &[], TICK);
         }
         assert!(player.on_ground);
         // Numbers of movers can come from a server.
-        assert!(world.move_mover(7, Vec3::X, &mut [&mut player]));
-        world.place_mover(7, Vec3::X);
+        assert!(world.move_mover(7, Vec3::X.into(), &mut [&mut player]));
+        world.place_mover(7, Vec3::X.into());
     }
 
     /// A ledge 3 metres high with a ladder in front, and a taller wall with a
@@ -2160,12 +2216,12 @@ mod tests {
             assert_eq!(look(&world, -8.0, y), None, "{y}");
         }
         // Movers count where they are now.
-        world.place_mover(0, Vec3::Z * 2.0);
+        world.place_mover(0, (Vec3::Z * 2.0).into());
         assert_eq!(look(&world, 5.0, 0.0), Some(1));
-        world.place_mover(1, Vec3::X * -2.0);
+        world.place_mover(1, (Vec3::X * -2.0).into());
         assert_eq!(look(&world, 2.1, 0.0), Some(1));
         // From inside a shape nothing can be seen.
-        world.place_mover(1, Vec3::X * -4.1);
+        world.place_mover(1, (Vec3::X * -4.1).into());
         assert_eq!(look(&world, 5.0, 0.0), None);
     }
 
@@ -2184,7 +2240,7 @@ mod tests {
         assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
         let floor = sweep(&world, at, Vec3::NEG_Z * 2.0).unwrap();
         assert_eq!((floor.normal, floor.mover), (Vec3::Z, None));
-        world.place_mover(0, Vec3::X * -2.5);
+        world.place_mover(0, (Vec3::X * -2.5).into());
         let stuck = sweep(&world, at, Vec3::X).unwrap();
         assert_eq!((stuck.share, stuck.normal), (0.0, Vec3::ZERO));
     }
@@ -2200,7 +2256,7 @@ mod tests {
         let door = world.trace(at, Vec3::X * 4.0).unwrap();
         assert!((door.share * 4.0 - 2.0).abs() < 0.01);
         assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
-        world.place_mover(0, Vec3::X * -2.5);
+        world.place_mover(0, (Vec3::X * -2.5).into());
         let wall = world.trace(at, Vec3::X * 20.0).unwrap();
         assert!((wall.share * 20.0 - 9.0).abs() < 0.01);
         assert_eq!((wall.normal, wall.mover), (Vec3::NEG_X, None));
@@ -2507,9 +2563,9 @@ mod tests {
                         let most = if random.chance(3) { 0.34 } else { 0.03 };
                         *speed = Vec3::from([(); 3].map(|()| random.between(-most, most)));
                     }
-                    let to = world.movers.list[mover].place + *speed;
+                    let to = world.movers.list[mover].pose.place() + *speed;
                     let mut all: Vec<_> = players.iter_mut().collect();
-                    if to.length() < 5.0 && world.move_mover(mover, to, &mut all) {
+                    if to.length() < 5.0 && world.move_mover(mover, to.into(), &mut all) {
                         moved += 1;
                     } else {
                         blocked += u32::from(to.length() < 5.0);
@@ -2615,14 +2671,14 @@ mod tests {
                 let to = Vec3::from([(); 3].map(|()| random.between(-3.0, 3.0)));
                 worlds
                     .iter_mut()
-                    .for_each(|world| world.place_mover(mover, to));
+                    .for_each(|world| world.place_mover(mover, to.into()));
                 find_every_mover(&mut worlds[1]);
                 let mover = random.next() as usize % COUNT;
                 let by = Vec3::from([(); 3].map(|()| random.between(-2.0, 2.0)));
-                let place = worlds[0].movers.list[mover].place;
+                let place = worlds[0].movers.list[mover].pose.place();
                 let found = worlds
                     .each_ref()
-                    .map(|world| Physics::sweep_mover(world, mover, place, by, None));
+                    .map(|world| Physics::sweep_mover(world, mover, place.into(), by, None));
                 assert_eq!(found[0], found[1]);
                 let hit = found[0].filter(|hit| hit.mover.is_some());
                 met += u32::from(hit.is_some());
@@ -2645,7 +2701,7 @@ mod tests {
                 let to = Vec3::from([(); 3].map(|()| random.between(-2.0, 2.0).round()));
                 worlds
                     .iter_mut()
-                    .for_each(|world| world.place_mover(mover, to));
+                    .for_each(|world| world.place_mover(mover, to.into()));
             }
             find_every_mover(&mut worlds[1]);
             for i in 0..200 {
@@ -2683,7 +2739,7 @@ mod tests {
                 let ends = [0, 1].map(|i| {
                     let (world, player) = (&mut worlds[i], &mut players[i]);
                     let touched = world.move_player(player, &command, &[other], TICK);
-                    let moved = world.move_mover(0, to, &mut [player]);
+                    let moved = world.move_mover(0, to.into(), &mut [player]);
                     grounds += u32::from(touched.ground.is_some());
                     (
                         touched,
