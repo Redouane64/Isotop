@@ -3,7 +3,7 @@
 
 use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
 use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, new_name};
 use glam::Vec3;
 use map_api::{Brush, MAX_COORDINATE, Map};
 use serde_json::json;
@@ -320,16 +320,6 @@ fn entity_line(type_name: &str, spot: &Spot, open: &Open, map: &Map) -> String {
         }
         _ => start,
     }
-}
-
-/// Every type can be named by others, so each entity gets a name.
-fn new_name(type_name: &str, map: &Map) -> String {
-    let is_taken = |name: &String| {
-        let mut properties = map.entities.iter().flat_map(|entity| &entity.properties);
-        properties.any(|(property, value)| property == "name" && value == name)
-    };
-    let mut names = (1..).map(|i| format!("{type_name}-{i}"));
-    names.find(|name| !is_taken(name)).unwrap_or_default()
 }
 
 /// To the millimetre, without -0.

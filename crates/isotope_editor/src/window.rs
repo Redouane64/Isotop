@@ -146,6 +146,9 @@ struct Shown {
     entity: Option<usize>,
     /// The line of what is selected with the tool.
     line: Option<usize>,
+    /// The map is new, and `entity` was that of `line` before. The shapes there can
+    /// now belong to another.
+    follows_line: bool,
     /// About the entities of `map`.
     known: Known,
     properties: Properties,
@@ -318,6 +321,7 @@ impl Editor {
                 map_text: String::new(),
                 entity: None,
                 line: None,
+                follows_line: false,
                 known: Known::default(),
                 properties: Properties::default(),
                 changed: None,
@@ -1120,7 +1124,8 @@ impl Shown {
             tool.draw(&open, &mut lines);
             let line = tool.selected(&open);
             let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
-            if mouse.iter().any(is_click) && before.or(line).is_some() {
+            let follows = std::mem::take(&mut self.follows_line) && line.is_some();
+            if follows || mouse.iter().any(is_click) && before.or(line).is_some() {
                 self.entity = line.and_then(|line| entity_on(&map, line));
                 // The panels were perhaps drawn before.
                 ui.ctx().request_repaint();

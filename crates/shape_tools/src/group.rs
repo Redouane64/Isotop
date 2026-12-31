@@ -179,7 +179,7 @@ pub fn copies(
         }
         let owner = owners.get(&Some(i)).copied().flatten();
         match owner.and_then(|owner| names.get(owner)) {
-            Some(new) => shape.with_owner(new),
+            Some(new) => shape.with_owner(Some(new)),
             None => line,
         }
     };

@@ -37,10 +37,18 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<SidePaint>,
-    /// Where the name of the entity that a shape belongs to is written, with quotes.
-    owner: Option<Range<usize>>,
+    /// The last one counts.
+    owners: Vec<Owner>,
     /// The same for the value of each property of an entity.
     properties: Vec<Range<usize>>,
+}
+
+/// Something like `entity hall`.
+struct Owner {
+    /// All of it, with the spaces before it.
+    whole: Range<usize>,
+    /// With quotes.
+    name: Range<usize>,
 }
 
 /// Something like `on +x bricks`.
@@ -74,12 +82,12 @@ impl<'a> ShapeLine<'a> {
                 end: words.text.trim_end().len(),
                 texture: None,
                 sides: Vec::new(),
-                owner: None,
+                owners: Vec::new(),
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
         let (mut points, mut values) = (Vec::new(), Vec::new());
-        let (mut texture, mut sides, mut owner) = (None, Vec::new(), None);
+        let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
         loop {
             let start = words.at;
             let Some(word) = words.next() else {
@@ -103,7 +111,11 @@ impl<'a> ShapeLine<'a> {
                                 });
                             }
                         }
-                        "entity" => owner = Some(words.name()),
+                        "entity" => {
+                            let name = words.name();
+                            let whole = start..name.end;
+                            owners.push(Owner { whole, name });
+                        }
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -126,7 +138,7 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
-            owner,
+            owners,
             properties: Vec::new(),
         })
     }
@@ -203,10 +215,18 @@ impl<'a> ShapeLine<'a> {
         self.replaced(self.with_points(|_, point| point + tidy(by)))
     }
 
-    /// Says that the shape belongs to an entity with another name.
-    pub fn with_owner(&self, name: &str) -> String {
-        let edits = self.owner.iter().map(|place| (place.clone(), quoted(name)));
-        self.replaced(edits.collect())
+    /// Says that the shape belongs to the entity with this name, or to none.
+    pub fn with_owner(&self, name: Option<&str>) -> String {
+        let edits = match (self.owners.last(), name) {
+            (Some(owner), Some(name)) => vec![(owner.name.clone(), quoted(name))],
+            (None, Some(name)) => vec![(self.end..self.end, format!("  entity {}", quoted(name)))],
+            (_, None) => {
+                let all = self.owners.iter();
+                all.map(|owner| (owner.whole.clone(), String::new()))
+                    .collect()
+            }
+        };
+        self.replaced(edits)
     }
 
     /// Gives properties of the entity, by their numbers, other values.

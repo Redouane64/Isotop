@@ -71,6 +71,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_build::flickers",
     ),
     (
+        "editor_api::names::new_name",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
+        "shape_tools::owner::owners",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
         "isotope_editor::window::links::Known::arrows",
         "compares the names in a map that map_text::parse accepted",
     ),

@@ -208,6 +208,7 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
 | Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
+| Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
 | Cut a box in two | Choose **Cut**, click the box if it is not selected yet, and drag a line across it in a 2D view. It is cut along the grid, where you started, and straight across even if the line is not quite straight. |
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
@@ -224,9 +225,26 @@ Only boxes without `turn`, `pitch` or `roll` can become hollow or be cut. The pa
 
 The window can't cut at an angle yet.
 
+## Build doors, lifts and buttons
+
+1. Build the shapes, choose **Select** and click one. Hold Shift to select more.
+2. Click **Make entity** and choose what they become. The list has all types that need shapes, also those of modules and of the project's scripts. Point at one to read what it does.
+3. **Properties** now shows the new entity. For a button, click the button beside `target` and tick the door that it opens.
+
+| To | Do this |
+|---|---|
+| Add shapes to an entity | Select one of its shapes, and the new ones with Shift. Then click **Make entity**, **Add to** and its name. |
+| Take shapes out of their entity | Select them and click **Make entity**, **Back to the world** |
+
+- The entity gets a name that is still free, such as `door-1`, and its line comes before that of its first shape.
+- A door opens upwards by its own height. If the shapes are lower than 1 metre, such as those of a lift, `move` keeps the default of the type.
+- Shapes that belong to another entity leave it. An entity that needs shapes and has none left is removed. If something still names it, [the list of problems](#problems-of-entities) says so.
+- Each of these is one step to undo, and keeps the comments of the shapes.
+- Lights and other things without shapes that are also selected stay as they are, and are then no longer selected.
+
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

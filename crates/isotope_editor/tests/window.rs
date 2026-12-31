@@ -2194,6 +2194,116 @@ fn text_looks_the_same_whatever_was_written_before() {
     }
 }
 
+/// Once a single shape is selected.
+const MAKE: [f32; 2] = [1210.0, 40.0];
+/// In the list below it.
+const BUTTON: [f32; 2] = [1204.0, 92.0];
+const DOOR: [f32; 2] = [1204.0, 116.0];
+const LIFT: [f32; 2] = [1204.0, 140.0];
+const GRID_QUARTER: [f32; 2] = [510.0, 40.0];
+
+fn make(at: u32, wanted: [f32; 2]) -> Vec<(u32, Event)> {
+    let mut events = left(at, MAKE);
+    events.extend(left(at + 5, wanted));
+    events
+}
+
+#[test]
+fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
+    let mut project = Project::with_map("doors", FLOOR);
+    let up = |p| above(p, true);
+    let mut events = left(5, TWO_D);
+    events.extend(left(10, BOX));
+    events.extend(drag(
+        15,
+        above([-3.0, -1.0], false),
+        above([-1.0, 1.0], false),
+    ));
+    events.extend(drag(30, up([0.5, 1.0]), up([1.0, 2.0])));
+    events.extend(drag(45, up([2.0, -1.0]), up([2.5, 1.0])));
+    // The door gets higher, and the lift lower.
+    events.extend(left(60, SELECT));
+    events.extend(left(65, up([2.25, 0.0])));
+    events.extend(drag(70, front([2.25, 1.0]), front([2.25, 2.0])));
+    events.extend(make(85, DOOR));
+    events.extend(left(105, up([-2.0, 0.0])));
+    events.extend(left(110, GRID_QUARTER));
+    events.extend(drag(115, front([-2.0, 1.0]), front([-2.0, 0.25])));
+    events.extend(make(130, LIFT));
+    events.extend(left(150, TOUCH));
+    events.extend(left(160, up([0.75, 1.5])));
+    events.extend(make(165, BUTTON));
+    events.extend(left(185, [87.0, 475.0]));
+    // In its list of targets.
+    events.extend(left(190, [65.0, 503.0]));
+    let maps = project.maps_at(&[104, 210], events, "doors");
+    let door = "entity door  name door-1  move \"0 0 2\"\n\
+        box min 2 -1 0  max 2.5 1 2  texture concrete  entity door-1\n";
+    assert!(maps[0].ends_with(door), "{}", maps[0]);
+    let others = "entity lift  name lift-1  touch true\n\
+        box min -3 -1 0  max -1 1 0.25  texture concrete  entity lift-1\n\
+        entity button  name button-1  target door-1\n\
+        box min 0.5 1 0  max 1 2 1  texture concrete  entity button-1\n";
+    assert_eq!(maps[1], format!("{FLOOR}{others}{door}"));
+
+    let mut end = |map: &str, moves: Value| {
+        project.write_map(map);
+        let input = json!({ "folder": "game", "map": "maps/test.map", "moves": moves });
+        let played = project.run("run-game", input);
+        let last = played["after"].as_array().unwrap().last().unwrap();
+        [0, 1, 2].map(|axis| last["position"][axis].as_f64().unwrap())
+    };
+    // Players slide a little when they stop.
+    let walk =
+        |seconds: f32, facing: i32| json!({ "seconds": seconds, "forward": 0.5, "facing": facing });
+    let stop = json!({ "seconds": 0.3 });
+    let to_button = [walk(0.4, 90), stop.clone(), walk(0.2, 0), stop.clone()];
+    let through = [walk(0.4, -90), stop.clone(), walk(0.8, 0), stop];
+    let way = json!([to_button, through].concat());
+    let [x, y, z] = end(&maps[1], way.clone());
+    assert!(x > 2.5 && y.abs() < 1.0 && z == 0.0, "{x} {y} {z}");
+    // Nothing else opens it.
+    let [x, ..] = end(&maps[1].replace("  target door-1", ""), way);
+    assert!(x < 2.0, "{x}");
+    let [_, _, z] = end(&maps[1], json!([walk(0.5, 180), { "seconds": 2.5 }]));
+    assert!(z > 3.0, "{z}");
+}
+
+/// The menu while several things are selected, and its first line.
+const MAKE_OF_SEVERAL: [f32; 2] = [983.0, 40.0];
+const FIRST_LINE: [f32; 2] = [983.0, 68.0];
+
+#[test]
+fn shapes_join_a_door_and_go_back_to_the_world() {
+    let door = "entity door  name hall  # main\n";
+    let left_half = "box min 1 0 0  max 2 0.5 2  texture metal";
+    let right_half = "box min 2 0 0  max 3 0.5 2  texture metal";
+    let text = format!("{FLOOR}{door}{left_half}  entity \"hall\"  # left\n{right_half} # right\n");
+    let mut project = Project::with_map("join", &text);
+    let mut events = left(5, TWO_D);
+    events.extend(left(10, SELECT));
+    events.extend(left(15, above([1.5, 0.25], false)));
+    events.push((20, key(Key::Shift, true)));
+    events.extend(left(21, above([2.5, 0.25], false)));
+    events.push((25, key(Key::Shift, false)));
+    events.extend(left(30, MAKE_OF_SEVERAL));
+    events.extend(left(35, FIRST_LINE));
+    // Now both belong to it, so there is nothing to add.
+    events.extend(left(50, MAKE_OF_SEVERAL));
+    events.extend(left(55, FIRST_LINE));
+    let maps = project.maps_at(&[34, 49, 54, 70], events, "join");
+    assert_eq!(maps[0], text);
+    let both = text.replace("metal # right", "metal  entity hall # right");
+    assert_eq!(maps[1], both);
+    let world = format!("{FLOOR}{left_half}  # left\n{right_half} # right\n");
+    assert_eq!(maps[3], world);
+    let which = json!({ "folder": "game", "map": "maps/test.map" });
+    project.run("undo-map", which.clone());
+    assert_eq!(project.map(), both);
+    project.run("undo-map", which);
+    assert_eq!(project.map(), text);
+}
+
 #[test]
 fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
     const LIGHT: [u8; 3] = [255, 230, 120];

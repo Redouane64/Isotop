@@ -8,9 +8,10 @@
 use crate::aim::{Surface, Target, box_edges, brushes, edges, targets};
 use crate::group::{bounds, copies};
 use crate::line::{ShapeLine, without_comment};
+use crate::owner::{Owner, given, owners};
 use crate::split::hollowed;
 use crate::{COLOR, Shared, edit, edits};
-use editor_api::egui::{Button, TextEdit, Ui};
+use editor_api::egui::{Button, ScrollArea, TextEdit, Ui};
 use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, marks};
 use glam::Vec3;
 use map_api::Map;
@@ -154,6 +155,16 @@ impl Shared {
         edits(open, changes)
     }
 
+    /// Gives shapes to an entity or back to the world, and selects them.
+    fn give(&mut self, open: &Open, shapes: &Shapes, to: &Owner) -> Option<Request> {
+        let (new, changes) = given(open, shapes, to)?;
+        self.select(shapes.keys().copied(), open);
+        for (selected, text) in self.selected.iter_mut().zip(new) {
+            selected.text = text;
+        }
+        Some(edits(open, changes))
+    }
+
     /// Puts a copy beside everything that is selected, and selects that instead.
     fn copy(&mut self, open: &Open) -> Option<Request> {
         let map = open.map?;
@@ -173,6 +184,9 @@ impl Shared {
         Some(edit(open, change))
     }
 }
+
+/// The text of shapes by their lines.
+type Shapes<'a> = BTreeMap<usize, &'a str>;
 
 /// How far the box around a mark without a size goes, in metres.
 const AROUND: f32 = 0.2;
@@ -421,6 +435,7 @@ impl Tool for SelectTool {
                 }),
             });
         }
+        choose_owner(ui, &mut shared, open, &found, requests);
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
             None => format!("{} selected", found.len()),
@@ -444,6 +459,56 @@ impl Tool for SelectTool {
     fn selected(&self, open: &Open) -> Option<usize> {
         self.shared.borrow().found(open).map(|(line, _)| line)
     }
+}
+
+/// The menu that makes an entity of the shapes among what is selected.
+fn choose_owner(
+    ui: &mut Ui,
+    shared: &mut Shared,
+    open: &Open,
+    found: &BTreeMap<usize, &str>,
+    requests: &mut Vec<Request>,
+) {
+    let Some(map) = open.map else {
+        return;
+    };
+    let shapes = brushes(map).filter_map(|brush| brush.line);
+    let shapes = shapes.filter_map(|line| Some((line, *found.get(&line)?)));
+    let shapes: Shapes = shapes.collect();
+    if shapes.is_empty() {
+        return;
+    }
+    let menu = ui.menu_button("Make entity", |ui| {
+        let owners = owners(map, &shapes);
+        let mut chosen = None;
+        for name in owners.iter().flatten().filter(|_| owners.len() > 1) {
+            if ui.button(format!("Add to {name}")).clicked() {
+                chosen = Some(Owner::Old(name));
+            }
+        }
+        if owners.iter().any(Option::is_some) {
+            if ui.button("Back to the world").clicked() {
+                chosen = Some(Owner::World);
+            }
+            ui.separator();
+        }
+        let list = ScrollArea::vertical().max_height(300.0);
+        list.show(ui, |ui| {
+            let types = open.entity_types.iter().filter(|t| t.does_need_shapes());
+            for entity_type in types {
+                let button = ui.button(entity_type.name());
+                if button.on_hover_text(entity_type.description()).clicked() {
+                    chosen = Some(Owner::New(entity_type));
+                }
+            }
+        });
+        if let Some(to) = chosen {
+            requests.extend(shared.give(open, &shapes, &to));
+            ui.close();
+        }
+    });
+    let hint = "Makes a door, a button or something else of the selected shapes";
+    menu.response.on_hover_text(hint);
 }
 
 /// The buttons for a single shape.

@@ -34,8 +34,10 @@
 //! ```
 
 mod marks;
+mod names;
 
 pub use marks::{Mark, Thing, marks, place};
+pub use names::new_name;
 
 use glam::Vec3;
 use map_api::Map;
@@ -95,7 +97,8 @@ pub trait Tool {
     fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
 
     /// The line of the map with what is selected. After a click, the window shows the
-    /// properties of an entity or a light there.
+    /// properties of an entity or a light there. While it does, it also follows if the
+    /// shape there gets to another entity.
     fn selected(&self, _open: &Open) -> Option<usize> {
         None
     }

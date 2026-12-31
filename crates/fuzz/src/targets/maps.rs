@@ -108,7 +108,7 @@ sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
 hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
-wedge min 3 -3 2 max 3.5 -1 3 texture ramp rises -x entity hall
+wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
@@ -194,6 +194,7 @@ pub const SHAPE_LINE: Target = Target {
         check_turns(&map, &text, &shapes);
         check_paint(&text, &map);
         check_marks(&text, &map);
+        check_owners(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for brush in all_brushes(&map) {
             let i = brush.line.unwrap() - 1;
@@ -382,6 +383,36 @@ fn check_marks(text: &str, map: &Map) {
             let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + by, 0.002);
             let ((min, max), (low, high)) = (old.bounds, new.bounds);
             assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
+        }
+    }
+}
+
+/// Each shape can go to another entity and back to the world, and nothing else changes.
+fn check_owners(text: &str, map: &Map) {
+    const NEW: &str = "just \"#1\" \\";
+    let entity = "entity door name \"just \\\"#1\\\" \\\\\"";
+    let count = all_brushes(map).count();
+    let mut shapes: Vec<_> = all_brushes(map).filter_map(|b| b.line).collect();
+    shapes.dedup();
+    for line in shapes.into_iter().take(4) {
+        for name in [Some(NEW), None] {
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            let shape = ShapeLine::new(&lines[line - 1]).expect("the line of a shape");
+            lines[line - 1] = shape.with_owner(name);
+            lines.push(entity.into());
+            let new = match map_text::parse(lines.join("\n").as_bytes()) {
+                Ok(new) => new,
+                Err(error) => {
+                    let is_limit = error.message.contains("too many");
+                    assert!(is_limit || text.contains("just"), "{error}");
+                    continue;
+                }
+            };
+            assert_eq!(all_brushes(&new).count(), count);
+            let is_on_line = |b: &Brush| b.line == Some(line);
+            let owner = new.movers.iter().find(|m| m.brushes.iter().any(is_on_line));
+            let expected = name.map(|_| new.entities.len() - 1);
+            assert_eq!(owner.map(|mover| mover.entity), expected);
         }
     }
 }

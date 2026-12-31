@@ -4,7 +4,7 @@
 //! The panel with the properties of the selected entity. Each change becomes one
 //! `edit-map`, made on the newest version of the map, whoever changed that meanwhile.
 
-use super::{Editor, Shown, title};
+use super::{Editor, Shown, entity_on, title};
 use crate::blocks::written;
 use crate::maps::maps_of;
 use commands::Call;
@@ -516,6 +516,8 @@ impl Editor {
         let shown = &mut self.shown;
         if let Some(old) = &shown.map {
             let entity = shown.entity;
+            let on_line = |line| entity_on(old, line) == entity;
+            shown.follows_line |= shown.line.is_some_and(on_line);
             shown.entity = entity.and_then(|i| find_again(&old.entities, i, &map.entities));
             if let Some(lost) = shown.properties.follow(old, &map) {
                 shown.refused = Some(lost);
