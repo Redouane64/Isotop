@@ -81,6 +81,14 @@ impl Tool for BoxTool {
         "Brick"
     }
 
+    fn hint(&self) -> &str {
+        "Makes a box on the floor"
+    }
+
+    fn next_step(&self, _: &Open) -> String {
+        "Drag from one corner to the other.".into()
+    }
+
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
         assert!(mouse.reach > 0.0 && open.map.is_some());
         let at = match mouse.at {

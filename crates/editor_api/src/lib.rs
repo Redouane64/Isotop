@@ -89,6 +89,14 @@ pub trait Tool {
     /// The text of its button.
     fn name(&self) -> &str;
 
+    /// The tooltip of its button: what it does, and how to use it with the mouse.
+    fn hint(&self) -> &str;
+
+    /// What people can do now, in a sentence or two. The bottom of the window shows it
+    /// while the tool is chosen, so change it with what they are doing. If a click does
+    /// nothing, say here why and what to do instead, until the next click.
+    fn next_step(&self, open: &Open) -> String;
+
     /// Above that text.
     fn icon(&self) -> Icon {
         Icon::default()

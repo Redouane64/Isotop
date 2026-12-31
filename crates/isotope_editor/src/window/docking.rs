@@ -11,7 +11,7 @@ use egui_tiles::{
     Tiles, Tree, UiResponse,
 };
 use project::{SizedPart, WindowLayout, WindowPart};
-use ui_egui::egui::{self, Painter, Pos2, Rect, Ui, Visuals, WidgetText};
+use ui_egui::egui::{self, Painter, Pos2, Rect, Response, Ui, Visuals, WidgetText};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pane {
@@ -385,6 +385,12 @@ impl Behavior<Pane> for Look<'_> {
 
     fn tab_title_for_pane(&mut self, pane: &Pane) -> WidgetText {
         name_of(self.panels, pane).unwrap_or_default().into()
+    }
+
+    fn on_tab_button(&mut self, _: &mut Tiles<Pane>, _: TileId, tab: Response) -> Response {
+        tab.on_hover_text(
+            "Drag it to move the panel. The cross closes it, and View opens it again.",
+        )
     }
 
     fn is_tab_closable(&self, _: &Tiles<Pane>, _: TileId) -> bool {

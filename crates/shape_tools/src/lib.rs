@@ -66,6 +66,15 @@ const COLOR: Color32 = Color32::from_rgb(255, 135, 50);
 /// In metres.
 const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 
+/// Such as 3 x 2 x 0.5 m.
+fn size((min, max): (Vec3, Vec3)) -> String {
+    format!("{} m", numbers(max - min).join(" x "))
+}
+
+fn numbers(p: Vec3) -> [String; 3] {
+    p.to_array().map(|n| line::number(f64::from(n)))
+}
+
 /// What all of these tools know.
 struct Shared {
     grid: f32,
@@ -93,11 +102,15 @@ impl Shared {
         ((p / self.grid).round() * self.grid).clamp(-limit, limit)
     }
 
-    fn choose_grid(&mut self, ui: &mut Ui) {
+    /// Returns whether people chose another one.
+    fn choose_grid(&mut self, ui: &mut Ui) -> bool {
+        let old = self.grid;
         ui.weak("Grid");
         for grid in GRIDS {
-            ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));
+            let choice = ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));
+            choice.on_hover_text("Sides and corners go to lines that are this far apart");
         }
+        self.grid != old
     }
 
     fn choose_texture(&self, ui: &mut Ui, open: &Open) {

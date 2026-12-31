@@ -1302,7 +1302,7 @@ impl Shown {
         list.show(ui, |ui| {
             for name in &self.projects {
                 let is_open = Some(name) == self.project.as_ref();
-                if choice(ui, is_open, name) && !is_open {
+                if choice(ui, is_open, name, "Opens this project") && !is_open {
                     asks.push(Ask::OpenProject(name.clone()));
                 }
             }
@@ -1343,7 +1343,7 @@ impl Shown {
     fn maps(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         for name in &self.maps {
             let is_open = *name == self.name;
-            if choice(ui, is_open, name) && !is_open {
+            if choice(ui, is_open, name, "Opens this map") && !is_open {
                 asks.push(Ask::Open(name.clone()));
             }
         }
@@ -1368,10 +1368,12 @@ impl Shown {
                 if !has_place {
                     text.push_right(RichText::new("no place").weak());
                 }
-                let mut row = ui.selectable_label(is_open, text);
-                if !has_place {
-                    row = row.on_hover_text("The map gives it no place, so no view shows it");
-                }
+                let hint = match (has_shapes, has_place) {
+                    (true, _) => "Shows its properties, and moves the camera to it",
+                    (_, true) => "Shows its properties",
+                    _ => "Shows its properties. The map gives it no place, so no view shows it.",
+                };
+                let row = ui.selectable_label(is_open, text).on_hover_text(hint);
                 if row.clicked() {
                     if is_open {
                         (self.entity, self.line) = (None, None);
@@ -1397,7 +1399,8 @@ impl Shown {
                 for (entity, problem) in &self.known.problems {
                     let text = format!("{}: {problem}", title(&map.entities[*entity]));
                     let is_open = self.entity == Some(*entity);
-                    if ui.selectable_label(is_open, text).clicked() {
+                    let line = ui.selectable_label(is_open, text);
+                    if line.on_hover_text("Click to select the entity").clicked() {
                         clicked = Some(*entity);
                     }
                 }
@@ -1419,8 +1422,9 @@ impl Shown {
 }
 
 /// A line of a list. Returns whether someone clicked it.
-fn choice(ui: &mut egui::Ui, is_open: bool, name: &str) -> bool {
-    let line = ui.selectable_label(is_open, name);
+fn choice(ui: &mut egui::Ui, is_open: bool, name: &str, hint: &str) -> bool {
+    let hint = if is_open { "This one is open" } else { hint };
+    let line = ui.selectable_label(is_open, name).on_hover_text(hint);
     if line.gained_focus() {
         // The arrow keys also go to lines that can't be seen yet.
         line.scroll_to_me(None);

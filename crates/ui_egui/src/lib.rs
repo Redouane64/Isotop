@@ -415,13 +415,15 @@ mod tests {
     #[test]
     fn every_icon_is_in_the_font() {
         let egui = Egui::default();
-        let _ = egui.context.run_ui(RawInput::default(), |ui| {
+        let mut output = egui.context.run_ui(RawInput::default(), |ui| {
             for icon in Icon::ALL {
                 let font = Icon::font(20.0);
                 let has = |c| ui.fonts_mut(|fonts| fonts.has_glyph(&font, c));
                 assert!(has(icon.letter()) && !has('a'), "{icon:?}");
             }
         });
+        // Nothing draws it, and egui insists that someone notices.
+        output.textures_delta.clear();
     }
 
     #[test]

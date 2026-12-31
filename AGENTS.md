@@ -136,7 +136,9 @@ A panel draws with egui and sees the open project and map. To change anything, i
 Make a crate as for a panel, and add to other lists in `register`:
 
 - A `MenuEntry` to `editor_api::MenuEntries`: the title of its menu, its name, its tooltip, and a function that returns the command to run, with its input. The menus are **File**, **Edit**, **View**, **Play**, **Agents** and **Help**. Another title makes a new menu; use **Modules** where nothing fits.
-- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines in front of the map, show `options` in the row below the tool bar and react to the Delete key. `icon` chooses the icon of its button from `editor_api::Icon`, and `group` names the group: an existing one such as **Shapes**, or a new one. To add an icon, see [crates/ui_egui/fonts](crates/ui_egui/fonts/README.md). `crates/shape_tools` and `crates/entity_tools` are real ones.
+- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines in front of the map, show `options` in the row below the tool bar and react to the Delete key. `icon` chooses the icon of its button from `editor_api::Icon`, and `group` names the group: an existing one such as **Shapes**, or a new one. To add an icon, see [crates/ui_egui/fonts](crates/ui_egui/fonts/README.md). Its `hint` is the tooltip of its button, and its `next_step` is what the bottom of the window says while it is chosen: what to do now, or why the last click did nothing. `crates/shape_tools` and `crates/entity_tools` are real ones.
+
+Every control needs a tooltip with `on_hover_text`, and one that can be gray needs `on_disabled_hover_text` to say why. `crates/isotope_editor/tests/hints.rs` checks the source for this.
 
 ## Add a function for scripts
 

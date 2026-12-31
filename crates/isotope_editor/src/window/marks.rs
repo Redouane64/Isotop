@@ -126,11 +126,9 @@ impl Marks {
                     let mut is_shown = !self.hidden.contains(&kind);
                     let text = RichText::new(kind.name()).color(color(kind));
                     let hint = "Shows the marks of this kind in the 3D view";
-                    if ui
-                        .checkbox(&mut is_shown, text)
-                        .on_hover_text(hint)
-                        .changed()
-                    {
+                    let line = ui.checkbox(&mut is_shown, text).on_hover_text(hint);
+                    let line = line.on_disabled_hover_text("Tick Show marks first");
+                    if line.changed() {
                         match is_shown {
                             true => self.hidden.retain(|other| *other != kind),
                             false => self.hidden.push(kind),

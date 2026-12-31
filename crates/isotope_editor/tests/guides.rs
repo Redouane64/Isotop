@@ -21,18 +21,18 @@ light at -1 0 2  toward 1.5 1 0  radius 2.5  cone 40  color 255 0 255  brightnes
 ";
 const LAMP: [f32; 2] = [-1.0, 0.0];
 const TOWARD: [f32; 2] = [1.5, 1.0];
-/// The views from above, from the front and from the right.
-const ABOVE: [usize; 4] = [765, 70, 1275, 370];
-const FRONT: [usize; 4] = [245, 390, 750, 660];
-const RIGHT: [usize; 4] = [765, 390, 1275, 660];
-const IN_3D: [usize; 4] = [245, 70, 750, 370];
-
 /// In the panel Properties.
-const RADIUS: [f32; 2] = [76.0, 512.0];
+const RADIUS: [f32; 2] = [76.0, PROPERTIES + 148.0];
 
-/// A point in the view from above.
-fn above([x, y]: [f32; 2]) -> [f32; 2] {
-    [1018.5 + x * 46.5, 218.6 - y * 46.5]
+/// The pixel of a point in the view from above. The wall makes this map a little longer
+/// than those of `above`.
+fn on_map([x, y]: [f32; 2], has_line: bool) -> [f32; 2] {
+    let share = 6.0 / 6.2;
+    above([x * share, (y - 0.1) * share], has_line)
+}
+
+fn at(p: [f32; 2]) -> [f32; 2] {
+    on_map(p, false)
 }
 
 /// How many pixels are purple, as the spotlight.
@@ -48,7 +48,8 @@ fn purple(image: &Image, [left, top, right, bottom]: [usize; 4]) -> usize {
 /// How many pixels have its light on them, on the right of the floor in the 3D view. Its
 /// lines are brighter.
 fn lit(image: &Image) -> usize {
-    let places = (320..370).flat_map(|y| (510..700).map(move |x| (y * 1280 + x) * 4));
+    let places =
+        (IN_3D[3] - 50..IN_3D[3]).flat_map(|y| (510..700).map(move |x| (y * 1280 + x) * 4));
     let is_lit = |i: &usize| {
         let [r, g] = [0, 1].map(|c| image.rgba[i + c]);
         (60..200).contains(&r) && r > g + g / 4
@@ -89,8 +90,8 @@ fn play(
 fn turn() -> Vec<(u32, Event)> {
     let mut events = menu(2, "View", "2D views");
     events.extend(left(10, on("Select")));
-    events.extend(left(20, above(LAMP)));
-    let mut turn = drag(40, above(TOWARD), above([2.1, -1.1]));
+    events.extend(left(20, at(LAMP)));
+    let mut turn = drag(40, at(TOWARD), at([2.1, -1.1]));
     let release = turn.pop().unwrap().1;
     events.extend(turn);
     events.push((60, release));
@@ -104,19 +105,19 @@ fn a_spotlight_shows_where_it_shines_and_turns_by_its_handle() {
     let [(before, _), (selected, _), (held, old), (after, new)] = &found[..] else {
         panic!("{} pictures", found.len());
     };
-    let circle = above([LAMP[0], LAMP[1] - 2.5]);
+    let circle = at([LAMP[0], LAMP[1] - 2.5]);
     for view in [ABOVE, FRONT, RIGHT, IN_3D] {
         let [before, selected] = [before, selected].map(|image| purple(image, view));
         assert!(selected > before + 200, "{before}, {selected}, {view:?}");
     }
     assert!(is_purple_at(selected, circle) && !is_purple_at(before, circle));
-    assert!(is_purple_at(selected, above(TOWARD)));
+    assert!(is_purple_at(selected, at(TOWARD)));
     // The picture follows at once, and the map once the button is up.
-    let goal = above([2.0, -1.0]);
+    let goal = at([2.0, -1.0]);
     assert!(!is_purple_at(selected, goal) && is_purple_at(held, goal));
     assert_eq!(old, ROOM);
     // The result of the command moves the views up a little.
-    let [goal, start] = [goal, above(TOWARD)].map(|[x, y]| [x, y - 6.5]);
+    let [goal, start] = [[2.0, -1.0], TOWARD].map(|p| on_map(p, true));
     assert!(is_purple_at(after, goal) && !is_purple_at(after, start));
     let expected = ROOM.replace("toward 1.5 1 0", "toward 2 -1 0");
     assert_eq!(*new, expected);
@@ -142,7 +143,8 @@ fn an_arrow_shows_the_way_of_the_sun_without_a_tool() {
     events.extend(left(15, on("Sun")));
     let found = play(&mut project, &[14, 30], events, "guides-sun");
     let green = |(image, _): &(Image, String)| {
-        let places = (60..370).flat_map(|y| (765..1275).map(move |x| (y * 1280 + x) * 4));
+        let [left, top, right, bottom] = ABOVE;
+        let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (y * 1280 + x) * 4));
         let is_green = |i: &usize| image.rgba[i + 1] > 200 && image.rgba[*i] < 80;
         places.filter(is_green).count()
     };
@@ -155,11 +157,11 @@ fn a_ring_follows_the_form_while_someone_changes_the_radius() {
     let mut project = Project::with_map("guides-form", ROOM);
     let mut events = menu(2, "View", "2D views");
     events.extend(left(10, on("Select")));
-    events.extend(left(20, above(LAMP)));
+    events.extend(left(20, at(LAMP)));
     // Written, but not yet confirmed.
     events.extend(write(30, RADIUS, "1.5"));
     let found = play(&mut project, &[29, 45], events, "guides-form");
-    let ring = |radius: f32| above([LAMP[0], LAMP[1] - radius]);
+    let ring = |radius: f32| at([LAMP[0], LAMP[1] - radius]);
     let [(before, _), (held, map)] = &found[..] else {
         panic!("{} pictures", found.len());
     };

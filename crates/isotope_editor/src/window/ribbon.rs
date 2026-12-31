@@ -33,7 +33,6 @@ const OPTIONS: f32 = 24.0;
 const OPTIONS_WIDTH: f32 = 1264.0;
 
 const NO_TOOL: &str = "Choose a tool to see here what it offers.";
-const TOOL: &str = "Gets the left mouse button in the views of the map. Click it again to stop.";
 const MORE: &str = "More: The buttons that don't fit into this window";
 
 struct Group<'a> {
@@ -184,7 +183,7 @@ impl Shown {
             let ask = Ask::ChooseTool((!is_on).then_some(i));
             let act = Act {
                 is_on: Some(is_on),
-                ..Act::new(tool.name(), TOOL, ask)
+                ..Act::new(tool.name(), tool.hint(), ask)
             };
             let group = group(&mut groups, tool.group());
             group.buttons.push((tool.icon(), act));
