@@ -43,7 +43,7 @@ pub struct Views {
 }
 
 /// What the views did in a frame.
-pub struct Shown {
+pub struct Drawn {
     /// The rest of the place, which is for the 3D view.
     pub rest: Rect,
     /// The entity that was clicked.
@@ -81,7 +81,7 @@ impl Views {
         look: &Look,
         selected: Option<usize>,
         mut tool: Option<(&mut Hand, &mut Vec<Mouse>)>,
-    ) -> Shown {
+    ) -> Drawn {
         let all = ui.available_rect_before_wrap();
         let size = ((all.size() - vec2(GAP, GAP)) / 2.0).max(vec2(1.0, 1.0));
         let quarter = |column: f32, row: f32| {
@@ -113,7 +113,7 @@ impl Views {
                     point: side.deep(place.to_map(from_middle(rect, p))),
                     along: side.along(),
                 };
-                hand.read(ui, &response, reach, at, found);
+                hand.watch(ui, &response, reach, at, found);
             } else if response.clicked()
                 && let Some(at) = response.interact_pointer_pos()
             {
@@ -129,7 +129,7 @@ impl Views {
             canvas.draw(map, drawing, look, selected);
             canvases.push(canvas);
         }
-        Shown {
+        Drawn {
             rest: quarter(0.0, 0.0),
             clicked,
             canvases,

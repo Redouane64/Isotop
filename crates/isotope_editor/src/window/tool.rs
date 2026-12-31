@@ -18,7 +18,7 @@ pub struct Hand {
 impl Hand {
     /// Everything that happened in a view since the last frame. `at` finds a point
     /// of the screen in the map.
-    pub fn read(
+    pub fn watch(
         &mut self,
         ui: &Ui,
         view: &Response,

@@ -836,7 +836,7 @@ impl Shown {
             let sight = Sight::new(camera, whole);
             let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
             let reach = sight.reach(REACH);
-            hand.read(ui, &view, reach, |p| sight.at(p), &mut mouse);
+            hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
             let (mut requests, mut lines) = (Vec::new(), Vec::new());
             for mouse in &mouse {
