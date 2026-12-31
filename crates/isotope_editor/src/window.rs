@@ -736,7 +736,7 @@ impl Editor {
                         let line = marks::follow_line(line, &shown.map_text, &text);
                         shown.selection.extend(line);
                     }
-                    self.take_map(map, revision, text);
+                    self.take_map(map, revision, text, false);
                     let shown = &mut self.shown;
                     shown.changed = changed;
                     shown.warnings = mistakes.into_iter().map(Warning::from).collect();
