@@ -272,6 +272,10 @@ fn links_can_not_lead_out_of_the_folder() {
     assert!(entries.iter().all(|entry| entry.kind == EntryKind::Other));
     let error = list("textures/deep/outside").unwrap_err().to_string();
     assert!(error.contains("outside"), "{error}");
+    let real = |name| source.real_name(&Name::new(name).unwrap());
+    assert_eq!(real("textures/deep/outside/SECRET.gray"), None);
+    let own = real("textures/deep/inside/OWN.gray");
+    assert_eq!(own.unwrap(), "textures/deep/inside/own.gray");
     assert_eq!(list("textures/deep/inside").unwrap().len(), 2);
     #[cfg(unix)]
     refused("textures/deep/file.gray");
