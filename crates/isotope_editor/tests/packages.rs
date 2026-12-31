@@ -56,6 +56,25 @@ fn agent(test: &str) -> Agent {
     for (name, bytes) in FILES {
         write(&agent.0.join("small"), name, bytes);
     }
+    // The package that it needs.
+    let wood = agent.0.join("wood");
+    let settings = SETTINGS.split("[packages]").next().unwrap();
+    let settings = settings.replace("Small things", "wood textures");
+    write(
+        &wood,
+        "isotope.toml",
+        settings.replace("1.2.0", "2.0.1").as_bytes(),
+    );
+    write(&wood, "maps/start.map", MAP.as_bytes());
+    let package = packages::build(&wood, &[]).unwrap().bytes;
+    fs::write(agent.0.join("wood.package"), package).unwrap();
+    agent.done(&[
+        "install-package",
+        "--folder",
+        "small",
+        "--package",
+        "wood.package",
+    ]);
     agent
 }
 

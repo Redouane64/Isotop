@@ -8,8 +8,8 @@ use assets::{Asset, Assets, Importers, Material, Mistake, Model, Name, Texture};
 use commands::{Command, Context, Error};
 use content::Maps;
 use modules::Registry;
-use packages::{Description, MAX_FILE_BYTES, Package, ReaderAt};
-use project::{NewFile, Version, Warning, Workspace};
+use packages::{Description, MAX_FILE_BYTES, Package, ReaderAt, in_package};
+use project::{NewFile, UsedPackage, Warning, Workspace, is_from_package};
 use schemars::JsonSchema;
 use script_api::Languages;
 use serde::{Deserialize, Serialize};
@@ -88,11 +88,19 @@ struct Inspected {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Needed {
+pub struct Needed {
     /// Its name.
     name: String,
     /// The exact version.
     version: String,
+}
+
+pub fn needs(package: &Description) -> Vec<Needed> {
+    let needs = package.packages.iter().map(|(name, version)| Needed {
+        name: name.to_string(),
+        version: version.to_string(),
+    });
+    needs.collect()
 }
 
 fn build_package(context: &mut Context, input: BuildPackage) -> Result<Built, Error> {
@@ -104,13 +112,14 @@ fn build_package(context: &mut Context, input: BuildPackage) -> Result<Built, Er
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let script_endings = script_endings(&mut registry);
     let workspace = context.get::<Workspace>()?;
-    let (_, project) = workspace.open_files(&folder)?;
+    let (opened, project) = workspace.open_files(&folder)?;
     let in_folder = |error| in_package(error, &folder);
+    let needed = packages::find(&project, &opened.settings, &script_endings).map_err(in_folder)?;
     let built = packages::build(project.path(), &script_endings).map_err(in_folder)?;
     let bytes: Arc<[u8]> = built.bytes.into();
     let package = Package::from_bytes(bytes.clone(), &script_endings).map_err(in_folder)?;
     let files = files(&package);
-    if let Some(problem) = problems(package, registry)?.into_iter().next() {
+    if let Some(problem) = problems(package, needed, registry)?.into_iter().next() {
         return Err(in_folder(problem).into());
     }
     workspace.write_new(&[NewFile {
@@ -134,37 +143,23 @@ fn inspect_package(context: &Context, input: InspectPackage) -> Result<Inspected
     let package = Package::open(file, &script_endings);
     let package = package.map_err(|error| in_package(error, &input.package))?;
     let about = package.description.clone();
-    let needs = about.packages.iter().map(|(name, version)| Needed {
-        name: name.to_string(),
-        version: version.to_string(),
-    });
     let files = files(&package);
-    let problems = problems(package, registry)?.into_iter().map(Warning::from);
+    let problems = problems(package, Vec::new(), registry)?;
+    let problems = problems.into_iter().map(Warning::from);
     Ok(Inspected {
         name: about.name.to_string(),
         version: about.version.to_string(),
         author: about.author.to_string(),
         license: about.license.to_string(),
         engine: about.engine.to_string(),
-        needs: needs.collect(),
+        needs: needs(&about),
         files,
         problems: problems.collect(),
     })
 }
 
-fn script_endings(registry: &mut Registry) -> Vec<&'static str> {
+pub fn script_endings(registry: &mut Registry) -> Vec<&'static str> {
     registry.slot::<Languages>().file_endings().collect()
-}
-
-/// Names the file from the workspace. `place` is the package or the project.
-fn in_package(error: project::Error, place: &str) -> project::Error {
-    match error.file == packages::PACKAGE {
-        true => project::Error {
-            file: place.into(),
-            ..error
-        },
-        false => error.inside(place),
-    }
 }
 
 fn files<R: ReaderAt>(package: &Package<R>) -> Vec<PackedFile> {
@@ -175,15 +170,17 @@ fn files<R: ReaderAt>(package: &Package<R>) -> Vec<PackedFile> {
     files.collect()
 }
 
-/// What a game would refuse, replace or leave out.
-fn problems<R: ReaderAt + Send + Sync + 'static>(
+/// What a game would refuse, replace or leave out. `needed` are the packages that it
+/// needs, whose own problems don't count.
+pub fn problems<R: ReaderAt + Send + Sync + 'static>(
     package: Package<R>,
+    needed: Vec<UsedPackage>,
     mut registry: Registry,
 ) -> Result<Vec<project::Error>, Error> {
-    let mut problems = Vec::from_iter(too_new(&package.description));
+    let mut problems = Vec::from_iter(package.description.too_new());
     let names: Vec<_> = package.files().map(|(name, _)| name.clone()).collect();
     let modules = modules::names(crate::MODULES);
-    let project = match project::open_from(vec![Box::new(package)], &modules) {
+    let project = match project::open_from(Box::new(package), needed, &modules) {
         Ok(project) => project,
         Err(error) => {
             problems.push(error);
@@ -221,6 +218,7 @@ fn problems<R: ReaderAt + Send + Sync + 'static>(
     problems.extend(view_scripts::load(&maps, &mut registry).1);
     problems.extend(maps.entity_types(&mut registry).1);
     problems.extend(maps.weapons().1);
+    problems.retain(|problem| !is_from_package(&problem.file));
     Ok(problems)
 }
 
@@ -241,18 +239,4 @@ pub fn mistake_in(name: &str, error: assets::Error) -> project::Error {
         message: mistake.message,
         fix: mistake.fix,
     }
-}
-
-fn too_new(package: &Description) -> Option<project::Error> {
-    let numbers = |version: &str| -> Vec<u32> {
-        let parts = version.split('.');
-        parts.filter_map(|part| part.parse().ok()).collect()
-    };
-    let (needed, this): (&Version, _) = (&package.engine, env!("CARGO_PKG_VERSION"));
-    (numbers(needed) > numbers(this)).then(|| project::Error {
-        file: "isotope.toml".into(),
-        line: None,
-        message: format!("needs Isotope {}, and this is {this}", &**needed),
-        fix: Some("use a newer version of Isotope".into()),
-    })
 }

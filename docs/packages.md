@@ -2,7 +2,7 @@
 
 A package is one file with the content of a [project](projects.md): maps, materials, models, textures, sounds, music, scripts and weapons. Others can use it in their own projects, on any system.
 
-The crate `packages` builds and reads this file. A command to install packages will follow.
+The crate `packages` builds and reads this file, and puts it into projects.
 
 ## Build one
 
@@ -16,6 +16,8 @@ The name of the new file must end in `.package`, and the command never replaces 
 - A model, texture or material that the engine refuses, such as a model above the [hard limit](projects.md#model-budgets). The smaller budgets of a project don't count here, because games use such models too.
 - A script or a weapon that a game would leave out. To find out, the scripts are loaded in their sandbox.
 
+A project can [use packages](#use-one) itself. The new package then names them as needed, because they are in the project's settings, and doesn't contain them. Whoever installs it installs those first.
+
 Sounds, music, and the text files beside models are not checked, and neither is whether a map names a material that is missing. `compile-map` reports the latter.
 
 ## Inspect one
@@ -23,6 +25,43 @@ Sounds, music, and the text files beside models are not checked, and neither is 
     isotope-editor inspect-package --package city-props.package
 
 This shows the description, the needed packages and the files with their sizes. `problems` lists files that are damaged, and what the list above would refuse. Nothing is unpacked. A file that is no package at all, or that breaks the rules [below](#safety), is an error instead.
+
+## Use one
+
+    isotope-editor install-package --folder my-game --package city-props.package
+    isotope-editor list-packages --folder my-game
+    isotope-editor remove-package --folder my-game --package "City props"
+
+`--package` is a file for the first command, and the package's own name for the last. An installed package stays one file:
+
+    my-game/
+      isotope.toml                 names the package and its version
+      packages/
+        City props.package         a copy of what you installed
+        lock.toml                  the version and the checksum of each package
+
+Put all of them into Git. Then everybody who opens the project has exactly the same packages. If a file in `packages` is not the one that was installed, or if one is missing, the project doesn't open, and the error says what to do. This notices changes and damage. It can't tell whether you should trust an author, or someone who can also change `lock.toml`.
+
+A project uses the files of its packages as its own, by the same names: a map writes `texture bark` for the material `materials/bark.toml`, wherever it is. The settings in the `isotope.toml` of a package, such as its cameras, have no effect. Its needed `modules` do.
+
+**Installing** checks the package as `build-package` does, and also that it fits. These are refused, and the project stays as it was:
+
+- Other content with the name and the version of a package that the project has. A package with another version replaces the old one, newer or not.
+- A package that needs others which are not there in exactly that version, and a version that doesn't suit the packages which need it. The error names both. To change two packages that belong together, remove the one that needs the other, and then install both.
+- Two packages with the same file or the same entity type, as [below](#who-wins)
+- More than 64 packages, or more scripts and weapons than [a project can have](#who-wins)
+
+**Removing** first looks for what still uses the package: the maps, materials, models, weapons and scripts of the project and of its other packages. If there is anything, the command lists it and changes nothing until you add `--confirm`. In scripts it looks for the names in quotes. It can't find a name that a script puts together from parts.
+
+If the computer stops in the middle of either, the project may not open and says why. The same command once more completes it.
+
+### Who wins
+
+- **The project:** its own file always takes the place of a file with the same name in a package. In the same way, an entity type that one of its scripts defines takes the place of one with the same name in a package, whatever the files are called.
+- **Between two packages** nobody wins. If both have a file with the same name, the project doesn't open, unless it has a file with that name itself. Many packages have a `maps/start.map`, and so do most projects. If the scripts of both define the same entity type, `install-package` refuses the second one.
+- **Limits:** a project can have 128 scripts, 16 view scripts and 128 weapons together with its packages. Its own count first. If those of a package are too many for the rest, all of that kind in this package are left out, which `compile-map` and the log say.
+
+To change something in a package, make your own file with the same name. `edit-map` refuses to change a map in a package; `create-map` makes the copy.
 
 ## What a package is made from
 
@@ -44,7 +83,7 @@ Every project can become a package. Its `isotope.toml` is also the description o
 | `name` | Must also work as the name of a folder: up to 64 characters, without slashes or other special characters |
 | `version`, `author`, `license` | As in every project. Without one of them, nothing is built. |
 | `engine` | Must be there, and `create-project` writes it. The oldest version of Isotope that can use the package. |
-| `packages` | The packages that this one needs, each with its exact version. May be left out. |
+| `packages` | The packages that this one needs, each with its exact version. `install-package` writes them. May be left out. |
 | `start_map` | Must exist. It is a good place to show what is in the package. |
 
 ## Which files go in
@@ -93,3 +132,5 @@ The contents then go through the same importers, limits and sandbox as those of 
 ## For programs
 
 `packages::build` takes the folder of a project and returns the bytes and what was left out. `Package::open` opens a file, and `Package::from_bytes` does the same in memory. All of them take the endings of the program's scripting languages, because no other crate knows a language. An open package has its `description` and its `files`, and implements `assets::Source`, so that `Assets` loads from it as from a folder.
+
+`packages::open` opens a project with its packages, for a game or a server. `packages::Change` installs and removes them, without the checks that need importers and languages.

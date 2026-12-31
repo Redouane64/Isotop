@@ -311,6 +311,7 @@ fn run_in_world(input: &[u8]) -> bool {
     let file = File {
         name: file_name(),
         source: String::from_utf8_lossy(input).into(),
+        is_replaceable: false,
     };
     let errors = register(
         vec![file],

@@ -278,6 +278,39 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the files to game_scripts::register and weapons::Weapon::read",
     ),
     (
+        "assets::source::Sources::real_name",
+        "only looks whether there is a file",
+    ),
+    (
+        "project::Project::package_of",
+        "only looks whether there is a file",
+    ),
+    (
+        "packages::installed::use_together",
+        "only looks whether there is a file",
+    ),
+    (
+        "project::read_settings_file",
+        "leaves the settings to project::settings::parse",
+    ),
+    ("packages::read", "copies files as they are"),
+    (
+        "packages::change::Change::check",
+        "takes a package that was checked, and adds up its bytes",
+    ),
+    (
+        "packages::change::Change::install",
+        "copies files as they are",
+    ),
+    (
+        "packages::installed::Locked::new",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::installed::checksum",
+        "adds up bytes, whatever they mean",
+    ),
+    (
         "packages::build::build",
         "copies files as they are, and leaves the settings to project::settings::parse",
     ),

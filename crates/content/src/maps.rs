@@ -4,7 +4,7 @@
 use assets::{Assets, Cache, Importers, Source};
 use map_api::{Format, Map, MapError};
 use modules::Registry;
-use project::{Error, Project};
+use project::{Error, Project, is_from_package};
 use script_api::{Languages, MAX_SOURCE_BYTES};
 use std::collections::BTreeMap;
 use weapons::Weapon;
@@ -44,8 +44,8 @@ impl Maps {
     }
 
     /// What the entities of a map can be: the types in the registry, and those
-    /// that the scripts of the project define. A script with a mistake is left
-    /// out, which the errors and the log explain.
+    /// that the scripts of the project and its packages define. A script with a
+    /// mistake is left out, which the errors and the log explain.
     pub fn entity_types(&self, registry: &mut Registry) -> (EntityTypes, Vec<Error>) {
         // A game may have none of its own.
         let mut types: EntityTypes = registry.take().unwrap_or_default();
@@ -55,7 +55,11 @@ impl Maps {
         let languages: Languages = registry.take().unwrap_or_default();
         let (scripts, errors) = project.read_scripts(MAX_SOURCE_BYTES);
         let files = scripts.into_iter();
-        let files = files.map(|(name, source)| game_scripts::File { name, source });
+        let files = files.map(|(name, source)| game_scripts::File {
+            is_replaceable: is_from_package(&name),
+            name,
+            source,
+        });
         let mistakes =
             game_scripts::register(files.collect(), languages, Default::default(), &mut types);
         (types, left_out_scripts(errors, mistakes))
@@ -139,11 +143,10 @@ pub fn left_out_scripts(mut errors: Vec<Error>, mistakes: Vec<script_api::Error>
     errors
 }
 
-/// Reads `weapons/<name>.toml`.
+/// Reads `weapons/<name>.toml`, of the project or in a package.
 fn weapon(file: &str, bytes: &[u8]) -> Result<(String, Weapon), Error> {
-    let name = file
-        .strip_prefix("weapons/")
-        .and_then(|name| name.strip_suffix(".toml"));
+    let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
+    let name = name.strip_suffix(".toml");
     let name = name.filter(|name| is_name(name, weapons::MAX_NAME));
     let name = name.ok_or_else(|| Error {
         file: file.into(),

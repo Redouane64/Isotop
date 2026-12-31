@@ -189,6 +189,7 @@ fn functions_for_the_view_do_not_exist_on_the_server() {
         let file = game_scripts::File {
             name: "a.luau".into(),
             source,
+            is_replaceable: false,
         };
         let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
         let times = game_scripts::Times {

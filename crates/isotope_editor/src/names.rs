@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Which files the maps, materials, models and weapons of a project name, for
-//! `check-project`.
+//! `check-project` and `remove-package`.
 
 use animations::AnimationSet;
 use assets::{Asset, Assets, Material};
@@ -92,9 +92,9 @@ fn in_map(
         let material = format!("materials/{texture}.toml");
         // A material hides a texture with the same name.
         if assets.read(&material, Material::MAX_FILE_BYTES) == Err(assets::Error::Missing) {
-            uses.add(file, line, material);
             uses.add(file, line, format!("textures/{texture}.png"));
         }
+        uses.add(file, line, material);
     };
     // The first line with each texture is enough.
     let mut lines = vec![None; map.textures.len()];

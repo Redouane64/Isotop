@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use commands::{Call, Commands, Context};
 use physics_api::{Command, PlayerState};
 use project::{
-    Error, HARD_LIMIT, MachineSettings, ModelType, NewFile, PlayerSettings, ProjectSettings, Step,
-    Workspace, load, open, open_from, parse, revision,
+    Error, FolderName, HARD_LIMIT, Line, MachineSettings, ModelType, NewFile, PlayerSettings,
+    ProjectSettings, Step, UsedPackage, Workspace, load, open, open_from, parse, revision,
 };
 use serde_json::{Value, json};
 
@@ -611,7 +611,7 @@ fn any_map_of_a_project_can_be_read_but_nothing_else() {
 }
 
 #[test]
-fn a_project_can_be_in_memory_and_use_other_sources_after_its_own() {
+fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
     let settings: &'static [u8] = VALID.as_bytes();
     let own: &'static [(&str, &[u8])] = vec![
         ("isotope.toml", settings),
@@ -627,21 +627,117 @@ fn a_project_can_be_in_memory_and_use_other_sources_after_its_own() {
         ("scripts/b.luau", b"other b"),
         ("weapons/club.toml", b"club"),
     ]);
-    let project = open_from(vec![Box::new(Embedded(own)), Box::new(other)], &[]).unwrap();
+    let project = open_from(Box::new(Embedded(own)), vec![package("extra", other)], &[]).unwrap();
     assert_eq!(project.read_start_map().unwrap(), b"own");
     let maps = project.map_names().unwrap();
     assert_eq!(maps, ["maps/deep/cave.map", "maps/start.map"]);
     assert_eq!(project.read_map(&maps[0]).unwrap(), b"cave");
     let (scripts, errors) = project.read_scripts(100);
-    let expected = [("scripts/a.luau", "other a"), ("scripts/b.luau", "own b")];
+    // Its own come first, whatever the order of the names.
+    let expected = [
+        ("scripts/b.luau", "own b"),
+        ("packages/extra.package/scripts/a.luau", "other a"),
+    ];
     assert_eq!(scripts, expected.map(|(a, b)| (a.into(), b.into())));
     assert!(errors.is_empty());
     let (weapons, _) = project.read_weapons(100);
-    assert_eq!(weapons, [("weapons/club.toml".into(), b"club".to_vec())]);
+    let club = "packages/extra.package/weapons/club.toml";
+    assert_eq!(weapons, [(club.into(), b"club".to_vec())]);
+    let package_of = |name| project.package_of(name).map(|package| &**package);
+    assert_eq!(package_of("scripts/a.luau"), Some("extra"));
+    for name in ["scripts/b.luau", "maps/start.map", "scripts/none.luau"] {
+        assert_eq!(package_of(name), None, "{name}");
+    }
 
     let without_map = Embedded(&own[..1]);
-    let error = open_from(vec![Box::new(without_map)], &[]).unwrap_err();
+    let error = open_from(Box::new(without_map), vec![], &[]).unwrap_err();
     assert_eq!((&*error.file, error.line), ("isotope.toml", Some(6)));
+}
+
+fn package(name: &str, files: Embedded) -> UsedPackage {
+    UsedPackage {
+        name: FolderName::new(name).unwrap(),
+        modules: Vec::new(),
+        files: Box::new(files),
+    }
+}
+
+/// So many scripts, from this number on.
+fn scripts(numbers: std::ops::Range<usize>) -> Vec<(&'static str, &'static [u8])> {
+    let name = |i| &*format!("scripts/{i:03}.luau").leak();
+    numbers.map(|i| (name(i), &b""[..])).collect()
+}
+
+#[test]
+fn a_package_with_too_many_files_does_not_stop_those_of_the_project() {
+    let settings: &[(&str, &[u8])] = &[("isotope.toml", VALID.as_bytes()), ("maps/start.map", b"")];
+    let with = |own, packages: Vec<(&str, Vec<_>)>| {
+        let own = [settings, &scripts(own)].concat().leak();
+        let packages = packages.into_iter();
+        let packages = packages.map(|(name, files)| package(name, Embedded(files.leak())));
+        open_from(Box::new(Embedded(own)), packages.collect(), &[]).unwrap()
+    };
+    // Those with the name of an own one don't count, because they are not used.
+    let packages = vec![
+        ("a", scripts(200..327)),
+        ("b", scripts(1..129)),
+        ("c", scripts(300..500)),
+        ("d", scripts(500..501)),
+    ];
+    let (files, errors) = with(0..127, packages).read_scripts(100);
+    let last: Vec<_> = files[127..].iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(files[0].0, "scripts/000.luau");
+    assert_eq!(last, ["packages/d.package/scripts/500.luau"]);
+    let errors: Vec<_> = errors.iter().map(|error| &*error.file).collect();
+    let expected = ["a", "b", "c"].map(|name| format!("packages/{name}.package/scripts"));
+    assert_eq!(errors, expected);
+    // Without its own, a package could take the place of one that is missing.
+    let (files, errors) = with(0..129, vec![("a", scripts(200..201))]).read_scripts(100);
+    assert_eq!((files.len(), errors.len()), (0, 1));
+
+    let maps: Vec<(&str, &[u8])> = (0..1001)
+        .map(|i| (&*format!("maps/{i}.map").leak(), &b""[..]))
+        .collect();
+    assert_eq!(
+        with(0..1, vec![("a", maps[1..].to_vec())])
+            .map_names()
+            .unwrap()
+            .len(),
+        1001
+    );
+    let error = with(0..1, vec![("a", maps)]).map_names().unwrap_err();
+    assert_eq!(error.file, "packages/a.package/maps");
+}
+
+#[test]
+fn a_program_must_have_what_the_packages_need() {
+    let own = || {
+        let files: &'static [(&str, &[u8])] = vec![
+            ("isotope.toml", VALID.as_bytes()),
+            ("maps/start.map", &b""[..]),
+        ]
+        .leak();
+        Box::new(Embedded(files))
+    };
+    let open_with = |modules: &[&str]| {
+        let mut package = package("props", Embedded(&[]));
+        package.modules = vec![Line::new("doors").unwrap()];
+        open_from(own(), vec![package], modules)
+    };
+    open_with(&["doors"]).unwrap();
+    let error = open_with(&["lifts"]).unwrap_err();
+    assert_eq!(error.file, "packages/props.package");
+    assert!(error.message.contains("\"doors\""), "{error}");
+
+    // A program that can't read packages says so instead of playing without them.
+    let temp = Temp::new("no-packages");
+    let new = "modules = []\npackages = { props = \"1.0.0\" }";
+    let folder = game_with(&temp, "modules = []", new);
+    let error = open(&folder, &[]).unwrap_err();
+    assert!(
+        error.message.contains("needs the package \"props\""),
+        "{error}"
+    );
 }
 
 fn new_file(path: &str) -> NewFile {

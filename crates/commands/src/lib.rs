@@ -87,7 +87,8 @@ pub struct CommandInfo {
     pub result_schema: Value,
 }
 
-type Handler = dyn Fn(&Commands, &mut Context, Value) -> Result<Value, Error> + Send + Sync;
+/// The last input says whether the user confirmed the call.
+type Handler = dyn Fn(&Commands, &mut Context, Value, bool) -> Result<Value, Error> + Send + Sync;
 
 pub struct Command {
     info: CommandInfo,
@@ -118,7 +119,7 @@ impl Command {
             name,
             description,
             Effect::ReadOnly,
-            move |_, context, input| run(context, input),
+            move |_, context, input, _| run(context, input),
         )
     }
 
@@ -135,7 +136,7 @@ impl Command {
             name,
             description,
             Effect::ChangesProject,
-            move |_, context, input| run(context, input),
+            move |_, context, input, _| run(context, input),
         )
     }
 
@@ -153,7 +154,27 @@ impl Command {
             name,
             description,
             Effect::NeedsConfirmation,
-            move |_, context, input| run(context, input),
+            move |_, context, input, _| run(context, input),
+        )
+    }
+
+    /// For what only sometimes needs a confirmation. The function finds that out, and
+    /// returns [`Error::NeedsConfirmation`] with the reason unless its last input
+    /// says that the user confirmed this very call.
+    pub fn may_need_confirmation<I, O>(
+        name: &str,
+        description: &str,
+        run: impl Fn(&mut Context, I, bool) -> Result<O, Error> + Send + Sync + 'static,
+    ) -> Self
+    where
+        I: DeserializeOwned + JsonSchema,
+        O: Serialize + JsonSchema,
+    {
+        Self::new(
+            name,
+            description,
+            Effect::ChangesProject,
+            move |_, context, input, confirmed| run(context, input, confirmed),
         )
     }
 
@@ -161,7 +182,7 @@ impl Command {
         name: &str,
         description: &str,
         effect: Effect,
-        run: impl Fn(&Commands, &mut Context, I) -> Result<O, Error> + Send + Sync + 'static,
+        run: impl Fn(&Commands, &mut Context, I, bool) -> Result<O, Error> + Send + Sync + 'static,
     ) -> Self
     where
         I: DeserializeOwned + JsonSchema,
@@ -175,8 +196,8 @@ impl Command {
                 input_schema: schema::of_input::<I>(),
                 result_schema: schema::of_result::<O>(),
             },
-            handler: Box::new(move |commands, context, input| {
-                let result = run(commands, context, schema::read(input)?)?;
+            handler: Box::new(move |commands, context, input, confirmed| {
+                let result = run(commands, context, schema::read(input)?, confirmed)?;
                 serde_json::to_value(result).map_err(Error::failed)
             }),
         }
@@ -187,7 +208,7 @@ impl Command {
 pub struct Call<'a> {
     pub command: &'a str,
     pub input: Value,
-    /// The user agreed to this very call. Only `Effect::NeedsConfirmation` looks at it.
+    /// The user agreed to this very call. Only commands that need a confirmation look at it.
     pub confirmed: bool,
 }
 
@@ -224,7 +245,7 @@ impl Default for Commands {
                 "list-commands",
                 "Lists every command with its description, input and result.",
                 Effect::ReadOnly,
-                |commands, _, NoInput {}| {
+                |commands, _, NoInput {}, _| {
                     let commands = commands.list().cloned().collect();
                     Ok(CommandList { commands })
                 },
@@ -288,9 +309,10 @@ impl Commands {
         if info.effect == Effect::NeedsConfirmation && !call.confirmed {
             return Err(Error::NeedsConfirmation {
                 command: info.name.clone(),
+                reason: None,
             });
         }
-        let result = (command.handler)(self, context, call.input);
+        let result = (command.handler)(self, context, call.input, call.confirmed);
         // Error texts can hold paths or names, so they stay out of the log.
         tracing::debug!(command = info.name, ok = result.is_ok(), "command ran");
         result

@@ -7,20 +7,21 @@ use std::collections::HashMap;
 
 use assets::{Name, Source};
 
-use crate::{Error, Project, ProjectSettings, SettingsFile};
+use crate::{Error, Project, ProjectSettings, SettingsFile, is_from_package};
 
 /// Where something in a project names a file of it.
 #[derive(Debug)]
-struct Use {
-    file: String,
-    line: Option<usize>,
-    name: String,
+pub struct Use {
+    pub file: String,
+    pub line: Option<usize>,
+    /// What it names.
+    pub name: String,
 }
 
 /// What a project names, as far as it could be read.
 #[derive(Debug, Default)]
 pub struct Uses {
-    uses: Vec<Use>,
+    pub uses: Vec<Use>,
     /// What is wrong with the other files.
     pub mistakes: Vec<Error>,
 }
@@ -41,9 +42,11 @@ pub type FindUses = fn(Project) -> Result<Uses, commands::Error>;
 
 pub const SAME_CASE: &str = "use the same upper and lower case in both";
 
-/// What `check-project` warns about.
+/// What `check-project` warns about. Nobody can repair the files of a package there.
 pub fn check(project: Project, find: FindUses) -> Result<Vec<Error>, commands::Error> {
     let files = project.files().clone();
+    let own = project.clone();
+    let is_own = |file: &str| !is_from_package(file) && own.package_of(file).is_none();
     let mut found = Uses::default();
     for name in project.settings.model_names() {
         found.add(ProjectSettings::FILE, None, name.into());
@@ -53,12 +56,15 @@ pub fn check(project: Project, find: FindUses) -> Result<Vec<Error>, commands::E
 
     let mut real_names = HashMap::new();
     let mut warnings = mistakes;
+    warnings.retain(|error| is_own(&error.file));
     for Use { file, line, name } in found.uses {
         let real = real_names.entry(name.clone()).or_insert_with(|| {
             let name = Name::new(&name).ok()?;
             files.real_name(&name)
         });
-        if let Some(real) = real {
+        if let Some(real) = real
+            && is_own(&file)
+        {
             let message = format!("names {name:?}, but the file is called {real:?}");
             warnings.push(Error::new(&file, line, message).with_fix(SAME_CASE));
         }

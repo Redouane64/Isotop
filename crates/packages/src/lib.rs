@@ -8,6 +8,8 @@
 //! but the bytes of its files, and reading a file checks those.
 
 mod build;
+mod change;
+mod installed;
 mod names;
 
 use std::collections::BTreeMap;
@@ -20,6 +22,8 @@ use project::{Error, FolderName, Line, ProjectSettings, SettingsFile, Version};
 use rawzip::{CompressionMethod, RECOMMENDED_BUFFER_SIZE, ZipArchive, ZipArchiveEntryWayfinder};
 
 pub use build::{Built, build};
+pub use change::Change;
+pub use installed::{Installed, LOCK, Lock, find, installed, open};
 pub use rawzip::{FileReader, ReaderAt};
 
 pub const MAX_FILES: usize = 10_000;
@@ -49,6 +53,8 @@ pub struct Description {
     pub engine: Version,
     /// The packages it needs, with their exact versions.
     pub packages: BTreeMap<FolderName, Version>,
+    /// The engine modules it needs.
+    pub modules: Vec<Line>,
 }
 
 /// An open package. `R` holds its bytes, in memory or in a file.
@@ -131,6 +137,13 @@ impl<R: ReaderAt + Send + Sync> Source for Package<R> {
 
     fn list(&self, folder: &Name, max: usize) -> Result<Vec<Entry>, assets::Error> {
         list_names(self.files().map(|(name, _)| name.as_str()), folder, max)
+    }
+
+    fn real_name(&self, name: &Name) -> Option<String> {
+        let lower = name.as_str().to_lowercase();
+        let mut names = self.files().map(|(own, _)| own.as_str());
+        let real = names.find(|own| own.to_lowercase() == lower)?;
+        (real != name.as_str()).then(|| real.into())
     }
 }
 
@@ -242,6 +255,10 @@ fn describe(settings: &ProjectSettings, names: &[&Name]) -> Result<Description, 
         return Err(error(format!("the start map {map:?} does not exist"))
             .fix("name a map that is in the maps folder"));
     }
+    let modules = settings
+        .modules
+        .iter()
+        .map(|module| module.get_ref().clone());
     Ok(Description {
         name,
         version: settings.version.clone(),
@@ -249,7 +266,45 @@ fn describe(settings: &ProjectSettings, names: &[&Name]) -> Result<Description, 
         license: settings.license.clone(),
         engine,
         packages: settings.packages.clone(),
+        modules: modules.collect(),
     })
+}
+
+impl Description {
+    /// Why this version of Isotope can't use it, if that is so.
+    pub fn too_new(&self) -> Option<Error> {
+        let numbers = |version: &str| -> Vec<u32> {
+            let parts = version.split('.');
+            parts.filter_map(|part| part.parse().ok()).collect()
+        };
+        let (needed, this): (&Version, _) = (&self.engine, env!("CARGO_PKG_VERSION"));
+        (numbers(needed) > numbers(this)).then(|| {
+            let message = format!("needs Isotope {}, and this is {this}", &**needed);
+            error_in(ProjectSettings::FILE, message).fix("use a newer version of Isotope")
+        })
+    }
+}
+
+/// Lets an error name the file from the folder around `place`, which is a package.
+pub fn in_package(error: Error, place: &str) -> Error {
+    match error.file == PACKAGE {
+        true => Error {
+            file: place.into(),
+            ..error
+        },
+        false => error.inside(place),
+    }
+}
+
+/// Reads a whole package that is not opened yet.
+pub fn read(file: File) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    let read = file.take(MAX_BYTES + 1).read_to_end(&mut bytes);
+    read.map_err(|error| error_in(PACKAGE, error.kind()))?;
+    match bytes.len() as u64 > MAX_BYTES {
+        true => Err(too_large()),
+        false => Ok(bytes),
+    }
 }
 
 /// `file` can come from a stranger, and be of any length.

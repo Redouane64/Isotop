@@ -56,7 +56,7 @@ pub fn check_kind(name: &Name, script_endings: &[&str]) -> Result<(), Error> {
 
 /// The same for names that Windows or macOS takes for one. Both ignore case, and
 /// macOS also ignores whether `é` is one letter or an `e` with an accent.
-fn folded(name: &str) -> String {
+pub fn folded(name: &str) -> String {
     // The upper case first, because some lower letters share one.
     let upper = name.nfd().flat_map(char::to_uppercase);
     upper.flat_map(char::to_lowercase).nfd().collect()
