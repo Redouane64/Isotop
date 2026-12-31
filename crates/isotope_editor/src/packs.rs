@@ -11,7 +11,7 @@ use content::Maps;
 use map_api::Format;
 use modules::Registry;
 use packages::{Description, MAX_FILE_BYTES, Package, ReaderAt, in_package};
-use project::{GroupPath, NewFile, UsedPackage, Version, Warning, Workspace, is_from_package};
+use project::{GroupPath, NewFile, UsedPackage, Warning, Workspace, is_from_package};
 use schemars::JsonSchema;
 use script_api::Languages;
 use serde::{Deserialize, Serialize};
