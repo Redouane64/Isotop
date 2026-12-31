@@ -91,8 +91,9 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
-        "isotope_editor::window::properties::Editor::try_to_write",
-        "leaves the map to map_text::parse, and its lines to map_text::with_property",
+        "isotope_editor::window::properties::Editor::try_to_edit",
+        "leaves the map to map_text::parse, and its lines to map_text::with_property and \
+         map_text::with_option",
     ),
     (
         "isotope_editor::window::flat::Drawing::new",
@@ -111,12 +112,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
-        "isotope_editor::window::views::draw_marks",
+        "isotope_editor::window::marks::Marks::follow",
         "draws what editor_api::marks finds, which the target shape_line checks",
     ),
     (
         "shape_tools::aim::targets",
         "compares the mouse with places and shapes that map_text checked",
+    ),
+    (
+        "shape_tools::light::Turning::drag",
+        "compares the mouse with shapes that map_text checked",
     ),
     (
         "shape_tools::aim::brushes",

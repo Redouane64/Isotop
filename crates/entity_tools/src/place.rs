@@ -3,7 +3,7 @@
 
 use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
 use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, new_name};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, new_name};
 use glam::Vec3;
 use map_api::{Brush, MAX_COORDINATE, Map};
 use serde_json::json;
@@ -89,6 +89,37 @@ impl Tool for Place {
         "Place"
     }
 
+    fn icon(&self) -> Icon {
+        Icon::PinPlus
+    }
+
+    fn group(&self) -> &str {
+        "Entities"
+    }
+
+    fn hint(&self) -> &str {
+        "Adds lights, player starts, entities and saved groups. Choose what in the row \
+         below, and click where it goes."
+    }
+
+    fn next_step(&self, open: &Open) -> String {
+        let name = self.chosen.name();
+        if let What::Entity(name) = &self.chosen
+            && let Some(known) = open.entity_types.get(name)
+            && !has_area(known)
+            && !has_origin(known)
+        {
+            return format!("Click anywhere to add this: {name}. It has no place in the map.");
+        }
+        let here = self.here.as_ref().filter(|here| here.is_in(open));
+        match here.is_some_and(|here| here.pointer.is_none()) {
+            true => format!("No surface is under the pointer. Click on one to place this: {name}."),
+            false => {
+                format!("Click on a surface to place this: {name}. In a 2D view, click anywhere.")
+            }
+        }
+    }
+
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
         let Some(map) = open.map else {
             return;
@@ -168,7 +199,9 @@ impl Tool for Place {
         let menu = MenuButton::new(self.chosen.name());
         let menu = menu.config(MenuConfig::new().close_behavior(stays));
         let (button, _) = menu.ui(ui, |ui| {
-            ui.add(TextEdit::singleline(&mut self.search).hint_text("Search"));
+            let search = TextEdit::singleline(&mut self.search).hint_text("Search");
+            ui.add(search)
+                .on_hover_text("Write a part of the name or the description to find it");
             let list = ScrollArea::vertical().max_height(300.0);
             list.show(ui, |ui| {
                 for (what, description) in choices(open, &self.search) {
@@ -180,7 +213,7 @@ impl Tool for Place {
                 }
             });
         });
-        button.on_hover_text("What to place");
+        button.on_hover_text("What a click places. Click here to choose something else.");
     }
 }
 
@@ -368,6 +401,7 @@ mod tests {
             entity_types: &types,
             groups: &[],
             library: &(),
+            visible_marks: &(),
         };
         let mut tool = Place {
             chosen,
@@ -484,6 +518,7 @@ mod tests {
             entity_types: &types,
             groups: &["groups/lamps/desk.group".into()],
             library: &(),
+            visible_marks: &(),
         };
         let names = |search: &str| -> Vec<String> {
             let found = choices(&open, search).into_iter();
@@ -516,6 +551,7 @@ mod tests {
             entity_types: &types(),
             groups: &[],
             library: &(),
+            visible_marks: &(),
         };
         let mut tool = Place {
             chosen: What::Group("groups/desk.group".into()),

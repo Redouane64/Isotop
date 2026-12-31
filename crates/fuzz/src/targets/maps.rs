@@ -5,7 +5,7 @@
 
 use crate::{Shape, Target};
 use assets::{Asset, Transparency};
-use editor_api::{Thing, marks};
+use editor_api::{Kind, Mark, Thing, marks};
 use glam::Vec3;
 use map_api::*;
 use map_build::{Level, Lit, Part, Quality, Settings, Surface};
@@ -152,9 +152,35 @@ pub const TEXT: Target = Target {
     },
 };
 
-/// An entity gets another value for one of its properties, and only for that.
+/// An entity gets another value for one of its properties, and only for that. The same
+/// goes for options of lights, the sky and the sun.
 fn check_edits(file: &[u8], map: &Map) {
     let lines: Vec<&str> = std::str::from_utf8(file).unwrap().lines().collect();
+    for (statement, name, value) in [
+        ("ambient", "ambient", "1 2 3"),
+        ("light", "color", "1 2 3"),
+        ("light", "brightness", "7"),
+        ("sky", "texture", "dunes"),
+        ("sun", "direction", "0 0 -1"),
+    ] {
+        let mut same = lines.iter();
+        let Some(line) = same.find(|line| map_text::kind(line) == Some(statement)) else {
+            continue;
+        };
+        let new = map_text::with_option(line, name, Some(value)).unwrap();
+        let expected: Vec<&str> = value.split(' ').collect();
+        assert_eq!(map_text::option(&new, name), Some(expected));
+        let file = format!("isotope-map 1\nspawn at 0 0 0\n{new}");
+        map_text::parse(file.as_bytes()).unwrap();
+        for other in ["at", "radius", "toward", "color", "top"] {
+            if other != name {
+                let old = map_text::option(line, other);
+                assert_eq!(map_text::option(&new, other), old);
+            }
+        }
+        let back = map_text::with_option(&new, name, None).unwrap();
+        assert_eq!(map_text::option(&back, name), None);
+    }
     for entity in map.entities.iter().take(4) {
         let line = lines[entity.line.unwrap() - 1];
         for (i, (name, _)) in entity.properties.iter().enumerate().take(4) {
@@ -177,7 +203,7 @@ fn check_edits(file: &[u8], map: &Map) {
 /// shapes and lines up their textures, as the editor does, in the text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
-    readers: &["editor_api::marks::marks"],
+    readers: &["editor_api::marks::marks", "editor_api::marks::Mark::kind"],
     shape: WORDS,
     seeds,
     max_len: 4096,
@@ -394,6 +420,16 @@ fn check_alignment(text: &str, map: &Map) {
 /// the map stays.
 fn check_marks(text: &str, map: &Map) {
     const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
+    let types = EntityTypes::default();
+    for mark in marks(map) {
+        let is_area = matches!(mark.kind(map, &types), Kind::Area | Kind::Ladder);
+        assert_eq!(is_area, mark.has_size(), "{mark:?}");
+    }
+    // The sun follows the first player start, and ladders have no line.
+    let marks = |map: &Map| -> Vec<Mark> {
+        let all = marks(map).into_iter();
+        all.filter(|mark| mark.line.is_some()).collect()
+    };
     let all = marks(map);
     let is_far = |p: Vec3| p.abs().max_element() > MAX_COORDINATE - 2.0;
     for (i, mark) in all.iter().enumerate().take(8) {

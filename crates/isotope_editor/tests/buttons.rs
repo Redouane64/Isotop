@@ -24,15 +24,6 @@ use Does::{Command, Look};
 /// The function that draws it, and its text. If the text is not written there,
 /// the way it is drawn.
 const BUTTONS: &[(&str, &str, Does)] = &[
-    ("actions", "Button", Look("draws the next three")),
-    ("actions", "Undo", Command("undo-map")),
-    ("actions", "Redo", Command("redo-map")),
-    ("actions", "Look at the change", Look("moves the camera")),
-    (
-        "actions",
-        "checkbox",
-        Look("lets agents connect, who have no commands before that"),
-    ),
     ("ask", "Button", Look("draws the next two")),
     (
         "ask",
@@ -40,22 +31,21 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         Look("answers an agent, which must never do that itself"),
     ),
     ("ask", "Allow", Look("the same")),
-    ("bars", "2D views", Look("shows or hides them")),
     ("entities", "selectable_label", Look("selects an entity")),
+    ("menu", "button", Look("opens a menu of the bar")),
     (
-        "maps",
-        "selectable_label",
-        Look("shows another map; every command takes any map"),
+        "submenu",
+        "SubMenuButton",
+        Look("opens a menu inside of one"),
     ),
-    ("menu", "Panels", Look("opens the menu")),
-    ("menu", "checkbox", Look("shows or hides a panel")),
-    ("menu", "Reset layout", Look("moves the panels back")),
-    ("menu_of_modules", "Modules", Look("opens the menu")),
-    (
-        "menu_of_modules",
-        "button",
-        Look("runs whatever command a module asks for"),
-    ),
+    ("menu", "Invisible things", Look("opens the menu")),
+    ("menu", "Checkbox", Look("draws one of `ACTS`, Show marks")),
+    ("menu", "checkbox", Look("shows or hides one kind of marks")),
+    ("entry", "Checkbox", Look("draws one of `ACTS`")),
+    ("entry", "Button", Look("the same")),
+    ("entry", "Button", Look("the same, with its shortcut")),
+    ("menu_bar", "Button", Look("draws one of `ACTS`, Play here")),
+    ("panels", "checkbox", Look("shows or hides a panel")),
     (
         "problems",
         "selectable_label",
@@ -71,24 +61,17 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         "Stop",
         Look("stops this window's own work on the light"),
     ),
-    ("play_button", "Play", Command("run-game")),
-    (
-        "show",
-        "MenuButton",
-        Look("opens the menu; play-map takes each choice in it"),
-    ),
     ("show", "selectable_value", Look("chooses the players")),
     ("show", "selectable_value", Look("chooses the delay")),
     ("show", "selectable_value", Look("chooses the lost packets")),
-    ("projects", "Project", Look("opens the menu")),
     (
-        "choose_project",
+        "choice",
         "selectable_label",
-        Look("shows another project; every command takes any project"),
+        Look("shows another project or map; every command takes any"),
     ),
-    ("choose_project", "TextEdit", Look("holds the new folder")),
-    ("choose_project", "TextEdit", Look("holds the author")),
-    ("choose_project", "Create", Command("create-project")),
+    ("new_project", "TextEdit", Look("holds the new folder")),
+    ("new_project", "TextEdit", Look("holds the author")),
+    ("new_project", "Create", Command("create-project")),
     ("property", "checkbox", Command("edit-map")),
     ("field", "TextEdit", Command("edit-map")),
     ("handle", "sense", Command("edit-map")),
@@ -96,12 +79,46 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu", "MenuButton", Look("opens the menu")),
     ("links", "checkbox", Command("edit-map")),
     ("reference", "selectable_label", Command("edit-map")),
+    ("world_light_row", "selectable_label", Command("edit-map")),
+    ("world_light", "Remove", Command("edit-map")),
+    ("lamp", "All directions", Command("edit-map")),
+    ("lamp", "Spotlight", Command("edit-map")),
+    ("color", "color_edit_button_srgb", Command("edit-map")),
+    ("sky", "checkbox", Command("edit-map")),
+    ("sky", "Clear", Command("edit-map")),
+    ("drag", "DragValue", Command("edit-map")),
     ("show", "interact", Look("moves a 2D view, or selects")),
-    ("tool_bar", "selectable_label", Look("chooses a tool")),
+    (
+        "ui",
+        "interact",
+        Look("draws a tool or one of `ACTS` in the tool bar"),
+    ),
     (
         "views",
         "interact",
         Look("passes the mouse on to a tool, which can only ask for commands"),
+    ),
+];
+
+/// What the bars offer, in menus and on buttons, by the name that `Act` has.
+const ACTS: &[(&str, Does)] = &[
+    ("Undo", Command("undo-map")),
+    ("Redo", Command("redo-map")),
+    ("Look at the change", Look("moves the camera")),
+    ("Play here", Command("run-game")),
+    (
+        "Let agents connect",
+        Look("lets agents connect, who have no commands before that"),
+    ),
+    (
+        "Show marks",
+        Look("shows or hides all marks, which no picture of a command has"),
+    ),
+    ("2D views", Look("shows or hides them")),
+    ("Reset layout", Look("moves the panels back")),
+    (
+        "Act",
+        Look("runs whatever command a module asks for in its menu entry"),
     ),
 ];
 
@@ -110,7 +127,9 @@ const WAYS: &[&str] = &[
     "button",
     "small_button",
     "menu_button",
+    "SubMenuButton",
     "MenuButton",
+    "SubMenuButton",
     "checkbox",
     "radio",
     "radio_value",
@@ -123,6 +142,7 @@ const WAYS: &[&str] = &[
     "text_edit_singleline",
     "text_edit_multiline",
     "drag_angle",
+    "color_edit_button_srgb",
     "Button",
     "Checkbox",
     "RadioButton",
@@ -135,13 +155,15 @@ const WAYS: &[&str] = &[
 
 #[derive(Default)]
 struct Finder {
+    /// What makes a button.
+    ways: &'static [&'static str],
     function: String,
     found: Vec<(String, String)>,
 }
 
 impl Finder {
     fn check<'a>(&mut self, way: &syn::Ident, mut arguments: impl Iterator<Item = &'a syn::Expr>) {
-        if !WAYS.iter().any(|known| way == known) {
+        if !self.ways.iter().any(|known| way == known) {
             return;
         }
         let text = arguments.find_map(|argument| match argument {
@@ -183,8 +205,11 @@ impl<'a> Visit<'a> for Finder {
     }
 }
 
-fn find(source: &str) -> Vec<(String, String)> {
-    let mut finder = Finder::default();
+fn find(source: &str, ways: &'static [&'static str]) -> Vec<(String, String)> {
+    let mut finder = Finder {
+        ways,
+        ..Finder::default()
+    };
     finder.visit_file(&syn::parse_file(source).unwrap());
     finder.found
 }
@@ -195,7 +220,7 @@ fn every_button_has_a_command_or_needs_none() {
     let mut files = vec![source.join("window.rs")];
     let folder = fs::read_dir(source.join("window")).unwrap();
     files.extend(folder.map(|entry| entry.unwrap().path()));
-    let read = |file| find(&fs::read_to_string(file).unwrap());
+    let read = |file| find(&fs::read_to_string(file).unwrap(), WAYS);
     let mut found: Vec<_> = files.into_iter().flat_map(read).collect();
     found.sort();
     let listed = BUTTONS.iter();
@@ -208,10 +233,19 @@ fn every_button_has_a_command_or_needs_none() {
         "the buttons in the source, and those in `BUTTONS`, which names their commands"
     );
 
+    let acts = ["window/acts.rs", "window/menus.rs"].map(|file| source.join(file));
+    let acts = acts.map(|file| find(&fs::read_to_string(file).unwrap(), &["Act"]));
+    let mut acts: Vec<_> = acts.concat().into_iter().map(|(_, name)| name).collect();
+    let mut listed: Vec<_> = ACTS.iter().map(|(name, _)| name.to_string()).collect();
+    acts.sort();
+    listed.sort();
+    assert_eq!(acts, listed, "what is offered, and what is in `ACTS`");
+
     let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
     let commands = isotope_editor::commands(&mut registry).unwrap();
     let commands: BTreeSet<_> = commands.list().map(|info| info.name.to_string()).collect();
-    for (_, text, does) in BUTTONS {
+    let buttons = BUTTONS.iter().map(|(_, text, does)| (text, does));
+    for (text, does) in buttons.chain(ACTS.iter().map(|(name, does)| (name, does))) {
         match does {
             Command(name) => assert!(commands.contains(*name), "{text}: no command {name}"),
             Look(why) => assert!(!why.is_empty(), "{text}"),
@@ -235,5 +269,5 @@ fn buttons_are_recognised() {
         ("b", "Save"),
     ];
     let expected = expected.map(|(function, text)| (function.into(), text.into()));
-    assert_eq!(find(source), expected);
+    assert_eq!(find(source, WAYS), expected);
 }

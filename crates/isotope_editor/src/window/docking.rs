@@ -11,7 +11,7 @@ use egui_tiles::{
     Tiles, Tree, UiResponse,
 };
 use project::{SizedPart, WindowLayout, WindowPart};
-use ui_egui::egui::{self, Painter, Pos2, Rect, Ui, Visuals, WidgetText};
+use ui_egui::egui::{self, Painter, Pos2, Rect, Response, Ui, Visuals, WidgetText};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pane {
@@ -88,23 +88,24 @@ impl Docking {
         }
     }
 
-    pub fn menu(&mut self, ui: &mut Ui) {
-        ui.menu_button("Panels", |ui| {
-            for (name, pane) in &self.panels {
-                let Some(id) = self.tree.tiles.find_pane(pane) else {
-                    continue;
-                };
-                let mut is_open = self.tree.is_visible(id);
-                if ui.checkbox(&mut is_open, name).changed() {
-                    self.tree.set_visible(id, is_open);
-                    self.tree.make_active(|tile, _| is_open && tile == id);
-                }
+    /// One line for each panel, which opens or closes it.
+    pub fn panels(&mut self, ui: &mut Ui) {
+        for (name, pane) in &self.panels {
+            let Some(id) = self.tree.tiles.find_pane(pane) else {
+                continue;
+            };
+            let mut is_open = self.tree.is_visible(id);
+            let line = ui.checkbox(&mut is_open, name);
+            if line.on_hover_text("Opens or closes this panel").changed() {
+                self.tree.set_visible(id, is_open);
+                self.tree.make_active(|tile, _| is_open && tile == id);
+                ui.close();
             }
-            ui.separator();
-            if ui.button("Reset layout").clicked() {
-                self.tree = tree(&default_layout(), &self.panels);
-            }
-        });
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.tree = tree(&default_layout(), &self.panels);
     }
 
     /// Fills the rest of the window. `draw` draws what is inside of a pane.
@@ -215,6 +216,7 @@ impl Docking {
         tree.simplify(&RULES);
     }
 
+    /// Without what is kept of the marks.
     pub fn layout(&self) -> Option<WindowLayout> {
         let closed = self.panels.iter().filter(|(_, pane)| {
             let id = self.tree.tiles.find_pane(pane);
@@ -223,6 +225,8 @@ impl Docking {
         Some(WindowLayout {
             closed: closed.map(|(name, _)| name.clone()).collect(),
             has_2d_views: self.has_2d_views,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
             window: self.part(self.tree.root()?)?,
         })
     }
@@ -288,6 +292,8 @@ fn default_layout() -> WindowLayout {
     WindowLayout {
         closed: Vec::new(),
         has_2d_views: false,
+        hides_marks: false,
+        hidden_marks: Vec::new(),
         window: WindowPart::Row(vec![sized(SIDE, lists), sized(1.0 - SIDE, WindowPart::Map)]),
     }
 }
@@ -379,6 +385,12 @@ impl Behavior<Pane> for Look<'_> {
 
     fn tab_title_for_pane(&mut self, pane: &Pane) -> WidgetText {
         name_of(self.panels, pane).unwrap_or_default().into()
+    }
+
+    fn on_tab_button(&mut self, _: &mut Tiles<Pane>, _: TileId, tab: Response) -> Response {
+        tab.on_hover_text(
+            "Drag it to move the panel. The cross closes it, and View opens it again.",
+        )
     }
 
     fn is_tab_closable(&self, _: &Tiles<Pane>, _: TileId) -> bool {
@@ -543,6 +555,8 @@ mod tests {
         let kept = WindowLayout {
             closed: vec!["Gone".into(), "Maps".into()],
             has_2d_views: true,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
             window: WindowPart::Column(vec![
                 SizedPart {
                     size: 0.5,

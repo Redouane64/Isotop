@@ -5,7 +5,7 @@
 #
 # Pictures that exist stay as they are, so first delete those that have to
 # change. hidden-rooms.png, text.png, menu.png and
-# editor.png and editor-assets.png are made in other ways.
+# those that begin with editor are made in other ways.
 set -e
 
 cargo build -p isotope_editor -p isotope_game --example screenshots --bin isotope-editor
