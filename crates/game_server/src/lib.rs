@@ -1066,6 +1066,11 @@ impl Server {
         }
     }
 
+    /// The other players that this one can see, with a bit for each place in `players`.
+    fn seen_by(&self, viewer: usize) -> u32 {
+        !(1 << viewer)
+    }
+
     fn send_snapshots(&mut self) {
         self.look_at_players();
         let everyone: Vec<Other> = self
@@ -1094,6 +1099,7 @@ impl Server {
             .iter()
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
+        let seen: Vec<u32> = (0..self.players.len()).map(|id| self.seen_by(id)).collect();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
         let mut packets = Vec::new();
@@ -1103,9 +1109,13 @@ impl Server {
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
             }
-            let others = everyone.iter().filter(|o| usize::from(o.id) != id);
+            let sees = |other: u8| seen[id] & 1 << other != 0;
+            let others = everyone.iter().filter(|other| sees(other.id));
             let others: Vec<Other> = others.copied().collect();
-            let carried = carried_by(&carried, id as u8);
+            let shown = carried_by(&carried, id as u8, sees);
+            let is_shown = |mover: u16| shown.iter().any(|(other, _)| *other == mover);
+            let hidden = carried.iter().map(|(mover, _)| *mover);
+            let hidden: Vec<u16> = hidden.filter(|mover| !is_shown(*mover)).collect();
             let base = player.known.base(self.tick);
             let before = |id| base?.others.iter().find(|other| other.id == id);
             let changes = others.iter().map(|now| Change::new(before(now.id), now));
@@ -1120,14 +1130,14 @@ impl Server {
                 shared: Vec::new(),
                 presses: presses.clone(),
                 usable: usable[id],
-                carried,
+                carried: shown,
                 doing: player.last_doing(self.tick),
                 item: player.item.map(|state| OwnItem {
                     state,
                     taking: player.takings,
                 }),
             };
-            player.add_motions(&mut snapshot, &moved);
+            player.add_motions(&mut snapshot, &moved, &hidden);
             player.known.send(Sent {
                 tick: self.tick,
                 others,
@@ -1183,7 +1193,10 @@ impl Server {
                 packets.push((player.address, message));
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
-            let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
+            let held = held
+                .iter()
+                .filter(|(id, _)| usize::from(*id) == index || sees(*id));
+            let held = held.map(|(id, item)| (own(*id), item.clone()));
             let held = (held.collect(), player.takings);
             if let Some((items, taking)) = player.items.news(self.tick, held) {
                 let message = ToClient::Items {
@@ -1209,10 +1222,11 @@ fn action_number(set: &AnimationSet, name: &str) -> Option<u8> {
     number
 }
 
-/// What players carry, for one of them: their own first, and then as many as fit.
-fn carried_by(carried: &[(u16, u8)], player: u8) -> Vec<(u16, u8)> {
+/// What players carry, for one of them: their own first, and then as many as fit of those
+/// whom the player sees.
+fn carried_by(carried: &[(u16, u8)], player: u8, sees: impl Fn(u8) -> bool) -> Vec<(u16, u8)> {
     let own = carried.iter().filter(|(_, by)| *by == player);
-    let others = carried.iter().filter(|(_, by)| *by != player);
+    let others = carried.iter().filter(|(_, by)| *by != player && sees(*by));
     own.map(|(mover, _)| (*mover, YOU))
         .chain(others.copied())
         .take(MAX_CARRIED)
@@ -1299,8 +1313,9 @@ impl Player {
     }
 
     /// Fills the room that is left with the movers that the player doesn't know about, the
-    /// nearest first. Those that are left out come nearer the longer they wait.
-    fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved]) {
+    /// nearest first. Those that are left out come nearer the longer they wait. `hidden` are
+    /// carried by someone whom the player doesn't see.
+    fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved], hidden: &[u16]) {
         let tick = snapshot.tick;
         let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
         let mut news: Vec<(f32, u16, Motion)> = Vec::new();
@@ -1313,6 +1328,12 @@ impl Player {
             if is_carried(*index) {
                 continue;
             }
+            let gone = Motion::gone();
+            let motion = if hidden.contains(index) {
+                &gone
+            } else {
+                motion
+            };
             if let Some(waited) = self.known.motions.waits(index, motion, tick) {
                 let from = self.state.eye();
                 let away = bounds.map_or(0.0, |bounds| distance(&bounds, from));

@@ -133,7 +133,7 @@ mod tests {
     fn a_value_is_repeated_until_a_snapshot_with_it_arrived() {
         let mut known = Known::default();
         let [one, two] = [1.0, 2.0].map(|x| Motion::still(glam::Vec3::X * x));
-        let mut send = |known: &mut Known, tick, motion: Option<Motion>| {
+        let send = |known: &mut Known, tick, motion: Option<Motion>| {
             if let Some(motion) = motion {
                 known.motions.tell(7, motion, tick);
             }
