@@ -12,12 +12,15 @@ pub mod change;
 mod corners;
 mod cut;
 mod group;
+mod hold;
 mod light;
 mod line;
 mod owner;
 mod paint;
 mod reshape;
 mod select;
+mod select_options;
+mod selected;
 mod solid;
 mod split;
 mod turn;
@@ -93,7 +96,7 @@ struct Shared {
     /// The box that was last made or changed. A new one is as deep.
     last: (Vec3, Vec3),
     /// The last one was selected last.
-    selected: Vec<select::Selected>,
+    selected: Vec<selected::Selected>,
     /// Where the side looks that was clicked to select its shape, if it can have
     /// something of its own.
     side: Option<Vec3>,

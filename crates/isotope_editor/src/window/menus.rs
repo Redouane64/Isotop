@@ -20,6 +20,16 @@ const CONTROLS: &[(&str, &str)] = &[
     ("Fly", "Meanwhile, W A S D, E for up and Q for down"),
     ("Fly faster", "Shift"),
     ("Use a tool", "Choose it, and use the left mouse button"),
+    (
+        "Move, turn or scale what is selected",
+        "W, E or R, with the tool Select. Q hides the handles.",
+    ),
+    (
+        "Go along the axes of a turned shape",
+        "X, with the tool Select",
+    ),
+    ("Drag without steps", "Hold Shift meanwhile"),
+    ("Cancel a drag", "Escape"),
     ("Delete what is selected", "Delete, with the tool Select"),
     (
         "Move a 2D view",

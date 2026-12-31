@@ -1453,6 +1453,8 @@ fn a_room_is_built_with_the_mouse() {
     events.extend(drag(20, wall[0], wall[1]));
     // Selected, and made higher. The next ones are as high.
     events.extend(left(35, on("Select")));
+    // An arrow would be in front of the edge.
+    events.extend(press(38, Key::Letter('Q')));
     events.extend(left(40, front([-3.75, 0.5])));
     events.extend(drag(50, front([-3.75, 1.0]), front([-3.75, 2.1])));
     events.extend(left(65, on("Box")));
@@ -2266,8 +2268,9 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
     ));
     events.extend(drag(30, up([0.5, 1.0]), up([1.0, 2.0])));
     events.extend(drag(45, up([2.0, -1.0]), up([2.5, 1.0])));
-    // The door gets higher, and the lift lower.
+    // The door gets higher, and the lift lower. An arrow would be in front of their edges.
     events.extend(left(60, on("Select")));
+    events.extend(press(63, Key::Letter('Q')));
     events.extend(left(65, up([2.25, 0.0])));
     events.extend(drag(70, front([2.25, 1.0]), front([2.25, 2.0])));
     events.extend(make(85, "door"));
@@ -2315,8 +2318,8 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
 }
 
 /// The menu while several things are selected, and its first line.
-const MAKE_OF_SEVERAL: [f32; 2] = [659.0, OPTIONS];
-const FIRST_LINE: [f32; 2] = [659.0, OPTIONS + 28.0];
+const MAKE_OF_SEVERAL: [f32; 2] = [770.0, OPTIONS];
+const FIRST_LINE: [f32; 2] = [770.0, OPTIONS + 28.0];
 
 #[test]
 fn shapes_join_a_door_and_go_back_to_the_world() {
@@ -2489,7 +2492,8 @@ fn a_pool_with_a_ladder_is_made_of_boxes() {
     events.extend(left(35, on("Hollow")));
     events.extend(left(40, on("Make ladder")));
     events.extend(left(45, on("Make entity")));
-    events.extend(drag(55, up([3.0, 0.5]), up([4.0, 0.5])));
+    // Not in the middle, where an arrow is in front of the edge.
+    events.extend(drag(55, up([3.0, -0.5]), up([4.0, -0.5])));
     events.extend(left(70, up([-1.75, 0.0])));
     events.extend(left(75, on("Make ladder")));
     events.extend(left(90, on("Turn left")));
