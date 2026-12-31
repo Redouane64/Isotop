@@ -16,6 +16,17 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "blender::read_model",
+        "leaves the file to model_gltf::import",
+    ),
+    (
+        "blender::read_report",
+        "reads what our own script writes, with serde_json",
+    ),
+    ("blender::run::collect", "copies bytes as they are"),
+    ("blender::run::end_all", "only starts and ends programs"),
+    ("blender::run::run", "copies what a program writes"),
+    (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
     ),

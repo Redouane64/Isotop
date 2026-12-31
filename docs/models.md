@@ -12,6 +12,29 @@ A model is a shape from a 3D program, such as a chair, or a person with a skelet
 
 A model has the same size and the same axes as in Blender: one unit is one metre, +Z is up, and its front is -Y. The point where all axes are 0 is its origin. `--facing` and `--pitch` show it from other sides. The result also says how large it is, how many triangles it has and what its materials are called.
 
+## Blender files
+
+The crate `blender` turns a .blend file into a .glb by itself, with the Blender that is installed. The editor doesn't use it yet. It needs Blender 4.0 or newer and is tested with 4.0 and 5.3. The program is the one in the settings, or the first of these that works and is new enough:
+
+1. In a folder of `PATH`
+2. On Windows, the newest one in `Program Files\Blender Foundation`, or that of Steam. On macOS, the one in `Applications`. On Linux, the Snap.
+
+The Blender of Ubuntu also needs the package `python3-numpy`. One from Flatpak is not found.
+
+- **What comes along:** all objects that the file shows when it is opened, with an armature that is hidden, and all actions that fit one of them. No settings are needed: the script chooses those of the exporter.
+- **Modifiers** are applied. On an object with shape keys they are left out, because Blender can't apply them there.
+- **Repeating:** an animation repeats if its action is set to Cyclic Animation, or if all its curves have the modifier Cycles.
+- **Markers** of an action become events, with the same name.
+- **Cloth, soft bodies** and other modifiers that change a shape over time are recorded: each frame becomes a shape key. On an armature, this happens once for each of its actions, always from the first frame. Otherwise, it becomes an animation with the name of the object, over the frames of the scene. The number of points must stay the same. Every frame holds all points, so keep both low, and shade the object smooth: a flat one has about four times as many points.
+- **Pictures** become PNG. Those outside the project are left out, and so are linked Blender files, unless a picture is packed into the file. Otherwise, a file from a stranger could copy private pictures into the model.
+- **Left out:** fluids, particles, rigid bodies, materials that change, and copies made with nodes. Each is reported with the name of the object and what to do about it.
+
+Blender runs without a window, without the settings and add-ons of the person, and in a temporary folder. The .blend file is only read. Scripts and drivers with Python in it never run. After 5 minutes, Blender is ended.
+
+These tests need Blender, so they run only every Monday on GitHub, or by hand. `ISOTOPE_BLENDER` can name the program:
+
+    cargo test -p blender -- --ignored
+
 ## Heavy models
 
 A model from a sculpting program easily has 50 times as many triangles as a game can use. This makes a lighter copy and leaves the model as it is:
