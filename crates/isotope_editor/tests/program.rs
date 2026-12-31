@@ -1206,7 +1206,8 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
     let input = json!({ "folder": "game", "map": map });
     let started = Instant::now();
     let mut stops = 0;
-    while started.elapsed() < Duration::from_secs(12) {
+    // Four at least, also where programs start slowly.
+    while started.elapsed() < Duration::from_secs(12) || stops < 4 {
         let mut mcp = Mcp::start(&agent);
 
         // The map is as it was before the last change, or as it was to become.
@@ -1280,7 +1281,6 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
         });
         stops += 1;
     }
-    assert!(stops > 3, "only {stops} stops");
     agent.done(&["undo-map", "--folder", "game", "--map", map]);
     let left = fs::read_dir(file(".isotope")).unwrap();
     let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
