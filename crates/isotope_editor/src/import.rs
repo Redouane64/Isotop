@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Raise it when the same Blender file would become another model. Every model is then
@@ -153,7 +154,21 @@ pub fn outdated(settings: &ProjectSettings, files: &Folder) -> Vec<project::Erro
         Ok(names) => names,
         Err(error) => return vec![error],
     };
-    let check = |name: &str| {
+    let problems = names.into_iter().filter_map(|name| {
+        let mistake = why_outdated(settings, files, &name)?;
+        Some(project::Error {
+            file: name,
+            line: None,
+            message: mistake.message,
+            fix: mistake.fix,
+        })
+    });
+    problems.collect()
+}
+
+/// `None` if the model of a Blender file is up to date, or was exported by hand.
+pub fn why_outdated(settings: &ProjectSettings, files: &Folder, name: &str) -> Option<Mistake> {
+    let check = || {
         let blend = BlendFile::new(files, name)?;
         Ok(match blend.present()? {
             None => Some("was not imported yet, so no game has the model"),
@@ -163,20 +178,11 @@ pub fn outdated(settings: &ProjectSettings, files: &Folder) -> Vec<project::Erro
             Some(_) => None,
         })
     };
-    let problems = names.into_iter().filter_map(|name| {
-        let mistake = match check(&name) {
-            Ok(None) | Err(Stop::ExportedByHand(_)) => return None,
-            Ok(Some(message)) => Mistake::with_fix(message, RUN_IT),
-            Err(Stop::Failed(mistake)) => mistake,
-        };
-        Some(project::Error {
-            file: name,
-            line: None,
-            message: mistake.message,
-            fix: mistake.fix,
-        })
-    });
-    problems.collect()
+    match check() {
+        Ok(None) | Err(Stop::ExportedByHand(_)) => None,
+        Ok(Some(message)) => Some(Mistake::with_fix(message, RUN_IT)),
+        Err(Stop::Failed(mistake)) => Some(mistake),
+    }
 }
 
 /// The Blender files in the folder for models, sorted. Its backups, such as
@@ -213,7 +219,8 @@ pub fn blend_files(project: &Folder) -> Result<Vec<String>, project::Error> {
 
 const ENDING: &str = ".blend";
 
-type Convert =
+/// Does what Blender would: gets the file, the project's folder and when to stop.
+pub type Convert =
     dyn Fn(&Path, &Path, &AtomicBool) -> Result<Converted, blender::Problem> + Send + Sync;
 
 /// Imports the Blender files of one project. It can go to another thread, and several can
@@ -221,17 +228,37 @@ type Convert =
 pub struct Importer {
     project: Folder,
     importers: Importers,
-    convert: Box<Convert>,
+    convert: Arc<Convert>,
+    /// Held while Blender runs.
+    converting: Mutex<()>,
 }
 
 impl Importer {
     pub fn new(project: Folder) -> Result<Self, Error> {
+        Self::with(project, Arc::new(convert))
+    }
+
+    /// With something else than the installed Blender.
+    pub fn with(project: Folder, convert: Arc<Convert>) -> Result<Self, Error> {
         let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
         Ok(Self {
             project,
             importers: registry.take().map_err(Error::failed)?,
-            convert: Box::new(convert),
+            convert,
+            converting: Mutex::default(),
         })
+    }
+
+    /// Sets `cancel`, and waits until Blender has ended. The import that had it ends soon
+    /// after.
+    pub fn stop(&self, cancel: &AtomicBool) {
+        cancel.store(true, Ordering::Relaxed);
+        drop(self.lock());
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        let lock = self.converting.lock();
+        lock.unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Makes the model of a file such as `models/guard.blend`, unless it is up to date.
@@ -300,7 +327,12 @@ impl Importer {
         cancel: &AtomicBool,
     ) -> Result<(Vec<u8>, Made), Mistake> {
         let folder = self.project.path();
+        let converting = self.lock();
+        if cancel.load(Ordering::Relaxed) {
+            return Err("the import was cancelled".into());
+        }
         let converted = (self.convert)(&folder.join(blend.place()?), folder, cancel);
+        drop(converting);
         let Converted { glb, mut warnings } =
             converted.map_err(|problem| Mistake::with_fix(problem.message, problem.fix))?;
 
@@ -343,7 +375,7 @@ impl Imported {
 }
 
 /// With the Blender in machine.toml, or else the one that is found.
-fn convert(
+pub fn convert(
     file: &Path,
     project: &Path,
     cancel: &AtomicBool,
@@ -357,7 +389,7 @@ fn convert(
         })?
         .unwrap_or_default();
     let program = settings.blender.as_deref().map(Path::new);
-    blender::find(program)?.convert(file, project, cancel)
+    blender::find(program, cancel)?.convert(file, project, cancel)
 }
 
 /// Why there is no new model.
@@ -485,7 +517,6 @@ impl<'a> BlendFile<'a> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
 
     /// A character with 1498 triangles and 22 bones.
@@ -527,10 +558,8 @@ mod tests {
             &self,
             convert: impl Fn(&Path) -> Result<Converted, blender::Problem> + Send + Sync + 'static,
         ) -> Importer {
-            Importer {
-                convert: Box::new(move |file, _, _| convert(file)),
-                ..Importer::new(self.files()).unwrap()
-            }
+            let convert = Arc::new(move |file: &Path, _: &Path, _: &AtomicBool| convert(file));
+            Importer::with(self.files(), convert).unwrap()
         }
 
         /// Also counts how often it converts something.

@@ -4,22 +4,23 @@ A model is a shape from a 3D program, such as a chair, or a person with a skelet
 
 ## From Blender
 
-1. Save the Blender file in the folder `models` of the project, such as `models/chair.blend`. No export and no settings are needed.
-2. Make the model from it. This needs an installed Blender 4.0 or newer:
-
-       isotope-editor import-models --folder my-game
-
+1. Open the project in the [window of the editor](editor.md#models-from-blender). You need an installed Blender 4.0 or newer.
+2. Save the Blender file in the folder `models` of the project, such as `models/chair.blend`. No export and no settings are needed. The editor makes the model from it by itself, each time you save. A game that runs shows the new model a moment later.
 3. Look at it:
 
        isotope-editor screenshot-model --folder my-game --model models/chair.glb --output my-game/chair.png
 
+Without the window, such as for a coding agent, this command imports all files that are new or changed:
+
+    isotope-editor import-models --folder my-game
+
 A model has the same size and the same axes as in Blender: one unit is one metre, +Z is up, and its front is -Y. The point where all axes are 0 is its origin. `--facing` and `--pitch` show it from other sides. The result also says how large it is, how many triangles it has and what its materials are called.
 
-`import-models` writes `models/chair.glb` beside the Blender file. Commit both to Git: games, servers and people without Blender only read the .glb, and packages leave the .blend out.
+Both write `models/chair.glb` beside the Blender file. Commit both to Git: games, servers and people without Blender only read the .glb, and packages leave the .blend out.
 
-- **Which files:** each `.blend` in `models` and the folders in it that is new or changed. `--model models/chair.blend` imports only that one. Blender's backups, such as `chair.blend1`, don't count.
+- **Which files:** the command takes each `.blend` in `models` and the folders in it that is new or changed. `--model models/chair.blend` imports only that one. Blender's backups, such as `chair.blend1`, don't count.
 - **Limits:** a model with more triangles or larger textures than its type may have [becomes lighter](#heavy-models), and one with too many bones is refused. Name its type in `isotope.toml` as `"models/chair.glb"`.
-- **The result** says for each file whether it was imported, was up to date or failed, and why. It has the warnings, the numbers before and after, the animations and the attachment points. A file that fails doesn't stop the others, and its old model stays. The command itself then still succeeds, so look at each `state`.
+- **The result** of the command says for each file whether it was imported, was up to date or failed, and why. It has the warnings, the numbers before and after, the animations and the attachment points. A file that fails doesn't stop the others, and its old model stays. The command itself then still succeeds, so look at each `state`.
 - **Exported by hand:** a .glb that Isotope didn't make is never replaced. Remove or rename it if you want Isotope to make it.
 - **Up to date:** the .glb contains the SHA-256 hash of the .blend together with the limits of its type. So a model is made again after its file, its type or its limits have changed, or with a version of Isotope that makes models in another way. A picture that the Blender file uses, but does not contain, is not noticed: delete the .glb after changing one.
 - **Reminder:** `check-project` warns about each Blender file whose model is missing or not up to date. It needs no Blender for that.
@@ -49,7 +50,7 @@ Blender runs without a window, without the settings and add-ons of the person, a
 These tests need Blender, so they run only every Monday on GitHub, or by hand. `ISOTOPE_BLENDER` can name the program:
 
     cargo test -p blender -- --ignored
-    cargo test -p isotope_editor --test import -- --ignored
+    cargo test -p isotope_editor --test import --test saved_models -- --ignored
 
 ## Heavy models
 

@@ -71,7 +71,7 @@ pub struct Detail {
     /// normal or its place on the texture changes.
     points: usize,
     /// Width and height of each texture, in pixels.
-    textures: Vec<[u32; 2]>,
+    pub textures: Vec<[u32; 2]>,
     /// How many bones. They are never removed.
     bones: usize,
     /// How many animations.

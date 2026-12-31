@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 const IMPORT: [&str; 3] = ["import-models", "--folder", "game"];
 
@@ -69,7 +70,9 @@ fn each_file_has_its_own_result() {
 #[ignore = "needs Blender"]
 fn a_saved_file_becomes_a_model_that_fits_its_limits() {
     let program = std::env::var_os("ISOTOPE_BLENDER").map(PathBuf::from);
-    let blender = blender::find(program.as_deref()).unwrap().program;
+    let blender = blender::find(program.as_deref(), &AtomicBool::new(false))
+        .unwrap()
+        .program;
     let agent = agent("import-real", &blender);
     let settings = agent.0.join("game/isotope.toml");
     let text = fs::read_to_string(&settings).unwrap();

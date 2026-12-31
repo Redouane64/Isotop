@@ -43,8 +43,9 @@ impl Shown {
         }
     }
 
-    fn state(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>, added: &Added) {
+    fn state(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>, added: &Added) {
         self.errors(ui);
+        self.models.show(ui, asks);
         if let Some((command, result)) = &self.result {
             let part = ui.collapsing(format!("Result of {command}"), |ui| {
                 let text = ScrollArea::vertical().max_height(120.0);
@@ -85,6 +86,9 @@ impl Shown {
             }
             if self.is_playing {
                 ui.strong("The game is running");
+            }
+            if let Some(importing) = self.models.importing() {
+                ui.strong(importing);
             }
             let text = match added.chosen {
                 Some(i) => RichText::new(added.tools.0[i].next_step(&self.open())).strong(),
