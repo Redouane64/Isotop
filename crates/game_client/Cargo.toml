@@ -42,3 +42,6 @@ world.workspace = true
 
 [dev-dependencies]
 map_text.workspace = true
+modules.workspace = true
+script_api.workspace = true
+script_luau.workspace = true

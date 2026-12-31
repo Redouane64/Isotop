@@ -15,6 +15,7 @@ pub mod flights;
 mod glide;
 pub mod hands;
 pub mod item_file;
+pub mod items;
 mod keys;
 pub mod loading;
 pub mod model;
@@ -903,6 +904,8 @@ impl Client {
                 game.flights.follow(&game.session, now);
                 scene.load_flights(renderer.as_mut(), &self.assets, &game.flights)?;
                 let item = own_figure.item.as_ref();
+                let (kick, tilt) = game.session.take_item_turns();
+                game.hands.use_item(kick, tilt);
                 game.hands
                     .follow(item, game.session.armed(), self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
