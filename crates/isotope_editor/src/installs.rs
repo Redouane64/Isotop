@@ -120,7 +120,9 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
 /// A material goes before a texture with its name. So one in a package would silently
 /// replace a texture of the project that has no material.
 fn hidden_texture(project: &Folder, package: &Package<Arc<[u8]>>) -> Option<project::Error> {
-    let has = |name: &str| Name::new(name).is_ok_and(|name| project.stamp(&name).is_some());
+    // Unlike `stamp`, this tells upper from lower case on every system.
+    let is_there = |name| project.read(&name, 0) != Err(assets::Error::Missing);
+    let has = |name: &str| Name::new(name).is_ok_and(is_there);
     let names: BTreeSet<&str> = package.files().map(|(name, _)| name.as_str()).collect();
     names.iter().find_map(|material| {
         let name = material.strip_prefix("materials/")?.strip_suffix(".toml")?;
