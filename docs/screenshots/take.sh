@@ -99,6 +99,7 @@ shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6
 ]'
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
+shot --folder test-level --output placed-models.png --position '[-3.7, -2.0, 1.5]' --facing 41 --pitch -10
 shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
 shot --folder test-level --output flooded-tunnel.png --position '[-12.9, -8.3, -1.0]' --facing -90 --pitch -5 --time 2
 shot --folder test-level --output water-above.png --position '[-5.6, -4.4, 2]' --facing -28 --pitch -30 --time 2
