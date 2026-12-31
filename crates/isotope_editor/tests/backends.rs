@@ -160,7 +160,8 @@ box min 8 -9 -5 max 9 9 5 texture metal";
         let mut renderer = open(Some(backend.name)).unwrap();
         let scene = load(renderer.as_mut(), map);
         let mut picture = |movers: &[Vec3]| {
-            let draws = scene.draws(None, &[], movers, Duration::ZERO);
+            let movers: Vec<_> = movers.iter().copied().map(Mat4::from_translation).collect();
+            let draws = scene.draws(None, &[], &movers, Duration::ZERO);
             draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
             renderer.capture().unwrap()
         };
@@ -260,7 +261,7 @@ fn draw_with(
     map: &str,
     files: &[(&'static str, Vec<u8>)],
     camera: Camera,
-    (movers, time): (&[Vec3], Duration),
+    (movers, time): (&[Mat4], Duration),
 ) -> Image {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
     let files = Files(files.iter().cloned().collect());
@@ -695,7 +696,7 @@ box min 1 -0.1 0 max 4 0.1 3 texture concrete";
         for i in 0..=24 {
             // The eye goes along, and sees only the door.
             let way = Vec3::Y * i as f32 * 0.5;
-            let draws = scene.draws(None, &[], &[way], Duration::ZERO);
+            let draws = scene.draws(None, &[], &[Mat4::from_translation(way)], Duration::ZERO);
             let eye = camera(way + Vec3::new(-0.8, -6.0, 1.5), PI, 0.0);
             draw(renderer.as_mut(), eye, &draws).unwrap();
             let image = renderer.capture().unwrap();
@@ -766,10 +767,10 @@ fn blended_surfaces_mix_from_far_to_near() {
     for backend in backends() {
         // Red is the nearest, or from the other side the furthest. It also is when
         // it moves there.
-        let moved = Vec3::X * 3.0;
+        let moved = Mat4::from_translation(Vec3::X * 3.0);
         for (x, yaw, red, expected) in [
-            (0.0, 0.0, Vec3::ZERO, [128, 64, 32]),
-            (5.0, PI, Vec3::ZERO, [32, 64, 128]),
+            (0.0, 0.0, Mat4::IDENTITY, [128, 64, 32]),
+            (5.0, PI, Mat4::IDENTITY, [32, 64, 128]),
             (0.0, 0.0, moved, [32, 128, 64]),
         ] {
             for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {

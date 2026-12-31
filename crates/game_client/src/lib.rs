@@ -29,6 +29,7 @@ pub mod session;
 mod shapes;
 mod sky;
 mod sounds;
+mod turning;
 pub mod view;
 pub mod views;
 mod water;
@@ -883,7 +884,8 @@ impl Client {
                 camera.fov_y = self.chosen.field_of_view;
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height);
-                let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));
+                let (mut figures, movers) =
+                    (game.session.figures(now), game.session.shown_movers(now));
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;

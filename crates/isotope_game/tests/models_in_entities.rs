@@ -158,7 +158,7 @@ impl Studio {
     /// The origins and textures of the models that someone at the left wall sees.
     fn models(&self, game: &Game) -> Vec<(Vec3, TextureId)> {
         let view = View::new(&camera(vec3(-9.5, 0.0, 2.0), 0.0, 0.0), 1.0);
-        let movers = game.session.movers(game.now);
+        let movers = game.session.shown_movers(game.now);
         let draws = self
             .scene
             .draws(Some(&view), &[], &movers, Duration::ZERO)

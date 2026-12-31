@@ -7,7 +7,7 @@ use assets::{Assets, Error, Folder, Mesh, Model, Point, Texture, Transparency};
 use game_client::loading::Contents;
 use game_client::scene::{Scene, Statistics, camera};
 use game_client::view::View;
-use glam::{Vec3, vec3};
+use glam::{Mat4, Vec3, vec3};
 use isotope_game::MODULES;
 use map_build::{Quality, Settings};
 use render_api::*;
@@ -251,7 +251,7 @@ entity a name a
 entity b name b
 model block at 9 -1 0 entity b";
     let scene = studio.scene(map);
-    let shown = |view: Option<&View>, movers: &[Vec3]| {
+    let shown = |view: Option<&View>, movers: &[Mat4]| {
         let draws = scene.draws(view, &[], movers, Duration::ZERO);
         let models = draws.iter().filter_map(|draw| match draw.material {
             Material::Model { light, .. } => {
@@ -263,21 +263,21 @@ model block at 9 -1 0 entity b";
         models.collect::<Vec<_>>()
     };
     let view = view();
-    let triangles = |movers: &[Vec3]| scene.statistics(&view, movers).drawn_triangles;
+    let triangles = |movers: &[Mat4]| scene.statistics(&view, movers).drawn_triangles;
     // Hidden at first, and then in front of the eye.
     let [(home, dark)] = shown(None, &[])[..] else {
         panic!("not one model");
     };
     assert_eq!(home, vec3(9.0, -1.0, 0.0));
     assert!(shown(Some(&view), &[]).is_empty());
-    let movers = [vec3(-9.0, 0.0, 0.0)];
+    let movers = [Mat4::from_translation(vec3(-9.0, 0.0, 0.0))];
     let [(place, lit)] = shown(Some(&view), &movers)[..] else {
         panic!("not one model");
     };
     assert_eq!(place, vec3(0.0, -1.0, 0.0));
     assert!(lit > 1.5 * dark, "{lit} {dark}");
     assert_eq!(triangles(&movers), triangles(&[]) + BLOCK);
-    let gone = [physics_api::Motion::gone().end()];
+    let gone = [Mat4::from_translation(physics_api::Motion::gone().end())];
     assert!(shown(Some(&view), &gone).is_empty());
     assert_eq!(triangles(&gone), triangles(&[]));
 }

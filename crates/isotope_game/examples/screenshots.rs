@@ -298,7 +298,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
             return Err(format!("the player from spawn {} is stuck", actor.spawn).into());
         }
     }
-    let movers = sessions[0].movers(now);
+    let movers = sessions[0].shown_movers(now);
     let posed = scene.pose(&sessions[0].figures(now));
     renderer.render(&Frame {
         camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),

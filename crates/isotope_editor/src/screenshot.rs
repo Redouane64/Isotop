@@ -21,7 +21,7 @@ use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
 use game_client::views;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use hitboxes::Body;
 use physics_api::PlayerState;
 use project::{MachineSettings, NewFile, Workspace};
@@ -353,7 +353,7 @@ struct Now {
     yaw: f32,
     /// How long textures have been scrolling.
     time: Duration,
-    movers: Vec<Vec3>,
+    movers: Vec<Mat4>,
     /// The player, once there is one.
     figure: Option<Figure>,
     hands: Hands,
@@ -410,7 +410,7 @@ impl Now {
         self.clock = now;
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
-        self.movers = game.session.movers(now);
+        self.movers = game.session.shown_movers(now);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(now, self.yaw);

@@ -19,7 +19,7 @@ use animations::{AnimationSet, Look};
 use assets::{Assets, Live, Model, Skeleton, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat3A, Mat4, Vec2, Vec3};
 use hitboxes::Player;
 use map_api::{Brush, Map};
 use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
@@ -411,20 +411,19 @@ impl Scene {
     fn parts<'a>(
         &'a self,
         view: Option<&'a View>,
-        movers: &'a [Vec3],
-    ) -> impl Iterator<Item = (&'a ShownPart, Vec3)> {
+        movers: &'a [Mat4],
+    ) -> impl Iterator<Item = (&'a ShownPart, Mat4)> {
         let visible = view.and_then(|view| self.visible(view.eye));
         let parts = self.parts.iter().map(|shown| {
             let place = shown.part.mover.and_then(|mover| movers.get(mover));
             (shown, place.copied().unwrap_or_default())
         });
         parts.filter(move |(shown, place)| {
-            let bounds = (shown.bounds.0 + *place, shown.bounds.1 + *place);
             view.is_none_or(|view| match shown.part.mover {
-                Some(_) => self.may_show(view, visible, bounds),
+                Some(_) => self.may_show(view, visible, moved_box(*place, shown.bounds)),
                 None => {
                     visible.is_none_or(|visible| visible.overlaps(&shown.part.areas))
-                        && view.shows(bounds)
+                        && view.shows(shown.bounds)
                 }
             })
         })
@@ -438,7 +437,7 @@ impl Scene {
     }
 
     /// How much of the map `draws` returns for a view.
-    pub fn statistics(&self, view: &View, movers: &[Vec3]) -> Statistics {
+    pub fn statistics(&self, view: &View, movers: &[Mat4]) -> Statistics {
         let areas = self.visibility.as_ref().map_or(1, Visibility::areas);
         let count = |shown: &ShownPart| shown.part.indices.len() / 3;
         let parts: usize = self.parts.iter().map(count).sum();
@@ -535,14 +534,14 @@ impl Scene {
     }
 
     /// Without a view, this returns everything, whether it is hidden or not.
-    /// `movers` are distances from where the map puts them. They are there if the
+    /// `movers` say how to move them from where the map puts them. They are there if the
     /// list ends early. `time` is how long textures have been scrolling, from any
     /// start.
     pub fn draws<'a>(
         &self,
         view: Option<&View>,
         figures: &'a [Posed],
-        movers: &[Vec3],
+        movers: &[Mat4],
         time: Duration,
     ) -> Vec<Draw<'a>> {
         let mut draws = Vec::new();
@@ -552,7 +551,7 @@ impl Scene {
             // The rest of whole pictures is enough, and stays exact for days.
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
             let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
-            let lit = shown.lit.as_ref().filter(|_| place != Vec3::ZERO);
+            let lit = shown.lit.as_ref().filter(|_| place != Mat4::IDENTITY);
             let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| lit.at(place, &self.air));
             let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));
             let material = match shown.part.water {
@@ -574,11 +573,10 @@ impl Scene {
                     uv_offset,
                 },
             };
-            let transform = Mat4::from_translation(place);
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
                 mesh,
                 material,
-                transform,
+                transform: place,
                 bones: &[],
                 vertices: &[],
             }));
@@ -778,6 +776,26 @@ pub(crate) fn bounds(part: &Part) -> (Vec3, Vec3) {
     corners.fold((Vec3::MAX, Vec3::MIN), |(min, max), p| {
         (min.min(p), max.max(p))
     })
+}
+
+/// The smallest upright box around a box that is moved, turned and scaled.
+pub(crate) fn box_around(place: Mat4, (min, max): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    let middle = place.transform_point3((min + max) / 2.0);
+    let half = (max - min) / 2.0;
+    // Each side of the box adds how far it reaches.
+    let sides = [place.x_axis, place.y_axis, place.z_axis].map(|side| side.truncate().abs());
+    let half = sides[0] * half.x + sides[1] * half.y + sides[2] * half.z;
+    (middle - half, middle + half)
+}
+
+/// The same for a box in the world, after a mover took it along. Exact if that only
+/// shifted it.
+pub(crate) fn moved_box(moved: Mat4, bounds: (Vec3, Vec3)) -> (Vec3, Vec3) {
+    if Mat3A::from_mat4(moved) != Mat3A::IDENTITY {
+        return box_around(moved, bounds);
+    }
+    let by = moved.w_axis.truncate();
+    (bounds.0 + by, bounds.1 + by)
 }
 
 pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {

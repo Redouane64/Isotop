@@ -18,12 +18,13 @@ use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers};
 use crate::news::News;
 use crate::scene::Figure;
+use crate::turning::Turning;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
@@ -141,12 +142,17 @@ struct World {
     shown: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
+    /// How movers are turned because of who carries them, or did.
+    turning: Turning,
     /// With the command of this player that caused it, as in `Played`.
     sounds: News<(Option<u32>, world::Sound)>,
     effects: News<world::Effect>,
     usable: Option<usize>,
     /// Where the player looks, with a length of 1.
     look: Vec3,
+    yaw: f32,
+    /// The same at the last command that the server confirmed.
+    told_yaw: f32,
     set: Arc<AnimationSet>,
     /// What others did on top of moving, by their numbers.
     acts: BTreeMap<u8, Doings>,
@@ -447,10 +453,13 @@ impl Session {
                     shown: 0.0,
                     others: BTreeMap::new(),
                     movers,
+                    turning: Turning::default(),
                     sounds: News::default(),
                     effects: News::default(),
                     usable: None,
                     look: Vec3::X,
+                    yaw,
+                    told_yaw: yaw,
                     set: Arc::clone(&self.animations),
                     acts: BTreeMap::new(),
                     steps: VecDeque::new(),
@@ -575,6 +584,28 @@ impl Session {
             }
         }
         places
+    }
+
+    /// The same as `movers` for the picture, in which things turn with whoever carries
+    /// them.
+    pub fn shown_movers(&self, now: Duration) -> Vec<Mat4> {
+        let Some(world) = &self.world else {
+            return Vec::new();
+        };
+        let places = self.movers(now).into_iter();
+        let mut shown: Vec<Mat4> = places.map(Mat4::from_translation).collect();
+        for (mover, angle) in world.turning.at(now, |player| world.shown_yaw(player, now)) {
+            if angle != 0.0
+                && let Some(shown) = shown.get_mut(mover)
+                && let Some((min, max)) = world.map.mover_bounds(mover)
+            {
+                let middle = (min + max) / 2.0;
+                *shown *= Mat4::from_translation(middle)
+                    * Mat4::from_rotation_z(angle)
+                    * Mat4::from_translation(-middle);
+            }
+        }
+        shown
     }
 
     /// The map and what moves in it, for sounds.
@@ -823,6 +854,15 @@ impl World {
         Some((state, self.look))
     }
 
+    /// Where a player is shown to look.
+    fn shown_yaw(&self, player: u8, now: Duration) -> Option<f32> {
+        if player == YOU {
+            return Some(self.yaw);
+        }
+        let track = self.others.get(&player)?;
+        Some(seen::between(track, self.view_time(now), |_| Vec3::ZERO)?.yaw)
+    }
+
     /// The share of the current tick that is still to come.
     fn left(&self, now: Duration) -> f32 {
         let left = self.next_tick.saturating_sub(now).as_secs_f32() / TICK_SECONDS;
@@ -844,7 +884,7 @@ impl World {
 
     /// Moves the player for every tick that is due, and says what to send.
     fn run_ticks(&mut self, now: Duration, command: Command) -> Vec<ToServer> {
-        self.look = command.direction();
+        (self.look, self.yaw) = (command.direction(), command.yaw);
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         if now > self.next_tick + tick * MAX_COMMANDS as u32 {
             self.next_tick = now; // The program was paused.
@@ -959,8 +999,10 @@ impl World {
             self.movers.forget_leads();
             self.waited_after = (snapshot.command <= last).then_some(last);
         }
-        let physics = self.physics.as_mut();
         let places = self.movers.places();
+        // Before anyone is forgotten who has left.
+        let angles = self.turning.at(now, |player| self.shown_yaw(player, now));
+        let physics = self.physics.as_mut();
         self.movers.apply(physics, &snapshot);
         let carries = self.movers.carried().iter().any(|(_, by)| *by == YOU);
         self.own_item.confirm(Confirmed {
@@ -979,7 +1021,9 @@ impl World {
         while let Some(sent) = self.commands.pop_front_if(is_confirmed) {
             self.confirmed = now;
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
+            self.told_yaw = sent.given.command.yaw;
         }
+        self.turn(now, &snapshot, angles);
         let mut state = snapshot.you;
         let obstacles = self.obstacles();
         for sent in &self.commands {
@@ -1011,6 +1055,28 @@ impl World {
                 self.movers.show();
             }
         }
+    }
+
+    /// Turns what is carried now, and what no longer is. `before` is how far everything
+    /// was turned until now.
+    fn turn(&mut self, now: Duration, snapshot: &Snapshot, before: BTreeMap<usize, f32>) {
+        let mut turning = std::mem::take(&mut self.turning);
+        let told = |player| match player {
+            YOU => Some(self.told_yaw),
+            _ => {
+                let other = snapshot.others.iter().find(|other| other.id == player)?;
+                Some(other.yaw.radians())
+            }
+        };
+        turning.follow(
+            &self.map,
+            now,
+            self.movers.carried(),
+            self.player.is_some().then_some(&before),
+            told,
+            |player| self.shown_yaw(player, now),
+        );
+        self.turning = turning;
     }
 
     /// Finds out what the script of the item does with all that the server has not

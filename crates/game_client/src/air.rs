@@ -3,8 +3,8 @@
 
 //! The light on what moves, from the light in the air where it is now.
 
-use crate::scene::{bounds, lightmap_at};
-use glam::Vec3;
+use crate::scene::{bounds, lightmap_at, moved_box};
+use glam::{Mat3A, Mat4, Vec3};
 use map_build::{Air, Cube, Part, SIDES};
 use render_api::ModelLight;
 
@@ -50,19 +50,34 @@ impl Lit {
         let shown: Vec3 = corners.map(|v| lightmap_at(page, v.light_uv.into())).sum();
         let shown = shown / part.vertices.len().max(1) as f32;
         // A door that the map puts inside a wall is much darker than the air there.
-        lit.home = match lit.light(Vec3::ZERO, air) {
+        lit.home = match lit.light(Mat4::IDENTITY, air) {
             Some(light) if shown.element_sum() > light.element_sum() / 2.0 => light,
             _ => shown,
         };
         lit
     }
 
+    /// How much of it looks along each of `SIDES` after it moved.
+    fn sides(&self, moved: Mat4) -> [f32; 6] {
+        if Mat3A::from_mat4(moved) == Mat3A::IDENTITY {
+            return self.sides;
+        }
+        let normals = SIDES.map(|side| moved.transform_vector3(side));
+        // The squares are 1 together, so nothing is lost or counted twice.
+        SIDES.map(|side| {
+            let shares = normals.iter().zip(self.sides);
+            shares
+                .map(|(normal, share)| share * normal.dot(side).max(0.0).powi(2))
+                .sum()
+        })
+    }
+
     /// The light in the air after it moved, on its sides together.
-    fn light(&self, moved: Vec3, air: &Air) -> Option<Vec3> {
-        let (min, max) = self.bounds;
-        let (middle, half) = ((min + max) / 2.0 + moved, (max - min) / 2.0);
+    fn light(&self, moved: Mat4, air: &Air) -> Option<Vec3> {
+        let (min, max) = moved_box(moved, self.bounds);
+        let (middle, half) = ((min + max) / 2.0, (max - min) / 2.0);
         let (mut sum, mut all) = (Vec3::ZERO, 0.0);
-        for (i, share) in self.sides.into_iter().enumerate() {
+        for (i, share) in self.sides(moved).into_iter().enumerate() {
             if share == 0.0 {
                 continue;
             }
@@ -78,7 +93,7 @@ impl Lit {
 
     /// What its lightmap has to be multiplied with after it moved, and what comes
     /// on top.
-    pub fn at(&self, moved: Vec3, air: &Air) -> (Vec3, Vec3) {
+    pub fn at(&self, moved: Mat4, air: &Air) -> (Vec3, Vec3) {
         let now = self.light(moved, air);
         now.map_or((Vec3::ONE, Vec3::ZERO), |now| change(self.home, now))
     }

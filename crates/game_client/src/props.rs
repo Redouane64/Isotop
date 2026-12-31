@@ -6,7 +6,7 @@
 
 use crate::air;
 use crate::model;
-use crate::scene::{STILL, destroy_draws};
+use crate::scene::{STILL, box_around, destroy_draws, moved_box};
 use assets::{Assets, Error, Live, Model};
 use glam::{Mat4, Vec3};
 use map_api::{MAX_MODEL_FILES, Map};
@@ -138,20 +138,20 @@ struct ShownPlace {
 }
 
 impl ShownPlace {
-    /// How far it is from where the map puts it. `movers` is as for `Scene::draws`.
-    fn moved(&self, movers: &[Vec3]) -> Vec3 {
+    /// How it moved from where the map puts it. `movers` is as for `Scene::draws`.
+    fn moved(&self, movers: &[Mat4]) -> Mat4 {
         let place = self.place.mover.and_then(|mover| movers.get(mover));
         place.copied().unwrap_or_default()
     }
 
     /// The box around it after it moved.
-    fn bounds(&self, moved: Vec3) -> (Vec3, Vec3) {
-        (self.bounds.0 + moved, self.bounds.1 + moved)
+    fn bounds(&self, moved: Mat4) -> (Vec3, Vec3) {
+        moved_box(moved, self.bounds)
     }
 
     /// The light where it is after it moved.
-    fn light(&self, moved: Vec3, air: &Air) -> ModelLight {
-        match moved == Vec3::ZERO {
+    fn light(&self, moved: Mat4, air: &Air) -> ModelLight {
+        match moved == Mat4::IDENTITY {
             true => self.light,
             false => air::model_light(air::light_around(self.bounds(moved), air)),
         }
@@ -195,10 +195,10 @@ impl ShownProps {
             if let Some(model) = &new.model {
                 draws = model::draws(renderer, model, STILL)?;
                 triangles = model.meshes.iter().map(|mesh| mesh.triangles.len()).sum();
-                let around = model.bounds().map(Vec3::from);
+                let around = model.bounds().map(Vec3::from).into();
                 let places = self.places.iter_mut();
                 for shown in places.filter(|shown| shown.place.file == index) {
-                    shown.bounds = bounds(shown.place.transform, around);
+                    shown.bounds = box_around(shown.place.transform, around);
                     shown.light = air::model_light(air::light_around(shown.bounds, air));
                 }
             }
@@ -215,13 +215,13 @@ impl ShownProps {
         }
     }
 
-    /// Those that have to be drawn, and how far they have moved. `may_show` gets the box
+    /// Those that have to be drawn, and how they have moved. `may_show` gets the box
     /// around each. What is gone or broken is so far away that no view shows it.
     fn visible(
         &self,
-        movers: &[Vec3],
+        movers: &[Mat4],
         may_show: impl Fn((Vec3, Vec3)) -> bool,
-    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Vec3)> {
+    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Mat4)> {
         let places = self.places.iter();
         let places = places.map(|shown| {
             let file = &self.files[shown.place.file];
@@ -234,19 +234,19 @@ impl ShownProps {
 
     pub fn draws<'a>(
         &self,
-        movers: &[Vec3],
+        movers: &[Mat4],
         air: &Air,
         may_show: impl Fn((Vec3, Vec3)) -> bool,
     ) -> impl Iterator<Item = Draw<'a>> {
         let visible = self.visible(movers, may_show);
         visible.flat_map(|(file, shown, moved)| {
-            let transform = Mat4::from_translation(moved) * shown.place.transform;
+            let transform = moved * shown.place.transform;
             model::placed(&file.draws, transform, shown.light(moved, air))
         })
     }
 
     /// How many triangles `draws` returns.
-    pub fn triangles(&self, movers: &[Vec3], may_show: impl Fn((Vec3, Vec3)) -> bool) -> usize {
+    pub fn triangles(&self, movers: &[Mat4], may_show: impl Fn((Vec3, Vec3)) -> bool) -> usize {
         let visible = self.visible(movers, may_show);
         visible.map(|(file, ..)| file.triangles).sum()
     }
@@ -264,14 +264,4 @@ impl ShownProps {
             _ => None,
         }
     }
-}
-
-/// The smallest upright box around a box that is moved, turned and scaled.
-fn bounds(place: Mat4, [min, max]: [Vec3; 2]) -> (Vec3, Vec3) {
-    let middle = place.transform_point3((min + max) / 2.0);
-    let half = (max - min) / 2.0;
-    // Each side of the box adds how far it reaches.
-    let sides = [place.x_axis, place.y_axis, place.z_axis].map(|side| side.truncate().abs());
-    let half = sides[0] * half.x + sides[1] * half.y + sides[2] * half.z;
-    (middle - half, middle + half)
 }
