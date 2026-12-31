@@ -176,7 +176,8 @@ pub struct Client {
     screens: Screens,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
-    /// What the player saw of the game before a menu covered it.
+    /// What the player saw of the game before a menu covered it, until they see the game
+    /// again.
     seen_before_menus: Option<Image>,
     /// What the game asked for, in this order.
     asked: VecDeque<Request>,
@@ -345,6 +346,7 @@ impl Client {
             scene.destroy(renderer.as_mut());
         }
         self.sounds.end_game();
+        self.seen_before_menus = None;
         self.camera.restart();
         self.keys.end_game();
         (self.yaw, self.pitch) = (0.0, 0.0);
@@ -481,11 +483,11 @@ impl Client {
             return;
         }
         self.screens.start_anew(&mut self.ui);
-        self.seen_before_menus = match (is_open, self.placement()) {
-            (true, Some(_)) => self.capture().and_then(Result::ok),
-            _ => None,
-        };
         if is_open {
+            // Without a frame since the last menu, that one would be in the picture.
+            if self.seen_before_menus.is_none() && self.placement().is_some() {
+                self.seen_before_menus = self.capture().and_then(Result::ok);
+            }
             self.keys.release_all();
         }
         let looking = !is_open && !self.is_away;
@@ -550,9 +552,10 @@ impl Client {
     /// that is nothing.
     pub fn capture_game(&mut self) -> Option<Result<Image, RenderError>> {
         self.placement()?;
-        match self.has_menu {
-            true => self.seen_before_menus.clone().map(Ok),
-            false => self.capture(),
+        match self.seen_before_menus.clone() {
+            Some(seen) => Some(Ok(seen)),
+            None if self.has_menu => None,
+            None => self.capture(),
         }
     }
 
@@ -919,6 +922,9 @@ impl Client {
             overlay,
         })?;
         renderer.present()?;
+        if !self.has_menu {
+            self.seen_before_menus = None;
+        }
         Ok(did)
     }
 }

@@ -795,3 +795,28 @@ fn a_script_of_events_can_use_menus() {
     let player = client.session().unwrap().player().unwrap();
     assert!(player.position.z > 0.1, "the menu made it jump");
 }
+
+#[test]
+fn a_saved_game_shows_no_menu_that_a_button_has_just_closed() {
+    let temp = Temp::with_menus("just-closed");
+    let button = "[[panels]]\nat = 'top left'
+parts = [{ kind = 'button', text = 'Save', does = ['close', 'save quick'] }]";
+    temp.write(
+        "menus/pause.toml",
+        &format!("[background]\ncolor = '#ff00ff'\n{button}"),
+    );
+    let mut person = Person::new(&temp);
+    person.play(None);
+    person.wait_for_the_map();
+    person.key(Key::Escape);
+    person.frames(2);
+    person.send(Event::Key {
+        key: Key::Enter,
+        pressed: true,
+    });
+    person.frame();
+    assert_eq!(person.requests(), ["save quick"]);
+    let seen = person.client.capture_game().unwrap().unwrap();
+    let (pixels, _) = seen.rgba.as_chunks();
+    assert!(!pixels.contains(&[255, 0, 255, 255]));
+}
