@@ -11,7 +11,7 @@ use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter,
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-use view_scripts::{Ammunition, Form, Known, Times, ViewScripts};
+use view_scripts::{Action, Ammunition, Form, Known, Pressed, Times, ViewScripts};
 use world::{
     Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, ScreenPlace, ScreenText, World,
 };
@@ -410,6 +410,10 @@ pub const VIEW: Target = Target {
         "draw_box",
         "own_ammunition ( )",
         "own_place ( )",
+        "was_pressed ( \"flare\" )",
+        "key_of ( \"flare\" )",
+        "setting ( \"volume\" )",
+        "request ( \"open map\" )",
         "shown_text",
         "play_sound",
         "log",
@@ -429,6 +433,10 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
     let source = String::from_utf8_lossy(input).into();
     let files = vec![(file_name(), source)];
     let (mut scripts, errors) = ViewScripts::new(files, registry.slot(), Times::default());
+    let flare = Action {
+        key: None,
+        own: Some(Pressed::default()),
+    };
     let known = Known {
         weapon: Some("pistol".into()),
         ammunition: Some(Ammunition {
@@ -437,11 +445,14 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
             is_reloading: false,
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
+        actions: [("flare".into(), flare)].into(),
+        settings: [("volume".into(), settings::Value::Number(1.0))].into(),
         ..Default::default()
     };
     for second in 0..3 {
         scripts.run(known.clone(), Duration::from_secs(second));
         assert!(scripts.take_sounds().len() <= 4);
+        assert!(scripts.take_requests().len() <= 4);
         assert!(scripts.shapes().count() <= 256);
         for shape in scripts.shapes() {
             assert!(shape.offset.is_finite());

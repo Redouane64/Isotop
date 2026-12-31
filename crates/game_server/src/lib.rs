@@ -9,6 +9,7 @@ mod bursts;
 mod effects;
 mod flights;
 mod movers;
+mod saving;
 mod sight;
 mod sounds;
 mod told;
@@ -16,6 +17,7 @@ mod told;
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use arms::{Armed, Arms};
+use assets::Live;
 use bursts::Bursts;
 use effects::Effects;
 use flights::Flights;
@@ -27,16 +29,18 @@ use game_shared::{
 };
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
-use map_api::{Map, Spawn};
+use map_api::Map;
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, PlayerState};
+use saving::Newcomer;
 use sight::{Target, figure, targets, trace_targets};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
@@ -45,9 +49,12 @@ use std::sync::Arc;
 use std::time::Duration;
 use told::Told;
 use world::{
-    Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings, PlayerId,
-    ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings,
+    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
+
+pub use arms::Luggage;
+pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -151,6 +158,14 @@ impl fmt::Display for SetupError {
 
 impl std::error::Error for SetupError {}
 
+/// Where a player can begin, and how they look then.
+#[derive(Clone, Copy)]
+struct Start {
+    position: Vec3,
+    yaw: f32,
+    pitch: f32,
+}
+
 struct Player {
     /// For the logic of the world, which never sees an address.
     id: PlayerId,
@@ -168,6 +183,9 @@ struct Player {
     /// that a short click counts. The other one is about the last command.
     fire: bool,
     fire_held: bool,
+    /// The game's own actions, with short presses too, and those of the last command.
+    actions: Actions,
+    actions_held: u16,
     /// Using something needs a new press.
     use_held: bool,
     /// What the player pressed and still holds.
@@ -223,9 +241,13 @@ pub struct Server {
     flights: Flights,
     bursts: Bursts,
     /// What shots at players can hit.
-    body: Rc<PlayerBody>,
-    spawns: Vec<Spawn>,
+    body: Arc<PlayerBody>,
+    /// Where `body` comes from, and which version of it that is.
+    look: Option<(Live<hitboxes::Player>, u64)>,
+    spawns: Vec<Start>,
     next_spawn: usize,
+    /// Whoever joins next goes on as this player. The world waits for them.
+    expected: Option<Newcomer>,
     map_name: String,
     map_checksum: u64,
     /// Makes tokens that nobody else can.
@@ -266,6 +288,11 @@ impl Server {
         create_entities(&mut world, config.map);
         let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
         world.set_physics(shared.clone());
+        let spawns = config.map.spawns.iter().map(|spawn| Start {
+            position: spawn.position,
+            yaw: spawn.yaw,
+            pitch: 0.0,
+        });
         tracing::info!(
             map = config.map_name,
             max_players = config.max_players,
@@ -282,9 +309,11 @@ impl Server {
             transport,
             physics: shared,
             world,
-            body: Rc::default(),
-            spawns: config.map.spawns.clone(),
+            body: Arc::default(),
+            look: None,
+            spawns: spawns.collect(),
             next_spawn: 0,
+            expected: None,
             map_name: config.map_name,
             map_checksum: config.map_checksum,
             secret,
@@ -302,15 +331,40 @@ impl Server {
     }
 
     /// Says what the players look like. Until then, they are simple figures.
-    pub fn set_player_body(&mut self, body: PlayerBody) {
-        self.body = Rc::new(body);
+    pub fn set_player_body(&mut self, body: impl Into<Arc<PlayerBody>>) {
+        self.body = body.into();
+        for player in self.players.iter_mut().flatten() {
+            player.acts.forget();
+            if let Some(gait) = &mut player.gait {
+                gait.use_set(self.body.animations());
+            }
+        }
+    }
+
+    /// The same, and it changes with its files.
+    pub fn follow_player(&mut self, look: Live<hitboxes::Player>) {
+        self.look = Some((look, 0));
+        self.refresh();
+    }
+
+    fn refresh(&mut self) {
+        let look = self.look.as_mut();
+        if let Some(new) = look.and_then(|(look, seen)| look.changed(seen)) {
+            self.set_player_body(Arc::clone(&new.body));
+        }
+    }
+
+    /// The names of the actions that only the game knows, for logic and the clients. Call
+    /// this before anyone joins.
+    pub fn set_actions(&mut self, names: impl IntoIterator<Item = String>) {
+        self.world.set_actions(names.into_iter().collect());
     }
 
     /// Lets the first player look from here, or stand on the floor if that is less than
     /// their height below. Returns whether there is room; if not, nothing changes.
-    pub fn start_first(&mut self, eye: Vec3, yaw: f32) -> bool {
+    pub fn start_first(&mut self, eye: Vec3, yaw: f32, pitch: f32) -> bool {
         let is_in_map = eye.abs().max_element() <= map_api::MAX_COORDINATE;
-        if !is_in_map || eye.is_nan() || !yaw.is_finite() {
+        if !is_in_map || eye.is_nan() || !yaw.is_finite() || !pitch.is_finite() {
             return false;
         }
         let physics = self.physics.borrow();
@@ -320,12 +374,12 @@ impl Server {
         let has_room = physics.check_start(position).is_ok();
         drop(physics);
         if has_room {
-            let spawn = Spawn {
-                line: None,
+            let start = Start {
                 position,
                 yaw,
+                pitch: pitch.clamp(-FRAC_PI_2, FRAC_PI_2),
             };
-            self.spawns.insert(0, spawn);
+            self.spawns.insert(0, start);
         }
         has_room
     }
@@ -390,6 +444,11 @@ impl Server {
         &self.world
     }
 
+    /// The name of the map, and the checksum of its file.
+    pub fn map(&self) -> (&str, u64) {
+        (&self.map_name, self.map_checksum)
+    }
+
     pub fn player_count(&self) -> usize {
         self.players.iter().flatten().count()
     }
@@ -401,9 +460,11 @@ impl Server {
 
     /// Handles what has arrived and runs the ticks that are due. `now` counts
     /// from any fixed moment. Returns how long to wait before the next call, which
-    /// is until the next tick, or less during a flood.
+    /// is until the next tick, or less during a flood and after logic has asked the
+    /// program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
         self.now = now;
+        self.refresh();
         if self.receive() > FLOOD {
             self.flood_until = now + FLOOD_WATCH;
         }
@@ -414,15 +475,29 @@ impl Server {
             tracing::warn!(late = ?(now - next), "the server cannot keep up");
             next = now;
         }
+        if self.expected.is_some() {
+            next = now + TICK;
+        }
         while next <= now {
+            let asked = self.world.asks().len();
             self.run_tick();
             next += TICK;
+            if self.world.asks().len() > asked {
+                // Before anything else happens. The next call makes up for it.
+                break;
+            }
         }
         self.next_tick = Some(next);
         match now < self.flood_until {
-            true => (next - now).min(FLOOD_WAIT),
-            false => next - now,
+            true => next.saturating_sub(now).min(FLOOD_WAIT),
+            false => next.saturating_sub(now),
         }
+    }
+
+    /// What logic asks the program to do, such as saving the game. Call it after each
+    /// [`update`](Self::update), which ends right after the step that asked.
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        self.world.take_asks()
     }
 
     /// Tells everyone that the server is closing.
@@ -547,7 +622,7 @@ impl Server {
         let same = same_address.and_then(|index| self.players[index].as_ref());
         let waiting = same.filter(|p| p.nonce == nonce && !p.playing);
         // Our welcome was lost.
-        let welcome_again = waiting.map(|p| (p.session, p.yaw));
+        let welcome_again = waiting.map(|p| (p.session, [p.yaw, p.pitch]));
         let active = |p: &Player| self.now.saturating_sub(p.last_heard) < ACTIVE;
         if welcome_again.is_none() && same.is_some_and(|p| p.nonce == nonce || active(p)) {
             return Err(Dropped::Unknown); // An old packet, repeated.
@@ -556,8 +631,8 @@ impl Server {
         if !self.joins.take(from.ip(), self.now) {
             return Err(Dropped::Excessive);
         }
-        if let Some((session, yaw)) = welcome_again {
-            self.welcome(from, nonce, session, yaw);
+        if let Some((session, look)) = welcome_again {
+            self.welcome(from, nonce, session, look);
             return Ok(());
         }
         if let Some(index) = same_address {
@@ -575,23 +650,29 @@ impl Server {
             return Ok(());
         }
         let session = u64::from_le_bytes(session);
-        let spawn = self.choose_spawn();
-        self.joined += 1;
+        let newcomer = self.expected.take().unwrap_or_else(|| {
+            self.joined += 1;
+            Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
+        });
+        let luggage = newcomer.weapon.as_ref();
+        let armed = luggage.and_then(|luggage| self.unpack(luggage, index as u8));
         self.players[index] = Some(Player {
-            id: PlayerId::from_bits(self.joined),
+            id: newcomer.id,
             number: index as u8,
             address: from,
             nonce,
             session,
-            state: PlayerState::at(spawn.position),
-            yaw: spawn.yaw,
-            pitch: 0.0,
-            walk: [0; 2],
-            fire: false,
-            fire_held: false,
+            state: newcomer.state,
+            yaw: newcomer.yaw,
+            pitch: newcomer.pitch,
+            walk: newcomer.walk,
+            fire: newcomer.fire,
+            fire_held: newcomer.fire_held,
+            actions: Actions::default(),
+            actions_held: 0,
             acts: Acts::default(),
-            use_held: false,
-            using: None,
+            use_held: newcomer.use_held,
+            using: newcomer.using,
             queue: VecDeque::new(),
             last_received: 0,
             last_run: 0,
@@ -607,11 +688,11 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
-            armed: None,
+            armed,
             armings: 0,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
-        self.welcome(from, nonce, session, spawn.yaw);
+        self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
         Ok(())
     }
 
@@ -625,21 +706,23 @@ impl Server {
         !address.ip().to_canonical().is_loopback() && taken.count() >= allowed
     }
 
-    fn welcome(&mut self, to: SocketAddr, nonce: u64, session: u64, yaw: f32) {
+    fn welcome(&mut self, to: SocketAddr, nonce: u64, session: u64, [yaw, pitch]: [f32; 2]) {
         let message = ToClient::Welcome {
             nonce,
             session,
             map: self.map_name.clone(),
             checksum: self.map_checksum,
             yaw,
+            pitch,
+            actions: self.world.actions().to_vec(),
         };
         self.send(to, &message);
     }
 
     /// The next spawn that nothing is in the way of, or just the next one.
-    fn choose_spawn(&mut self) -> Spawn {
+    fn choose_spawn(&mut self) -> Start {
         let count = self.spawns.len();
-        let is_free = |spawn: &Spawn| {
+        let is_free = |spawn: &Start| {
             let bounds = PlayerState::at(spawn.position).bounds();
             let mut players = self.players.iter().flatten();
             // A door or lift may have moved there.
@@ -681,6 +764,10 @@ impl Server {
 
     fn run_tick(&mut self) {
         let sight = self.sight();
+        // A client can set the other bits too.
+        let known_actions = !u16::MAX
+            .checked_shl(self.world.actions().len() as u32)
+            .unwrap_or(0);
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
@@ -724,9 +811,22 @@ impl Server {
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
             player.fire = player.fire_held && player.queue.is_empty();
+            player.actions = Actions {
+                held: if player.queue.is_empty() {
+                    player.actions_held
+                } else {
+                    0
+                },
+                pressed: 0,
+            };
             while player.credit >= COMMAND_COST
-                && let Some((number, Given { command, view })) = player.queue.pop_front()
+                && let Some((number, given)) = player.queue.pop_front()
             {
+                let Given {
+                    command,
+                    view,
+                    actions,
+                } = given;
                 player.credit -= COMMAND_COST;
                 self.physics.borrow().move_player(
                     &mut player.state,
@@ -740,6 +840,10 @@ impl Server {
                 player.walk = [command.forward, command.side];
                 player.fire |= command.fire;
                 player.fire_held = command.fire;
+                let actions = actions & known_actions;
+                player.actions.held |= actions;
+                player.actions.pressed |= actions & !player.actions_held;
+                player.actions_held = actions;
                 self.use_weapon(&mut player, &command);
                 self.use_things(&mut player, &command);
             }
@@ -1179,6 +1283,7 @@ impl Player {
         world::Player {
             wish: ahead.clamp_length_max(1.0),
             fire: self.fire,
+            actions: self.actions,
             ..world::Player::new(self.id, self.state, look.direction())
         }
     }

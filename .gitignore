@@ -4,4 +4,6 @@ server.key
 *.png
 !/docs/screenshots/*.png
 !/examples/*/textures/*.png
+!/test-files/textures/*.png
+!/crates/*/tests/**/*.png
 __pycache__/

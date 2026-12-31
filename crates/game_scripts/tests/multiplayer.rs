@@ -103,35 +103,6 @@ impl Game {
         }
     }
 
-    /// The first player walks straight there, in at most this many seconds.
-    fn walk(&mut self, to: Vec3, seconds: f32) {
-        for _ in 0..(seconds * 60.0) as u32 {
-            let way = to - self.players[0].player().unwrap().position;
-            if way.truncate().length() < 0.5 {
-                return;
-            }
-            self.command(
-                1.5 / 60.0,
-                Command {
-                    forward: 127,
-                    yaw: way.y.atan2(way.x),
-                    // Over what is in the way.
-                    jump: self.now.as_millis() % 500 < 250,
-                    ..Command::default()
-                },
-            );
-        }
-        let at = self.players[0].player().unwrap().position;
-        panic!("got to {at}, not to {to}");
-    }
-
-    /// What a player reads in a place on the screen.
-    fn read(&self, player: usize, place: ScreenPlace) -> &str {
-        let mut texts = self.players[player].texts().iter();
-        let text = texts.find(|(other, _)| *other == place);
-        text.map_or("", |(_, text)| text.as_str())
-    }
-
     /// The names of what each player heard since the last call.
     fn heard(&mut self) -> Vec<Vec<String>> {
         let names = |player: &mut Session| {
@@ -139,6 +110,13 @@ impl Game {
             sounds.iter().map(|sound| sound.name().into()).collect()
         };
         self.players.iter_mut().map(names).collect()
+    }
+
+    /// What a player reads in a place on the screen.
+    fn read(&self, player: usize, place: ScreenPlace) -> &str {
+        let mut texts = self.players[player].texts().iter();
+        let text = texts.find(|(other, _)| *other == place);
+        text.map_or("", |(_, text)| text.as_str())
     }
 
     /// Whether every player sees the shapes of the first entity here.
@@ -185,6 +163,48 @@ fn a_type_in_the_language_for_tests_works_for_every_player() {
     let world = game.server.world();
     let switch = world.find("switch").next().unwrap();
     assert!(world.get::<f64>(switch, "used_at").unwrap() > 0.5);
+}
+
+#[test]
+fn own_actions_of_each_player_reach_scripts_by_name() {
+    let script = "entity_type('flares', 'x')
+        local count = {}
+        function tick(self)
+            for _, player in players() do
+                if was_pressed(player, 'flare') then
+                    count[player] = (count[player] or 0) + 1
+                    show_text('top', `{count[player]} flares`, player)
+                end
+                show_text('bottom', if is_held(player, 'boost') then 'fast' else 'slow', player)
+            end
+        end";
+    let map = format!("{ROOM}\nentity flares name flares");
+    let mut game = Game::new(("scripts/flares.luau", script), &map);
+    let names = ["boost", "flare"].map(String::from);
+    game.server.set_actions(names);
+    game.play(1.0, false);
+    let seen = |game: &Game, player| {
+        [ScreenPlace::Top, ScreenPlace::Bottom].map(|place| game.read(player, place).to_string())
+    };
+    assert_eq!(seen(&game, 0), ["", "slow"]);
+
+    // For a single command, on a network that loses packets.
+    for _ in 0..3 {
+        game.players[1].hold(&["flare"]);
+        game.play(1.0 / 60.0, false);
+        game.players[1].hold(&[]);
+        game.play(0.1, false);
+    }
+    game.play(1.0, false);
+    assert_eq!(seen(&game, 0), ["", "slow"]);
+    assert_eq!(seen(&game, 1), ["3 flares", "slow"]);
+
+    // The first client has other files, where another action comes first. The server
+    // knows only one of the two.
+    game.players[0].hold(&["anchor", "boost"]);
+    game.play(1.0, false);
+    assert_eq!(seen(&game, 0), ["", "fast"]);
+    assert_eq!(seen(&game, 1), ["3 flares", "slow"]);
 }
 
 /// The first blocks of code in `docs/scripts.md` below this heading.
@@ -464,86 +484,6 @@ fn texts_stay_on_the_screens_they_are_for() {
     game.play(1.0, true);
     let other = "top=uses: 2 bottom=for all";
     assert_eq!(seen(&game), ["top=uses: 2 bottom=for one", other, other]);
-}
-
-/// A file of the project with the two game modes.
-macro_rules! mode {
-    ($file:literal) => {
-        (
-            $file,
-            include_str!(concat!("../../../examples/game-modes/", $file)),
-        )
-    };
-}
-
-fn messages(player: &mut Session) -> Vec<String> {
-    let effects = player.take_effects().into_iter();
-    let texts = effects.filter_map(|effect| match effect.kind() {
-        EffectKind::Message(text) => Some(text.clone()),
-        _ => None,
-    });
-    texts.collect()
-}
-
-#[test]
-fn whoever_holds_the_hill_alone_wins_the_round() {
-    let map = mode!("maps/hill.map").1.replace("goal 30", "goal 5");
-    let mut game = Game::with(&[mode!("scripts/hill.luau")], &map);
-    game.play(2.0, false);
-    assert_eq!(game.read(0, ScreenPlace::Top), "Nobody holds the hill");
-    game.walk(Vec3::new(-1.0, -1.0, 1.0), 5.0);
-    game.play(3.0, false);
-    assert_eq!(game.read(1, ScreenPlace::Top), "The hill is held");
-    game.play(4.0, false);
-    assert_eq!(messages(&mut game.players[0]), ["You win!"]);
-    assert_eq!(messages(&mut game.players[1]), ["Another player wins"]);
-    assert_eq!(game.read(0, ScreenPlace::TopRight), "You: 5 of 5\nBest: 5");
-    assert_eq!(game.read(1, ScreenPlace::TopRight), "You: 0 of 5\nBest: 5");
-    assert!(game.read(1, ScreenPlace::Top).starts_with("Next round in "));
-    // They still stand there when the next round starts.
-    game.play(6.5, false);
-    let score = game.read(0, ScreenPlace::TopRight);
-    assert!(
-        score.ends_with("Best: 2") || score.ends_with("Best: 3"),
-        "{score}"
-    );
-}
-
-#[test]
-fn a_race_counts_flags_in_their_order_and_keeps_the_best_time() {
-    let map = mode!("maps/race.map").1.replace("laps 2", "laps 1");
-    let scripts = [mode!("scripts/race.luau"), mode!("scripts/flag.luau")];
-    let mut game = Game::with(&scripts, &map);
-    game.play(1.0, false);
-    assert_eq!(game.read(0, ScreenPlace::Top), "Run to flag 1 to start");
-    assert_eq!(game.read(0, ScreenPlace::TopRight), "No time yet");
-    let track = [
-        Vec3::new(0.0, -7.2, 0.0),
-        Vec3::new(12.5, -7.0, 0.0),
-        Vec3::new(12.0, 6.5, 0.0),
-        Vec3::new(4.0, 9.0, 0.0),
-        Vec3::new(-1.5, 5.3, 0.0),
-        Vec3::new(-12.0, 6.5, 0.0),
-        Vec3::new(-12.0, -6.5, 0.0),
-    ];
-    for (place, flag) in track.into_iter().zip([2, 2, 3, 3, 3, 4, 1]) {
-        game.walk(place, 8.0);
-        game.play(0.5, false);
-        let text = format!("Lap 1 of 1, on to flag {flag}");
-        assert_eq!(game.read(0, ScreenPlace::Top), text, "at {place}");
-    }
-    game.walk(track[0], 8.0);
-    game.play(1.0, false);
-    let [message] = &messages(&mut game.players[0])[..] else {
-        panic!("not one message");
-    };
-    let (seconds, rest) = message.split_once(' ').unwrap();
-    assert_eq!(rest, "seconds, the best time!");
-    assert!(seconds.parse::<f32>().unwrap() > 5.0);
-    let best = format!("Best: {seconds} s");
-    assert_eq!(game.read(1, ScreenPlace::TopRight), best);
-    // The other one never started.
-    assert_eq!(game.read(1, ScreenPlace::Top), "Run to flag 1 to start");
 }
 
 #[test]

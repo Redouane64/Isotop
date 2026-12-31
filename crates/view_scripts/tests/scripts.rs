@@ -7,7 +7,7 @@ mod common;
 
 use common::{LONG, logged, scripts, with_errors};
 use std::time::{Duration, Instant};
-use view_scripts::{Form, Known, Times, ViewScripts};
+use view_scripts::{Action, Form, Known, Pressed, Times, ViewScripts};
 
 const GOOD: &str = "function draw() draw_text('top', 'good') end";
 const STEP: Duration = Duration::from_millis(17);
@@ -267,14 +267,53 @@ fn wrong_inputs_are_mistakes() {
         ("play_sound('../a')", "the name of a sound"),
         ("shown_text('left')", "`place` must be one of"),
         ("log(('a'):rep(1025))", "1024 bytes"),
+        ("is_held('flair')", "\"flair\", only flare"),
+        ("was_pressed('jump')", "\"jump\", only flare"),
+        ("key_of('flair')", "\"flair\", only flare, jump"),
+        ("setting('volumes')", "\"volumes\", only volume"),
+        ("request('explode')", "a request is `open MENU`"),
     ] {
         let mut scripts = scripts(&[&format!("function draw() {call} end")]);
-        let log = logged(|| run(&mut scripts, 1));
+        let log = logged(|| scripts.run(known(), Duration::ZERO));
         assert!(log.contains(why), "{call}: {log}");
     }
     // Nothing to write is no mistake.
     let mut scripts = scripts(&["function draw() draw_text('top', ' ') end"]);
     assert_eq!(logged(|| run(&mut scripts, 2)), "");
+}
+
+/// A game with two actions, one of them its own, and a setting.
+fn known() -> Known {
+    let flare = Action {
+        key: None,
+        own: Some(Pressed::default()),
+    };
+    let actions = [("flare", flare), ("jump", Action::default())];
+    Known {
+        actions: actions.map(|(name, action)| (name.into(), action)).into(),
+        settings: [("volume".into(), settings::Value::Number(1.0))].into(),
+        ..Known::default()
+    }
+}
+
+#[test]
+fn an_action_without_a_key_has_no_name_for_it() {
+    let mut scripts = scripts(&["function draw() draw_text('top', tostring(key_of('flare'))) end"]);
+    scripts.run(known(), Duration::ZERO);
+    assert_eq!(texts(&scripts), ["nil"]);
+}
+
+#[test]
+fn scripts_can_only_ask_the_program_so_often() {
+    let ask = "function draw() request('open map') end";
+    let mut scripts = scripts(&[ask, ask]);
+    let mut asked = Vec::new();
+    // Two seconds.
+    for step in 0..119 {
+        scripts.run(Known::default(), Duration::from_secs(1) * step / 60);
+        asked.extend(scripts.take_requests());
+    }
+    assert_eq!(asked, vec!["open map".parse().unwrap(); 8]);
 }
 
 #[test]
@@ -298,4 +337,19 @@ fn a_script_can_only_write_so_much_and_name_so_many_sounds() {
     assert_eq!(texts(&scripts).len(), 20 + 1);
     assert_eq!(names[31], "sound32");
     assert!(names.len() > 32 && names[32..].iter().all(|name| name == "sound1"));
+}
+
+/// Their product would be 100 GB, which no limit of the script counts.
+#[test]
+fn a_translated_text_does_not_grow_without_limit() {
+    let bad = "function draw()
+        local ok, why = pcall(translate, ('{a}'):rep(1e5), { ('x'):rep(1e6) })
+        draw_text('top', ok and 'done' or why)
+        draw_text('middle', translate('{a} {a}', { 'x' }))
+    end";
+    let mut scripts = scripts(&[bad]);
+    run(&mut scripts, 1);
+    let texts = texts(&scripts);
+    assert!(texts[0].contains("at most 2000 bytes"), "{texts:?}");
+    assert_eq!(texts[1], "x x");
 }

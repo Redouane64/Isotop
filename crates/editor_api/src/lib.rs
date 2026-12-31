@@ -33,20 +33,26 @@
 //! panels.0.push(Box::new(Lamps));
 //! ```
 
+mod choose;
+mod files;
 mod library;
 mod marks;
 mod names;
 
-pub use library::{ChosenTexture, Library, MapMaterial};
-pub use marks::{Mark, Thing, marks, place};
+pub use choose::{choose_material, pick_material};
+pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
+pub use library::{ChosenTexture, Details, Library, MapMaterial};
+pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
 
+use commands::Error;
 use glam::Vec3;
 use map_api::Map;
 use serde_json::Value;
 use world::EntityTypes;
 
 pub use egui;
+pub use ui_egui::Icon;
 
 /// Part of the window. It changes nothing by itself: it asks for commands, so
 /// that agents can do the same.
@@ -57,15 +63,24 @@ pub trait Panel {
     /// Runs for every frame while the panel can be seen. The commands run after the
     /// frame, in order, and the window shows their results and errors.
     fn draw(&mut self, ui: &mut egui::Ui, open: &Open, requests: &mut Vec<Request>);
+
+    /// Runs after each command that the panel asked for, before the next frame, with what the
+    /// command answered.
+    fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
 }
 
 /// Every panel that modules add, in the order of their registration.
 #[derive(Default)]
 pub struct Panels(pub Vec<Box<dyn Panel>>);
 
-/// A line in the menu of the modules, which asks for a command.
+/// A line in one of the menus at the top, which asks for a command.
 pub struct MenuEntry {
+    /// The title of the menu: File, Edit, View, Play, Agents, Help, or a new one. Those that
+    /// fit nowhere go into Modules.
+    pub menu: String,
     pub name: String,
+    /// What it does, for people who point at it.
+    pub hint: String,
     /// Runs when someone clicks it. The command then runs like that of a panel.
     pub request: Box<dyn Fn(&Open) -> Request>,
 }
@@ -81,6 +96,25 @@ pub trait Tool {
     /// The text of its button.
     fn name(&self) -> &str;
 
+    /// The tooltip of its button: what it does, and how to use it with the mouse.
+    fn hint(&self) -> &str;
+
+    /// What people can do now, in a sentence or two. The bottom of the window shows it
+    /// while the tool is chosen, so change it with what they are doing. If a click does
+    /// nothing, say here why and what to do instead, until the next click.
+    fn next_step(&self, open: &Open) -> String;
+
+    /// Above that text.
+    fn icon(&self) -> Icon {
+        Icon::default()
+    }
+
+    /// The title of the group of buttons that it belongs to: one that is already there,
+    /// such as Shapes, or a new one.
+    fn group(&self) -> &str {
+        "Modules"
+    }
+
     /// Runs for everything that the mouse does in a view, once there is a map. The
     /// commands run after the frame, in order.
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>);
@@ -89,8 +123,12 @@ pub trait Tool {
     /// while the tool is chosen, after `mouse`.
     fn draw(&self, open: &Open, lines: &mut Vec<Line>);
 
-    /// Draws what people can choose for the tool, next to its button and as high as
-    /// one. A longer list goes into a menu. Runs for every frame while the tool is
+    /// Adds places that people can drag, which every view shows in front of those lines,
+    /// always equally large. It runs after `draw`.
+    fn handles(&self, _open: &Open, _handles: &mut Vec<Handle>) {}
+
+    /// Draws what people can choose for the tool, in the row below the tool bar and as
+    /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
     /// chosen, also before there is a map. The commands run after the frame, in order.
     fn options(&mut self, _ui: &mut egui::Ui, _open: &Open, _requests: &mut Vec<Request>) {}
 
@@ -102,6 +140,12 @@ pub trait Tool {
     /// properties of an entity or a light there. While it does, it also follows if the
     /// shape there gets to another entity.
     fn selected(&self, _open: &Open) -> Option<usize> {
+        None
+    }
+
+    /// While someone drags a light: its line of the map, and what that would say if they
+    /// let go now. The window shows this light already.
+    fn dragged_light(&self, _open: &Open) -> Option<(usize, String)> {
         None
     }
 }
@@ -150,6 +194,13 @@ pub struct Line {
     pub color: egui::Color32,
 }
 
+/// A small square at a place in the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Handle {
+    pub at: Vec3,
+    pub color: egui::Color32,
+}
+
 /// What is open in the window.
 pub struct Open<'a> {
     /// The project's folder, as commands take it.
@@ -171,6 +222,10 @@ pub struct Open<'a> {
     pub groups: &'a [String],
     /// The materials and textures of the project, with pictures.
     pub library: &'a dyn Library,
+    /// The other texts of the project, such as its scripts and settings.
+    pub files: &'a dyn Files,
+    /// People can hide marks in the 3D view, which a click there must not find then.
+    pub visible_marks: &'a dyn VisibleMarks,
 }
 
 /// A command to run. One that needs confirmation is refused.

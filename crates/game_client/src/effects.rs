@@ -11,6 +11,7 @@ use glam::{Vec2, Vec3, vec2};
 use render_api::Camera;
 use std::collections::VecDeque;
 use std::time::Duration;
+use texts::Translation;
 use ui::{Align, Rect, TextStyle, Ui};
 use world::{Effect, EffectKind};
 
@@ -149,7 +150,13 @@ impl Effects {
         }
     }
 
-    pub fn draw_messages(&self, ui: &mut Ui, screen: Rect, now: Duration) {
+    pub fn draw_messages(
+        &self,
+        ui: &mut Ui,
+        screen: Rect,
+        now: Duration,
+        translation: &Translation,
+    ) {
         let width = (screen.size().x - 48.0).clamp(1.0, 640.0);
         let mut top = screen.min.y + screen.size().y * 0.15;
         for message in &self.messages {
@@ -163,7 +170,8 @@ impl Effects {
                 color: [255, 255, 255, (share * 255.0) as u8],
                 align: Align::Center,
             };
-            let text = ui::untrusted(&message.what, Effect::MAX_TEXT);
+            let text = translation.translate(&message.what);
+            let text = ui::untrusted(&text, Translation::MAX_CHARS);
             let size = ui.measure(&text, &style, width);
             let middle = (screen.min.x + screen.max.x) / 2.0;
             let back = Rect::new(vec2(middle - size.x / 2.0, top), size).shrink(-6.0);

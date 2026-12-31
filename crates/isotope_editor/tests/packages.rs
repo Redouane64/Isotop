@@ -120,26 +120,64 @@ fn a_package_is_the_same_on_every_system() {
 }
 
 #[test]
-fn a_new_project_and_the_examples_can_be_packed() {
-    let agent = Agent::new("packages-examples");
+fn a_new_project_can_be_packed() {
+    let agent = Agent::new("packages-new");
     agent.create_game();
-    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let mut folders = vec!["game"];
-    for name in ["game-modes", "showcase", "test-level"] {
-        copy(&examples.join(name), &agent.0.join(name));
-        folders.push(name);
-    }
-    for folder in folders {
-        let output = format!("{folder}.package");
-        let built = agent.done(&["build-package", "--folder", folder, "--output", &output]);
-        let (_, found) = inspect(&agent, &output);
-        assert_eq!(found["problems"], json!([]), "{folder}");
-        assert_eq!(found["files"], built["files"]);
-        if folder == "test-level" {
-            let left_out = built["left_out"].as_array().unwrap();
-            assert!(left_out.contains(&json!("models/player.blend")), "{built}");
-        }
-    }
+    let built = agent.done(&[
+        "build-package",
+        "--folder",
+        "game",
+        "--output",
+        "game.package",
+    ]);
+    let (_, found) = inspect(&agent, "game.package");
+    assert_eq!(found["problems"], json!([]));
+    assert_eq!(found["files"], built["files"]);
+}
+
+/// As docs/menus.md describes it.
+#[test]
+fn another_game_can_use_the_menus_of_the_example_as_a_package() {
+    let agent = Agent::new("packages-menus");
+    agent.create_game();
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("../isotope_game/tests/projects");
+    copy(&projects.join("menus"), &agent.0.join("menus"));
+    let package = ["--output", "menus.package"];
+    agent.done(&[&["build-package", "--folder", "menus"], &package[..]].concat());
+    let package = ["--package", "menus.package"];
+    agent.done(&[&["install-package", "--folder", "game"], &package[..]].concat());
+
+    let settings = agent.0.join("game/isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let play = "[play]\npause_menu = \"pause\"\nloading_menu = \"loading\"\ncontrols = \"usual\"\n";
+    fs::write(settings, format!("start_menu = \"main\"\n{text}\n{play}")).unwrap();
+    fs::copy(
+        agent.0.join("menus/settings.toml"),
+        agent.0.join("game/settings.toml"),
+    )
+    .unwrap();
+    // Its own menu takes the place of the one in the package, and still has its look.
+    let own = "like = \"main\"\n[[panels]]\nparts = [{ kind = \"button\", text = \"Back\", does = \"back\" }]\n";
+    write(&agent.0.join("game"), "menus/credits.toml", own.as_bytes());
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    assert_eq!(checked["warnings"], json!([]));
+
+    let game = packages::open(&agent.0.join("game"), &[], &["luau"]).unwrap();
+    let (menus, mistakes) = menus::load(Some(&game));
+    assert!(mistakes.is_empty(), "{mistakes:?}");
+    let (name, controls, mistake) = controls::load(Some(&game), Some("maps/start.map"));
+    assert!(mistake.is_none(), "{mistake:?}");
+    assert_eq!(name.as_deref(), Some("usual"));
+    let own = settings::GameSettings::of(&game).unwrap();
+    let settings = settings::Settings::new(own);
+    let missing = menus::check(&menus, |needed| match needed {
+        menus::Needed::Setting(name) => settings.get(name).is_some(),
+        menus::Needed::Action(name) => controls.actions().any(|(own, _)| &**own == name),
+        _ => false,
+    });
+    assert!(missing.is_empty(), "{missing:?}");
+    let credits = &menus["credits"];
+    assert_eq!(credits.needs().len(), 1, "it is the game's own");
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -206,9 +244,11 @@ fn a_project_that_would_not_work_for_others_is_not_packed() {
         fs::remove_file(small.join(file)).unwrap();
     }
 
-    // Not a file that the engine reads, so it is not packed and no mistake.
+    // Not files that the engine reads, so they are not packed and no mistake.
+    write(&small, "models/chair.blend", b"for Blender");
     write(&small, "scripts/notes.txt", b"to do");
-    assert_eq!(agent.done(&BUILD)["left_out"], json!(["scripts/notes.txt"]));
+    let left_out = json!(["models/chair.blend", "scripts/notes.txt"]);
+    assert_eq!(agent.done(&BUILD)["left_out"], left_out);
     let first = fs::read(agent.0.join("new.package")).unwrap();
     let (code, error) = agent.json(&BUILD);
     assert_eq!((code, &error["file"]), (1, &json!("new.package")));

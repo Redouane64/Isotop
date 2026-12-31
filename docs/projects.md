@@ -4,6 +4,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
 
     my-game/
       isotope.toml      settings, described below
+      settings.toml     what players can choose, described in settings.md
       maps/             maps, described in maps.md
       groups/           parts of maps to use again, described in maps.md
       materials/        how surfaces look, described in materials.md
@@ -15,6 +16,9 @@ A project is the folder that holds a game. Everything in it is text or a common 
       scripts/          entity types, described in scripts.md
       view-scripts/     displays on the screen, described in view-scripts.md
       weapons/          weapons, described in weapons.md
+      menus/            screens with buttons and the like, described in menus.md
+      controls/         actions and their usual keys, described in controls.md
+      texts/            translations, described in translations.md
       packages/         the work of others that the game uses, described in packages.md
       .gitignore        leaves out logs and Blender's backups
       .gitattributes    lets Git convert line ends between systems
@@ -29,7 +33,7 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
-| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and [warns about names](#upper-and-lower-case) |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md) and [keys](controls.md), missing [translations](translations.md) [names](#upper-and-lower-case) and [Blender files](models.md#from-blender) that need to be imported |
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
@@ -44,7 +48,7 @@ Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does 
     isotope-game --project my-game
     isotope-server --project my-game
 
-Without `--project`, both play the map that is built into them. To join a server, a player needs the same project, with the same files.
+To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. To join a server, a player needs the same project, with the same files.
 
 ## Project settings
 
@@ -71,12 +75,43 @@ Without `--project`, both play the map that is built into them. To join a server
 | `version` | Three numbers |
 | `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
+| `icon` | The icon of the [exported game](export.md) and of its window: a square PNG file of the project, such as `"icon.png"`, with 32, 64, 128, 256, 512 or 1024 pixels on each side. May be left out. |
 | `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
 | `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
-| `cameras` | The cameras that players can choose from with V: `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
+| `cameras` | The cameras that players can choose from with V, or [another key](controls.md): `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
+| `language` | The language that the game is written in, such as `"en"`, for a game with [translations](translations.md). May be left out. |
+| `start_menu` | The [menu](menus.md) to show before any game runs, without the folder and the ending. `examples/menus` has some [to start from](menus.md#start-from-the-example). Without it, the start map opens at once. |
+| `play` | [What holds while a map is open](#choices-for-all-maps-or-one). May be left out. |
+| `maps` | The same for single maps. May be left out. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |
 | `model_types` | [What each model is for](#model-types). May be left out. |
+
+### Choices for all maps or one
+
+The engine has no menus and no gameplay of its own. The project says which of its files to use, and each map can have others:
+
+    start_menu = "main"
+
+    [play]
+    pause_menu = "pause"
+    controls = "usual"
+
+    [maps."maps/race.map"]
+    pause_menu = "race-pause"
+    controls = "driving"
+    view_scripts = ["lap-times"]
+
+| Setting | Value |
+|---|---|
+| `pause_menu` | The menu that Escape opens. Without it, Escape only frees the mouse. |
+| `loading_menu` | The menu to show while the map loads. Without it, a plain bar shows how far that is. |
+| `controls` | The [actions and their usual keys](controls.md). Without it, the keys are those of the engine. |
+| `view_scripts` | The only [view scripts](view-scripts.md) to run. Without it, all of them do. |
+| `crosshair` | `false` hides the crosshair of the engine, for a map without anything to aim at, or for a view script that draws another one |
+| `use_hint` | `false` hides the letter that shows what the use key reaches. Players can turn it off too. |
+
+The first four are names of files in [`menus`](menus.md), [`controls`](controls.md) and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 
 ### Model budgets
 
@@ -102,10 +137,16 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 | File | Holds | Settings |
 |---|---|---|
-| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the letter below the crosshair](maps.md#the-use-key) when something can be used. Under `[volume]`, `effects`, `music` and `interface` go from 0 to 1. They are 1 unless given, and `music` is 0.5. |
-| `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. |
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, `invert_mouse`, `controller_sensitivity`, `invert_controller`, `use_hint`, `text_size`, `field_of_view`, `language`, and under `[volume]` `all`, `effects`, `music` and `interface` |
+| `machine.toml` | What suits one computer | `full_screen`, and `renderer`: `gl`, or `soft`, which can only save pictures. Without it, or if it doesn't work, the game takes the first that does. `blender` is the Blender that [imports models](models.md#from-blender): the full path of the program or its folder. Without it, the editor [looks for one](models.md#blender-files). |
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures.
+[Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.
+
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md).
+
+Write paths of Windows in single quotes, because `\` has a meaning in others:
+
+    blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
 
 ## Mistakes
 

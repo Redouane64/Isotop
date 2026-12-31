@@ -2,31 +2,39 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, one selects and changes shapes, one cuts them, and one gives them and their
-//! sides another texture.
+//! boxes, one selects and changes shapes, one cuts them, one moves their corners, and
+//! one gives them and their sides another texture.
 
 mod aim;
 mod boxes;
+mod corners;
 mod cut;
 mod group;
+mod light;
 mod line;
 mod owner;
 mod paint;
+mod reshape;
 mod select;
+mod solid;
 mod split;
 mod turn;
+mod volume;
 
 pub use group::{Group, MAX_GROUP_BYTES};
 pub use line::ShapeLine;
 
-use editor_api::egui::{Color32, TextEdit, Ui};
-use editor_api::{ChosenTexture, Open, Request, Tools};
+use editor_api::egui::{Color32, Ui};
+use editor_api::{ChosenTexture, Open, Request, Tools, choose_material};
 use glam::Vec3;
 use map_api::MAX_COORDINATE;
 use modules::{Info, Module, RegisterError, Registry};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
+
+/// Of their buttons in the tool bar.
+const GROUP: &str = "Shapes";
 
 pub struct ShapeToolsModule;
 
@@ -47,11 +55,14 @@ impl Module for ShapeToolsModule {
         };
         let shared = Rc::new(RefCell::new(shared));
         let tools = registry.slot::<Tools>();
-        tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
         tools
             .0
             .push(Box::new(select::SelectTool::new(shared.clone())));
+        tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
         tools.0.push(Box::new(cut::CutTool::new(shared.clone())));
+        tools
+            .0
+            .push(Box::new(corners::CornersTool::new(shared.clone())));
         tools.0.push(Box::new(paint::PaintTool::new(shared)));
         Ok(())
     }
@@ -59,8 +70,19 @@ impl Module for ShapeToolsModule {
 
 /// Of what the tools draw, like that of a selected entity.
 const COLOR: Color32 = Color32::from_rgb(255, 135, 50);
+/// Of what a click would choose instead.
+const PALE: Color32 = Color32::from_rgb(255, 225, 200);
 /// In metres.
 const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
+
+/// Such as 3 x 2 x 0.5 m.
+fn size((min, max): (Vec3, Vec3)) -> String {
+    format!("{} m", numbers(max - min).join(" x "))
+}
+
+fn numbers(p: Vec3) -> [String; 3] {
+    p.to_array().map(|n| line::number(f64::from(n)))
+}
 
 /// What all of these tools know.
 struct Shared {
@@ -70,6 +92,9 @@ struct Shared {
     last: (Vec3, Vec3),
     /// The last one was selected last.
     selected: Vec<select::Selected>,
+    /// Where the side looks that was clicked to select its shape, if it can have
+    /// something of its own.
+    side: Option<Vec3>,
 }
 
 impl Default for Shared {
@@ -79,6 +104,7 @@ impl Default for Shared {
             texture: ChosenTexture::default(),
             last: (Vec3::ZERO, Vec3::ONE),
             selected: Vec::new(),
+            side: None,
         }
     }
 }
@@ -89,29 +115,23 @@ impl Shared {
         ((p / self.grid).round() * self.grid).clamp(-limit, limit)
     }
 
-    fn choose_grid(&mut self, ui: &mut Ui) {
+    /// Returns whether people chose another one.
+    fn choose_grid(&mut self, ui: &mut Ui) -> bool {
+        let old = self.grid;
         ui.weak("Grid");
         for grid in GRIDS {
-            ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));
+            let choice = ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));
+            choice.on_hover_text("Sides and corners go to lines that are this far apart");
         }
+        self.grid != old
     }
 
     fn choose_texture(&self, ui: &mut Ui, open: &Open) {
         ui.weak("Texture");
         let mut texture = self.texture.get();
-        ui.add(TextEdit::singleline(&mut texture).desired_width(120.0));
-        // In a map, these would end its name.
-        let is_allowed = |c: char| !c.is_whitespace() && !['#', '"'].contains(&c);
-        texture.retain(is_allowed);
-        let used = open.map.map_or(&[][..], |map| &map.textures);
-        ui.menu_button("In this map", |ui| {
-            for name in used {
-                if ui.button(name).clicked() {
-                    texture.clone_from(name);
-                }
-            }
-        });
-        self.texture.set(&texture);
+        if choose_material(ui, "texture", open, &mut texture) {
+            self.texture.set(&texture);
+        }
     }
 }
 

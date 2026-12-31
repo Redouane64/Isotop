@@ -5,10 +5,12 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use assets::Folder;
+use assets::{EntryKind, Folder, Name, Source};
 use cap_std::fs::{Dir, OpenOptions};
 
 use crate::commands::field;
+use crate::create::{FolderFile, write_folder};
+use crate::files::Changed;
 use crate::values::NewFilePath;
 use crate::{
     Error, FindPackages, FindUses, FolderName, Project, ProjectSettings, SettingsFile, Uses,
@@ -45,7 +47,7 @@ impl Workspace {
             folder,
             project: None,
             modules,
-            find_uses: |_| Ok(Uses::default()),
+            find_uses: |_, _| Ok(Uses::default()),
             find_packages: Box::new(packages::none),
         }
     }
@@ -55,7 +57,8 @@ impl Workspace {
         &self.folder
     }
 
-    /// `check-project` then also checks the names that this finds.
+    /// `check-project` then also checks the names that this finds, and reports its
+    /// mistakes.
     pub fn with_find_uses(mut self, find_uses: FindUses) -> Self {
         self.find_uses = find_uses;
         self
@@ -119,8 +122,25 @@ impl Workspace {
     /// Also returns the files of the project.
     pub fn open_files(&self, folder: &str) -> Result<(Project, Folder), commands::Error> {
         let files = self.find_files(folder)?;
-        let project = open_files(&files, &self.modules, &self.find_packages);
+        let project = self.open_as(&files, None);
         Ok((project.map_err(|error| error.inside(folder))?, files))
+    }
+
+    pub(crate) fn open_as(
+        &self,
+        files: &Folder,
+        changed: Option<Changed>,
+    ) -> Result<Project, Error> {
+        open_files(files, changed, &self.modules, &self.find_packages)
+    }
+
+    /// The same as [`find_files`](Self::find_files), but fails if it is no project.
+    pub(crate) fn find_project(&self, folder: &str) -> Result<Folder, commands::Error> {
+        let files = self.find_files(folder)?;
+        let file = ProjectSettings::FILE;
+        let found = files.find(file).map_err(|error| in_file(file, error));
+        found.map_err(|error| error.inside(folder))?;
+        Ok(files)
     }
 
     /// The folder of a project, which may not open.
@@ -152,6 +172,57 @@ impl Workspace {
         Ok(())
     }
 
+    /// Fails if [`write_new_folder`](Self::write_new_folder) could not make this folder,
+    /// before a command works for a long time.
+    pub fn check_new_folder(&self, input: &str, path: &str) -> Result<(), commands::Error> {
+        self.find_new(input, path)?;
+        Ok(())
+    }
+
+    /// Makes a folder with files, all of it or nothing. `input` is the name of the
+    /// command's input that holds `path`, which starts at the workspace.
+    pub fn write_new_folder(
+        &self,
+        input: &str,
+        path: &str,
+        files: &[FolderFile],
+    ) -> Result<(), commands::Error> {
+        let (folder, place) = self.find_new(input, path)?;
+        let dir = folder.dir();
+        let dir = dir.map_err(|error| Error::new(path, None, reason(&error)))?;
+        let written = write_folder(&dir, &place, &[], files);
+        Ok(written.map_err(|(message, fix)| Error {
+            fix: fix.map(String::from),
+            ..Error::new(path, None, message)
+        })?)
+    }
+
+    /// A place where nothing is yet, and the folder that it starts at.
+    fn find_new(&self, input: &str, path: &str) -> Result<(Folder, PathBuf), commands::Error> {
+        let path: NewFilePath = field(input, path)?;
+        let (folder, inside) = self.split(&path)?;
+        let place = new_place(&folder, &path, inside)?;
+        Ok((folder, place))
+    }
+
+    /// The files directly in a folder that a command reads and that need not belong to
+    /// a project, sorted by name. Fails if there are more than `max`.
+    pub fn list_files(
+        &self,
+        input: &str,
+        path: &str,
+        max: usize,
+    ) -> Result<Vec<String>, commands::Error> {
+        let path: NewFilePath = field(input, path)?;
+        let (folder, inside) = self.split(&path)?;
+        let entries = Name::new(inside).and_then(|name| folder.list(&name, max));
+        let entries = entries.map_err(|error| in_file(&path, error))?;
+        let files = entries.into_iter().filter(|e| e.kind == EntryKind::File);
+        let mut names: Vec<_> = files.map(|file| file.name).collect();
+        names.sort();
+        Ok(names)
+    }
+
     /// Opens a file that a command reads and that need not belong to a project.
     /// `input` is the name of the command's input that holds `path`.
     pub fn open_file(&self, input: &str, path: &str) -> Result<File, commands::Error> {
@@ -180,16 +251,14 @@ impl Workspace {
     /// Returns where the file is, and the folder that this starts at.
     fn write_one(&self, file: &NewFile) -> Result<(Dir, PathBuf), commands::Error> {
         let NewFile { input, path, bytes } = file;
-        let path: NewFilePath = field(input, path)?;
-        let (folder, inside) = self.split(&path)?;
-        let place = new_place(&folder, &path, inside)?;
-        let fail = |message: String| Error::new(&path, None, message);
+        let (folder, place) = self.find_new(input, path)?;
+        let fail = |message: String| Error::new(path, None, message);
         let dir = folder.dir().map_err(|error| fail(reason(&error)))?;
         let mut options = OpenOptions::new();
         let options = options.write(true).create_new(true);
         let file = dir.open_with(&place, options);
         let mut file = file.map_err(|error| match error.kind() {
-            ErrorKind::AlreadyExists => exists(&path),
+            ErrorKind::AlreadyExists => exists(path),
             _ => fail(reason(&error)),
         })?;
         file.write_all(bytes).map_err(|error| {

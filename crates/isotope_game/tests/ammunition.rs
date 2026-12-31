@@ -78,7 +78,7 @@ fn it_is_at_the_bottom_right_and_no_text_covers_it() {
 
         let covered = |taken| {
             let texts = draw(size, scale, |ui, screen| {
-                views::texts(ui, screen, &texts, taken);
+                views::texts(ui, screen, &texts, &Default::default(), taken);
             });
             drawn(&texts).iter().zip(&ammunition).any(|(a, b)| *a && *b)
         };
@@ -176,10 +176,11 @@ fn the_game_shows_it_only_for_a_weapon_that_needs_it() {
             title: String::new(),
             width: 480,
             height: 270,
+            icon: None,
         };
         platform.run(window, &mut client).unwrap();
-        assert_eq!(client.session().weapon(), Some("gun"));
-        let magazine = client.session().gun().unwrap().gun.magazine;
+        assert_eq!(client.session().unwrap().weapon(), Some("gun"));
+        let magazine = client.session().unwrap().gun().unwrap().gun.magazine;
         let image = client.capture().unwrap().unwrap();
         let rows = image.rgba.chunks(480 * 4).skip(220);
         let corner: Vec<u8> = rows.flat_map(|row| row[380 * 4..].to_vec()).collect();

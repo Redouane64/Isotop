@@ -291,6 +291,17 @@ fn hostile_calls_are_refused() {
         ("random(1, 0)", "above"),
         ("random(-1.7e308, 1.7e308)", "too far"),
         ("property('late', 1, 'x')", "outside every function"),
+        ("save_game('../quick')", "`name` needs"),
+        // Windows can't have such a file.
+        ("save_game('aux')", "`name` needs"),
+        ("load_game('A')", "`name` needs"),
+        ("change_map('/etc/passwd')", "`map` needs"),
+        (&format!("change_map('maps/a.map', {long})"), "1024 bytes"),
+        ("keep('', 1)", "`name` needs"),
+        ("keep('a', self)", "can't be kept"),
+        ("keep('a', {1})", "can't be kept"),
+        ("keep('a', 0/0)", "finite"),
+        ("keep('a', string.rep('a', 257))", "256 bytes"),
     ] {
         let found = mistake(code);
         assert!(found.contains(expected), "{code}: {found}");

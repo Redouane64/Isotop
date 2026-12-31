@@ -5,10 +5,12 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
-use crate::play::{Game, Move, Place};
+use crate::play::{Game, Move, Place, check_actions};
+use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
-use commands::{Context, Error, Picture, Pictures};
+use commands::{Context, Error, Pictures};
 use content::Found;
+use controls::Does;
 use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::flights::Shown;
@@ -26,11 +28,14 @@ use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use settings::{Value, name};
 use std::collections::HashSet;
 use std::mem;
+use std::sync::Arc;
 use std::time::Duration;
+use texts::Translation;
 use ui::{Font, Ui};
-use view_scripts::ViewScripts;
+use view_scripts::{Pressed, ViewScripts};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -81,6 +86,10 @@ pub struct Screenshot {
     /// is coarse and much faster.
     #[serde(default)]
     quality: Quality,
+    /// Shows texts in this language of the project, such as de, or as they are
+    /// written unless given.
+    #[serde(default)]
+    language: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -179,6 +188,16 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
 
     let mut loaded = load(context, input.folder, input.map)?;
+    check_actions(&input.moves, &loaded.controls)?;
+    if let Some(language) = input.language {
+        let set = loaded
+            .settings
+            .set(name::LANGUAGE, Value::Text(language.clone()));
+        if set.is_err() {
+            let languages: Vec<_> = loaded.texts.languages().map(|(code, _)| code).collect();
+            return Err(wrong("language", &languages.join(" or "), &language));
+        }
+    }
     let cameras: Cameras = loaded.registry.take().unwrap_or_default();
     for (field, _, shot) in &shots {
         let field = field.replace("output", "camera");
@@ -207,10 +226,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         false => None,
     };
 
-    let mut ui = Ui::new();
-    let own_font = (*Font::built_in()).clone();
-    let font = Found::new(&loaded.assets, Font::NAME.into(), Some(own_font));
-    ui.set_font(font.get().clone());
+    let mut ui = ui_of(&loaded.assets);
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     now.view_scripts = mem::take(&mut loaded.view_scripts);
@@ -258,16 +274,32 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             )?);
         }
         if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
+            let is_held = |held: &Move, name: &str| held.actions.iter().any(|held| held == name);
+            let before = done.checked_sub(1).and_then(|last| input.moves.get(last));
+            // Until the view scripts have heard of it.
+            let mut is_new = true;
             game.play(held, |session, command, time| {
                 let figure = session.own_figure(time, command.yaw);
                 let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
                 now.hands
                     .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
-                if now.view_scripts.is_due(time)
-                    && let Some(known) = views::known(session)
-                {
-                    now.view_scripts.run(known, time);
+                if now.view_scripts.is_due(time) {
+                    let actions = views::actions(&loaded.controls, |name, _| {
+                        let was_held = before.is_some_and(|before| is_held(before, name));
+                        let is_held = is_held(held, name);
+                        let was_pressed = is_new && is_held && !was_held;
+                        Pressed {
+                            is_held,
+                            was_pressed,
+                        }
+                    });
+                    let settings = &loaded.settings;
+                    if let Some(known) = views::known(session, actions, settings, &now.translation)
+                    {
+                        now.view_scripts.run(known, time);
+                        is_new = false;
+                    }
                 }
                 now.flights.follow(session, time);
                 now.pieces
@@ -288,13 +320,12 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         also.push(taken);
     }
     context.get::<Workspace>()?.write_new(&files)?;
-    if let Ok(shown) = context.get_mut::<Pictures>() {
+    if let Ok(shown) = context.get::<Pictures>() {
         // The result starts with the last one.
         files.rotate_right(1);
-        shown.0.extend(files.into_iter().map(|file| Picture {
-            name: file.path,
-            png: file.bytes,
-        }));
+        for file in files {
+            shown.add(file.path, file.bytes);
+        }
     }
     let last = also.pop();
     Ok(Saved {
@@ -305,6 +336,15 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         last: last.ok_or_else(|| Error::failed("nothing was drawn"))?,
         also,
     })
+}
+
+/// With the font of the project.
+pub fn ui_of(assets: &Assets) -> Ui {
+    let mut ui = Ui::new();
+    let own_font = (*Font::built_in()).clone();
+    let font = Found::new(assets, Font::NAME.into(), Some(own_font));
+    ui.set_font(font.get().clone());
+    ui
 }
 
 /// A moment of the game.
@@ -322,9 +362,12 @@ struct Now {
     flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    translation: Arc<Translation>,
     view_scripts: ViewScripts,
     /// The weapon of the player, if it needs ammunition.
     gun: Option<Gun>,
+    /// What the project calls it.
+    use_key: Option<controls::Key>,
     /// Whether the use key is held, if it reaches something.
     usable: Option<bool>,
     /// By the clock of the effects.
@@ -347,8 +390,10 @@ impl Now {
             flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            translation: loaded.texts.translation(&loaded.settings.language()),
             view_scripts: ViewScripts::default(),
             gun: None,
+            use_key: loaded.controls.key_that(Does::Use),
             usable: None,
             clock: Duration::ZERO,
         })
@@ -434,18 +479,20 @@ fn take(
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
-            if let Some(is_held) = now.usable {
-                views::use_hint(ui, screen, is_held);
+            let translation = &now.translation;
+            if let (Some(key), Some(is_held)) = (now.use_key, now.usable) {
+                views::use_hint(ui, screen, &translation.translate(key.name()), is_held);
             }
             let taken = now
                 .gun
                 .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
-            views::texts(ui, screen, &now.texts, taken);
-            views::shapes(ui, screen, now.view_scripts.shapes());
+            views::texts(ui, screen, &now.texts, translation, taken);
+            views::shapes(ui, screen, now.view_scripts.shapes(), translation);
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }
-            now.effects.draw_messages(ui, screen, now.clock);
+            now.effects
+                .draw_messages(ui, screen, now.clock, translation);
             now.effects.camera(now.eye, &placement, now.clock)
         }
     };

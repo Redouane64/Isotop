@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Converts files that `files/make.py` makes with the installed Blender, and
+//! compares the result with where Blender shows the points.
+//!
+//!     cargo test -p blender -- --ignored
+//!
+//! `ISOTOPE_BLENDER` names another program than the one that is found.
+
+mod glb;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use blender::{Blender, Converted, Problem, find};
+use glam::Vec3;
+use glb::Glb;
+use serde_json::json;
+
+const FRAMES_PER_SECOND: f32 = 24.0;
+
+/// Where Blender shows the points in each frame of each animation.
+type Truth = BTreeMap<String, Vec<Vec<[f32; 3]>>>;
+
+/// A folder with a project and a folder outside it. Removed at the end.
+struct Test {
+    blender: Blender,
+    folder: PathBuf,
+    file: PathBuf,
+}
+
+impl Test {
+    fn new(name: &str) -> Self {
+        let program = std::env::var_os("ISOTOPE_BLENDER").map(PathBuf::from);
+        let blender = find(program.as_deref(), &AtomicBool::new(false)).unwrap();
+        static NEXT: AtomicU32 = AtomicU32::new(0); // Several tests use the same name.
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = format!("isotope-blender-test-{}-{number}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        let _ = fs::remove_dir_all(&folder);
+        let test = Self {
+            blender,
+            file: folder.join("project").join(format!("{name}.blend")),
+            folder,
+        };
+        for folder in [test.project(), test.outside()] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let make = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/make.py");
+        let output = Command::new(&test.blender.program)
+            .args(["--background", "--factory-startup"])
+            .args(["--python-exit-code", "1", "--python"])
+            .args([&make, Path::new("--"), Path::new(name)])
+            .args([test.project(), test.outside()])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{text}{errors}");
+        test
+    }
+
+    fn project(&self) -> PathBuf {
+        self.folder.join("project")
+    }
+
+    fn outside(&self) -> PathBuf {
+        self.folder.join("outside")
+    }
+
+    fn try_convert(&self) -> Result<Converted, Problem> {
+        let cancel = AtomicBool::new(false);
+        self.blender.convert(&self.file, &self.project(), &cancel)
+    }
+
+    /// Checks that nothing in the project changed, too.
+    fn convert(&self) -> (Glb, Vec<String>) {
+        let before = contents(&self.project());
+        let converted = self.try_convert().unwrap();
+        assert!(contents(&self.project()) == before, "the project changed");
+        (Glb::read(&converted.glb), converted.warnings)
+    }
+
+    fn truth(&self) -> Truth {
+        let truth = fs::read(self.file.with_extension("json")).unwrap();
+        serde_json::from_slice(&truth).unwrap()
+    }
+}
+
+impl Drop for Test {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => found.extend(contents(&path)),
+            false => _ = found.insert(path.clone(), fs::read(&path).unwrap()),
+        }
+    }
+    found
+}
+
+/// Every point of the model must be at one of Blender, and the other way round.
+/// `ignore` says which points of the model are of something else.
+fn assert_moves_as_in_blender(glb: &Glb, truth: &Truth, ignore: impl Fn(Vec3) -> bool) {
+    assert!(!truth.is_empty());
+    for (animation, frames) in truth {
+        for (number, expected) in frames.iter().enumerate() {
+            let seconds = number as f32 / FRAMES_PER_SECOND;
+            let triangles = glb.triangles(Some((animation, seconds)));
+            let points = triangles.iter().flatten().map(|(point, _)| *point);
+            let points: Vec<Vec3> = points.filter(|point| !ignore(*point)).collect();
+            let expected: Vec<Vec3> = expected.iter().map(|p| Vec3::from(*p)).collect();
+            let distance = farthest(&points, &expected).max(farthest(&expected, &points));
+            assert!(distance < 1e-4, "{animation}, frame {number}: {distance}");
+        }
+        // Otherwise, a model that doesn't move would pass.
+        let moved = frames[0].iter().zip(frames.last().unwrap());
+        let moved = moved.map(|(a, b)| Vec3::from(*a).distance((*b).into()));
+        let moved = moved.fold(0.0, f32::max);
+        let repeats = Vec3::from(frames[0][0]).distance(frames[frames.len() / 2][0].into());
+        assert!(moved.max(repeats) > 0.01, "{animation}");
+    }
+}
+
+fn farthest(from: &[Vec3], to: &[Vec3]) -> f32 {
+    let nearest = |a: &Vec3| {
+        to.iter()
+            .map(|b| a.distance(*b))
+            .fold(f32::INFINITY, f32::min)
+    };
+    from.iter().map(nearest).fold(0.0, f32::max)
+}
+
+/// The light must come from the right side while a shape changes.
+fn assert_normals_fit(glb: &Glb, animation: &str, seconds: f32) {
+    for corners in glb.triangles(Some((animation, seconds))) {
+        let [a, b, c] = corners.map(|(point, _)| point);
+        let flat = (b - a).cross(c - a).normalize();
+        for (_, normal) in corners {
+            assert!(normal.dot(flat) > 0.7, "{animation}: {normal} on {flat}");
+        }
+    }
+}
+
+fn names(list: &serde_json::Value) -> Vec<&str> {
+    let mut names: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The file has a name that is hard to pass on. The engine can use the model.
+#[test]
+#[ignore = "needs Blender"]
+fn a_rig_moves_as_in_blender() {
+    let mut test = Test::new("rig");
+    let truth = test.truth();
+    let folder = test.project().join("-it's a läufer");
+    fs::create_dir(&folder).unwrap();
+    let file = folder.join("-- löwe's & 'rig' %TEMP% $HOME.blend");
+    fs::rename(&test.file, &file).unwrap();
+    test.file = file;
+    let (glb, warnings) = test.convert();
+    assert_moves_as_in_blender(&glb, &truth, |_| false);
+    let model = model_gltf::import(&test.try_convert().unwrap().glb, &Default::default()).unwrap();
+    assert_eq!(model.skeleton.unwrap().attachments[0].name, "grip");
+
+    let mut bones: Vec<_> = glb.json["skins"][0]["joints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .collect();
+    bones.sort_by_key(|bone| bone.as_u64());
+    let name = |bone: &&serde_json::Value| {
+        glb.json["nodes"][bone.as_u64().unwrap() as usize]["name"].clone()
+    };
+    let mut bones: Vec<_> = bones.iter().map(name).collect();
+    bones.sort_by_key(|name| name.to_string());
+    assert_eq!(bones, ["shin", "thigh"]);
+    let shin = glb.node("shin")["children"].as_array().unwrap();
+    let nodes = glb.json["nodes"].as_array().unwrap();
+    let grip = nodes
+        .iter()
+        .position(|node| node["name"] == "grip")
+        .unwrap();
+    assert_eq!(shin, &[json!(grip)]);
+
+    assert_eq!(names(&glb.json["animations"]), ["crouch", "sway", "walk"]);
+    let facts = |name: &str| glb.animation(name)["extras"]["isotope"].clone();
+    let events = json!([{ "at": 0.25, "name": "footstep" }]);
+    assert_eq!(facts("walk"), json!({ "repeats": true, "events": events }));
+    let events = json!([{ "at": 0.25, "name": "down" }]);
+    assert_eq!(
+        facts("crouch"),
+        json!({ "repeats": false, "events": events })
+    );
+    assert_eq!(facts("sway"), json!({ "repeats": true, "events": [] }));
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(warning.contains("The marker “before”"), "{warning}");
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_face_moves_as_in_blender() {
+    let test = Test::new("face");
+    let (glb, warnings) = test.convert();
+    assert_moves_as_in_blender(&glb, &test.truth(), |_| false);
+    assert_normals_fit(&glb, "frown", 11.0 / FRAMES_PER_SECOND);
+    assert_eq!(names(&glb.json["animations"]), ["frown", "smile"]);
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(
+        warning.contains("“Face”") && warning.contains("“Mirror”"),
+        "{warning}"
+    );
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_flag_is_recorded() {
+    let test = Test::new("flag");
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_moves_as_in_blender(&glb, &test.truth(), |_| false);
+    assert_normals_fit(&glb, "Flag", 11.0 / FRAMES_PER_SECOND);
+    let sampler = &glb.animation("Flag")["samplers"][0];
+    assert_eq!(sampler["interpolation"], "LINEAR");
+}
+
+/// Beside a body that bones move.
+#[test]
+#[ignore = "needs Blender"]
+fn a_cape_is_recorded_for_each_action() {
+    let test = Test::new("cape");
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_moves_as_in_blender(&glb, &test.truth(), |_| false);
+    assert_eq!(names(&glb.json["animations"]), ["run", "turn"]);
+    assert!(glb.node("Box").get("skin").is_some());
+    assert!(glb.node("Cape").get("skin").is_none());
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn modifiers_are_recorded_or_applied() {
+    let test = Test::new("modifiers");
+    let (glb, warnings) = test.convert();
+    // Everything else is further to the right or higher.
+    assert_moves_as_in_blender(&glb, &test.truth(), |p| p.x > 1.5 || p.z > 1.5);
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(warning.contains("“House” can't be recorded"), "{warning}");
+    let mut nodes = names(&glb.json["nodes"]);
+    nodes.sort();
+    assert_eq!(nodes, ["Half", "House", "Pond", "Sign"]);
+    let triangles = glb.triangles(None);
+    let boxes = triangles.iter().filter(|corners| corners[0].0.z > 4.0);
+    assert_eq!(boxes.count(), 3 * 12);
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn pictures_are_png_and_from_the_project() {
+    let test = Test::new("pictures");
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    for expected in [
+        "The material “Photo” changes over time",
+        "“secret.png” of “Secret” is outside the project",
+    ] {
+        let found = warnings.iter().any(|warning| warning.contains(expected));
+        assert!(found, "{expected}: {warnings:?}");
+    }
+    assert_eq!(names(&glb.json["images"]), ["packed", "photo"]);
+    for image in glb.json["images"].as_array().unwrap() {
+        assert_eq!(image["mimeType"], "image/png");
+        let view = &glb.json["bufferViews"][image["bufferView"].as_u64().unwrap() as usize];
+        let start = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        assert!(glb.binary[start..].starts_with(b"\x89PNG"));
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn modifiers_read_nothing_outside_the_project() {
+    let test = Test::new("private");
+    let (glb, warnings) = test.convert();
+    assert_eq!(glb.json.get("images"), None);
+    // Without the text, nothing is left of the other object.
+    assert_eq!(names(&glb.json["meshes"]).len(), 1);
+    let highest = glb.triangles(None).into_iter().flatten().map(|(p, _)| p.z);
+    let highest = highest.fold(0.0, f32::max);
+    assert!(highest < 1.6, "{highest}");
+    let has = |text: &str| warnings.iter().any(|warning| warning.contains(text));
+    assert!(has("“secret.png” of “Paint” is outside"), "{warnings:?}");
+    assert!(has("“secret.png” of “Bumps” is outside"), "{warnings:?}");
+    if test.outside().join("secret.txt").exists() {
+        assert!(has("The node Import Text in “Letters”"), "{warnings:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_pose_without_an_action_stays() {
+    let test = Test::new("statue");
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    let points = glb.triangles(None);
+    let points: Vec<_> = points.iter().flatten().map(|(point, _)| *point).collect();
+    let expected: Vec<Vec3> = test.truth()[""][0].iter().map(|p| (*p).into()).collect();
+    assert!(farthest(&points, &expected) < 1e-4, "{points:?}");
+}
+
+/// What the engine can't use is reported, and the rest still works in it.
+#[test]
+#[ignore = "needs Blender"]
+fn clothes_follow_the_bones_without_being_recorded() {
+    let test = Test::new("clothes");
+    let (glb, warnings) = test.convert();
+    assert_moves_as_in_blender(&glb, &test.truth(), |p| p.z > 4.0);
+    assert!(glb.node("Shirt").get("skin").is_some());
+    let [marker, door] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(marker.contains("marker at frame 3"), "{marker}");
+    assert!(door.contains("“Door” stays where it is"), "{door}");
+    let model = model_gltf::import(&test.try_convert().unwrap().glb, &Default::default()).unwrap();
+    let animations = model.skeleton.unwrap().animations;
+    assert_eq!(animations.len(), 1);
+    assert!(animations[0].events.is_empty());
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_long_simulation_is_refused_at_once() {
+    let problem = Test::new("long").try_convert().unwrap_err();
+    let expected = "The motion of “Flag” would take 513 recorded frames, but a model can have 512";
+    assert_eq!(problem.message, expected);
+}
+
+/// `make.py` checks that the same file does run its scripts if it is trusted.
+#[test]
+#[ignore = "needs Blender"]
+fn nothing_in_a_file_runs() {
+    let test = Test::new("stranger");
+    let (_, warnings) = test.convert();
+    assert!(contents(&test.outside()).is_empty());
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(
+        warning.contains("“Trap” has a driver with Python"),
+        "{warning}"
+    );
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn libraries_are_from_the_project() {
+    let test = Test::new("libraries");
+    let (glb, warnings) = test.convert();
+    assert_eq!(names(&glb.json["nodes"]), ["Own"]);
+    assert_eq!(glb.triangles(None).len(), 2 * 12);
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(
+        warning.contains("“Foreign-kit.blend” is outside the project"),
+        "{warning}"
+    );
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_file_without_a_model_is_explained() {
+    let test = Test::new("nothing");
+    let problem = test.try_convert().unwrap_err();
+    assert_eq!(
+        problem.message,
+        "The file shows nothing that can be a model"
+    );
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_damaged_file_is_explained() {
+    let test = Test::new("rig");
+    let file = fs::read(&test.file).unwrap();
+    for damaged in [&file[..file.len() / 3], b"BLENDER-v", b"text", b""] {
+        fs::write(&test.file, damaged).unwrap();
+        let problem = test.try_convert().unwrap_err();
+        assert!(problem.message.contains("can't open the file"), "{problem}");
+    }
+    fs::remove_file(&test.file).unwrap();
+    assert!(test.try_convert().is_err());
+}
+
+/// Even if the editor crashes. Its end of the pipe is closed then.
+#[test]
+#[ignore = "needs Blender"]
+fn blender_ends_with_the_program_that_started_it() {
+    let test = Test::new("flag");
+    let folder = test.folder.join("result");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/convert.py");
+    let run = || {
+        fs::create_dir(&folder).unwrap();
+        Command::new(&test.blender.program)
+            .args(["--background", "--factory-startup", "--python"])
+            .args([&script, Path::new("--"), &test.file])
+            .args([&test.project(), &folder])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut open = run();
+    let _pipe = open.stdin.take();
+    assert!(open.wait().unwrap().success());
+    assert!(folder.join("model.glb").exists());
+    fs::remove_dir_all(&folder).unwrap();
+    // Waiting closes it.
+    assert_eq!(run().wait().unwrap().code(), Some(1));
+    assert!(!folder.exists());
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn blender_can_be_stopped() {
+    let mut test = Test::new("nothing");
+    let start = Instant::now();
+    let cancel = AtomicBool::new(false);
+    let problem = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(100));
+            cancel.store(true, Ordering::Relaxed);
+        });
+        test.blender.convert(&test.file, &test.project(), &cancel)
+    });
+    assert_eq!(problem.unwrap_err().message, "the conversion was cancelled");
+
+    test.blender.time_limit = Duration::from_millis(100);
+    let problem = test.try_convert().unwrap_err();
+    assert!(problem.message.contains("not done after"), "{problem}");
+    assert!(start.elapsed() < Duration::from_secs(10));
+}

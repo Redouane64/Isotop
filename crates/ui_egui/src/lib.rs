@@ -4,10 +4,13 @@
 //! The interface of tools, made with egui and drawn by any of our renderers.
 //! `docs/editor.md` says why. Games use the crate `ui`.
 
-use egui::epaint::{ImageData, Primitive};
+mod icons;
+
+use egui::epaint::{ClippedShape, ImageData, Primitive};
 use egui::{
-    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, Modifiers, PointerButton,
-    Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2, vec2,
+    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, LayerId, Modifiers, Order,
+    PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2,
+    vec2,
 };
 use platform_api::{Event, Key, MouseButton};
 use render_api::{
@@ -18,6 +21,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use egui;
+pub use icons::Icon;
+
+type Pictures = HashMap<Picture, (ColorImage, Option<TextureId>)>;
 
 pub struct Egui {
     context: egui::Context,
@@ -32,8 +38,10 @@ pub struct Egui {
     /// When egui wants to draw again, even if nothing happens until then.
     due: Option<Duration>,
     /// The pictures of egui, whole, because renderers can't change part of one.
-    pictures: HashMap<Picture, (ColorImage, Option<TextureId>)>,
+    pictures: Pictures,
     overlay: Overlay,
+    /// The texts of the last frame with their places in pixels, if someone watches them.
+    places: Vec<(String, Rect)>,
 }
 
 impl Default for Egui {
@@ -47,6 +55,10 @@ impl Default for Egui {
                 fonts.families.entry(family).or_default().push(name.into());
             }
         }
+        let icons = FontData::from_static(include_bytes!("../fonts/lucide.ttf"));
+        fonts.font_data.insert(Icon::FAMILY.into(), Arc::new(icons));
+        let family = FontFamily::Name(Icon::FAMILY.into());
+        fonts.families.insert(family, vec![Icon::FAMILY.into()]);
         context.set_fonts(fonts);
         Self {
             context,
@@ -58,6 +70,7 @@ impl Default for Egui {
             due: None,
             pictures: HashMap::new(),
             overlay: Overlay::default(),
+            places: Vec::new(),
         }
     }
 }
@@ -76,6 +89,8 @@ impl Egui {
                     MouseButton::Left => PointerButton::Primary,
                     MouseButton::Right => PointerButton::Secondary,
                     MouseButton::Middle => PointerButton::Middle,
+                    MouseButton::Back => PointerButton::Extra1,
+                    MouseButton::Forward => PointerButton::Extra2,
                 },
                 pressed,
                 modifiers: self.modifiers,
@@ -140,6 +155,38 @@ impl Egui {
         self.context.text_edit_focused()
     }
 
+    /// Whether a menu or a list of choices is open.
+    pub fn has_menu(&self) -> bool {
+        egui::Popup::is_any_open(&self.context)
+    }
+
+    /// Remembers from now on where every widget is, for tests.
+    pub fn watch_places(&self) {
+        self.context.enable_accesskit();
+    }
+
+    /// The middle of the widget with this text, or this hint in an empty field, in pixels.
+    /// In an open menu, it comes before the same text behind it. An error if there is
+    /// none, or more than one.
+    pub fn place_of(&self, text: &str) -> Result<[f32; 2], String> {
+        let is_meant = |other: &&(String, Rect)| other.0 == text;
+        let is_in_menu = |(_, place): &(String, Rect)| {
+            let layer = self.context.layer_id_at(place.center() / self.scale);
+            layer.is_some_and(|layer| layer.order > Order::Middle)
+        };
+        let has_menu = self.places.iter().filter(is_meant).any(is_in_menu);
+        let found = self.places.iter().filter(is_meant);
+        let mut found = found.filter(|place| !has_menu || is_in_menu(place));
+        match (found.next(), found.next()) {
+            (Some((_, place)), None) => Ok(place.center().into()),
+            (None, _) => {
+                let texts: Vec<_> = self.places.iter().map(|(other, _)| other).collect();
+                Err(format!("no {text:?} among {texts:?}"))
+            }
+            _ => Err(format!("more than one {text:?}")),
+        }
+    }
+
     /// How long the last frame can stay, unless there are events. None if forever.
     pub fn rest(&self, now: Duration) -> Option<Duration> {
         Some(self.due?.saturating_sub(now))
@@ -176,19 +223,42 @@ impl Egui {
         let window = input.viewports.entry(ViewportId::ROOT).or_default();
         window.native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, content);
+        self.places =
+            output
+                .platform_output
+                .accesskit_update
+                .take()
+                .map_or_else(Vec::new, |tree| {
+                    let nodes = tree.nodes.iter();
+                    nodes
+                        .filter_map(|(_, node)| {
+                            Some((text_of(node)?, place(node.bounds()?, scale)))
+                        })
+                        .collect()
+                });
         let window = output.viewport_output.get(&ViewportId::ROOT);
         self.due = window.and_then(|window| now.checked_add(window.repaint_delay));
         let mut changes = std::mem::take(&mut output.textures_delta);
         self.change_pictures(&mut changes, renderer)?;
         let shapes = std::mem::take(&mut output.shapes);
         let primitives = self.context.tessellate(shapes, output.pixels_per_point);
-        self.draw(primitives, output.pixels_per_point);
+        draw(
+            &mut self.overlay,
+            &self.pictures,
+            primitives,
+            output.pixels_per_point,
+        );
         for id in std::mem::take(&mut changes.free) {
             if let Some((_, Some(shown))) = self.pictures.remove(&id) {
                 renderer.destroy_texture(shown);
             }
         }
         Ok(&self.overlay)
+    }
+
+    /// The last frame, as `show` returned it.
+    pub fn overlay(&self) -> &Overlay {
+        &self.overlay
     }
 
     fn change_pictures(
@@ -230,44 +300,75 @@ impl Egui {
         Ok(())
     }
 
-    fn draw(&mut self, primitives: Vec<ClippedPrimitive>, scale: f32) {
-        let Overlay {
-            vertices,
-            indices,
-            parts,
-        } = &mut self.overlay;
-        vertices.clear();
-        indices.clear();
-        parts.clear();
-        for ClippedPrimitive {
-            clip_rect,
-            primitive,
-        } in primitives
-        {
-            // Nothing here asks egui to call us back while it draws.
-            let Primitive::Mesh(mesh) = primitive else {
-                continue;
-            };
-            let Some((_, Some(texture))) = self.pictures.get(&mesh.texture_id) else {
-                continue;
-            };
-            let (first, start) = (vertices.len() as u32, indices.len() as u32);
-            indices.extend(mesh.indices.iter().map(|i| i + first));
-            let furthest = Overlay::MAX_POSITION;
-            vertices.extend(mesh.vertices.iter().map(|vertex| OverlayVertex {
-                position:
-                    [vertex.pos.x, vertex.pos.y].map(|n| (n * scale).clamp(-furthest, furthest)),
-                uv: [vertex.uv.x, vertex.uv.y],
-                color: vertex.color.to_srgba_unmultiplied(),
-            }));
-            let Rect { min, max } = clip_rect;
-            parts.push(OverlayPart {
-                texture: *texture,
-                clip: [min.x, min.y, max.x, max.y].map(|n| (n * scale).round() as u32),
-                indices: start..indices.len() as u32,
-            });
-        }
+    /// The same as `overlay`, of only what [`behind_popups`] found in that frame.
+    pub fn overlay_of(&self, shapes: Vec<ClippedShape>) -> Overlay {
+        let mut overlay = Overlay::default();
+        let primitives = self.context.tessellate(shapes, self.scale);
+        draw(&mut overlay, &self.pictures, primitives, self.scale);
+        overlay
     }
+}
+
+/// Everything drawn so far in this frame, except menus, hints and whatever else is in
+/// front of the panels.
+pub fn behind_popups(context: &egui::Context) -> Vec<ClippedShape> {
+    context.graphics(|layers| {
+        let list = layers.get(LayerId::background());
+        list.map_or_else(Vec::new, |list| list.all_entries().cloned().collect())
+    })
+}
+
+fn draw(overlay: &mut Overlay, pictures: &Pictures, primitives: Vec<ClippedPrimitive>, scale: f32) {
+    let Overlay {
+        vertices,
+        indices,
+        parts,
+    } = overlay;
+    vertices.clear();
+    indices.clear();
+    parts.clear();
+    for ClippedPrimitive {
+        clip_rect,
+        primitive,
+    } in primitives
+    {
+        // Nothing here asks egui to call us back while it draws.
+        let Primitive::Mesh(mesh) = primitive else {
+            continue;
+        };
+        let Some((_, Some(texture))) = pictures.get(&mesh.texture_id) else {
+            continue;
+        };
+        let (first, start) = (vertices.len() as u32, indices.len() as u32);
+        indices.extend(mesh.indices.iter().map(|i| i + first));
+        let furthest = Overlay::MAX_POSITION;
+        vertices.extend(mesh.vertices.iter().map(|vertex| OverlayVertex {
+            position: [vertex.pos.x, vertex.pos.y].map(|n| (n * scale).clamp(-furthest, furthest)),
+            uv: [vertex.uv.x, vertex.uv.y],
+            color: vertex.color.to_srgba_unmultiplied(),
+        }));
+        let Rect { min, max } = clip_rect;
+        parts.push(OverlayPart {
+            texture: *texture,
+            clip: [min.x, min.y, max.x, max.y].map(|n| (n * scale).round() as u32),
+            indices: start..indices.len() as u32,
+        });
+    }
+}
+
+fn text_of(node: &egui::accesskit::Node) -> Option<String> {
+    // A part of a text that is there too.
+    if node.role() == egui::accesskit::Role::TextRun {
+        return None;
+    }
+    // The label of a field can be its tooltip.
+    let hint = node.placeholder().filter(|hint| !hint.is_empty());
+    hint.or(node.label()).or(node.value()).map(String::from)
+}
+
+fn place(bounds: egui::accesskit::Rect, scale: f32) -> Rect {
+    let at = |x: f64, y: f64| pos2(x as f32, y as f32) * scale;
+    Rect::from_min_max(at(bounds.x0, bounds.y0), at(bounds.x1, bounds.y1))
 }
 
 fn translated(key: Key) -> Option<egui::Key> {
@@ -287,6 +388,15 @@ fn translated(key: Key) -> Option<egui::Key> {
         Key::Escape => "Escape".into(),
         Key::Backquote => "Backtick".into(),
         Key::Shift | Key::Control | Key::Alt => return None,
+        // For games. The editor has no use for them.
+        Key::Sign(_)
+        | Key::Numpad(_)
+        | Key::NumpadEnter
+        | Key::Insert
+        | Key::Home
+        | Key::End
+        | Key::PageUp
+        | Key::PageDown => return None,
     };
     egui::Key::from_name(&name)
 }
@@ -316,6 +426,20 @@ mod tests {
         for key in letters.chain(digits).chain(functions).chain(named) {
             assert!(translated(key).is_some(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn every_icon_is_in_the_font() {
+        let egui = Egui::default();
+        let mut output = egui.context.run_ui(RawInput::default(), |ui| {
+            for icon in Icon::ALL {
+                let font = Icon::font(20.0);
+                let has = |c| ui.fonts_mut(|fonts| fonts.has_glyph(&font, c));
+                assert!(has(icon.letter()) && !has('a'), "{icon:?}");
+            }
+        });
+        // Nothing draws it, and egui insists that someone notices.
+        output.textures_delta.clear();
     }
 
     #[test]

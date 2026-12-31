@@ -15,7 +15,7 @@ use crate::{Asset, Error};
 
 /// When a cache is opened, the oldest files above this are deleted.
 const MAX_BYTES: u64 = 1024 * 1024 * 1024;
-const ENDING: &str = "asset";
+pub const ENDING: &str = "asset";
 const UNFINISHED: &str = "part";
 
 /// A folder of engine files, each named after everything it was made from. So

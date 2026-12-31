@@ -3,15 +3,21 @@
 
 //! The game. Alone, it runs its own server inside; with `--connect` it joins one.
 
+use assets::Texture;
 use content::Maps;
-use isotope_game::{MODULES, Options, start};
+use game_client::Client;
+use isotope_game::{MODULES, Options, Shell};
 use modules::Registry;
-use platform_api::{Platform, WindowOptions};
+use packages::Content;
+use platform_api::{Icon, Platform, WindowOptions};
+use programs::{Attached, Kind, Marker};
 use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::ExitCode;
+
+/// Lets the editor recognise this program and attach a game to it.
+static PROGRAM: Marker = Marker::new(Kind::Game, env!("CARGO_PKG_VERSION"));
 
 /// `crates/modules/tests/licenses.rs` writes this file.
 const LICENSES: &str = include_str!("../licenses.txt");
@@ -26,14 +32,21 @@ isotope-game [options]
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play alone, such as maps/start.map in a project
                          (default: the one that opens first)
-  --renderer NAME        use only this renderer (default: the one in machine.toml,
-                         or else the first that works)
+  --renderer NAME        use only this renderer (default: the one in machine.toml
+                         if it works, or else the first that does)
   --licenses             show the licenses of everything in this program
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks, E uses what you look at, V changes the camera. F3
 shows frame times and the position. F11 or Alt+Enter switches full screen; on macOS, it is
 Control+Command+F.";
+
+/// For an exported game, after its name. Its keys are its own business.
+const EXPORTED_HELP: &str = "  --connect HOST[:PORT][#FINGERPRINT]
+                         join a server instead of playing alone
+  --map NAME             the map to play alone (default: the one that opens first)
+  --renderer NAME        use only this renderer (default: the first that works)
+  --licenses             show the licenses of everything in this program";
 
 #[derive(Default)]
 struct Arguments {
@@ -45,81 +58,165 @@ struct Arguments {
 
 enum Asked {
     /// Only to print this.
-    Text(&'static str),
+    Text(String),
     Play(Arguments),
 }
 
-fn arguments(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
+fn arguments(
+    mut args: impl Iterator<Item = String>,
+    content: Option<&Content>,
+) -> Result<Asked, String> {
+    let help = || match content {
+        Some(content) => {
+            let (name, version) = (&*content.settings.name, &*content.settings.version);
+            format!("{name} {version}\n\n{EXPORTED_HELP}")
+        }
+        None => HELP.into(),
+    };
     let mut options = Arguments::default();
     while let Some(name) = args.next() {
         let place = match name.as_str() {
             "--connect" => &mut options.connect,
-            "--project" => &mut options.project,
+            "--project" if content.is_none() => &mut options.project,
             "--map" => &mut options.map,
             "--renderer" => &mut options.renderer,
-            "--help" => return Ok(Asked::Text(HELP)),
-            "--licenses" => return Ok(Asked::Text(LICENSES)),
-            _ => return Err(format!("unknown option {name:?}\n\n{HELP}")),
+            "--help" => return Ok(Asked::Text(help())),
+            "--licenses" => {
+                let credits = content.map(Content::credits).unwrap_or_default();
+                return Ok(Asked::Text(format!("{LICENSES}{credits}")));
+            }
+            _ => return Err(format!("unknown option {name:?}\n\n{}", help())),
         };
         *place = Some(args.next().ok_or(format!("{name} needs a value"))?);
     }
     Ok(Asked::Play(options))
 }
 
+/// The game that is attached to this program, if any.
+fn content(script_endings: &[&str]) -> Result<Option<Content>, Box<dyn Error>> {
+    let attached = PROGRAM.attached();
+    let attached = attached.map_err(|error| format!("this program {error}"))?;
+    let open =
+        |found: Attached| Content::open(found.file, found.start, found.length, script_endings);
+    Ok(attached.map(open).transpose()?)
+}
+
 /// Adds the project, and the settings of the player and this computer.
-fn options(arguments: Arguments, registry: &mut Registry) -> Result<Options, project::Error> {
+fn options(
+    arguments: Arguments,
+    content: Option<Content>,
+    script_endings: &[&str],
+) -> Result<Options, project::Error> {
     let names = modules::names(MODULES);
-    let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
-    let folder = arguments.project.map(PathBuf::from);
-    let project = folder.map(|folder| packages::open(&folder, &names, &endings));
-    let options = Options::with_settings(Maps {
-        project: project.transpose()?,
-    })?;
+    let is_exported = content.is_some();
+    let project = match (content, arguments.project) {
+        (Some(content), _) => Some(content.project(&names)?),
+        (None, Some(folder)) => Some(packages::open(folder.as_ref(), &names, script_endings)?),
+        (None, None) => None,
+    };
+    let options = Options::with_settings(Maps { project })?;
     Ok(Options {
         connect: arguments.connect,
         map: arguments.map,
-        renderer: arguments.renderer.or(options.renderer),
+        renderer: arguments.renderer,
+        is_exported,
         ..options
     })
 }
 
-fn run(arguments: Arguments, diagnostics: &diagnostics::Diagnostics) -> Result<(), Box<dyn Error>> {
-    let mut registry = modules::assemble(MODULES)?;
-    let options = options(arguments, &mut registry)?;
+fn icon(client: &Client, name: &str) -> Option<Icon> {
+    let picture = client.assets().load::<Texture>(name);
+    // The log says so already.
+    if picture.problem().is_some() {
+        return None;
+    }
+    let icon = programs::window_icon(&picture.get());
+    let (size, rgba) = icon
+        .inspect_err(|error| tracing::warn!(%error, "the window has no icon"))
+        .ok()?;
+    Some(Icon { size, rgba })
+}
+
+fn run(
+    mut registry: Registry,
+    options: Options,
+    diagnostics: &diagnostics::Diagnostics,
+) -> Result<(), Box<dyn Error>> {
     let platform: Box<dyn Platform> = registry.take()?;
     let facts = diagnostics.clone();
-    let mut client = start(&mut registry, options, move |renderer| {
+    let project = options.maps.project.as_ref();
+    let icon_name = project.and_then(|project| project.settings.icon.clone());
+    let mut shell = Shell::new(&mut registry, options, move |renderer| {
         let name = format!("{} ({})", renderer.backend, renderer.device);
         facts.set_fact("renderer", name);
     })?;
     let window = WindowOptions {
-        title: "Isotope".into(),
+        title: shell.client().title().into(),
         width: 1280,
         height: 720,
+        icon: icon_name.and_then(|name| icon(shell.client(), &name)),
     };
-    platform.run(window, &mut client)?;
+    platform.run(window, &mut shell)?;
     Ok(())
 }
 
-fn play() -> Result<(), Box<dyn Error>> {
-    let arguments = match arguments(std::env::args().skip(1))? {
+fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
+    let mut registry = modules::assemble(MODULES)?;
+    let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
+    // Only a program that has content can fail here.
+    *is_exported = true;
+    let content = content(&endings)?;
+    *is_exported = content.is_some();
+    let arguments = match arguments(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
         Asked::Play(arguments) => arguments,
     };
     let diagnostics = diagnostics::init(diagnostics::Config {
         program: "isotope-game",
         version: env!("CARGO_PKG_VERSION"),
-        directory: "logs".into(),
+        directory: content.as_ref().map_or("logs".into(), Content::log_folder),
         console: "info",
     })?;
-    run(arguments, &diagnostics).inspect_err(|error| tracing::error!(%error, "stopped"))
+    let options = options(arguments, content, &endings);
+    options
+        .map_err(Box::from)
+        .and_then(|options| run(registry, options, &diagnostics))
+        .inspect_err(|error| tracing::error!(%error, "stopped"))
+}
+
+/// An exported game has no console on Windows.
+#[cfg(windows)]
+fn show(error: &dyn Error) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(owner: *mut (), text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    const ERROR: u32 = 0x10;
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let text = wide(&error.to_string().replace('\0', " "));
+    let program = std::env::current_exe().unwrap_or_default();
+    let name = program.file_stem().unwrap_or_default().to_string_lossy();
+    // SAFETY: both texts end with a zero and outlive the call, and no owner is needed.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            wide(&name).as_ptr(),
+            ERROR,
+        )
+    };
 }
 
 fn main() -> ExitCode {
-    match play() {
+    let mut is_exported = false;
+    match play(&mut is_exported) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
+            #[cfg(windows)]
+            if is_exported {
+                show(&*error);
+            }
             ExitCode::FAILURE
         }
     }

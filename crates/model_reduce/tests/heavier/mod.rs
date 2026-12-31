@@ -31,6 +31,7 @@ fn split(mesh: &Mesh, parts: u32) -> Mesh {
     let mut new = Mesh {
         points: Vec::new(),
         skins: Vec::new(),
+        shapes: Vec::new(),
         triangles: Vec::new(),
         material: mesh.material.clone(),
         ..*mesh

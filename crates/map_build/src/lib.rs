@@ -28,7 +28,7 @@ mod surface;
 mod workers;
 
 pub use air::{Air, Cube, SIDES};
-pub use file::light;
+pub use file::{light, light_file};
 pub use flicker::{Flicker, flickers};
 pub use relight::Lit;
 pub use surface::Surface;
@@ -87,6 +87,8 @@ pub enum Quality {
     Preview,
     #[default]
     Full,
+    /// Coarser than a preview, to follow someone who is still changing the light.
+    Draft,
 }
 
 /// How to calculate the light.

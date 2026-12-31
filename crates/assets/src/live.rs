@@ -7,23 +7,45 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use crate::follow::Asked;
 use crate::loader::Loader;
 use crate::source::Stamp;
 use crate::{Asset, Cache, Error, Importers, Mistake, Name, Source, Sources, Texture};
+use crate::{cache, engine_file};
 
 /// How often files are checked. A change counts when two checks in a row agree
 /// on it, so that a file is not read while something still writes to it.
 const INTERVAL: Duration = Duration::from_millis(200);
 
-/// Loads assets by name.
-pub struct Assets {
-    loader: Arc<Loader>,
-    entries: Arc<Entries>,
-    /// Dropping it ends the thread.
-    watcher: Option<Sender<()>>,
+/// Where an exported game keeps what [`Assets::derive`] would make.
+pub const DERIVED: &str = "derived";
+
+/// The file that spares [`Assets::derive`] the work if a source has it: its name, and
+/// what is in it. `made` is what this recipe makes from `source`.
+pub fn derived_file<T: Asset>(recipe: (&str, u32), source: &[u8], made: &T) -> (Name, Vec<u8>) {
+    (
+        derived_name::<T>(recipe, source),
+        engine_file::write::<T>(&made.encode()),
+    )
 }
 
-type Entries = Mutex<HashMap<(TypeId, String), Weak<dyn Reload>>>;
+fn derived_name<T: Asset>(recipe: (&str, u32), source: &[u8]) -> Name {
+    let key = cache::key::<T>(recipe, source);
+    let name = format!("{DERIVED}/{}/{}.{}", &key[..32], &key[32..], cache::ENDING);
+    Name::new(&name).expect("digits are a name")
+}
+
+/// Loads assets by name.
+pub struct Assets {
+    pub(crate) loader: Arc<Loader>,
+    pub(crate) entries: Arc<Entries>,
+    /// Dropping it ends the thread.
+    pub(crate) watcher: Option<Sender<()>>,
+    /// Only for [`Assets::follow`], which has to know them.
+    pub(crate) asked: Option<Mutex<Asked>>,
+}
+
+pub(crate) type Entries = Mutex<HashMap<(TypeId, String), Weak<dyn Reload>>>;
 
 impl Assets {
     /// Without a cache, source files are converted again in every run.
@@ -38,6 +60,7 @@ impl Assets {
             loader: Arc::new(loader),
             entries: Arc::default(),
             watcher: None,
+            asked: None,
         }
     }
 
@@ -61,7 +84,13 @@ impl Assets {
             let entry = loaded.downcast().expect("the key holds the type");
             return Handle(entry);
         }
+        if let Ok(name) = Name::new(name) {
+            self.ask(&name);
+        }
         let entry = Arc::new(Entry::<T>::load(&self.loader, name));
+        if let (Some(name), true) = (&entry.name, lock(&entry.file).unreadable) {
+            self.refuse(name);
+        }
         entries.retain(|_, entry| entry.strong_count() > 0);
         let weak = Arc::downgrade(&entry);
         entries.insert(key, weak);
@@ -70,7 +99,25 @@ impl Assets {
 
     /// A file as it is, for what needs no conversion, such as a map.
     pub fn read(&self, name: &str, max_bytes: usize) -> Result<Vec<u8>, Error> {
-        self.loader.sources.read(&Name::new(name)?, max_bytes)
+        let name = Name::new(name)?;
+        self.ask(&name);
+        let file = self.loader.sources.read(&name, max_bytes);
+        if let Err(Error::Unreadable(_)) = file {
+            self.refuse(&name);
+        }
+        file
+    }
+
+    fn ask(&self, name: &Name) {
+        if let Some(asked) = &self.asked {
+            lock(asked).add(name, &self.loader.sources);
+        }
+    }
+
+    fn refuse(&self, name: &Name) {
+        if let Some(asked) = &self.asked {
+            lock(asked).refuse(name);
+        }
     }
 
     /// What an exported game holds under this name. It loads the same asset
@@ -81,10 +128,10 @@ impl Assets {
     }
 
     /// Something that a program makes from data that is not a file, such as the
-    /// light from the shapes of a map. `make` runs only if the cache has no
-    /// `usable` one that the same recipe made from the same `source`. A recipe
-    /// has a name and a version, to be raised whenever the same source would give
-    /// another result.
+    /// light from the shapes of a map. `make` runs only if neither a source, as
+    /// [`derived_file`], nor the cache has a `usable` one that the same recipe made
+    /// from the same `source`. A recipe has a name and a version, to be raised
+    /// whenever the same source would give another result.
     pub fn derive<T: Asset>(
         &self,
         recipe: (&str, u32),
@@ -92,6 +139,14 @@ impl Assets {
         usable: impl Fn(&T) -> bool,
         make: impl FnOnce() -> Result<T, Mistake>,
     ) -> Result<T, Error> {
+        let name = derived_name::<T>(recipe, source);
+        match self.loader.sources.read(&name, T::MAX_FILE_BYTES) {
+            Err(Error::Missing) => {}
+            kept => match kept.and_then(|file| Ok(engine_file::read(&file)?)) {
+                Ok(asset) if usable(&asset) => return Ok(asset),
+                _ => tracing::warn!(%name, "can't be used; making it again"),
+            },
+        }
         let make = || {
             let made = make()?;
             let encoded = made.encode();
@@ -197,13 +252,13 @@ impl<T: Asset> Entry<T> {
     }
 }
 
-trait Reload: Any + Send + Sync {
+pub trait Reload: Any + Send + Sync {
     /// Loads the asset again if its file has changed or can be read at last.
-    fn reload(&self, loader: &Loader);
+    fn reload(&self, loader: &Arc<Loader>);
 }
 
 impl<T: Asset> Reload for Entry<T> {
-    fn reload(&self, loader: &Loader) {
+    fn reload(&self, loader: &Arc<Loader>) {
         let Some(name) = &self.name else { return };
         let now = loader.sources.stamp(name);
         let mut seen = lock(&self.file);
@@ -261,7 +316,7 @@ impl<T: Asset> Current<T> {
 }
 
 /// A panic in an importer leaves nothing half done here.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -287,7 +342,7 @@ mod tests {
         }
     }
 
-    fn loader(source: Box<dyn Source>) -> Loader {
+    fn loader(source: Box<dyn Source>) -> Arc<Loader> {
         let mut importers = Importers::default();
         let import = |file: &[u8]| {
             Ok(Texture {
@@ -300,12 +355,12 @@ mod tests {
         importers
             .add(Importer::new("test", 1, &["raw"], import))
             .unwrap();
-        Loader {
+        Arc::new(Loader {
             sources: Sources::new(vec![source]),
             importers,
             cache: None,
             texture_size: Texture::MAX_SIZE,
-        }
+        })
     }
 
     #[test]
@@ -351,6 +406,22 @@ mod tests {
         assert_eq!(handle.changed(&mut seen).unwrap().rgba, [1; 4]);
         entry.reload(&loader);
         assert!(handle.changed(&mut seen).is_none());
+    }
+
+    #[test]
+    fn what_was_made_of_a_file_in_use_is_made_again_as_soon_as_it_can_be_read() {
+        let file = Fake::default();
+        let mut assets = Assets::new(vec![Box::new(file.clone())], Importers::default(), None);
+        let live = assets.follow("a", |assets| assets.read("a.raw", 9).ok());
+        assert_eq!(*live.get(), None);
+        assets.watch().unwrap();
+        // Its date stays the same.
+        lock(&file.0).0 = Some(vec![1; 4]);
+        let start = std::time::Instant::now();
+        while *live.get() != Some(vec![1; 4]) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::yield_now();
+        }
     }
 
     #[test]

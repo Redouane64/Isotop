@@ -9,7 +9,7 @@ use crate::maps::load_parts;
 use commands::{Command, Context, Error};
 use glam::Vec3;
 use map_api::{Format, MAX_COORDINATE, MapError};
-use project::{GroupPath, Project, Workspace};
+use project::{FileKind, GroupPath, Project, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shape_tools::{Group, MAX_GROUP_BYTES};
@@ -24,7 +24,7 @@ pub fn commands() -> [Command; 3] {
         Command::changes_project(
             "save-group",
             "Saves lines of a map as a group in a new file, to place it again in any map of the \
-             project: shapes, lights, player starts and entities. A shape brings the entity that \
+             project: shapes, water, ladders, lights, player starts and entities. A shape brings the entity that \
              it belongs to.",
             save_group,
         ),
@@ -82,7 +82,7 @@ struct Saved {
 
 fn save_group(context: &mut Context, input: SaveGroup) -> Result<Saved, Error> {
     let folder = &input.folder;
-    let text = read_version(context, folder, &input.map, &input.revision)?;
+    let text = read_version(context, FileKind::Map, folder, &input.map, &input.revision)?;
     let (_, mut registry) = load_parts(context, Some(folder))?;
     let format: Format = registry.take().map_err(Error::failed)?;
     let failed = |error| in_file(&input.map, error).inside(folder);
@@ -120,7 +120,7 @@ fn place_group(context: &mut Context, input: PlaceGroup) -> Result<Changed, Erro
         let expected = format!("numbers from -{MAX_COORDINATE} to {MAX_COORDINATE}");
         return Err(wrong("at", &expected, &at.to_string()));
     }
-    let text = read_version(context, folder, map, &input.revision)?;
+    let text = read_version(context, FileKind::Map, folder, map, &input.revision)?;
     let (maps, mut registry) = load_parts(context, Some(folder))?;
     let format: Format = registry.take().map_err(Error::failed)?;
     let into = (format.parse)(text.as_bytes());

@@ -88,15 +88,23 @@ impl Asked {
         }
         ui.horizontal(|ui| {
             // Only a click counts, no key that was meant for something else.
-            let button = |ui: &mut Ui, text: &str| {
-                let button = ui.add_enabled(is_ready, Button::new(text));
+            let button = |ui: &mut Ui, text: &str, hint: &str| {
+                let button = ui
+                    .add_enabled(is_ready, Button::new(text))
+                    .on_hover_text(hint);
+                let why = "In a moment, so that no click meant for something else counts";
+                let button = button.on_disabled_hover_text(why);
                 is_ready && button.clicked_by(PointerButton::Primary)
             };
-            if button(ui, "Refuse") {
+            if button(
+                ui,
+                "Refuse",
+                "The command doesn't run, and the agent is told so",
+            ) {
                 question.answer(false);
             }
             ui.add_space(APART);
-            if button(ui, "Allow") {
+            if button(ui, "Allow", "Runs the command, this one time") {
                 question.answer(true);
             }
             ui.add_space(APART);

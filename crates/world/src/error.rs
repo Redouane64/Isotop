@@ -60,8 +60,15 @@ pub enum Error {
     TooManyActivations,
     /// The project has no such weapon.
     UnknownWeapon(String),
+    /// The game has no action of its own with this name.
+    UnknownAction {
+        name: String,
+        known: Vec<String>,
+    },
     /// Bytes for [`World::restore`](crate::World::restore) are not what a world saved.
     BadSave(&'static str),
+    /// See [`World::keep`](crate::World::keep).
+    CantKeep(&'static str),
     /// The logic of an entity gave up, for a reason of its own.
     Logic(String),
 }
@@ -90,6 +97,13 @@ impl fmt::Display for Error {
             }
             Self::UnknownType(name) => write!(f, "there is no entity type {}", Quoted(name)),
             Self::UnknownWeapon(name) => write!(f, "there is no weapon {}", Quoted(name)),
+            Self::UnknownAction { name, known } => {
+                write!(f, "the game has no action {} of its own, ", Quoted(name))?;
+                match known.is_empty() {
+                    true => write!(f, "or any other"),
+                    false => write!(f, "only {}", known.join(", ")),
+                }
+            }
             Self::UnknownProperty {
                 type_name,
                 property,
@@ -145,6 +159,7 @@ impl fmt::Display for Error {
                 write!(f, "too many entities are activated at the same time")
             }
             Self::BadSave(why) => write!(f, "can't restore a saved world: {why}"),
+            Self::CantKeep(why) => write!(f, "can't keep this value: {why}"),
             Self::Logic(reason) => f.write_str(reason),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }

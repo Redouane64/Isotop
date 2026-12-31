@@ -148,6 +148,7 @@ impl Sparks {
                     place + direction * (size * reach * way),
                 ),
                 bones: &[],
+                vertices: &[],
             })
         })
     }

@@ -16,6 +16,29 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "controllers::linux::Device::read",
+        "reads numbers that the kernel wrote, and only compares them",
+    ),
+    (
+        "controllers::linux::new_files",
+        "only looks which files are there",
+    ),
+    (
+        "controllers::linux::watch",
+        "waits for controllers and leaves them to Device::read",
+    ),
+    (
+        "blender::read_model",
+        "leaves the file to model_gltf::import",
+    ),
+    (
+        "blender::read_report",
+        "reads what our own script writes, with serde_json",
+    ),
+    ("blender::run::collect", "copies bytes as they are"),
+    ("blender::run::end_all", "only starts and ends programs"),
+    ("blender::run::run", "copies what a program writes"),
+    (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
     ),
@@ -37,6 +60,20 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
+    ("assets::live::derived_file", "writes our own files"),
+    ("map_build::file::light_file", "writes our own files"),
+    (
+        "game_client::loading::Contents::light_file",
+        "writes our own files",
+    ),
+    (
+        "packages::content::build_content",
+        "copies files as they are, and leaves the settings to project::settings::parse",
+    ),
+    (
+        "isotope_editor::exports::read_program",
+        "leaves the file to programs::inspect",
+    ),
     (
         "assets::importer::Importer::new",
         "takes the function that reads",
@@ -91,8 +128,9 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
-        "isotope_editor::window::properties::Editor::try_to_write",
-        "leaves the map to map_text::parse, and its lines to map_text::with_property",
+        "isotope_editor::window::properties::Editor::try_to_edit",
+        "leaves the map to map_text::parse, and its lines to map_text::with_property and \
+         map_text::with_option",
     ),
     (
         "isotope_editor::window::flat::Drawing::new",
@@ -111,7 +149,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
-        "isotope_editor::window::views::draw_marks",
+        "isotope_editor::window::marks::Marks::follow",
         "draws what editor_api::marks finds, which the target shape_line checks",
     ),
     (
@@ -119,16 +157,41 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the mouse with places and shapes that map_text checked",
     ),
     (
+        "shape_tools::light::Turning::drag",
+        "compares the mouse with shapes that map_text checked",
+    ),
+    (
         "shape_tools::aim::brushes",
+        "takes a checked map, and only looks for shapes",
+    ),
+    (
+        "shape_tools::solid::Solid::of",
         "takes a checked map, and only looks for shapes",
     ),
     (
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
     ),
+    ("shape_tools::aim::hits_with_water", "the same"),
     (
         "shape_tools::select::outline",
         "leaves the line to shape_tools::ShapeLine",
+    ),
+    (
+        "isotope_editor::import::BlendFile::mark",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_editor::import::BlendFile::place",
+        "only asks whether there is a file",
+    ),
+    (
+        "isotope_editor::import::BlendFile::present",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::reduce::fit",
+        "leaves the model to model_gltf::import_source",
     ),
     (
         "isotope_editor::reduce::reduce_model",
@@ -162,6 +225,36 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
     (
+        "isotope_editor::window::files::read",
+        "copies lines as they are",
+    ),
+    (
+        "project_texts::Texts::file",
+        "shows lines as they are, which the window has read",
+    ),
+    ("isotope_editor::edit::lines", "copies lines as they are"),
+    (
+        "isotope_editor::edit::Version::new",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_editor::files::read_file",
+        "copies lines as they are",
+    ),
+    (
+        "isotope_editor::files::write_file",
+        "leaves the text to the reader that the game has for it",
+    ),
+    (
+        "content::maps::weapon",
+        "leaves the file to weapons::Weapon::read",
+    ),
+    ("project::history::Kept::read", "copies files as they are"),
+    (
+        "project::history::Workspace::replace",
+        "copies files as they are",
+    ),
+    (
         "isotope_editor::names::in_lines",
         "takes the map of a file that was read, and only looks for names",
     ),
@@ -174,24 +267,56 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
-        "project::maps::Workspace::change_map",
+        "project::history::Workspace::change",
         "copies files as they are",
     ),
     (
-        "project::maps::Workspace::create_map",
+        "project::history::Workspace::create",
         "copies files as they are",
     ),
     (
-        "project::maps::Workspace::map_steps",
+        "project::history::Workspace::read",
+        "copies files as they are",
+    ),
+    (
+        "project::history::Workspace::steps",
         "adds up bytes, whatever they mean",
     ),
     ("project::private::Writer::write", "writes our own files"),
     (
-        "project::maps::Workspace::step_map",
+        "controls::file::load",
+        "leaves the file to controls::file::Controls::read",
+    ),
+    (
+        "isotope_editor::names::has_file",
+        "looks only whether the file is there",
+    ),
+    (
+        "menus::load::read",
+        "leaves the file to menus::file::Menu::read",
+    ),
+    (
+        "isotope_editor::texts::List::of_controls",
+        "leaves the file to controls::Controls::read",
+    ),
+    (
+        "texts::load::load",
+        "leaves each file to texts::TranslationFile::read",
+    ),
+    (
+        "isotope_editor::names::in_controls",
+        "leaves the file to controls::file::Controls::read",
+    ),
+    ("project::own_files::replace_file", "writes our own files"),
+    ("saves::file::encode", "writes our own files"),
+    ("saves::folder::Folder::write", "writes our own files"),
+    ("saves::folder::read_up_to", "copies files as they are"),
+    (
+        "project::history::Workspace::step",
         "copies files as they are",
     ),
     (
-        "project::maps::revision",
+        "project::history::revision",
         "adds up bytes, whatever they mean",
     ),
     (
@@ -270,6 +395,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the text to commands::parse",
     ),
     (
+        "game_start::saver::Saver::finish",
+        "only hears what became of saved games",
+    ),
+    (
+        "game_start::shell::Shell::start_saved",
+        "leaves the file to saves and the state to game_server",
+    ),
+    (
         "game_start::local_server",
         "leaves the map to game_server and physics_classic",
     ),
@@ -320,7 +453,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "project::open_from",
         "leaves the settings to project::settings::parse",
     ),
+    (
+        "programs::marker::open",
+        "reads 24 bytes of the running program's own file, and its tests damage them",
+    ),
     ("project::Project::read_map", "leaves the map to map_text"),
+    (
+        "project::Project::read_own",
+        "leaves the file to whoever asks for it",
+    ),
+    ("project::settings::line_at", "counts lines"),
     (
         "project::Project::read_folder",
         "leaves the files to game_scripts::register and weapons::Weapon::read",

@@ -16,11 +16,14 @@ assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
 audio_mixer = { path = "crates/audio_mixer" }
 audio_silent = { path = "crates/audio_silent" }
+blender = { path = "crates/blender" }
 box_tree = { path = "crates/box_tree" }
 camera_api = { path = "crates/camera_api" }
 cameras = { path = "crates/cameras" }
 commands = { path = "crates/commands" }
 content = { path = "crates/content" }
+controllers = { path = "crates/controllers" }
+controls = { path = "crates/controls" }
 diagnostics = { path = "crates/diagnostics" }
 editor_api = { path = "crates/editor_api" }
 entity_tools = { path = "crates/entity_tools" }
@@ -37,6 +40,7 @@ map_text = { path = "crates/map_text" }
 map_visibility = { path = "crates/map_visibility" }
 material_toml = { path = "crates/material_toml" }
 mechanisms = { path = "crates/mechanisms" }
+menus = { path = "crates/menus" }
 pushables = { path = "crates/pushables" }
 mcp = { path = "crates/mcp" }
 model_gltf = { path = "crates/model_gltf" }
@@ -52,17 +56,23 @@ physics_classic = { path = "crates/physics_classic" }
 platform_api = { path = "crates/platform_api" }
 platform_test = { path = "crates/platform_test" }
 platform_winit = { path = "crates/platform_winit" }
+programs = { path = "crates/programs" }
 project = { path = "crates/project" }
+project_texts = { path = "crates/project_texts" }
 render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
+requests = { path = "crates/requests" }
+saves = { path = "crates/saves" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
+settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
+texts = { path = "crates/texts" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 ui_egui = { path = "crates/ui_egui" }
@@ -77,6 +87,8 @@ cpal = "0.18"
 getrandom = { version = "0.3", features = ["std"] }
 egui = { version = "0.38.1", default-features = false }
 egui_tiles = { version = "0.19", default-features = false }
+# Only on Windows and macOS: on Linux it links libudev.
+gilrs = "0.11"
 glam = "0.30"
 glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }

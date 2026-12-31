@@ -58,16 +58,23 @@ fn parts(skeleton: &Skeleton) -> Vec<BodyPart> {
 }
 
 pub fn hitboxes(model: &Model) -> Vec<Hitbox> {
-    let points = model.meshes.iter().flat_map(|mesh| &mesh.points);
-    let all: Vec<Vec3> = points.map(|point| point.position.into()).collect();
+    let shapes = model.skeleton.as_ref().map(Skeleton::resting_shapes);
+    let shapes = shapes.unwrap_or_default();
+    // As it looks at rest, with the shapes that show then.
+    let places = model.meshes.iter().map(|mesh| {
+        let points = mesh.shaped(&shapes).into_iter();
+        points.map(|point| Vec3::from(point.position)).collect()
+    });
+    let places: Vec<Vec<Vec3>> = places.collect();
+    let all = places.concat();
     let Some(skeleton) = &model.skeleton else {
         return vec![around(0, BodyPart::Chest, &all, &Mat4::IDENTITY)];
     };
     let mut of_bone: Vec<Vec<Vec3>> = vec![Vec::new(); skeleton.bones.len()];
-    for mesh in &model.meshes {
+    for (mesh, places) in model.meshes.iter().zip(&places) {
         for triangle in &mesh.triangles {
             // One between two bones belongs to both, so that no gap is left.
-            let corners = triangle.map(|i| Vec3::from(mesh.points[i as usize].position));
+            let corners = triangle.map(|i| places[i as usize]);
             // The bone that a point follows most comes first.
             let mut bones = triangle.map(|i| usize::from(mesh.skins[i as usize].bones[0]));
             bones.sort_unstable();

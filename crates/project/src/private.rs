@@ -8,7 +8,7 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use assets::Folder;
@@ -94,6 +94,15 @@ impl Workspace {
         let (_, files) = self.open_files(folder).ok()?;
         let file = format!("{PRIVATE}/{}", S::FILE);
         parse(&files.read_path(&file, MAX_BYTES).ok()?).ok()
+    }
+
+    /// Makes a folder for files that belong to this copy of the project, if it is missing.
+    pub fn private_folder(&self, folder: &str, name: &str) -> Result<PathBuf, commands::Error> {
+        let (_, project) = self.open_files(folder)?;
+        let path = format!("{PRIVATE}/{name}");
+        let made = Writer::new(&project).and_then(|writer| make_folder(&writer.dir, &path));
+        made.map_err(|message| Error::new(&path, None, message).inside(folder))?;
+        Ok(self.folder.join(folder).join(path))
     }
 
     pub(crate) fn keep<S: SettingsFile>(

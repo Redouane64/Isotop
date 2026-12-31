@@ -159,6 +159,9 @@ pub trait Audio {
     fn move_to(&mut self, id: PlayingId, position: Vec3);
     /// Like `move_to`, but for `Play::muffled`.
     fn muffle(&mut self, id: PlayingId, muffled: f32);
+    /// Keeps it silent where it is, or lets it go on from there. It still counts as
+    /// playing. Does nothing if it has ended, or in a system that can't do this.
+    fn hold(&mut self, _id: PlayingId, _is_held: bool) {}
     /// Music and the like, which nothing drops. It sounds the same wherever the
     /// listener is. If it repeats, that is without a pause.
     fn play_stream(

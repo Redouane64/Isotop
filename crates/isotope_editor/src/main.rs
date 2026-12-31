@@ -52,6 +52,7 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 workspace,
                 json,
                 assemble: || modules::assemble(isotope_editor::MODULES),
+                window: None,
             };
             serve(
                 session,
@@ -70,6 +71,7 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 title: "Isotope Editor".into(),
                 width: 1280,
                 height: 720,
+                icon: None,
             };
             platform.run(window, &mut editor).map_err(Error::failed)?;
             Ok(Answer::text(String::new()))

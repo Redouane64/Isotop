@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::values::{Checked, Rule};
-use crate::{NewProject, Workspace, create, names};
+use crate::{NewProject, Workspace, create};
 
 /// `list-projects`, `create-project` and `check-project`.
 pub fn commands() -> [Command; 3] {
@@ -27,8 +27,8 @@ pub fn commands() -> [Command; 3] {
         Command::read_only(
             "check-project",
             "Checks a project's settings and folders, and that its start map exists. Warns about \
-             files that can't be read, and names that differ from the file in upper and lower \
-             case.",
+             files that can't be read, names that differ from the file in upper and lower case, \
+             and Blender files whose models are missing or old.",
             check_project,
         ),
     ]
@@ -138,7 +138,7 @@ fn check_project(context: &Context, input: Check) -> Result<Summary, Error> {
         .read_start_map()
         .map_err(|error| error.inside(&input.folder))?;
     let settings = project.settings.clone();
-    let warnings = names::check(project, workspace.find_uses)?.into_iter();
+    let warnings = workspace.mistakes(&input.folder, project)?.into_iter();
     let warnings = warnings.map(|error| error.inside(&input.folder).into());
     Ok(Summary {
         name: settings.name.to_string(),

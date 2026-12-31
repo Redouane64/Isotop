@@ -4,6 +4,7 @@
 //! Changes a line, and leaves the rest of it as someone wrote it.
 
 use crate::{Words, without_comment};
+use std::ops::Range;
 
 /// Gives a property of the entity on this line another value, or takes it out.
 /// A new one comes last, before the comment.
@@ -35,6 +36,131 @@ pub fn with_property(line: &str, name: &str, value: Option<&str>) -> Result<Stri
     };
     let (before, rest) = line.split_at(statement.trim_end().len());
     Ok(format!("{before}  {name} {}{rest}", quoted(value)))
+}
+
+type Known = &'static [(&'static str, usize)];
+
+/// What can follow each of these statements, and how many values each has.
+/// `ambient` has its values at once.
+const OPTIONS: [(&str, Known); 4] = [
+    ("ambient", &[("ambient", 3)]),
+    (
+        "light",
+        &[
+            ("at", 3),
+            ("color", 3),
+            ("brightness", 1),
+            ("radius", 1),
+            ("size", 1),
+            ("toward", 3),
+            ("cone", 1),
+        ],
+    ),
+    (
+        "sky",
+        &[
+            ("color", 3),
+            ("brightness", 1),
+            ("top", 3),
+            ("horizon", 3),
+            ("texture", 1),
+        ],
+    ),
+    ("sun", &[("direction", 3), ("color", 3), ("brightness", 1)]),
+];
+
+/// Where an option and its values are written.
+struct Written<'a> {
+    name: &'a str,
+    /// All of it, with the spaces before it.
+    whole: Range<usize>,
+    values: Vec<Range<usize>>,
+}
+
+/// The first word of a line, which says what it is.
+pub fn kind(line: &str) -> Option<&str> {
+    Words(without_comment(line)).next()
+}
+
+/// The values of an option of a light, the sky, the sun or `ambient`, such as the three
+/// numbers after `color`. The last one counts.
+pub fn option<'a>(line: &'a str, name: &str) -> Option<Vec<&'a str>> {
+    let mut all = options(line).ok()?.1.into_iter();
+    let last = all.rfind(|option| option.name == name)?;
+    Some(last.values.into_iter().map(|at| &line[at]).collect())
+}
+
+/// Gives such an option other values, or takes it out. A new one comes last, before
+/// the comment.
+pub fn with_option(line: &str, name: &str, value: Option<&str>) -> Result<String, String> {
+    let (known, written) = options(line)?;
+    let count = known.iter().find(|(known, _)| *known == name);
+    let (_, count) = count.ok_or_else(|| format!("this line can't have {name:?}"))?;
+    let mut same = written.iter().filter(|option| option.name == name);
+    let mut edits = Vec::new();
+    let Some(value) = value else {
+        edits.extend(same.map(|option| (option.whole.clone(), "")));
+        return Ok(replaced(line, edits));
+    };
+    let new: Vec<&str> = value.split_whitespace().collect();
+    if new.len() != *count {
+        let values = if *count == 1 { "word" } else { "numbers" };
+        return Err(format!("{name} needs {count} {values}, not {value:?}"));
+    }
+    if value.contains(['#', '"']) {
+        return Err(format!("{name} can't have # or quotes: {value}"));
+    }
+    if let Some(last) = same.next_back() {
+        edits.extend(last.values.iter().cloned().zip(new));
+        return Ok(replaced(line, edits));
+    }
+    let (before, rest) = line.split_at(without_comment(line).trim_end().len());
+    Ok(format!("{before}  {name} {}{rest}", new.join(" ")))
+}
+
+/// What the statement of a line can have, and what it has.
+fn options(line: &str) -> Result<(Known, Vec<Written<'_>>), String> {
+    let text = without_comment(line);
+    let mut words = Words(text);
+    let place = |rest: &str| text.len() - rest.len();
+    let first = kind(line).unwrap_or_default();
+    let known = OPTIONS.iter().find(|(statement, _)| *statement == first);
+    let (_, known) = known.ok_or("this line has no light")?;
+    if first != "ambient" {
+        words.next();
+    }
+    let mut written = Vec::new();
+    loop {
+        let start = place(words.0);
+        let Some(name) = words.next() else {
+            return Ok((known, written));
+        };
+        let count = known.iter().find(|(known, _)| *known == name);
+        let (_, count) = count.ok_or_else(|| format!("this line can't have {name:?}"))?;
+        let mut values = Vec::new();
+        for _ in 0..*count {
+            let word = words.word(name)?;
+            let end = place(words.0);
+            values.push(end - word.len()..end);
+        }
+        written.push(Written {
+            name,
+            whole: start..place(words.0),
+            values,
+        });
+    }
+}
+
+/// `edits` are in the order of the line.
+fn replaced(line: &str, edits: Vec<(Range<usize>, &str)>) -> String {
+    let mut text = String::with_capacity(line.len());
+    let mut done = 0;
+    for (place, new) in edits {
+        text += &line[done..place.start];
+        text += new;
+        done = place.end;
+    }
+    text + &line[done..]
 }
 
 /// Only what needs quotes gets them.
@@ -87,6 +213,55 @@ mod tests {
         );
         assert!(with_property("box min 0 0 0", "name", None).is_err());
         assert!(with_property("entity a b", "c", None).is_err());
+    }
+
+    #[test]
+    fn only_the_option_changes() {
+        const LAMP: &str = " light  at 1 2 3 color 1 2 3\tradius 4  color 255  240\t9.5 # cone 3";
+        assert_eq!(option(LAMP, "color").unwrap(), ["255", "240", "9.5"]);
+        assert_eq!(option(LAMP, "cone"), None);
+        for (line, name, value, expected) in [
+            (
+                LAMP,
+                "color",
+                Some("7 8 9"),
+                " light  at 1 2 3 color 1 2 3\tradius 4  color 7  8\t9 # cone 3",
+            ),
+            // The first one would count otherwise.
+            (LAMP, "color", None, " light  at 1 2 3\tradius 4 # cone 3"),
+            (
+                LAMP,
+                "cone",
+                Some("30"),
+                " light  at 1 2 3 color 1 2 3\tradius 4  color 255  240\t9.5  cone 30 # cone 3",
+            ),
+            (LAMP, "cone", None, LAMP),
+            // Its name can be any word.
+            (
+                "sky texture color color 1 2 3",
+                "color",
+                Some("4 5 6"),
+                "sky texture color color 4 5 6",
+            ),
+            (
+                "ambient 1 2 3 #",
+                "ambient",
+                Some("4 5 6"),
+                "ambient 4 5 6 #",
+            ),
+        ] {
+            assert_eq!(with_option(line, name, value).unwrap(), expected);
+        }
+        for (line, name, value) in [
+            ("box min 0 0 0", "color", "1 2 3"),
+            ("sun direction 0 0 -1", "cone", "3"),
+            ("sun direction 0 0 -1", "color", "1 2"),
+            ("sun direction 0 0", "color", "1 2 3"),
+            ("sky", "texture", "two words"),
+            ("sky", "texture", "a#b"),
+        ] {
+            assert!(with_option(line, name, Some(value)).is_err(), "{line}");
+        }
     }
 
     #[test]

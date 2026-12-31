@@ -23,6 +23,7 @@ mod font;
 mod glyphs;
 mod input;
 mod rect;
+mod scroll;
 mod text;
 mod widgets;
 
@@ -98,6 +99,8 @@ pub struct Ui {
     input: Input,
     /// The text field that has the focus, and where the next character goes.
     caret: Option<(String, usize)>,
+    /// What just got the focus and has to come into sight.
+    wanted: Option<Rect>,
 }
 
 impl Default for Ui {
@@ -117,6 +120,7 @@ impl Ui {
             sources: Vec::new(),
             input: Input::default(),
             caret: None,
+            wanted: None,
         }
     }
 
@@ -141,6 +145,7 @@ impl Ui {
         self.overlay.indices.clear();
         self.overlay.parts.clear();
         self.sources.clear();
+        self.wanted = None;
         Rect::new(Vec2::ZERO, pixels / self.scale)
     }
 

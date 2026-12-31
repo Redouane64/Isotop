@@ -3,8 +3,9 @@
 
 use crate::{EntityId, Error, Value, World, parse_vector};
 use serde::Serialize;
+use std::sync::Arc;
 
-type Logic = Box<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
+type Logic = Arc<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Property {
@@ -72,7 +73,7 @@ impl Role {
 }
 
 /// A kind of entity. Besides its properties, every entity has a name.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct EntityType {
     name: String,
     description: String,
@@ -155,7 +156,7 @@ impl EntityType {
         mut self,
         logic: impl Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
-        self.logic = Some(Box::new(logic));
+        self.logic = Some(Arc::new(logic));
         self
     }
 
@@ -213,7 +214,7 @@ impl EntityType {
 
 /// The entity types of a program, filled in by its modules. Serializes to a
 /// list for editors, scripts and coding agents.
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 #[serde(transparent)]
 pub struct EntityTypes {
     /// Sorted by name, so the order modules register in changes nothing.

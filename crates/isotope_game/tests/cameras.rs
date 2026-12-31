@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The cameras of the game: that they stay out of walls in the example maps, and
+//! The cameras of the game: that they stay out of walls, and
 //! that players use what is under the crosshair.
 
 use camera_api::{Axes, CAMERA_HALF, CameraType, Cameras, FIRST_PERSON, Player, aim};
 use cameras::{CamerasModule, FOLLOW, SHOULDER};
-use game_client::{Client, Config};
+use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
 use glam::{Vec3, vec3};
@@ -21,8 +21,34 @@ use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 use std::time::Duration;
 
-const TEST_LEVEL: &[u8] = include_bytes!("../../../examples/test-level/maps/start.map");
-const CROSSFIRE: &[u8] = include_bytes!("../../../examples/crossfire/maps/start.map");
+/// Two halls with pillars, steps and a ramp, and between them a tunnel with corners and a
+/// room with a low ceiling.
+const HALLS: &[u8] = b"isotope-map 1
+spawn at -12 0 0
+spawn at -6 5 0
+spawn at 0 -9 0
+spawn at 0 6 0
+spawn at 12 0 0
+spawn at 8 -5 0
+box min -18 -12 -1 max 18 12 0 texture a
+box min -18 -12 5 max 18 12 6 texture a
+box min -18 -12 0 max -17.5 12 5 texture a
+box min 17.5 -12 0 max 18 12 5 texture a
+box min -18 -12 0 max 18 -11.5 5 texture a
+box min -18 11.5 0 max 18 12 5 texture a
+box min -4 -7.5 0 max -3.5 4 5 texture a
+box min 3.5 -7.5 0 max 4 4 5 texture a
+box min -4 -7.5 0 max 4 -7 5 texture a
+box min -4 3.5 0 max 4 4 5 texture a
+box min -4 -11.5 2.8 max 4 -7.5 5 texture a
+box min -4 4 2.2 max 4 11.5 5 texture a
+box min -4 8 0 max 4 11.5 2.2 texture a
+cylinder min -12 4 0 max -11 5 5 texture a
+cylinder min -12 -6 0 max -11 -5 5 texture a
+box min -16 -3 0 max -14.5 -1.5 1.2 texture a turn 20
+wedge min 8 -10 0 max 12 -8 1.5 rises +x texture a
+box min 12 -10 0 max 15 -8 1.5 texture a
+box min 15 2 0 max 17.5 6 0.4 texture a";
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 
 fn world(map: &[u8]) -> (Map, Box<dyn Physics>) {
@@ -116,31 +142,21 @@ fn wander(
     distances
 }
 
-/// Above all in the bunkers and the tunnels.
 fn wander_everywhere(manner: Manner) -> Vec<Vec<f32>> {
     let mut all = Vec::new();
-    for (map, tunnels) in [
-        (
-            TEST_LEVEL,
-            [vec3(-23.0, -11.2, 0.0), vec3(18.4, -13.8, 0.0)],
-        ),
-        (CROSSFIRE, [vec3(-4.9, -8.0, 0.0), vec3(-4.9, 7.5, 0.0)]),
-    ] {
-        let (map, physics) = world(map);
-        let spawns = map.spawns.iter().map(|spawn| spawn.position);
-        for (i, from) in spawns.chain(tunnels).enumerate() {
-            assert!(physics.check_start(from).is_ok(), "{from}");
-            for camera in [&FOLLOW, &SHOULDER] {
-                let distances = wander(physics.as_ref(), from, camera, i as u32, manner);
-                let longest = distances.iter().copied().fold(0.0, f32::max);
-                let held_back = distances.iter().filter(|far| **far < longest * 0.8);
-                println!(
-                    "{} from {from}: {} held back",
-                    camera.name,
-                    held_back.count()
-                );
-                all.push(distances);
-            }
+    let (map, physics) = world(HALLS);
+    let spawns = map.spawns.iter().map(|spawn| spawn.position);
+    for (i, from) in spawns.cycle().take(20).enumerate() {
+        for camera in [&FOLLOW, &SHOULDER] {
+            let distances = wander(physics.as_ref(), from, camera, i as u32, manner);
+            let longest = distances.iter().copied().fold(0.0, f32::max);
+            let held_back = distances.iter().filter(|far| **far < longest * 0.8);
+            println!(
+                "{} from {from}: {} held back",
+                camera.name,
+                held_back.count()
+            );
+            all.push(distances);
         }
     }
     all
@@ -364,27 +380,37 @@ impl Played {
             local_server(&network, physics, types, "test", (parsed(), 1), 1).unwrap();
         let server = Rc::new(RefCell::new(server));
         let companion = server.clone();
-        let client = Client::new(Config {
-            transport: Box::new(network.endpoint()),
-            server: address,
+        let mut client = Client::new(Config {
+            title: "Isotope".into(),
             physics,
             load_map: Box::new(move |_| Ok((parsed(), 1))),
             assets: assets::Assets::new(vec![], Default::default(), None),
             open_renderer: Box::new(render_soft::BACKEND.create),
             audio: Box::new(audio_silent::Silent::default()),
             music: Default::default(),
-            companion: Some(Box::new(move |now| {
-                network.advance(TICK);
-                companion.borrow_mut().update(now);
-            })),
-            mouse_sensitivity: 1.0,
-            use_hint: true,
-            view_scripts: Default::default(),
-            weapons: Default::default(),
+            settings: Default::default(),
+            load_view_scripts: Box::new(|_| Default::default()),
+            load_controls: Box::new(|_| Default::default()),
+            load_menus: Box::new(Default::default),
+            load_texts: Box::new(Default::default),
+            start_menu: None,
+            load_play: Box::new(|_| Default::default()),
             cameras,
-        });
+        })
+        .unwrap();
+        client
+            .join(Connection {
+                transport: Box::new(network.endpoint()),
+                server: address,
+                companion: Some(Box::new(move |now| {
+                    network.advance(TICK);
+                    companion.borrow_mut().update(now);
+                })),
+                weapons: Default::default(),
+            })
+            .unwrap();
         let mut played = Self {
-            client: client.unwrap(),
+            client,
             server,
             now: Duration::ZERO,
         };
@@ -419,12 +445,13 @@ impl Played {
     }
 
     fn at(&self) -> Vec3 {
-        self.client.session().player().unwrap().position
+        self.client.session().unwrap().player().unwrap().position
     }
 
     /// Moves the mouse until this place is under the crosshair.
     fn look_at(&mut self, place: Vec3) {
-        const STEP: f64 = 0.022 * std::f64::consts::PI / 180.0;
+        // At the usual sensitivity.
+        const STEP: f64 = 3.0 * 0.022 * std::f64::consts::PI / 180.0;
         for _ in 0..40 {
             let camera = *self.client.placement().unwrap();
             let way = place - camera.position;
@@ -512,8 +539,8 @@ box min 1.6 -0.4 1.4 max 1.7 -0.2 1.7 texture a entity left";
     let mut played = Played::new(POST, only(SHOULDER));
     played.look_at(vec3(1.6, -0.3, 1.55));
     let camera = *played.client.placement().unwrap();
-    let physics = played.client.session().physics().unwrap();
-    let eye = played.client.session().player().unwrap().eye();
+    let physics = played.client.session().unwrap().physics().unwrap();
+    let eye = played.client.session().unwrap().player().unwrap().eye();
     let found = aim(&camera, eye, physics);
     assert!(found.contact.unwrap().mover.is_some(), "{found:?}");
     assert_eq!(played.press(), [false; 2]);
@@ -553,7 +580,7 @@ fn v_goes_through_the_cameras_that_the_game_allows() {
     ] {
         played.frames(2);
         assert_eq!(played.client.camera(), name);
-        let session = played.client.session();
+        let session = played.client.session().unwrap();
         let placement = played.client.placement().unwrap();
         assert_eq!(placement.shows_player, shows_player, "{name}");
         if name == "first_person" {

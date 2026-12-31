@@ -12,6 +12,7 @@ use hitboxes::{Body as PlayerBody, BodyPart};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 use world::{Item, PlayerId, Sighted, World};
 
 /// Someone whom several lines can hit. Their pose is only calculated once.
@@ -62,7 +63,7 @@ pub(crate) fn figure(
 
 /// What the world can ask during a step, while the server waits for it.
 struct Sight {
-    body: Rc<PlayerBody>,
+    body: Arc<PlayerBody>,
     players: Vec<Known>,
     /// How far the movers that carried someone have moved.
     places: BTreeMap<usize, Vec3>,
@@ -98,7 +99,7 @@ impl Server {
             }
         }
         Box::new(Sight {
-            body: Rc::clone(&self.body),
+            body: Arc::clone(&self.body),
             players,
             places,
             targets: RefCell::default(),

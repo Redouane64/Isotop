@@ -15,7 +15,7 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
-`examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts.
+`examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts, and `examples/menus` has [menus](docs/menus.md#start-from-the-example) for your own game.
 
 On Linux, building it needs a C and a C++ compiler, `pkg-config` and the headers of ALSA:
 
@@ -51,10 +51,10 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `content` | The engine's own maps and textures, and the maps and materials of projects |
 | `ui` | Draws [text and interface elements](docs/interface.md) on top of the 3D view |
 | `ui_egui` | Draws the [window of the editor](docs/editor.md) with egui, only in the editor |
-| `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor. `entity_tools` places entities, lights and player starts, and `asset_browser` shows materials and textures. |
+| `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor. `entity_tools` places entities, lights and player starts, `asset_browser` shows materials and textures, and `project_texts` changes menus, settings and other texts. |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
 | `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests, and for the editor on Linux |
-| `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script |
+| `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script. `controllers` reads [game controllers](docs/controls.md#controllers). |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program, `net_noise` encrypts what another one carries |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
@@ -69,7 +69,11 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `item_scripts` | Runs the [scripts of items](docs/item-scripts.md) that players hold |
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
+| `settings` | What [players choose](docs/settings.md), by name, and where it is stored |
+| `texts` | The [translations](docs/translations.md) of a game |
+| `saves` | The [files of saved games](docs/saves.md) |
 | `packages` | Puts a project into [one file](docs/packages.md) to share, and such files into other projects |
+| `programs` | Puts the content of a game into [ready-made programs](docs/export.md) for Windows, Linux and macOS |
 | `benchmarks` | The work that [performance is measured](docs/performance.md) with |
 | `commands` | Named commands with checked input, for people and coding agents |
 | `mcp` | Lets [coding agents](docs/agents.md) use the commands, only in the editor |

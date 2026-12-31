@@ -20,7 +20,7 @@ pub struct PlayerHit {
 /// each once.
 #[derive(Default)]
 pub(crate) struct Hits {
-    last: VecDeque<PlayerHit>,
+    pub last: VecDeque<PlayerHit>,
     /// How many there have ever been.
     pub count: u64,
 }

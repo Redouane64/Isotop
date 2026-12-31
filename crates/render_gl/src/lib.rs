@@ -119,6 +119,7 @@ struct Mesh {
     vertices: glow::Buffer,
     indices: glow::Buffer,
     count: i32,
+    vertex_count: usize,
     middle: Vec3,
     /// How many a draw needs.
     bones: usize,
@@ -129,6 +130,29 @@ struct Layout {
     stride: i32,
     /// How many numbers each attribute has, their kind and where they start.
     attributes: &'static [(i32, u32, i32)],
+}
+
+impl Layout {
+    /// Lets the bound vertex array read the bound buffer in this way.
+    fn apply(&self, gl: &glow::Context) {
+        // SAFETY: only describes the buffer. Whoever draws checks its size.
+        unsafe {
+            for (slot, &(size, kind, start)) in (0..).zip(self.attributes) {
+                let stride = self.stride;
+                gl.enable_vertex_attrib_array(slot);
+                // Bytes stay whole numbers, and shorts become shares from 0 to 1.
+                match kind {
+                    glow::UNSIGNED_BYTE => {
+                        gl.vertex_attrib_pointer_i32(slot, size, kind, stride, start);
+                    }
+                    _ => {
+                        let is_share = kind == glow::UNSIGNED_SHORT;
+                        gl.vertex_attrib_pointer_f32(slot, size, kind, is_share, stride, start);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Matches `vertex_bytes`.
@@ -205,6 +229,10 @@ pub struct GlRenderer {
     model_shader: Shader,
     /// The bones of the model that is being drawn.
     bones: glow::Buffer,
+    /// The vertices that a draw has instead of those of its mesh, and the vertex
+    /// array that reads them. Each such draw fills the buffer again.
+    own_vertices: glow::Buffer,
+    own_vao: glow::VertexArray,
     overlay: OverlayPainter,
     sky: SkyPainter,
     /// Bound as the lightmap of unlit materials, so one shader serves both.
@@ -352,6 +380,12 @@ impl GlRenderer {
             // The block with the bones is the only one, so it has number 0.
             gl.uniform_block_binding(model_shader.program, 0, 0);
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(bones));
+            let own_vao = gl.create_vertex_array().map_err(device)?;
+            let own_vertices = gl.create_buffer().map_err(device)?;
+            gl.bind_vertex_array(Some(own_vao));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(own_vertices));
+            MODEL_LAYOUT.apply(&gl);
+            gl.bind_vertex_array(None);
             let mut renderer = Self {
                 width: 0,
                 height: 0,
@@ -362,6 +396,8 @@ impl GlRenderer {
                 water_shader,
                 model_shader,
                 bones,
+                own_vertices,
+                own_vao,
                 overlay,
                 sky,
                 white,
@@ -415,26 +451,14 @@ impl GlRenderer {
             let index_buffer = gl.create_buffer().map_err(device)?;
             gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(index_buffer));
             gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &bytes, glow::STATIC_DRAW);
-            for (slot, &(size, kind, start)) in (0..).zip(layout.attributes) {
-                let stride = layout.stride;
-                gl.enable_vertex_attrib_array(slot);
-                // Bytes stay whole numbers, and shorts become shares from 0 to 1.
-                match kind {
-                    glow::UNSIGNED_BYTE => {
-                        gl.vertex_attrib_pointer_i32(slot, size, kind, stride, start);
-                    }
-                    _ => {
-                        let is_share = kind == glow::UNSIGNED_SHORT;
-                        gl.vertex_attrib_pointer_f32(slot, size, kind, is_share, stride, start);
-                    }
-                }
-            }
+            layout.apply(gl);
             gl.bind_vertex_array(None);
             Mesh {
                 vao,
                 vertices: vertex_buffer,
                 indices: index_buffer,
                 count: indices.len() as i32,
+                vertex_count: vertices.len() / layout.stride as usize,
                 middle,
                 bones,
             }
@@ -464,15 +488,18 @@ fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
         .collect()
 }
 
-/// `ModelVertex` in the same way.
+/// `ModelVertex` in the same way. Whole attributes at a time, because this can
+/// run for every draw.
 fn model_vertex_bytes(vertices: &[ModelVertex]) -> Vec<u8> {
-    let bytes = vertices.iter().flat_map(|v| {
-        let floats = v.position.into_iter().chain(v.normal).chain(v.uv);
-        let floats = floats.flat_map(f32::to_ne_bytes);
-        let weights = v.weights.into_iter().flat_map(u16::to_ne_bytes);
-        floats.chain(v.bones).chain(weights)
-    });
-    bytes.collect()
+    let mut bytes = Vec::with_capacity(vertices.len() * MODEL_LAYOUT.stride as usize);
+    for v in vertices {
+        bytes.extend_from_slice(v.position.map(f32::to_ne_bytes).as_flattened());
+        bytes.extend_from_slice(v.normal.map(f32::to_ne_bytes).as_flattened());
+        bytes.extend_from_slice(v.uv.map(f32::to_ne_bytes).as_flattened());
+        bytes.extend_from_slice(&v.bones);
+        bytes.extend_from_slice(v.weights.map(u16::to_ne_bytes).as_flattened());
+    }
+    bytes
 }
 
 /// Room for `MAX_BONES`, because OpenGL wants the whole block to be there.
@@ -573,7 +600,7 @@ impl Renderer for GlRenderer {
                     .meshes
                     .get(&draw.mesh)
                     .ok_or(RenderError::UnknownMesh(draw.mesh))?;
-                draw.validate(mesh.bones)?;
+                draw.validate(mesh.vertex_count, mesh.bones)?;
                 let shader = match draw.material {
                     Material::Unlit { .. } | Material::Lightmapped { .. } => &self.map_shader,
                     Material::Water { .. } => &self.water_shader,
@@ -670,7 +697,16 @@ impl Renderer for GlRenderer {
                 gl.bind_texture(glow::TEXTURE_2D, Some(albedo));
                 let mvp = mvp.to_cols_array();
                 gl.uniform_matrix_4_f32_slice(shader.mvp.as_ref(), false, &mvp);
-                gl.bind_vertex_array(Some(mesh.vao));
+                if draw.vertices.is_empty() {
+                    gl.bind_vertex_array(Some(mesh.vao));
+                } else {
+                    let vertices = model_vertex_bytes(draw.vertices);
+                    gl.bind_vertex_array(Some(self.own_vao));
+                    gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(mesh.indices));
+                    gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.own_vertices));
+                    // The driver keeps the old contents for draws that still need them.
+                    gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &vertices, glow::STREAM_DRAW);
+                }
                 gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }
             gl.bind_vertex_array(None);
@@ -754,12 +790,8 @@ impl Renderer for GlRenderer {
         }
         self.check()?;
         // OpenGL returns the bottom row first.
-        let rgba = pixels
-            .chunks_exact(stride)
-            .rev()
-            .flatten()
-            .copied()
-            .collect();
+        let rows: Vec<&[u8]> = pixels.rchunks_exact(stride).collect();
+        let rgba = rows.concat();
         Ok(Image {
             width: self.width as u32,
             height: self.height as u32,
@@ -783,6 +815,8 @@ impl Drop for GlRenderer {
             self.gl.delete_program(self.water_shader.program);
             self.gl.delete_program(self.model_shader.program);
             self.gl.delete_buffer(self.bones);
+            self.gl.delete_vertex_array(self.own_vao);
+            self.gl.delete_buffer(self.own_vertices);
             self.gl.delete_framebuffer(self.framebuffer);
             self.gl.delete_renderbuffer(self.color);
             self.gl.delete_renderbuffer(self.depth);

@@ -7,17 +7,16 @@ use crate::command_line::wrong;
 use crate::maps::rounded;
 use crate::screenshot::{HEIGHT, OFFSCREEN, WIDTH, encode, open};
 use assets::{Asset, Model};
-use commands::{Context, Error, Picture, Pictures};
+use commands::{Context, Error, Pictures};
 use content::Maps;
 use game_client::model::{BACKGROUND, camera, draws, still};
 use game_client::outlines::Outlines;
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use hitboxes::{Body, BodyPart};
 use project::{NewFile, Workspace};
 use render_api::{Frame, Overlay, Renderers};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ScreenshotModel {
@@ -129,7 +128,7 @@ impl From<BodyPart> for Part {
     }
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Length {
     /// What its author called it.
     name: String,
@@ -171,23 +170,16 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
 
     let skeleton = model.skeleton.as_ref();
     let bones = skeleton.map_or(0, |skeleton| skeleton.bones.len());
-    let animations = skeleton.map_or(&[][..], |skeleton| &skeleton.animations);
-    let animations = animations.iter().map(|animation| Length {
-        name: animation.name.clone(),
-        seconds: hundredths(animation.seconds()),
-    });
-    let animations = animations.collect();
-    let (bones_now, shown) = match &input.animation {
-        Some(name) => {
-            let (bones, shown) = bent(&model, name, input.at.unwrap_or(0.0), &file)?;
-            (bones, Arc::new(shown))
-        }
-        None => (still(&model), model.clone()),
+    let animations = lengths(&model);
+    let shown = match &input.animation {
+        Some(name) => bent(&model, name, input.at.unwrap_or(0.0), &file)?,
+        None => model.at_rest(),
     };
 
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
-    let mut draws = draws(renderer.as_mut(), &model, &bones_now).map_err(Error::failed)?;
+    let bones_now = still(&shown);
+    let mut draws = draws(renderer.as_mut(), &shown, &bones_now).map_err(Error::failed)?;
     let mut hitboxes = Vec::new();
     if input.hitboxes {
         let body = Body::with_file(&model, &input.model, &assets);
@@ -224,11 +216,8 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     context
         .get::<Workspace>()?
         .write_new(std::slice::from_ref(&picture))?;
-    if let Ok(shown) = context.get_mut::<Pictures>() {
-        shown.0.push(Picture {
-            name: picture.path,
-            png: picture.bytes,
-        });
+    if let Ok(shown) = context.get::<Pictures>() {
+        shown.add(picture.path, picture.bytes);
     }
     let [min, max] = shown.bounds().map(|corner| rounded(Vec3::from(corner)));
     Ok(Saved {
@@ -241,10 +230,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         materials: model.meshes.iter().map(|m| m.material.clone()).collect(),
         bones,
         animations,
-        attachments: skeleton.map_or_else(Vec::new, |skeleton| {
-            let attachments = skeleton.attachments.iter();
-            attachments.map(|a| a.name.clone()).collect()
-        }),
+        attachments: attachments(&model),
         hitboxes,
         min,
         max,
@@ -252,8 +238,8 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     })
 }
 
-/// Where an animation moves the bones, and the shape that the model then has.
-fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<(Vec<Mat4>, Model), Error> {
+/// The model as an animation moves it, without a skeleton.
+fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<Model, Error> {
     let animations = model.skeleton.iter().flat_map(|s| &s.animations);
     let found = animations.clone().find(|animation| animation.name == name);
     let (Some(skeleton), Some(animation)) = (&model.skeleton, found) else {
@@ -264,21 +250,37 @@ fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<(Vec<Mat4
         };
         return Err(wrong("animation", &expected, name));
     };
-    let bones = skeleton.matrices(Some(animation), seconds);
+    let pose = skeleton.pose(Some(animation), seconds);
+    let bones = pose.matrices(skeleton);
     let mut meshes = model.meshes.clone();
     for mesh in &mut meshes {
-        mesh.points = mesh.bent(&bones);
+        mesh.points = mesh.bent(&bones, pose.shapes());
         mesh.skins.clear();
+        mesh.shapes.clear();
     }
     // Also refuses points that ended up too far away.
     let bent = Model::new(meshes, model.textures.clone(), None);
-    let bent = bent.map_err(|mistake| Error::Failed {
+    bent.map_err(|mistake| Error::Failed {
         message: format!("the model {} in the animation {name}", mistake.message),
         file: Some(file.into()),
         line: None,
         fix: mistake.fix,
-    })?;
-    Ok((bones, bent))
+    })
+}
+
+pub fn lengths(model: &Model) -> Vec<Length> {
+    let animations = model.skeleton.iter().flat_map(|s| &s.animations);
+    let length = |animation: &assets::Animation| Length {
+        name: animation.name.clone(),
+        seconds: hundredths(animation.seconds()),
+    };
+    animations.map(length).collect()
+}
+
+/// The names of the points where something can be attached.
+pub fn attachments(model: &Model) -> Vec<String> {
+    let attachments = model.skeleton.iter().flat_map(|s| &s.attachments);
+    attachments.map(|a| a.name.clone()).collect()
 }
 
 fn hundredths(seconds: f32) -> f64 {

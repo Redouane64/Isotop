@@ -20,7 +20,7 @@ impl EntityId {
 
     /// Only for what [`Self::to_bits`] returned. Any other number is an id that
     /// may belong to no entity.
-    pub fn from_bits(bits: u64) -> Self {
+    pub const fn from_bits(bits: u64) -> Self {
         Self {
             index: (bits >> 32) as u32,
             generation: bits as u32,

@@ -21,10 +21,13 @@ soft = ["dep:render_soft"]
 luau = ["dep:script_luau"]
 
 [dependencies]
+assets.workspace = true
 audio_mixer.workspace = true
 cameras.workspace = true
 content.workspace = true
+controllers.workspace = true
 diagnostics.workspace = true
+game_client.workspace = true
 game_start.workspace = true
 map_text.workspace = true
 material_toml.workspace = true
@@ -39,6 +42,7 @@ packages.workspace = true
 physics_classic.workspace = true
 platform_api.workspace = true
 platform_winit.workspace = true
+programs.workspace = true
 project.workspace = true
 script_api.workspace = true
 render_gl = { workspace = true, optional = true }
@@ -52,23 +56,30 @@ ui.workspace = true
 
 [dev-dependencies]
 animations.workspace = true
-assets.workspace = true
 audio_api.workspace = true
 audio_silent.workspace = true
 camera_api.workspace = true
-game_client.workspace = true
+controls.workspace = true
+commands.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
+isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
 map_api.workspace = true
+map_build.workspace = true
+menus.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
 platform_test.workspace = true
 png.workspace = true
 render_api.workspace = true
 render_soft.workspace = true
+saves.workspace = true
 script_luau.workspace = true
+settings.workspace = true
+serde_json.workspace = true
+texts.workspace = true
 view_scripts.workspace = true
 weapons.workspace = true
 world.workspace = true

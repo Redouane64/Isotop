@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use assets::{Mesh, Mistake, Model, Point, Skin};
+use assets::{Mesh, Mistake, Model, Offset, Point, Skin};
 use glam::Vec3;
 use meshoptimizer::{SIMPLIFY_PERMISSIVE, SIMPLIFY_PRUNE, simplify_with_attributes};
 
@@ -15,9 +15,14 @@ use meshoptimizer::{SIMPLIFY_PERMISSIVE, SIMPLIFY_PRUNE, simplify_with_attribute
 const NORMALS: f32 = 0.2;
 const UVS: f32 = 1.0;
 const BONES: f32 = 2.0;
-/// A normal, a place on the texture, and what stands for the bones.
-const NUMBERS: usize = 3 + 2 + BONE_NUMBERS;
+/// Found with three cloths and a face. Less loses the ends of a smile, and more
+/// loses the shape that a cloth has at rest.
+const SHAPES: f32 = 4.0;
+/// A normal, a place on the texture, and what stands for the bones and shapes.
+const NUMBERS: usize = 3 + 2 + BONE_NUMBERS + SHAPE_NUMBERS;
 const BONE_NUMBERS: usize = 15;
+/// As many as the simplifier has room for.
+const SHAPE_NUMBERS: usize = 12;
 
 /// How far the shape may move, compared with its size, before the model counts
 /// as impossible to reduce.
@@ -28,7 +33,7 @@ const MAX_ERROR: f32 = 0.1;
 const MAX_CROWDS: u64 = 50_000_000;
 
 /// Leaves out points until at most `triangles` are left. Those that stay keep
-/// their places, normals, places on the texture and weights exactly.
+/// their places, normals, places on the texture, weights and shape keys exactly.
 pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
     let count = model.triangles();
     if count <= triangles {
@@ -80,18 +85,30 @@ fn check_crowds(model: &Model) -> Result<(), Mistake> {
     ))
 }
 
-/// Whether every triangle looks flat. Blender shows new models that way.
-fn is_flat(mesh: &Mesh) -> bool {
-    let normal = |i: u32| mesh.points[i as usize].normal;
+/// Whether every triangle looks flat. Blender shows new models that way. A
+/// smooth cloth can also look so at rest, but not once it folds.
+fn is_flat(mesh: &Mesh, moves: &[Moves]) -> bool {
+    let normal = |i: u32| {
+        let turns = moves[i as usize]
+            .iter()
+            .map(|(shape, offset)| (*shape, offset.normal));
+        let turns: Vec<_> = turns.filter(|(_, normal)| *normal != [0.0; 3]).collect();
+        (mesh.points[i as usize].normal, turns)
+    };
     let mut triangles = mesh.triangles.iter();
     triangles.all(|&[a, b, c]| normal(a) == normal(b) && normal(b) == normal(c))
 }
+
+/// Where the shapes move a point.
+type Moves = Vec<(usize, Offset)>;
 
 /// All meshes together, so that no gaps open between them.
 struct Whole<'a> {
     model: &'a Model,
     /// Whether each mesh looks flat.
     flat: Vec<bool>,
+    /// For each mesh and point.
+    moves: Vec<Vec<Moves>>,
     /// The mesh and the point in it. Points that are the same are here once.
     points: Vec<(usize, usize)>,
     corners: Vec<u32>,
@@ -100,7 +117,18 @@ struct Whole<'a> {
 impl<'a> Whole<'a> {
     /// Points of a flat mesh also count as the same with different normals.
     fn new(model: &'a Model) -> Self {
-        let flat: Vec<bool> = model.meshes.iter().map(is_flat).collect();
+        let moves = model.meshes.iter().map(|mesh| {
+            let mut moves = vec![Vec::new(); mesh.points.len()];
+            for (shape, offsets) in mesh.shapes.iter().enumerate() {
+                for &offset in offsets {
+                    moves[offset.point as usize].push((shape, offset));
+                }
+            }
+            moves
+        });
+        let moves: Vec<Vec<Moves>> = moves.collect();
+        let flat = model.meshes.iter().zip(&moves);
+        let flat: Vec<bool> = flat.map(|(mesh, moves)| is_flat(mesh, moves)).collect();
         let (mut points, mut corners) = (Vec::new(), Vec::new());
         for (index, mesh) in model.meshes.iter().enumerate() {
             let mut known = HashMap::new();
@@ -110,11 +138,17 @@ impl<'a> Whole<'a> {
                 let normal = if flat[index] { [0.0; 3] } else { point.normal };
                 let skin = mesh.skins.get(at).map(|skin| (skin.bones, skin.weights));
                 let bits = |n: f32| n.to_bits();
+                let moves = moves[index][at].iter().map(|(shape, offset)| {
+                    let normal = if flat[index] { [0.0; 3] } else { offset.normal };
+                    (*shape, offset.position.map(bits), normal.map(bits))
+                });
+                let moves: Vec<_> = moves.collect();
                 let same = (
                     point.position.map(bits),
                     normal.map(bits),
                     point.uv.map(bits),
                     skin,
+                    moves,
                 );
                 *known.entry(same).or_insert_with(|| {
                     points.push((index, at));
@@ -125,6 +159,7 @@ impl<'a> Whole<'a> {
         Self {
             model,
             flat,
+            moves,
             points,
             corners,
         }
@@ -143,16 +178,22 @@ impl<'a> Whole<'a> {
         let largest = points().flat_map(|(_, point, _)| point.uv);
         let largest = largest.fold(1.0, |max: f32, n| max.max(n.abs()));
         let positions: Vec<f32> = points().flat_map(|(_, point, _)| point.position).collect();
-        let numbers = points().flat_map(|(_, point, skin)| {
-            let [x, y, z] = point.normal;
-            let [u, v] = point.uv.map(|n| n / largest);
-            let bones = skin.map_or([0.0; BONE_NUMBERS], bone_numbers);
-            [x, y, z, u, v].into_iter().chain(bones)
-        });
+        let shapes = self.shape_numbers();
+        let numbers = points()
+            .zip(&shapes)
+            .flat_map(|((_, point, skin), shapes)| {
+                let [x, y, z] = point.normal;
+                let [u, v] = point.uv.map(|n| n / largest);
+                let bones = skin.map_or([0.0; BONE_NUMBERS], bone_numbers);
+                [x, y, z, u, v].into_iter().chain(bones).chain(*shapes)
+            });
         let numbers: Vec<f32> = numbers.collect();
         let mut weights = [BONES; NUMBERS];
         weights[..3].fill(NORMALS);
         weights[3..5].fill(UVS);
+        // Without shapes, the simplifier leaves their numbers out.
+        let has_shapes = shapes.as_flattened().iter().any(|&n| n != 0.0);
+        weights[NUMBERS - SHAPE_NUMBERS..].fill(if has_shapes { SHAPES } else { 0.0 });
         let mut left = vec![0; self.corners.len()];
         let count = simplify_with_attributes(
             &mut left,
@@ -175,11 +216,49 @@ impl<'a> Whole<'a> {
         Ok(left.as_chunks().0.to_vec())
     }
 
+    /// For each point, numbers that differ about as much as its places in all
+    /// shapes do from those of another. As with bones, each shape has its own mix
+    /// of -1 and 1 for each direction. The main directions of all movement, which
+    /// take longer to find, were not better.
+    fn shape_numbers(&self) -> Vec<[f32; SHAPE_NUMBERS]> {
+        let moves = || self.points.iter().map(|&(mesh, at)| &self.moves[mesh][at]);
+        let positions = (0..self.points.len() as u32).map(|index| self.point(index).1.position);
+        let (low, high) = positions.fold((Vec3::MAX, Vec3::MIN), |(low, high), position| {
+            (low.min(position.into()), high.max(position.into()))
+        });
+        let offsets = moves().flatten().flat_map(|(_, offset)| offset.position);
+        // Compared with the size of the model, or with how far it moves if that is
+        // more. Otherwise something that unfolds would count as impossible to reduce.
+        let size = offsets.fold((high - low).max_element(), |max, n| max.max(n.abs()));
+        // On average over the shapes that move a point: a cloth has one for each
+        // moment, and they never show together.
+        let moved = moves().filter(|moves| !moves.is_empty()).count();
+        let each = moves().map(Vec::len).sum::<usize>() as f32 / moved.max(1) as f32;
+        // Everything can be at one place.
+        let size = size.max(f32::MIN_POSITIVE);
+        let share = 1.0 / (size * (each * SHAPE_NUMBERS as f32).sqrt());
+        let numbers = moves().map(|moves| {
+            let mut numbers = [0.0; SHAPE_NUMBERS];
+            for (shape, offset) in moves {
+                let mix = scrambled(*shape as u64);
+                for (i, number) in numbers.iter_mut().enumerate() {
+                    for (axis, by) in offset.position.into_iter().enumerate() {
+                        let plus = mix >> (i * 3 + axis) & 1 == 1;
+                        *number += if plus { by * share } else { -by * share };
+                    }
+                }
+            }
+            numbers
+        });
+        numbers.collect()
+    }
+
     fn meshes(&self, triangles: &[[u32; 3]]) -> Vec<Mesh> {
         let empty = |mesh: &Mesh| Mesh {
             material: mesh.material.clone(),
             points: Vec::new(),
             skins: Vec::new(),
+            shapes: vec![Vec::new(); mesh.shapes.len()],
             triangles: Vec::new(),
             ..*mesh
         };
@@ -189,31 +268,42 @@ impl<'a> Whole<'a> {
             let (index, ..) = self.point(corners[0]);
             let flat = self.flat[index];
             let mesh = &mut meshes[index];
-            let first = mesh.points.len();
             let new = corners.map(|corner| {
                 let mut add = || {
                     let (_, point, skin) = self.point(corner);
                     mesh.points.push(*point);
                     mesh.skins.extend(skin);
-                    mesh.points.len() as u32 - 1
+                    let new = mesh.points.len() as u32 - 1;
+                    let (index, at) = self.points[corner as usize];
+                    for &(shape, offset) in &self.moves[index][at] {
+                        mesh.shapes[shape].push(Offset {
+                            point: new,
+                            ..offset
+                        });
+                    }
+                    new
                 };
                 match flat {
                     true => add(),
                     false => *known.entry((index, corner)).or_insert_with(add),
                 }
             });
-            if flat {
-                let points = &mut mesh.points[first..];
-                let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(points[i].position));
-                if let Some(normal) = (b - a).cross(c - a).try_normalize() {
-                    points.iter_mut().for_each(|p| p.normal = normal.into());
-                }
-            }
             mesh.triangles.push(new);
+            if flat {
+                mesh.flatten();
+            }
         }
         meshes.retain(|mesh| !mesh.triangles.is_empty());
         meshes
     }
+}
+
+/// Bits that look random and are the same on every system: SplitMix64.
+fn scrambled(number: u64) -> u64 {
+    let mut bits = (number + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    bits = (bits ^ bits >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    bits = (bits ^ bits >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
+    bits ^ bits >> 31
 }
 
 /// Numbers that differ as much as the weights of two points do. One number for

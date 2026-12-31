@@ -177,6 +177,7 @@ pub fn messages() -> Box<dyn FnMut()> {
             .map(|tick| Given {
                 command: command(1, tick),
                 view: Moment::new(tick_time(tick)),
+                actions: 0,
             })
             .collect(),
     };
@@ -505,6 +506,7 @@ fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
             transparency: assets::Transparency::None,
             points: [Vec3::ZERO, Vec3::X, Vec3::Z].map(point).to_vec(),
             skins: Vec::new(),
+            shapes: Vec::new(),
             triangles: vec![[0, 1, 2]],
         }],
         textures: vec![Texture {

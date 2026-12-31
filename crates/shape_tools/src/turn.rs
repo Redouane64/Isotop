@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Turns shapes by 90 degrees around the vertical axis. Their numbers are
-//! swapped where that gives the same shape, so that they stay easy to read.
+//! Turns shapes around the vertical axis, and player starts. If it is by 90 degrees, the
+//! numbers of a shape are swapped where that gives the same shape, so that they stay easy
+//! to read.
 
 use crate::line::{Edit, ShapeLine, number};
 use glam::{DVec2, DVec3};
@@ -20,6 +21,27 @@ impl ShapeLine<'_> {
             edits
         };
         Some(self.replaced(edits))
+    }
+
+    /// In degrees to the left, seen from above. None for what has no such angle.
+    pub fn angle(&self) -> Option<f64> {
+        self.number(self.name_of_angle()?, 0.0)
+    }
+
+    pub fn with_angle(&self, angle: f64) -> String {
+        let name = self.name_of_angle().into_iter();
+        self.replaced(
+            name.flat_map(|name| self.set(name, &number(angle)))
+                .collect(),
+        )
+    }
+
+    fn name_of_angle(&self) -> Option<&'static str> {
+        match self.kind {
+            "spawn" => Some("facing"),
+            "box" | "wedge" | "cylinder" | "arch" | "sphere" => Some("turn"),
+            _ => None,
+        }
     }
 
     fn along(&self) -> &str {
@@ -82,13 +104,19 @@ impl ShapeLine<'_> {
     fn with_other_directions(&self, to_left: bool) -> Option<Vec<Edit>> {
         let next = |way: &str| {
             const WAYS: [&str; 4] = ["+x", "+y", "-x", "-y"];
+            if let [x, y, z] = way.split(',').collect::<Vec<_>>()[..] {
+                return Some(match to_left {
+                    true => format!("{},{x},{z}", negated(y)?),
+                    false => format!("{y},{},{z}", negated(x)?),
+                });
+            }
             let i = WAYS.iter().position(|other| *other == way)?;
-            Some(WAYS[(if to_left { i + 1 } else { i + 3 }) % 4])
+            Some(WAYS[(if to_left { i + 1 } else { i + 3 }) % 4].into())
         };
         let mut edits = self.with_side_names(next);
         for name in ["rises", "drops"] {
             if let Some(way) = self.value(name) {
-                edits.extend(self.set(name, next(way)?));
+                edits.extend(self.set(name, &next(way)?));
             }
         }
         let along = self.along();
@@ -110,12 +138,36 @@ impl ShapeLine<'_> {
         } {
             edits.extend(self.set("along", other));
         }
+        if self.kind == "ladder" {
+            let facing = self.number("facing", 0.0)? + quarter(to_left);
+            let [facing] = within_a_circle([facing]);
+            edits.extend(self.set("facing", &number(facing)));
+        }
+        for [x, y, _] in self.currents() {
+            let [old_x, old_y] = [x, y].map(|place| &self.text[place.clone()]);
+            let (new_x, new_y) = match to_left {
+                true => (negated(old_y)?, old_x.into()),
+                false => (old_y.into(), negated(old_x)?),
+            };
+            edits.extend([(x.clone(), new_x), (y.clone(), new_y)]);
+        }
         Some(edits)
     }
 }
 
 fn quarter(to_left: bool) -> f64 {
     if to_left { 90.0 } else { -90.0 }
+}
+
+/// With all of its digits. None if it is no number.
+fn negated(number: &str) -> Option<String> {
+    if number.parse::<f64>().ok()? == 0.0 {
+        return Some(number.into());
+    }
+    Some(match number.strip_prefix('-') {
+        Some(rest) => rest.into(),
+        None => format!("-{}", number.trim_start_matches('+')),
+    })
 }
 
 /// The same angles, which a map can have only from -360 to 360.
@@ -214,6 +266,35 @@ mod tests {
     }
 
     #[test]
+    fn only_shapes_with_a_box_and_player_starts_have_an_angle() {
+        for (old, angle, new) in [
+            (
+                "box min 0 0 0 max 1 1 1 texture turn # a",
+                0.0,
+                "box min 0 0 0 max 1 1 1 texture turn  turn -12.5 # a",
+            ),
+            (
+                "arch min 0 0 0 max 1 1 1 turn 5 texture a",
+                5.0,
+                "arch min 0 0 0 max 1 1 1 turn -12.5 texture a",
+            ),
+            ("spawn at 0 0 0", 0.0, "spawn at 0 0 0  facing -12.5"),
+        ] {
+            let shape = ShapeLine::new(old).unwrap();
+            assert_eq!(shape.angle(), Some(angle));
+            assert_eq!(shape.with_angle(-12.5), new);
+        }
+        for other in [
+            "hull at 0 0 0 at 1 1 1 texture a",
+            "ladder min 0 0 0 max 1 1 1 facing 90",
+            "light at 0 0 0",
+            "entity turn name facing",
+        ] {
+            assert_eq!(ShapeLine::new(other).unwrap().angle(), None);
+        }
+    }
+
+    #[test]
     fn numbers_are_swapped_where_that_is_enough() {
         for (old, left, right) in [
             (
@@ -225,6 +306,16 @@ mod tests {
                 "box min 0 0 0 max 1 1 1 texture a on +x b on -y c on +z d",
                 "box min 0 0 0 max 1 1 1 texture a on +y b on +x c on +z d",
                 "box min 0 0 0 max 1 1 1 texture a on -y b on -x c on +z d",
+            ),
+            (
+                "box min 0 0 0 max 1 1 1 texture a tile-on +x 3 shift-on -y 0 1 tile-on +z 4",
+                "box min 0 0 0 max 1 1 1 texture a tile-on +y 3 shift-on +x 0 1 tile-on +z 4",
+                "box min 0 0 0 max 1 1 1 texture a tile-on -y 3 shift-on -x 0 1 tile-on +z 4",
+            ),
+            (
+                "hull at 0 0 0 at 1 0 0 at 0 1 0 at 0 0 1 texture a on +1,.5,0 b tile-on -x 3",
+                "hull at 1 0 0 at 1 1 0 at 0 0 0 at 1 0 1 texture a on -.5,+1,0 b tile-on -y 3",
+                "hull at 0 1 0 at 0 0 0 at 1 1 0 at 0 1 1 texture a on .5,-1,0 b tile-on +y 3",
             ),
             // It stays on the grid, though its middle was not.
             (
@@ -241,6 +332,16 @@ mod tests {
                 "arch min 0 0 0 max 1 1 1 from 0 to 180 thickness 0.1 texture a",
                 "arch min 0 0 0 max 1 1 1 from 90 to 270 thickness 0.1 texture a",
                 "arch min 0 0 0 max 1 1 1 from -90 to 90 thickness 0.1 texture a",
+            ),
+            (
+                "ladder min 0 0 0 max 2 1 3 facing 270 # up",
+                "ladder min 0.5 -0.5 0 max 1.5 1.5 3 facing 0 # up",
+                "ladder min 0.5 -0.5 0 max 1.5 1.5 3 facing 180 # up",
+            ),
+            (
+                "water min 0 0 0 max 1 1 1 current 1.50 -0.25 2 texture current",
+                "water min 0 0 0 max 1 1 1 current 0.25 1.50 2 texture current",
+                "water min 0 0 0 max 1 1 1 current -0.25 -1.50 2 texture current",
             ),
             (
                 "box min 0 0 0 max 2 1 1 texture turn turn 270 entity \"turn 1\"",

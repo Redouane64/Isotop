@@ -42,7 +42,7 @@ If your change affects what people see, you can check it with a quick picture. D
 
     cargo run -p isotope_editor -- screenshot --output room.png
 
-The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. Only the commands that edit maps replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
+The [command line](docs/commands.md) also creates projects, compiles maps and plays them without a window. Only the commands that edit maps and other texts replace a file, so delete an old picture first. Add `--json` for results and errors that are easy to parse. Agents can also use these commands [through MCP](docs/agents.md). To see a map of your own, create a project and add `--folder`; [docs/maps.md](docs/maps.md) explains the format. `crates/isotope_game/tests/multiplayer.rs` shows how to play the game from code, with scripted input and a bad network, and look at the result.
 
 Add `--renderer` to choose one. `soft` draws on the CPU, so it works without a graphics card. `gl` needs an OpenGL driver; Mesa's software driver is enough.
 
@@ -65,7 +65,7 @@ How to add them:
 - Add the command to `docs/screenshots/take.sh`, so that the picture can be taken again. It can play first: see [Pictures of a game that plays](docs/commands.md#pictures-of-a-game-that-plays).
 - Look at every picture first, and keep each one under 1 MB.
 
-Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where, and `crates/isotope_game/tests/test_level.rs` checks that players still get everywhere.
+Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where.
 
 ## Rules
 
@@ -77,8 +77,10 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p isotope_editor`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
 - Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles, light or areas. Otherwise players keep the old ones from their cache.
+- Raise `IMPORTER` in `crates/isotope_editor/src/import.rs` when a Blender file would become another model. Otherwise projects keep the old ones.
 - What a player can see must never disappear. After a change to `map_visibility`, run `RAYS=100 cargo test --release -p map_visibility`, which looks a hundred times as often as usual.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
+- Never write a test that depends on what is in `examples`, such as walking through a map or playing its scripts. Those maps are for prototyping and change all the time. Test the engine on a tiny map inside the test, such as one room with one lift, and take models and sounds from [`test-files`](test-files/README.md). A single test checks that every example map opens, and another enforces this rule.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
@@ -130,14 +132,16 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
 2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
 
-A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `editor_api::choose_material` is a button that chooses a material by its picture; use it wherever people choose one. `Open::files` has the other texts of the project, and pictures of its menus; `crates/project_texts` changes them. `Panel::answer` gets what a command answered. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
 
 ## Add a menu entry or a tool to the editor
 
 Make a crate as for a panel, and add to other lists in `register`:
 
-- A `MenuEntry` to `editor_api::MenuEntries`: its name, and a function that returns the command to run, with its input. It appears in the menu **Modules**.
-- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines in front of the map, show `options` next to its button and react to the Delete key. `crates/shape_tools` and `crates/entity_tools` are real ones.
+- A `MenuEntry` to `editor_api::MenuEntries`: the title of its menu, its name, its tooltip, and a function that returns the command to run, with its input. The menus are **File**, **Edit**, **View**, **Play**, **Agents** and **Help**. Another title makes a new menu; use **Modules** where nothing fits.
+- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines and `handles` in front of the map, show `options` in the row below the tool bar and react to the Delete key. `icon` chooses the icon of its button from `editor_api::Icon`, and `group` names the group: an existing one such as **Shapes**, or a new one. To add an icon, see [crates/ui_egui/fonts](crates/ui_egui/fonts/README.md). Its `hint` is the tooltip of its button, and its `next_step` is what the bottom of the window says while it is chosen: what to do now, or why the last click did nothing. `crates/shape_tools` and `crates/entity_tools` are real ones.
+
+Every control needs a tooltip with `on_hover_text`, and one that can be gray needs `on_disabled_hover_text` to say why. `crates/isotope_editor/tests/hints.rs` checks the source for this.
 
 ## Add a function for scripts
 

@@ -71,6 +71,12 @@ struct Effort {
 impl Effort {
     fn new(quality: Quality) -> Self {
         match quality {
+            Quality::Draft => Self {
+                probes: MAX_PROBES / 16,
+                rays: 24,
+                shadow: 2,
+                work: 20_000_000,
+            },
             Quality::Preview => Self {
                 probes: MAX_PROBES / 4,
                 rays: 48,

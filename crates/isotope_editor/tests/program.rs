@@ -133,6 +133,47 @@ fn a_game_starts_where_it_is_told_to() {
     assert_eq!(start[0], -3.5);
 }
 
+#[test]
+fn moves_can_hold_the_actions_of_a_game() {
+    let agent = Agent::new("own-actions");
+    agent.create_game();
+    let write = |file: &str, text: &str| {
+        let file = agent.0.join("game").join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let settings = fs::read_to_string(agent.0.join("game/isotope.toml")).unwrap();
+    let settings = format!("{settings}\n[play]\ncontrols = \"usual\"\n");
+    write("isotope.toml", &settings);
+    write(
+        "controls/usual.toml",
+        "[boost]\n[flare]\n[jump]\ndoes = \"jump\"",
+    );
+    let script = "entity_type('flares', 'x')
+        function tick(self)
+            for _, player in players() do
+                if was_pressed(player, 'flare') then push(player, vector.create(0, 0, 9)) end
+            end
+        end";
+    write("scripts/flares.luau", script);
+    let map = "isotope-map 1\nspawn at 0 0 0\nentity flares name flares
+        box min -9 -9 -1 max 9 9 0 texture a";
+    write("maps/start.map", map);
+    let play = |action: &str| {
+        let moves = format!(r#"[{{ "seconds": 0.2, "actions": ["{action}"] }}]"#);
+        agent.json(&["run-game", "--folder", "game", "--moves", &moves])
+    };
+    let height = |action| play(action).1["after"][0]["position"][2].as_f64().unwrap();
+    assert_eq!(height("boost"), 0.0);
+    assert!(height("flare") > 0.5);
+    let (_, error) = play("jump");
+    let error = error.to_string();
+    assert!(
+        error.contains("moves[0].actions") && error.contains("boost or flare"),
+        "{error}"
+    );
+}
+
 /// Before it opens a window, which tests may not have.
 #[test]
 fn a_map_that_cannot_be_played_is_reported() {
@@ -355,6 +396,8 @@ fn names_with_the_wrong_case_are_reported() {
         ("weapons/axe.toml", weapon),
         ("models/axe.glb", ""),
         ("sounds/Swing.wav", ""),
+        ("controls/usual.toml", "[jump]\ndoes = \"jump\""),
+        ("controls/broken.toml", "[jump]\n[jump]"),
     ] {
         fs::write(game.join(file), text).unwrap();
     }
@@ -372,6 +415,11 @@ fn names_with_the_wrong_case_are_reported() {
             json!("game/maps/broken.map"),
             json!(2),
             json!("unknown statement \"bax\""),
+        ),
+        (
+            json!("game/controls/broken.toml"),
+            json!(2),
+            json!("duplicate key"),
         ),
         case(
             "maps/case.map",
@@ -405,6 +453,52 @@ fn names_with_the_wrong_case_are_reported() {
         ),
     ];
     assert_eq!(warnings, expected);
+}
+
+#[test]
+fn check_project_finds_what_is_wrong_with_menus() {
+    let agent = Agent::new("menus");
+    agent.create_game();
+    let game = agent.0.join("game");
+    let settings = fs::read_to_string(game.join("isotope.toml")).unwrap();
+    let choices = "[play]\npause_menu = 'pause'\nloading_menu = 'loading'\n\
+        [maps.'maps/a.map']\ncontrols = 'race'";
+    let settings = format!("start_menu = 'main'\n{settings}\n{choices}");
+    fs::write(game.join("isotope.toml"), settings).unwrap();
+    let pause = "music = 'song'\nbackground.picture = 'bricks'\n[[panels]]\nparts = [
+        { kind = 'setting', text = 'a', setting = 'volume' },
+        { kind = 'setting', text = 'a', setting = 'blood' },
+        { kind = 'key', action = 'jump' },
+        { kind = 'key', action = 'dance' },
+        { kind = 'button', text = 'a', does = ['open main', 'open other'] },
+        { kind = 'button', text = 'a', does = 'play maps/start.map' },
+    ]";
+    fs::create_dir_all(game.join("menus")).unwrap();
+    fs::write(game.join("menus/pause.toml"), pause).unwrap();
+    fs::write(game.join("menus/main.toml"), "pauses = 1").unwrap();
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    let warnings = checked["warnings"].as_array().unwrap().iter();
+    let mut found: Vec<_> = warnings
+        .map(|w| {
+            let file = w["file"].as_str().unwrap();
+            let line = w["line"].as_u64().unwrap_or(0);
+            format!("{file}, {line}: {}", w["message"].as_str().unwrap())
+        })
+        .collect();
+    found.sort();
+    let broken = found.iter().position(|w| w.contains("main.toml, 1"));
+    found.remove(broken.expect("it has a mistake"));
+    assert_eq!(
+        found,
+        [
+            "game/isotope.toml, 0: there is no controls/race.toml",
+            "game/isotope.toml, 0: there is no menus/loading.toml",
+            "game/menus/pause.toml, 0: there is no music/song.ogg",
+            "game/menus/pause.toml, 6: the game has no setting `blood`",
+            "game/menus/pause.toml, 8: the game has no action `dance`",
+            "game/menus/pause.toml, 9: there is no menus/other.toml",
+        ]
+    );
 }
 
 #[test]
@@ -775,7 +869,7 @@ fn a_player_sees_what_they_hold_the_same_way_every_time() {
     end";
     fs::create_dir_all(agent.0.join("game/scripts")).unwrap();
     fs::write(agent.0.join("game/scripts/giver.luau"), script).unwrap();
-    let wrench = include_bytes!("../../../examples/test-level/models/wrench.glb");
+    let wrench = include_bytes!("../../../test-files/models/wrench.glb");
     fs::create_dir_all(agent.0.join("game/models")).unwrap();
     fs::write(agent.0.join("game/models/wrench.glb"), wrench).unwrap();
     let take = |name: &str| {
@@ -835,16 +929,25 @@ fn a_player_is_seen_from_elsewhere_and_breaks_things() {
     assert!(r > g + 40 && g > b, "{r} {g} {b}");
 }
 
-/// Without mistakes, and nothing in it is skipped.
+/// The only test that may look at the examples, because people change them all the
+/// time: each map can be opened, whatever is in it.
 #[test]
-fn the_example_projects_work() {
-    let agent = Agent::new("example");
+fn every_map_of_the_examples_opens() {
+    let agent = Agent::new("examples");
     let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    for folder in ["showcase", "test-level"] {
-        let project = ["--workspace", examples, "--folder", folder];
-        let compiled = agent.done(&[&["compile-map"], &project[..]].concat());
-        assert_eq!(compiled["warnings"], json!([]));
+    let mut opened = 0;
+    for project in fs::read_dir(examples).unwrap() {
+        let project = project.unwrap();
+        let folder = project.file_name().into_string().unwrap();
+        for map in fs::read_dir(project.path().join("maps")).unwrap() {
+            let map = format!("maps/{}", map.unwrap().file_name().to_str().unwrap());
+            let project = ["--workspace", examples, "--folder", &folder];
+            let fast = ["--map", &map, "--quality", "preview"];
+            agent.done(&[&["compile-map"], &project[..], &fast].concat());
+            opened += 1;
+        }
     }
+    assert!(opened > 0);
 }
 
 #[test]
@@ -926,7 +1029,7 @@ fn a_model_can_be_looked_at() {
     agent.create_game();
     let models = agent.0.join("game/models");
     fs::create_dir_all(&models).unwrap();
-    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
     fs::write(models.join("drum.glb"), drum).unwrap();
     fs::write(models.join("half.glb"), &drum[..drum.len() / 2]).unwrap();
 
@@ -942,7 +1045,7 @@ fn a_model_can_be_looked_at() {
     agent.done(&[&below[..], &["--pitch", "60", "--facing=-90"]].concat());
     assert!(agent.picture("game/front.png") != agent.picture("game/below.png"));
 
-    let plant = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let plant = include_bytes!("../../../test-files/models/plant.glb");
     fs::write(models.join("plant.glb"), plant).unwrap();
     let saved = agent.done(&args("models/plant.glb", "game/still.png"));
     assert_eq!(saved["bones"], 5);
@@ -959,6 +1062,49 @@ fn a_model_can_be_looked_at() {
     let swayed = agent.done(&sway.concat());
     assert!(height(&swayed) < height(&saved) - 0.1, "{swayed}");
     assert!(agent.picture("game/still.png") != agent.picture("game/sway.png"));
+
+    // This one rests half as high again, until an animation ends that.
+    let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let mut high = model_gltf::import(plant, &importers.take().unwrap()).unwrap();
+    let skeleton = high.skeleton.as_mut().unwrap();
+    skeleton.shapes.push(assets::Shape {
+        name: "high".into(),
+        rest: 1.0,
+    });
+    skeleton.animations = vec![assets::Animation {
+        name: "sink".into(),
+        repeats: false,
+        events: Vec::new(),
+        tracks: Vec::new(),
+        shapes: vec![assets::ShapeTrack {
+            shape: 0,
+            step: false,
+            times: vec![0.0, 1.0],
+            weights: vec![1.0, 0.0],
+        }],
+    }];
+    for mesh in &mut high.meshes {
+        let points = mesh.points.iter().zip(0..);
+        let offsets = points.map(|(at, point)| assets::Offset {
+            point,
+            position: [0.0, 0.0, at.position[2] / 2.0],
+            normal: [0.0; 3],
+        });
+        mesh.shapes = vec![offsets.filter(assets::Offset::is_visible).collect()];
+    }
+    fs::write(models.join("high.glb"), model_gltf::write(&high, None)).unwrap();
+    let rests = agent.done(&args("models/high.glb", "game/high.png"));
+    assert!(
+        (height(&rests) - height(&saved) * 1.5).abs() < 0.01,
+        "{rests}"
+    );
+    let sink = [
+        &args("models/high.glb", "game/sunk.png")[..],
+        &["--animation", "sink", "--at", "1"],
+    ];
+    let sunk = agent.done(&sink.concat());
+    assert!((height(&sunk) - height(&saved)).abs() < 0.01, "{sunk}");
+    assert!(agent.picture("game/sunk.png") != agent.picture("game/high.png"));
 
     // Without `hitboxes`, there are none in the result.
     assert_eq!(swayed["hitboxes"], json!([]));
@@ -1021,7 +1167,7 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let importers = importers.take().unwrap();
     let heavy = heavier::heavier(&model_gltf::import(player, &importers).unwrap(), 10);
-    let heavy = model_gltf::write(&heavy);
+    let heavy = model_gltf::write(&heavy, None);
     fs::write(models.join("full.glb"), &heavy).unwrap();
     fs::write(models.join("light.glb"), player).unwrap();
     let reduce = |model: &'static str, output: &'static str| {
@@ -1507,33 +1653,45 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "compile-map",
         "create-map",
         "create-project",
+        "delete-file",
+        "edit-file",
         "edit-map",
+        "export-game",
+        "import-models",
         "inspect-package",
         "install-package",
         "list-assets",
         "list-commands",
         "list-entity-types",
+        "list-files",
         "list-groups",
         "list-maps",
         "list-materials",
         "list-packages",
         "list-projects",
+        "list-texts",
         "place-group",
+        "read-file",
         "read-map",
+        "redo-file",
         "redo-map",
         "reduce-model",
         "remove-package",
         "run-game",
         "save-group",
         "screenshot",
+        "screenshot-menu",
         "screenshot-model",
         "show-guide",
         "show-licenses",
+        "show-view",
+        "undo-file",
         "undo-map",
+        "write-file",
     ];
     assert_eq!(names, checked);
 
-    let drum = include_bytes!("../../../examples/showcase/models/drum.glb");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
     for folder in ["game", "other"] {
         fs::create_dir_all(agent.0.join(folder).join("models")).unwrap();
         fs::write(agent.0.join(folder).join("models/drum.glb"), drum).unwrap();
@@ -1655,6 +1813,12 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             );
         }
     }
+    let refuse_export = |folder: &str, output: &str, programs: &str| {
+        let input = json!({ "folder": folder, "output": output, "programs": programs });
+        let error = mcp.refused("export-game", input);
+        // It must not even get that far.
+        assert!(!error.to_string().contains("there is no isotope-game"));
+    };
     let absolute = agent.0.join("other").to_str().unwrap().to_string();
     for folder in [
         "other",
@@ -1668,11 +1832,13 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in [
             "check-project",
             "compile-map",
+            "import-models",
             "list-entity-types",
             "list-groups",
             "list-maps",
             "list-materials",
             "list-packages",
+            "list-texts",
             "read-map",
             "run-game",
         ] {
@@ -1685,9 +1851,20 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             let (map, group) = ("maps/start.map", "groups/a.group");
             mcp.refused(command, group_input(command, folder, map, group));
         }
+        // `tests/files.rs` has more of these.
+        mcp.refused("list-files", json!({ "folder": folder }));
+        for command in ["read-file", "undo-file", "redo-file"] {
+            mcp.refused(command, json!({ "folder": folder, "file": "isotope.toml" }));
+        }
+        let new = json!({ "folder": folder, "file": "texts/a.toml", "lines": [] });
+        mcp.refused("write-file", new);
+        let menu = json!({ "folder": folder, "menu": "a", "output": "game/b.png" });
+        mcp.refused("screenshot-menu", menu);
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));
+        refuse_export(folder, "game/b", "game");
+        refuse_export("game", "game/b", folder);
         let package = format!("{folder}/a.package");
         mcp.refused("inspect-package", inspect(&package));
         mcp.refused("install-package", of_package("game", &package));
@@ -1710,6 +1887,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "models/../../other/models/drum.glb",
     ] {
         mcp.refused("screenshot-model", look("game", other, "game/b.png"));
+        let blend = other.replace(".glb", ".blend");
+        mcp.refused("import-models", json!({ "folder": "game", "model": blend }));
         mcp.refused("reduce-model", reduce("game", other, "game/b.glb"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
@@ -1729,6 +1908,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("reduce-model", reduce("game", model, &model_output));
         let package = output.replace("png", "package");
         mcp.refused("build-package", build("game", &package));
+        refuse_export("game", &output.replace(".png", ""), "game");
     }
     let also = json!([{ "after": 0, "output": "other/b.png" }]);
     let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });
@@ -1759,6 +1939,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         );
         mcp.refused("inspect-package", inspect("game/out/a.package"));
         mcp.refused("build-package", build("game", "game/out/b.package"));
+        refuse_export("game", "game/out/b", "game");
         // The project itself, swapped while it is open.
         fs::rename(&game, agent.0.join("moved")).unwrap();
         symlink(agent.0.join("other"), &game).unwrap();
@@ -1780,4 +1961,86 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "the secret is in a log"
         );
     }
+}
+
+#[test]
+fn list_texts_shows_what_a_language_lacks() {
+    let agent = Agent::new("texts");
+    agent.create_game();
+    let game = agent.0.join("game");
+    let settings = fs::read_to_string(game.join("isotope.toml")).unwrap();
+    let write = |file: &str, text: &str| {
+        let path = game.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "menus/main.toml",
+        "[[panels]]\nparts = [
+        { kind = 'text', text = 'Hello' },
+        { kind = 'button', text = 'Leave', does = 'quit', asks = 'Sure?', yes = 'Yes', no = 'No' },
+        { kind = 'key', action = 'jump' },
+        { kind = 'saves', does = 'load', empty = '...' },
+    ]",
+    );
+    write(
+        "settings.toml",
+        "[blood]\nlabel = 'Blood'\nusual = 'a'\nchoices = { a = 'Much' }",
+    );
+    write(
+        "scripts/a.luau",
+        "function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
+    );
+    let check = || {
+        let checked = agent.done(&["check-project", "--folder", "game"]);
+        let warnings = checked["warnings"].as_array().unwrap().iter();
+        let warnings = warnings.map(|w| {
+            let words = |name: &str| w[name].as_str().unwrap_or_default().to_string();
+            format!("{}: {}", words("file"), words("message"))
+        });
+        warnings.collect::<Vec<_>>()
+    };
+    // It needs no translations.
+    let none: [&str; 0] = [];
+    assert_eq!(check(), none);
+
+    write("isotope.toml", &format!("language = 'en'\n{settings}"));
+    write("texts/en.toml", "name = 'English'");
+    let german = "name = 'Deutsch'\n[texts]\nHello = 'Hallo'\nLeave = 'Beenden'\n\
+        'Sure?' = 'Sicher?'\nYes = 'Ja'\nNo = 'Nein'\nJump = 'Springen'\nBlood = 'Blut'";
+    write("texts/de.toml", german);
+    write("texts/fr.toml", "name = 'Français'\n[texts]\na = 1");
+    let warnings = check();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings[0].starts_with("game/texts/fr.toml: "));
+    assert_eq!(
+        warnings[1],
+        "game/texts/de.toml: 1 of 8 texts of menus, controls and settings have no translation, \
+         such as \"Much\""
+    );
+
+    let list = |more: &[&str]| {
+        let command = ["list-texts", "--folder", "game"];
+        agent.done(&[&command, more].concat())
+    };
+    let all = list(&[]);
+    assert_eq!(all["written_in"], "en");
+    assert_eq!(all["languages"][0]["name"], "Deutsch");
+    let texts = all["texts"].as_array().unwrap();
+    let find = |text: &str| texts.iter().find(|found| found["text"] == text);
+    let leave = json!({ "text": "Leave", "file": "menus/main.toml", "line": 4,
+        "translations": { "de": "Beenden" } });
+    assert_eq!(find("Leave"), Some(&leave));
+    let run = json!({ "text": "Run!", "file": "scripts/a.luau", "line": 2, "translations": {} });
+    assert_eq!(find("Run!"), Some(&run));
+    assert_eq!(find("mouse left").unwrap()["file"], Value::Null);
+    assert!(find("Hidden").is_none() && find("...").is_none());
+
+    let missing = list(&["--language", "de", "--missing"]);
+    assert_eq!(missing["count"], all["languages"][0]["missing"]);
+    let count = texts.len() - 7;
+    assert_eq!(missing["texts"].as_array().unwrap().len(), count);
+    let arabic = list(&["--language", "ar"]);
+    let language = json!([{ "language": "ar", "name": null, "missing": texts.len() }]);
+    assert_eq!(arabic["languages"], language);
 }

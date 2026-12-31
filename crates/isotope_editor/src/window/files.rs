@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The texts of the project for the panels that show them, and pictures of its menus. The
+//! window reads the texts when it looks for a new version of the map. A thread draws one
+//! picture at a time, and only while a panel asks for it.
+
+use super::*;
+use crate::menu_picture::{Wanted as MenuPicture, draw};
+use assets::{Name, Source, Stamp};
+use editor_api::{FilePicture, FileText, Files, PictureOf, TextFile};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::mpsc::TryRecvError;
+use ui_egui::egui::load::SizedTexture;
+use ui_egui::egui::{ColorImage, TextureHandle, TextureOptions};
+
+/// It needs no graphics card, whose OpenGL belongs to the thread of the window.
+const RENDERER: &str = "soft";
+
+#[derive(Default)]
+pub struct ProjectFiles {
+    /// Whether the last frame asked for any of this.
+    is_in_view: bool,
+    list: Option<Vec<TextFile>>,
+    problem: Option<String>,
+    /// Another one means that a file has changed.
+    stamps: Vec<Option<Stamp>>,
+    /// Those that the last frame asked for, once they have been read.
+    texts: BTreeMap<String, Option<Result<FileText, String>>>,
+    wanted: Option<PictureOf>,
+    drawing: Option<Drawing>,
+    /// What was drawn last.
+    drawn: Option<Version>,
+    /// What the thread has drawn since the last frame.
+    new: Option<Result<ColorImage, String>>,
+    picture: Option<Result<TextureHandle, String>>,
+    /// What this frame asked for.
+    asked: RefCell<BTreeSet<String>>,
+    asked_picture: RefCell<Option<PictureOf>>,
+    has_asked: Cell<bool>,
+}
+
+/// What a picture shows, and the files that it was made from.
+#[derive(Clone, PartialEq)]
+struct Version {
+    of: PictureOf,
+    stamps: Vec<Option<Stamp>>,
+}
+
+struct Drawing {
+    version: Version,
+    news: Receiver<Result<ColorImage, String>>,
+}
+
+impl Files for ProjectFiles {
+    fn list(&self) -> Option<&[TextFile]> {
+        self.has_asked.set(true);
+        self.list.as_deref()
+    }
+
+    fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    fn read(&self, file: &str) -> Option<Result<&FileText, &str>> {
+        self.has_asked.set(true);
+        self.asked.borrow_mut().insert(file.into());
+        let text = self.texts.get(file)?.as_ref()?;
+        Some(text.as_ref().map_err(String::as_str))
+    }
+
+    fn picture(&self, wanted: &PictureOf) -> FilePicture<'_> {
+        if menu_of(&wanted.file).is_none() {
+            return FilePicture::None;
+        }
+        self.has_asked.set(true);
+        self.asked_picture.replace(Some(wanted.clone()));
+        // The old one stays until the new one is there.
+        let drawn = self.drawn.as_ref();
+        let is_same = drawn.is_some_and(|drawn| drawn.of.file == wanted.file);
+        match self.picture.as_ref().filter(|_| is_same) {
+            None => FilePicture::Loading,
+            Some(Ok(picture)) => FilePicture::Ready(SizedTexture::from_handle(picture)),
+            Some(Err(why)) => FilePicture::Failed(why),
+        }
+    }
+}
+
+/// `main` for `menus/main.toml`.
+fn menu_of(file: &str) -> Option<&str> {
+    file.strip_prefix("menus/")?.strip_suffix(".toml")
+}
+
+impl ProjectFiles {
+    /// Reads everything again that is in view. Returns whether something has changed.
+    fn check(&mut self, workspace: &Workspace, project: &str) -> bool {
+        if !self.is_in_view {
+            return false;
+        }
+        let mut is_new = false;
+        let problem = match list(workspace, project) {
+            Ok((list, stamps)) => {
+                is_new |= replace(&mut self.list, Some(list));
+                is_new |= replace(&mut self.stamps, stamps);
+                None
+            }
+            Err(error) => Some(error.to_string()),
+        };
+        is_new |= replace(&mut self.problem, problem);
+        for (file, text) in &mut self.texts {
+            let read = read(workspace, project, file).map_err(|error| error.to_string());
+            is_new |= replace(text, Some(read));
+        }
+        is_new
+    }
+
+    /// Takes over what is drawn. Returns whether there was anything.
+    pub fn follow(&mut self) -> bool {
+        let Some(drawing) = &self.drawing else {
+            return false;
+        };
+        let drawn = match drawing.news.try_recv() {
+            Ok(drawn) => drawn,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("drawing the picture failed".into()),
+        };
+        self.drawn = self.drawing.take().map(|drawing| drawing.version);
+        self.new = Some(drawn);
+        true
+    }
+
+    /// Before a frame.
+    pub fn upload(&mut self, context: &egui::Context) {
+        if let Some(new) = self.new.take() {
+            let load = |image| context.load_texture("file", image, TextureOptions::LINEAR);
+            self.picture = Some(new.map(load));
+        }
+    }
+
+    /// After a frame. Draws what panels asked for in it, if that has changed. Returns whether
+    /// there is something new to read.
+    pub fn go_on(&mut self, workspace: &Path, project: &str) -> io::Result<bool> {
+        let was_in_view = std::mem::replace(&mut self.is_in_view, self.has_asked.take());
+        if !self.is_in_view {
+            if was_in_view {
+                *self = Self::default();
+            }
+            return Ok(false);
+        }
+        let asked = self.asked.take();
+        self.wanted = self.asked_picture.take();
+        let is_new = !was_in_view || asked.iter().any(|file| !self.texts.contains_key(file));
+        self.texts.retain(|file, _| asked.contains(file));
+        for file in asked {
+            self.texts.entry(file).or_default();
+        }
+        if self.wanted.is_none() {
+            (self.drawing, self.drawn, self.picture) = (None, None, None);
+        }
+        let Some(of) = self.wanted.clone().filter(|_| !is_new) else {
+            return Ok(is_new);
+        };
+        let version = Version {
+            of,
+            stamps: self.stamps.clone(),
+        };
+        if self.drawing.is_none() && self.drawn.as_ref() != Some(&version) {
+            self.drawing = Some(Drawing::start(workspace.into(), project.into(), version)?);
+        }
+        Ok(false)
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.drawing.is_some()
+    }
+}
+
+type Listed = (Vec<TextFile>, Vec<Option<Stamp>>);
+
+fn list(workspace: &Workspace, project: &str) -> Result<Listed, Error> {
+    let opened = workspace.open(project)?;
+    let files = opened.text_files().map_err(|error| error.inside(project))?;
+    let stamp = |name: &str| opened.files().stamp(&Name::new(name).ok()?);
+    let stamps = files.keys().map(|name| stamp(name)).collect();
+    let files = files.iter().map(|(name, package)| TextFile {
+        name: name.to_string(),
+        package: package.map(|package| package.to_string()),
+    });
+    Ok((files.collect(), stamps))
+}
+
+fn read(workspace: &Workspace, project: &str, file: &str) -> Result<FileText, Error> {
+    let bytes = workspace.read(FileKind::File, project, file)?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| Error::failed(format!("{project}/{file} is not UTF-8 text")))?;
+    // As with the map, it can be seen where nothing can be written.
+    let steps = workspace.steps(FileKind::File, project, file);
+    Ok(FileText {
+        text: text.lines().flat_map(|line| [line, "\n"]).collect(),
+        revision: revision(&bytes),
+        steps: steps.unwrap_or_default(),
+    })
+}
+
+impl Drawing {
+    fn start(workspace: PathBuf, project: String, version: Version) -> io::Result<Self> {
+        let (sender, news) = channel();
+        let PictureOf {
+            file,
+            size,
+            language,
+        } = version.of.clone();
+        let work = move || {
+            let context = crate::context(workspace);
+            let wanted = MenuPicture {
+                folder: &project,
+                menu: menu_of(&file).unwrap_or_default(),
+                size,
+                focus: 1,
+                playing: None,
+                language,
+                renderer: Some(RENDERER.into()),
+            };
+            let drawn = draw(&context, wanted).map(|drawn| {
+                let Image {
+                    width,
+                    height,
+                    rgba,
+                } = &drawn.image;
+                ColorImage::from_rgba_unmultiplied([*width as usize, *height as usize], rgba)
+            });
+            // The panel may be closed by now.
+            let _ = sender.send(drawn.map_err(|error| error.to_string()));
+        };
+        let thread = std::thread::Builder::new().name("menu picture".into());
+        thread.spawn(work)?;
+        Ok(Self { version, news })
+    }
+}
+
+impl Editor {
+    pub(super) fn check_files(&mut self) -> bool {
+        let (Some(project), Ok(workspace)) = (&self.shown.project, self.context.get()) else {
+            return false;
+        };
+        self.shown.files.check(workspace, project)
+    }
+
+    /// Tells a panel what its command answered.
+    pub(super) fn run_for(&mut self, panel: usize, request: Request) {
+        let call = Call {
+            command: &request.command,
+            input: request.input.clone(),
+            confirmed: false,
+        };
+        let result = self.commands.run(&mut self.context, call);
+        self.added.panels.0[panel].answer(&request, result.as_ref());
+        self.show_result(&request.command, result);
+    }
+}

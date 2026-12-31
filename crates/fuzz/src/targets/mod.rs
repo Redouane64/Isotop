@@ -4,18 +4,23 @@
 mod agents;
 mod assets;
 mod commands;
+mod controls;
 mod conversations;
 mod encryption;
 mod entities;
+mod game_settings;
 mod interface;
 mod maps;
+mod menus;
 mod models;
 mod packages;
 mod packets;
+mod programs;
 mod saves;
 mod scripts;
 mod settings;
 mod sounds;
+mod texts;
 mod weapons;
 
 use crate::Target;
@@ -30,6 +35,8 @@ pub static TARGETS: &[Target] = &[
     maps::PHYSICS,
     entities::ENTITIES,
     saves::WORLD,
+    saves::SERVER,
+    saves::FILE,
     assets::PNG,
     assets::TEXTURE,
     assets::MATERIAL_FILE,
@@ -48,13 +55,19 @@ pub static TARGETS: &[Target] = &[
     sounds::MUSIC,
     interface::FONT,
     interface::PLAYER_TEXT,
+    menus::MENU,
+    controls::CONTROLS,
     commands::INPUT,
     agents::HTTP,
     agents::MESSAGE,
     settings::SETTINGS,
+    game_settings::GAME_SETTINGS,
+    texts::TRANSLATION,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
     packages::PACKAGE,
+    packages::CONTENT,
+    programs::PROGRAM,
     scripts::VIEW,
     scripts::ITEM,
     packets::TO_SERVER,

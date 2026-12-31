@@ -7,6 +7,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::{Deref, RangeInclusive};
+use std::path::Path;
 
 use assets::{Name, is_portable_name};
 use serde::de::{Deserialize, Deserializer, Error, Unexpected, Visitor};
@@ -72,6 +73,24 @@ impl Rule for LineRule {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ShortTextRule;
+/// What a player types into a setting. It can be empty, and a space can be where the
+/// next word follows.
+pub type ShortText = Checked<ShortTextRule>;
+
+impl ShortText {
+    pub const MAX_CHARS: usize = 100;
+}
+
+impl Rule for ShortTextRule {
+    const EXPECTED: &str = "one line of up to 100 characters";
+
+    fn allows(text: &str) -> bool {
+        text.chars().count() <= ShortText::MAX_CHARS && !text.chars().any(char::is_control)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct VersionRule;
 pub type Version = Checked<VersionRule>;
 
@@ -101,10 +120,30 @@ impl Rule for FolderNameRule {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ShortNameRule;
+/// What a game calls one of its menus, actions, settings or saved games.
+pub type ShortName = Checked<ShortNameRule>;
+
+impl Rule for ShortNameRule {
+    const EXPECTED: &str =
+        "a name of up to 32 small letters, digits, - and _, that starts with a letter or digit";
+
+    fn allows(text: &str) -> bool {
+        // Windows can't have a file called `aux`, for example.
+        is_portable_name(text)
+            && text.len() <= 32
+            && !text.starts_with(['-', '_'])
+            && text
+                .bytes()
+                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+    }
+}
+
 /// Bytes in the path of a map. Servers send it to players, in little space.
 pub const MAX_MAP_PATH: usize = 64;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MapPathRule;
 pub type MapPath = Checked<MapPathRule>;
 
@@ -114,6 +153,30 @@ impl Rule for MapPathRule {
 
     fn allows(text: &str) -> bool {
         text.len() <= MAX_MAP_PATH && text.starts_with("maps/") && Name::new(text).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FilePathRule;
+/// A text of a project besides its maps and groups, where the game looks for it.
+pub type FilePath = Checked<FilePathRule>;
+
+impl Rule for FilePathRule {
+    const EXPECTED: &str = "isotope.toml, settings.toml, a file such as \"menus/main.toml\" in \
+        the folder menus, controls, texts, weapons or materials, or a file in the folder scripts \
+        or view-scripts";
+
+    fn allows(text: &str) -> bool {
+        let is_known = match text.split_once('/') {
+            None => ["isotope.toml", "settings.toml"].contains(&text),
+            Some((_, name)) if name.contains('/') => false,
+            Some(("scripts" | "view-scripts", _)) => true,
+            Some(("menus" | "controls" | "texts" | "weapons" | "materials", name)) => {
+                name.ends_with(".toml")
+            }
+            Some(_) => false,
+        };
+        is_known && Name::new(text).is_ok()
     }
 }
 
@@ -143,6 +206,18 @@ impl Rule for ModelPathRule {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct PicturePathRule;
+pub type PicturePath = Checked<PicturePathRule>;
+
+impl Rule for PicturePathRule {
+    const EXPECTED: &str = "a PNG file of the project, such as \"icon.png\"";
+
+    fn allows(text: &str) -> bool {
+        text.ends_with(".png") && Name::new(text).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct NewFilePathRule;
 pub type NewFilePath = Checked<NewFilePathRule>;
 
@@ -152,6 +227,20 @@ impl Rule for NewFilePathRule {
 
     fn allows(text: &str) -> bool {
         Name::new(text).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramPathRule;
+/// Where a program is on this computer.
+pub type ProgramPath = Checked<ProgramPathRule>;
+
+impl Rule for ProgramPathRule {
+    /// Any other path would depend on the current folder, which can be a stranger's.
+    const EXPECTED: &str = "a full path, which starts at the root or at a drive";
+
+    fn allows(text: &str) -> bool {
+        text.len() <= 1000 && Path::new(text).is_absolute() && !text.chars().any(char::is_control)
     }
 }
 

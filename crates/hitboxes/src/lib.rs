@@ -12,7 +12,7 @@ use std::cell::OnceCell;
 use std::sync::Arc;
 
 use animations::{AnimationSet, Look, PLAYER_MODEL};
-use assets::{Assets, Error, Model, Pose, Skeleton};
+use assets::{Assets, Error, Live, Model, Pose, Skeleton};
 use game_shared::Figure;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,34 @@ pub struct Body {
     /// Someone who ducks is only this high, compared with standing. A skeleton
     /// has animations for that instead.
     ducked_height: f32,
+}
+
+/// The players of a project: what they look like, and what shots at them can hit.
+pub struct Player {
+    pub look: Look,
+    pub body: Arc<Body>,
+}
+
+impl Player {
+    /// What is wrong with a file is in the log.
+    pub fn load(assets: &Assets) -> Self {
+        let look = Look::load(assets);
+        let body = match &look.model {
+            Some(model) => Body {
+                animations: Arc::clone(&look.animations),
+                ..Body::with_file(model, PLAYER_MODEL, assets)
+            },
+            None => Body::default(),
+        };
+        let body = Arc::new(body);
+        Self { look, body }
+    }
+
+    /// The same, for a game in which the files can change. A server and a client in one
+    /// program that use the same [`Assets`] share it.
+    pub fn follow(assets: &Assets) -> Live<Self> {
+        assets.follow(PLAYER_MODEL, Self::load)
+    }
 }
 
 /// Where something came to a hitbox.
@@ -99,14 +127,7 @@ impl Body {
 
     /// Of the players in a project. What is wrong with a file is in the log.
     pub fn load(assets: &Assets) -> Self {
-        let Look { model, animations } = Look::load(assets);
-        match model {
-            Some(model) => Self {
-                animations,
-                ..Self::with_file(&model, PLAYER_MODEL, assets)
-            },
-            None => Self::default(),
-        }
+        Arc::unwrap_or_clone(Player::load(assets).body)
     }
 
     /// Of a model with this name, as the text file beside it changes them. If that

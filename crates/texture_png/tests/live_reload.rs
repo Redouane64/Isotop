@@ -72,6 +72,7 @@ impl Game {
             },
             transform: Mat4::IDENTITY,
             bones: &[],
+            vertices: &[],
         };
         let frame = Frame {
             camera: Camera {

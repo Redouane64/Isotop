@@ -22,6 +22,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let light = model_gltf::import(&std::fs::read(light)?, &importers);
     let model = light.map_err(|mistake| mistake.message)?;
     let model = heavier::heavier(&model, parts.parse()?);
-    std::fs::write(heavy, model_gltf::write(&model))?;
+    std::fs::write(heavy, model_gltf::write(&model, None))?;
     Ok(())
 }

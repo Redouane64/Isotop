@@ -8,6 +8,7 @@ use common::{folder, gray, importers, open};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
@@ -505,4 +506,60 @@ fn assets_follow_their_files() {
     wait_for(&extra, gray(b"own").unwrap());
     fs::remove_file(&own).unwrap();
     wait_for(&extra, gray(b"built in").unwrap());
+}
+
+#[test]
+fn what_is_made_of_several_files_follows_all_of_them() {
+    let project = folder("follow");
+    let mut assets = from_folder(&project);
+    assets.watch().unwrap();
+    // The first file names the second.
+    let make = |assets: &Assets| {
+        let text = |name: &str| {
+            let file = assets.read(name, 100).ok()?;
+            String::from_utf8(file).ok()
+        };
+        let next = text("first.txt")?;
+        Some((assets.load::<Texture>(&next).get().width, next))
+    };
+    let live = assets.follow("pair", make);
+    assert!(Arc::ptr_eq(&live.get(), &assets.follow("pair", make).get()));
+    let mut seen = 0;
+    assert_eq!(*live.changed(&mut seen).unwrap(), None);
+    let wait_for = |width: u32, name: &str| {
+        let start = Instant::now();
+        while *live.get() != Some((width, name.into())) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{:?}",
+                live.get()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let missing = Texture::placeholder().width;
+    fs::write(project.join("first.txt"), "textures/a.gray").unwrap();
+    wait_for(missing, "textures/a.gray");
+    fs::write(project.join("textures/a.gray"), "abc").unwrap();
+    wait_for(3, "textures/a.gray");
+    // It is loaded again even while someone holds the old one.
+    let held = assets.load::<Texture>("textures/a.gray");
+    fs::write(project.join("textures/a.gray"), "abcde").unwrap();
+    wait_for(5, "textures/a.gray");
+    drop(held);
+    fs::write(project.join("textures/b.gray"), "ab").unwrap();
+    fs::write(project.join("first.txt"), "textures/b.gray").unwrap();
+    wait_for(2, "textures/b.gray");
+
+    // What it no longer asks for changes nothing.
+    assert!(live.changed(&mut seen).is_some());
+    fs::remove_file(project.join("textures/a.gray")).unwrap();
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(live.changed(&mut seen).is_none());
+    fs::remove_file(project.join("first.txt")).unwrap();
+    let start = Instant::now();
+    while live.changed(&mut seen).is_none_or(|made| made.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

@@ -1,19 +1,32 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Saved worlds, with everything that the engine puts into a map.
+//! Saved games: the files, and the worlds in them with everything that the engine puts
+//! into a map.
 
 use crate::{Shape, Target};
+use game_server::{Config, Luggage, Server, Traveler, Traveling};
+use game_shared::protocol::{ToClient, ToServer};
 use mechanisms::MechanismsModule;
-use physics_api::Motion;
-use std::time::Duration;
+use net_api::{MAX_PACKET, Transport};
+use net_memory::{Endpoint, Network};
+use physics_api::{Motion, PlayerState};
+use project::{Line, ShortName, Version};
+use saves::{Info, Picture};
+use sha2::{Digest, Sha256};
+use std::net::SocketAddr;
+use std::time::{Duration, SystemTime};
+use weapons::Weapon;
 use world::{
-    EntityType, EntityTypes, Explosion, Item, PlayerId, Projectile, ScreenPlace, ScreenText, Track,
-    Value, Vec3, World,
+    EntityType, EntityTypes, Explosion, Item, Player, PlayerHit, PlayerId, Projectile, ScreenPlace,
+    ScreenText, Track, Value, Vec3, World,
 };
 
+const PLAYER: PlayerId = PlayerId::from_bits(1);
+
 const MAP: &[u8] = b"isotope-map 1
-spawn at 0 0 0
+spawn at -5 0 0
+box min -9 -9 -1 max 9 9 0 texture a
 box min 0 0 0 max 1 1 1 texture a entity door
 entity door name door move \"0 0 2\"
 box min 2 0 0 max 3 1 1 texture a entity button
@@ -29,16 +42,123 @@ entity own name own friend door";
 
 pub const WORLD: Target = Target {
     name: "saved_world",
-    readers: &["world::world::saving::World::restore"],
+    readers: &[
+        "world::world::saving::World::restore",
+        "world::world::saving::World::restore_with",
+    ],
     shape: Shape::Packet,
-    seeds: || vec![new_world().save(), used_world().save()],
+    seeds: || {
+        let used = used_world();
+        let button = used.find("button").next();
+        vec![
+            new_world().save(),
+            used.save(),
+            used.save_with(&[(PLAYER, button)]),
+        ]
+    },
     max_len: 256 << 10,
     max_memory: 64 << 20,
     max_time: Duration::from_secs(10),
     run,
 };
 
-fn new_world() -> World {
+pub const SERVER: Target = Target {
+    name: "saved_server",
+    readers: &["game_server::saving::Server::restore"],
+    shape: Shape::Packet,
+    seeds: || {
+        let (mut server, _) = new_server();
+        let start = server.save().unwrap();
+        // The player who has arrived counts as one who plays.
+        let player = Traveling {
+            held: Item::new("lamp").ok(),
+            weapon: Some(Luggage {
+                weapon: "rifle".into(),
+                magazine: 2,
+                spare: 9,
+                ready: 3,
+                reloaded: Some(7),
+                released: true,
+                threw: false,
+                late: 1,
+            }),
+            yaw: 1.0,
+            pitch: 0.5,
+            velocity: Vec3::X,
+        };
+        let traveler = Traveler {
+            kept: Default::default(),
+            player: Some(player),
+        };
+        server.receive_traveler(traveler, None).unwrap();
+        vec![start, server.save().unwrap()]
+    },
+    max_len: 256 << 10,
+    max_memory: 64 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        let (mut server, mut client) = new_server();
+        let before = server.save().unwrap();
+        if server.restore(input).is_err() {
+            assert!(
+                server.save().unwrap() == before,
+                "a bad save changed something"
+            );
+            return false;
+        }
+        let (mut copy, mut copy_client) = new_server();
+        copy.restore(&server.save().unwrap()).unwrap();
+        for (server, client) in [(&mut server, &mut client), (&mut copy, &mut copy_client)] {
+            play(server, client);
+        }
+        let [a, b] = [&server, &copy].map(|server| server.save().unwrap());
+        assert!(a == b, "the copy differs");
+        true
+    },
+};
+
+/// Someone joins, and the world runs for a moment.
+fn play(server: &mut Server, client: &mut Connected) {
+    let (client, address) = client;
+    let hello = ToServer::Hello { nonce: 1 };
+    client.send(*address, &hello.encode()).unwrap();
+    let mut buffer = [0; MAX_PACKET];
+    for tick in 0..8 {
+        server.update(Duration::from_secs(tick) / 60);
+        while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
+            // Nobody has to be able to read the snapshots of a world of nonsense.
+            if let Ok(ToClient::Challenge { nonce, token }) = ToClient::decode(&buffer[..size]) {
+                let join = ToServer::Join { nonce, token };
+                client.send(*address, &join.encode()).unwrap();
+            }
+        }
+    }
+    assert_eq!(server.player_count(), 1);
+}
+
+/// Someone who can join a server, and its address.
+type Connected = (Endpoint, SocketAddr);
+
+fn new_server() -> (Server, Connected) {
+    let config = Config {
+        map: &map_text::parse(MAP).unwrap(),
+        map_name: "saved".into(),
+        map_checksum: 0,
+        max_players: 1,
+        entity_types: types(),
+    };
+    let network = Network::default();
+    let endpoint = network.endpoint();
+    let connected = (network.endpoint(), endpoint.address());
+    let server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config);
+    let mut server = server.unwrap();
+    let rifle = b"kind = 'bullets'\nmodel = 'rifle'\nmagazine = 5\nspare = 9\nreload_seconds = 1";
+    let rifle = Weapon::read(rifle, 60).unwrap();
+    server.set_weapons([("rifle".into(), rifle)].into());
+    (server, connected)
+}
+
+fn types() -> EntityTypes {
     let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
     let mut types: EntityTypes = registry.take().unwrap();
     let own = EntityType::new("own", "")
@@ -47,7 +167,11 @@ fn new_world() -> World {
         .property("place", Vec3::ZERO, "")
         .logic(|world, id| world.take_arrival(id).map(|_| ()));
     types.register(own).unwrap();
-    let mut world = World::new(types, Duration::from_millis(10));
+    types
+}
+
+fn new_world() -> World {
+    let mut world = World::new(types(), Duration::from_millis(10));
     let map = map_text::parse(MAP).unwrap();
     assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
     world
@@ -57,14 +181,23 @@ fn used_world() -> World {
     let mut world = new_world();
     let find = |world: &World, name| world.find(name).next().unwrap();
     let button = find(&world, "button");
-    world.press(button, PlayerId::from_bits(1)).unwrap();
+    world.press(button, PLAYER).unwrap();
+    world.hold(PLAYER, Item::new("lamp").ok());
+    world.strike(button, 1.0, Vec3::X, Some(PLAYER));
+    world.hit_player(PlayerHit {
+        victim: PLAYER,
+        shooter: None,
+        damage: 1.0,
+        part: "head",
+    });
     for name in ["door", "relay", "train"] {
         world.activate(find(&world, name)).unwrap();
     }
     let track = Track::new("calm").unwrap();
     world.set_music(button, Some(track)).unwrap();
     let text = ScreenText::new("2 : 1").unwrap();
-    world.write(ScreenPlace::Top, Some(text), None);
+    world.write(ScreenPlace::Top, Some(text.clone()), None);
+    world.write(ScreenPlace::Top, Some(text), Some(PLAYER));
     let body = world.body_mut(button).unwrap();
     body.motion = Motion::new(Vec3::ZERO, Vec3::Z, 0, 1).unwrap();
     let own = world.create("own").unwrap();
@@ -77,7 +210,7 @@ fn used_world() -> World {
         model: Item::new("grenade").unwrap(),
         position: Vec3::new(3.5, 0.5, 2.0),
         velocity: Vec3::X,
-        by: None,
+        by: Some(PLAYER),
         owner: None,
         falls: true,
         bounces: true,
@@ -108,16 +241,96 @@ fn used_world() -> World {
 fn run(input: &[u8]) -> bool {
     let mut world = new_world();
     let before = world.save();
-    if world.restore(input).is_err() {
+    let Ok(using) = world.restore_with(input, &[PLAYER]) else {
         assert!(world.save() == before, "something is left of a bad save");
+        assert!(world.restore(input).is_err());
         return false;
-    }
+    };
+    new_world().restore(input).unwrap();
+    let players: Vec<_> = using.into_iter().map(|using| (PLAYER, using)).collect();
     let mut copy = new_world();
-    copy.restore(&world.save()).unwrap();
+    copy.restore_with(&world.save_with(&players), &[PLAYER])
+        .unwrap();
     for _ in 0..5 {
-        assert!(copy.save() == world.save(), "the copy differs");
-        world.step();
-        copy.step();
+        let [a, b] = [&world, &copy].map(|world| world.save_with(&players));
+        assert!(a == b, "the copy differs");
+        for world in [&mut world, &mut copy] {
+            let ids = players.iter().map(|(id, _)| *id);
+            let player = |id| Player::new(id, PlayerState::at(Vec3::Z), Vec3::X);
+            world.set_players(ids.map(player).collect());
+            world.step();
+        }
     }
     true
+}
+
+pub const FILE: Target = Target {
+    name: "saved_game",
+    readers: &["saves::file::decode", "saves::file::decode_info"],
+    shape: Shape::Packet,
+    seeds: || {
+        let values = [
+            ("bool", saves::Value::Bool(true)),
+            ("number", saves::Value::Number(1.5)),
+            ("text", saves::Value::Text("é".into())),
+            ("vector", saves::Value::Vector([1.0, 2.0, 3.0])),
+        ];
+        let small = Info {
+            project_version: Version::new("1.0.0").unwrap(),
+            engine: saves::engine(),
+            map: Line::new("maps/a.map").unwrap(),
+            map_checksum: 1,
+            saved: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+            played: Duration::from_secs(90),
+            picture: None,
+            values: Default::default(),
+        };
+        let full = Info {
+            picture: Some(Picture {
+                width: 3,
+                height: 2,
+                pixels: vec![128; 18],
+            }),
+            values: values
+                .map(|(name, value)| (ShortName::new(name).unwrap(), value))
+                .into(),
+            ..small.clone()
+        };
+        [(small, &b""[..]), (full, b"state")]
+            .map(|(info, state)| saves::encode(&project(), &info, state).unwrap())
+            .into()
+    },
+    max_len: 4096,
+    max_memory: 1 << 20,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        // Damage would hardly ever get past the checksums.
+        let input = &with_checksums(input);
+        let info = saves::decode_info(input, input.len() as u64, &project());
+        let save = saves::decode(input, &project());
+        assert_eq!(info.as_ref(), save.as_ref().map(|save| &save.info));
+        if let Ok(save) = &save {
+            let again = saves::encode(&project(), &save.info, &save.state).unwrap();
+            assert!(again == *input, "it is written in another way");
+        }
+        save.is_ok()
+    },
+};
+
+fn project() -> Line {
+    Line::new("Fuzz").unwrap()
+}
+
+/// Repairs those of a saved game.
+fn with_checksums(input: &[u8]) -> Vec<u8> {
+    let mut file = input.to_vec();
+    let header = input.get(12..16);
+    let header = header.map_or(0, |length| u32::from_le_bytes(length.try_into().unwrap()));
+    for end in [Some(16 + header as usize), input.len().checked_sub(32)] {
+        if let Some(end) = end.filter(|end| end + 32 <= file.len()) {
+            let checksum = Sha256::digest(&file[..end]);
+            file[end..end + 32].copy_from_slice(&checksum);
+        }
+    }
+    file
 }

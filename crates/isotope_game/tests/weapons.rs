@@ -524,8 +524,8 @@ fn a_shot_that_the_server_does_not_confirm_silences_no_other() {
 
 #[test]
 fn a_player_sees_their_own_action_begin_at_once_and_once() {
-    let project = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
-    let folder = Folder::open(Path::new(project)).unwrap();
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
+    let folder = Folder::open(Path::new(files)).unwrap();
     let mut registry = modules::assemble(MODULES).unwrap();
     let assets = Assets::new(vec![Box::new(folder)], registry.take().unwrap(), None);
     let animations = Look::load(&assets).animations;
@@ -613,6 +613,7 @@ impl Client {
         let commands = (first..=self.last).map(|number| Given {
             command: command(number),
             view,
+            actions: 0,
         });
         let input = ToServer::Input {
             session: self.session,

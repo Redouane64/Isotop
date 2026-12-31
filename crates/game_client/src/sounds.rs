@@ -47,12 +47,20 @@ pub struct Sounds {
     named: BTreeMap<String, FromFile>,
     /// For each mover of the map.
     heard: Vec<Heard>,
+    /// Those of menus, which outlast a game.
+    of_menus: BTreeMap<String, FromFile>,
     /// What plays in the world.
     playing: Vec<Playing>,
+    /// What view scripts play, which is nowhere.
+    alone: Vec<PlayingId>,
     ear: Vec3,
     formats: MusicFormats,
     /// What should play, and what does if its file could be read.
     music: Option<(Track, Option<PlayingId>)>,
+    /// The same for a menu. The music of the game waits meanwhile.
+    menu_music: Option<(String, Option<PlayingId>)>,
+    is_paused: bool,
+    is_music_held: bool,
     /// When `listen` was called last.
     listened: Duration,
 }
@@ -111,12 +119,17 @@ impl Sounds {
             button: load(&button)?,
             breaks: [load(&wood)?, load(&glass)?, load(&metal)?, load(&stone)?],
             named: BTreeMap::new(),
+            of_menus: BTreeMap::new(),
             audio,
             heard: Vec::new(),
             playing: Vec::new(),
+            alone: Vec::new(),
             ear: Vec3::ZERO,
             formats,
             music: None,
+            menu_music: None,
+            is_paused: false,
+            is_music_held: false,
             listened: Duration::ZERO,
         })
     }
@@ -125,13 +138,36 @@ impl Sounds {
     pub fn refresh(&mut self) -> Result<(), AudioError> {
         let machines = [&mut self.start, &mut self.stop, &mut self.button];
         let own = machines.into_iter().chain(&mut self.breaks);
-        for sound in own.chain(self.named.values_mut()) {
+        let named = self.named.values_mut().chain(self.of_menus.values_mut());
+        for sound in own.chain(named) {
             if sound.file.refresh() {
                 self.audio.destroy_sound(sound.id);
                 sound.id = create(self.audio.as_mut(), sound.file.get())?;
             }
         }
         Ok(())
+    }
+
+    /// Ends all that is heard of a game, and forgets it.
+    pub fn end_game(&mut self) {
+        for playing in self.playing.drain(..) {
+            self.audio.stop(playing.id);
+        }
+        // Some of these play without a place.
+        for sound in std::mem::take(&mut self.named).into_values() {
+            self.audio.destroy_sound(sound.id);
+        }
+        if let Some((_, Some(id))) = self.music.take() {
+            self.audio.stop(id);
+        }
+        self.heard.clear();
+        self.alone.clear();
+        self.is_paused = false;
+    }
+
+    /// From 0 to 1.
+    pub fn set_volume(&mut self, group: Group, volume: f32) {
+        self.audio.set_volume(group, volume);
     }
 
     /// The use key was pressed. Only the server knows whether something reacts.
@@ -176,7 +212,7 @@ impl Sounds {
     /// Plays a sound of a view script, which is nowhere in the world.
     pub fn play_alone(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
         if let Some(sound) = self.named(assets, name)? {
-            self.audio.play(&Play {
+            let id = self.audio.play(&Play {
                 sound,
                 place: None,
                 volume: 1.0,
@@ -186,8 +222,70 @@ impl Sounds {
                 repeat: false,
                 muffled: 0.0,
             })?;
+            self.alone.retain(|id| self.audio.is_playing(*id));
+            self.alone.push(id);
         }
         Ok(())
+    }
+
+    /// Plays a sound of a menu.
+    pub fn play_menu(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
+        if !self.of_menus.contains_key(name) {
+            let file = FromFile::load(self.audio.as_mut(), assets, name)?;
+            self.of_menus.insert(name.into(), file);
+        }
+        self.audio.play(&Play {
+            sound: self.of_menus[name].id,
+            place: None,
+            volume: 1.0,
+            group: Group::Interface,
+            priority: 128,
+            repeat: false,
+            muffled: 0.0,
+        })?;
+        Ok(())
+    }
+
+    /// Plays this music of a menu instead of that of the game, or no longer.
+    pub fn play_menu_music(
+        &mut self,
+        assets: &Assets,
+        name: Option<&str>,
+    ) -> Result<(), AudioError> {
+        if self.menu_music.as_ref().map(|(name, _)| &**name) == name {
+            return Ok(());
+        }
+        if let Some((_, Some(id))) = self.menu_music.take() {
+            self.audio.stop(id);
+        }
+        if let Some(name) = name {
+            let id = self.start_music(assets, name)?;
+            self.menu_music = Some((name.into(), id));
+        }
+        self.hold_music();
+        Ok(())
+    }
+
+    /// Everything of the game stands still, or goes on.
+    pub fn pause(&mut self, is_paused: bool) {
+        if std::mem::replace(&mut self.is_paused, is_paused) == is_paused {
+            return;
+        }
+        let placed = self.playing.iter().map(|playing| playing.id);
+        for id in placed.chain(self.alone.iter().copied()) {
+            self.audio.hold(id, is_paused);
+        }
+        self.hold_music();
+    }
+
+    fn hold_music(&mut self) {
+        let is_held = self.is_paused || self.menu_music.is_some();
+        if let Some((_, Some(id))) = self.music
+            && self.is_music_held != is_held
+        {
+            self.audio.hold(id, is_held);
+            self.is_music_held = is_held;
+        }
     }
 
     /// `None` after too many others.
@@ -299,11 +397,21 @@ impl Sounds {
         let Some(track) = track else {
             return Ok(());
         };
-        let stream = open_music(assets, &self.formats, track.name());
-        let play = |stream| self.audio.play_stream(stream, Group::Music, true);
-        let id = stream.map(play).transpose()?;
+        let id = self.start_music(assets, track.name())?;
         self.music = Some((track.clone(), id));
+        self.is_music_held = false;
+        self.hold_music();
         Ok(())
+    }
+
+    fn start_music(
+        &mut self,
+        assets: &Assets,
+        name: &str,
+    ) -> Result<Option<PlayingId>, AudioError> {
+        let stream = open_music(assets, &self.formats, name);
+        let play = |stream| self.audio.play_stream(stream, Group::Music, true);
+        stream.map(play).transpose()
     }
 
     /// Plays what has happened to doors, lifts, buttons and the like since the

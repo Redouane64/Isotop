@@ -4,7 +4,7 @@
 //! What scripts on the server can call.
 
 use crate::definition::{Definition, NEVER, TIMER};
-use crate::surroundings;
+use crate::{saving, surroundings};
 use physics_api::Motion;
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
@@ -160,6 +160,7 @@ pub fn functions() -> Functions<Host> {
     hiding(&mut list);
     engine(&mut list);
     surroundings::define(&mut list);
+    saving::define(&mut list);
     list.0
 }
 

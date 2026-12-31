@@ -2128,6 +2128,7 @@ mod tests {
                     v: Default::default(),
                 };
                 world.volumes.push(Volume {
+                    line: None,
                     min,
                     max: min + Vec3::from(size),
                     kind: VolumeKind::Water {

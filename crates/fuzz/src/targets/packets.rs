@@ -117,6 +117,7 @@ pub fn given() -> Given {
     Given {
         command: command(),
         view,
+        actions: 0x8001,
     }
 }
 
@@ -202,6 +203,8 @@ pub fn to_client() -> Vec<ToClient> {
             map: "room".into(),
             checksum: 0,
             yaw: 0.5,
+            pitch: 0.25,
+            actions: vec!["flare".into(), "open-map".into()],
         },
         // Before the snapshots, so that a client goes on with the weapon in them.
         ToClient::Items {

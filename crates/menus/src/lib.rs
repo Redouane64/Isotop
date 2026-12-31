@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The screens of a game, such as a menu to start with or one for its settings. A game
+//! describes each in a file, and this crate shows them. `docs/menus.md` has the format.
+//!
+//! It knows nothing about the game: a [`Context`] says what there is to show, and
+//! [`Menus::draw`] returns what the person did.
+
+mod check;
+mod draw;
+mod file;
+mod load;
+mod style;
+
+pub use check::{Needed, check};
+pub use file::Menu;
+pub use load::load;
+pub use settings::{Setting, Value};
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use project::ShortName;
+use render_api::TextureId;
+use requests::Request;
+use texts::Text;
+use ui::{Rect, Ui};
+
+use draw::{Painter, Run};
+use file::{Condition, Panel, Question};
+
+/// How many menus one can take its look from, each `like` the next.
+const MAX_LIKE: usize = 8;
+
+/// What menus show of the game and the program around them.
+pub trait Context {
+    fn state(&self) -> State;
+    /// `None` shows it as something that can't be changed.
+    fn setting(&self, name: &str) -> Option<Setting>;
+    /// Whether a setting goes back by itself unless the person keeps it.
+    fn is_trying_settings(&self) -> bool;
+    fn action(&self, name: &str) -> Option<Action>;
+    /// The action that gets the next key that the person presses. Menus should get no
+    /// events meanwhile.
+    fn waiting_action(&self) -> Option<&str>;
+    /// In the order to show them in.
+    fn saves(&self) -> &[Save];
+    /// How much is loaded, from 0 to 1.
+    fn loading(&self) -> f32;
+    /// A file in the folder `textures`, without its ending. `None` while it is missing.
+    /// [`Menu::pictures`] says early which ones there will be.
+    fn picture(&self, name: &str) -> Option<Picture>;
+    /// Every text of a menu, the names of actions and choices, and the times of saved games
+    /// pass through here.
+    fn translate<'a>(&'a self, text: &'a str) -> Cow<'a, str>;
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct State {
+    /// A game runs behind the menu.
+    pub is_playing: bool,
+    /// Nobody else is in it.
+    pub is_alone: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub label: String,
+    /// Such as `W` or `Space`, as the person reads it. Empty if it has none.
+    pub key: String,
+}
+
+/// Its texts can come from a stranger.
+#[derive(Clone, Debug)]
+pub struct Save {
+    pub name: ShortName,
+    pub label: String,
+    /// When it was saved, as the person reads it.
+    pub time: Text,
+    pub map: String,
+    pub picture: Option<Picture>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Picture {
+    pub texture: TextureId,
+    pub size: [u32; 2],
+}
+
+/// What a person did in a menu, for the program to carry out.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Did {
+    /// `open`, `back` and `close` only come after another one that the program has to
+    /// carry out before. They are for [`Menus::handle`] then.
+    Asked(Request),
+    Changed {
+        setting: ShortName,
+        value: Value,
+    },
+    /// Wants to give this action another key: the next one pressed.
+    ChangeKey(ShortName),
+    /// Plays a sound of the game once.
+    Heard(ShortName),
+}
+
+/// All menus of a game, and those that are open. Only the last one opened is on the
+/// screen; going back leads to the one before.
+#[derive(Default)]
+pub struct Menus {
+    menus: BTreeMap<String, Menu>,
+    open: Vec<Open>,
+    /// Nothing is behind the first one, so it can't be closed.
+    first_stays: bool,
+    /// Another screen or question is on top than in the last frame.
+    is_new: bool,
+    last_focus: Option<String>,
+}
+
+struct Open {
+    name: String,
+    focus: Option<String>,
+    /// How far down each panel is scrolled.
+    offsets: Vec<f32>,
+    asking: Option<Asking>,
+}
+
+struct Asking {
+    panel: Panel,
+    offset: f32,
+}
+
+impl Menus {
+    /// `menus` by name, without the folder and the ending.
+    pub fn new(menus: BTreeMap<String, Menu>) -> Self {
+        Self {
+            menus: with_looks(menus),
+            ..Default::default()
+        }
+    }
+
+    /// Uses these from now on, and closes what is open.
+    pub fn replace(&mut self, menus: BTreeMap<String, Menu>) {
+        self.open.clear();
+        self.menus = with_looks(menus);
+    }
+
+    pub fn is_open(&self) -> bool {
+        !self.open.is_empty()
+    }
+
+    /// Whether the menu or question on top has not been drawn yet. Until then, `ui` would
+    /// take events for what was on the screen before.
+    pub fn is_new(&self) -> bool {
+        self.is_open() && self.is_new
+    }
+
+    /// Whether the game should stand still, because an open menu wants it to. This is
+    /// only possible for someone who plays alone.
+    pub fn pauses(&self) -> bool {
+        self.all_open().any(|menu| menu.pauses)
+    }
+
+    /// The music of the last opened menu that has some: a file in the folder `music`.
+    pub fn music(&self) -> Option<&str> {
+        self.all_open()
+            .filter_map(|menu| menu.music.as_deref())
+            .last()
+    }
+
+    /// The pictures of the open menus, some maybe twice: see [`Menu::pictures`].
+    pub fn pictures(&self) -> impl Iterator<Item = &str> {
+        self.all_open().flat_map(Menu::pictures)
+    }
+
+    /// Every setting that a menu of the game shows, some maybe twice.
+    pub fn settings(&self) -> impl Iterator<Item = &ShortName> {
+        self.menus.values().flat_map(Menu::settings)
+    }
+
+    fn all_open(&self) -> impl Iterator<Item = &Menu> {
+        self.open.iter().map(|open| &self.menus[&open.name])
+    }
+
+    /// Leaves only this one open, or none. If it `stays`, people can neither close it nor
+    /// go back from it. Returns whether there is such a menu.
+    pub fn show_only(&mut self, name: Option<&str>, stays: bool) -> bool {
+        self.first_stays = stays;
+        let is_so = self.open.len() == 1 && Some(&*self.open[0].name) == name;
+        if !is_so {
+            self.open.clear();
+            self.is_new = true;
+            if let Some(name) = name {
+                self.open(name);
+            }
+        }
+        self.is_open()
+    }
+
+    /// Carries out `open`, `back` and `close`. Returns whether the request was one of
+    /// these; all others are for the program.
+    pub fn handle(&mut self, request: &Request) -> bool {
+        match request {
+            Request::Open(name) => self.open(name),
+            Request::Back | Request::Close => {
+                let least = usize::from(self.first_stays);
+                if self.open.len() <= least {
+                    return true;
+                }
+                let left = match request {
+                    Request::Back => self.open.len() - 1,
+                    _ => least,
+                };
+                self.open.truncate(left);
+            }
+            _ => return false,
+        }
+        self.is_new = true;
+        true
+    }
+
+    /// One that is open already comes back, so that menus can lead to each other in
+    /// circles.
+    fn open(&mut self, name: &str) {
+        if let Some(at) = self.open.iter().position(|open| open.name == name) {
+            self.open.truncate(at + 1);
+            return;
+        }
+        let Some(menu) = self.menus.get(name) else {
+            tracing::warn!(menu = name, "there is no such menu");
+            return;
+        };
+        self.open.push(Open {
+            name: name.into(),
+            focus: None,
+            offsets: vec![0.0; menu.panels.0.len()],
+            asking: None,
+        });
+    }
+
+    /// Draws the menu on top, if any, and returns what the person did since the last
+    /// frame. `ui` needs the events of the window while a menu is open, and none
+    /// otherwise. `screen` comes from [`Ui::begin`].
+    pub fn draw(&mut self, ui: &mut Ui, screen: Rect, context: &dyn Context) -> Vec<Did> {
+        let Some(open) = self.open.last_mut() else {
+            return Vec::new();
+        };
+        let menu = &self.menus[&open.name];
+        // No name has a space, so no other menu has ids that start like this.
+        let ids = format!("menu {} ", open.name);
+        let own_focus = |ui: &Ui| {
+            ui.focus()
+                .filter(|id| id.starts_with(&ids))
+                .map(String::from)
+        };
+        let is_answer = open.asking.is_some();
+        if self.is_new {
+            // Nobody should confirm something by accident.
+            let no = is_answer.then(|| format!("{ids}asks 2"));
+            if let Some(focus) = no.as_ref().or(open.focus.as_ref()) {
+                ui.set_focus(focus);
+            }
+            self.last_focus = None;
+            self.is_new = false;
+        } else if !is_answer {
+            open.focus = own_focus(ui);
+        }
+
+        let mut painter = Painter::new(ui, context, menu, screen);
+        painter.background();
+        painter.is_live = !is_answer;
+        for (i, (panel, offset)) in menu.panels.0.iter().zip(&mut open.offsets).enumerate() {
+            painter.panel(panel, offset, &format!("{ids}{i}"));
+        }
+        painter.is_live = true;
+        if let Some(asking) = &mut open.asking {
+            painter.panel(&asking.panel, &mut asking.offset, &format!("{ids}asks"));
+        }
+        let Painter {
+            mut did,
+            run,
+            chose,
+            ..
+        } = painter;
+
+        let focus = own_focus(ui);
+        let is_moved = self.last_focus.is_some() && focus.is_some() && self.last_focus != focus;
+        self.last_focus = focus;
+        let sound = menu.sounds.as_ref().and_then(|sounds| match chose {
+            true => sounds.choose.clone(),
+            false => sounds.moved.clone().filter(|_| is_moved),
+        });
+        did.extend(sound.map(Did::Heard));
+
+        if let Some(Run { does, question }) = run {
+            open.asking = question.map(|question| Asking {
+                panel: ask(menu, question, does.clone()),
+                offset: 0.0,
+            });
+            self.is_new |= is_answer || open.asking.is_some();
+            if open.asking.is_none() {
+                let mut is_waiting = false;
+                for request in does {
+                    if is_waiting || !self.handle(&request) {
+                        is_waiting = true;
+                        did.push(Did::Asked(request));
+                    }
+                }
+            }
+        } else if ui.is_back() {
+            if is_answer {
+                open.asking = None;
+                self.is_new = true;
+            } else if menu.escape_closes {
+                self.handle(&Request::Back);
+            }
+        }
+        did
+    }
+}
+
+/// Fills in what menus leave to those that they are `like`.
+fn with_looks(menus: BTreeMap<String, Menu>) -> BTreeMap<String, Menu> {
+    let mut whole = menus.clone();
+    for (name, menu) in &mut whole {
+        let mut like = menu.like.clone();
+        // Not forever, if they name each other in a circle.
+        for _ in 0..MAX_LIKE {
+            let Some(other) = like else { break };
+            let Some(other) = menus.get(&*other) else {
+                tracing::warn!(menu = name, like = &*other, "there is no such menu");
+                break;
+            };
+            menu.follow(other);
+            like = other.like.clone();
+        }
+    }
+    whole
+}
+
+/// The question and its two answers, as a panel like any other.
+fn ask(menu: &Menu, question: Question, does: Vec<Request>) -> Panel {
+    let Question { asks, yes, no } = question;
+    let mut look = menu.question.clone().unwrap_or_default();
+    look.fill.get_or_insert(file::Color([16, 18, 22, 255]));
+    look.with_parts([
+        file::Kind::Text(asks),
+        file::Kind::Button {
+            text: yes,
+            does,
+            question: None,
+        },
+        file::Kind::Button {
+            text: no,
+            does: Vec::new(),
+            question: None,
+        },
+    ])
+}
+
+impl Condition {
+    fn holds(&self, context: &dyn Context) -> bool {
+        let is_saved = |name: &Option<ShortName>| {
+            let mut saves = context.saves().iter();
+            saves.any(|save| name.as_ref().is_none_or(|name| save.name == *name))
+        };
+        match self {
+            Self::Playing => context.state().is_playing,
+            Self::NotPlaying => !context.state().is_playing,
+            Self::HasSave(name) => is_saved(name),
+            Self::NoSave(name) => !is_saved(name),
+            Self::TryingSettings => context.is_trying_settings(),
+            Self::Alone => context.state().is_alone,
+        }
+    }
+}
