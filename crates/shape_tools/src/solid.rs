@@ -283,6 +283,15 @@ impl Solid {
         side.expect("a shape has sides")
     }
 
+    /// What a side is called now, once for each part that it broke into. `normals` are
+    /// those of `with_corners`.
+    pub fn names_again(&self, word: &str, normals: &[DVec3]) -> Vec<String> {
+        let sides = self.sides.iter().enumerate();
+        let same = sides.filter(|(_, side)| side.word() == Some(word));
+        let names = same.filter_map(|(i, _)| name_again(word, i, normals));
+        names.collect()
+    }
+
     /// What the text has to say about the corners.
     pub fn corner_words(&self) -> String {
         let corners = self.corners.iter().map(|p| {
@@ -411,7 +420,7 @@ fn side_name(side: usize, normals: &[DVec3]) -> Option<String> {
 
 /// The word that a side has already, if that still means it and no other. Otherwise
 /// another one.
-pub fn name_again(word: &str, side: usize, normals: &[DVec3]) -> Option<String> {
+fn name_again(word: &str, side: usize, normals: &[DVec3]) -> Option<String> {
     let axis = AXES.iter().find(|(name, _)| *name == word);
     let numbers: Option<Vec<f64>> = word.split(',').map(|n| n.parse().ok()).collect();
     let way = match (axis, numbers.as_deref()) {
@@ -430,7 +439,7 @@ pub fn name_again(word: &str, side: usize, normals: &[DVec3]) -> Option<String> 
 }
 
 /// A corner of the map as it was probably written.
-fn tidy_near(p: Vec3) -> DVec3 {
+pub fn tidy_near(p: Vec3) -> DVec3 {
     let exact = p.as_dvec3();
     DVec3::select(tidy(p).as_vec3().cmpeq(p), tidy(p), exact)
 }
