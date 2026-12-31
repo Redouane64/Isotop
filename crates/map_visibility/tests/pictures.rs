@@ -10,7 +10,7 @@ use assets::{Assets, Importers};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::view::View;
 use game_shared::gait::IDLE;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use map_api::Brush;
 use maps::{Chance, KINDS};
 use render_api::{Frame, Target};
@@ -68,8 +68,15 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 let camera = camera(eye, chance.between(0.0, 6.3), chance.between(-1.5, 1.5));
                 let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
                 let reach = Vec3::new(12.0, 12.0, 4.0);
-                let movers = map.movers.iter();
-                let movers: Vec<_> = movers.map(|_| chance.point(-reach, reach)).collect();
+                // Moved, and turned around their middle as what players carry.
+                let movers = (0..map.movers.len()).map(|mover| {
+                    let (min, max) = map.mover_bounds(mover).unwrap();
+                    let middle = (min + max) / 2.0;
+                    Mat4::from_translation(middle + chance.point(-reach, reach))
+                        * Mat4::from_rotation_z(chance.between(0.0, 6.3))
+                        * Mat4::from_translation(-middle)
+                });
+                let movers: Vec<_> = movers.collect();
                 let figures = scene.pose(&figures);
                 let mut picture = |view| {
                     let draws = &scene.draws(view, &figures, &movers, Duration::ZERO);
