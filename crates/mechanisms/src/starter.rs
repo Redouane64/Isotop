@@ -5,7 +5,7 @@
 
 use crate::{newly_touched, reach_of, steps};
 use physics_api::Bounds;
-use world::{EntityId, EntityType, Error, Vec3, World};
+use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
 /// The step of something that never happens.
 const NEVER: f64 = -1.0;
@@ -16,6 +16,7 @@ pub fn button() -> EntityType {
         "Activates others when a player touches or uses it",
     ))
     .property("wait", 1.0, WAIT)
+    .unit("s", 0.5)
     .property("touch", true, "Players start it by touching it")
     .property("use", false, "Players start it with the use key")
     .state("touched", false, "A player touches it")
@@ -37,8 +38,13 @@ pub fn trigger() -> EntityType {
         "Activates others when a player enters an area that nobody is in",
     ))
     .property("min", Vec3::ZERO, "The lowest corner of the area")
+    .unit("m", 0.25)
+    .means(Meaning::Place)
     .property("max", Vec3::ZERO, "The highest corner of the area")
+    .unit("m", 0.25)
+    .means(Meaning::Place)
     .property("wait", 1.0, WAIT)
+    .unit("s", 0.5)
     .state("touched", false, "A player is in the area")
     .logic(|world, id| {
         let (min, max) = (world.get(id, "min")?, world.get(id, "max")?);
@@ -53,6 +59,7 @@ pub fn relay() -> EntityType {
         "Activates others some time after something activates it",
     ))
     .property("wait", 0.0, WAIT)
+    .unit("s", 0.5)
     .activatable()
     .logic(|world, id| {
         let activated = world.take_activation(id)?;
@@ -66,6 +73,8 @@ fn starter(entity_type: EntityType) -> EntityType {
     entity_type
         .links("target", "What it activates")
         .property("delay", 0.0, "Seconds until it does")
+        .unit("s", 0.25)
+        .range(0.0, None)
         .state("ready", 0.0, "The step from which it works again")
         .state("due", NEVER, "The step at which it activates others")
 }

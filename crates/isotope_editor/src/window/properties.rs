@@ -20,7 +20,7 @@ use ui_egui::egui::{
     self, CursorIcon, Id, Key, Label, PopupCloseBehavior, Response, RichText, ScrollArea, Sense,
     TextEdit,
 };
-use world::{EntityTypes, Error, Property, Role, Value};
+use world::{Allows, EntityTypes, Error, Property, Role, Value};
 
 const COMMAND: &str = "edit-map";
 /// How often to start again because the map changes at the same moment.
@@ -94,6 +94,7 @@ fn settings(types: &EntityTypes, type_name: &str) -> Vec<Property> {
         description: "What shapes, links and scripts call it".into(),
         default: "".into(),
         role: Role::Setting,
+        allows: Allows::default(),
     };
     let own = types.get(type_name).map_or(&[][..], |t| t.properties());
     let own = own.iter().filter(|p| p.role != Role::State).cloned();

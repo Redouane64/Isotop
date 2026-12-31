@@ -44,6 +44,7 @@
 //! # Ok::<(), world::Error>(())
 //! ```
 
+mod allows;
 mod asks;
 mod body;
 mod effect;
@@ -66,6 +67,7 @@ mod value;
 mod weapons;
 mod world;
 
+pub use allows::{Allows, Choice, Meaning};
 pub use asks::Ask;
 pub use body::Body;
 pub use effect::{Effect, EffectKind};

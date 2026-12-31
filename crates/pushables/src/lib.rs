@@ -71,14 +71,18 @@ fn pushable() -> EntityType {
     .property(
         "speed",
         2.5,
-        "How fast a player pushes it, in metres a second",
+        "How fast a player pushes it",
     )
+    .unit("m/s", 0.25)
+    .range(0.0, None)
     .property(
         "carry",
         false,
         "Players pick it up with the use key instead of pulling it. It must be at most 0.8 metres in each direction",
     )
-    .property("throw", 8.0, "How fast it flies when thrown, in metres a second")
+    .property("throw", 8.0, "How fast it flies when thrown")
+    .unit("m/s", 0.5)
+    .range(0.0, None)
     .property("floats", true, "It floats in water")
     .property("use", true, "Players see that they can use it")
     .state("velocity", Vec3::ZERO, "In metres a second, relative to what it stands on")

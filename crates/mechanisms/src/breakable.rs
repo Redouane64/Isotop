@@ -11,11 +11,14 @@ pub fn breakable() -> EntityType {
     )
     .property("touch", false, "Players break it by touching it")
     .property("shot", true, "Weapons and explosions break it")
-    .property(
-        "pieces",
-        "",
-        "What it breaks into: wood, glass, metal or stone. As its materials say unless given",
-    )
+    .property("pieces", "", "What it breaks into, and how that sounds")
+    .choices(&[
+        ("", "As its materials say"),
+        ("wood", "Boards and splinters"),
+        ("glass", "Shards"),
+        ("metal", "Sheets of metal"),
+        ("stone", "Lumps of stone"),
+    ])
     .links("target", "What breaking it activates")
     .state("touched", false, "A player touches it")
     .needs_shapes()

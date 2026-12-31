@@ -5,7 +5,7 @@
 
 use crate::{NOTICE, newly_touched, reach_of, seconds_to_steps, steps};
 use physics_api::Motion;
-use world::{EntityId, EntityType, Error, Vec3, World};
+use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
 pub fn door() -> EntityType {
     slider(
@@ -31,13 +31,18 @@ pub fn lift() -> EntityType {
 
 fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
     entity_type
-        .property("move", way, "How far it goes, in metres")
-        .property("speed", 2.0, "Metres per second")
+        .property("move", way, "How far it goes, and which way")
+        .unit("m", 0.25)
+        .means(Meaning::Way)
+        .property("speed", 2.0, "How fast it goes")
+        .unit("m/s", 0.5)
+        .range(0.0, 36.0)
         .property(
             "wait",
             3.0,
             "Seconds until it returns. If negative, it stays until it is activated again",
         )
+        .unit("s", 0.5)
         .property(
             "starts_away",
             false,

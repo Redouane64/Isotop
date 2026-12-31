@@ -9,7 +9,7 @@ use std::{
 };
 use world::{
     EntityId, EntityType, EntityTypes, Error, MAX_ENTITIES, MAX_LINKED, MAX_WARNINGS, MapEntity,
-    PlayerId, Value, Vec3, World,
+    Meaning, PlayerId, Value, Vec3, World,
 };
 
 fn world(types: impl IntoIterator<Item = EntityType>) -> World {
@@ -103,11 +103,56 @@ fn mistakes_in_a_type_are_refused() {
             "two properties",
         ),
         (new("a").property("x", f64::INFINITY, ""), "not finite"),
+        (
+            new("a").property("x", "c", "").choices(&[("b", "")]),
+            "none of its choices",
+        ),
+        (
+            new("a").property("x", 1.0, "").choices(&[("1", "")]),
+            "only a text",
+        ),
+        (new("a").property("x", 1.0, "").range(2.0, None), "outside"),
+        (new("a").property("x", 1.0, "").unit("m", 0.0), "step"),
+        (new("a").property("x", "", "").range(0.0, 1.0), "no range"),
+        (
+            new("a").property("x", 1.0, "").means(Meaning::Color),
+            "another kind",
+        ),
     ] {
         let error = types.register(bad).unwrap_err().to_string();
         assert!(error.contains(reason), "{error}");
     }
     assert_eq!(types.iter().count(), 1);
+}
+
+#[test]
+fn a_property_says_what_it_allows() {
+    let entity_type = EntityType::new("crate", "Breaks")
+        .property("pieces", "", "What it breaks into")
+        .choices(&[("", "As it looks"), ("wood", "Boards")])
+        .property("way", Vec3::ZERO, "Where it goes")
+        .range(-10.0, 10.0)
+        .unit("m", 0.25)
+        .means(Meaning::Way)
+        .with_icon("box")
+        .with_script("scripts/crate.luau");
+    let [pieces, _] = entity_type.properties() else {
+        panic!("not two");
+    };
+    assert_eq!(pieces.value("wood"), Ok("wood".into()));
+    assert_eq!(pieces.value(""), Ok("".into()));
+    let error = pieces.value("Wood").unwrap_err().to_string();
+    assert_eq!(error, r#""pieces" needs one of "", "wood", not "Wood""#);
+    let json = serde_json::to_value(&entity_type).unwrap();
+    assert_eq!(
+        json["properties"][1]["allows"],
+        serde_json::json!({
+            "unit": "m", "min": -10.0, "max": 10.0, "step": 0.25, "meaning": "way",
+        })
+    );
+    assert_eq!(json["script"], "scripts/crate.luau");
+    let mut types = EntityTypes::default();
+    types.register(entity_type).unwrap();
 }
 
 #[test]

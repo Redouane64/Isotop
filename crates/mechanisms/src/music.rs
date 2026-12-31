@@ -3,7 +3,7 @@
 
 //! What players hear behind everything else.
 
-use world::{EntityType, Error, Track};
+use world::{EntityType, Error, Meaning, Track};
 
 pub fn music() -> EntityType {
     EntityType::new(
@@ -15,6 +15,7 @@ pub fn music() -> EntityType {
         "theme",
         "The file in the folder `music`, without its ending",
     )
+    .means(Meaning::Music)
     .property("on", true, "Whether it plays")
     .state("playing", "", "The track that it plays")
     .activatable()
