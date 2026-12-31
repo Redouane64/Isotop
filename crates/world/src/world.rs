@@ -17,6 +17,8 @@ use std::{
     time::Duration,
 };
 
+mod saving;
+
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
 
@@ -46,6 +48,47 @@ pub(crate) struct Entity {
     /// Another entity changed a property since its logic asked.
     pub(crate) changed: bool,
     pub(crate) noticed: Noticed,
+}
+
+impl Entity {
+    /// Without a name, and with default properties.
+    fn new(type_index: usize, entity_type: &EntityType, order: u64) -> Self {
+        let properties = entity_type.properties().iter();
+        Self {
+            type_index,
+            name: String::new(),
+            values: properties.map(|p| p.default.clone()).collect(),
+            body: None,
+            order,
+            failing: false,
+            activated: false,
+            pressed: false,
+            released: false,
+            holders: 0,
+            user: None,
+            blocked: false,
+            changed: false,
+            noticed: Noticed::default(),
+        }
+    }
+
+    /// Writes the property at this place in the list of its type.
+    fn write(&mut self, place: usize, property: &str, value: Value) -> Result<(), Error> {
+        let current = &mut self.values[place];
+        if std::mem::discriminant(current) != std::mem::discriminant(&value) {
+            return Err(Error::WrongKind {
+                property: property.into(),
+                holds: current.kind(),
+            });
+        }
+        if !value.is_finite() {
+            return Err(Error::NotFinite {
+                property: property.into(),
+            });
+        }
+        *current = value;
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -141,23 +184,8 @@ impl World {
             index,
             generation: slot.generation,
         };
-        let properties = self.types.list[type_index].properties();
-        slot.entity = Some(Entity {
-            type_index,
-            name: String::new(),
-            values: properties.iter().map(|p| p.default.clone()).collect(),
-            body: None,
-            order: self.next_order,
-            failing: false,
-            activated: false,
-            pressed: false,
-            released: false,
-            holders: 0,
-            user: None,
-            blocked: false,
-            changed: false,
-            noticed: Noticed::default(),
-        });
+        let entity_type = &self.types.list[type_index];
+        slot.entity = Some(Entity::new(type_index, entity_type, self.next_order));
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
         Ok(id)
@@ -281,20 +309,7 @@ impl World {
         let value = value.into();
         let entity = entity_mut(&mut self.slots, id)?;
         let index = self.types.list[entity.type_index].index_of(property)?;
-        let current = &mut entity.values[index];
-        if std::mem::discriminant(current) != std::mem::discriminant(&value) {
-            return Err(Error::WrongKind {
-                property: property.into(),
-                holds: current.kind(),
-            });
-        }
-        if !value.is_finite() {
-            return Err(Error::NotFinite {
-                property: property.into(),
-            });
-        }
-        *current = value;
-        Ok(())
+        entity.write(index, property, value)
     }
 
     pub fn body(&self, id: EntityId) -> Result<&Body, Error> {

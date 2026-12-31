@@ -58,6 +58,8 @@ pub enum Error {
     TooManyEntities,
     /// Entities start each other so often that the rest has to be left out.
     TooManyActivations,
+    /// Bytes for [`World::restore`](crate::World::restore) are not what a world saved.
+    BadSave(&'static str),
     /// The logic of an entity gave up, for a reason of its own.
     Logic(String),
 }
@@ -139,6 +141,7 @@ impl fmt::Display for Error {
             Self::TooManyActivations => {
                 write!(f, "too many entities are activated at the same time")
             }
+            Self::BadSave(why) => write!(f, "can't restore a saved world: {why}"),
             Self::Logic(reason) => f.write_str(reason),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }
