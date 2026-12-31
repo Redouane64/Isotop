@@ -9,7 +9,7 @@ use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
-use crate::pieces::{Kind, Pieces};
+use crate::pieces::{Kind, Paint, Pieces};
 use crate::props::ShownProps;
 use crate::shapes::Shapes;
 use crate::sky::Backdrop;
@@ -449,8 +449,8 @@ impl Scene {
         Statistics {
             areas,
             visible_areas: visible.map_or(areas, Areas::count),
-            triangles: parts + self.props.triangles(|_| true),
-            drawn_triangles: drawn + self.props.triangles(may_show),
+            triangles: parts + self.props.triangles(movers, |_| true),
+            drawn_triangles: drawn + self.props.triangles(movers, may_show),
         }
     }
 
@@ -585,7 +585,7 @@ impl Scene {
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(may_show));
+        draws.extend(self.props.draws(movers, &self.air, may_show));
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
@@ -697,6 +697,21 @@ impl Scene {
         draws
     }
 
+    /// What broken pieces show, with the picture of a surface of the map.
+    fn piece_paint(&self, paint: Paint) -> Option<(TextureId, Transparency, Option<&Texture>)> {
+        match paint {
+            Paint::Texture(texture) => {
+                let (surface, albedo) = self.surfaces.get(texture)?;
+                let look = transparency(surface.material.get().transparency);
+                Some((*albedo, look, Some(surface.texture.get())))
+            }
+            Paint::Model(model) => {
+                let (albedo, look) = self.props.paint(model)?;
+                Some((albedo, look, None))
+            }
+        }
+    }
+
     /// The broken pieces, to draw together with `draws`, which describes `view`.
     pub fn piece_draws(&self, view: Option<&View>, pieces: &Pieces) -> Vec<Draw<'static>> {
         let visible = view.and_then(|view| self.visible(view.eye));
@@ -707,18 +722,18 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, bounds)) {
                 continue;
             }
-            let Some((surface, albedo)) = self.surfaces.get(piece.texture()) else {
+            let Some((albedo, transparency, picture)) = self.piece_paint(piece.paint()) else {
                 continue;
             };
             let mut light = self.light(at);
             let (albedo, transparency) = match piece.kind() {
                 Kind::Glass => {
-                    let tint = tint(surface.texture.get());
+                    let tint = picture.map_or(Vec3::ONE, tint);
                     light.shadow *= tint;
                     light.direct *= tint;
                     (self.shapes.shard, Transparency::Blended)
                 }
-                _ => (*albedo, transparency(surface.material.get().transparency)),
+                _ => (albedo, transparency),
             };
             draws.push(Draw {
                 mesh: self.shapes.mesh(piece),

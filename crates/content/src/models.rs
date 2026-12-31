@@ -28,8 +28,7 @@ pub fn place_models(map: &mut Map, assets: &Assets, name: &str) -> Vec<project::
     let mut shapes: BTreeMap<String, Option<Shape>> = BTreeMap::new();
     let mut problems = Vec::new();
     let mut has_too_many = false;
-    // Those of an entity are not here yet, because nothing moves them.
-    for model in map.models.iter_mut().filter(|model| model.mover.is_none()) {
+    for model in &mut map.models {
         let mut tell = |line, mistake: Mistake| {
             problems.push(project::Error {
                 file: name.into(),

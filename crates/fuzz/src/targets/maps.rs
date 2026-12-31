@@ -859,7 +859,8 @@ fn check_map(map: &Map) {
     assert!(brushes().count() <= MAX_BRUSHES && map.lights.len() <= MAX_LIGHTS);
     assert!(map.movers.len() <= MAX_MOVERS);
     for (i, mover) in map.movers.iter().enumerate() {
-        assert!(mover.entity < map.entities.len() && !mover.brushes.is_empty());
+        assert!(mover.entity < map.entities.len());
+        assert!(!mover.brushes.is_empty() || map.models_of(i).next().is_some());
         assert!(map.movers[..i].iter().all(|m| m.entity != mover.entity));
     }
     assert!((1..=MAX_SPAWNS).contains(&map.spawns.len()));

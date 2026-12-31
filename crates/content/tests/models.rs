@@ -90,8 +90,11 @@ fn models_get_what_their_file_shows_and_what_is_solid() {
     assert!(open.brushes.is_empty() && solid.brushes.len() == 1);
     let shapes = [open, solid].map(|model| model.shape.as_ref().unwrap());
     assert!(std::sync::Arc::ptr_eq(shapes[0], shapes[1]), "loaded once");
-    // Nothing moves those of entities yet.
-    assert!(moved.shape.is_none() && moved.brushes.is_empty());
+    assert!(moved.shape.is_some() && moved.brushes.len() == 1);
+    assert_eq!(
+        map.mover_bounds(0),
+        Some((Vec3::new(4.5, 4.5, 0.0), Vec3::new(5.5, 5.5, 1.0)))
+    );
 }
 
 #[test]
@@ -197,6 +200,8 @@ fn the_checksum_counts_what_players_bump_into() {
     let folder = parent.join("game");
     let plain = START.to_string();
     let placed = format!("{START}model box at 3 0 0\nmodel gone at 5 0 0");
+    let moved = format!("{START}entity door name hall\nmodel box at 3 0 0 entity hall");
+    std::fs::write(folder.join("maps/moved.map"), &moved).unwrap();
     std::fs::write(folder.join("maps/plain.map"), &plain).unwrap();
     std::fs::write(folder.join("maps/placed.map"), &placed).unwrap();
     let project = Some(project::open(&folder, &[]).unwrap());
@@ -213,9 +218,12 @@ fn the_checksum_counts_what_players_bump_into() {
         load(&assets(FILES), "maps/placed.map").checksum
     );
     let others: [&[(&str, &[u8])]; 2] = [&[], &[("models/box.glb", b"glass")]];
-    for files in others {
-        let theirs = load(&assets(files), "maps/placed.map");
-        assert_ne!(loaded.checksum, theirs.checksum);
+    for name in ["maps/placed.map", "maps/moved.map"] {
+        let loaded = load(&ours, name);
+        for files in others {
+            let theirs = load(&assets(files), name);
+            assert_ne!(loaded.checksum, theirs.checksum, "{name}");
+        }
     }
     std::fs::remove_dir_all(parent).unwrap();
 }

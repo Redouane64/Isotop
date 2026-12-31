@@ -229,8 +229,7 @@ fn a_model_behind_a_wall_is_not_drawn() {
             3,
             2,
         ),
-        // Nothing moves those of entities yet.
-        ("model block at 2 0 0 entity a\nentity a name a", 0, 0),
+        ("model block at 2 0 0 entity a\nentity a name a", 1, 1),
     ] {
         let scene = studio.scene(models);
         let expected = Statistics {
@@ -240,6 +239,47 @@ fn a_model_behind_a_wall_is_not_drawn() {
         };
         assert_eq!(count(&scene), expected, "{models}");
     }
+}
+
+#[test]
+fn a_model_of_an_entity_shows_where_that_is_now_in_the_light_there() {
+    let mut studio = Studio::new("moved");
+    studio.write("block.glb", block(Vec3::ONE, [255; 4]));
+    // The lamp is only in the first room.
+    let map = "light at 0 3 1 color 255 255 255 brightness 60 radius 9
+entity a name a
+entity b name b
+model block at 9 -1 0 entity b";
+    let scene = studio.scene(map);
+    let shown = |view: Option<&View>, movers: &[Vec3]| {
+        let draws = scene.draws(view, &[], movers, Duration::ZERO);
+        let models = draws.iter().filter_map(|draw| match draw.material {
+            Material::Model { light, .. } => {
+                let sum = (light.direct + light.shadow).element_sum();
+                Some((draw.transform.w_axis.truncate(), sum))
+            }
+            _ => None,
+        });
+        models.collect::<Vec<_>>()
+    };
+    let view = view();
+    let triangles = |movers: &[Vec3]| scene.statistics(&view, movers).drawn_triangles;
+    // Hidden at first, and then in front of the eye.
+    let [(home, dark)] = shown(None, &[])[..] else {
+        panic!("not one model");
+    };
+    assert_eq!(home, vec3(9.0, -1.0, 0.0));
+    assert!(shown(Some(&view), &[]).is_empty());
+    let movers = [vec3(-9.0, 0.0, 0.0)];
+    let [(place, lit)] = shown(Some(&view), &movers)[..] else {
+        panic!("not one model");
+    };
+    assert_eq!(place, vec3(0.0, -1.0, 0.0));
+    assert!(lit > 1.5 * dark, "{lit} {dark}");
+    assert_eq!(triangles(&movers), triangles(&[]) + BLOCK);
+    let gone = [physics_api::Motion::gone().end()];
+    assert!(shown(Some(&view), &gone).is_empty());
+    assert_eq!(triangles(&gone), triangles(&[]));
 }
 
 #[test]
