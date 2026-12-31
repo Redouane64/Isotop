@@ -4,12 +4,14 @@
 //! The window: a map in 3D that follows every change of its file, whoever makes
 //! it. `docs/editor.md` explains it to people.
 
+mod acts;
 mod bars;
 mod docking;
 mod flat;
 mod follow;
 mod links;
 mod look;
+mod menus;
 mod pictures;
 mod play_menu;
 mod properties;
@@ -32,6 +34,7 @@ use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map, Mover};
 use mcp::Question;
+use menus::Menus;
 use modules::Registry;
 use physics_api::PlayerState;
 use pictures::Pictures;
@@ -52,7 +55,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use tool::{Hand, Sight};
 use ui_egui::Egui;
-use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
+use ui_egui::egui::containers::menu::MenuConfig;
 use ui_egui::egui::{
     self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
     Stroke, TextEdit,
@@ -68,6 +71,8 @@ const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
 /// Tries out the map.
 const PLAY_KEY: Key = Key::Function(5);
+/// Opens the menus, as Alt does by itself.
+const MENU_KEY: Key = Key::Function(10);
 
 pub struct Editor {
     commands: Commands,
@@ -111,6 +116,8 @@ pub struct Editor {
     /// What agents can use, and where the secret is shown.
     assemble: Assemble,
     terminal: fn() -> Box<dyn Write>,
+    /// Alt is held, and nothing else happened since.
+    is_alt_alone: bool,
     /// Another window was in front, and no click has brought this one back yet.
     is_away: bool,
     /// This program, which can also play.
@@ -173,6 +180,7 @@ struct Shown {
     /// Whether someone tries out a map.
     is_playing: bool,
     play_menu: PlayMenu,
+    menus: Menus,
     pictures: Pictures,
 }
 
@@ -206,12 +214,16 @@ enum Ask {
     /// A command that needs only the name of the map.
     Run(&'static str),
     RunWith(Request),
+    /// The menu entry of a module, by its number.
+    OfModule(usize),
     Open(String),
     ListProjects,
     OpenProject(String),
     CreateProject,
     LookAt(Bounds),
     StopLight,
+    Show2dViews(bool),
+    ResetLayout,
     LetAgentsConnect(bool),
 }
 
@@ -339,6 +351,7 @@ impl Editor {
                 agents: NO_AGENTS,
                 is_playing: false,
                 play_menu: PlayMenu::default(),
+                menus: Menus::default(),
                 pictures: Pictures::default(),
             },
             scene: None,
@@ -347,6 +360,7 @@ impl Editor {
             agents: None,
             assemble: || modules::assemble(crate::MODULES),
             terminal: || Box::new(io::stdout()),
+            is_alt_alone: false,
             is_away: false,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
@@ -368,7 +382,7 @@ impl Editor {
         self.trial.is_some()
     }
 
-    /// How the next game is played, as the menu beside Play says it.
+    /// How the next game is played, as the button for it says.
     pub fn plays_with(&self) -> String {
         self.shown.play_menu.title()
     }
@@ -377,6 +391,17 @@ impl Editor {
     pub fn is_asking(&self) -> bool {
         let agents = self.agents.as_ref();
         agents.is_some_and(|agents| agents.asked.is_some())
+    }
+
+    /// Remembers where everything is on the screen from now on, for tests.
+    pub fn watch_places(&mut self) {
+        self.egui.watch_places();
+    }
+
+    /// Where a button, field or text was in the last frame, for tests. An error if there is
+    /// none, or more than one.
+    pub fn place_of(&self, text: &str) -> Result<[f32; 2], String> {
+        self.egui.place_of(text)
     }
 
     /// What went wrong last, as the bottom of the window says it.
@@ -753,6 +778,11 @@ impl Editor {
                 self.run(command, input);
             }
             Ask::RunWith(Request { command, input }) => self.run(&command, input),
+            Ask::OfModule(entry) => {
+                let entry = &self.added.menu.0[entry];
+                let Request { command, input } = (entry.request)(&self.shown.open());
+                self.run(&command, input);
+            }
             Ask::Open(name) => {
                 self.work = None;
                 self.last = None;
@@ -793,13 +823,25 @@ impl Editor {
                 self.shown.percent = None;
                 self.shown.preparing = Some("Stopped before the final light");
             }
+            Ask::Show2dViews(wanted) => self.docking.has_2d_views = wanted,
+            Ask::ResetLayout => self.docking.reset(),
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
         }
         Ok(())
     }
 
+    fn toggle_menus(&mut self) {
+        if self.shown.project.is_some() {
+            self.shown.menus.toggle();
+        }
+    }
+
     fn look_around(&mut self, window: &mut dyn Window, looking: bool) {
         self.look.is_on = looking;
+        if looking {
+            // Its keys would go to both.
+            self.shown.menus.close();
+        }
         // Shortcuts still need it.
         self.held.retain(|key| *key == Key::Shift);
         window.capture_mouse(looking);
@@ -816,7 +858,28 @@ impl App for Editor {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        let was_alt_alone = self.is_alt_alone;
+        self.is_alt_alone &= matches!(event, Event::PointerMoved { .. } | Event::MouseMoved { .. });
         match event {
+            Event::Key {
+                key: Key::Alt,
+                pressed: true,
+            } => self.is_alt_alone = !self.look.is_on,
+            Event::Key {
+                key: Key::Alt,
+                pressed: false,
+            } if was_alt_alone => self.toggle_menus(),
+            Event::Key {
+                key: MENU_KEY,
+                pressed: true,
+            } if !self.look.is_on => self.toggle_menus(),
+            // They have all keys while one is open.
+            Event::Key { pressed: true, key } if self.shown.menus.is_open() => {
+                if matches!(key, Key::Shift | Key::Control) {
+                    self.held.insert(key);
+                }
+            }
+            Event::Shortcut(_) if self.shown.menus.is_open() => {}
             Event::Resized { width, height } => {
                 self.size = [width, height];
                 if let Some(renderer) = &mut self.renderer {
@@ -1096,30 +1159,38 @@ impl Shown {
         Panel::bottom("state").show(ui, |ui| self.errors(ui));
         CentralPanel::default().show(ui, |ui| {
             ui.heading("Projects");
-            asks.extend(self.choose_project(ui));
+            self.projects(ui, asks);
+            ui.separator();
+            ui.label("New project");
+            self.new_project(ui, asks);
         });
     }
 
-    /// The projects, and the form to make one.
-    fn choose_project(&mut self, ui: &mut egui::Ui) -> Option<Ask> {
-        let mut ask = None;
+    /// The list, to open one.
+    fn projects(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         let list = ScrollArea::vertical().max_height(300.0);
         list.show(ui, |ui| {
             for name in &self.projects {
                 let is_open = Some(name) == self.project.as_ref();
-                if ui.selectable_label(is_open, name).clicked() && !is_open {
-                    ask = Some(Ask::OpenProject(name.clone()));
+                if choice(ui, is_open, name) && !is_open {
+                    asks.push(Ask::OpenProject(name.clone()));
                 }
             }
         });
-        ui.separator();
-        ui.label("New project");
-        ui.add(TextEdit::singleline(&mut self.new_folder).hint_text("Folder"));
-        ui.add(TextEdit::singleline(&mut self.new_author).hint_text("Who makes it"));
-        if ui.button("Create").clicked() {
-            ask = Some(Ask::CreateProject);
+    }
+
+    /// The form to make one.
+    fn new_project(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        let folder = TextEdit::singleline(&mut self.new_folder).hint_text("Folder");
+        ui.add(folder)
+            .on_hover_text("The name of its folder, next to the other projects");
+        let author = TextEdit::singleline(&mut self.new_author).hint_text("Who makes it");
+        ui.add(author)
+            .on_hover_text("The name that its license and its settings give");
+        let button = ui.button("Create");
+        if button.on_hover_text("Makes it and opens it").clicked() {
+            asks.push(Ask::CreateProject);
         }
-        ask
     }
 
     /// What is inside of a panel that people can move.
@@ -1141,8 +1212,8 @@ impl Shown {
 
     fn maps(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         for name in &self.maps {
-            let clicked = ui.selectable_label(*name == self.name, name).clicked();
-            if clicked && *name != self.name {
+            let is_open = *name == self.name;
+            if choice(ui, is_open, name) && !is_open {
                 asks.push(Ask::Open(name.clone()));
             }
         }
@@ -1199,6 +1270,16 @@ impl Shown {
             asks.push(Ask::LookAt(mover.bounds()));
         }
     }
+}
+
+/// A line of a list. Returns whether someone clicked it.
+fn choice(ui: &mut egui::Ui, is_open: bool, name: &str) -> bool {
+    let line = ui.selectable_label(is_open, name);
+    if line.gained_focus() {
+        // The arrow keys also go to lines that can't be seen yet.
+        line.scroll_to_me(None);
+    }
+    line.clicked()
 }
 
 /// Any change of a script gives another one.

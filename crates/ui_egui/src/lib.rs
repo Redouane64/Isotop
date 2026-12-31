@@ -34,6 +34,8 @@ pub struct Egui {
     /// The pictures of egui, whole, because renderers can't change part of one.
     pictures: HashMap<Picture, (ColorImage, Option<TextureId>)>,
     overlay: Overlay,
+    /// The texts of the last frame with their places in pixels, if someone watches them.
+    places: Vec<(String, Rect)>,
 }
 
 impl Default for Egui {
@@ -58,6 +60,7 @@ impl Default for Egui {
             due: None,
             pictures: HashMap::new(),
             overlay: Overlay::default(),
+            places: Vec::new(),
         }
     }
 }
@@ -140,6 +143,25 @@ impl Egui {
         self.context.text_edit_focused()
     }
 
+    /// Remembers from now on where every widget is, for tests.
+    pub fn watch_places(&self) {
+        self.context.enable_accesskit();
+    }
+
+    /// The middle of the widget with this text, or this hint in an empty field, in pixels.
+    /// An error if there is none, or more than one.
+    pub fn place_of(&self, text: &str) -> Result<[f32; 2], String> {
+        let mut found = self.places.iter().filter(|(other, _)| other == text);
+        match (found.next(), found.next()) {
+            (Some((_, place)), None) => Ok(place.center().into()),
+            (None, _) => {
+                let texts: Vec<_> = self.places.iter().map(|(other, _)| other).collect();
+                Err(format!("no {text:?} among {texts:?}"))
+            }
+            _ => Err(format!("more than one {text:?}")),
+        }
+    }
+
     /// How long the last frame can stay, unless there are events. None if forever.
     pub fn rest(&self, now: Duration) -> Option<Duration> {
         Some(self.due?.saturating_sub(now))
@@ -176,6 +198,19 @@ impl Egui {
         let window = input.viewports.entry(ViewportId::ROOT).or_default();
         window.native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, content);
+        self.places =
+            output
+                .platform_output
+                .accesskit_update
+                .take()
+                .map_or_else(Vec::new, |tree| {
+                    let nodes = tree.nodes.iter();
+                    nodes
+                        .filter_map(|(_, node)| {
+                            Some((text_of(node)?, place(node.bounds()?, scale)))
+                        })
+                        .collect()
+                });
         let window = output.viewport_output.get(&ViewportId::ROOT);
         self.due = window.and_then(|window| now.checked_add(window.repaint_delay));
         let mut changes = std::mem::take(&mut output.textures_delta);
@@ -268,6 +303,21 @@ impl Egui {
             });
         }
     }
+}
+
+fn text_of(node: &egui::accesskit::Node) -> Option<String> {
+    // A part of a text that is there too.
+    if node.role() == egui::accesskit::Role::TextRun {
+        return None;
+    }
+    // The label of a field can be its tooltip.
+    let hint = node.placeholder().filter(|hint| !hint.is_empty());
+    hint.or(node.label()).or(node.value()).map(String::from)
+}
+
+fn place(bounds: egui::accesskit::Rect, scale: f32) -> Rect {
+    let at = |x: f64, y: f64| pos2(x as f32, y as f32) * scale;
+    Rect::from_min_max(at(bounds.x0, bounds.y0), at(bounds.x1, bounds.y1))
 }
 
 fn translated(key: Key) -> Option<egui::Key> {

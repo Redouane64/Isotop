@@ -4,7 +4,10 @@
 //! A module that only this test has adds a panel, a menu entry and a tool to the
 //! window.
 
+mod editor;
+
 use commands::Call;
+use editor::{aim, menu, save};
 use editor_api::{
     Action, At, Line, MenuEntries, MenuEntry, Mouse, Open, Panel, Panels, Request, Tool, Tools,
     egui,
@@ -46,7 +49,9 @@ impl Module for SampleModule {
         };
         registry.slot::<Panels>().0.push(Box::new(panel));
         registry.slot::<MenuEntries>().0.push(MenuEntry {
-            name: "Add a box".into(),
+            menu: "Edit".into(),
+            name: "Add a crate".into(),
+            hint: "Puts one on the floor".into(),
             request: Box::new(|open| add(open, BOX.into())),
         });
         let tool = BoxTool { corners: None };
@@ -159,7 +164,7 @@ impl<F: FnMut(u32, &mut Editor)> App for Watched<F> {
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
         self.has_news = true;
-        self.editor.event(window, event)
+        self.editor.event(window, aim(&self.editor, event))
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
@@ -245,14 +250,16 @@ fn run(
         };
         at(frame, &mut picture, &fs::read_to_string(&map).unwrap());
     };
-    let editor = Editor::open(
+    let mut editor = Editor::open(
         &mut registry,
         commands,
         Some("game".into()),
         folder.0.clone(),
-    );
+    )
+    .unwrap();
+    editor.watch_places();
     let mut watched = Watched {
-        editor: editor.unwrap(),
+        editor,
         frame: 0,
         has_news: false,
         at,
@@ -274,9 +281,7 @@ fn run(
 #[test]
 fn a_module_adds_a_panel_whose_button_runs_a_command() {
     let mut events = Vec::new();
-    events.extend(click(10, 596.0, 14.0));
-    // The last of the list, after those of the window itself.
-    events.extend(click(15, 590.0, 120.0));
+    events.extend(menu(10, "View", "Sample"));
     events.extend(click(30, 1120.0, 122.0));
     events.extend(click(50, 1120.0, 156.0));
     // Where people write, Ctrl+Z is not for the map.
@@ -303,14 +308,13 @@ fn a_module_adds_a_panel_whose_button_runs_a_command() {
 }
 
 #[test]
-fn a_menu_entry_of_a_module_runs_a_command() {
-    let mut events = click(10, 660.0, 14.0).to_vec();
-    events.extend(click(20, 660.0, 42.0));
+fn an_entry_of_a_module_is_in_the_menu_that_it_names() {
+    let events = menu(10, "Edit", "Add a crate");
     run("menu", 40, events, |frame, picture, map| {
-        if [19, 39].contains(&frame) {
+        if [15, 39].contains(&frame) {
             picture();
         }
-        assert_eq!(map.contains(BOX), frame > 22, "frame {frame}");
+        assert_eq!(map.contains(BOX), frame > 16, "frame {frame}");
     });
 }
 
@@ -338,7 +342,7 @@ fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
     events.extend(drag(5, [600.0, 500.0], [900.0, 600.0]));
     events.extend(click(15, TOOL[0], TOOL[1]));
     events.extend(drag(20, [600.0, 500.0], [900.0, 600.0]));
-    events.extend(click(40, 1262.0, 14.0));
+    events.extend(menu(40, "View", "2D views"));
     events.extend(drag(50, ABOVE[0], ABOVE[1]));
     // Put away again, the button moves the view.
     events.extend(click(70, TOOL[0], TOOL[1]));
@@ -388,12 +392,4 @@ fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
     );
     assert_eq!(maps[5], maps[6]);
     assert_ne!(pictures[5].rgba, pictures[6].rgba);
-}
-
-fn save(image: &Image, path: &str) {
-    let file = fs::File::create(path).unwrap();
-    let mut encoder = png::Encoder::new(file, image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&image.rgba).unwrap();
 }

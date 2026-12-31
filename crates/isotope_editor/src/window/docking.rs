@@ -88,23 +88,24 @@ impl Docking {
         }
     }
 
-    pub fn menu(&mut self, ui: &mut Ui) {
-        ui.menu_button("Panels", |ui| {
-            for (name, pane) in &self.panels {
-                let Some(id) = self.tree.tiles.find_pane(pane) else {
-                    continue;
-                };
-                let mut is_open = self.tree.is_visible(id);
-                if ui.checkbox(&mut is_open, name).changed() {
-                    self.tree.set_visible(id, is_open);
-                    self.tree.make_active(|tile, _| is_open && tile == id);
-                }
+    /// One line for each panel, which opens or closes it.
+    pub fn panels(&mut self, ui: &mut Ui) {
+        for (name, pane) in &self.panels {
+            let Some(id) = self.tree.tiles.find_pane(pane) else {
+                continue;
+            };
+            let mut is_open = self.tree.is_visible(id);
+            let line = ui.checkbox(&mut is_open, name);
+            if line.on_hover_text("Opens or closes this panel").changed() {
+                self.tree.set_visible(id, is_open);
+                self.tree.make_active(|tile, _| is_open && tile == id);
+                ui.close();
             }
-            ui.separator();
-            if ui.button("Reset layout").clicked() {
-                self.tree = tree(&default_layout(), &self.panels);
-            }
-        });
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.tree = tree(&default_layout(), &self.panels);
     }
 
     /// Fills the rest of the window. `draw` draws what is inside of a pane.

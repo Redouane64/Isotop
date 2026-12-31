@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The menu bar. egui opens menus with the mouse, and moves up and down in them with
+//! the keyboard. This adds the keys that open the first one and go to the next.
+
+use super::acts::Act;
+use super::*;
+use ui_egui::egui::containers::menu::{MenuState, SubMenuButton};
+use ui_egui::egui::{Button, Checkbox, FocusDirection, Grid, Id, MenuBar, Modifiers, Popup};
+
+/// Those of the window. Others, for entries of modules, come before the last one.
+const TITLES: [&str; 6] = ["File", "Edit", "View", "Play", "Agents", "Help"];
+
+const CONTROLS: &[(&str, &str)] = &[
+    ("Look around", "Hold the right mouse button"),
+    ("Fly", "Meanwhile, W A S D, E for up and Q for down"),
+    ("Fly faster", "Shift"),
+    ("Use a tool", "Choose it, and use the left mouse button"),
+    ("Delete what is selected", "Delete"),
+    (
+        "Move a 2D view",
+        "Drag it. While a tool is chosen, use the right mouse button.",
+    ),
+    ("Zoom in a 2D view", "The mouse wheel"),
+    ("Open a menu", "Alt or F10, and then the arrow keys"),
+];
+
+/// How high a list in a menu gets before it scrolls.
+const LIST: f32 = 300.0;
+
+#[derive(Default)]
+pub(super) struct Menus {
+    /// Each title and its menu, as the last frame drew them.
+    titles: Vec<(Id, Id)>,
+    /// Which one is open, by its number.
+    open: Option<usize>,
+    was_open: bool,
+    /// Someone pressed the key that opens or closes them.
+    is_toggled: bool,
+    /// An entry with a menu of its own has the keyboard, so the right arrow opens that.
+    is_at_submenu: bool,
+}
+
+impl Menus {
+    pub fn toggle(&mut self) {
+        self.is_toggled = true;
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub fn close(&mut self) {
+        self.is_toggled = self.is_open();
+    }
+
+    /// Runs before the first title, and goes to another menu if a key says so.
+    fn follow_keys(&mut self, ctx: &egui::Context) {
+        let titles = std::mem::take(&mut self.titles);
+        let open = self.open.take().filter(|open| *open < titles.len());
+        self.was_open = open.is_some();
+        let is_at_submenu = std::mem::take(&mut self.is_at_submenu);
+        let mut next = None;
+        if std::mem::take(&mut self.is_toggled) {
+            Popup::close_all(ctx);
+            next = open.is_none().then_some(0);
+        } else if let Some(open) = open {
+            let menu = titles[open].1;
+            let has_submenu = MenuState::from_id(ctx, menu, |state| state.open_item.is_some());
+            let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+            if has_submenu || ctx.text_edit_focused() {
+                // egui goes in and out of it, or the keys move in the text.
+            } else if pressed(egui::Key::ArrowLeft) {
+                next = Some((open + titles.len() - 1) % titles.len());
+            } else if !is_at_submenu && pressed(egui::Key::ArrowRight) {
+                next = Some((open + 1) % titles.len());
+            }
+        }
+        if let Some((title, menu)) = next.and_then(|next| titles.get(next)) {
+            Popup::open_id(ctx, *menu);
+            ctx.memory_mut(|memory| {
+                memory.move_focus(FocusDirection::None);
+                memory.request_focus(*title);
+            });
+        }
+    }
+
+    fn menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        title: &str,
+        closes: PopupCloseBehavior,
+        content: impl FnOnce(&mut egui::Ui, &mut Self),
+    ) {
+        let button = ui.button(title);
+        let menu = Popup::default_response_id(&button);
+        // A pointer that only rests there doesn't take the menu from the keyboard.
+        let is_moving = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
+        if self.was_open && button.hovered() && is_moving && !button.clicked() {
+            Popup::open_id(ui.ctx(), menu);
+        }
+        let popup = Popup::menu(&button).close_behavior(closes);
+        popup.show(|ui| content(ui, self));
+        if Popup::is_id_open(ui.ctx(), menu) {
+            self.open = Some(self.titles.len());
+        }
+        self.titles.push((button.id, menu));
+    }
+
+    /// An entry that opens a menu of its own.
+    fn submenu(&mut self, ui: &mut egui::Ui, name: &str, content: impl FnOnce(&mut egui::Ui)) {
+        // Otherwise it would close when people click where they want to write.
+        let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let (button, _) = SubMenuButton::new(name).config(stays).ui(ui, content);
+        self.is_at_submenu |= button.has_focus();
+    }
+}
+
+impl Act<'_> {
+    fn entry(self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        let (name, shortcut) = (self.name, self.shortcut);
+        let line = if let Some(mut is_on) = self.is_on {
+            self.show(ui, Checkbox::new(&mut is_on, name), asks)
+        } else if shortcut.is_empty() {
+            self.show(ui, Button::new(name), asks)
+        } else {
+            self.show(ui, Button::new(name).shortcut_text(shortcut), asks)
+        };
+        // Otherwise the shortcut would be a part of the name.
+        ui.ctx().accesskit_node_builder(line.id, |node| {
+            node.set_label(name);
+            if !shortcut.is_empty() {
+                node.set_keyboard_shortcut(shortcut);
+            }
+        });
+        // egui does that only for the mouse.
+        if line.clicked() {
+            ui.close();
+        }
+    }
+}
+
+impl Shown {
+    pub(super) fn menu_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        asks: &mut Vec<Ask>,
+        docking: &mut Docking,
+        added: &MenuEntries,
+    ) {
+        let mut menus = std::mem::take(&mut self.menus);
+        menus.follow_keys(ui.ctx());
+        MenuBar::new().ui(ui, |ui| {
+            let of_modules = added.0.iter().map(|entry| entry.menu.as_str());
+            let mut titles = TITLES.to_vec();
+            for title in of_modules {
+                if !titles.contains(&title) {
+                    titles.insert(titles.len() - 1, title);
+                }
+            }
+            for title in titles {
+                // For the next choice about the players.
+                let closes = match title {
+                    "Play" => PopupCloseBehavior::CloseOnClickOutside,
+                    _ => PopupCloseBehavior::CloseOnClick,
+                };
+                menus.menu(ui, title, closes, |ui, menus| {
+                    match title {
+                        "File" => self.file(ui, menus, asks),
+                        "Edit" => {
+                            self.undo().entry(ui, asks);
+                            self.redo().entry(ui, asks);
+                        }
+                        "View" => {
+                            docking.panels(ui);
+                            ui.separator();
+                            docking.views_2d().entry(ui, asks);
+                            docking.reset_layout().entry(ui, asks);
+                            self.look_at_the_change().entry(ui, asks);
+                        }
+                        "Play" => {
+                            self.play_here().entry(ui, asks);
+                            ui.separator();
+                            self.play_menu.show(ui);
+                        }
+                        "Agents" => self.let_agents_connect().entry(ui, asks),
+                        "Help" => controls(ui),
+                        _ => {}
+                    }
+                    self.of_modules(ui, title, added, asks);
+                });
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.reset_style();
+                let button = Button::new(format!("Play: {}", self.play_menu.title()));
+                self.play_here().show(ui, button, asks);
+                ui.weak(self.agents);
+            });
+        });
+        self.menus = menus;
+    }
+
+    fn file(&mut self, ui: &mut egui::Ui, menus: &mut Menus, asks: &mut Vec<Ask>) {
+        if !menus.was_open {
+            asks.push(Ask::ListProjects);
+        }
+        let before = asks.len();
+        menus.submenu(ui, "Open project", |ui| self.projects(ui, asks));
+        menus.submenu(ui, "New project", |ui| self.new_project(ui, asks));
+        ui.separator();
+        menus.submenu(ui, "Open map", |ui| {
+            let list = ScrollArea::vertical().max_height(LIST);
+            list.show(ui, |ui| self.maps(ui, asks));
+        });
+        if asks.len() > before {
+            ui.close();
+        }
+    }
+
+    /// What modules add to one of the menus.
+    fn of_modules(&self, ui: &mut egui::Ui, title: &str, added: &MenuEntries, asks: &mut Vec<Ask>) {
+        let entries = added.0.iter().enumerate();
+        let mut entries = entries.filter(|(_, entry)| entry.menu == title).peekable();
+        if entries.peek().is_some() && TITLES.contains(&title) {
+            ui.separator();
+        }
+        for (i, entry) in entries {
+            Act::new(&entry.name, &entry.hint, Ask::OfModule(i)).entry(ui, asks);
+        }
+    }
+}
+
+fn controls(ui: &mut egui::Ui) {
+    Grid::new("controls").show(ui, |ui| {
+        for (what, how) in CONTROLS {
+            ui.label(*what);
+            ui.weak(*how);
+            ui.end_row();
+        }
+    });
+}

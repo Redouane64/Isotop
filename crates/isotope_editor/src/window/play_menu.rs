@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The menu beside Play: how many players try out the map, and on what connection.
+//! The choices in the menu Play: how many players try out the map, and on what connection.
 
 use super::look::Look;
 use crate::play_map::MAX_PLAYERS;
 use serde_json::{Value, json};
-use ui_egui::egui::PopupCloseBehavior;
 use ui_egui::egui::Ui;
-use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 
 /// In milliseconds, there and back.
 const DELAYS: [u32; 4] = [0, 50, 100, 200];
@@ -64,30 +62,29 @@ impl PlayMenu {
         title
     }
 
+    /// The choices, for the menu that also starts the game.
     pub fn show(&mut self, ui: &mut Ui) {
-        let stays = PopupCloseBehavior::CloseOnClickOutside;
-        let menu = MenuButton::new(self.title()).config(MenuConfig::new().close_behavior(stays));
-        let (button, _) = menu.ui(ui, |ui| {
-            ui.weak("Players, each in a window");
-            ui.horizontal(|ui| {
-                for players in 1..=MAX_PLAYERS {
-                    ui.selectable_value(&mut self.players, players, players.to_string());
-                }
-            });
-            ui.weak("Delay, there and back");
-            ui.horizontal(|ui| {
-                for delay in DELAYS {
-                    ui.selectable_value(&mut self.delay, delay, or_none(delay, " ms"));
-                }
-            });
-            ui.weak("Packets lost each way");
-            ui.horizontal(|ui| {
-                for loss in LOSSES {
-                    ui.selectable_value(&mut self.loss, loss, or_none(loss, "%"));
-                }
-            });
+        ui.weak("Players, each in a window");
+        ui.horizontal(|ui| {
+            for players in 1..=MAX_PLAYERS {
+                let choice = ui.selectable_value(&mut self.players, players, players.to_string());
+                choice.on_hover_text("How many people play in the next game");
+            }
         });
-        button.on_hover_text("How the game starts: with several players, or a bad connection");
+        ui.weak("Delay, there and back");
+        ui.horizontal(|ui| {
+            for delay in DELAYS {
+                let choice = ui.selectable_value(&mut self.delay, delay, or_none(delay, " ms"));
+                choice.on_hover_text("As if the server was far away");
+            }
+        });
+        ui.weak("Packets lost each way");
+        ui.horizontal(|ui| {
+            for loss in LOSSES {
+                let choice = ui.selectable_value(&mut self.loss, loss, or_none(loss, "%"));
+                choice.on_hover_text("As if the connection was bad");
+            }
+        });
     }
 }
 

@@ -63,9 +63,14 @@ pub trait Panel {
 #[derive(Default)]
 pub struct Panels(pub Vec<Box<dyn Panel>>);
 
-/// A line in the menu of the modules, which asks for a command.
+/// A line in one of the menus at the top, which asks for a command.
 pub struct MenuEntry {
+    /// The title of the menu: File, Edit, View, Play, Agents, Help, or a new one. Those that
+    /// fit nowhere go into Modules.
+    pub menu: String,
     pub name: String,
+    /// What it does, for people who point at it.
+    pub hint: String,
     /// Runs when someone clicks it. The command then runs like that of a panel.
     pub request: Box<dyn Fn(&Open) -> Request>,
 }

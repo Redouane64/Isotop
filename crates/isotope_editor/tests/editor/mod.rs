@@ -13,6 +13,7 @@ use platform_api::{
 use platform_test::Scripted;
 use render_api::Image;
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -120,7 +121,8 @@ impl Project {
         let commands = isotope_editor::commands(&mut registry).unwrap();
         let workspace = self.workspace.clone();
         let project = project.map(String::from);
-        let editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
+        let mut editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
+        editor.watch_places();
         let mut watched = Watched {
             editor,
             frame: 0,
@@ -165,7 +167,7 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
         self.has_news = true;
-        self.editor.event(window, event)
+        self.editor.event(window, aim(&self.editor, event))
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
@@ -265,6 +267,40 @@ pub fn press(at: u32, wanted: Key) -> Vec<(u32, Event)> {
 
 pub fn left(at: u32, [x, y]: [f32; 2]) -> Vec<(u32, Event)> {
     click(at, x, y, MouseButton::Left)
+}
+
+/// The rows of these places are above the window. The other number says which text is meant.
+const NAMED: f32 = -1000.0;
+
+thread_local! {
+    static NAMES: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Stands for the place of a button, field or text, wherever that is once the pointer goes
+/// there. For `left` and the like.
+pub fn on(text: &'static str) -> [f32; 2] {
+    NAMES.with_borrow_mut(|names| {
+        names.push(text);
+        [names.len() as f32 - 1.0, NAMED]
+    })
+}
+
+/// Turns the places that `on` gave into real ones.
+pub fn aim(editor: &Editor, event: Event) -> Event {
+    let Event::PointerMoved { x, y: NAMED } = event else {
+        return event;
+    };
+    let text = NAMES.with_borrow(|names| names[x as usize]);
+    let [x, y] = editor.place_of(text).unwrap();
+    Event::PointerMoved { x, y }
+}
+
+/// Seven frames that open a menu and click on something in it.
+pub fn menu(at: u32, title: &'static str, entry: &'static str) -> Vec<(u32, Event)> {
+    let mut events = left(at, on(title));
+    // egui measures it in the frame of the click, and shows it in the next one.
+    events.extend(left(at + 4, on(entry)));
+    events
 }
 
 /// Six frames with the left button.

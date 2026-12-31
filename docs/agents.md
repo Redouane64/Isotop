@@ -22,7 +22,7 @@ Other agents have a settings file, usually with a part like this:
       }
     }
 
-You can also tick **Let agents connect** in [the window of the editor](editor.md). The terminal where you started it then shows the same text, and the window shows every change that an agent makes.
+You can also tick **Agents**, **Let agents connect** in [the window of the editor](editor.md). The terminal where you started it then shows the same text, and the window shows every change that an agent makes.
 
 Press Ctrl+C to turn it off, or untick the box. The next time, the address and the secret are new, so connect the agent again. In Claude Code, run `claude mcp remove isotope` first.
 

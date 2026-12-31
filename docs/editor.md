@@ -10,21 +10,47 @@ This opens the project in the folder `my-game` and shows its start map in 3D. Wi
 
 The window follows the file of the map. Whoever changes it, a coding agent, a [command](commands.md#change-a-map) or you in a text editor, the change appears by itself: first in a coarse light, then as the game shows it. If the map has a mistake, the window names the file and the line, and keeps showing the last version that worked.
 
+The [menu bar](#menus) at the top has everything that isn't in a panel or a tool.
+
 | To | Do this |
 |---|---|
 | Look around | Hold the right mouse button and move the mouse |
 | Fly, also through walls | Meanwhile, press W A S D, E for up and Q for down. Shift is faster. |
-| See what changed | **Look at the change** moves the camera to the first shape that the last change added or replaced |
-| [Try out the map](#try-out-the-map) | **Play** at the top right, or F5 |
-| Take a change back | **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
-| Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
+| See what changed | **View**, **Look at the change** moves the camera to the first shape that the last change added or replaced |
+| [Try out the map](#try-out-the-map) | **Play: 1 player** at the top right, **Play**, **Play here**, or F5 |
+| Take a change back | **Edit**, **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
+| Make it again | **Edit**, **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Use shortcuts on another keyboard | They go by the letter on the key. The keys to fly go by their position, so that they are next to each other on every keyboard. |
-| Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
+| Let a coding agent work | Tick **Agents**, **Let agents connect**. The top right of the window says whether they can. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Allow or refuse a command of an agent that can't be undone | Click **Allow** or **Refuse** in [the question](agents.md#allow-or-refuse-a-command) near the bottom of the window. Without an answer, it is refused. |
-| Open another map | Click it in the list |
-| Open another project | Click it under **Project**, which lists those in the same workspace |
-| Make a project | Click **Project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
+| Open another map | Click it in the list, or under **File**, **Open map** |
+| Open another project | Click it under **File**, **Open project**, which lists those in the same workspace |
+| Make a project | Open **File**, **New project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
 | Look at an entity | Click it in the list. That shows its [properties](#change-an-entity), and moves the camera to it if it has shapes. |
+
+## Menus
+
+- **File** opens and makes projects, and opens maps.
+- **Edit** has **Undo** and **Redo**.
+- **View** has the [panels](#arrange-the-panels), the [2D views](#2d-views), **Reset layout** and **Look at the change**.
+- **Play** starts the game, and has the [choices for that](#with-several-players-or-a-bad-connection).
+- **Agents** lets coding agents connect.
+- **Help** lists the most important controls.
+
+Modules can add entries to these menus, and menus of their own. The keys that do the same as an entry are at its right. What can't be used now is gray. Point at an entry to read what it does, or why it can't be used.
+
+You can also use the menus with the keyboard alone:
+
+| To | Press |
+|---|---|
+| Open **File**, or close the menu that is open | Alt or F10 |
+| Go to the next or the previous menu | Right or Left |
+| Go to another entry | Down or Up. An entry with an arrow opens its own menu: Right goes into that, and Left back. |
+| Go to the next text field or button of **New project** | Tab |
+| Choose the entry | Enter |
+| Close the menu | Escape |
+
+While a menu is open, it has all keys: tools, shortcuts and the camera get none. If you start to look around, the menu closes.
 
 ## While the light is calculated
 
@@ -37,7 +63,7 @@ The final light of a large map takes a while. You can go on working meanwhile, a
 
 ## Try out the map
 
-Press F5, or click **Play**. The game opens in a window of its own, on the open map and where the camera is. If the camera is closer to the floor than the eyes of a player, you stand on that floor. If there is no room, such as in a wall or outside, you appear at a player start.
+Press F5, or click the button at the top right, which starts with **Play**. The game opens in a window of its own, on the open map and where the camera is. If the camera is closer to the floor than the eyes of a player, you stand on that floor. If there is no room, such as in a wall or outside, you appear at a player start.
 
 - Escape frees the mouse, and pressing it again closes the game. You can also close its window. Playing never changes the file of the map.
 - The editor stays open meanwhile, and you or an agent can go on working there. A game that runs keeps the map it started with. Only one test runs at a time, and it closes with the editor, even if the editor crashes.
@@ -49,7 +75,7 @@ Coding agents use [`run-game`](commands.md), which starts anywhere with `--start
 
 ### With several players or a bad connection
 
-The menu to the left of **Play** says how the next game starts. The choice stays until you close the editor.
+The menu **Play** says how the next game starts, and the button at the top right shows the choice. It stays until you close the editor.
 
 - **Players:** up to 4. Each gets a window. The first one is larger, and starts where the camera is; the others start at the player starts of the map. Click into a window to play in it. The others go on meanwhile.
 - **Delay:** how long packets take to the server and back, as if it was far away. Every player has it.
@@ -93,14 +119,14 @@ The map stays in the middle. Everything around it can move, also the panels that
 | Put it into tabs with another | Drop it in the middle of the other panel, or on its tab. Close to an edge of the other panel, it goes beside it. |
 | Move all tabs of a place at once | Drag the empty part next to them |
 | Resize | Drag the line between two parts. A double click makes both equal. |
-| Close or open one | Click the cross in its tab, or tick it under **Panels**. It opens again where it was. |
-| Start again | **Panels**, **Reset layout** |
+| Close or open one | Click the cross in its tab, or tick it under **View**. It opens again where it was. |
+| Start again | **View**, **Reset layout** |
 
 The editor keeps the arrangement for each project, and whether the [2D views](#2d-views) are on, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
 
 ## 2D views
 
-Tick **2D views** at the top right to see the map from three more sides next to the 3D view: from above, from the front and from the right. They show the outlines of all shapes, also of those behind others.
+Tick **View**, **2D views** to see the map from three more sides next to the 3D view: from above, from the front and from the right. They show the outlines of all shapes, also of those behind others.
 
 | To | Do this |
 |---|---|
@@ -249,7 +275,7 @@ The window can't cut at an angle yet.
 
 ## Choose a texture by its picture
 
-Open **Panels**, **Assets**. The panel shows every material and texture that a map of the project can use, also those of its packages and of the engine, sorted by name.
+Open **View**, **Assets**. The panel shows every material and texture that a map of the project can use, also those of its packages and of the engine, sorted by name.
 
 - Write a part of the name into the field at the top to find one.
 - Click a picture to use it with **Box** and **Paint**. The one in use is blue.
@@ -261,13 +287,13 @@ It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `play_menu.rs` is the menu beside **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials for the panel **Assets**, which is in `crates/asset_browser`: on a thread of its own, only while such a panel is in view, and only the pictures that can be seen. It keeps small copies of at most about a thousand. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials for the panel **Assets**, which is in `crates/asset_browser`: on a thread of its own, only while such a panel is in view, and only the pictures that can be seen. It keeps small copies of at most about a thousand. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 
 ### Panels, menu entries and tools of modules
 
-A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). The menu **Modules** and the tool bar appear only if there is something in them. Click a tool to choose it, and again to put it away. The tool bar also has what a tool shows in `options`, such as its grid. The boxes and shapes come from such a module too, `crates/shape_tools`.
+A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). A menu entry names its menu, and a menu that the window lacks appears. The tool bar appears only if there is something in it. Click a tool to choose it, and again to put it away. The tool bar also has what a tool shows in `options`, such as its grid. The boxes and shapes come from such a module too, `crates/shape_tools`.
 
 Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 
