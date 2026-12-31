@@ -1236,6 +1236,8 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
     let file = |name: &str| agent.0.join("game").join(name);
     // So large that writing it takes a while.
     let start = fs::read_to_string(file(map)).unwrap() + &"# a long comment\n".repeat(20_000);
+    // Git can give the first map other line ends on Windows.
+    let start = start.replace("\r\n", "\n");
     fs::write(file(map), &start).unwrap();
     let whole: Vec<&str> = start.lines().collect();
     let mut versions = Versions {
@@ -1271,7 +1273,9 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
         }
 
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-        let delay = Duration::from_micros(u64::from(nanos.subsec_nanos()) / 1000 % 60_000);
+        // Longer each time, so that slow computers also get to the later commands.
+        let most = 60_000 * (1 + stops % 5);
+        let delay = Duration::from_micros(u64::from(nanos.subsec_nanos()) / 1000 % most);
         let Mcp {
             program,
             connection,
