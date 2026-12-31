@@ -355,6 +355,28 @@ fn a_breakable_thing_breaks_once_and_starts_others() {
 }
 
 #[test]
+fn a_blow_breaks_a_thing_unless_the_map_says_otherwise() {
+    let mut world = world(&format!(
+        "box min 5 0 0 max 6 1 1 texture a entity glass
+        entity breakable name glass target door
+        box min 5 3 0 max 6 4 1 texture a entity steel
+        entity breakable name steel struck false\n{DOOR}"
+    ));
+    let (glass, steel) = (find(&world, "glass"), find(&world, "steel"));
+    stand(&mut world, [0.0, -5.0, 0.0]);
+    let player = world.players()[0].id;
+    world.strike(glass, 0.0, Vec3::X, Some(player));
+    world.strike(steel, 9.0, Vec3::X, Some(player));
+    world.step();
+    assert!(world.contains(glass) && world.contains(steel));
+    world.strike(glass, 0.5, Vec3::ZERO, Some(player));
+    world.step();
+    assert!(!world.contains(glass));
+    // Whoever struck it is behind everything that follows.
+    assert_eq!(world.user(find(&world, "door")), Ok(Some(player)));
+}
+
+#[test]
 fn numbers_of_a_hostile_map_do_no_harm() {
     let mut world = world(
         "box min 0 0 0 max 1 1 1 texture a entity door

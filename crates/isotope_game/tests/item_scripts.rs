@@ -6,9 +6,12 @@
 
 mod unreliable;
 
+use animations::Look;
+use assets::{Assets, Folder};
 use game_client::session::Session;
 use game_server::Server;
-use game_shared::TICKS_PER_SECOND;
+use game_shared::{TICKS_PER_SECOND, tick_time};
+use glam::Vec3;
 use isotope_game::{MODULES, local_server};
 use item_scripts::{ItemScripts, Times};
 use net_api::Transport;
@@ -16,12 +19,13 @@ use net_memory::Network;
 use physics_api::Command;
 use script_api::Languages;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::Duration;
 use unreliable::Unreliable;
-use world::{Detail, EntityType, EntityTypes, Item, Value};
+use world::{Detail, EntityType, EntityTypes, Item, Message, PlayerId, Value, World};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
-const ACTIONS: [&str; 2] = ["other", "ring"];
+const ACTIONS: [&str; 3] = ["other", "ring", "throw"];
 
 /// A bell that rings with each press, at most every 12 ticks.
 const BELL: &str = r#"
@@ -54,8 +58,29 @@ function step(now)
 	end
 end"#;
 
+/// A pointer that asks the server who is in its way.
+const POINTER: &str = r#"
+function step(now)
+	if pressed("ring") then
+		tell("pointed")
+	end
+end"#;
+
+/// A stamp that moves the arm of the player.
+const STAMP: &str = r#"
+function step(now)
+	if pressed("ring") then
+		act("swing")
+	end
+end"#;
+
+/// The first player has a can in front of them, which is too low to hide the second.
 const MAP: &str = "isotope-map 1\nbox min -60 -60 -1 max 60 60 0 texture a\n\
-                   spawn at -5 0 0\nspawn at 0 0 0";
+                   spawn at -5 0 0\nspawn at 0 0 0\n\
+                   entity pushable name can carry true\n\
+                   box min -4 -0.2 0 max -3.6 0.2 0.8 texture a entity can";
+/// Both at once, as with a key for both.
+const RING_AND_THROW: &[&str] = &["ring", "throw"];
 const LOOK: Command = Command {
     forward: 0,
     side: 0,
@@ -64,13 +89,21 @@ const LOOK: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
-    fire: false,
-    reload: false,
+};
+
+const TAKE: Command = Command {
+    use_key: true,
+    ..LOOK
 };
 
 fn scripts() -> ItemScripts {
     let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
-    let files = [("bell.luau", BELL), ("rattle.luau", RATTLE)];
+    let files = [
+        ("bell.luau", BELL),
+        ("rattle.luau", RATTLE),
+        ("pointer.luau", POINTER),
+        ("stamp.luau", STAMP),
+    ];
     let files = files.map(|(name, text)| (name.to_string(), text.to_string()));
     let long = Duration::from_secs(20);
     let times = Times {
@@ -85,10 +118,30 @@ fn scripts() -> ItemScripts {
     scripts
 }
 
-/// Gives the first player an item, and counts how often it tells that it rang.
+/// Players look as in the test files, where the arm has something to do.
+fn assets() -> Assets {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
+    let folder = Folder::open(Path::new(files)).unwrap();
+    let mut registry = modules::assemble(MODULES).unwrap();
+    Assets::new(vec![Box::new(folder)], registry.take().unwrap(), None)
+}
+
+/// Of which player the one who tells this points at what, or nothing.
+fn pointed_at(world: &World, message: &Message) -> Option<(PlayerId, &'static str)> {
+    let [Detail::Player(player)] = message.values() else {
+        panic!("{message:?}");
+    };
+    let way = world.player(*player)?.direction * 100.0;
+    let found = world.trace_as_seen_by(*player, way)?;
+    found.player.zip(found.part)
+}
+
+/// Gives the first player an item, and counts how often it tells that it rang. It also
+/// remembers whom the first player pointed at.
 fn host() -> EntityType {
     let host = EntityType::new("host", "").property("item", "", "Which one");
     let host = host.state("rang", 0.0, "How often");
+    let host = host.state("part", "", "Of whom the first player points at");
     host.logic(|world, id| {
         let first = world.players().first().map(|player| player.id);
         if let Some(player) = first.filter(|player| world.held(*player).is_none()) {
@@ -96,6 +149,12 @@ fn host() -> EntityType {
             world.hold(player, Some(Item::new(&item).unwrap()));
         }
         while let Some(message) = world.take_message(id)? {
+            if message.name() == "pointed" {
+                let found = pointed_at(world, &message);
+                assert!(found.is_none_or(|(player, _)| Some(player) != first));
+                world.set(id, "part", found.map_or("nobody", |(_, part)| part))?;
+                continue;
+            }
             let before: f64 = world.get(id, "rang")?;
             let count = Detail::Value(Value::from(before + 1.0));
             assert_eq!(message.values()[1], count);
@@ -126,6 +185,9 @@ impl Game {
             local_server(&network, physics, types, "yard", (map, 1), 2).unwrap();
         server.set_actions(ACTIONS.map(String::from));
         server.set_item_scripts(scripts());
+        let assets = assets();
+        server.set_player_body(hitboxes::Body::load(&assets));
+        let animations = Look::load(&assets).animations;
         let mut game = Self {
             network,
             server,
@@ -137,6 +199,7 @@ impl Game {
             let load = |_: &str| Ok((map_text::parse(MAP.as_bytes()).unwrap(), 1));
             let session = Session::new(transport, game.address, physics, Box::new(load));
             let mut session = session.unwrap();
+            session.set_animations(animations.clone());
             if has_scripts {
                 session.set_item_scripts(scripts());
             }
@@ -154,14 +217,29 @@ impl Game {
 
     /// What the players hear in each tick, in which the first one holds the key or not.
     fn run(&mut self, ticks: u32, rings: bool) -> Vec<Vec<Vec<String>>> {
+        let held: &[&str] = if rings { &["ring"] } else { &[] };
+        self.play(ticks, held, |_, _| LOOK)
+    }
+
+    /// The same with these actions of the first player, and any commands: they get the
+    /// number of the player, and how the first one sees the others.
+    fn play(
+        &mut self,
+        ticks: u32,
+        held: &[&str],
+        command: impl Fn(usize, &[Vec3]) -> Command,
+    ) -> Vec<Vec<Vec<String>>> {
         let tick = |_| {
             self.now += TICK;
             self.network.advance(TICK);
             self.server.update(self.now);
+            let figures = self.players.first().map(|first| first.figures(self.now));
+            let seen = figures.into_iter().flatten().map(|figure| figure.position);
+            let seen: Vec<Vec3> = seen.collect();
             let players = self.players.iter_mut().enumerate();
             let heard = players.map(|(i, player)| {
-                player.hold(if rings && i == 0 { &["ring"] } else { &[] });
-                player.update(self.now, LOOK).unwrap();
+                player.hold(if i == 0 { held } else { &[] });
+                player.update(self.now, command(i, &seen)).unwrap();
                 let sounds = player.take_sounds().into_iter();
                 sounds.map(|sound| sound.name().to_string()).collect()
             });
@@ -187,6 +265,14 @@ impl Game {
         let world = self.server.world();
         let host = world.find("host").next().unwrap();
         world.get::<f64>(host, "rang").unwrap() as f32
+    }
+
+    /// Whether someone carries the can, and how far it is from where it was.
+    fn can(&self) -> (bool, f32) {
+        let world = self.server.world();
+        let body = world.body(world.find("can").next().unwrap()).unwrap();
+        let is_carried = body.carried_by.is_some();
+        (is_carried, body.motion.at(world.tick()).x)
     }
 }
 
@@ -256,4 +342,110 @@ fn others_and_a_client_without_the_script_hear_what_the_server_says() {
         assert_eq!(heard, ["ding", "dong"]);
     }
     assert_eq!(game.players[0].take_item_turns().1.up, 1.0);
+}
+
+#[test]
+fn throwing_what_is_carried_does_not_use_the_item() {
+    for delay in [0, 50] {
+        let network = Network::with_faults(Duration::from_millis(delay), 0);
+        let mut game = Game::alone(network, "rattle");
+        game.play(12, &[], |_, _| TAKE);
+        game.run(20, false);
+        assert!(game.can().0);
+        let sounds = game.play(60, RING_AND_THROW, |_, _| LOOK);
+        let (is_carried, thrown) = game.can();
+        assert!(!is_carried && thrown > 1.0, "{thrown}");
+        assert_eq!((game.rings(), game.rang()), (0.0, 0.0));
+        assert!(sounds.concat().concat().is_empty(), "{sounds:?}");
+        // With a new press, the item works again.
+        game.run(20, false);
+        game.play(60, RING_AND_THROW, |_, _| LOOK);
+        game.run(20, false);
+        assert_eq!((game.rings(), game.rang()), (20.0, 20.0));
+    }
+}
+
+#[test]
+fn a_press_that_the_server_does_not_confirm_silences_no_other() {
+    let network = Network::with_faults(Duration::from_millis(50), 0);
+    let mut game = Game::alone(network, "bell");
+    // The player can't know yet that they carry something, and the server throws it.
+    assert!(game.play(3, &[], |_, _| TAKE).concat().concat().is_empty());
+    let sounds = game.play(3, RING_AND_THROW, |_, _| LOOK);
+    assert_eq!(sounds.concat().concat(), ["ding", "dong"]);
+    assert_eq!(game.rings(), 1.0);
+    assert!(game.hear(18, false).concat().is_empty());
+    assert_eq!((game.rings(), game.rang()), (0.0, 0.0));
+    for expected in [1.0, 2.0] {
+        let sounds = game.hear(6, true);
+        assert_eq!(sounds[0], ["ding", "dong"]);
+        assert_eq!(sounds.concat().len(), 2);
+        assert!(game.hear(18, false).concat().is_empty());
+        assert_eq!((game.rings(), game.rang()), (expected, expected));
+    }
+}
+
+#[test]
+fn an_item_finds_a_player_who_runs_as_its_holder_sees_them() {
+    let run = Command { side: 127, ..LOOK };
+    // Packets take 100 ms there and back, and then in each direction.
+    for delay in [50, 100] {
+        let network = Network::with_faults(Duration::from_millis(delay), 0);
+        let players = (0..2).map(|_| (Box::new(network.endpoint()) as Box<dyn Transport>, true));
+        let players = players.collect();
+        let mut game = Game::new(network, "pointer", players);
+        game.play(30, &[], |i, _| if i == 1 { run } else { LOOK });
+        game.play(6, &["ring"], |i, seen| {
+            if i == 1 {
+                return run;
+            }
+            let eye = Vec3::new(-5.0, 0.0, 1.6256);
+            let way = seen[0] + Vec3::Z * 1.1 - eye;
+            Command {
+                yaw: way.y.atan2(way.x),
+                pitch: way.z.atan2(way.truncate().length()),
+                ..LOOK
+            }
+        });
+        game.run(30, false);
+        let world = game.server.world();
+        let host = world.find("host").next().unwrap();
+        let part = world.get::<String>(host, "part").unwrap();
+        assert_eq!(part, "chest", "{delay}");
+    }
+}
+
+#[test]
+fn a_player_sees_their_own_action_begin_at_once_and_once() {
+    let swing = Look::load(&assets()).animations.action_number("swing");
+    let swing = swing.unwrap();
+    for loss in [0, 20] {
+        let network = Network::with_faults(Duration::from_millis(50), loss);
+        let mut game = Game::alone(network, "stamp");
+        // Also while the server says that the action before has just ended.
+        for ticks in 8..60 {
+            // How long the action has gone on, in each tick.
+            let mut seen = Vec::new();
+            for tick in 0..ticks {
+                game.run(1, tick < 5);
+                let figure = game.players[0].own_figure(game.now, 0.0).unwrap();
+                let acting = figure.acting.last();
+                let acting = acting.filter(|acting| acting.action == swing);
+                seen.push(acting.map_or(0.0, |acting| acting.seconds));
+            }
+            let goes_on = |pair: &[f64]| (pair[1] - pair[0] - tick_time(1)).abs() < 1e-6;
+            // At the end of a tick, the picture is on its way there.
+            let begun: Vec<f64> = seen[1..].iter().copied().take_while(|s| *s > 0.0).collect();
+            assert!(
+                begun.len() > 5 && begun[0] < 0.02,
+                "{loss} {ticks}: {seen:?}"
+            );
+            assert!(begun.windows(2).all(goes_on), "{loss} {ticks}: {seen:?}");
+            let rest = &seen[1 + begun.len()..];
+            assert!(
+                rest.iter().all(|seconds| *seconds == 0.0),
+                "{loss} {ticks}: {seen:?}"
+            );
+        }
+    }
 }

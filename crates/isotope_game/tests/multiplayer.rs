@@ -34,8 +34,6 @@ const STILL: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
-    fire: false,
-    reload: false,
 };
 
 fn load_map() -> LoadMap {
@@ -601,7 +599,6 @@ fn play_with(
                     other.update(now, STILL).unwrap();
                 }
             })),
-            weapons: Default::default(),
             item_scripts: Default::default(),
         })
         .unwrap();
@@ -855,7 +852,6 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             companion: Some(Box::new(move |now| {
                 server.update(now);
             })),
-            weapons: Default::default(),
             item_scripts: Default::default(),
         })
         .unwrap();

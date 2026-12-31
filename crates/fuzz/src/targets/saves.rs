@@ -19,8 +19,8 @@ use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
-    Detail, EntityType, EntityTypes, Item, Message, Player, PlayerId,
-    Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+    Detail, EntityType, EntityTypes, Item, Message, Player, PlayerId, Projectile, ScreenPlace,
+    ScreenText, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);

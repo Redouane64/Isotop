@@ -50,8 +50,8 @@ entity bell",
         include_bytes!("../../../test-files/models/player.hitboxes.toml"),
     ),
     (
-        "weapons/pistol.toml",
-        b"kind = \"bullets\"\nmodel = \"pistol\"",
+        "item-scripts/torch.luau",
+        b"state('on', 0) function step(now) set('on', 1) end",
     ),
 ];
 const MODULES: &[&dyn Module] = &[
@@ -105,9 +105,11 @@ fn play(source: impl Source + 'static) -> BTreeMap<String, Vec<u8>> {
     let maps = Maps {
         project: Some(project),
     };
-    let (types, mistakes) = maps.entity_types(&mut modules::assemble(MODULES).unwrap());
+    let mut registry = modules::assemble(MODULES).unwrap();
+    let (items, mistakes) = maps.item_scripts(registry.slot(), &[]);
+    assert!(items.start("torch", 0, 0).is_some() && mistakes.is_empty());
+    let (types, mistakes) = maps.entity_types(&mut registry);
     assert!(types.get("bell").is_some() && mistakes.is_empty());
-    assert!(maps.weapons().0.contains_key("pistol"));
 
     let mut registry = modules::assemble(MODULES).unwrap();
     let options = Options {

@@ -89,6 +89,8 @@ struct Client {
     told: Option<(Option<String>, u8)>,
     /// Each once, oldest first.
     sounds: Vec<Played>,
+    /// The last packet with commands.
+    sent: Vec<u8>,
 }
 
 impl Client {
@@ -196,6 +198,7 @@ impl Game {
             snapshot: None,
             told: None,
             sounds: Vec::new(),
+            sent: Vec::new(),
         };
         let nonce = self.clients.len() as u64;
         let hello = ToServer::Hello { nonce }.encode();
@@ -217,21 +220,27 @@ impl Game {
     /// This many commands of everyone in each tick, with these actions held.
     fn send(&mut self, ticks: u32, commands: usize, command: Command, actions: u16) {
         for _ in 0..ticks {
-            for client in &mut self.clients {
-                client.last += commands as u32;
-                let given = Given {
-                    command,
-                    view: Moment::new(0.0),
-                    actions,
-                };
-                let input = ToServer::Input {
-                    session: client.session.unwrap(),
-                    last: client.last,
-                    commands: vec![given; commands],
-                };
-                client.endpoint.send(self.address, &input.encode()).unwrap();
-            }
+            self.give_commands(commands, command, actions);
             self.update();
+        }
+    }
+
+    /// The same without waiting for the next tick.
+    fn give_commands(&mut self, commands: usize, command: Command, actions: u16) {
+        for client in &mut self.clients {
+            client.last += commands as u32;
+            let given = Given {
+                command,
+                view: Moment::new(0.0),
+                actions,
+            };
+            let input = ToServer::Input {
+                session: client.session.unwrap(),
+                last: client.last,
+                commands: vec![given; commands],
+            };
+            client.sent = input.encode();
+            client.endpoint.send(self.address, &client.sent).unwrap();
         }
     }
 
@@ -413,6 +422,57 @@ fn more_commands_do_not_make_time_go_faster() {
         let most = 30.0 * commands as f32 - 1.0;
         assert!((most - 8.0..=most).contains(&age), "{age} {most}");
     }
+}
+
+/// How often an item works in ten seconds that needs 6 ticks each time. `play` sends what
+/// it wants before each tick.
+fn uses(play: impl Fn(&mut Game, u32)) -> f32 {
+    let script = "state('uses', 0) state('ready', 0)
+        function step(now)
+            if held('click') and now >= get('ready') then
+                set('uses', get('uses') + 1)
+                set('ready', now + 6)
+            end
+        end";
+    let mut game = Game::new(&[("clapper", script)], LONG, 1);
+    game.give(0, Some("clapper"));
+    game.run(2, 0);
+    for tick in 0..600 {
+        play(&mut game, tick);
+        game.update();
+    }
+    game.run(2, 0);
+    game.player().values()[0]
+}
+
+#[test]
+fn a_changed_client_does_not_use_an_item_faster() {
+    let honest = uses(|game, _| game.give_commands(1, LOOK, CLICK));
+    assert!((99.0..=101.0).contains(&honest), "{honest}");
+    // Whose packets come in bunches loses nothing.
+    let bunches = uses(|game, tick| {
+        if tick % 8 == 7 {
+            game.give_commands(8, LOOK, CLICK);
+        }
+    });
+    assert!((99.0..=101.0).contains(&bunches), "{bunches}");
+
+    // One more is what was saved up at the end.
+    let more = uses(|game, _| game.give_commands(4, LOOK, CLICK));
+    assert!(more <= 102.0, "{more}");
+    let repeated = uses(|game, _| {
+        game.give_commands(1, LOOK, CLICK);
+        let client = &mut game.clients[0];
+        client.endpoint.send(game.address, &client.sent).unwrap();
+    });
+    assert!(repeated <= 101.0, "{repeated}");
+    let saved_up = uses(|game, tick| {
+        if tick % 30 == 29 {
+            game.give_commands(16, LOOK, CLICK);
+            game.give_commands(16, LOOK, CLICK);
+        }
+    });
+    assert!(saved_up <= 102.0, "{saved_up}");
 }
 
 #[test]

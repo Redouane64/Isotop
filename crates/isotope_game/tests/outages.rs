@@ -27,8 +27,6 @@ const STILL: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
-    fire: false,
-    reload: false,
 };
 const RUN: Command = Command {
     forward: 127,
