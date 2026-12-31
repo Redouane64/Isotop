@@ -167,6 +167,24 @@ fn removing_lists_what_uses_the_package() {
     ];
     assert!(message.ends_with(&users.join("; ")), "{message}");
     assert_eq!(list(&agent, "game").as_array().unwrap().len(), 1);
+    // A group is a part of a map that can be placed again.
+    let group = "isotope-group 1\nentity lamp\nentity bell  sound click\n";
+    write(&agent, "game/groups/lights.group", group);
+    let (_, error) = agent.json(&remove);
+    let message = error["message"].as_str().unwrap();
+    for user in ["2: the entity type lamp", "3: sounds/click.wav"] {
+        let user = format!("groups/lights.group, line {user}");
+        assert!(message.contains(&user), "{message}");
+    }
+    // More than anything lists. That must not keep the package in the project.
+    for i in 0..1000 {
+        write(&agent, &format!("game/groups/{i}.group"), group);
+    }
+    let (code, error) = agent.json(&remove);
+    assert_eq!(code, 3, "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("groups: something unknown"), "{message}");
+    fs::remove_dir_all(agent.0.join("game/groups")).unwrap();
     write(&agent, "game/maps/broken.map", "isotope-map 1\nbax");
     let (_, error) = agent.json(&remove);
     let message = error["message"].as_str().unwrap();
@@ -242,6 +260,13 @@ fn the_project_wins_and_packages_that_do_not_fit_are_refused() {
         &[("scripts/x.luau", "while true do end")],
     );
     assert_eq!(refused("endless")["file"], "endless.package/scripts/x.luau");
+    // Too many for the lists of the editor.
+    let many: Vec<_> = (0..=1000).map(|i| format!("groups/{i}.group")).collect();
+    let many = many
+        .iter()
+        .map(|name| (&**name, "isotope-group 1\nentity lamp\n"));
+    package(&agent, "many", "1.0.0", &many.collect::<Vec<_>>());
+    assert_eq!(refused("many")["file"], "game/packages/many.package/groups");
     fs::write(agent.0.join("text.package"), "not a package").unwrap();
     assert_eq!(refused("text")["file"], "text.package");
 }

@@ -4,6 +4,8 @@
 //! The files of groups: parts of maps that are saved to be used again. Their format is
 //! that of `shape_tools::Group`.
 
+use std::collections::BTreeSet;
+
 use assets::{Name, Source};
 
 use crate::commands::field;
@@ -14,10 +16,14 @@ const MAX_GROUPS: usize = 1000;
 impl Project {
     /// The names of its groups, sorted, such as `groups/table.group`.
     pub fn group_names(&self) -> Result<Vec<String>, Error> {
-        let names = self.names_in("groups", MAX_GROUPS);
-        let mut names = names.map_err(|message| Error::new("groups", None, message))?;
+        let mut names = BTreeSet::new();
+        for part in &self.parts {
+            let found = part.names_in("groups", MAX_GROUPS);
+            let fail = |message| Error::new(&part.place("groups"), None, message);
+            names.extend(found.map_err(fail)?);
+        }
         names.retain(|name| GroupPath::new(name).is_some());
-        Ok(names)
+        Ok(names.into_iter().collect())
     }
 
     /// The contents of one of them.

@@ -202,7 +202,12 @@ fn change_settings(
     let packages = packages.ok_or_else(|| fail("packages is not a table".into()))?;
     match version {
         Some(version) => {
-            packages.insert(name, value(&**version));
+            let mut new = toml_edit::Value::from(&**version);
+            // With the comment behind it.
+            if let Some(old) = packages.get(name).and_then(Item::as_value) {
+                *new.decor_mut() = old.decor().clone();
+            }
+            packages.insert(name, value(new));
         }
         None => {
             packages.remove(name);
@@ -256,6 +261,9 @@ triangles = 8000
             assert_eq!(newer, two.replace("wood\" = \"1.0.0", "wood\" = \"2.0.0"));
             assert_eq!(change(&two, &stone, None), one);
             assert_eq!(change(&one, &wood, None), first);
+            let noted = one.replace("wood\" = \"1.0.0\"", "wood\" = \"1.0.0\" # Mine");
+            let newer = change(&noted, &wood, Some(version("2.0.0")));
+            assert_eq!(newer, noted.replace("wood\" = \"1.0.0", "wood\" = \"2.0.0"));
         }
         let inline = SETTINGS.replace("# Budgets", "packages = { stone = \"1.0.0\" } # Mine");
         let both = change_settings(&inline, &wood, Some(&version("1.0.0"))).unwrap();

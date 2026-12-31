@@ -51,7 +51,7 @@ A project uses the files of its packages as its own, by the same names: a map wr
 - Two packages with the same file or the same entity type, as [below](#who-wins)
 - More than 64 packages, or more scripts and weapons than [a project can have](#who-wins)
 
-**Removing** first looks for what still uses the package: the maps, materials, models, weapons and scripts of the project and of its other packages. If there is anything, the command lists it and changes nothing until you add `--confirm`. In scripts it looks for the names in quotes. It can't find a name that a script puts together from parts.
+**Removing** first looks for what still uses the package: the maps, groups, materials, models, weapons and scripts of the project and of its other packages. If there is anything, the command lists it and changes nothing until you add `--confirm`. In scripts it looks for the names in quotes. It can't find a name that a script puts together from parts.
 
 If the computer stops in the middle of either, the project may not open and says why. The same command once more completes it.
 
