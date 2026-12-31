@@ -8,8 +8,12 @@ mod curves;
 mod edit;
 mod hull;
 mod shapes;
+mod statements;
+mod values;
 
 pub use edit::{kind, option, with_option, with_property};
+pub use statements::{Group, Setting, Statement, statement, statements};
+pub use values::{Side, read_value, sides, with_side, with_value};
 
 use glam::Vec3;
 use map_api::*;
@@ -105,7 +109,7 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
             continue;
         };
         let result = if has_header {
-            statement(&mut map, &mut parts, i + 1, first, &mut words)
+            read_statement(&mut map, &mut parts, i + 1, first, &mut words)
         } else {
             has_header = true;
             header(first, &mut words)
@@ -298,13 +302,24 @@ fn need<T>(value: Option<T>, what: &str) -> Result<T, String> {
     value.ok_or_else(|| format!("{what} is missing"))
 }
 
-fn statement(
+fn read_statement(
     map: &mut Map,
     parts: &mut Vec<EntityPart>,
     line: usize,
     kind: &str,
     words: &mut Words,
 ) -> Result<(), Mistake> {
+    if kind == "entity" {
+        return entity(map, line, words);
+    }
+    let unknown = || {
+        let known: Vec<_> = statements().iter().map(|known| known.name).collect();
+        Mistake::new(
+            format!("unknown statement {kind:?}"),
+            format!("a statement is {} or entity", known.join(", ")),
+        )
+    };
+    let known = statement(kind).ok_or_else(unknown)?;
     match kind {
         "ambient" => {
             map.ambient = words.color()?;
@@ -313,15 +328,15 @@ fn statement(
                 None => Ok(()),
             }
         }
-        "light" => light(map, line, words),
-        "sky" => sky(map, words),
-        "sun" => sun(map, words),
-        "spawn" => spawn(map, line, words),
-        "entity" => entity(map, line, words),
-        "ladder" => ladder(map, line, words),
-        "water" => water(map, line, words),
-        _ if let Some(kind) = shapes::kind(kind) => {
-            let (mut brushes, entity) = kind.make(map, words)?;
+        "light" => light(map, line, known, words),
+        "sky" => sky(map, known, words),
+        "sun" => sun(map, known, words),
+        "spawn" => spawn(map, line, known, words),
+        "ladder" => ladder(map, line, known, words),
+        "water" => water(map, line, known, words),
+        _ => {
+            let kind = shapes::kind(kind).ok_or_else(unknown)?;
+            let (mut brushes, entity) = kind.make(known, map, words)?;
             for brush in &mut brushes {
                 brush.line = Some(line);
             }
@@ -338,17 +353,13 @@ fn statement(
             }
             Ok(())
         }
-        _ => Err(Mistake::new(
-            format!("unknown statement {kind:?}"),
-            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity",
-        )),
     }
 }
 
-fn light(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
+fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
     let (mut size, mut toward, mut cone) = (DEFAULT_LIGHT_SIZE, None, None);
-    while let Some(name) = words.next() {
+    while let Some(name) = known.next(words)? {
         match name {
             "at" => position = Some(words.point("at")?),
             "color" => color = words.color()?,
@@ -357,12 +368,7 @@ fn light(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
             "size" => size = words.number("size", 0.0, 10.0)?,
             "toward" => toward = Some(words.point("toward")?),
             "cone" => cone = Some(words.number("cone", 1.0, 180.0)?),
-            _ => {
-                return Err(Mistake::new(
-                    format!("a light has no {name:?}"),
-                    "a light has at, color, brightness, radius, size, toward and cone",
-                ));
-            }
+            _ => return Err(known.unknown(name)),
         }
     }
     if map.lights.len() == MAX_LIGHTS {
@@ -399,9 +405,9 @@ fn direction(way: Vec3, otherwise: &str) -> Result<Vec3, String> {
     way.try_normalize().ok_or_else(|| otherwise.into())
 }
 
-fn sky(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+fn sky(map: &mut Map, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
     let (mut color, mut brightness) = (Vec3::ONE, 1.0);
-    while let Some(name) = words.next() {
+    while let Some(name) = known.next(words)? {
         match name {
             "color" => color = words.color()?,
             "brightness" => brightness = words.brightness()?,
@@ -412,31 +418,21 @@ fn sky(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
                 check_name("a texture", name)?;
                 map.backdrop.texture = Some(name.into());
             }
-            _ => {
-                return Err(Mistake::new(
-                    format!("the sky has no {name:?}"),
-                    "the sky has color, brightness, top, horizon and texture",
-                ));
-            }
+            _ => return Err(known.unknown(name)),
         }
     }
     map.sky = color * brightness;
     Ok(())
 }
 
-fn sun(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+fn sun(map: &mut Map, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
     let (mut way, mut color, mut brightness) = (None, Vec3::ONE, 1.0);
-    while let Some(name) = words.next() {
+    while let Some(name) = known.next(words)? {
         match name {
             "direction" => way = Some(words.vector("direction", -1000.0, 1000.0)?),
             "color" => color = words.color()?,
             "brightness" => brightness = words.brightness()?,
-            _ => {
-                return Err(Mistake::new(
-                    format!("the sun has no {name:?}"),
-                    "the sun has direction, color and brightness",
-                ));
-            }
+            _ => return Err(known.unknown(name)),
         }
     }
     let way = need(way, "direction")?;
@@ -447,18 +443,13 @@ fn sun(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
     Ok(())
 }
 
-fn spawn(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
+fn spawn(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut facing) = (None, 0.0);
-    while let Some(name) = words.next() {
+    while let Some(name) = known.next(words)? {
         match name {
             "at" => position = Some(words.point("at")?),
             "facing" => facing = words.number("facing", -360.0, 360.0)?,
-            _ => {
-                return Err(Mistake::new(
-                    format!("a spawn has no {name:?}"),
-                    "a spawn has at and facing",
-                ));
-            }
+            _ => return Err(known.unknown(name)),
         }
     }
     if map.spawns.len() == MAX_SPAWNS {
@@ -472,19 +463,14 @@ fn spawn(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     Ok(())
 }
 
-fn ladder(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
+fn ladder(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
     let (mut min, mut max, mut facing) = (None, None, None);
-    while let Some(name) = words.next() {
+    while let Some(name) = known.next(words)? {
         match name {
             "min" => min = Some(words.point("min")?),
             "max" => max = Some(words.point("max")?),
             "facing" => facing = Some(words.number("facing", -360.0, 360.0)?),
-            _ => {
-                return Err(Mistake::new(
-                    format!("a ladder has no {name:?}"),
-                    "a ladder has min, max and facing; its rails and rungs are boxes",
-                ));
-            }
+            _ => return Err(known.unknown(name)),
         }
     }
     let (min, max) = corners(min, max)?;
@@ -501,10 +487,10 @@ fn ladder(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> 
     )
 }
 
-fn water(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
+fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
     let (mut min, mut max, mut texture, mut tile) = (None, None, None, DEFAULT_TILE);
     let (mut liquid, mut drag, mut current) = (Liquid::Water, None, Vec3::ZERO);
-    while let Some(name) = words.next() {
+    while let Some(name) = known.next(words)? {
         match name {
             "min" => min = Some(words.point("min")?),
             "max" => max = Some(words.point("max")?),
@@ -523,12 +509,7 @@ fn water(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
                     return Err(most.into());
                 }
             }
-            _ => {
-                return Err(Mistake::new(
-                    format!("water has no {name:?}"),
-                    "water has min, max, texture, tile, liquid, drag and current",
-                ));
-            }
+            _ => return Err(known.unknown(name)),
         }
     }
     let (min, max) = corners(min, max)?;

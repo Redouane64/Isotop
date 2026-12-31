@@ -146,6 +146,7 @@ pub const TEXT: Target = Target {
     max_memory: 96 << 20,
     max_time: Duration::from_secs(10),
     run: |input| {
+        check_values(input);
         let Ok(map) = map_text::parse(input) else {
             return false;
         };
@@ -154,6 +155,74 @@ pub const TEXT: Target = Target {
         true
     },
 };
+
+/// Each value of a line can be changed and taken out, also if the parser refuses the line.
+/// All other values stay, unless the new one replaces them.
+fn check_values(file: &[u8]) {
+    const RELATED: [&[&str]; 3] = [
+        &["tile", "tile-v", "wrap", "fit"],
+        &["smooth", "sharp"],
+        &["rises", "drops"],
+    ];
+    let text = String::from_utf8_lossy(file);
+    let lines = text.lines().filter(|line| line.len() < 1000);
+    // Words of the file, which can be anything.
+    let mut words = text.split_whitespace().step_by(3);
+    for line in lines.take(30) {
+        for side in map_text::sides(line).into_iter().take(4) {
+            // The parser may still refuse its name.
+            if let Ok(new) = map_text::with_side(line, &side.name, "tile", Some("3")) {
+                let sides = map_text::sides(&new);
+                let new = sides.iter().find(|new| new.name == side.name).unwrap();
+                assert_eq!(new.tile.as_deref(), Some("3"));
+                assert_eq!((&new.texture, &new.shift), (&side.texture, &side.shift));
+            }
+        }
+        let Some(known) = map_text::kind(line).and_then(map_text::statement) else {
+            _ = map_text::with_value(line, "name", words.next());
+            continue;
+        };
+        let read = |line: &str| -> Vec<Option<String>> {
+            let names = known.values.iter().map(|value| &value.property.name);
+            names.map(|name| map_text::read_value(line, name)).collect()
+        };
+        let old = read(line);
+        for (i, setting) in known.values.iter().enumerate() {
+            let name = setting.property.name.as_str();
+            let choice = setting.property.allows.choices.last();
+            let good = match (name, setting.words) {
+                ("current", _) => "1 2 3",
+                ("top", 1) => "1",
+                (_, 0) => "true",
+                (_, 1) => choice.map_or("5", |choice| &choice.name),
+                (_, 2) => "5 6",
+                _ => "5 6 7",
+            };
+            for value in [Some(good), words.next(), None] {
+                let Ok(new) = map_text::with_value(line, name, value) else {
+                    // Only a line that nobody can read refuses a good one.
+                    let is_broken = old.iter().all(Option::is_none);
+                    assert!(value != Some(good) || is_broken, "{line}: {name}");
+                    continue;
+                };
+                assert_eq!(new.lines().count(), 1, "{line}: {name}");
+                let new = read(&new);
+                match value {
+                    Some(value) if value == good => assert_eq!(new[i].as_deref(), value.into()),
+                    None => assert_eq!(new[i], None, "{line}: {name}"),
+                    _ => {}
+                }
+                for (j, other) in known.values.iter().enumerate() {
+                    let pair = [name, &other.property.name];
+                    let is_related = |names: &[&str]| pair.iter().all(|n| names.contains(n));
+                    if i != j && !RELATED.iter().any(|names| is_related(names)) {
+                        assert_eq!(new[j], old[j], "{line}: {name}");
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// An entity gets another value for one of its properties, and only for that. The same
 /// goes for options of lights, the sky and the sun.

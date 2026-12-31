@@ -2146,6 +2146,7 @@ dependencies = [
  "libm",
  "map_api",
  "modules",
+ "world",
 ]
 
 [[package]]
