@@ -83,8 +83,8 @@ pub trait Tool {
 
     /// Draws what people can choose for the tool, next to its button and as high as
     /// one. A longer list goes into a menu. Runs for every frame while the tool is
-    /// chosen, also before there is a map.
-    fn options(&mut self, _ui: &mut egui::Ui, _open: &Open) {}
+    /// chosen, also before there is a map. The commands run after the frame, in order.
+    fn options(&mut self, _ui: &mut egui::Ui, _open: &Open, _requests: &mut Vec<Request>) {}
 
     /// Runs when someone presses the Delete key while the tool is chosen, unless they
     /// are writing somewhere.

@@ -146,7 +146,7 @@ impl Tool for Place {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open) {
+    fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
         // Otherwise it would close when people click where they want to write.
         let stays = PopupCloseBehavior::CloseOnClickOutside;
         let menu = MenuButton::new(self.chosen.name());

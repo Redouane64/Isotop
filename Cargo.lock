@@ -3340,6 +3340,7 @@ dependencies = [
  "editor_api",
  "glam",
  "map_api",
+ "map_text",
  "modules",
  "serde_json",
 ]

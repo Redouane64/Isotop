@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, the other selects, moves, resizes and deletes shapes.
+//! boxes, one selects and changes shapes, and one cuts them.
 
 mod aim;
 mod boxes;
+mod cut;
 mod line;
 mod select;
+mod split;
+mod turn;
 
 pub use line::ShapeLine;
 
@@ -36,7 +39,10 @@ impl Module for ShapeToolsModule {
         let shared = Rc::new(RefCell::new(Shared::default()));
         let tools = registry.slot::<Tools>();
         tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
-        tools.0.push(Box::new(select::SelectTool::new(shared)));
+        tools
+            .0
+            .push(Box::new(select::SelectTool::new(shared.clone())));
+        tools.0.push(Box::new(cut::CutTool::new(shared)));
         Ok(())
     }
 }
@@ -46,13 +52,14 @@ const COLOR: Color32 = Color32::from_rgb(255, 135, 50);
 /// In metres.
 const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 
-/// What both tools know.
+/// What all of these tools know.
 struct Shared {
     grid: f32,
     /// Of new boxes.
     texture: String,
     /// The box that was last made or changed. A new one is as deep.
     last: (Vec3, Vec3),
+    selected: Option<select::Selected>,
 }
 
 impl Default for Shared {
@@ -61,6 +68,7 @@ impl Default for Shared {
             grid: 0.5,
             texture: "concrete".into(),
             last: (Vec3::ZERO, Vec3::ONE),
+            selected: None,
         }
     }
 }

@@ -12,6 +12,7 @@ use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
 use shape_tools::ShapeLine;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 const WORDS: Shape = Shape::Text(&[
@@ -163,7 +164,7 @@ fn check_edits(file: &[u8], map: &Map) {
     }
 }
 
-/// Moves every shape as the editor does, in the text of the map.
+/// Moves and turns every shape as the editor does, in the text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
     readers: &[],
@@ -180,6 +181,7 @@ pub const SHAPE_LINE: Target = Target {
         let Ok(map) = map_text::parse(input) else {
             return false;
         };
+        check_turns(&map, &text, &shapes);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for brush in all_brushes(&map) {
             let i = brush.line.unwrap() - 1;
@@ -195,11 +197,6 @@ pub const SHAPE_LINE: Target = Target {
         let moved = match map_text::parse(lines.join("\n").as_bytes()) {
             Ok(moved) => moved,
             Err(error) => {
-                // Rounded a little differently, or too far away.
-                let is_extreme = |(min, max): (Vec3, Vec3)| {
-                    (max - min).min_element() < 0.01
-                        || min.abs().max(max.abs()).max_element() > 900.0
-                };
                 let mut shapes = all_brushes(&map).filter(|b| b.line == error.line);
                 let is_box = lines[error.line.unwrap() - 1]
                     .trim_start()
@@ -217,6 +214,51 @@ pub const SHAPE_LINE: Target = Target {
         true
     },
 };
+
+/// Whether a shape can break if it is rounded a little differently, or be too far
+/// away after a change. A turned one can have a `max` outside its bounds.
+fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
+    let (size, middle) = (max - min, (min + max) / 2.0);
+    let reach = middle.abs().max_element() + size.length() / 2.0;
+    size.min_element() < 0.01 || reach > 900.0
+}
+
+/// Turned to either side, each shape is as wide as it was deep.
+fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
+    let bounds = |map: &Map| {
+        let mut all: BTreeMap<usize, (Vec3, Vec3)> = BTreeMap::new();
+        for brush in all_brushes(map) {
+            let (min, max) = brush.bounds();
+            let line = all.entry(brush.line.unwrap()).or_insert((min, max));
+            *line = (line.0.min(min), line.1.max(max));
+        }
+        all
+    };
+    let before = bounds(map);
+    for to_left in [true, false] {
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        for line in before.keys() {
+            let shape = shapes[line - 1].as_ref().expect("the line of a shape");
+            lines[line - 1] = shape.turned(to_left, 0.5).expect("only numbers");
+        }
+        let turned = match map_text::parse(lines.join("\n").as_bytes()) {
+            Ok(turned) => bounds(&turned),
+            Err(error) => {
+                let line = error.line.unwrap();
+                let is_box = lines[line - 1].trim_start().starts_with("box");
+                assert!(!is_box || is_extreme(before[&line]), "{error}");
+                continue;
+            }
+        };
+        for (line, (min, max)) in &before {
+            let (low, high) = turned[line];
+            let (size, new) = (max - min, high - low);
+            let error = 0.01 + size.max_element() * 0.001;
+            let is_same = new.abs_diff_eq(Vec3::new(size.y, size.x, size.z), error);
+            assert!(is_same, "{} from {size} to {new}", lines[line - 1]);
+        }
+    }
+}
 
 fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);

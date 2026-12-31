@@ -14,12 +14,25 @@ enum Name {
     At,
 }
 
+/// What has one word after it, and matters to a tool.
+const VALUES: [&str; 10] = [
+    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops",
+];
+
 pub struct ShapeLine<'a> {
-    text: &'a str,
+    pub text: &'a str,
+    /// Such as `box`.
+    pub kind: &'a str,
     /// Where each point of the shape is written.
     points: Vec<(Name, [Range<usize>; 3], DVec3)>,
-    is_turned: bool,
+    /// Those of `VALUES` that are there, and where the word after each is.
+    values: Vec<(&'a str, Range<usize>)>,
+    /// Where the last word ends, before a comment.
+    end: usize,
 }
+
+/// Other text for a part of the line.
+pub type Edit = (Range<usize>, String);
 
 impl<'a> ShapeLine<'a> {
     /// None if a point has no three numbers. Checks nothing else, because only a
@@ -29,19 +42,19 @@ impl<'a> ShapeLine<'a> {
             text: without_comment(text),
             at: 0,
         };
-        let mut points = Vec::new();
-        let mut is_turned = false;
+        let kind = &text[words.next()?];
+        let (mut points, mut values) = (Vec::new(), Vec::new());
         while let Some(word) = words.next() {
             let name = match &text[word] {
                 "min" => Name::Min,
                 "max" => Name::Max,
                 "at" => Name::At,
                 other => {
-                    is_turned |= ["turn", "pitch", "roll"].contains(&other);
                     match other {
                         // Their names can be any word, also `min`.
                         "texture" => drop(words.next()),
                         "entity" => words.skip_name(),
+                        _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
                     continue;
@@ -57,49 +70,115 @@ impl<'a> ShapeLine<'a> {
         }
         Some(Self {
             text,
+            kind,
             points,
-            is_turned,
+            values,
+            end: words.text.trim_end().len(),
         })
+    }
+
+    pub fn without_comment(&self) -> &'a str {
+        &self.text[..self.end]
+    }
+
+    /// The word after a name. The last one counts.
+    pub fn value(&self, name: &str) -> Option<&'a str> {
+        let mut values = self.values.iter().rev();
+        let (_, place) = values.find(|(other, _)| *other == name)?;
+        Some(&self.text[place.clone()])
+    }
+
+    /// The same as a number. None if it is something else.
+    pub fn number(&self, name: &str, default: f64) -> Option<f64> {
+        let number = self.value(name).map_or(Some(default), |n| n.parse().ok());
+        number.filter(|n| n.is_finite())
+    }
+
+    /// Whether it has another angle than its box.
+    pub fn is_turned(&self) -> bool {
+        let is_turned = |name| self.number(name, 0.0) != Some(0.0);
+        ["turn", "pitch", "roll"].into_iter().any(is_turned)
+    }
+
+    /// Adds the value if it is not there yet.
+    pub fn set(&self, name: &str, value: &str) -> Vec<Edit> {
+        let same = self.values.iter().filter(|(other, _)| *other == name);
+        let edits: Vec<_> = same
+            .map(|(_, place)| (place.clone(), value.into()))
+            .collect();
+        match edits.is_empty() {
+            true => vec![(self.end..self.end, format!("  {name} {value}"))],
+            false => edits,
+        }
     }
 
     /// The box given by `min` and `max`. None if the shape has none, or is turned
     /// in it.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        let (min, max) = self.corners().filter(|_| !self.is_turned())?;
+        Some((min.as_vec3(), max.as_vec3()))
+    }
+
+    /// What `min` and `max` say.
+    pub fn corners(&self) -> Option<(DVec3, DVec3)> {
         // The last one counts.
         let last = |name| {
             let mut points = self.points.iter().rev();
-            points.find(|(other, ..)| *other == name)
+            let point = points.find(|(other, ..)| *other == name);
+            point.map(|(_, _, point)| *point)
         };
-        let bounds = last(Name::Min).zip(last(Name::Max));
-        let bounds = bounds.map(|(min, max)| (min.2.as_vec3(), max.2.as_vec3()));
-        bounds.filter(|_| !self.is_turned)
+        last(Name::Min).zip(last(Name::Max))
+    }
+
+    /// Every point of a `hull`.
+    pub fn hull_points(&self) -> impl Iterator<Item = DVec3> {
+        let points = self.points.iter().filter(|(name, ..)| *name == Name::At);
+        points.map(|(_, _, point)| *point)
     }
 
     pub fn moved(&self, by: Vec3) -> String {
-        self.with(|_, point| point + tidy(by))
+        self.replaced(self.with_points(|_, point| point + tidy(by)))
     }
 
     pub fn resized(&self, min: Vec3, max: Vec3) -> String {
-        self.with(|name, point| match name {
-            Name::Min => tidy(min),
-            Name::Max => tidy(max),
+        self.replaced(self.with_corners(tidy(min), tidy(max)))
+    }
+
+    pub fn with_corners(&self, min: DVec3, max: DVec3) -> Vec<Edit> {
+        self.with_points(|name, point| match name {
+            Name::Min => min,
+            Name::Max => max,
             Name::At => point,
         })
     }
 
-    fn with(&self, new: impl Fn(Name, DVec3) -> DVec3) -> String {
-        let mut text = String::with_capacity(self.text.len());
-        let mut done = 0;
+    pub fn with_hull_points(&self, new: impl Fn(DVec3) -> DVec3) -> Vec<Edit> {
+        self.with_points(|_, point| new(point))
+    }
+
+    fn with_points(&self, new: impl Fn(Name, DVec3) -> DVec3) -> Vec<Edit> {
+        let mut edits = Vec::new();
         for (name, places, old) in &self.points {
             let new = new(*name, *old);
             for (axis, place) in places.iter().enumerate() {
                 // As the map format reads it.
                 if new[axis] as f32 != old[axis] as f32 {
-                    text += &self.text[done..place.start];
-                    text += &number(new[axis]);
-                    done = place.end;
+                    edits.push((place.clone(), number(new[axis])));
                 }
             }
+        }
+        edits
+    }
+
+    /// The whole line with other text in places that don't overlap.
+    pub fn replaced(&self, mut edits: Vec<Edit>) -> String {
+        edits.sort_by_key(|(place, _)| place.start);
+        let mut text = String::with_capacity(self.text.len());
+        let mut done = 0;
+        for (place, new) in edits {
+            text += &self.text[done..place.start];
+            text += &new;
+            done = place.end;
         }
         text + &self.text[done..]
     }
@@ -117,7 +196,7 @@ fn tidy(p: Vec3) -> DVec3 {
     (p.as_dvec3() * 1e4).round() / 1e4
 }
 
-fn number(n: f64) -> String {
+pub fn number(n: f64) -> String {
     // Without the difference between 0 and -0.
     ((n * 1e6).round() / 1e6 + 0.0).to_string()
 }
@@ -214,8 +293,16 @@ mod tests {
         let found = bounds("box min 0 0 0 min 1 1 1 max 2 2 2 texture turn");
         assert_eq!(found, Some((Vec3::ONE, Vec3::ONE * 2.0)));
         assert_eq!(bounds("box min 0 0 0 max 2 2 2 turn 30 texture a"), None);
+        let straight = "box min 0 0 0 max 2 2 2 turn 30 turn 0 texture a";
+        assert_eq!(bounds(straight), Some((Vec3::ZERO, Vec3::ONE * 2.0)));
         assert_eq!(bounds("hull at 0 0 0 at 1 1 1 texture a"), None);
-        for wrong in ["box min 0 0", "box min 0 0 # 1", "box min 0 0 nan"] {
+        for wrong in [
+            "box min 0 0",
+            "box min 0 0 # 1",
+            "box min 0 0 nan",
+            "box turn",
+            "",
+        ] {
             assert!(ShapeLine::new(wrong).is_none(), "{wrong}");
         }
     }

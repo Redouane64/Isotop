@@ -15,3 +15,6 @@ glam.workspace = true
 map_api.workspace = true
 modules.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+map_text.workspace = true
