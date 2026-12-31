@@ -411,6 +411,56 @@ fn panels_stay_where_they_were_put() {
     assert!(reopen("", close, "opened") == start.rgba);
 }
 
+#[test]
+fn a_window_that_closes_at_once_keeps_the_last_change() {
+    let mut project = Project::new("closes");
+    let button = |button, pressed| Event::MouseButton { button, pressed };
+    let at = |[x, y]: [f32; 2]| Event::PointerMoved { x, y };
+    let events = vec![
+        (10, at([30.0, 170.0])),
+        (11, button(MouseButton::Left, true)),
+        (12, at([300.0, 300.0])),
+        (13, at([1010.0, 370.0])),
+        (14, button(MouseButton::Left, false)),
+        (15, at(MIDDLE)),
+        (15, button(MouseButton::Right, true)),
+        (15, Event::MouseMoved { dx: 300.0, dy: 0.0 }),
+        (15, Event::CloseRequested),
+    ];
+    let mut start = String::new();
+    let folder = project.workspace.join("game/.isotope");
+    let read = |file: &str| fs::read_to_string(folder.join(file));
+    project.open(30, events, |_, frame, _| {
+        assert!(frame < 16);
+        if frame == 9 {
+            start = read("last-view.toml").unwrap();
+        }
+    });
+    let layout = read("window-layout.toml").expect("the panel that moved");
+    let (left, _) = layout.split_once("\"map\"").unwrap();
+    assert!(!left.contains("Entities"), "{layout}");
+    assert_ne!(read("last-view.toml").unwrap(), start);
+}
+
+#[test]
+fn a_tiny_window_with_every_view_still_works() {
+    let mut project = Project::new("tiny");
+    let mut events = click(5, 1262.0, 14.0, MouseButton::Left);
+    for (i, [width, height]) in [[1, 1], [40, 720], [1280, 30], [1280, 720]]
+        .into_iter()
+        .enumerate()
+    {
+        events.push((10 + 3 * i as u32, Event::Resized { width, height }));
+    }
+    let mut pictures = Vec::new();
+    project.open(30, events, |_, frame, editor| {
+        if [9, 29].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    assert_eq!(difference(&pictures[0], &pictures[1]), 0);
+}
+
 /// How many pixels of a part of the picture have about this color.
 fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
     let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));

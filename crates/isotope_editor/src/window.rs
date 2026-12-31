@@ -234,6 +234,23 @@ impl Editor {
         Ok(())
     }
 
+    /// Lets the next window open as this one is, once nobody changes that.
+    fn keep(&mut self) {
+        if let Err(error) = self.keep_view() {
+            tracing::warn!(%error, "the next window will open elsewhere");
+        }
+        if let Err(error) = self.keep_layout() {
+            tracing::warn!(%error, "the next window will have other panels");
+        }
+    }
+
+    /// The same before this project is closed, when nothing changes any more.
+    fn keep_now(&mut self) {
+        // The second time, everything has rested since the first.
+        self.keep();
+        self.keep();
+    }
+
     /// Lets the next window open at the same map and place, once the camera rests.
     fn keep_view(&mut self) -> Result<(), Error> {
         let shown = &self.shown;
@@ -432,7 +449,10 @@ impl App for Editor {
                 }
                 return Ok(Flow::Continue);
             }
-            Event::CloseRequested => return Ok(Flow::Exit),
+            Event::CloseRequested => {
+                self.keep_now();
+                return Ok(Flow::Exit);
+            }
             Event::PointerMoved { x, y } => self.pointer = egui::pos2(x, y),
             Event::MouseButton {
                 button: MouseButton::Right,
@@ -483,12 +503,7 @@ impl App for Editor {
                 self.shown.preparing = None;
                 self.work = None;
             }
-            if let Err(error) = self.keep_view() {
-                tracing::warn!(%error, "the next window will open elsewhere");
-            }
-            if let Err(error) = self.keep_layout() {
-                tracing::warn!(%error, "the next window will have other panels");
-            }
+            self.keep();
         }
         self.follow()?;
         let Some(renderer) = &mut self.renderer else {
