@@ -348,7 +348,7 @@ People can share a finished game or any part of one, and others can reuse it wit
 | What is shared | Form | Who it is for |
 | --- | --- | --- |
 | A game | One executable per system | Players |
-| A package | One file with maps, models, animations, sounds, scripts or plugins | Other creators |
+| A [package](packages.md) | One file with maps, models, animations, sounds, scripts or plugins | Other creators |
 | A project | A folder of text and source files, suited to Git | Teams and coding agents |
 
 - **Export:** the Isotope Editor packs a project into a ready-made game executable. Only changes to the engine’s own Rust code need a compiler.

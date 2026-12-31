@@ -64,6 +64,8 @@ Without `--project`, both play the map that is built into them. To join a server
 | `version` | Three numbers |
 | `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
+| `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. |
+| `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. Nothing installs them yet. May be left out. |
 | `cameras` | The cameras that players can choose from with V: `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |

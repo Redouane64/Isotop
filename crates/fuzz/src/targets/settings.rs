@@ -21,6 +21,8 @@ start_map = "maps/town/start.map"
 modules = [ "doors" , "lifts" ]
 cameras = [ "first_person" , "follow" ]
 texture_size = 1_024
+engine = "0.1.0"
+packages = { "city props" = "1.2.0" }
 
 [models.small_prop]
 triangles = 2000
@@ -227,6 +229,10 @@ fn check_project(settings: &ProjectSettings) {
     modules.for_each(|module| check_line(module.get_ref()));
     assert_eq!(settings.version.split('.').count(), 3);
 
+    for (name, version) in &settings.packages {
+        assert!(!name.starts_with('.') && !name.contains(['/', '\\', ':']));
+        assert_eq!(version.split('.').count(), 3);
+    }
     check_map(settings.start_map.get_ref());
 
     assert!((1..=HARD_LIMIT.texture_size).contains(&settings.texture_size()));

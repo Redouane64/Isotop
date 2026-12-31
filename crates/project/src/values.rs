@@ -88,7 +88,7 @@ impl Rule for VersionRule {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FolderNameRule;
 pub type FolderName = Checked<FolderNameRule>;
 

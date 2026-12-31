@@ -42,6 +42,7 @@ net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
 net_noise = { path = "crates/net_noise" }
 net_udp = { path = "crates/net_udp" }
+packages = { path = "crates/packages" }
 physics_api = { path = "crates/physics_api" }
 physics_classic = { path = "crates/physics_classic" }
 platform_api = { path = "crates/platform_api" }
@@ -83,6 +84,7 @@ mlua = { version = "0.12", features = ["luau", "send"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"
 raw-window-handle = "0.6"
+rawzip = "0.5"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

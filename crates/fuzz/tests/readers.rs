@@ -206,6 +206,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the files to game_scripts::register and weapons::Weapon::read",
     ),
     (
+        "packages::build::build",
+        "copies files as they are, and leaves the settings to project::settings::parse",
+    ),
+    (
         "map_build::file::light",
         "leaves the map to map_build::build, and what is kept to Level::decode",
     ),

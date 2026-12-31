@@ -21,7 +21,7 @@ A program gives `Assets` a list of sources, and the first one that has a name wi
 |---|---|
 | `Folder` | Loose files, such as a project |
 | `Embedded` | Files built into the program |
-| Packages | Planned. A package will implement `Source`, as the other two do. |
+| `Package` | The files of a [package](packages.md) |
 
 ## Missing and broken assets
 
