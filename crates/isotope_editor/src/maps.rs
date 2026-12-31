@@ -118,15 +118,17 @@ pub fn load(
     let (map, checksum) = loaded?;
     // A program may have no importers.
     let assets = maps.assets(registry.take().unwrap_or_default());
+    let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
+    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    let (_, in_items) = item_scripts::load(&maps, registry.slot(), &actions);
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
+    // It takes the languages.
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
+    mistakes.extend(in_items);
     let (weapons, more) = maps.weapons();
     mistakes.extend(more);
-    let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
     mistakes.extend(mistake);
-    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
-    mistakes.extend(item_scripts::load(&maps, registry.slot(), &actions).1);
     let settings = settings::Settings::open(None, maps.project.as_ref());
     let mut settings = settings.unwrap_or_else(|mistake| {
         mistakes.push(mistake);
