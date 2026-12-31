@@ -65,6 +65,7 @@ project.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
+saves.workspace = true
 schemars.workspace = true
 script_api.workspace = true
 script_luau = { workspace = true, optional = true }

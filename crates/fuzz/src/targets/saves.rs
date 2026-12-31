@@ -5,7 +5,7 @@
 //! into a map.
 
 use crate::{Shape, Target};
-use game_server::{Config, Server, Traveler, Traveling};
+use game_server::{Config, Luggage, Server, Traveler, Traveling};
 use game_shared::protocol::{ToClient, ToServer};
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
@@ -16,6 +16,7 @@ use saves::{Info, Picture};
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
+use weapons::Weapon;
 use world::{
     EntityType, EntityTypes, Explosion, Item, Player, PlayerHit, PlayerId, Projectile, ScreenPlace,
     ScreenText, Track, Value, Vec3, World,
@@ -71,6 +72,16 @@ pub const SERVER: Target = Target {
         // The player who has arrived counts as one who plays.
         let player = Traveling {
             held: Item::new("lamp").ok(),
+            weapon: Some(Luggage {
+                weapon: "rifle".into(),
+                magazine: 2,
+                spare: 9,
+                ready: 3,
+                reloaded: Some(7),
+                released: true,
+                threw: false,
+                late: 1,
+            }),
             yaw: 1.0,
             pitch: 0.5,
             velocity: Vec3::X,
@@ -140,7 +151,11 @@ fn new_server() -> (Server, Connected) {
     let endpoint = network.endpoint();
     let connected = (network.endpoint(), endpoint.address());
     let server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config);
-    (server.unwrap(), connected)
+    let mut server = server.unwrap();
+    let rifle = b"kind = 'bullets'\nmodel = 'rifle'\nmagazine = 5\nspare = 9\nreload_seconds = 1";
+    let rifle = Weapon::read(rifle, 60).unwrap();
+    server.set_weapons([("rifle".into(), rifle)].into());
+    (server, connected)
 }
 
 fn types() -> EntityTypes {

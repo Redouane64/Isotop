@@ -34,7 +34,7 @@ An action has a name of up to 32 small letters, digits, `-` and `_`. A file can 
 
 An action has `does` or `request`, or neither. One with neither is the game's own, and a game can have 16 of these.
 
-> **Not connected yet:** the game reads these files, but nothing carries out requests so far, scripts are not told about a game's own actions, and no menu shows or changes keys. No program gets presses from a controller yet either.
+> **Not connected yet:** scripts are not told about a game's own actions, and no menu shows or changes keys. No program gets presses from a controller yet either.
 
 ## What the engine does
 

@@ -7,12 +7,13 @@ use crate::maps::{load_parts, maps_of, rounded};
 use crate::play::Place;
 use crate::together::{Plan, Together};
 use crate::trial::Trial;
-use commands::{Command, Error};
-use game_client::Client;
-use game_start::Options;
+use commands::{Command, Context, Error};
+use content::Maps;
+use game_start::{Options, Shell};
 use modules::Registry;
 use platform_api::{Platform, WindowOptions};
 use project::Workspace;
+use saves::Folder;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -78,6 +79,7 @@ pub fn play_map() -> Command {
                 end_with_input()?;
             }
             let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
+            let saves = saves(context, input.folder.as_deref(), &maps);
             let place = input.start.map(game_start::Place::from);
             let is_simple = input.players == 1 && input.delay == 0 && input.loss == 0;
             let together = if is_simple {
@@ -106,17 +108,29 @@ pub fn play_map() -> Command {
                 local_server: together.as_ref().map(|together| together.address),
                 is_trial: true,
                 place,
+                saves,
                 ..Options::with_settings(maps)?
             };
-            let client = game_start::start(&mut registry, options, |_| {});
-            let client = client.map_err(Error::failed)?;
-            let tried = play(&mut registry, client, [1280, 720])?;
+            let shell = Shell::new(&mut registry, options, |_| {});
+            let shell = shell.map_err(Error::failed)?;
+            let tried = play(&mut registry, shell, [1280, 720])?;
             together
                 .map_or(Ok(()), Together::end)
                 .map_err(Error::failed)?;
             Ok(tried)
         },
     )
+}
+
+/// The saved games of whoever tries out maps, apart from those of the player. They belong
+/// to this copy of the project.
+fn saves(context: &Context, folder: Option<&str>, maps: &Maps) -> Option<Folder> {
+    let (folder, project) = (folder?, maps.project.as_ref()?);
+    let path = context.get::<Workspace>().ok()?;
+    let path = path.private_folder(folder, "saves");
+    let warn = |error: &Error| tracing::warn!(%error, "nothing can be saved in this game");
+    let path = path.inspect_err(warn).ok()?;
+    Some(Folder::new(path, &project.settings.name))
 }
 
 const JOIN: &str = "join-play-map";
@@ -142,37 +156,38 @@ pub fn join_play_map() -> Command {
                 local_server: Some((Ipv4Addr::LOCALHOST, input.port).into()),
                 ..Options::with_settings(maps)?
             };
-            let client = game_start::start(&mut registry, options, |_| {});
-            let mut client = client.map_err(Error::failed)?;
+            let shell = Shell::new(&mut registry, options, |_| {});
+            let mut shell = shell.map_err(Error::failed)?;
             // Without taking the mouse, which someone uses in the first window.
-            client.end_on_escape();
+            shell.client_mut().end_on_escape();
             // Smaller than the first, so that people can tell which one closes all.
-            play(&mut registry, client, [960, 540])
+            play(&mut registry, shell, [960, 540])
         },
     )
 }
 
 fn play(
     registry: &mut Registry,
-    mut client: Client,
+    mut shell: Shell,
     [width, height]: [u32; 2],
 ) -> Result<Tried, Error> {
     let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
     let window = WindowOptions {
-        title: client.title().into(),
+        title: shell.client().title().into(),
         width,
         height,
         icon: None,
     };
-    platform.run(window, &mut client).map_err(Error::failed)?;
-    let player = client.session().and_then(|session| session.player());
+    platform.run(window, &mut shell).map_err(Error::failed)?;
+    let session = shell.client().session();
+    let player = session.and_then(|session| session.player());
     Ok(Tried {
         position: player.map(|player| rounded(player.position)),
     })
 }
 
-/// A game has nothing to save, so it can end at any moment. Its standard input ends when
-/// the program that started it does, even in a crash.
+/// The game can end at any moment: at worst, what this person saved last is missing. Its
+/// standard input ends when the program that started it does, even in a crash.
 fn end_with_input() -> Result<(), Error> {
     let wait = || {
         let _ = io::copy(&mut io::stdin(), &mut io::sink());
@@ -181,4 +196,45 @@ fn end_with_input() -> Result<(), Error> {
     let thread = std::thread::Builder::new().name("input".into());
     thread.spawn(wait).map_err(Error::failed)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use commands::{Call, Commands};
+    use std::fs;
+
+    #[test]
+    fn what_a_trial_saves_stays_with_this_copy_of_the_project() {
+        let name = format!("isotope-trial-saves-{}", std::process::id());
+        let workspace = std::env::temp_dir().join(name);
+        fs::create_dir(&workspace).unwrap();
+        let mut commands = Commands::default();
+        for command in project::commands() {
+            commands.register(command).unwrap();
+        }
+        let mut context = crate::context(workspace.clone());
+        let call = Call {
+            command: "create-project",
+            input: json!({ "folder": "game", "author": "Ada" }),
+            confirmed: false,
+        };
+        commands.run(&mut context, call).unwrap();
+
+        let maps = maps_of(&context, Some("game")).unwrap();
+        let folder = saves(&context, Some("game"), &maps).unwrap();
+        assert_eq!(folder.list(), Ok(vec![]));
+        let private = workspace.join("game/.isotope");
+        assert!(private.join("saves").is_dir());
+        assert_eq!(fs::read(private.join(".gitignore")).unwrap(), b"*\n");
+        fs::write(private.join("saves/a.save"), "no save").unwrap();
+        assert_eq!(folder.list().unwrap().len(), 1);
+
+        // The game can be tried out all the same.
+        fs::remove_dir_all(private.join("saves")).unwrap();
+        fs::write(private.join("saves"), "in the way").unwrap();
+        assert!(saves(&context, Some("game"), &maps).is_none());
+        assert!(saves(&context, None, &Maps::default()).is_none());
+        fs::remove_dir_all(&workspace).unwrap();
+    }
 }

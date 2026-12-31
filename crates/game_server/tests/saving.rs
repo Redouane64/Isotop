@@ -406,6 +406,117 @@ fn bytes_from_strangers_do_no_harm() {
     assert_eq!(game.server.save().unwrap().len(), new.len());
 }
 
+/// Fires every 6 ticks and reloads in 30.
+const RIFLE: &str = "kind = 'bullets'
+model = 'rifle'
+automatic = true
+seconds_between_shots = 0.1
+magazine = 5
+spare = 20
+reload_seconds = 0.5";
+
+/// Gives the player a weapon once.
+fn armory() -> EntityTypes {
+    let armorer = EntityType::new("armorer", "").logic(|world, _| {
+        if world.steps() == 5 {
+            let id = world.players()[0].id;
+            world.arm(id, Some("rifle"))?;
+        }
+        Ok(())
+    });
+    let mut types = EntityTypes::default();
+    types.register(armorer).unwrap();
+    types
+}
+
+const RANGE: &str = "isotope-map 1
+spawn at 0 0 0
+box min -9 -9 -1 max 9 9 0 texture a
+entity armorer";
+
+fn armed_game() -> Game {
+    let mut game = Game::new(RANGE, armory());
+    let rifle = weapons::Weapon::read(RIFLE.as_bytes(), 60).unwrap();
+    game.server.set_weapons([("rifle".into(), rifle)].into());
+    game
+}
+
+#[test]
+fn a_weapon_goes_on_firing_and_reloading() {
+    let fire = Command {
+        fire: true,
+        ..look(0.0, 0.0)
+    };
+    // Between two shots, during a reload, and when nothing is due.
+    for (ticks, rounds) in [(18, (2, 20)), (50, (0, 20)), (200, (2, 5))] {
+        let mut original = armed_game();
+        original.join();
+        original.run(ticks, fire);
+        let weapon = |game: &Game| game.server.traveler().unwrap().player.unwrap().weapon;
+        let found = weapon(&original).unwrap();
+        assert_eq!((found.magazine, found.spare), rounds, "{found:?}");
+
+        let saved = original.server.save().unwrap();
+        let mut copy = armed_game();
+        copy.server.restore(&saved).unwrap();
+        assert!(copy.server.save().unwrap() == saved);
+        copy.join();
+        original.update(None);
+        // At first, no commands come, as on a bad connection.
+        for step in 0..300 {
+            for game in [&mut original, &mut copy] {
+                game.update((step > 3).then_some(fire));
+            }
+            let [a, b] = [&original, &copy].map(|game| game.server.save().unwrap());
+            assert!(a == b, "they differ after {step} steps");
+        }
+        let id = copy.player().id;
+        assert_eq!(copy.world().held(id).unwrap().name(), "rifle");
+        assert_eq!(weapon(&copy).unwrap().spare, 0);
+    }
+}
+
+#[test]
+fn a_weapon_goes_along_to_another_map_that_knows_it() {
+    let mut old = armed_game();
+    old.join();
+    old.run(50, look(0.0, 0.0));
+    old.run(
+        8,
+        Command {
+            fire: true,
+            ..look(0.0, 0.0)
+        },
+    );
+    let traveler = old.server.traveler().unwrap();
+    let mut game = armed_game();
+    game.server
+        .receive_traveler(traveler.clone(), None)
+        .unwrap();
+    game.join();
+    game.run(2, look(0.0, 0.0));
+    let arrived = game.server.traveler().unwrap().player.unwrap();
+    let weapon = arrived.weapon.unwrap();
+    assert_eq!(
+        (weapon.magazine, weapon.spare, weapon.reloaded),
+        (3, 20, None)
+    );
+    assert_eq!(arrived.held, None);
+
+    // The project has no such weapon any more.
+    for restore in [false, true] {
+        let mut game = Game::new(RANGE, armory());
+        match restore {
+            true => game.server.restore(&old.server.save().unwrap()),
+            false => game.server.receive_traveler(traveler.clone(), None),
+        }
+        .unwrap();
+        game.join();
+        assert_eq!(game.world().weapon(game.player().id), None);
+        assert_eq!(game.world().held(game.player().id), None);
+    }
+}
+
 const CELLAR: &str = "isotope-map 1
 spawn at 0 0 0 facing 90
 box min -9 -9 -1 max 9 9 0 texture a

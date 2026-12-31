@@ -3,7 +3,7 @@
 
 //! What the game is made of. Tests run it with other modules.
 
-pub use game_start::{Games, Options, load_map, local_server, prepare, start};
+pub use game_start::{Games, Options, Shell, load_map, local_server, prepare, start};
 use modules::Module;
 
 /// What the game is made of. Renderers are in order of preference, and Cargo

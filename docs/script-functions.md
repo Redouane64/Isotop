@@ -44,7 +44,7 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold, but not a weapon, and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. The player takes along what they hold, their weapon, and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
 
 | Input | Value | Description |
 | --- | --- | --- |

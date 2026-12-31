@@ -126,6 +126,9 @@ pub struct Connection {
 struct Present {
     session: Session,
     companion: Option<Companion>,
+    /// The time of the last frame, and for how long the game has stood still.
+    last_frame: Duration,
+    stood_still: Duration,
     view_scripts: ViewScripts,
     loading: Option<Loading>,
     scene: Option<Scene>,
@@ -133,6 +136,18 @@ struct Present {
     flights: Shown,
     effects: Effects,
     hands: Hands,
+}
+
+impl Present {
+    /// The time in the game. It stands still while the map is loading, if the server is
+    /// inside this program: the world then waits for whoever plays alone.
+    fn time(&mut self, now: Duration) -> Duration {
+        if self.companion.is_some() && self.loading.is_some() {
+            self.stood_still += now.saturating_sub(self.last_frame);
+        }
+        self.last_frame = now;
+        now.saturating_sub(self.stood_still)
+    }
 }
 
 pub struct Client {
@@ -213,6 +228,8 @@ impl Client {
         self.game = Some(Present {
             session,
             companion: game.companion,
+            last_frame: Duration::ZERO,
+            stood_still: Duration::ZERO,
             view_scripts: ViewScripts::default(),
             loading: None,
             scene: None,
@@ -599,6 +616,8 @@ impl App for Client {
             self.show_nothing(window)?;
             return Ok(Flow::Continue);
         };
+        let frame = now;
+        let now = game.time(frame);
         if let Some(companion) = &mut game.companion {
             companion(now);
         }
@@ -704,7 +723,7 @@ impl App for Client {
                 (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
         };
-        self.debug_view.count_frame(now);
+        self.debug_view.count_frame(frame);
         let position = game.session.player().map(|player| player.position);
         self.debug_view.draw(&mut self.ui, screen, position);
         let overlay = self.ui.finish(renderer.as_mut())?;

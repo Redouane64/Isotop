@@ -4,6 +4,9 @@
 //! Starts the game in any program that has its modules: the game itself, and the
 //! editor to try out a map.
 
+mod saver;
+mod shell;
+
 use assets::Assets;
 use audio_api::Audio;
 use camera_api::{Cameras, FIRST_PERSON};
@@ -17,13 +20,17 @@ use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
 use render_api::{Info, RenderError, Renderer, Renderers, Target};
+use saves::Folder;
 use script_api::Languages;
 use settings::Settings;
+use std::cell::RefCell;
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::rc::Rc;
 use world::EntityTypes;
+
+pub use shell::Shell;
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
@@ -43,6 +50,8 @@ pub struct Options {
     /// Use only this renderer, whatever the settings say.
     pub renderer: Option<String>,
     pub settings: Settings,
+    /// Where the saved games are, for a [`Shell`]. Without it, there are none.
+    pub saves: Option<Folder>,
     /// The files of the game never change, because it was exported.
     pub is_exported: bool,
     /// Someone tries out a map: they look around at once, and Escape ends the game
@@ -67,10 +76,14 @@ impl Options {
     pub fn with_settings(maps: Maps) -> Result<Self, project::Error> {
         let user_folder = project::user_folder();
         let settings = Settings::open(user_folder.as_deref(), maps.project.as_ref())?;
+        let saves = user_folder.as_deref().zip(maps.project.as_ref());
+        let saves =
+            saves.map(|(folder, project)| Folder::for_project(folder, &project.settings.name));
         Ok(Self {
             user_folder,
             maps,
             settings,
+            saves,
             ..Self::default()
         })
     }
@@ -179,6 +192,9 @@ pub fn prepare(
     Ok((client, games))
 }
 
+/// The server of someone who plays alone. It runs in the frames of the client.
+pub type OwnServer = Rc<RefCell<Server>>;
+
 /// Starts one game after another in the same client. After an error, the client goes on
 /// with what it did before.
 pub struct Games {
@@ -205,8 +221,8 @@ struct First {
 }
 
 impl Games {
-    /// Starts what the options ask for.
-    pub fn first(&self, client: &mut Client) -> Result<(), Box<dyn Error>> {
+    /// Starts what the options ask for. Returns the server if the player is alone.
+    pub fn first(&self, client: &mut Client) -> Result<Option<OwnServer>, Box<dyn Error>> {
         let First {
             connect,
             local_server,
@@ -215,11 +231,13 @@ impl Games {
         } = &self.first;
         if let Some(server) = local_server {
             let OnlineNetwork(network) = found(&self.online)?;
-            self.enter(client, network.open(ANY_LOCAL)?, *server, None)
+            self.enter(client, network.open(ANY_LOCAL)?, *server, None)?;
+            Ok(None)
         } else if let Some(server) = connect {
-            self.join(client, server)
+            self.join(client, server)?;
+            Ok(None)
         } else {
-            self.play(client, map.as_deref(), *place)
+            self.play(client, map.as_deref(), *place).map(Some)
         }
     }
 
@@ -230,7 +248,19 @@ impl Games {
         client: &mut Client,
         map: Option<&str>,
         place: Option<Place>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<OwnServer, Box<dyn Error>> {
+        self.play_after(client, map, place, |_| Ok(()))
+    }
+
+    /// The same, after something was done with the new server, such as restoring a saved
+    /// game.
+    fn play_after(
+        &self,
+        client: &mut Client,
+        map: Option<&str>,
+        place: Option<Place>,
+        prepare: impl FnOnce(&mut Server) -> Result<(), Box<dyn Error>>,
+    ) -> Result<OwnServer, Box<dyn Error>> {
         let LocalNetwork(network) = found(&self.local)?;
         // The scripts can remember something, so each game gets new ones.
         let types = self.entity_types.clone();
@@ -242,10 +272,14 @@ impl Games {
         };
         let loaded = (self.map_format, self.physics, client.assets());
         let (mut server, address) = serve(types, network.as_ref(), &self.maps, loaded, game)?;
+        prepare(&mut server)?;
+        let server = Rc::new(RefCell::new(server));
+        let running = Rc::clone(&server);
         let companion: Companion = Box::new(move |now| {
-            server.update(now);
+            running.borrow_mut().update(now);
         });
-        self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))
+        self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))?;
+        Ok(server)
     }
 
     /// Joins a server, perhaps with `#` and the fingerprint of its key. Whether it

@@ -2,11 +2,29 @@
 
 A saved game is one file, `NAME.save`. The game chooses the name: up to 32 small letters, digits, `-` and `_`. No name means anything to the engine, so `quick` and `auto` are only special if the game treats them so. People can rename a file, copy it to another computer or delete it.
 
-> The engine can write and read these files, and scripts can ask for it, but no program does what they ask yet.
+Keys, scripts and [menus](menus.md) ask for it. Nothing saves by itself.
+
+Only a game that someone plays alone can be saved and loaded. Whoever has joined a server is told why it doesn't work.
+
+## With keys
+
+An action of the [controls](controls.md) can ask for it:
+
+```toml
+[quick-save]
+keys = ["F5"]
+request = "save quick"
+
+[quick-load]
+keys = ["F9"]
+request = "load quick"
+```
+
+`load` without a name takes the newest, and `delete quick` removes one.
 
 ## In scripts
 
-A [script](scripts.md) decides when to save and what that means. Nothing saves by itself.
+A [script](scripts.md) can decide when to save and what that means.
 
 | Function | What it does |
 |---|---|
@@ -15,7 +33,7 @@ A [script](scripts.md) decides when to save and what that means. Nothing saves b
 | [`change_map("maps/cellar.map", "stairs")`](script-functions.md#change_map) | Ends this map and starts another |
 | [`keep("coins", 3)`](script-functions.md#keep), [`kept("coins")`](script-functions.md#kept) | Remembers a value for the whole game |
 
-All but the last two are for someone who plays alone. On a server for several players they do nothing, and the log says so once. `keep` works there too, until the server ends.
+All but the last two are for someone who plays alone. If one step asks for several, it saves first. On a server for several players they do nothing, and the log says so once. `keep` works there too, until the server ends.
 
 This saves when the player gets somewhere, and goes back to it when they fall into a pit:
 
@@ -41,15 +59,15 @@ end
 
 ### What comes back
 
-The world goes on in the middle of a movement: doors, lifts, thrown things, timers, properties and the music. So does the player: place, speed, view, what they hold, carry and pull, and the texts on their screen. The world waits until they are there.
+The world goes on in the middle of a movement: doors, lifts, thrown things, timers, properties and the music. So does the player: place, speed, view, weapon and ammunition, what they hold, carry and pull, and the texts on their screen. The world waits until their map is loaded.
 
 - **Variables of a script are not saved**, only properties and what `keep` keeps. Use `state` for whatever an entity must remember. Its function `started` is not called again.
-- **The weapon of a player is not saved yet**, nor its ammunition. After loading, the hands are empty, so the script that gave them the weapon with `player_arm` has to do it again.
+- A weapon that the project no longer has is left out. If its magazine has become smaller, the rounds that don't fit are gone.
 - Sounds, flashes and messages that have begun are not repeated.
 
 ### Another map
 
-A map is always new when the player gets there, also the second time. The player takes along what they hold, but not a weapon, and everything kept with `keep`. To remember something about a map, such as an opened gate, keep it under a name of your own, and look at it in `started`.
+A map is always new when the player gets there, also the second time. The player takes along what they hold, their weapon with its ammunition, and everything kept with `keep`. To remember something about a map, such as an opened gate, keep it under a name of your own, and look at it in `started`.
 
 The place is the name of an entity on the new map. With shapes, such as a mat or a lift, the player appears on top of them. An entity without shapes needs a property `place`:
 
@@ -72,12 +90,14 @@ In the folder of the game, inside the one for [player and machine settings](proj
 
 The folder of a game has a part of its name, and a number calculated from the whole name, so that two games never share one. **A project that gets another `name` therefore starts with an empty folder.** Change `version` instead.
 
+Whoever tries out a map from the editor, or with `play-map`, has other ones: in `.isotope/saves` in the folder of the project, which doesn't get into Git. The commands `run-game` and `screenshot` save nothing, and their log says so.
+
 ## What is in one
 
 - The name and version of the project, and the version of Isotope
 - The map, with a checksum of its file
 - When it was saved, and how long it was played
-- A picture of up to 320 x 180 pixels, if the game wants one
+- A picture of up to 320 x 180 pixels of what the player saw, unless their map was still loading
 - Up to 256 values of the game's own: numbers, vectors, `true` or `false`, and texts of up to 256 bytes. They have names like those of saved games.
 - The state of the game
 
@@ -87,7 +107,7 @@ A list of saved games shows all but the state, without reading the rest of the f
 
 | What changed | What happens |
 |---|---|
-| The version of the project, or the map | The program that loads it is told, and decides. Small changes often do no harm. |
+| The version of the project, or the map | It loads, and the log says what changed. Small changes often do no harm. |
 | Isotope is newer | It loads, as long as Isotope still knows the old format. Otherwise the error says so. |
 | Isotope is older than the one that saved | It is refused if the format changed. |
 
@@ -96,6 +116,10 @@ If the map changed, what is in the save wins: a door that was added later is mis
 A save of another project is always refused.
 
 ## When something goes wrong
+
+The game goes on while the file is written, and the program waits for that before it ends or loads.
+
+If a saved game can't be loaded, the present game goes on, and the log says why.
 
 A program that stops while it saves leaves the old file as it was. Two programs can save at the same time: each file then comes from one of them, never from both.
 
@@ -108,3 +132,5 @@ They don't show who made a file. A saved game from a stranger is checked like an
 The crate `saves` does all this. `Folder::for_project` finds the folder, and has `list`, `newest`, `read`, `write` and `delete`. `crates/saves/src/file.rs` describes the format.
 
 `game_server::Server` makes the state with `save`, and `restore` gives it to a new server of the same map, before anyone joins. What scripts keep is not in the state: write `World::kept` into `Info::values`, and give it back with `Server::keep`. `traveler` and `receive_traveler` do the same for a change of maps. `take_asks` tells what scripts ask for after each `update`.
+
+`game_start::Shell` puts all this together for a program with a window: it runs the client, does what keys, menus and scripts ask for, and starts one game after another. `saves` lists the saved games, and `take_told` has what the player should hear when something failed.
