@@ -38,7 +38,9 @@ pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
 pub use names::{FindUses, Use, Uses};
 pub use own_files::{lock_folder, replace_file};
-pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package_file};
+pub use packages::{
+    FindPackages, PACKAGES, UsedPackage, is_from_package, package_file, split_package,
+};
 pub use private::{Writer, make_folder};
 pub use settings::{
     Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,

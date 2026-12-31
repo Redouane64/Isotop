@@ -40,7 +40,8 @@ pub fn commands() -> [Command; 7] {
         Command::read_only(
             "read-file",
             "Shows the lines of one of the files that list-files lists, with their numbers: all, \
-             a range, or only those that contain a text. show-guide explains what they mean.",
+             a range, or only those that contain a text. Also shows files of packages, which \
+             can't be changed. show-guide explains what they mean.",
             read_file,
         ),
         Command::changes_project(
@@ -126,6 +127,10 @@ struct ReadFile {
 struct FileLines {
     /// The file.
     file: String,
+    /// The package that it comes from. Then it can't be changed, but one of the project
+    /// with the same name takes its place, or a script with the same type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    package: Option<String>,
     #[serde(flatten)]
     lines: Lines,
 }
@@ -136,10 +141,14 @@ fn read_file(context: &Context, input: ReadFile) -> Result<FileLines, Error> {
         file,
         which,
     } = input;
-    let bytes = (context.get::<Workspace>()?).read(FileKind::File, &folder, &file)?;
+    let (bytes, package) = context.get::<Workspace>()?.read_file(&folder, &file)?;
     let file = format!("{folder}/{file}");
     let lines = lines(&file, &bytes, &which)?;
-    Ok(FileLines { file, lines })
+    Ok(FileLines {
+        file,
+        package: package.map(|package| package.to_string()),
+        lines,
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]

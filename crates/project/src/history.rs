@@ -143,6 +143,24 @@ impl Workspace {
         Ok(kept.present(kept.read()?)?)
     }
 
+    /// The contents of a text, and the package that it comes from, if it is not the
+    /// project's own.
+    pub fn read_file(
+        &self,
+        folder: &str,
+        name: &str,
+    ) -> Result<(Vec<u8>, Option<FolderName>), commands::Error> {
+        let kept = Kept::open(self, FileKind::File, folder, name)?;
+        if let Some(own) = kept.read()? {
+            return Ok((own, None));
+        }
+        let project = self.open(folder)?;
+        let read = Name::new(&kept.name)
+            .and_then(|name| project.files().read(&name, FileKind::File.max_bytes()));
+        let text = read.map_err(|error| in_file(&kept.name, error).inside(folder))?;
+        Ok((text, project.package_of(&kept.name).cloned()))
+    }
+
     /// Replaces a file if it still has this revision, and keeps the old version.
     pub fn change(
         &self,
@@ -359,13 +377,19 @@ impl<'a> Kept<'a> {
                 return in_file(&self.name, assets::Error::Missing).inside(&self.folder);
             };
             let fix = match self.kind {
-                FileKind::Map => "create-map",
-                FileKind::File => "write-file",
+                FileKind::Map => {
+                    "create-map can make one with the same name and lines, which takes its place"
+                }
+                FileKind::File if self.name.starts_with("scripts/") => {
+                    "write-file can put a script with the same type in the project, which takes \
+                     its place"
+                }
+                FileKind::File => {
+                    "write-file can make one with the same name and lines, which takes its place"
+                }
             };
             self.error(format!("belongs to the package {:?}", &*package))
-                .with_fix(format!(
-                    "{fix} can make one with the same name and lines, which takes its place"
-                ))
+                .with_fix(fix)
         })
     }
 

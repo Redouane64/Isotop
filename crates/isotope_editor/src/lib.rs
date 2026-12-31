@@ -21,6 +21,7 @@ pub mod play;
 pub mod play_map;
 mod reduce;
 mod screenshot;
+mod scripts;
 pub mod serve;
 pub mod terminal;
 mod texts;
@@ -95,7 +96,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(library::commands()).chain(exports::commands());
     let own = own.chain(files::commands()).chain(menu_picture::commands());
     let own = own.chain(texts::commands());
-    let own = own.chain(import::commands());
+    let own = own.chain(import::commands()).chain(scripts::commands());
     for command in own.chain(view::commands()) {
         commands.register(command)?;
     }

@@ -655,6 +655,23 @@ fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
     assert_eq!((&*error.file, error.line), ("isotope.toml", Some(6)));
 }
 
+#[test]
+fn the_name_of_a_file_tells_its_package() {
+    let checks = [
+        ("scripts/a.luau", None, "scripts/a.luau"),
+        (
+            "packages/City props.package/scripts/a.luau",
+            Some("City props"),
+            "scripts/a.luau",
+        ),
+        ("packages/lock.toml", None, "packages/lock.toml"),
+        ("packages/a/b", None, "packages/a/b"),
+    ];
+    for (file, package, name) in checks {
+        assert_eq!(project::split_package(file), (package, name));
+    }
+}
+
 fn package(name: &str, files: Embedded) -> UsedPackage {
     UsedPackage {
         name: FolderName::new(name).unwrap(),
