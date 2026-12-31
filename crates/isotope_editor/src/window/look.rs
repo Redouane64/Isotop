@@ -70,6 +70,15 @@ impl Look {
         self.pitch = (self.pitch - dy * TURN).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
+    /// Leaves what is not given as it is. The angles are in degrees.
+    pub fn put(&mut self, eye: Option<[f64; 3]>, facing: Option<f64>, pitch: Option<f64>) {
+        self.eye = eye.map_or(self.eye, |eye| DVec3::from(eye).as_vec3());
+        let radians = |degrees: f64| degrees.to_radians() as f32;
+        self.yaw = facing.map_or(self.yaw, |yaw| radians(yaw).rem_euclid(TAU));
+        let pitch = pitch.map_or(self.pitch, radians);
+        self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
     pub fn fly(&mut self, held: &HashSet<Key>, passed: Duration) {
         let axis = |plus, minus| {
             let is_held = |letter| f32::from(u8::from(held.contains(&Key::Letter(letter))));

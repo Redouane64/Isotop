@@ -13,6 +13,8 @@ use map_api::MAX_COORDINATE;
 const MIN_SIZE: u32 = 32;
 /// Pictures are halved, or more, until they are no larger.
 const MAX_SIZE: [u32; 2] = [1920, 1200];
+/// Of what is selected.
+const MAX_THINGS: usize = 100;
 
 /// The 3D view in the window, in points.
 pub struct Sees<'a> {
@@ -35,13 +37,7 @@ impl Shown {
             ));
         };
         let met = |p| self.met(map, sees, p);
-        // What Properties shows. The line of the tool can be of something else.
-        let own = |line: &usize| self.entity.is_none() || entity_on(map, *line) == self.entity;
-        let selected = self
-            .line_of_world_light()
-            .or(self.line.filter(own))
-            .or_else(|| map.entities.get(self.entity?)?.line)
-            .and_then(|line| self.thing(map, line));
+        let (selection, selected_count) = self.selected_things(map);
         let has_light = self.preparing.is_none();
         let is_drawn = has_light || matches!(self.preparing, Some(FINAL_LIGHT | STOPPED));
         Ok(Seen {
@@ -51,7 +47,8 @@ impl Shown {
             position: rounded(sees.look.eye),
             facing: thousandths(sees.look.yaw.to_degrees()),
             pitch: thousandths(sees.look.pitch.to_degrees()),
-            selected,
+            selection,
+            selected_count,
             middle: met(sees.free.center()),
             pointer: sees.pointer.and_then(met),
             is_newest: is_drawn && self.broken.is_none(),
@@ -60,6 +57,23 @@ impl Shown {
             problem: self.broken.clone(),
             has_2d_views: sees.has_2d_views,
         })
+    }
+
+    /// The last ones of what is selected, and how many there are.
+    pub(super) fn selected_things(&self, map: &Map) -> (Vec<Thing>, usize) {
+        // What Properties shows. The line of the tool can be of something else.
+        let own = |line: &usize| self.entity.is_none() || entity_on(map, *line) == self.entity;
+        let lines = if let Some(line) = self.line_of_world_light() {
+            vec![line]
+        } else if self.line.filter(own).is_some() {
+            self.selected_lines()
+        } else {
+            let entity = self.entity.and_then(|i| map.entities.get(i));
+            entity.and_then(|entity| entity.line).into_iter().collect()
+        };
+        let last = &lines[lines.len().saturating_sub(MAX_THINGS)..];
+        let things = last.iter().filter_map(|line| self.thing(map, *line));
+        (things.collect(), lines.len())
     }
 
     /// What is nearest at a point of the window: a shape, or the mark of something that
@@ -137,7 +151,7 @@ impl Shown {
     }
 }
 
-fn thousandths(n: f32) -> f64 {
+pub fn thousandths(n: f32) -> f64 {
     (f64::from(n) * 1000.0).round() / 1000.0
 }
 

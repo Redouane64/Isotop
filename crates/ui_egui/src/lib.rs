@@ -157,6 +157,11 @@ impl Egui {
         self.context.text_edit_focused()
     }
 
+    /// Whether a button of the mouse is held.
+    pub fn is_pressed(&self) -> bool {
+        self.context.input(|input| input.pointer.any_down())
+    }
+
     /// Whether a menu or a list of choices is open.
     pub fn has_menu(&self) -> bool {
         egui::Popup::is_any_open(&self.context)

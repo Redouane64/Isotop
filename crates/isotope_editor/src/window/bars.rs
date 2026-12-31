@@ -45,6 +45,9 @@ impl Shown {
 
     fn state(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>, added: &Added) {
         self.errors(ui);
+        if let Some(note) = &self.note {
+            ui.colored_label(pointing::COLOR, &note.text);
+        }
         self.models.show(ui, asks);
         if let Some((command, result)) = &self.result {
             let part = ui.collapsing(format!("Result of {command}"), |ui| {

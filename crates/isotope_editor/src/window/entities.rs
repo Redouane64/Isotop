@@ -29,7 +29,7 @@ const PROBLEMS: f32 = 60.0;
 const MAX_SEARCH: usize = 100;
 /// The camera looks at a box that goes at least this far from its middle, in metres.
 /// Otherwise it would end inside of a lamp, and could not look at a point at all.
-const AROUND: f32 = 0.7;
+pub const AROUND: f32 = 0.7;
 const PLAYER_HEIGHT: f32 = 1.8;
 
 #[derive(Default)]
@@ -232,6 +232,45 @@ fn row(ui: &mut egui::Ui, i: usize, row: &Row, is_selected: bool) -> Option<Clic
     })
 }
 
+/// Of an entity with its shapes, if the map gives it a place.
+fn bounds_of(map: &Map, entity: usize) -> Option<Bounds> {
+    let mover = map.movers.iter().find(|mover| mover.entity == entity);
+    mover
+        .map(Mover::bounds)
+        .or_else(|| place(&map.entities[entity]))
+}
+
+/// Of what a line makes, if that has a place.
+pub fn bounds_on(map: &Map, line: usize) -> Option<Bounds> {
+    let is_it = |other: Option<usize>| other == Some(line);
+    let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
+    let shapes = map.brushes.iter().chain(moving);
+    let shapes = shapes.filter(|brush| is_it(brush.line)).map(|b| b.bounds());
+    let volumes = map.volumes.iter().filter(|volume| is_it(volume.line));
+    let volumes = volumes.map(|volume| (volume.min, volume.max));
+    let lights = map.lights.iter().filter(|light| is_it(light.line));
+    let lights = lights.map(|light| (light.position, light.position));
+    let starts = map.spawns.iter().filter(|start| is_it(start.line));
+    let starts = starts.map(|start| {
+        let feet = start.position;
+        (feet, feet + Vec3::Z * PLAYER_HEIGHT)
+    });
+    let all = shapes.chain(volumes).chain(lights).chain(starts);
+    let entity = || map.entities.iter().position(|entity| is_it(entity.line));
+    all.reduce(union).or_else(|| bounds_of(map, entity()?))
+}
+
+pub fn union((a, b): Bounds, (min, max): Bounds) -> Bounds {
+    (a.min(min), b.max(max))
+}
+
+/// Makes it go at least so far from its middle.
+pub fn at_least((min, max): Bounds, around: f32) -> Bounds {
+    let (middle, half) = ((min + max) / 2.0, (max - min) / 2.0);
+    let half = half.max(Vec3::splat(around));
+    (middle - half, middle + half)
+}
+
 impl Shown {
     pub(super) fn entities(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
         let Some(map) = self.map.clone() else {
@@ -280,7 +319,10 @@ impl Shown {
             (Click::Select, Some(Item::Shape { entity, .. })) if shape == item => {
                 self.choose(Item::Entity(entity), &map);
             }
-            (Click::Select, Some(_)) if selected == item && shape.is_none() => {
+            // Unless it was one of several. Then it is the only one that stays.
+            (Click::Select, Some(_))
+                if selected == item && shape.is_none() && self.selected_lines().len() < 2 =>
+            {
                 self.choose_nothing();
             }
             (Click::Select, Some(item)) => self.choose(item, &map),
@@ -363,39 +405,16 @@ impl Shown {
         if self.lights.world.is_some() {
             return Err("The light of the world has no place in the map. It is everywhere.");
         }
-        let whole = |i: usize| {
-            let mover = map.movers.iter().find(|mover| mover.entity == i);
-            mover.map(Mover::bounds).or_else(|| place(&map.entities[i]))
-        };
-        let is_it = |line: Option<usize>| line.is_some() && line == self.line;
-        let of_line = || {
-            let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-            let shapes = map.brushes.iter().chain(moving);
-            let shapes = shapes.filter(|brush| is_it(brush.line)).map(|b| b.bounds());
-            let volumes = map.volumes.iter().filter(|volume| is_it(volume.line));
-            let volumes = volumes.map(|volume| (volume.min, volume.max));
-            let lights = map.lights.iter().filter(|light| is_it(light.line));
-            let lights = lights.map(|light| (light.position, light.position));
-            let starts = map.spawns.iter().filter(|start| is_it(start.line));
-            let starts = starts.map(|start| {
-                let feet = start.position;
-                (feet, feet + Vec3::Z * PLAYER_HEIGHT)
-            });
-            let all = shapes.chain(volumes).chain(lights).chain(starts);
-            all.reduce(|(a, b), (min, max)| (a.min(min), b.max(max)))
-        };
         let found = match self.entity {
             Some(i) => {
                 let own = self.line.filter(|line| entity_on(map, *line) == Some(i));
-                own.and_then(|_| of_line())
-                    .or_else(|| whole(i))
+                own.and_then(|line| bounds_on(map, line))
+                    .or_else(|| bounds_of(map, i))
                     .ok_or("The map gives this entity no place, so there is nothing to look at")?
             }
-            None => of_line().ok_or(NOTHING)?,
+            None => (self.line.and_then(|line| bounds_on(map, line))).ok_or(NOTHING)?,
         };
-        let (middle, half) = ((found.0 + found.1) / 2.0, (found.1 - found.0) / 2.0);
-        let half = half.max(Vec3::splat(AROUND));
-        Ok((middle - half, middle + half))
+        Ok(at_least(found, AROUND))
     }
 
     /// What of the list is selected, here or anywhere else in the window.
@@ -415,6 +434,7 @@ impl Shown {
 
     fn choose(&mut self, item: Item, map: &Map) {
         self.list.holds = true;
+        self.selection.clear();
         (self.entity, self.line, self.lights.world) = match item {
             Item::Entity(i) => (Some(i), map.entities[i].line, None),
             Item::Shape { entity, line } => (Some(entity), Some(line), None),
@@ -431,6 +451,7 @@ impl Shown {
 
     fn choose_nothing(&mut self) {
         self.list.holds = true;
+        self.selection.clear();
         (self.entity, self.line, self.lights.world) = (None, None, None);
     }
 

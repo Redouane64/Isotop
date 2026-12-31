@@ -1699,6 +1699,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "screenshot-menu",
         "screenshot-model",
         "show-guide",
+        "show-in-view",
         "show-licenses",
         "show-view",
         "undo-file",
