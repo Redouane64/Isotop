@@ -34,14 +34,13 @@ use item_scripts::{ItemState, MAX_VALUES, Turn};
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use weapons::{Event, Gun, Weapon};
 use world::{
     Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
     Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 20;
+pub const VERSION: u16 = 21;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -140,8 +139,6 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         items: Vec<(u8, Item)>,
-        /// The name of this player's own weapon, and its `OwnGun::arming`.
-        weapon: Option<(String, u8)>,
         /// [`OwnItem::taking`] for what this player holds now, whether it has a script or
         /// not.
         taking: u8,
@@ -242,11 +239,9 @@ pub struct Snapshot {
     /// The movers that players carry, and the `Other::id` of each player, or `YOU`.
     /// They are not in the way of anyone.
     pub carried: Vec<(u16, u8)>,
-    /// What some of the players did last, such as reloading. Who never did anything is
+    /// What some of the players did last, such as waving. Who never did anything is
     /// not sent, and more than fit take turns.
     pub doings: Vec<Doing>,
-    /// The weapon of this player, after `command`.
-    pub gun: Option<OwnGun>,
     /// What this player holds, after `command`, if it has a script.
     pub item: Option<OwnItem>,
 }
@@ -259,51 +254,6 @@ pub struct OwnItem {
     /// Goes up whenever the player gets something into the hand, also the same again, or
     /// has it taken away. After 255 comes 0. So it is clear which name belongs to this.
     pub taking: u8,
-}
-
-/// What a client needs to know to go on with its own weapon as the server will.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OwnGun {
-    pub gun: Gun,
-    /// The last one that [`Gun::step`] got. See [`next_gun_tick`].
-    pub tick: u32,
-    /// The number of this player for [`weapons::directions`].
-    pub player: u8,
-    /// Differs from that of the weapon before, so that it is clear which name belongs
-    /// to this.
-    pub arming: u8,
-    /// The button that is held threw something, so it doesn't fire.
-    pub threw: bool,
-}
-
-impl OwnGun {
-    /// Goes on by one command, in this tick of the server. Whoever carries something
-    /// has no hand free.
-    pub fn step(
-        &mut self,
-        weapon: &Weapon,
-        now: u32,
-        command: &Command,
-        carries: bool,
-    ) -> Option<Event> {
-        self.tick = next_gun_tick(self.tick, now);
-        self.threw = command.fire && (self.threw || carries);
-        let fires = command.fire && !self.threw;
-        let reloads = command.reload && !carries;
-        self.gun.step(weapon, self.tick, fires, reloads)
-    }
-}
-
-/// How many ticks a weapon can catch up on. As many commands can run at once when
-/// packets come in bunches.
-const MAX_GUN_DELAY: u32 = 7;
-
-/// The tick for [`Gun::step`] with the next command of a player, after the one before
-/// and in this tick of the server. Every command takes a tick, as for whoever gives it,
-/// but the time of the server is the limit. So it doesn't help to send more commands.
-pub fn next_gun_tick(last: u32, now: u32) -> u32 {
-    let delay = now.wrapping_sub(last).saturating_sub(1);
-    now.wrapping_sub(delay.min(MAX_GUN_DELAY))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,26 +403,6 @@ impl Writer {
             EffectKind::Message(text) => w.u8(2).text(text),
         }
     }
-    fn gun(self, own: Option<OwnGun>) -> Self {
-        let Some(OwnGun {
-            gun,
-            tick,
-            player,
-            arming,
-            threw,
-        }) = own
-        else {
-            return self.u8(0);
-        };
-        let flags = 1 | u8::from(gun.released) << 1 | u8::from(gun.reloaded.is_some()) << 2;
-        let flags = flags | u8::from(threw) << 3;
-        let w = self.u8(flags).u8(player).u8(arming).u32(tick);
-        let w = w.u16(gun.magazine).u16(gun.spare).u32(gun.ready);
-        match gun.reloaded {
-            Some(end) => w.u32(end),
-            None => w,
-        }
-    }
     /// The first byte has the number of values, and which other parts follow.
     fn item(self, own: Option<OwnItem>) -> Self {
         let Some(OwnItem { state, taking }) = own else {
@@ -602,30 +532,6 @@ impl<'a> Reader<'a> {
             _ => return Err(Invalid::Malformed),
         };
         effect.map_err(|_| Invalid::Malformed)
-    }
-    fn gun(&mut self) -> Result<Option<OwnGun>, Invalid> {
-        let flags = self.flags(15)?;
-        if flags & 1 == 0 {
-            return match flags {
-                0 => Ok(None),
-                _ => Err(Invalid::Malformed),
-            };
-        }
-        let (player, arming, tick) = (self.u8()?, self.u8()?, self.u32()?);
-        let gun = Gun {
-            magazine: self.u16()?,
-            spare: self.u16()?,
-            ready: self.u32()?,
-            reloaded: (flags & 4 != 0).then(|| self.u32()).transpose()?,
-            released: flags & 2 != 0,
-        };
-        Ok(Some(OwnGun {
-            gun,
-            tick,
-            player,
-            arming,
-            threw: flags & 8 != 0,
-        }))
     }
     fn item(&mut self) -> Result<Option<OwnItem>, Invalid> {
         let flags = self.u8()?;
@@ -802,9 +708,7 @@ impl ToServer {
                             .u8(u8::from(c.jump)
                                 | u8::from(c.duck) << 1
                                 | u8::from(c.use_key) << 2
-                                | u8::from(c.fire) << 3
-                                | u8::from(c.reload) << 4
-                                | u8::from(given.actions != 0) << 5);
+                                | u8::from(given.actions != 0) << 3);
                         match given.actions {
                             0 => w,
                             actions => w.u16(actions),
@@ -852,7 +756,7 @@ impl ToServer {
                 for view in views {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(63)?;
+                    let flags = r.flags(15)?;
                     let command = Command {
                         forward,
                         side,
@@ -861,10 +765,8 @@ impl ToServer {
                         jump: flags & 1 != 0,
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
-                        fire: flags & 8 != 0,
-                        reload: flags & 16 != 0,
                     };
-                    let actions = match flags & 32 {
+                    let actions = match flags & 8 {
                         0 => 0,
                         _ => r.u16()?,
                     };
@@ -949,7 +851,7 @@ impl ToClient {
                     let Act { action, number } = doing.act;
                     w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
                 });
-                w.gun(snapshot.gun).item(snapshot.item).0
+                w.item(snapshot.item).0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -985,13 +887,10 @@ impl ToClient {
                 session,
                 tick,
                 items,
-                weapon,
                 taking,
             } => {
                 let w = Writer::new(ITEMS).u64(*session).u32(*tick);
-                let (name, arming) = weapon.as_ref().map_or(("", 0), |(name, n)| (name, *n));
-                let w = w.text(name).u8(arming).u8(*taking);
-                let w = w.u8(items.len() as u8);
+                let w = w.u8(*taking).u8(items.len() as u8);
                 let items = items.iter();
                 items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
             }
@@ -1133,7 +1032,6 @@ impl ToClient {
                         usable,
                         carried,
                         doings,
-                        gun: r.gun()?,
                         item: r.item()?,
                     },
                 }
@@ -1192,13 +1090,6 @@ impl ToClient {
             }
             ITEMS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
-                let weapon = match (r.text(weapons::MAX_NAME)?, r.u8()?) {
-                    ("", 0) => None,
-                    (name, arming) if is_name(name, weapons::MAX_NAME) => {
-                        Some((name.into(), arming))
-                    }
-                    _ => return Err(Invalid::Malformed),
-                };
                 let taking = r.u8()?;
                 let count = r.count(MAX_PLAYERS)?;
                 let mut items = Vec::with_capacity(count);
@@ -1210,7 +1101,6 @@ impl ToClient {
                     session,
                     tick,
                     items,
-                    weapon,
                     taking,
                 }
             }
@@ -1270,8 +1160,6 @@ mod tests {
             jump: n.is_multiple_of(2),
             duck: n.is_multiple_of(3),
             use_key: n.is_multiple_of(5),
-            fire: n.is_multiple_of(7),
-            reload: n.is_multiple_of(4),
         }
     }
 
@@ -1348,19 +1236,6 @@ mod tests {
                             ago: 255,
                         })
                         .collect(),
-                    gun: Some(OwnGun {
-                        gun: Gun {
-                            magazine: 1000,
-                            spare: 9999,
-                            ready: 7,
-                            reloaded: Some(u32::MAX),
-                            released: true,
-                        },
-                        tick: 5,
-                        player: 31,
-                        arming: 255,
-                        threw: true,
-                    }),
                     item: Some(own_item()),
                 },
             },
@@ -1389,14 +1264,12 @@ mod tests {
                 items: (0..MAX_PLAYERS as u8)
                     .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
                     .collect(),
-                weapon: Some(("w".repeat(weapons::MAX_NAME), 255)),
                 taking: 255,
             },
             ToClient::Items {
                 session: 1,
                 tick: 7,
                 items: Vec::new(),
-                weapon: None,
                 taking: 0,
             },
             ToClient::Music {
@@ -1721,17 +1594,6 @@ mod tests {
             let size = packet.len();
             assert!(size <= MAX_PACKET, "{size} bytes: {message:?}");
             assert_eq!(ToClient::decode(&packet), Ok(message));
-        }
-    }
-
-    #[test]
-    fn a_weapon_never_gets_more_time_than_the_server_has() {
-        // A command in every tick, several at once, and a bunch after a while.
-        for (last, now, next) in [(9, 10, 10), (10, 10, 10), (0, 7, 1), (0, 9, 2), (0, 99, 92)] {
-            assert_eq!(next_gun_tick(last, now), next, "{last} {now}");
-            // Also when the numbers start again.
-            let [last, now, next] = [last, now, next].map(|tick: u32| tick.wrapping_sub(5));
-            assert_eq!(next_gun_tick(last, now), next);
         }
     }
 

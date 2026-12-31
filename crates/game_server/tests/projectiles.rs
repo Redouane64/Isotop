@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Things that fly, bounce and explode, in a world without clients.
+//! Things that fly and bounce, and what is near a place, in a world without clients.
 
 use game_server::create_entities;
 use physics_api::{Motion, PlayerState};
@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use world::{
-    EntityType, EntityTypes, Explosion, Item, MAX_PROJECTILES, Player, PlayerId, Projectile,
-    Target, Vec3, World,
+    EntityId, EntityType, EntityTypes, Item, MAX_PROJECTILES, Player, PlayerId, Projectile, Vec3,
+    World,
 };
 
 const THROWER: PlayerId = PlayerId::from_bits(1);
@@ -33,37 +33,38 @@ fn world(more: &str) -> World {
     world
 }
 
-fn grenade() -> Projectile {
+/// It bounces for three seconds.
+fn ball() -> Projectile {
     Projectile {
-        model: Item::new("grenade").unwrap(),
+        model: Item::new("ball").unwrap(),
         position: Vec3::Z,
         velocity: Vec3::new(9.0, 3.0, 4.0),
         by: None,
         owner: None,
         falls: true,
         bounces: true,
-        after_ticks: None,
-        damage: 0.0,
-        explosion: Some(Explosion {
-            after_ticks: Some(180),
-            radius: 5.0,
-            damage: 100.0,
-            sound: Some("bang".into()),
-        }),
+        after_ticks: Some(180),
     }
 }
 
-fn rocket(velocity: Vec3) -> Projectile {
+/// It flies straight on until it hits something.
+fn dart(velocity: Vec3) -> Projectile {
     Projectile {
         velocity,
         falls: false,
         bounces: false,
-        explosion: Some(Explosion {
-            after_ticks: None,
-            ..grenade().explosion.unwrap()
-        }),
-        ..grenade()
+        after_ticks: None,
+        ..ball()
     }
+}
+
+/// Where the flights ended of which the owner has not heard.
+fn ends(world: &mut World, owner: EntityId) -> Vec<Vec3> {
+    let mut places = Vec::new();
+    while let Some((_, place)) = world.take_flight_end(owner).unwrap() {
+        places.push(place);
+    }
+    places
 }
 
 fn player(id: PlayerId, feet: Vec3) -> Player {
@@ -76,7 +77,7 @@ fn place(world: &World) -> Vec3 {
 }
 
 #[test]
-fn a_grenade_bounces_the_same_way_every_time_and_comes_to_rest() {
+fn a_ball_bounces_the_same_way_every_time_and_comes_to_rest() {
     let fly = |saves: bool| {
         let new = || world("");
         let mut world = new();
@@ -84,7 +85,12 @@ fn a_grenade_bounces_the_same_way_every_time_and_comes_to_rest() {
         for _ in 0..1234 {
             world.step();
         }
-        world.launch(grenade()).unwrap();
+        let owner = world.create("thing").unwrap();
+        let flight = Projectile {
+            owner: Some(owner),
+            ..ball()
+        };
+        world.launch(flight).unwrap();
         let mut places = Vec::new();
         for _ in 0..179 {
             world.step();
@@ -95,15 +101,17 @@ fn a_grenade_bounces_the_same_way_every_time_and_comes_to_rest() {
                 world.restore(&saved).unwrap();
             }
         }
-        assert!(world.explosions().is_empty());
+        assert!(world.ended().is_empty());
         world.step();
-        assert_eq!(world.explosions().len(), 1);
+        let [ended] = *world.ended() else {
+            panic!("{:?}", world.ended());
+        };
+        assert_eq!((ended.tick, ended.part), (world.tick(), 0));
         assert!(world.flying().is_empty());
-        assert_eq!(world.sounds()[0].name(), "bang");
-        (places, world.explosions()[0])
+        (places, ends(&mut world, owner))
     };
-    let (places, exploded) = fly(false);
-    assert_eq!((places.clone(), exploded), fly(true));
+    let (places, ends) = fly(false);
+    assert_eq!((places.clone(), ends.clone()), fly(true));
     let highest = places.iter().map(|at| at.z).fold(0.0, f32::max);
     assert!((1.3..1.45).contains(&highest), "{highest}");
     // It came back from the wall, and got to rest on the floor.
@@ -111,7 +119,7 @@ fn a_grenade_bounces_the_same_way_every_time_and_comes_to_rest() {
     assert!(places.iter().any(|at| at.x > 4.9) && last.x < 4.5, "{last}");
     assert_eq!(places[150], last);
     assert!((0.04..0.07).contains(&last.z), "{last}");
-    assert!(exploded.place.distance(last) < 0.001);
+    assert!(ends.len() == 1 && ends[0].distance(last) < 0.001);
 }
 
 #[test]
@@ -119,18 +127,20 @@ fn nothing_passes_through_a_thin_wall() {
     for bounces in [true, false] {
         for tilt in 0..200 {
             let mut world = world("");
+            let owner = world.create("thing").unwrap();
             // Another part of a tick until the wall each time.
             let turn = tilt as f32 * 0.005;
             let direction = Vec3::new(turn.cos(), turn.sin(), 0.02).normalize();
             let projectile = Projectile {
                 bounces,
-                ..rocket(direction * Projectile::MAX_SPEED)
+                owner: Some(owner),
+                ..dart(direction * Projectile::MAX_SPEED)
             };
             world.launch(projectile).unwrap();
-            let mut exploded = Vec::new();
+            let mut ended = Vec::new();
             for _ in 0..60 {
                 world.step();
-                exploded.extend(world.explosions().iter().map(|e| e.place));
+                ended.extend_from_slice(world.ended());
                 for flying in world.flying() {
                     let at = flying.path().at(world.tick().into());
                     let is_past_its_end = at.y.abs() > 20.0 || at.z > 9.0;
@@ -138,7 +148,13 @@ fn nothing_passes_through_a_thin_wall() {
                 }
             }
             if !bounces {
-                assert!((4.9..5.0).contains(&exploded[0].x), "{exploded:?}");
+                let place = ends(&mut world, owner)[0];
+                assert!((4.9..5.0).contains(&place.x), "{place}");
+                // Clients are told the very moment, not only the tick.
+                let when = f64::from(ended[0].tick) + f64::from(ended[0].part) / 256.0;
+                let speed = Projectile::MAX_SPEED / 60.0;
+                let way = when as f32 * speed;
+                assert!((way - place.distance(Vec3::Z)).abs() < 0.02, "{ended:?}");
             }
         }
     }
@@ -161,37 +177,19 @@ fn a_wall_protects_and_distance_helps() {
     let players = (0..).zip(feet);
     let players = players.map(|(id, feet)| player(PlayerId::from_bits(id), feet));
     world.set_players(players.collect());
-    let position = Vec3::new(4.0, 0.0, 0.5);
-    world
-        .launch(Projectile {
-            position,
-            by: Some(OTHER),
-            ..rocket(Vec3::X * 60.0)
-        })
-        .unwrap();
-    world.step();
-    assert_eq!(world.explosions().len(), 1);
-    let [close, far, thing] = *world.hits() else {
-        panic!("{:?}", world.hits());
+    let place = Vec3::new(4.95, 0.0, 0.5);
+    let found = world.reach_players(place, 5.0, None);
+    let [close, far] = &found[..] else {
+        panic!("{found:?}");
     };
+    assert_eq!([close.who, far.who], [0, 1].map(PlayerId::from_bits));
+    assert!(close.share > far.share && far.share > 0.0);
+    assert!((close.share - 0.45).abs() < 0.05, "{close:?}");
+    assert!(close.way.y > 0.5 && far.way.x < 0.0);
+    let found = world.reach_entities(place, 5.0, None);
     let near = world.find("near").next().unwrap();
-    assert_eq!(close.target, Target::Player(PlayerId::from_bits(0)));
-    assert_eq!(far.target, Target::Player(PlayerId::from_bits(1)));
-    assert_eq!(thing.target, Target::Entity(near));
-    assert!(world.hits().iter().all(|hit| hit.by == Some(OTHER)));
-    assert!(close.damage > far.damage && far.damage > 0.0);
-    assert!((close.damage - 45.0).abs() < 5.0, "{close:?}");
-    let pushes: Vec<Vec3> = world.players().iter().map(|p| p.push).collect();
-    assert!(pushes[0].y > 1.0 && pushes[1].x < 0.0);
-    assert_eq!(pushes[2..], [Vec3::ZERO; 2]);
-
-    // The logic of the entity learns of it once.
-    let blow = world.take_blow(near).unwrap().unwrap();
-    assert_eq!(blow.damage, thing.damage);
-    assert!(blow.push.x < 0.0);
-    assert_eq!(world.take_blow(near), Ok(None));
-    world.step();
-    assert!(world.hits().is_empty() && world.explosions().is_empty());
+    assert_eq!(found.iter().map(|f| f.who).collect::<Vec<_>>(), [near]);
+    assert!(found[0].way.x < 0.0);
 }
 
 #[test]
@@ -207,8 +205,7 @@ fn an_owner_hears_of_every_hit_and_the_end() {
         owner: Some(owner),
         bounces,
         after_ticks,
-        explosion: None,
-        ..rocket(Vec3::X * 60.0)
+        ..dart(Vec3::X * 60.0)
     };
     let first = world.launch(ball(false, None)).unwrap();
     let second = world.launch(ball(true, Some(9))).unwrap();
@@ -282,8 +279,7 @@ fn an_owner_hears_of_those_that_leave_or_make_room() {
     let owner = world.create("thing").unwrap();
     let up = Projectile {
         owner: Some(owner),
-        explosion: None,
-        ..rocket(Vec3::Z * 200.0)
+        ..dart(Vec3::Z * 200.0)
     };
     for _ in 0..MAX_PROJECTILES + 1 {
         world.launch(up.clone()).unwrap();
@@ -339,14 +335,14 @@ fn an_entity_hides_neither_itself_nor_what_it_reaches() {
 #[test]
 fn whoever_launches_it_is_only_safe_at_first() {
     let mut world = world("");
+    let owner = world.create("thing").unwrap();
     let launch = |world: &mut World, velocity| {
-        let rocket = Projectile {
+        let dart = Projectile {
             by: Some(THROWER),
-            damage: 7.0,
-            explosion: None,
-            ..rocket(velocity)
+            owner: Some(owner),
+            ..dart(velocity)
         };
-        world.launch(rocket).unwrap();
+        world.launch(dart).unwrap();
     };
     // Out of their own body into someone else.
     world.set_players(vec![
@@ -354,12 +350,12 @@ fn whoever_launches_it_is_only_safe_at_first() {
         player(OTHER, Vec3::X * 3.0),
     ]);
     launch(&mut world, Vec3::X * 30.0);
-    let mut hits = Vec::new();
     for _ in 0..10 {
         world.step();
-        hits.extend(world.hits().iter().map(|hit| (hit.target, hit.damage)));
     }
-    assert_eq!(hits, [(Target::Player(OTHER), 7.0)]);
+    let hit = |world: &mut World| world.take_flight_hit(owner).unwrap();
+    assert_eq!(hit(&mut world).unwrap().player, Some(OTHER));
+    assert_eq!(hit(&mut world), None);
     assert!(world.flying().is_empty());
 
     // Someone runs into one that hovers.
@@ -367,19 +363,18 @@ fn whoever_launches_it_is_only_safe_at_first() {
     launch(&mut world, Vec3::ZERO);
     for _ in 0..20 {
         world.step();
-        assert!(world.hits().is_empty());
+        assert_eq!(hit(&mut world), None);
     }
     world.set_players(vec![player(THROWER, Vec3::ZERO)]);
     world.step();
-    assert_eq!(world.hits()[0].target, Target::Player(THROWER));
+    assert_eq!(hit(&mut world).unwrap().player, Some(THROWER));
 }
 
 #[test]
 fn there_is_a_limit_to_how_many_fly_and_how_far() {
     let mut world = world("");
     let up = Projectile {
-        explosion: None,
-        ..rocket(Vec3::Z * 200.0)
+        ..dart(Vec3::Z * 200.0)
     };
     let ids: Vec<_> = (0..MAX_PROJECTILES + 3)
         .map(|_| world.launch(up.clone()).unwrap())
@@ -396,39 +391,23 @@ fn there_is_a_limit_to_how_many_fly_and_how_far() {
 #[test]
 fn numbers_that_make_no_sense_are_refused() {
     let mut world = world("");
-    let explosion = grenade().explosion.unwrap();
-    let with = |change: &dyn Fn(&mut Projectile, &mut Explosion)| {
-        let (mut projectile, mut explosion) = (grenade(), explosion.clone());
-        change(&mut projectile, &mut explosion);
-        projectile.explosion = Some(explosion);
+    let with = |change: &dyn Fn(&mut Projectile)| {
+        let mut projectile = ball();
+        change(&mut projectile);
         projectile
     };
     for bad in [f32::NAN, f32::INFINITY, -1e9, 1e9] {
-        for refused in [
-            with(&|p, _| p.position.x = bad),
-            with(&|p, _| p.velocity.y = bad),
-            with(&|p, _| p.damage = bad),
-            with(&|_, e| e.radius = bad),
-            with(&|_, e| e.damage = bad),
-        ] {
+        for refused in [with(&|p| p.position.x = bad), with(&|p| p.velocity.y = bad)] {
             assert!(world.launch(refused.clone()).is_err(), "{refused:?}");
         }
     }
-    assert!(world.launch(with(&|_, e| e.radius = 0.0)).is_err());
-    let path = |e: &mut Explosion| e.sound = Some("../x".into());
-    assert!(world.launch(with(&|_, e| path(e))).is_err());
 
     // The most of everything, from inside the floor.
     for after in [0, u32::MAX] {
-        let most = with(&|p, e| {
+        let most = with(&|p| {
             p.position.z = -0.5;
             p.velocity = Vec3::NEG_Z * Projectile::MAX_SPEED;
-            *e = Explosion {
-                after_ticks: Some(after),
-                radius: Projectile::MAX_RADIUS,
-                damage: Projectile::MAX_DAMAGE,
-                sound: None,
-            };
+            p.after_ticks = Some(after);
         });
         world.launch(most).unwrap();
     }
@@ -439,7 +418,7 @@ fn numbers_that_make_no_sense_are_refused() {
 }
 
 #[test]
-fn many_explosions_among_many_shapes_do_not_stop_the_game() {
+fn many_looks_among_many_shapes_do_not_stop_the_game() {
     let mut map = String::new();
     for i in 0..1000 {
         let (x, y) = ((i % 32) as f32 * 0.9 - 14.0, (i / 32) as f32 * 0.9 - 14.0);
@@ -451,21 +430,18 @@ fn many_explosions_among_many_shapes_do_not_stop_the_game() {
         );
     }
     let mut world = world(&map);
-    for _ in 0..MAX_PROJECTILES {
-        let mut mine = grenade();
-        mine.position = Vec3::new(-15.0, -15.0, 0.5);
-        mine.explosion.as_mut().unwrap().after_ticks = Some(0);
-        mine.explosion.as_mut().unwrap().radius = 50.0;
-        world.launch(mine).unwrap();
-    }
+    let place = Vec3::new(-15.0, -15.0, 0.5);
     let start = Instant::now();
-    world.step();
+    let found = (0..64).map(|_| world.reach_entities(place, 50.0, None));
+    let found: Vec<_> = found.collect();
     let time = start.elapsed();
-    assert_eq!(world.explosions().len(), MAX_PROJECTILES);
     // Without a limit it took 5 seconds in a release build.
     assert!(time < Duration::from_secs(2), "{time:?}");
-    let nearest = Target::Entity(world.find("thing0").next().unwrap());
-    assert_eq!(world.hits()[0].target, nearest);
+    let nearest = world.find("thing0").next().unwrap();
+    assert_eq!(found[0][0].who, nearest);
+    assert!(found[63].is_empty());
+    world.step();
+    assert!(!world.reach_entities(place, 50.0, None).is_empty());
 }
 
 /// The save knows where a lift is, but new physics have it where the map puts it.

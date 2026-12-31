@@ -8,7 +8,7 @@ use world::{MAX_SOUNDS, PlayerId, Sound, World};
 
 /// Ticks for which packets repeat that something can be heard.
 pub const REPEATED: u32 = 20;
-/// Packets with sounds for one player at once. It is enough for the first shots of
+/// Packets with sounds for one player at once. It is enough for the first sounds of
 /// everyone in a full game.
 const MAX_PACKETS: usize = 4;
 

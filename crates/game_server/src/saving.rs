@@ -6,7 +6,7 @@
 //! A saved server is a version, a list of players and the world. Every number is
 //! little-endian. The present game has one player at most in it.
 
-use crate::{ItemLuggage, Luggage, Player, Server, Start};
+use crate::{ItemLuggage, Player, Server, Start};
 use glam::Vec3;
 use item_scripts::{MAX_VALUES, Turn};
 use physics_api::PlayerState;
@@ -58,9 +58,7 @@ pub struct Traveler {
 /// The player who changes maps.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Traveling {
-    /// Without what belongs to the weapon.
     pub held: Option<Item>,
-    pub weapon: Option<Luggage>,
     /// The numbers of the script of what they hold.
     pub item: Option<ItemLuggage>,
     /// How they look and move, which only counts at a chosen place. At a spawn they
@@ -78,11 +76,8 @@ pub(crate) struct Newcomer {
     pub yaw: f32,
     pub pitch: f32,
     pub walk: [i8; 2],
-    pub fire: bool,
-    pub fire_held: bool,
     pub use_held: bool,
     pub using: Option<EntityId>,
-    pub weapon: Option<Luggage>,
     pub item: Option<ItemLuggage>,
 }
 
@@ -94,29 +89,21 @@ impl Newcomer {
             yaw: start.yaw,
             pitch: start.pitch,
             walk: [0; 2],
-            fire: false,
-            fire_held: false,
             use_held: false,
             using: None,
-            weapon: None,
             item: None,
         }
     }
 
     fn of(server: &Server, player: &Player) -> Self {
-        let name = server.world.weapon(player.id);
-        let weapon = name.zip(player.armed.as_ref());
         Self {
             id: player.id,
             state: player.state,
             yaw: player.yaw,
             pitch: player.pitch,
             walk: player.walk,
-            fire: player.fire,
-            fire_held: player.fire_held,
             use_held: player.use_held,
             using: player.using,
-            weapon: weapon.map(|(name, armed)| Luggage::pack(name, &armed.own, server.tick)),
             item: ItemLuggage::pack(server, player),
         }
     }
@@ -134,15 +121,9 @@ impl Newcomer {
             state.ducked,
             state.jump_held,
             state.off_ladder,
-            self.fire,
-            self.fire_held,
             self.use_held,
         ];
         bytes.extend(flags.map(u8::from));
-        bytes.push(self.weapon.is_some().into());
-        if let Some(weapon) = &self.weapon {
-            weapon.write(bytes);
-        }
         bytes.push(self.item.is_some().into());
         if let Some(item) = &self.item {
             item.write(bytes);
@@ -155,7 +136,7 @@ impl Newcomer {
             *number = f32::from_le_bytes(take(r)?);
         }
         let walk = take::<2>(r)?.map(|speed| speed as i8);
-        let mut flags = [false; 7];
+        let mut flags = [false; 5];
         for flag in &mut flags {
             *flag = take_bool(r)?;
         }
@@ -170,19 +151,7 @@ impl Newcomer {
         if !is_right {
             return Err(SaveError::Damaged("a player is where nobody can be"));
         }
-        let [
-            on_ground,
-            ducked,
-            jump_held,
-            off_ladder,
-            fire,
-            fire_held,
-            use_held,
-        ] = flags;
-        let weapon = match take_bool(r)? {
-            true => Some(Luggage::read(r)?),
-            false => None,
-        };
+        let [on_ground, ducked, jump_held, off_ladder, use_held] = flags;
         let item = match take_bool(r)? {
             true => Some(ItemLuggage::read(r)?),
             false => None,
@@ -200,38 +169,9 @@ impl Newcomer {
             yaw,
             pitch,
             walk,
-            fire,
-            fire_held,
             use_held,
             using: None,
-            weapon,
             item,
-        })
-    }
-}
-
-impl Luggage {
-    fn write(&self, bytes: &mut Vec<u8>) {
-        write_name(&self.weapon, bytes);
-        for rounds in [self.magazine, self.spare] {
-            bytes.extend(rounds.to_le_bytes());
-        }
-        bytes.extend(self.ready.to_le_bytes());
-        // No reload takes the longest time that there is.
-        bytes.extend(self.reloaded.unwrap_or(u32::MAX).to_le_bytes());
-        bytes.extend([self.released.into(), self.threw.into(), self.late]);
-    }
-
-    fn read(r: &mut &[u8]) -> Result<Self, SaveError> {
-        Ok(Self {
-            weapon: take_name(r, weapons::MAX_NAME)?,
-            magazine: u16::from_le_bytes(take(r)?),
-            spare: u16::from_le_bytes(take(r)?),
-            ready: u32::from_le_bytes(take(r)?),
-            reloaded: Some(u32::from_le_bytes(take(r)?)).filter(|left| *left != u32::MAX),
-            released: take_bool(r)?,
-            threw: take_bool(r)?,
-            late: take::<1>(r)?[0],
         })
     }
 }
@@ -339,9 +279,8 @@ impl Server {
     /// Goes on from what [`save`](Self::save) returned. This server must be new, and of
     /// the same map or almost. The world then waits for the first who joins, and who
     /// takes over everything from the saved player. If that one would now be inside a
-    /// shape, they appear at a spawn. A weapon that this server has not got from
-    /// [`set_weapons`](Self::set_weapons) is left out, and so are the numbers of an item
-    /// that its script doesn't have when the player joins. If this fails, nothing changes.
+    /// shape, they appear at a spawn. The numbers of an item that its script doesn't have
+    /// when the player joins are left out. If this fails, nothing changes.
     ///
     /// The bytes can come from a stranger.
     pub fn restore(&mut self, saved: &[u8]) -> Result<(), SaveError> {
@@ -364,7 +303,6 @@ impl Server {
             return Ok(());
         };
         player.using = using.into_iter().flatten().next();
-        player.weapon = self.expect_weapon(id, player.weapon);
         if self.is_stuck(&player.state) {
             tracing::warn!("the saved player would be inside a shape, so they start anew");
             let start = self.choose_spawn();
@@ -377,17 +315,12 @@ impl Server {
 
     /// What goes along when the game moves to another map.
     pub fn traveler(&self) -> Result<Traveler, SaveError> {
-        let player = self.lone_player()?.map(|player| {
-            let is_weapon = self.world.weapon(player.id).is_some();
-            let held = self.world.held(player.id).filter(|_| !is_weapon);
-            Traveling {
-                held: held.cloned(),
-                weapon: player.weapon,
-                item: player.item,
-                yaw: player.yaw,
-                pitch: player.pitch,
-                velocity: player.state.velocity,
-            }
+        let player = self.lone_player()?.map(|player| Traveling {
+            held: self.world.held(player.id).cloned(),
+            item: player.item,
+            yaw: player.yaw,
+            pitch: player.pitch,
+            velocity: player.state.velocity,
         });
         Ok(Traveler {
             kept: self.world.kept().clone(),
@@ -395,7 +328,7 @@ impl Server {
         })
     }
 
-    /// Gives this server, which must be new and have its weapons, what came from another map. The world waits
+    /// Gives this server, which must be new, what came from another map. The world waits
     /// for the player, who appears at the entity with the name `place`: where its
     /// property `place` says, or else on top of its shapes. Without such an entity, or
     /// without room there, they appear at a spawn.
@@ -432,7 +365,6 @@ impl Server {
             newcomer.state.velocity = player.velocity;
         }
         self.world.hold(id, player.held);
-        newcomer.weapon = self.expect_weapon(id, player.weapon);
         newcomer.item = player.item;
         self.expect(newcomer);
         Ok(())

@@ -64,7 +64,6 @@ texts.workspace = true
 texture_png.workspace = true
 ui.workspace = true
 view_scripts.workspace = true
-weapons.workspace = true
 world.workspace = true
 
 [dev-dependencies]

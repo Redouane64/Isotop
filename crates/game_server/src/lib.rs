@@ -4,7 +4,6 @@
 //! The server decides everything. Clients only say which keys they press.
 
 mod abuse;
-mod arms;
 mod bursts;
 mod effects;
 mod flights;
@@ -17,7 +16,6 @@ mod told;
 
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
-use arms::{Armed, Arms};
 use assets::Live;
 use bursts::Bursts;
 use effects::Effects;
@@ -55,7 +53,6 @@ use world::{
     PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
-pub use arms::Luggage;
 pub use items::ItemLuggage;
 pub use saving::{SaveError, Traveler, Traveling};
 
@@ -84,7 +81,7 @@ const CREDIT_PER_TICK: u32 = 102;
 const COMMAND_COST: u32 = 100;
 const MAX_CREDIT: u32 = 8 * COMMAND_COST;
 /// Snapshots after which to forget where a player was. One more than the time that a
-/// shot can go back, because both ends count.
+/// look can go back, because both ends count.
 const REMEMBERED: usize =
     (MAX_REWIND * TICKS_PER_SECOND as f64) as usize / TICKS_PER_SNAPSHOT as usize + 1;
 /// A real client stops long before it is this many commands ahead, which is 10
@@ -172,8 +169,6 @@ struct Start {
 struct Player {
     /// For the logic of the world, which never sees an address.
     id: PlayerId,
-    /// `Other::id`.
-    number: u8,
     address: SocketAddr,
     nonce: u64,
     session: u64,
@@ -182,10 +177,6 @@ struct Player {
     pitch: f32,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
-    /// The key was down in one of the commands since the last step of the world, so
-    /// that a short click counts. The other one is about the last command.
-    fire: bool,
-    fire_held: bool,
     /// The game's own actions, with short presses too, and those of the last command.
     actions: Actions,
     actions_held: u16,
@@ -217,18 +208,14 @@ struct Player {
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
-    armed: Option<Armed>,
-    /// How often `armed` changed. It starts again after 255.
-    armings: u8,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
     /// How often the player got or lost what they hold. It starts again after 255.
     takings: u8,
 }
 
-/// What everyone holds, the player's own weapon and `Player::takings`, as in
-/// `ToClient::Items`.
-type Held = (Vec<(u8, Item)>, Option<(String, u8)>, u8);
+/// What everyone holds, and `Player::takings`, as in `ToClient::Items`.
+type Held = (Vec<(u8, Item)>, u8);
 
 /// What a line hit first.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -245,11 +232,10 @@ pub struct Server {
     movers: Movers,
     sounds: Sounds,
     effects: Effects,
-    arms: Arms,
     item_scripts: ItemScripts,
     flights: Flights,
     bursts: Bursts,
-    /// What shots at players can hit.
+    /// What a line can hit of players.
     body: Arc<PlayerBody>,
     /// Where `body` comes from, and which version of it that is.
     look: Option<(Live<hitboxes::Player>, u64)>,
@@ -312,7 +298,6 @@ impl Server {
             movers: Movers::new(&world),
             sounds: Sounds::default(),
             effects: Effects::default(),
-            arms: Arms::default(),
             item_scripts: ItemScripts::default(),
             flights: Flights::default(),
             bursts: Bursts::default(),
@@ -396,7 +381,7 @@ impl Server {
 
     /// Every player as others will see them, at the time of the last snapshot,
     /// which is less than two ticks ago. Clients know nothing about the ticks in
-    /// between, so this is also what decides about shots.
+    /// between, so this is also what a look finds.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
         self.figures_at(time, |_| Vec3::ZERO)
@@ -416,7 +401,7 @@ impl Server {
     }
 
     /// The first player on the straight way from `from` to `to`, among
-    /// [`Self::figures`]. Walls are not in the way. `except` is who shoots.
+    /// [`Self::figures`]. Walls are not in the way. `except` is who looks.
     pub fn trace_players(
         &self,
         from: Vec3,
@@ -428,7 +413,7 @@ impl Server {
     }
 
     /// The same, but with the others where this player saw them at the last command
-    /// that ran, at most `MAX_REWIND` ago. So a shot hits what the player aimed at,
+    /// that ran, at most `MAX_REWIND` ago. So a line hits what the player aimed at,
     /// however long packets take. `None` also if there is no such player.
     pub fn trace_players_as_seen_by(
         &self,
@@ -664,12 +649,9 @@ impl Server {
             self.joined += 1;
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
-        let luggage = newcomer.weapon.as_ref();
-        let armed = luggage.and_then(|luggage| self.unpack(luggage, index as u8));
         let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
         self.players[index] = Some(Player {
             id: newcomer.id,
-            number: index as u8,
             address: from,
             nonce,
             session,
@@ -677,8 +659,6 @@ impl Server {
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
             walk: newcomer.walk,
-            fire: newcomer.fire,
-            fire_held: newcomer.fire_held,
             actions: Actions::default(),
             actions_held: 0,
             acts: Acts::default(),
@@ -699,8 +679,6 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
-            armed,
-            armings: 0,
             item,
             takings: 0,
         });
@@ -808,7 +786,6 @@ impl Server {
         self.flights.step(self.tick, &self.world);
         self.bursts.step(self.tick, &self.world);
         self.act();
-        self.hand_out_weapons();
         self.hand_out_items();
         self.item_scripts.begin(self.now);
         for player in self.players.iter_mut().flatten() {
@@ -846,7 +823,6 @@ impl Server {
                 .collect();
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
-            player.fire = player.fire_held && player.queue.is_empty();
             player.actions = Actions {
                 held: if player.queue.is_empty() {
                     player.actions_held
@@ -874,13 +850,10 @@ impl Server {
                 player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
                 player.walk = [command.forward, command.side];
-                player.fire |= command.fire;
-                player.fire_held = command.fire;
                 let actions = actions & known_actions;
                 player.actions.held |= actions;
                 player.actions.pressed |= actions & !player.actions_held;
                 player.actions_held = actions;
-                self.use_weapon(&mut player, &command);
                 self.use_item(&mut player, actions);
                 self.use_things(&mut player, &command);
             }
@@ -1139,7 +1112,6 @@ impl Server {
                     usable: usable[id],
                     carried: carried_by(&carried, id as u8),
                     doings: doings(&acts, id as u8, self.tick),
-                    gun: player.armed.as_ref().map(|armed| armed.own),
                     item: player.item.map(|state| OwnItem {
                         state,
                         taking: player.takings,
@@ -1192,17 +1164,12 @@ impl Server {
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
-            let weapon = self.world.weapon(player.id);
-            let weapon = weapon.map(|name| (name.into(), player.armings));
-            let news = player
-                .items
-                .news(self.tick, (held.collect(), weapon, player.takings));
-            if let Some((items, weapon, taking)) = news {
+            let held = (held.collect(), player.takings);
+            if let Some((items, taking)) = player.items.news(self.tick, held) {
                 let message = ToClient::Items {
                     session: player.session,
                     tick: self.tick,
                     items,
-                    weapon,
                     taking,
                 };
                 packets.push((player.address, message));
@@ -1326,7 +1293,6 @@ impl Player {
         let ahead = Vec3::new(cos, sin, 0.0) * forward + Vec3::new(sin, -cos, 0.0) * side;
         world::Player {
             wish: ahead.clamp_length_max(1.0),
-            fire: self.fire,
             actions: self.actions,
             ..world::Player::new(self.id, self.state, look.direction())
         }

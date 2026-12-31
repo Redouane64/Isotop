@@ -802,8 +802,6 @@ pub const PHYSICS: Target = Target {
                     jump: i % 20 == 0,
                     duck: i % 16 > 12,
                     use_key: false,
-                    fire: false,
-                    reload: false,
                 };
                 physics.move_player(&mut player, &command, &[], 1.0 / 60.0);
                 for mover in 0..map.movers.len().min(4) {

@@ -24,15 +24,16 @@ impl Flights {
     pub fn step(&mut self, tick: u32, world: &World) {
         let is_old = |news: &mut (u32, _, _)| tick.wrapping_sub(news.0) >= REPEATED;
         while self.news.pop_front_if(is_old).is_some() {}
-        for exploded in world.explosions() {
-            self.known.remove(&exploded.id);
+        for ended in world.ended() {
+            self.known.remove(&ended.flight);
             let end = Flight::End {
-                tick: exploded.tick,
-                part: exploded.part,
+                tick: ended.tick,
+                part: ended.part,
             };
-            self.news.push_back((tick, exploded.id, end));
+            self.news.push_back((tick, ended.flight, end));
         }
         let now: BTreeSet<ProjectileId> = world.flying().iter().map(Flying::id).collect();
+        // What made room for something else.
         for id in self.known.difference(&now) {
             let end = Flight::End { tick, part: 0 };
             self.news.push_back((tick, *id, end));

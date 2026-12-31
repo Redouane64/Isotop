@@ -82,5 +82,4 @@ settings.workspace = true
 serde_json.workspace = true
 texts.workspace = true
 view_scripts.workspace = true
-weapons.workspace = true
 world.workspace = true

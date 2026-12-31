@@ -60,8 +60,6 @@ const LOOK: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
-    fire: false,
-    reload: false,
 };
 const AT_CRATE: Command = Command {
     pitch: -0.87,
@@ -455,6 +453,48 @@ fn a_saved_item_goes_on_where_it_was() {
     game.run(2, CLICK);
     assert_eq!(game.player().item(), None);
     assert_eq!(game.player().told, Some((Some("clicker".into()), 0)));
+}
+
+/// Winds itself up while the key is held, every 6 ticks, and rests for half a second when
+/// it is done.
+const CLOCKWORK: &str = r#"
+state("turns", 5)
+state("ready", 0)
+
+function step(now)
+	if held("click") and now >= get("ready") then
+		local turns = get("turns") - 1
+		play_sound("click", 20)
+		set("turns", if turns == 0 then 5 else turns)
+		set("ready", now + if turns == 0 then 30 else 6)
+	end
+end"#;
+
+#[test]
+fn a_restored_item_goes_on_exactly_as_the_original() {
+    let sources = [("clockwork", CLOCKWORK)];
+    // Between two clicks, while it rests, and after several rounds.
+    for ticks in [18, 50, 200] {
+        let mut original = Game::new(&sources, LONG, 1);
+        original.give(0, Some("clockwork"));
+        original.run(ticks, CLICK);
+        let saved = original.server.save().unwrap();
+        let mut copy = Game::empty(&sources, LONG);
+        copy.server.restore(&saved).unwrap();
+        copy.join();
+        original.update();
+        // At first, no commands come, as on a bad connection.
+        for step in 0..300 {
+            for game in [&mut original, &mut copy] {
+                match step > 3 {
+                    true => game.run(1, CLICK),
+                    false => game.update(),
+                }
+            }
+            let [a, b] = [&original, &copy].map(|game| game.server.save().unwrap());
+            assert!(a == b, "they differ after {step} steps");
+        }
+    }
 }
 
 #[test]

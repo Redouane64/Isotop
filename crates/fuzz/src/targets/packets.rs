@@ -14,7 +14,6 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use weapons::Gun;
 use world::{Burst, Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -108,8 +107,6 @@ pub fn command() -> Command {
         jump: true,
         duck: false,
         use_key: true,
-        fire: true,
-        reload: true,
     }
 }
 
@@ -181,19 +178,6 @@ pub fn to_client() -> Vec<ToClient> {
                 },
                 ago: 3,
             }],
-            gun: (others > 0).then_some(OwnGun {
-                gun: Gun {
-                    magazine: 3,
-                    spare: 20,
-                    ready: 9,
-                    reloaded: (others > 2).then_some(90),
-                    released: true,
-                },
-                tick: 5,
-                player: 1,
-                arming: 1,
-                threw: false,
-            }),
             item: (others > 0).then_some(OwnItem {
                 state: ItemState {
                     start: 1,
@@ -221,15 +205,14 @@ pub fn to_client() -> Vec<ToClient> {
             pitch: 0.25,
             actions: vec!["flare".into(), "open-map".into()],
         },
-        // Before the snapshots, so that a client goes on with the weapon in them.
+        // Before the snapshots, so that a client goes on with the item in them.
         ToClient::Items {
             session: 5,
             tick: 6,
             items: vec![
-                (YOU, Item::new("pistol").unwrap()),
+                (YOU, Item::new("torch").unwrap()),
                 (1, Item::new("wrench").unwrap()),
             ],
-            weapon: Some(("pistol".into(), 1)),
             taking: 1,
         },
         snapshot(2, 0),

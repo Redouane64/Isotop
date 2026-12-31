@@ -251,46 +251,6 @@ fn players(list: &mut List) {
             _ => unexpected(),
         },
     );
-    list.while_running(
-        "player_arm",
-        "Gives a player a weapon of the project, instead of the one from before: into their \
-         hand, loaded, and with the spare ammunition that belongs to it at the start.",
-        vec![
-            player(),
-            input(
-                "weapon",
-                Kind::Text,
-                "`pistol` for the file `weapons/pistol.toml`. Nothing takes their weapon away",
-            )
-            .optional(),
-        ],
-        vec![],
-        |host, inputs| {
-            let (id, weapon) = match inputs {
-                [Value::Player(id), Value::Text(weapon)] => (*id, Some(weapon.as_ref())),
-                [Value::Player(id), ..] => (*id, None),
-                _ => return unexpected(),
-            };
-            host.player(id)?;
-            host.world.arm(id, weapon).map_err(text)?;
-            Ok(vec![])
-        },
-    );
-    list.while_running(
-        "player_weapon",
-        "Tells which weapon a player has.",
-        vec![player()],
-        vec![input("weapon", Kind::Text, "As in `player_arm`").optional()],
-        |host, inputs| match inputs {
-            [Value::Player(id)] => {
-                host.player(*id)?;
-                let weapon = host.world.weapon(*id);
-                let weapon = weapon.map(|weapon| Value::Text(weapon.into()));
-                Ok(vec![weapon.unwrap_or(Value::Nothing)])
-            }
-            _ => unexpected(),
-        },
-    );
     let action = || {
         let what = "Its name in the file of the game's controls. It has neither `does` nor \
                     `request` there";
@@ -796,8 +756,6 @@ fn flight(list: &mut List) {
                 falls: *falls != Value::Bool(false),
                 bounces: *bounces == Value::Bool(true),
                 after_ticks,
-                damage: 0.0,
-                explosion: None,
             })?;
             Ok(vec![Value::Number(flight.0.into())])
         },

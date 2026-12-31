@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! A full game in which everyone fires at once.
+//! A full game in which everyone uses an item at once.
 
 use game_server::{Config, Server};
 use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::*;
+use item_scripts::{ItemScripts, Times};
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::Command;
+use script_api::Languages;
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::time::Duration;
-use weapons::Weapon;
-use world::{EntityType, EntityTypes};
+use world::{EntityType, EntityTypes, Item};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 
@@ -34,25 +35,25 @@ struct Game {
 }
 
 impl Game {
-    /// Everyone has this weapon, and stands in a square.
-    fn new(weapon: &str) -> Self {
+    /// Everyone holds an item with this script, and stands in a square.
+    fn new(script: &str) -> Self {
         let spawns = (0..MAX_PLAYERS).map(|i| format!("spawn at {} {} 0\n", i % 6, i / 6));
         let map = format!(
-            "isotope-map 1\nbox min -90 -90 -1 max 90 90 0 texture a\nentity armer\n{}",
+            "isotope-map 1\nbox min -90 -90 -1 max 90 90 0 texture a\nentity giver\n{}",
             spawns.collect::<String>()
         );
         let map = map_text::parse(map.as_bytes()).unwrap();
         let mut entity_types = EntityTypes::default();
-        let armer = EntityType::new("armer", "").logic(|world, _| {
+        let giver = EntityType::new("giver", "").logic(|world, _| {
             let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
             for player in players {
-                if world.weapon(player).is_none() {
-                    world.arm(player, Some("gun"))?;
+                if world.held(player).is_none() {
+                    world.hold(player, Item::new("horn").ok());
                 }
             }
             Ok(())
         });
-        entity_types.register(armer).unwrap();
+        entity_types.register(giver).unwrap();
         let network = Network::default();
         let endpoint = network.endpoint();
         let address = endpoint.address();
@@ -64,8 +65,21 @@ impl Game {
             entity_types,
         };
         let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
-        let gun = Weapon::read(weapon.as_bytes(), TICKS_PER_SECOND).unwrap();
-        server.set_weapons([("gun".into(), gun)].into());
+        let actions = ["blow".to_string()];
+        server.set_actions(actions.clone());
+        let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
+        let languages = registry.slot::<Languages>();
+        let files = vec![("horn.luau".into(), script.into())];
+        // Far more than the script needs, even on a busy computer.
+        let long = Duration::from_secs(20);
+        let times = Times {
+            step: long,
+            call: long,
+            load: long,
+        };
+        let (scripts, errors) = ItemScripts::new(files, languages, &actions, times);
+        assert!(errors.is_empty(), "{errors:?}");
+        server.set_item_scripts(scripts);
         let mut game = Self {
             network,
             server,
@@ -107,20 +121,16 @@ impl Game {
     }
 
     /// Everyone gives one command.
-    fn step(&mut self, fire: bool) {
+    fn step(&mut self, blows: bool) {
         for player in &mut self.players {
             player.last += 1;
-            let command = Command {
-                fire,
-                ..Command::default()
-            };
             let input = ToServer::Input {
                 session: player.session,
                 last: player.last,
                 commands: vec![Given {
-                    command,
+                    command: Command::default(),
                     view: Moment::default(),
-                    actions: 0,
+                    actions: blows.into(),
                 }],
             };
             let packet = input.encode();
@@ -142,8 +152,11 @@ impl Game {
 }
 
 #[test]
-fn everyone_hears_all_shots_of_a_full_game() {
-    let mut game = Game::new("kind = \"melee\"\nmodel = \"gun\"\nsounds.fire = \"shot\"");
+fn everyone_hears_all_sounds_of_a_full_game() {
+    let script = "function step(now) if pressed('blow') then play_sound('horn', 80) end end";
+    let mut game = Game::new(script);
+    // The last one who joined gets the item.
+    game.step(false);
     game.step(true);
     for _ in 0..30 {
         game.step(false);

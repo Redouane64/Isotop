@@ -901,71 +901,6 @@ fn what_breaks_again_and_again_in_a_step_is_listed_once() {
     assert_eq!(world.broken().len(), 1);
 }
 
-/// Scripts hear of all hits in one step, because there can be more than steps.
-#[test]
-fn scripts_hear_what_weapons_hit() {
-    let script = "entity_type('referee', 'Counts')
-        state('heard', '', 'What happened')
-        local function hear(self, text)
-            set(self, 'heard', `{get(self, 'heard')}{text} `)
-        end
-        function shot(self, player, damage)
-            assert(user(self) == player)
-            hear(self, `shot {player_place(player).x} {damage}`)
-        end
-        function player_hit(self, victim, shooter, damage, part)
-            local from, to = player_place(shooter).x, player_place(victim).x
-            hear(self, `{from}-{to} {damage} {part}`)
-        end";
-    let mut world = world(&[("referee.luau", script)]);
-    let ids = [0, 1].map(|_| world.create("referee").unwrap());
-    let players = [1, 2, 3].map(|number| player(number, [number as f32, 0.0, 0.0]));
-    world.set_players(players.to_vec());
-    let hit = |victim: usize, shooter: usize, damage, part| PlayerHit {
-        victim: players[victim].id,
-        shooter: Some(players[shooter].id),
-        damage,
-        part,
-    };
-    world.strike(ids[0], 5.0, Vec3::ZERO, Some(players[0].id));
-    world.strike(ids[0], 2.5, Vec3::ZERO, Some(players[1].id));
-    world.hit_player(hit(1, 0, 8.0, "head"));
-    world.hit_player(hit(2, 1, 4.0, "legs"));
-    world.step();
-    let heard = ids.map(|id| world.get::<String>(id, "heard").unwrap());
-    let hits = "1-2 8 head 2-3 4 legs ";
-    assert_eq!(heard, [format!("shot 1 5 shot 2 2.5 {hits}"), hits.into()]);
-    world.step();
-    assert_eq!(
-        ids.map(|id| world.get::<String>(id, "heard").unwrap()),
-        heard
-    );
-}
-
-#[test]
-fn a_script_can_only_give_weapons_that_there_are() {
-    let give = |weapon: &str| {
-        let code = format!(
-            "local player = players()[1]
-            local _, why = pcall(player_arm, player, {weapon})
-            set(self, 'result', `{{player_weapon(player)}} {{player_holds(player)}} {{why}}`)"
-        );
-        let mut world = world(&[("test.luau", &at_every_tick(&code))]);
-        world.set_weapons([("pistol".into(), Item::new("gun").unwrap())].into());
-        world.set_players(vec![player(1, [0.0; 3])]);
-        let id = world.create("test").unwrap();
-        world.step();
-        world.get::<String>(id, "result").unwrap()
-    };
-    assert_eq!(give("'pistol'"), "pistol gun nil");
-    assert_eq!(give("nil"), "nil nil nil");
-    let mistake = give("'bazooka'");
-    assert!(
-        mistake.contains("there is no weapon \"bazooka\""),
-        "{mistake}"
-    );
-}
-
 #[test]
 fn a_script_hears_of_what_it_launched() {
     let script = "entity_type('thrower', 'x')
@@ -1033,40 +968,6 @@ fn wrong_flights_bursts_and_places_are_mistakes() {
         let mistake = mistake(code);
         assert!(mistake.contains(why), "{code}: {mistake}");
     }
-}
-
-#[test]
-fn a_script_hears_of_hits_that_no_player_is_behind() {
-    let script = "entity_type('trap', 'x')
-        state('heard', '', 'x')
-        local function hear(self, text) set(self, 'heard', get(self, 'heard') .. text) end
-        function shot(self, player, damage) hear(self, `shot {player} {damage} `) end
-        function player_hit(self, victim, shooter, damage, part)
-            hear(self, `{player_place(victim).x} {shooter} {damage} {part} `)
-        end";
-    let mut world = world(&[("trap.luau", script)]);
-    let id = world.create("trap").unwrap();
-    world.set_players(vec![player(1, [2.0, 0.0, 0.0])]);
-    let dart = Projectile {
-        model: Item::new("dart").unwrap(),
-        position: Vec3::Z,
-        velocity: Vec3::X * 60.0,
-        by: None,
-        owner: None,
-        falls: true,
-        bounces: false,
-        after_ticks: None,
-        damage: 30.0,
-        explosion: None,
-    };
-    world.launch(dart).unwrap();
-    for _ in 0..10 {
-        world.step();
-    }
-    world.strike(id, 5.0, Vec3::ZERO, None);
-    world.step();
-    let heard = world.get::<String>(id, "heard").unwrap();
-    assert_eq!(heard, "2 nil 30 body shot nil 5 ");
 }
 
 /// Defines a type that writes down what it is told.
@@ -1143,19 +1044,17 @@ fn a_script_that_answers_itself_does_not_stop_the_world() {
     let script = "entity_type('echo', 'x')
         state('told', 0, 'x')
         state('struck', 0, 'x')
-        state('shot', 0, 'x')
         local function count(self, what) set(self, what, get(self, what) + 1) end
         function started(self) tell('again') strike(self, 1) end
         function told(self) count(self, 'told') tell('again') end
-        function struck(self) count(self, 'struck') strike(self, 1) end
-        function shot(self) count(self, 'shot') strike(self, 1) end";
+        function struck(self) count(self, 'struck') strike(self, 1) end";
     let mut world = world(&[("echo.luau", script)]);
     let id = world.create("echo").unwrap();
     for _ in 0..5 {
         world.step();
     }
-    let counts = ["told", "struck", "shot"].map(|what| world.get::<f64>(id, what).unwrap());
-    assert_eq!(counts, [5.0; 3]);
+    let counts = ["told", "struck"].map(|what| world.get::<f64>(id, what).unwrap());
+    assert_eq!(counts, [5.0; 2]);
 }
 
 /// When too much flies, the oldest makes room, which its owner hears of.
@@ -1189,7 +1088,6 @@ fn a_script_strikes_things_and_hears_who_struck_it() {
             strike(self, 3, nil, player)
             strike(self, 0.5)
             strike(find('tough'), 5)
-            strike(find('old'), 5)
             strike(find('weak'), 0)
             strike(find('glass'), 1, vector.create(0, 0, 3))
         end
@@ -1204,8 +1102,6 @@ fn a_script_strikes_things_and_hears_who_struck_it() {
         entity anvil name anvil
         entity breakable name tough struck false
         box min 0 0 0 max 1 1 1 texture a entity tough
-        entity breakable name old shot false
-        box min 2 0 0 max 3 1 1 texture a entity old
         entity breakable name weak
         box min 4 0 0 max 5 1 1 texture a entity weak
         entity breakable name glass
@@ -1219,8 +1115,8 @@ fn a_script_strikes_things_and_hears_who_struck_it() {
     }
     let heard = world.get::<String>(anvil, "heard").unwrap();
     assert_eq!(heard, "4 5 nobody 0.5 ");
-    let left = ["tough", "old", "weak", "glass"].map(|name| world.find(name).count());
-    assert_eq!(left, [1, 1, 1, 0]);
+    let left = ["tough", "weak", "glass"].map(|name| world.find(name).count());
+    assert_eq!(left, [1, 1, 0]);
 }
 
 /// Sees the second player halfway, wherever anyone looks.
