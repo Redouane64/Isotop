@@ -1,22 +1,27 @@
 isotope-map 1
 
-# The test level: one small place to try every system of the engine. Add a spot
-# for a new feature here instead of making another level. Pictures and walks that
-# reach every area depend on where things are, so keep the paths between them free.
-# https://github.com/Redouane64/Isotop/blob/main/docs/maps.md explains the format.
+# The test level: one place to try every system of the engine, built as a rail yard.
+# Add a spot for a new feature here instead of making another level. Pictures and
+# walks that reach every area depend on where things are, so keep the paths between
+# them free. https://github.com/Redouane64/Isotop/blob/main/docs/maps.md explains
+# the format.
 #
 # Seen from above, north (+y) is up. Every area has a comment of its own below.
 #
+#              +----------------------------+
+#              |  GARAGES, OFFICES 3+4 above |
+#              +stairs== balcony ==elevator-+
+#     OFFICES 1+2       NORTH YARD     TANKS|
+#              |  crane, containers    BASIN|
 #              stairs === WALKWAY ======+--------------+
 #     +---------+  RANGE below it       | CONTROL ROOM |
 #     | BUNKER gate        YARD         | above, STORE |
-#     |         |                      door  and lift  |
-#     +--+   +--+ ~~~~~~ CHANNEL ~~~~~~ #-----+   +----+
-#        |   +----------+        +------------+   |
+#     |         |          stairs      door  and lift  |
+#     +--+   +--+         [LOOKOUT]     +-----+   +----+--+
+#        |   | TUNNEL ==== RAILWAY =========== TUNNEL ====|
+#        |   +----------+        +------------+   +-------+
 #        | WEST TUNNEL     PUMPS    EAST TUNNEL   |
 #        +--------------+        +----------------+
-#
-# x goes from -26 in the bunker to 24 in the store, y from -15 in the pump room
 # to 8 at the walkway. Weapons hang in the bunker, to try on the range. The walkway and the control room are 3.2 metres high.
 
 ambient 24 26 32
@@ -33,24 +38,29 @@ spawn at -19 -11.2 0     facing 0     # west tunnel
 spawn at 21.4 -3.4 0      facing 120   # store
 spawn at -12.5 -3.8 0    facing 20    # yard
 spawn at 18.4 -10 0      facing -90   # east tunnel
+spawn at -17.2 12 0     facing 0     # office 1
+spawn at 8 30 0          facing 200   # garage 3
 
-# ---- Yard: x -14 to 14, y -5 to 8, under the sky ----
+# ---- Yard: x -14 to 14, y -5 to 8, under the sky, open to the north yard ----
 
 box min -14 -5 -2.4  max 14 8 0         texture ground tile 4
-box min -14.8 -8.5 8  max 14.5 8.5 8.4  texture open-sky
+box min -14.8 -8.5 8  max 14.5 24.4 8.4  texture open-sky
 
 # West wall, with the gate to the bunker.
-box min -14.8 -8.5 -2.4  max -14 -2 8     texture wall
+box min -14.8 -8.5 -2.4  max -14 -8 8     texture wall
+box min -14.8 -5.4 -2.4  max -14 -2 8     texture wall
+box min -14.8 -8 3.2     max -14 -5.4 8   texture wall    # above the railway tunnel
+box min -14.8 -8 -2.4    max -14 -5.4 -0.16  texture wall
 box min -14.8 2 -2     max -14 8.5 8    texture wall
 box min -14.8 -2 3     max -14 2 8      texture wall
 box min -14.8 -2 -2    max -14 2 0      texture floor
 
-# North wall.
-box min -14 8 -2  max 14 8.5 8          texture wall
+# What is left of the north wall stops shots on the range.
+box min -8 8 0  max 3 8.5 3          texture wall
 
 # Steel along the walls, higher than anyone can climb.
-box min -14 7.9 5.7       max 14 8 6         texture plate
-box min -14 -8 5.7        max 14 -7.9 6      texture plate
+box min -14 -8 5.7        max -4.1 -7.9 6     texture plate
+box min 4.1 -8 5.7        max 14 -7.9 6      texture plate
 box min -14 -7.9 5.7      max -13.9 7.9 6    texture plate
 
 # South wall, behind the channel, with a doorway to the pump room.
@@ -58,11 +68,12 @@ box min -14 -8.5 -2.4  max -13.6 -8 8   texture wall    # the flooded tunnel beg
 box min -13.6 -8.5 -0.3  max -12.2 -8 8  texture wall
 box min -12.2 -8.5 -2.4  max -1.2 -8 8  texture wall
 box min 1.2 -8.5 -2.4  max 14.5 -8 8    texture wall
-box min -1.2 -8.5 2.6  max 1.2 -8 8     texture wall
+box min -1.2 -8.5 2.6  max 1.2 -8 4     texture wall
+box min -1.2 -8.5 6.4  max 1.2 -8 8     texture wall
 box min -1.2 -8.5 -2.4   max 1.2 -8 0     texture floor
 
 # East wall, with the grate, the store door, the window and the walkway's doorway.
-box min 14 -8 0.8     max 14.5 -5 8     texture wall
+box min 14 -8 3.2     max 14.5 -5 8     texture wall    # above the railway tunnel
 box min 14 -5 -2.4    max 14.5 -1.5 8   texture wall
 box min 14 -1.5 -2    max 14.5 1.5 0    texture floor
 box min 14 -1.5 2.6   max 14.5 1.5 8    texture wall
@@ -80,7 +91,6 @@ box min 5.6 -3.4 0     max 10.6 -1 2.5  texture plate tile 2.5 turn -14
 box min -9.6 -2.4 0    max -8.4 -1.2 1.2    texture crate fit turn 10
 box min -8.2 -2.3 0    max -7.2 -1.3 1      texture crate fit turn -6
 box min -9.3 -2.2 1.2  max -8.4 -1.3 2.1    texture crate fit turn 30
-box min -4.6 -3.9 0    max -3.4 -2.7 1.2    texture crate fit turn 40
 wedge min 5.2 2 0      max 8.2 4.6 1    texture deck  on slope stripes  rises +x
 box min 8.2 2 0        max 12.2 4.6 1   texture wall
 box min 8.2 1.96 0.8   max 12.2 2 1.01  texture stripes tile 1
@@ -95,19 +105,37 @@ box min -6.6 -1.6 0   max -5.6 -0.6 1      texture crate fit  entity yard-crate
 box min -8 -1 0       max -7.4 -0.4 0.6    texture planks fit  entity yard-box
 box min 11.2 2.7 2    max 11.6 3.1 2.5     texture metal tile 1  entity yard-can
 
-# ---- Channel: y -8 to -5, with a barge ----
+# ---- Channel: y -8 to -5, below the railway ----
 
-# The water is one step below the yard, and 2 metres deep. A ford leads to the pump room, with a ramp on each side,
-# and a ladder leads out at the east end. Swimmers can also climb out anywhere, or
-# dive to the west tunnel. The barge passes over all of it.
-water min -14 -8 -2.4  max 16.6 -5 -0.35  texture water
-box min -14 -8 -2.8    max 16.6 -5 -2.4   texture wall
-box min -1.5 -8 -2.4   max 1.5 -5 -0.42   texture wall
+# The water is one step below the yard. On both sides of the crossing to the pump
+# room, ramps lead out of it. Between them and the ends it is almost 6 metres deep.
+# Swimmers can climb out anywhere, or dive to the west tunnel. A ladder leads out at
+# the east end.
+water min -14 -8 -6  max 14 -5 -0.35  texture water
+box min -14 -8.4 -6.4    max 14.5 -4.6 -6    texture wall
+box min -14 -8 -6        max -11.8 -5 -2.4   texture wall
+box min -4.5 -8 -6       max 4.5 -5 -2.4     texture wall
+box min 14 -8 -6         max 14.5 -5 -0.16   texture wall
+box min -14 -5 -6        max 14.5 -4.6 -2.4  texture wall
+box min -11.8 -8.4 -6    max 14.5 -8 -2.4    texture wall
+box min -1.5 -8 -2.4   max 1.5 -5 0       texture deck    # the crossing
 wedge min -4.5 -8 -2.4  max -1.5 -5 -0.42  texture wall rises +x
 wedge min 1.5 -8 -2.4   max 4.5 -5 -0.42   texture wall rises -x
-ladder min 12.6 -5.4 -2.4  max 13.4 -5.1 0  facing 90
-box min 12.6 -5.1 -2.4  max 12.7 -5 0  texture stripes tile 1
-box min 13.3 -5.1 -2.4  max 13.4 -5 0  texture stripes tile 1
+ladder min 12.6 -5.4 -6  max 13.4 -5.1 0  facing 90
+box min 12.6 -5.1 -6  max 12.7 -5 0  texture stripes tile 1
+box min 13.3 -5.1 -6  max 13.4 -5 0  texture stripes tile 1
+box min 12.7 -5.1 -2.45  max 13.3 -5.06 -2.40  texture plate
+box min 12.7 -5.1 -2.75  max 13.3 -5.06 -2.70  texture plate
+box min 12.7 -5.1 -3.05  max 13.3 -5.06 -3.00  texture plate
+box min 12.7 -5.1 -3.35  max 13.3 -5.06 -3.30  texture plate
+box min 12.7 -5.1 -3.65  max 13.3 -5.06 -3.60  texture plate
+box min 12.7 -5.1 -3.95  max 13.3 -5.06 -3.90  texture plate
+box min 12.7 -5.1 -4.25  max 13.3 -5.06 -4.20  texture plate
+box min 12.7 -5.1 -4.55  max 13.3 -5.06 -4.50  texture plate
+box min 12.7 -5.1 -4.85  max 13.3 -5.06 -4.80  texture plate
+box min 12.7 -5.1 -5.15  max 13.3 -5.06 -5.10  texture plate
+box min 12.7 -5.1 -5.45  max 13.3 -5.06 -5.40  texture plate
+box min 12.7 -5.1 -5.75  max 13.3 -5.06 -5.70  texture plate
 box min 12.7 -5.1 -2.15  max 13.3 -5.06 -2.10  texture plate
 box min 12.7 -5.1 -1.85  max 13.3 -5.06 -1.80  texture plate
 box min 12.7 -5.1 -1.55  max 13.3 -5.06 -1.50  texture plate
@@ -116,16 +144,9 @@ box min 12.7 -5.1 -0.95  max 13.3 -5.06 -0.90  texture plate
 box min 12.7 -5.1 -0.65  max 13.3 -5.06 -0.60  texture plate
 box min 12.7 -5.1 -0.35  max 13.3 -5.06 -0.30  texture plate
 box min 12.7 -5.1 -0.05  max 13.3 -5.06 0.00  texture plate
-# The edge reaches over the water, so that nobody slips between it and the barge.
-box min -14 -5.2 0    max 12 -5 0.02     texture stripes tile 1
-box min 13.9 -5.2 0   max 14 -5 0.02     texture stripes tile 1
-box min -13.98 -7.4 0.3  max -13.8 -5.8 1.7  texture plate fit
-
-# The grate, and the dark end of the channel behind it.
-box min 14.2 -8 -2.4  max 14.26 -5 0.8   texture fence tile 1
-box min 14.5 -8.5 -2.4  max 17 -8 1.2      texture wall
-box min 16.6 -8 -2.4  max 17 -5 1.2      texture wall
-box min 14.5 -8 0.8   max 16.6 -5 1.2    texture wall
+box min -14 -5 0      max -1.5 -4.8 0.02  texture stripes tile 1
+box min 1.5 -5 0      max 12 -4.8 0.02    texture stripes tile 1
+box min 13.9 -5 0     max 14 -4.8 0.02    texture stripes tile 1
 
 # The flooded tunnel, without air: from the west end of the channel, below the
 # floor of the west tunnel, and up through a hole in that.
@@ -139,15 +160,6 @@ water min -13.6 -12.4 -2.4   max -12.2 -11.4 -0.35 texture water
 box min -13.1 -9.7 -0.36  max -12.7 -9.3 -0.3  texture lamp
 light at -12.9 -9.5 -0.8  color 150 230 200  brightness 2  radius 7
 
-# Goes back and forth all the time.
-entity train  name barge  first east  speed 2  runs true
-entity stop   name east   move "18 0 0"  next west  wait 4
-entity stop   name west   move "0 0 0"   next east  wait 4
-box min -11.5 -7.9 -0.34  max -6.7 -5.95 0   texture deck    entity barge
-box min -11.5 -7.9 0      max -11.4 -5.95 0.14  texture stripes tile 1  entity barge
-box min -6.8 -7.9 0       max -6.7 -5.95 0.14   texture stripes tile 1  entity barge
-box min -9.6 -7.8 0       max -8.6 -6.8 1    texture crate fit  entity barge
-
 # ---- Walkway: along the north wall, 3.2 metres high, with stairs and a ladder ----
 
 box min -8 5.6 3      max 14 8 3.2       texture deck
@@ -156,6 +168,10 @@ box min -8 5.56 4.2   max 12.3 5.68 4.28 texture plate
 box min 13.7 5.6 3.2  max 14 5.64 4.2    texture fence tile 1
 box min 13.7 5.56 4.2 max 14 5.68 4.28   texture plate
 box min -8 5.54 2.9   max 14 5.6 3.2     texture stripes tile 1
+box min -8 7.96 3.2   max 9.8 8 4.2       texture fence tile 1    # a gap to jump into the basin
+box min -8 7.92 4.2   max 9.8 8.04 4.28   texture plate
+box min 12.2 7.96 3.2  max 14 8 4.2       texture fence tile 1
+box min 12.2 7.92 4.2  max 14 8.04 4.28   texture plate
 box min -7.9 5.7 0    max -7.5 6.1 3     texture plate
 box min -0.6 5.7 0    max -0.2 6.1 3     texture plate
 box min 6.6 5.7 0     max 7 6.1 3        texture plate
@@ -295,7 +311,10 @@ light at -8 -11.2 2  color 255 226 184  brightness 1.8  radius 8
 # ---- Pump room: x -4 to 4, y -15 to -8.5 ----
 
 box min -4.4 -15.4 -0.5  max 4.4 -8.5 0     texture floor
-box min -4.4 -15.4 3.6   max 4.4 -8.5 4     texture wall
+box min -4.4 -15.4 3.6   max 0.3 -8.5 4     texture wall    # with a hatch to the lookout
+box min 1.7 -15.4 3.6    max 4.4 -8.5 4     texture wall
+box min 0.3 -13.3 3.6    max 1.7 -8.5 4     texture wall
+box min 0.3 -15.4 3.6    max 1.7 -15 4      texture wall
 box min -4.4 -15.4 0     max 4.4 -15 3.6    texture wall
 box min -4.4 -15 0       max -4 -12.4 3.6   texture wall   # west, with a doorway
 box min -4.4 -10 0       max -4 -8.5 3.6    texture wall
@@ -323,11 +342,11 @@ light at 0 -12 3.2  color 130 170 230  brightness 2.6  radius 10
 box min 4.4 -15.4 -0.5   max 19.8 -12.2 0    texture floor
 box min 17 -12.2 -0.5    max 19.8 -5 0       texture floor
 box min 4.4 -15.4 2.4    max 19.8 -12.2 2.8  texture wall
-box min 17 -12.2 2.4     max 19.8 -5 2.8     texture wall
+box min 17 -12.2 2.4     max 19.8 -8 2.8     texture wall
 box min 4.4 -15.4 0      max 19.8 -15 2.4    texture bricks tile 1.2
 box min 4.4 -12.6 0      max 17.4 -12.2 2.4  texture bricks tile 1.2
-box min 17 -12.2 0       max 17.4 -5 2.4     texture bricks tile 1.2
-box min 19.4 -15 0       max 19.8 -5 2.4     texture bricks tile 1.2
+box min 17 -12.2 0       max 17.4 -8 2.4     texture bricks tile 1.2
+box min 19.4 -15 0       max 19.8 -8 2.4     texture bricks tile 1.2
 box min 9.6 -14 2.34     max 10.4 -13.6 2.4  texture lamp
 box min 18 -9.6 2.34     max 18.8 -9.2 2.4   texture lamp
 light at 10 -13.8 2  color 255 226 184  brightness 1.8  radius 9
@@ -394,3 +413,666 @@ box min 14.44 1.9 4.2  max 14.5 4.9 6.1    texture glass tile 2  entity window
 entity button  name gate-remote  target gate  touch false  use true
 box min 14.5 5.1 4.2   max 14.58 5.6 4.7    texture stripes fit
 box min 14.58 5.25 4.35  max 14.64 5.45 4.55  texture lamp fit  entity gate-remote
+
+# ---- Railway: along the channel, y -8 to -5, with a tunnel at each end ----
+
+# Rails on beams and posts above the water. They are flush with the crossings.
+# Between the sleepers, people fall into the water and climb out again.
+box min -21.4 -7.4 -0.1  max 27.9 -7.3 0.02  texture metal
+box min -14 -7.43 -0.32  max -1.5 -7.27 -0.2  texture plate
+box min 1.5 -7.43 -0.32  max 14 -7.27 -0.2  texture plate
+box min -21.4 -6.2 -0.1  max 27.9 -6.1 0.02  texture metal
+box min -14 -6.23 -0.32  max -1.5 -6.07 -0.2  texture plate
+box min 1.5 -6.23 -0.32  max 14 -6.07 -0.2  texture plate
+box min -21.14 -7.75 -0.16  max -20.86 -6 -0.1  texture planks
+box min -19.14 -7.75 -0.16  max -18.86 -6 -0.1  texture planks
+box min -17.14 -7.75 -0.16  max -16.86 -6 -0.1  texture planks
+box min -15.14 -7.75 -0.16  max -14.86 -6 -0.1  texture planks
+box min -13.14 -7.75 -0.2  max -12.86 -6 -0.1  texture planks
+box min -11.14 -7.75 -0.2  max -10.86 -6 -0.1  texture planks
+box min -9.14 -7.75 -0.2  max -8.86 -6 -0.1  texture planks
+box min -7.14 -7.75 -0.2  max -6.86 -6 -0.1  texture planks
+box min -5.14 -7.75 -0.2  max -4.86 -6 -0.1  texture planks
+box min -3.14 -7.75 -0.2  max -2.86 -6 -0.1  texture planks
+box min 2.86 -7.75 -0.2  max 3.14 -6 -0.1  texture planks
+box min 4.86 -7.75 -0.2  max 5.14 -6 -0.1  texture planks
+box min 6.86 -7.75 -0.2  max 7.14 -6 -0.1  texture planks
+box min 8.86 -7.75 -0.2  max 9.14 -6 -0.1  texture planks
+box min 10.86 -7.75 -0.2  max 11.14 -6 -0.1  texture planks
+box min 12.86 -7.75 -0.2  max 13.14 -6 -0.1  texture planks
+box min 14.86 -7.75 -0.16  max 15.14 -6 -0.1  texture planks
+box min 20.86 -7.75 -0.16  max 21.14 -6 -0.1  texture planks
+box min 22.86 -7.75 -0.16  max 23.14 -6 -0.1  texture planks
+box min 24.86 -7.75 -0.16  max 25.14 -6 -0.1  texture planks
+box min 26.86 -7.75 -0.16  max 27.14 -6 -0.1  texture planks
+box min -11.52 -7.47 -6  max -11.28 -7.23 -0.32  texture plate
+box min -11.52 -6.27 -6  max -11.28 -6.03 -0.32  texture plate
+box min -11.5 -7.23 -1  max -11.3 -6.27 -0.8  texture plate
+box min -8.32 -7.47 -6  max -8.08 -7.23 -0.32  texture plate
+box min -8.32 -6.27 -6  max -8.08 -6.03 -0.32  texture plate
+box min -8.3 -7.23 -1  max -8.1 -6.27 -0.8  texture plate
+box min -5.12 -7.47 -6  max -4.88 -7.23 -0.32  texture plate
+box min -5.12 -6.27 -6  max -4.88 -6.03 -0.32  texture plate
+box min -5.1 -7.23 -1  max -4.9 -6.27 -0.8  texture plate
+box min 6.28 -7.47 -6  max 6.52 -7.23 -0.32  texture plate
+box min 6.28 -6.27 -6  max 6.52 -6.03 -0.32  texture plate
+box min 6.3 -7.23 -1  max 6.5 -6.27 -0.8  texture plate
+box min 9.48 -7.47 -6  max 9.72 -7.23 -0.32  texture plate
+box min 9.48 -6.27 -6  max 9.72 -6.03 -0.32  texture plate
+box min 9.5 -7.23 -1  max 9.7 -6.27 -0.8  texture plate
+# Mind the train: it waits in a tunnel for 15 seconds, then goes to the other one.
+# Arriving turns the signals green, and the relay turns them red 4 seconds before it
+# leaves. Each signal is a shutter that slides from one lamp to the other.
+entity train  name shunter  first rail-east  speed 6  runs true
+entity stop   name rail-east  move "42.4 0 0"  next rail-west  wait 15  target "signal-1 signal-2 signal-3 signal-4 signal-5 signal-6 signals-red"
+entity stop   name rail-west  move "0 0 0"     next rail-east  wait 15  target "signal-1 signal-2 signal-3 signal-4 signal-5 signal-6 signals-red"
+entity relay  name signals-red  delay 11  target "signal-1 signal-2 signal-3 signal-4 signal-5 signal-6"
+# The wagon, with a deck to ride on.
+box min -21.2 -7.6 0.22  max -18.2 -5.9 0.42  texture deck entity shunter
+box min -21.2 -7.6 0.42  max -21.1 -5.9 0.56  texture stripes tile 1 entity shunter
+box min -20.9 -7.5 0.42  max -19.9 -6.5 1.42  texture crate fit entity shunter
+box min -18.2 -6.9 0.24  max -18 -6.6 0.36  texture metal entity shunter
+# The locomotive.
+box min -18 -7.6 0.22  max -15.2 -5.9 0.42  texture plate entity shunter
+box min -15.3 -7.6 0.24  max -15.2 -5.9 0.5  texture stripes tile 1 entity shunter
+box min -17 -7.4 0.42  max -15.4 -6.1 1.3  texture door tile 1.3 entity shunter
+box min -15.4 -7.25 0.6  max -15.36 -6.25 1.15  texture metal fit entity shunter
+box min -15.36 -7.2 0.95  max -15.32 -7 1.12  texture lamp fit entity shunter
+box min -15.36 -6.5 0.95  max -15.32 -6.3 1.12  texture lamp fit entity shunter
+cylinder min -15.95 -6.9 1.3  max -15.7 -6.65 1.9  texture metal sides 10 entity shunter
+box min -18 -7.6 0.42  max -17 -5.9 1.5  texture door tile 1.3 entity shunter
+box min -17.95 -7.55 1.5  max -17.05 -5.95 2.55  texture glass entity shunter
+box min -18 -7.6 1.5  max -17.92 -7.52 2.6  texture plate entity shunter
+box min -18 -5.98 1.5  max -17.92 -5.9 2.6  texture plate entity shunter
+box min -17.08 -7.6 1.5  max -17 -7.52 2.6  texture plate entity shunter
+box min -17.08 -5.98 1.5  max -17 -5.9 2.6  texture plate entity shunter
+box min -18.1 -7.7 2.6  max -16.9 -5.8 2.72  texture plate entity shunter
+cylinder min -20.82 -7.4 0.02  max -20.38 -7.3 0.4  texture metal along y  sides 12 entity shunter
+cylinder min -20.82 -6.2 0.02  max -20.38 -6.1 0.4  texture metal along y  sides 12 entity shunter
+cylinder min -19.02 -7.4 0.02  max -18.58 -7.3 0.4  texture metal along y  sides 12 entity shunter
+cylinder min -19.02 -6.2 0.02  max -18.58 -6.1 0.4  texture metal along y  sides 12 entity shunter
+cylinder min -17.72 -7.4 0.02  max -17.28 -7.3 0.46  texture metal along y  sides 12 entity shunter
+cylinder min -17.72 -6.2 0.02  max -17.28 -6.1 0.46  texture metal along y  sides 12 entity shunter
+cylinder min -16.12 -7.4 0.02  max -15.68 -7.3 0.46  texture metal along y  sides 12 entity shunter
+cylinder min -16.12 -6.2 0.02  max -15.68 -6.1 0.46  texture metal along y  sides 12 entity shunter
+# West tunnel of the railway.
+box min -21.6 -8 -0.5  max -14.8 -5.4 -0.16  texture floor
+box min -21.6 -8.4 -0.5  max -14.8 -8 3.2  texture wall
+box min -21.6 -8.4 3.2  max -14.8 -5.4 3.6  texture wall
+box min -22 -8.4 2.8  max -21.6 -5.4 3.6  texture wall
+# East tunnel of the railway, across the way from the pump room to the store.
+box min 14.5 -8 -0.5  max 17 -5 -0.16  texture floor
+box min 19.8 -8 -0.5  max 28 -5 -0.16  texture floor
+box min 14.5 -8.4 -0.5  max 17 -8 3.2  texture wall
+box min 17 -8.4 2.8  max 19.8 -8 3.2  texture wall
+box min 19.8 -8.4 -0.5  max 28.4 -8 3.2  texture wall
+box min 14.5 -8.4 3.2  max 28.4 -5 3.6  texture wall
+box min 24.4 -5 -0.5  max 28.4 -4.6 3.6  texture wall
+box min 28 -8 -0.5  max 28.4 -5 3.2  texture wall
+box min 17.4 -8.2 0  max 19.4 -8 0.02  texture stripes tile 1
+box min 17.4 -5 0  max 19.4 -4.8 0.02  texture stripes tile 1
+# Buffers at both ends.
+box min -21.6 -7.4 0.2  max -21.4 -6.1 0.7  texture stripes tile 1
+box min 27.7 -7.4 0.2  max 28 -6.1 0.7  texture stripes tile 1
+box min -19 -7.2 3.14  max -17.8 -6.8 3.2  texture lamp
+light at -18.4 -7 2.7  color 255 170 100  brightness 1.8  radius 8
+box min 15.4 -7.2 3.14  max 16.6 -6.8 3.2  texture lamp
+light at 16 -7 2.7  color 255 170 100  brightness 1.8  radius 8
+box min 23 -7.2 3.14  max 24.2 -6.8 3.2  texture lamp
+light at 23.6 -7 2.7  color 255 170 100  brightness 1.8  radius 8
+# Frames around the mouths.
+box min -14 -5.4 0.02  max -13.94 -5.1 3.5  texture stripes tile 1
+box min -14 -8 3.2  max -13.94 -5.4 3.5  texture stripes tile 1
+box min 13.94 -5 0.02  max 14 -4.7 3.5  texture stripes tile 1
+box min 13.94 -8 3.2  max 14 -5 3.5  texture stripes tile 1
+# Signals: the yard, the pump room, both mouths, and two in the east tunnel.
+box min 1.6 -8 1.5  max 2.04 -7.96 2.34  texture metal
+box min 1.6 -7.96 1.5  max 1.64 -7.72 2.34  texture metal
+box min 2 -7.96 1.5  max 2.04 -7.72 2.34  texture metal
+box min 1.64 -7.96 2.3  max 2 -7.72 2.34  texture metal
+box min 1.64 -7.96 1.5  max 2 -7.72 1.54  texture metal
+box min 1.64 -7.96 1.9  max 2 -7.8 1.94  texture metal
+box min 1.64 -7.96 1.54  max 2 -7.94 1.9  texture concrete fit
+box min 1.64 -7.96 1.94  max 2 -7.94 2.3  texture concrete fit
+light at 1.82 -7.84 1.72  color 20 255 60  brightness 9  radius 0.7
+light at 1.82 -7.84 2.12  color 255 20 10  brightness 9  radius 0.7
+entity door  name signal-1  move "0 0 0.4"  speed 2  wait -1
+box min 1.65 -7.79 1.53  max 1.99 -7.75 1.91  texture plate entity signal-1
+box min -2.26 -4.6 0  max -2.14 -4.48 2.44  texture plate
+box min -2.42 -4.64 1.6  max -1.98 -4.6 2.44  texture metal
+box min -2.42 -4.88 1.6  max -2.38 -4.64 2.44  texture metal
+box min -2.02 -4.88 1.6  max -1.98 -4.64 2.44  texture metal
+box min -2.38 -4.88 2.4  max -2.02 -4.64 2.44  texture metal
+box min -2.38 -4.88 1.6  max -2.02 -4.64 1.64  texture metal
+box min -2.38 -4.8 2  max -2.02 -4.64 2.04  texture metal
+box min -2.38 -4.66 1.64  max -2.02 -4.64 2  texture concrete fit
+box min -2.38 -4.66 2.04  max -2.02 -4.64 2.4  texture concrete fit
+light at -2.2 -4.76 1.82  color 20 255 60  brightness 9  radius 0.7
+light at -2.2 -4.76 2.22  color 255 20 10  brightness 9  radius 0.7
+entity door  name signal-2  move "0 0 0.4"  speed 2  wait -1
+box min -2.37 -4.85 1.63  max -2.03 -4.81 2.01  texture plate entity signal-2
+box min -14 -4.9 1.6  max -13.96 -4.46 2.44  texture metal
+box min -13.96 -4.9 1.6  max -13.72 -4.86 2.44  texture metal
+box min -13.96 -4.5 1.6  max -13.72 -4.46 2.44  texture metal
+box min -13.96 -4.86 2.4  max -13.72 -4.5 2.44  texture metal
+box min -13.96 -4.86 1.6  max -13.72 -4.5 1.64  texture metal
+box min -13.96 -4.86 2  max -13.8 -4.5 2.04  texture metal
+box min -13.96 -4.86 1.64  max -13.94 -4.5 2  texture concrete fit
+box min -13.96 -4.86 2.04  max -13.94 -4.5 2.4  texture concrete fit
+light at -13.84 -4.68 1.82  color 20 255 60  brightness 9  radius 0.7
+light at -13.84 -4.68 2.22  color 255 20 10  brightness 9  radius 0.7
+entity door  name signal-3  move "0 0 0.4"  speed 2  wait -1
+box min -13.79 -4.85 1.63  max -13.75 -4.51 2.01  texture plate entity signal-3
+box min 13.96 -4.5 1.6  max 14 -4.06 2.44  texture metal
+box min 13.72 -4.5 1.6  max 13.96 -4.46 2.44  texture metal
+box min 13.72 -4.1 1.6  max 13.96 -4.06 2.44  texture metal
+box min 13.72 -4.46 2.4  max 13.96 -4.1 2.44  texture metal
+box min 13.72 -4.46 1.6  max 13.96 -4.1 1.64  texture metal
+box min 13.8 -4.46 2  max 13.96 -4.1 2.04  texture metal
+box min 13.94 -4.46 1.64  max 13.96 -4.1 2  texture concrete fit
+box min 13.94 -4.46 2.04  max 13.96 -4.1 2.4  texture concrete fit
+light at 13.84 -4.28 1.82  color 20 255 60  brightness 9  radius 0.7
+light at 13.84 -4.28 2.22  color 255 20 10  brightness 9  radius 0.7
+entity door  name signal-4  move "0 0 0.4"  speed 2  wait -1
+box min 13.75 -4.45 1.63  max 13.79 -4.11 2.01  texture plate entity signal-4
+box min 19.9 -8 1.4  max 20.34 -7.96 2.24  texture metal
+box min 19.9 -7.96 1.4  max 19.94 -7.72 2.24  texture metal
+box min 20.3 -7.96 1.4  max 20.34 -7.72 2.24  texture metal
+box min 19.94 -7.96 2.2  max 20.3 -7.72 2.24  texture metal
+box min 19.94 -7.96 1.4  max 20.3 -7.72 1.44  texture metal
+box min 19.94 -7.96 1.8  max 20.3 -7.8 1.84  texture metal
+box min 19.94 -7.96 1.44  max 20.3 -7.94 1.8  texture concrete fit
+box min 19.94 -7.96 1.84  max 20.3 -7.94 2.2  texture concrete fit
+light at 20.12 -7.84 1.62  color 20 255 60  brightness 9  radius 0.7
+light at 20.12 -7.84 2.02  color 255 20 10  brightness 9  radius 0.7
+entity door  name signal-5  move "0 0 0.4"  speed 2  wait -1
+box min 19.95 -7.79 1.43  max 20.29 -7.75 1.81  texture plate entity signal-5
+box min 16.5 -5.04 1.4  max 16.94 -5 2.24  texture metal
+box min 16.5 -5.28 1.4  max 16.54 -5.04 2.24  texture metal
+box min 16.9 -5.28 1.4  max 16.94 -5.04 2.24  texture metal
+box min 16.54 -5.28 2.2  max 16.9 -5.04 2.24  texture metal
+box min 16.54 -5.28 1.4  max 16.9 -5.04 1.44  texture metal
+box min 16.54 -5.2 1.8  max 16.9 -5.04 1.84  texture metal
+box min 16.54 -5.06 1.44  max 16.9 -5.04 1.8  texture concrete fit
+box min 16.54 -5.06 1.84  max 16.9 -5.04 2.2  texture concrete fit
+light at 16.72 -5.16 1.62  color 20 255 60  brightness 9  radius 0.7
+light at 16.72 -5.16 2.02  color 255 20 10  brightness 9  radius 0.7
+entity door  name signal-6  move "0 0 0.4"  speed 2  wait -1
+box min 16.55 -5.25 1.43  max 16.89 -5.21 1.81  texture plate entity signal-6
+
+# ---- Lookout: a glass bridge over the railway, 4 metres high, and a room behind it ----
+
+# Stairs lead up from the yard, and a ladder down into the pump room.
+box min -8.4 -4 0  max -8 -2.6 0.4  texture deck
+box min -8 -4 0  max -7.6 -2.6 0.8  texture deck
+box min -7.6 -4 0  max -7.2 -2.6 1.2  texture deck
+box min -7.2 -4 0  max -6.8 -2.6 1.6  texture deck
+box min -6.8 -4 0  max -6.4 -2.6 2  texture deck
+box min -6.4 -4 0  max -6 -2.6 2.4  texture deck
+box min -6 -4 0  max -5.6 -2.6 2.8  texture deck
+box min -5.6 -4 0  max -5.2 -2.6 3.2  texture deck
+box min -5.2 -4 0  max -4.8 -2.6 3.6  texture deck
+box min -4.8 -4 0  max -4.4 -2.6 4  texture deck
+box min -4.4 -2.6 4  max -2.8 -2.56 5  texture fence tile 1
+box min -4.4 -2.64 5  max -2.8 -2.52 5.08  texture plate
+box min -4.44 -5 4  max -4.4 -4 5  texture fence tile 1
+box min -4.48 -5 5  max -4.36 -4 5.08  texture plate
+box min -4.4 -5 3.8  max -2.8 -2.6 4  texture deck
+box min -2.98 -2.8 0  max -2.82 -2.64 3.8  texture plate
+box min -2.84 -5 4  max -2.8 -2.6 5  texture fence tile 1
+box min -2.88 -5 5  max -2.76 -2.6 5.08  texture plate
+box min -4 -8 3.8  max 4 -5 4  texture deck
+box min -4 -5.02 3.72  max 4 -4.98 3.8  texture stripes tile 1
+box min -4.1 -8 7  max 4.1 -4.9 7.2  texture plate
+box min -4 -8 4  max -3.96 -5 4.9  texture plate
+box min -4 -8 4.9  max -3.96 -5 7  texture glass tile 2
+box min 3.96 -8 4  max 4 -5 4.9  texture plate
+box min 3.96 -8 4.9  max 4 -5 7  texture glass tile 2
+box min -2.8 -5.04 4  max 4 -5 4.9  texture plate
+box min -2.8 -5.04 4.9  max 4 -5 7  texture glass tile 2
+box min -3.96 -5.04 6.4  max -2.8 -5 7  texture plate
+box min -2.86 -5.1 4  max -2.76 -5.04 7  texture metal
+box min 0.5 -5.1 4  max 0.6 -5.04 7  texture metal
+box min 3.86 -5.14 4  max 3.96 -5.04 7  texture metal
+box min 2.4 -7.9 4  max 3.8 -7.3 4.9  texture plate
+box min 2.5 -7.8 4.9  max 3.7 -7.4 4.94  texture lamp fit
+light at 0 -6.5 6.6  color 255 226 184  brightness 1.5  radius 8
+# The room behind, on the roof of the pump room.
+box min -4.4 -15.4 4  max -4 -8.5 7  texture wall
+box min 4 -15.4 4  max 4.4 -8.5 7  texture wall
+box min -4 -15.4 4  max 4 -15 7  texture wall
+box min -4.4 -15.4 7  max 4.4 -8.5 7.4  texture wall
+box min -2.1 -11.7 6.94  max -0.9 -11.3 7  texture lamp
+light at -1.5 -11.5 6.5  color 255 226 184  brightness 2.4  radius 9
+box min -3.9 -14.8 4.72  max -1.3 -14 4.78  texture planks tile 1
+box min -3.9 -14.8 4  max -3.85 -14 4.72  texture plate
+box min -1.35 -14.8 4  max -1.3 -14 4.72  texture plate
+box min -3.48 -14.53 4.88  max -2.92 -14.47 5.24  texture metal
+box min -3.26 -14.56 4.78  max -3.14 -14.44 4.88  texture metal
+box min -3.45 -14.47 4.91  max -2.95 -14.46 5.21  texture lamp fit
+box min -2.48 -14.53 4.88  max -1.92 -14.47 5.24  texture metal
+box min -2.26 -14.56 4.78  max -2.14 -14.44 4.88  texture metal
+box min -2.45 -14.47 4.91  max -1.95 -14.46 5.21  texture lamp fit
+box min -2.92 -13.42 4.42  max -2.48 -12.98 4.48  texture metal
+box min -2.74 -13.24 4  max -2.66 -13.16 4.42  texture metal
+box min -2.92 -13.03 4.48  max -2.48 -12.98 4.95  texture metal
+box min 3.4 -11.5 4  max 4 -9.5 5.8  texture plate fit
+box min -4 -12 4  max -3.4 -10 4.45  texture planks tile 1
+# The hatch and its ladder.
+box min 0.6 -13.3 0  max 1.4 -13.2 3.6  texture plate
+ladder min 0.6 -13.6 0  max 1.4 -13.35 4  facing 90
+box min 0.5 -13.35 0  max 0.6 -13.3 4  texture stripes tile 1
+box min 1.4 -13.35 0  max 1.5 -13.3 4  texture stripes tile 1
+box min 0.6 -13.35 0.25  max 1.4 -13.32 0.3  texture plate
+box min 0.6 -13.35 0.55  max 1.4 -13.32 0.6  texture plate
+box min 0.6 -13.35 0.85  max 1.4 -13.32 0.9  texture plate
+box min 0.6 -13.35 1.15  max 1.4 -13.32 1.2  texture plate
+box min 0.6 -13.35 1.45  max 1.4 -13.32 1.5  texture plate
+box min 0.6 -13.35 1.75  max 1.4 -13.32 1.8  texture plate
+box min 0.6 -13.35 2.05  max 1.4 -13.32 2.1  texture plate
+box min 0.6 -13.35 2.35  max 1.4 -13.32 2.4  texture plate
+box min 0.6 -13.35 2.65  max 1.4 -13.32 2.7  texture plate
+box min 0.6 -13.35 2.95  max 1.4 -13.32 3  texture plate
+box min 0.6 -13.35 3.25  max 1.4 -13.32 3.3  texture plate
+box min 0.6 -13.35 3.55  max 1.4 -13.32 3.6  texture plate
+box min 0.6 -13.35 3.85  max 1.4 -13.32 3.9  texture plate
+box min 0.3 -13.3 4  max 1.7 -13.1 4.02  texture stripes tile 1
+box min 0.26 -15 4  max 0.3 -13.3 5  texture fence tile 1
+box min 0.22 -15 5  max 0.34 -13.3 5.08  texture plate
+box min 1.7 -15 4  max 1.74 -13.3 5  texture fence tile 1
+box min 1.66 -15 5  max 1.78 -13.3 5.08  texture plate
+
+# ---- North yard: x -14 to 14, y 8 to 24, under the sky ----
+
+box min -14 8 -0.5  max 8.6 24.4 0  texture ground tile 4
+box min 13.6 8 -0.5  max 14 24.4 0  texture ground tile 4
+box min 8.6 8 -0.5  max 13.6 9.4 0  texture ground tile 4
+box min 8.6 13.8 -0.5  max 13.6 24.4 0  texture ground tile 4
+# East wall. The west wall belongs to the offices.
+box min 14 8.5 -0.5  max 14.5 24.4 8  texture wall
+box min 13.9 8.5 5.7  max 14 24 6  texture plate
+# Containers: a stack, and one to walk through.
+box min -9.4 10.6 0  max -3.4 13 2.5  texture door tile 2.5
+box min -9 10.7 2.5  max -3 13.1 5  texture plate tile 2.5 turn 6
+box min -0.6 14.4 0  max 5.4 14.5 2.5  texture door tile 2.5
+box min -0.6 16.7 0  max 5.4 16.8 2.5  texture door tile 2.5
+box min -0.6 14.4 2.5  max 5.4 16.8 2.6  texture door tile 2.5
+box min -0.6 14.5 0  max 5.4 16.7 0.06  texture planks
+box min 2.2 15.45 2.44  max 2.6 15.75 2.5  texture lamp
+light at 2.4 15.6 2.1  color 255 226 184  brightness 1.2  radius 5
+# Loose crates, drums and pallets.
+box min -11.2 11.4 0  max -10 12.6 1.2  texture crate fit turn 12
+box min -10.85 11.45 1.2  max -9.95 12.35 2.1  texture crate fit turn -8
+box min -2.8 12 0  max -1.6 13.2 1.2  texture crate fit turn 20
+box min 5.9 14.7 0  max 6.9 15.7 1  texture crate fit turn 8
+entity pushable  name load-1
+box min -2.1 9.7 0  max -1.1 10.7 1  texture crate fit entity load-1
+entity pushable  name load-2  carry true
+box min 6.3 12.7 0  max 6.9 13.3 0.6  texture planks fit entity load-2
+entity pushable  name load-3  carry true
+box min -6.7 15.9 0  max -6.1 16.5 0.6  texture planks fit entity load-3
+box min -8.8 15.9 0  max -7.6 16 0.1  texture planks tile 1
+box min -8.8 16.4 0  max -7.6 16.5 0.1  texture planks tile 1
+box min -8.8 16.8 0  max -7.6 16.9 0.1  texture planks tile 1
+box min -8.8 15.9 0.1  max -7.6 16.9 0.15  texture planks tile 1
+box min -8.8 15.9 0.15  max -7.6 16 0.25  texture planks tile 1
+box min -8.8 16.4 0.15  max -7.6 16.5 0.25  texture planks tile 1
+box min -8.8 16.8 0.15  max -7.6 16.9 0.25  texture planks tile 1
+box min -8.8 15.9 0.25  max -7.6 16.9 0.3  texture planks tile 1
+box min -8.8 15.9 0.3  max -7.6 16 0.4  texture planks tile 1
+box min -8.8 16.4 0.3  max -7.6 16.5 0.4  texture planks tile 1
+box min -8.8 16.8 0.3  max -7.6 16.9 0.4  texture planks tile 1
+box min -8.8 15.9 0.4  max -7.6 16.9 0.45  texture planks tile 1
+box min 1 10.7 0  max 2.2 10.8 0.1  texture planks tile 1
+box min 1 11.2 0  max 2.2 11.3 0.1  texture planks tile 1
+box min 1 11.6 0  max 2.2 11.7 0.1  texture planks tile 1
+box min 1 10.7 0.1  max 2.2 11.7 0.15  texture planks tile 1
+cylinder min 1 10.9 0.15  max 1.6 11.5 1.05  texture metal sides 12
+cylinder min 1.65 11.05 0.15  max 2.25 11.65 1.05  texture plate sides 12
+entity pushable  name drum-4
+cylinder min 3.1 10.1 0  max 3.7 10.7 0.9  texture metal sides 12 entity drum-4
+entity pushable  name drum-5
+cylinder min -11.5 16.5 0  max -10.9 17.1 0.9  texture plate sides 12 entity drum-5
+cylinder min 6.6 16.2 0  max 7.2 16.8 0.9  texture metal sides 12
+cylinder min 5.45 18.3 0  max 6.35 18.9 0.6  texture metal along x  sides 12
+# Steel beams and pipes that wait to be used.
+box min -7.6 18.9 0  max -2.6 19.1 0.24  texture metal
+box min -7.6 19.25 0  max -2.6 19.45 0.24  texture metal
+box min -7.6 19.6 0  max -2.6 19.8 0.24  texture metal
+box min -7.6 19.95 0  max -2.6 20.15 0.24  texture metal
+cylinder min 0.2 18.4 0  max 4.4 18.9 0.5  texture plate along x  sides 12
+cylinder min 0.2 18.9 0  max 4.4 19.4 0.5  texture plate along x  sides 12
+cylinder min 0.2 19.4 0  max 4.4 19.9 0.5  texture plate along x  sides 12
+cylinder min 0.2 18.65 0.43  max 4.4 19.15 0.93  texture plate along x  sides 12
+cylinder min 0.2 19.15 0.43  max 4.4 19.65 0.93  texture plate along x  sides 12
+# A crane. Its hook carries a crate back and forth, higher than anyone can reach from the ground.
+box min -12.2 17.2 0  max -11.8 17.6 7  texture plate
+box min -12.35 17.05 0  max -11.65 17.75 0.15  texture stripes tile 1
+box min 7.2 17.2 0  max 7.6 17.6 7  texture plate
+box min 7.05 17.05 0  max 7.75 17.75 0.15  texture stripes tile 1
+box min -12.4 17.1 7  max 7.8 17.7 7.5  texture stripes tile 2
+entity train  name crane  first crane-east  speed 1.2  runs true
+entity stop   name crane-east  move "10 0 0"  next crane-west  wait 5
+entity stop   name crane-west  move "0 0 0"   next crane-east  wait 5
+box min -8.5 17 6.75  max -7.3 17.8 7  texture metal entity crane
+box min -7.95 17.35 5.3  max -7.85 17.45 6.75  texture metal entity crane
+box min -8.4 16.9 4.3  max -7.4 17.9 5.3  texture crate fit entity crane
+
+# ---- Tanks: x 7 to 14, y 9 to 19 ----
+
+# The basin is open and 4.6 metres deep. A ladder leads up to its rim, and whoever
+# stands on the walkway can jump in.
+box min 8.6 9.4 -2.6  max 13.6 13.8 -2.2  texture tiles
+box min 8.6 9.4 -2.2  max 8.9 13.8 2.8  texture plate
+box min 13.3 9.4 -2.2  max 13.6 13.8 2.8  texture plate
+box min 8.9 9.4 -2.2  max 13.3 9.7 2.8  texture plate
+box min 8.9 13.5 -2.2  max 13.3 13.8 2.8  texture plate
+water min 8.9 9.7 -2.2  max 13.3 13.5 2.4  texture water
+box min 10.9 13.4 -0.4  max 11.3 13.5 0  texture lamp fit
+light at 11.1 13.1 -0.2  color 150 230 200  brightness 2  radius 7
+ladder min 8.25 11.2 0  max 8.5 12 2.8  facing 0
+box min 8.5 11.1 0  max 8.6 11.2 2.8  texture stripes tile 1
+box min 8.5 12 0  max 8.6 12.1 2.8  texture stripes tile 1
+box min 8.5 11.2 0.25  max 8.56 12 0.3  texture plate
+box min 8.5 11.2 0.55  max 8.56 12 0.6  texture plate
+box min 8.5 11.2 0.85  max 8.56 12 0.9  texture plate
+box min 8.5 11.2 1.15  max 8.56 12 1.2  texture plate
+box min 8.5 11.2 1.45  max 8.56 12 1.5  texture plate
+box min 8.5 11.2 1.75  max 8.56 12 1.8  texture plate
+box min 8.5 11.2 2.05  max 8.56 12 2.1  texture plate
+box min 8.5 11.2 2.35  max 8.56 12 2.4  texture plate
+box min 8.5 11.2 2.65  max 8.56 12 2.7  texture plate
+# Two closed ones, with pipes to the basin.
+cylinder min 10.2 15 0  max 13.4 18.2 0.3  texture concrete sides 20
+cylinder min 10.3 15.1 0.3  max 13.3 18.1 5  texture plate sides 20
+cylinder min 10.3 15.1 5  max 13.3 18.1 5.5  texture metal sides 20 top 0.3
+cylinder min 7.5 17.9 0  max 9.7 20.1 0.3  texture concrete sides 16
+cylinder min 7.6 18 0.3  max 9.6 20 3.6  texture plate sides 16
+cylinder min 7.6 18 3.6  max 9.6 20 3.9  texture metal sides 16 top 0.3
+cylinder min 11.6 13.8 0.9  max 12 15.3 1.3  texture metal along y  sides 12
+cylinder min 11.65 13.8 1.25  max 11.95 14.1 1.5  texture stripes sides 10
+
+# ---- Offices 1 and 2: x -20 to -14.8, y 9.4 to 17.4, 3 metres high ----
+
+# Their doors open by themselves for whoever touches them, or with the use key.
+box min -20.4 9 -0.5  max -14 17.8 0  texture floor
+box min -20.4 9 3  max -14.8 17.8 3.4  texture wall
+box min -20.4 9 0  max -20 17.8 3  texture wall
+box min -20 9 0  max -14.8 9.4 3  texture wall
+box min -20 17.4 0  max -14.8 17.8 3  texture wall
+# The wall to the yard, with doors and windows.
+box min -14.8 8.5 0  max -14 9.8 8  texture wall
+box min -14.8 9.8 2.2  max -14 11 8  texture wall
+box min -14.8 11 0  max -14 11.4 8  texture wall
+box min -14.8 11.4 0  max -14 12.9 1  texture wall
+box min -14.8 11.4 2.2  max -14 12.9 8  texture wall
+box min -14.8 12.9 0  max -14 14 8  texture wall
+box min -14.8 14 0  max -14 15.5 1  texture wall
+box min -14.8 14 2.2  max -14 15.5 8  texture wall
+box min -14.8 15.5 0  max -14 15.8 8  texture wall
+box min -14.8 15.8 2.2  max -14 17 8  texture wall
+box min -14.8 17 0  max -14 24.4 8  texture wall
+box min -14 8.5 5.7  max -13.9 24 6  texture plate
+box min -14.44 11.4 1  max -14.36 12.9 2.2  texture glass tile 2
+box min -14.44 14 1  max -14.36 15.5 2.2  texture glass tile 2
+entity door  name office-1  move "0 -1.12 0"  speed 2.5  wait 3  touch true  use true
+box min -14.46 9.8 0  max -14.34 11 2.2  texture door fit entity office-1
+box min -14 9.7 2.2  max -13.95 11.1 2.32  texture stripes tile 1
+entity door  name office-2  move "0 1.12 0"  speed 2.5  wait 3  touch true  use true
+box min -14.46 15.8 0  max -14.34 17 2.2  texture door fit entity office-2
+box min -14 15.7 2.2  max -13.95 17.1 2.32  texture stripes tile 1
+# Between them, with a window.
+box min -20 13.2 0  max -14.8 13.6 1  texture wall
+box min -20 13.2 2.2  max -14.8 13.6 3  texture wall
+box min -20 13.2 1  max -19 13.6 2.2  texture wall
+box min -16.2 13.2 1  max -14.8 13.6 2.2  texture wall
+box min -19 13.36 1  max -16.2 13.44 2.2  texture glass tile 2
+box min -18 11.1 2.94  max -16.8 11.5 3  texture lamp
+light at -17.4 11.3 2.5  color 255 226 184  brightness 2.2  radius 8
+box min -18 15.3 2.94  max -16.8 15.7 3  texture lamp
+light at -17.4 15.5 2.5  color 255 226 184  brightness 2.2  radius 8
+box min -19.4 9.5 0.72  max -17.6 10.2 0.78  texture planks tile 1
+box min -19.4 9.5 0  max -19.35 10.2 0.72  texture plate
+box min -17.65 9.5 0  max -17.6 10.2 0.72  texture plate
+box min -18.78 9.72 0.88  max -18.22 9.78 1.24  texture metal
+box min -18.56 9.69 0.78  max -18.44 9.81 0.88  texture metal
+box min -18.75 9.78 0.91  max -18.25 9.79 1.21  texture lamp fit
+box min -18.72 10.53 0.42  max -18.28 10.97 0.48  texture metal
+box min -18.54 10.71 0  max -18.46 10.79 0.42  texture metal
+box min -18.72 10.92 0.48  max -18.28 10.97 0.95  texture metal
+box min -20 11.6 0  max -19.4 12.8 1.5  texture plate fit
+box min -16.4 9.4 0  max -15.4 9.9 1  texture planks fit
+box min -19.4 16.6 0.72  max -17.6 17.3 0.78  texture planks tile 1
+box min -19.4 16.6 0  max -19.35 17.3 0.72  texture plate
+box min -17.65 16.6 0  max -17.6 17.3 0.72  texture plate
+box min -18.78 17.02 0.88  max -18.22 17.08 1.24  texture metal
+box min -18.56 16.99 0.78  max -18.44 17.11 0.88  texture metal
+box min -18.75 17.01 0.91  max -18.25 17.02 1.21  texture lamp fit
+box min -18.72 15.6 0.42  max -18.28 16.04 0.48  texture metal
+box min -18.54 15.78 0  max -18.46 15.86 0.42  texture metal
+box min -20 13.9 0  max -19.4 15.3 1.5  texture plate fit
+entity pushable  name load-6  carry true
+box min -15.9 14.1 0  max -15.3 14.7 0.6  texture planks fit entity load-6
+
+# ---- Garages: x -14 to 14, y 24 to 32, below offices 3 and 4 ----
+
+# The buttons beside the gates open and close them. The gate of the third one is stuck.
+box min -14.4 24.4 -0.5  max 14.4 32.4 0  texture floor
+box min -14.4 32 0  max 14.4 32.4 4  texture wall
+box min -14.4 24.4 0  max -14 32 4  texture wall
+box min 14 24.4 0  max 14.4 32 4  texture wall
+box min -14 24.4 3.6  max 14 32 4  texture wall
+box min -14.8 24 0  max -11.5 24.4 4  texture wall
+box min -6.5 24 0  max -2.5 24.4 4  texture wall
+box min 2.5 24 0  max 5.5 24.4 4  texture wall
+box min 10.5 24 0  max 14.5 24.4 4  texture wall
+box min -11.5 24 2.7  max -6.5 24.4 4  texture wall
+box min -2.5 24 2.7  max 2.5 24.4 4  texture wall
+box min 5.5 24 2.7  max 10.5 24.4 4  texture wall
+# The upper floor of the front, with doors and windows.
+box min -14.8 24 4  max -9.2 24.4 8  texture wall
+box min -9.2 24 4  max -6.2 24.4 5.2  texture wall
+box min -9.2 24 6.4  max -6.2 24.4 8  texture wall
+box min -6.2 24 4  max -5.2 24.4 8  texture wall
+box min -5.2 24 6.2  max -4 24.4 8  texture wall
+box min -4 24 4  max 3.2 24.4 8  texture wall
+box min 3.2 24 6.2  max 4.4 24.4 8  texture wall
+box min 4.4 24 4  max 5.8 24.4 8  texture wall
+box min 5.8 24 4  max 8.8 24.4 5.2  texture wall
+box min 5.8 24 6.4  max 8.8 24.4 8  texture wall
+box min 8.8 24 4  max 14.5 24.4 8  texture wall
+box min -9.2 24.16 5.2  max -6.2 24.24 6.4  texture glass tile 2
+box min 5.8 24.16 5.2  max 8.8 24.24 6.4  texture glass tile 2
+entity door    name garage-1  move "0 0 2.4"  speed 1.5  wait -1
+entity button  name garage-1-out  target garage-1  touch false  use true
+entity button  name garage-1-in   target garage-1  touch false  use true
+box min -11.5 24.12 0  max -6.5 24.28 2.7  texture gate tile 2 entity garage-1
+box min -6.2 23.94 1.1  max -5.8 24 1.5  texture stripes fit
+box min -6.1 23.88 1.2  max -5.9 23.94 1.4  texture lamp fit entity garage-1-out
+box min -6.2 24.4 1.1  max -5.8 24.46 1.5  texture stripes fit
+box min -6.1 24.46 1.2  max -5.9 24.52 1.4  texture lamp fit entity garage-1-in
+entity door    name garage-2  move "0 0 2.4"  speed 1.5  wait -1
+entity button  name garage-2-out  target garage-2  touch false  use true
+entity button  name garage-2-in   target garage-2  touch false  use true
+box min -2.5 24.12 0  max 2.5 24.28 2.7  texture gate tile 2 entity garage-2
+box min 2.8 23.94 1.1  max 3.2 24 1.5  texture stripes fit
+box min 2.9 23.88 1.2  max 3.1 23.94 1.4  texture lamp fit entity garage-2-out
+box min 2.8 24.4 1.1  max 3.2 24.46 1.5  texture stripes fit
+box min 2.9 24.46 1.2  max 3.1 24.52 1.4  texture lamp fit entity garage-2-in
+box min 5.5 24.12 1.15  max 10.5 24.28 2.7  texture gate tile 2
+box min -11.8 23.95 0  max -11.5 24 2.7  texture stripes tile 1
+box min -6.5 23.95 0  max -6.2 24 2.7  texture stripes tile 1
+box min -2.8 23.95 0  max -2.5 24 2.7  texture stripes tile 1
+box min 2.5 23.95 0  max 2.8 24 2.7  texture stripes tile 1
+box min 5.2 23.95 0  max 5.5 24 2.7  texture stripes tile 1
+box min 10.5 23.95 0  max 10.8 24 2.7  texture stripes tile 1
+# Walls between them. A doorway leads from the second one to the third.
+box min -5 24.4 0  max -4.6 32 3.6  texture bricks tile 1.2
+box min 4.2 24.4 0  max 4.6 29 3.6  texture bricks tile 1.2
+box min 4.2 30.4 0  max 4.6 32 3.6  texture bricks tile 1.2
+box min 4.2 29 2.4  max 4.6 30.4 3.6  texture bricks tile 1.2
+box min -9.6 27.8 3.54  max -8.4 28.2 3.6  texture lamp
+light at -9 28 3.1  color 255 226 184  brightness 2.6  radius 10
+box min -0.6 27.8 3.54  max 0.6 28.2 3.6  texture lamp
+light at 0 28 3.1  color 255 226 184  brightness 2.6  radius 10
+box min 8.4 27.8 3.54  max 9.6 28.2 3.6  texture lamp
+light at 9 28 3.1  color 255 226 184  brightness 2.6  radius 10
+# First: a workshop with a forklift.
+box min -13.9 30.9 0.8  max -7.4 32 0.9  texture planks tile 1
+box min -13.9 31 0  max -13.7 32 0.8  texture plate
+box min -7.6 31 0  max -7.4 32 0.8  texture plate
+box min -10.8 31 0  max -10.6 32 0.8  texture plate
+box min -13 31.94 1.3  max -8.4 32 2.3  texture planks tile 1
+box min -12.6 31.88 1.45  max -12.52 31.94 2.1  texture metal
+box min -11.8 31.88 1.45  max -11.72 31.94 2.1  texture metal
+box min -11 31.88 1.45  max -10.92 31.94 2.1  texture metal
+box min -10.2 31.88 1.45  max -10.12 31.94 2.1  texture metal
+box min -9.4 31.88 1.45  max -9.32 31.94 2.1  texture metal
+box min -12.6 31.2 0.9  max -11.9 31.7 1.25  texture metal
+box min -8.55 31.15 0.9  max -8.05 31.65 1.4  texture planks fit turn 14
+box min -9.9 27.2 0.2  max -8.7 29 0.75  texture door tile 1
+box min -9.9 28.2 0.75  max -8.7 29 1.1  texture door tile 1
+box min -9.9 27.2 0.75  max -9.82 27.28 2.2  texture plate
+box min -9.9 28.6 1.1  max -9.82 28.68 2.2  texture plate
+box min -8.78 27.2 0.75  max -8.7 27.28 2.2  texture plate
+box min -8.78 28.6 1.1  max -8.7 28.68 2.2  texture plate
+box min -9.95 27.15 2.2  max -8.65 28.75 2.28  texture plate
+box min -9.7 26.95 0.1  max -9.55 27.2 2.5  texture metal
+box min -9.05 26.95 0.1  max -8.9 27.2 2.5  texture metal
+box min -9.7 26 0.08  max -9.55 26.95 0.14  texture metal
+box min -9.05 26 0.08  max -8.9 26.95 0.14  texture metal
+cylinder min -10 27.25 0  max -9.85 27.75 0.5  texture metal along x  sides 12
+cylinder min -10 28.45 0  max -9.85 28.95 0.5  texture metal along x  sides 12
+cylinder min -8.75 27.25 0  max -8.6 27.75 0.5  texture metal along x  sides 12
+cylinder min -8.75 28.45 0  max -8.6 28.95 0.5  texture metal along x  sides 12
+cylinder min -13.7 24.9 0  max -13.1 25.5 0.9  texture metal sides 12
+cylinder min -13.7 25.7 0  max -13.1 26.3 0.9  texture plate sides 12
+entity pushable  name drum-7
+cylinder min -13 25 0  max -12.4 25.6 0.9  texture metal sides 12 entity drum-7
+# Second: a store of parts.
+box min -4.5 26.4 0  max -4.4 28 2.4  texture plate
+box min -4.4 26.4 0.5  max -3.7 28 0.56  texture planks tile 1
+box min -4.4 26.4 1.3  max -3.7 28 1.36  texture planks tile 1
+box min -4.4 26.4 2.1  max -3.7 28 2.16  texture planks tile 1
+box min -4.5 28.2 0  max -4.4 29.8 2.4  texture plate
+box min -4.4 28.2 0.5  max -3.7 29.8 0.56  texture planks tile 1
+box min -4.4 28.2 1.3  max -3.7 29.8 1.36  texture planks tile 1
+box min -4.4 28.2 2.1  max -3.7 29.8 2.16  texture planks tile 1
+box min -4.25 26.65 0.56  max -3.75 27.15 1.06  texture crate fit turn 0
+box min -4.3 28.55 1.36  max -3.8 29.05 1.86  texture crate fit turn 10
+box min -4.275 29.025 0.56  max -3.725 29.575 1.11  texture crate fit turn -6
+box min 1 30.6 0  max 2.2 31.8 1.2  texture crate fit turn 5
+box min 2.3 30.6 0  max 3.5 31.8 1.2  texture crate fit turn -4
+box min 1.7 30.7 1.2  max 2.7 31.7 2.2  texture crate fit turn 12
+entity pushable  name load-8  carry true
+box min -1.7 30.7 0  max -1.1 31.3 0.6  texture planks fit entity load-8
+box min 2.7 25.9 0  max 3.9 26 0.1  texture planks tile 1
+box min 2.7 26.4 0  max 3.9 26.5 0.1  texture planks tile 1
+box min 2.7 26.8 0  max 3.9 26.9 0.1  texture planks tile 1
+box min 2.7 25.9 0.1  max 3.9 26.9 0.15  texture planks tile 1
+box min 2.85 25.95 0.15  max 3.75 26.85 1.05  texture crate fit turn 4
+# Third: machines, a generator among them.
+box min 10.6 29.6 0  max 13.6 31.4 0.2  texture concrete
+box min 10.8 29.8 0.2  max 13.4 31.2 1.5  texture plate tile 2
+cylinder min 11.2 30.1 1.5  max 12 30.9 2  texture metal sides 14
+cylinder min 12.5 30.3 1.5  max 12.9 30.7 3.6  texture metal sides 12
+box min 10.74 30.2 0.6  max 10.8 30.8 1.1  texture lamp fit
+light at 10.3 30.5 0.9  color 90 220 190  brightness 1  radius 4
+cylinder min 13.5 24.6 2.9  max 13.8 29.9 3.2  texture metal along y  sides 12
+cylinder min 13 25.1 0  max 13.6 25.7 0.9  texture plate sides 12
+cylinder min 12.3 25 0  max 12.9 25.6 0.9  texture metal sides 12
+box min 4.8 30.6 0  max 6 31.8 1.2  texture crate fit turn 9
+entity pushable  name load-9
+box min 11.9 26.9 0  max 12.9 27.9 1  texture crate fit entity load-9
+
+# ---- Balcony: in front of offices 3 and 4, 4 metres high, with stairs and a glass elevator ----
+
+box min -14 18 0  max -12.4 18.4 0.4  texture deck
+box min -14 18.4 0  max -12.4 18.8 0.8  texture deck
+box min -14 18.8 0  max -12.4 19.2 1.2  texture deck
+box min -14 19.2 0  max -12.4 19.6 1.6  texture deck
+box min -14 19.6 0  max -12.4 20 2  texture deck
+box min -14 20 0  max -12.4 20.4 2.4  texture deck
+box min -14 20.4 0  max -12.4 20.8 2.8  texture deck
+box min -14 20.8 0  max -12.4 21.2 3.2  texture deck
+box min -14 21.2 0  max -12.4 21.6 3.6  texture deck
+box min -14 21.6 0  max -12.4 22 4  texture deck
+box min -14 22 3.8  max 11.6 24 4  texture deck
+box min -12.4 21.96 3.72  max 11.6 22 4  texture stripes tile 1
+box min -12.4 22 4  max 11.6 22.04 5  texture fence tile 1
+box min -12.4 21.96 5  max 11.6 22.08 5.08  texture plate
+box min -12.3 22.05 0  max -12.1 22.25 3.8  texture plate
+box min -4.6 22.05 0  max -4.4 22.25 3.8  texture plate
+box min 3.8 22.05 0  max 4 22.25 3.8  texture plate
+box min -9.4 22.8 3.74  max -8.6 23.2 3.8  texture lamp
+light at -9 23 3.3  color 255 226 184  brightness 1.2  radius 6
+box min -0.4 22.8 3.74  max 0.4 23.2 3.8  texture lamp
+light at 0 23 3.3  color 255 226 184  brightness 1.2  radius 6
+box min 7.6 22.8 3.74  max 8.4 23.2 3.8  texture lamp
+light at 8 23 3.3  color 255 226 184  brightness 1.2  radius 6
+entity lift    name elevator  move "0 0 3.9"  speed 2  wait -1
+entity button  name elevator-below  target elevator  use true
+entity button  name elevator-above  target elevator  use true
+entity button  name elevator-inside  target elevator  touch false  use true
+box min 11.66 22.06 0  max 13.54 23.94 0.1  texture deck fit entity elevator
+box min 13.6 22 0  max 13.64 24 7.4  texture glass tile 2
+box min 11.6 22.1 0  max 11.64 24 3.8  texture glass tile 2
+box min 11.7 22 2.4  max 13.6 22.04 7.4  texture glass tile 2
+box min 11.6 21.96 0  max 11.7 22.1 7.4  texture metal
+box min 13.56 21.96 0  max 13.7 22 7.4  texture metal
+box min 11.56 21.96 7.4  max 13.7 24 7.5  texture plate
+box min 11 22.05 0  max 11.2 22.25 3.8  texture plate
+box min 10.96 21.99 1.1  max 11.24 22.05 1.4  texture stripes fit entity elevator-below
+box min 11.1 22.08 4.6  max 11.4 22.14 4.9  texture stripes fit entity elevator-above
+box min 12.4 23.95 1.1  max 12.7 24 1.4  texture stripes fit entity elevator-inside
+
+# ---- Offices 3 and 4: above the garages, x -9.6 to 9.6, y 24.4 to 29.6 ----
+
+box min -10 24.4 4  max -9.6 30 7  texture wall
+box min 9.6 24.4 4  max 10 30 7  texture wall
+box min -9.6 29.6 4  max 9.6 30 7  texture wall
+box min -10 24.4 7  max 10 30 7.4  texture wall
+box min -9.6 24.4 4  max -0.2 29.6 4.02  texture tiles
+box min 0.2 24.4 4  max 9.6 29.6 4.02  texture tiles
+entity door  name office-3  move "1.12 0 0"  speed 2.5  wait 3  touch true  use true
+box min -5.2 24.14 4  max -4 24.26 6.2  texture door fit entity office-3
+box min -5.3 23.95 6.2  max -3.9 24 6.32  texture stripes tile 1
+entity door  name office-4  move "-1.12 0 0"  speed 2.5  wait 3  touch true  use true
+box min 3.2 24.14 4  max 4.4 24.26 6.2  texture door fit entity office-4
+box min 3.1 23.95 6.2  max 4.5 24 6.32  texture stripes tile 1
+box min -0.2 24.4 4  max 0.2 29.6 5  texture wall
+box min -0.2 24.4 6.2  max 0.2 29.6 7  texture wall
+box min -0.2 24.4 5  max 0.2 25.6 6.2  texture wall
+box min -0.2 28.4 5  max 0.2 29.6 6.2  texture wall
+box min -0.04 25.6 5  max 0.04 28.4 6.2  texture glass tile 2
+box min -5.5 26.8 6.94  max -4.3 27.2 7  texture lamp
+light at -4.9 27 6.5  color 255 226 184  brightness 2.4  radius 9
+box min 4.3 26.8 6.94  max 5.5 27.2 7  texture lamp
+light at 4.9 27 6.5  color 255 226 184  brightness 2.4  radius 9
+box min -8.8 28.8 4.74  max -7 29.5 4.8  texture planks tile 1
+box min -8.8 28.8 4.02  max -8.75 29.5 4.74  texture plate
+box min -7.05 28.8 4.02  max -7 29.5 4.74  texture plate
+box min -8.18 29.17 4.9  max -7.62 29.23 5.26  texture metal
+box min -7.96 29.14 4.8  max -7.84 29.26 4.9  texture metal
+box min -8.15 29.16 4.93  max -7.65 29.17 5.23  texture lamp fit
+box min -4.2 28.8 4.74  max -2.4 29.5 4.8  texture planks tile 1
+box min -4.2 28.8 4.02  max -4.15 29.5 4.74  texture plate
+box min -2.45 28.8 4.02  max -2.4 29.5 4.74  texture plate
+box min -3.58 29.17 4.9  max -3.02 29.23 5.26  texture metal
+box min -3.36 29.14 4.8  max -3.24 29.26 4.9  texture metal
+box min -3.55 29.16 4.93  max -3.05 29.17 5.23  texture lamp fit
+box min -9.6 25.4 4.02  max -9 27.4 5.82  texture plate fit
+box min -7.62 27.38 4.44  max -7.18 27.82 4.5  texture metal
+box min -7.44 27.56 4.02  max -7.36 27.64 4.44  texture metal
+box min -7.62 27.77 4.5  max -7.18 27.82 4.97  texture metal
+box min 3.2 26.6 4.74  max 6.2 27.8 4.8  texture planks tile 1
+box min 3.5 27 4.02  max 3.7 27.4 4.74  texture plate
+box min 5.7 27 4.02  max 5.9 27.4 4.74  texture plate
+box min 3.78 28.08 4.44  max 4.22 28.52 4.5  texture metal
+box min 3.96 28.26 4.02  max 4.04 28.34 4.44  texture metal
+box min 3.78 28.47 4.5  max 4.22 28.52 4.97  texture metal
+box min 5.18 28.08 4.44  max 5.62 28.52 4.5  texture metal
+box min 5.36 28.26 4.02  max 5.44 28.34 4.44  texture metal
+box min 5.18 28.47 4.5  max 5.62 28.52 4.97  texture metal
+box min 3.4 29.54 5  max 6 29.6 6.2  texture planks fit
+box min 9 28 4.02  max 9.6 29.6 5.22  texture plate fit
