@@ -120,7 +120,7 @@ pub fn load(
     let assets = maps.assets(registry.take().unwrap_or_default());
     let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
-    let (_, in_items) = item_scripts::load(&maps, registry.slot(), &actions);
+    let (_, in_items) = maps.item_scripts(registry.slot(), &actions);
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
     // It takes the languages.
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);

@@ -9,11 +9,9 @@
 //! that a script remembers is in an [`ItemState`], and all that it does in an [`Outcome`].
 //! `docs/item-scripts.md` describes them for people who write scripts.
 
-mod files;
 mod functions;
 mod state;
 
-pub use files::load;
 pub use functions::{Host, functions};
 pub use state::{Input, ItemState, MAX_ACTIONS, MAX_VALUES, Turn};
 
@@ -183,7 +181,7 @@ impl ItemScripts {
         source: String,
         time: Duration,
     ) -> Result<(String, Running), Error> {
-        let item = files::item_of(file);
+        let item = item_of(file);
         Item::new(item).map_err(|why| mistake(file, why))?;
         if let Some(other) = self.scripts.get(item) {
             let why = format!("`{item}` already has the script {}", other.file);
@@ -347,6 +345,12 @@ impl Running {
             tracing::warn!(%error, times = self.all_stops, "a call of an item script failed");
         }
     }
+}
+
+/// The item that a script with this name belongs to: the name without folders and ending.
+pub fn item_of(file: &str) -> &str {
+    let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
+    name.rsplit_once('.').map_or(name, |(item, _)| item)
 }
 
 fn mistake(file: &str, why: String) -> Error {

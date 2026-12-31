@@ -138,7 +138,7 @@ pub fn check_item_scripts(project: &Project) -> Result<Vec<project::Error>, Erro
     let maps = Maps {
         project: Some(project.clone()),
     };
-    Ok(item_scripts::load(&maps, registry.slot(), &[]).1)
+    Ok(maps.item_scripts(registry.slot(), &[]).1)
 }
 
 /// Also if only upper and lower case differ, which has a warning of its own.

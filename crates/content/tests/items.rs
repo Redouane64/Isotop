@@ -34,7 +34,7 @@ fn load(mut own: Files, packages: Vec<(&str, Files)>) -> (ItemScripts, Vec<Strin
     };
     let modules: &[&dyn modules::Module] = &[&script_luau::LuauModule, &script_toy::ToyModule];
     let mut registry = modules::assemble(modules).unwrap();
-    let (scripts, errors) = item_scripts::load(&maps, registry.slot::<Languages>(), &[]);
+    let (scripts, errors) = maps.item_scripts(registry.slot::<Languages>(), &[]);
     (scripts, errors.iter().map(Error::to_string).collect())
 }
 
