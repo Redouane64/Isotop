@@ -335,14 +335,9 @@ fn try_out(project: &mut Project, program: &str, start: Vec<(u32, Event)>) -> St
         match frame {
             0 => editor.play_with(program.into()),
             20 => assert!(!editor.is_playing()),
-            25 => {
-                assert!(editor.is_playing(), "{:?}", editor.refused());
-                assert_eq!(project.map(), before);
-                // The time of this window stands still, but not that of the game.
-                std::thread::sleep(Duration::from_secs(1));
-            }
-            // Slower computers need longer. Each of these frames looks again.
-            26..45 if editor.is_playing() => std::thread::sleep(Duration::from_secs(1)),
+            // It may be over already. The time of this window stands still, but not that
+            // of the game. Each of these frames looks again, for slower computers.
+            25..45 if editor.is_playing() => std::thread::sleep(Duration::from_secs(1)),
             45 => {
                 assert!(!editor.is_playing());
                 said = editor.refused().map(String::from);

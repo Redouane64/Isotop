@@ -1318,8 +1318,8 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
     let input = json!({ "folder": "game", "map": map });
     let started = Instant::now();
     let mut stops = 0;
-    // Four at least, also where programs start slowly.
-    while started.elapsed() < Duration::from_secs(12) || stops < 4 {
+    // Four at least, and one change, also where programs are slow.
+    while started.elapsed() < Duration::from_secs(12) || stops < 4 || versions.now == 0 {
         let mut mcp = Mcp::start(&agent);
 
         // The map is as it was before the last change, or as it was to become.
@@ -1345,7 +1345,7 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
 
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         // Longer each time, so that slow computers also get to the later commands.
-        let most = 60_000 * (1 + stops % 5);
+        let most = 60_000 * (1 + stops % 5 + stops / 20);
         let delay = Duration::from_micros(u64::from(nanos.subsec_nanos()) / 1000 % most);
         let Mcp {
             program,
@@ -1394,6 +1394,11 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
             }
         });
         stops += 1;
+        // Whether the last one happened, nobody knows yet.
+        let found = fs::read_to_string(file(map)).unwrap();
+        if found == start {
+            versions.now = 0;
+        }
     }
     agent.done(&["undo-map", "--folder", "game", "--map", map]);
     let left = fs::read_dir(file(".isotope")).unwrap();
