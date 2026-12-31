@@ -138,6 +138,8 @@ struct Job {
     /// Nobody waits for the answer after this.
     until: Instant,
     answer: Sender<Reply>,
+    /// Why it needs a confirmation, as the person was told.
+    reason: Option<String>,
 }
 
 impl Server {
@@ -196,7 +198,7 @@ impl Server {
 
     fn run(
         &mut self,
-        job: Job,
+        mut job: Job,
         permission: Permission,
         commands: &Commands,
         context: &mut Context,
@@ -210,7 +212,15 @@ impl Server {
             let instructions = &self.instructions;
             protocol::answer(&job.request, permission, instructions, commands, context)
         };
-        let mut reply = answer(permission);
+        let is_allowed = permission == Permission::Allowed;
+        let mut reply = answer(match is_allowed {
+            // Whatever ran since the question may have changed what the person agreed to.
+            true => Permission::Unasked,
+            false => permission,
+        });
+        if is_allowed && matches!(&reply.wanted, Some(wanted) if wanted.reason == job.reason) {
+            reply = answer(Permission::Allowed);
+        }
         if let Some(wanted) = reply.wanted.take() {
             if self.waiting.is_some() {
                 reply = answer(Permission::Busy);
@@ -219,6 +229,7 @@ impl Server {
             } else {
                 tracing::info!(command = wanted.command, "an agent asks for permission");
                 let id = wanted.id.clone();
+                job.reason = wanted.reason.clone();
                 let until = job.until.min(now + self.question_time);
                 let (question, waiting) = wanted.ask(until);
                 self.waiting = Some((waiting, job, id));
@@ -321,6 +332,7 @@ impl Door {
             stream,
             until: Instant::now() + ANSWER_TIME,
             answer,
+            reason: None,
         };
         if self.jobs.send(job).is_err() {
             return refusal(503, "the connection was turned off");
