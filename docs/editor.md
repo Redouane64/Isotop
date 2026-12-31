@@ -62,15 +62,36 @@ Tick **2D views** at the top right to see the map from three more sides next to 
 
 The name of each view also says how far apart the lines of its grid are. Every tenth line is brighter, and the lines through 0 are the brightest.
 
+A thin blue arrow leads from each entity to those that it names, such as from a button to its door. The arrows of the selected entity, from it and to it, are orange, and also in the 3D view. An entity without a place, such as a `relay`, has none.
+
+## Place entities, lights and player starts
+
+1. Click **Place** in the tool bar, and then the button next to it, which says what will be placed. Choose something else from the list; the field above it searches names and descriptions.
+2. Click on a surface in the 3D view, or anywhere in a 2D view. White lines show where it will go.
+3. Click **Place** again to put the tool away.
+
+- The list has lights, player starts, and all types of entities that need no shapes, also those of modules and of the project's scripts. A new script appears there as soon as its file is saved.
+- Everything goes to a grid of 0.25 metres. On a surface, only the directions along it do.
+- A 2D view does not show how high or how deep something is. So it gets that from the last place, and at first from the first player start. From above, a light hangs 2 metres higher than that.
+- An entity gets a name that is still free, such as `trigger-1`. One with an area, such as a `trigger`, gets 1 metre in each direction.
+- A type without a place, such as `relay`, `stop` or `music`, is only added to the map and the list of entities, wherever you click.
+- Each click adds one line to the map, after the last shape, entity or player start. Undo takes it back. If a player has no room at a new start, the bottom of the window says so, and nothing changes.
+
+## Problems of entities
+
+Below the list of entities, the window lists what is wrong with them, such as a target that does not exist or can't be activated. These are the same warnings that `compile-map` gives, so at most the first 20. Click one to select its entity.
+
+## If something else changes or stops
+
 Undo refuses if the map was changed in another way since, such as in a text editor, so that this work is not lost.
 
 If the editor or the computer stops suddenly, there is nothing to save or repair. The file of the map always holds a complete version, at worst without what was changed in the last seconds, and undo still works. The window opens again at the map and the place where you left it.
 
-The window can't build maps with the mouse yet, or change properties.
+The window can't build shapes with the mouse yet, or change properties.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

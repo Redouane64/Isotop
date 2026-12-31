@@ -421,6 +421,26 @@ impl Brush {
             && p.cmple(self.max).all()
             && faces.all(|f| f.plane.normal.dot(p) < f.plane.distance)
     }
+
+    /// Where a straight way from `start` gets into the brush: the share of `way`
+    /// until there, and where that face looks. `None` if it starts inside.
+    pub fn hit(&self, start: Vec3, way: Vec3) -> Option<(f32, Vec3)> {
+        let (mut enter, mut leave, mut normal) = (f32::MIN, 1.0f32, Vec3::ZERO);
+        for Face { plane, .. } in &self.faces {
+            let outside = plane.normal.dot(start) - plane.distance;
+            let speed = plane.normal.dot(way);
+            if speed.abs() < 1e-6 {
+                if outside > 0.0 {
+                    return None;
+                }
+            } else if speed > 0.0 {
+                leave = leave.min(outside / -speed);
+            } else if outside / -speed > enter {
+                (enter, normal) = (outside / -speed, plane.normal);
+            }
+        }
+        (enter >= 0.0 && enter < leave).then_some((enter, normal))
+    }
 }
 
 /// The normal and distance of the plane through the corners of a face.
@@ -576,6 +596,29 @@ mod tests {
             error(points.map(|p| p * 1e4), &faces),
             "too far from the middle of the map"
         );
+    }
+
+    #[test]
+    fn a_way_hits_the_first_face_that_it_gets_to() {
+        let paint = Paint {
+            texture: 0,
+            u: Vec4::X,
+            v: Vec4::Y,
+        };
+        let sides = [Vec3::X, Vec3::Y, Vec3::Z].map(|normal| {
+            [normal, -normal].map(|normal| {
+                let distance = 1.0;
+                (Plane { normal, distance }, paint)
+            })
+        });
+        let brush = Brush::new(sides.as_flattened()).unwrap();
+        let above = Vec3::new(0.5, 0.0, 5.0);
+        let down = Vec3::NEG_Z * 8.0;
+        assert_eq!(brush.hit(above, down), Some((0.5, Vec3::Z)));
+        assert_eq!(brush.hit(above, down / 4.0), None);
+        assert_eq!(brush.hit(above, -down), None);
+        assert_eq!(brush.hit(above + Vec3::X, down), None);
+        assert_eq!(brush.hit(Vec3::ZERO, down), None);
     }
 
     #[test]

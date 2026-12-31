@@ -378,7 +378,7 @@ fn a_new_map_is_listed_while_the_open_one_is_missing() {
     fs::write(settings, text.replace("maps/test.map", "maps/start.map")).unwrap();
     let map = project.workspace.join("game/maps/test.map");
     let mut pictures = Vec::new();
-    let events = click(5, 60.0, 94.0, MouseButton::Left);
+    let events = click(5, 60.0, 121.0, MouseButton::Left);
     project.open(40, events, |project, frame, editor| {
         match frame {
             10 => fs::rename(&map, project.workspace.join("away")).unwrap(),
@@ -475,7 +475,7 @@ fn a_new_window_opens_where_the_last_one_was() {
         pressed,
     };
     // The first map in the list, which is not the start map.
-    let mut events = click(5, 60.0, 58.0, MouseButton::Left);
+    let mut events = click(5, 60.0, 95.0, MouseButton::Left);
     events.extend([
         (20, Event::PointerMoved { x, y }),
         (21, right(true)),
@@ -524,7 +524,7 @@ fn panels_stay_where_they_were_put() {
     let at = |x, y| Event::PointerMoved { x, y };
     // The list of entities goes to the right of the map.
     let events = vec![
-        (10, at(30.0, 170.0)),
+        (10, at(30.0, 190.0)),
         (11, left(true)),
         (12, at(300.0, 300.0)),
         (13, at(1010.0, 370.0)),
@@ -578,7 +578,7 @@ fn panels_stay_where_they_were_put() {
     let four = reopen("", on, "views");
     let kept_on = fs::read_to_string(&file).unwrap();
     // The one from above fits into its place at first, which the warnings make smaller.
-    let lower = |picture: Vec<u8>| picture[360 * 1280 * 4..].to_vec();
+    let lower = |picture: Vec<u8>| picture[370 * 1280 * 4..].to_vec();
     let again = lower(reopen(&kept_on, Vec::new(), "views-again").rgba);
     assert!(again != lower(start.rgba.clone()));
     assert!(again == lower(four.rgba));
@@ -589,7 +589,7 @@ fn panels_stay_where_they_were_put() {
     assert_same(&reopen(&kept_off, Vec::new(), "views-off-again"), start);
 
     // Closed with its cross, and opened with the menu again.
-    let mut close = click(5, 51.0, 39.0, MouseButton::Left);
+    let mut close = click(5, 51.0, 66.0, MouseButton::Left);
     close.push((10, at(700.0, 500.0)));
     let closed = reopen("", close.clone(), "closed");
     assert!(closed.rgba != start.rgba);
@@ -623,7 +623,7 @@ fn a_window_that_closes_at_once_keeps_the_last_change() {
     let button = |button, pressed| Event::MouseButton { button, pressed };
     let at = |[x, y]: [f32; 2]| Event::PointerMoved { x, y };
     let events = vec![
-        (10, at([30.0, 170.0])),
+        (10, at([30.0, 190.0])),
         (11, button(MouseButton::Left, true)),
         (12, at([300.0, 300.0])),
         (13, at([1010.0, 370.0])),
@@ -804,7 +804,7 @@ fn the_map_appears_from_three_more_sides() {
     const ENTITY: [u8; 3] = [80, 170, 255];
     const SELECTED: [u8; 3] = [255, 135, 50];
     /// In the view from above.
-    const DOOR: [f32; 2] = [930.0, 117.0];
+    const DOOR: [f32; 2] = [930.0, 139.0];
     let mut project = Project::new("views");
     project.add("entity stop  name far  origin \"7 4 1\"");
     let mut events = click(10, 1262.0, 14.0, MouseButton::Left);
@@ -860,13 +860,160 @@ fn the_map_appears_from_three_more_sides() {
         count(zoomed, FRONT, SELECTED),
         count(selected, FRONT, SELECTED)
     );
-    let before = [770, 60, 1270, 140];
+    let before = [770, 60, 1270, 162];
     assert!(count(zoomed, before, SELECTED) > 50);
     assert_eq!(count(pulled, before, SELECTED), 0);
     assert!(count(pulled, ABOVE, SELECTED) > 50);
     // The click also moved the camera, as one in the list does.
     assert!(difference(alone, end) > 5000);
     assert_eq!(count(end, FRONT, SELECTED), 0);
+}
+
+/// In the window with 2D views.
+const TWO_D: [f32; 2] = [1262.0, 14.0];
+const PLACE: [f32; 2] = [72.0, 40.0];
+/// What the tool places.
+const WHAT: [f32; 2] = [130.0, 40.0];
+const SEARCH: [f32; 2] = [150.0, 70.0];
+/// The only one that was found.
+const FOUND: [f32; 2] = [150.0, 97.0];
+
+fn choose(at: u32, search: &'static str) -> Vec<(u32, Event)> {
+    let mut events = click(at, WHAT[0], WHAT[1], MouseButton::Left);
+    events.extend(click(at + 4, SEARCH[0], SEARCH[1], MouseButton::Left));
+    events.extend(search.chars().map(|c| (at + 8, Event::Typed(c))));
+    events.extend(click(at + 10, FOUND[0], FOUND[1], MouseButton::Left));
+    events
+}
+
+fn save_all(pictures: &[Image], name: &str) {
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/{name}-{i}.png"));
+        }
+    }
+}
+
+#[test]
+fn a_click_places_what_was_chosen_from_the_list() {
+    let mut project = Project::new("place");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    // On the floor in 3D, a light first.
+    let floor = [800.0, 620.0];
+    let mut events = left(5, PLACE);
+    events.extend(left(10, floor));
+    events.extend(choose(20, "enters"));
+    events.extend(left(40, floor));
+    // From above.
+    events.extend(left(50, TWO_D));
+    events.extend(left(60, [1052.0, 244.0]));
+    // Put away again, the mouse places nothing.
+    events.extend(left(70, PLACE));
+    events.extend(left(75, [1052.0, 270.0]));
+    let mut pictures = Vec::new();
+    let mut added = Vec::new();
+    project.open(90, events, |project, frame, editor| {
+        if [9, 19, 28, 39, 49, 69, 89].contains(&frame) {
+            pictures.push(picture(editor));
+            let map = project.map();
+            let new = map.lines().filter(|line| !MAP.contains(line));
+            added.push(new.map(String::from).collect::<Vec<_>>());
+        }
+    });
+    save_all(&pictures, "place");
+    let counts: Vec<_> = added.iter().map(Vec::len).collect();
+    assert_eq!(counts, [0, 1, 1, 1, 2, 3, 3], "{added:?}");
+    let all = &added[6];
+    let start = |line: &str, start: &str| assert!(line.starts_with(start), "{line}");
+    let find = |text: &str| all.iter().find(|line| line.contains(text)).unwrap();
+    assert!(
+        find("light at").contains(" 0.25  color 255 255 255  "),
+        "{all:?}"
+    );
+    start(find("trigger-1"), "entity trigger  name trigger-1  min \"");
+    // As high as the last one, which was on the floor.
+    let second = find("trigger-2");
+    let corner = |name: &str| -> Vec<f32> {
+        let (_, rest) = second.split_once(&format!("{name} \"")).unwrap();
+        let (corner, _) = rest.split_once('"').unwrap();
+        corner.split(' ').map(|n| n.parse().unwrap()).collect()
+    };
+    assert_eq!((corner("min")[2], corner("max")[2]), (0.0, 1.0));
+    // It appears where the pointer was, with the others of its kind.
+    const ENTITY: [u8; 3] = [80, 170, 255];
+    assert!(count(&pictures[5], [1030, 225, 1075, 265], ENTITY) > 50);
+}
+
+#[test]
+fn links_are_lines_and_a_broken_one_leads_to_its_entity() {
+    const ABOVE: [usize; 4] = [770, 60, 1270, 350];
+    const IN_3D: [usize; 4] = [240, 60, 750, 350];
+    const SELECTED: [u8; 3] = [255, 135, 50];
+    let mut project = Project::new("links");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    project.add("entity trigger  target \"hall nobody\"  min \"4 4 0\"  max \"5 5 1\"");
+    let mut events = left(5, TWO_D);
+    // In the list of problems.
+    events.extend(left(20, [100.0, 450.0]));
+    events.push((25, Event::PointerMoved { x: 700.0, y: 690.0 }));
+    let mut pictures = Vec::new();
+    project.open(80, events, |project, frame, editor| {
+        if [19, 39, 79].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        if frame == 40 {
+            let map = project.workspace.join("game/maps/test.map");
+            let text = project.map().replace("hall nobody", "hall");
+            fs::write(map, text).unwrap();
+        }
+    });
+    save_all(&pictures, "links");
+    let [start, selected, repaired] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    for view in [ABOVE, IN_3D] {
+        assert_eq!(count(start, view, SELECTED), 0);
+    }
+    // The outline of the trigger and the line to the door.
+    assert!(count(selected, ABOVE, SELECTED) > 200);
+    assert!(count(selected, IN_3D, SELECTED) > 50);
+    // The end of the line, away from the trigger, is blue before.
+    let way = [940, 145, 1000, 190];
+    let is_blue = |p: &&[u8; 4]| p[2] > 90 && p[2] > p[0] + 50;
+    let blue = |image: &Image| {
+        let rows = way[1]..way[3];
+        let rows = rows.map(|y| &image.rgba[(y * 1280 + way[0]) * 4..(y * 1280 + way[2]) * 4]);
+        rows.flat_map(|row| row.as_chunks::<4>().0)
+            .filter(is_blue)
+            .count()
+    };
+    assert!(blue(start) > 20, "{}", blue(start));
+    let problems = [0, 405, 230, 484];
+    let white = |image| count(image, problems, [200, 200, 200]);
+    assert!(white(start) > 50);
+    assert_eq!(white(repaired), 0);
+}
+
+#[test]
+fn a_new_type_of_a_script_can_be_placed_at_once() {
+    let mut project = Project::new("script");
+    let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
+    let mut events = left(5, PLACE);
+    events.extend(choose(30, "beacon"));
+    events.extend(left(50, [600.0, 560.0]));
+    let scripts = project.workspace.join("game/scripts");
+    project.open(70, events, |project, frame, _| {
+        if frame == 15 {
+            fs::create_dir_all(&scripts).unwrap();
+            let script = "entity_type('beacon', 'Shines far')\n\
+                          property('origin', vector.create(0, 0, 0), 'Where it is')\n";
+            fs::write(scripts.join("beacon.luau"), script).unwrap();
+        }
+        let is_there = project
+            .map()
+            .contains("entity beacon  name beacon-1  origin \"");
+        assert_eq!(is_there, frame > 51, "{frame}");
+    });
 }
 
 #[test]

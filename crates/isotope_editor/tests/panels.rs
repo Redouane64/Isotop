@@ -330,7 +330,7 @@ fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> [(u32, Event); 5] {
 
 #[test]
 fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
-    const TOOL: [f32; 2] = [62.0, 40.0];
+    const TOOL: [f32; 2] = [123.0, 40.0];
     const ABOVE: [[f32; 2]; 2] = [[950.0, 150.0], [1050.0, 250.0]];
     let mut events = Vec::new();
     // Before it is chosen, the mouse does nothing there.

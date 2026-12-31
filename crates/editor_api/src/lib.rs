@@ -36,6 +36,7 @@
 use glam::Vec3;
 use map_api::Map;
 use serde_json::Value;
+use world::EntityTypes;
 
 pub use egui;
 
@@ -79,6 +80,11 @@ pub trait Tool {
     /// Adds lines that every view shows in front of the map. Runs for every frame
     /// while the tool is chosen, after `mouse`.
     fn draw(&self, open: &Open, lines: &mut Vec<Line>);
+
+    /// Draws what people can choose for the tool, next to its button and as high as
+    /// one. A longer list goes into a menu. Runs for every frame while the tool is
+    /// chosen, also before there is a map.
+    fn options(&mut self, _ui: &mut egui::Ui, _open: &Open) {}
 }
 
 /// Every tool that modules add, in the order of their registration.
@@ -134,6 +140,9 @@ pub struct Open<'a> {
     /// Names the version of `map`, for `edit-map`, which refuses it if the file
     /// has changed since.
     pub revision: &'a str,
+    /// Every type that an entity can have: those of modules, and those that the
+    /// scripts of the project define. Empty until the map has been read.
+    pub entity_types: &'a EntityTypes,
 }
 
 /// A command to run. One that needs confirmation is refused.

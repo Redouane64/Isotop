@@ -21,8 +21,8 @@ const GRID: Color32 = Color32::from_rgb(32, 34, 39);
 const STRONG_GRID: Color32 = Color32::from_rgb(48, 51, 58);
 const AXIS: Color32 = Color32::from_rgb(82, 86, 98);
 const WORLD: Color32 = Color32::from_rgb(158, 162, 170);
-const ENTITY: Color32 = Color32::from_rgb(80, 170, 255);
-const SELECTED: Color32 = Color32::from_rgb(255, 135, 50);
+pub const ENTITY: Color32 = Color32::from_rgb(80, 170, 255);
+pub const SELECTED: Color32 = Color32::from_rgb(255, 135, 50);
 const SPAWN: Color32 = Color32::from_rgb(95, 215, 120);
 const LIGHT: Color32 = Color32::from_rgb(255, 230, 120);
 const CAMERA: Color32 = Color32::from_rgb(255, 95, 190);
@@ -223,10 +223,10 @@ impl Canvas {
             .text(corner, Align2::LEFT_TOP, text, font, WORLD);
     }
 
-    pub fn line(&self, line: &Line) {
+    pub fn line(&self, line: &Line, width: f32) {
         let flat = line.ends.map(|p| self.side.flat(p));
         if let Some(ends) = self.place.cut(flat) {
-            let stroke = Stroke::new(LINE, line.color);
+            let stroke = Stroke::new(width, line.color);
             self.painter.line_segment(ends.map(|p| self.at(p)), stroke);
         }
     }

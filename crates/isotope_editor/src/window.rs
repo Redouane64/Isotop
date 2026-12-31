@@ -7,6 +7,7 @@
 mod docking;
 mod flat;
 mod follow;
+mod links;
 mod look;
 mod tool;
 mod views;
@@ -21,6 +22,7 @@ use follow::{News, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
+use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map};
 use modules::Registry;
@@ -28,6 +30,7 @@ use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
 use project::{LastView, MapPath, WindowLayout, Workspace, revision};
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
+use script_api::MAX_SOURCE_BYTES;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -42,7 +45,7 @@ use ui_egui::egui::{
     self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
     Stroke, TextEdit,
 };
-use views::{LINE, REACH, Views};
+use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -107,12 +110,16 @@ struct Shown {
     name: String,
     /// Of the version that is shown or being prepared.
     revision: String,
+    /// The names and texts of those that the entities can use.
+    scripts: Vec<(String, String)>,
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
     map_revision: String,
     entity: Option<usize>,
+    /// About the entities of `map`.
+    known: Known,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
     /// How many changes can be taken back, and made again.
@@ -262,10 +269,12 @@ impl Editor {
                 maps: Vec::new(),
                 name: map,
                 revision: String::new(),
+                scripts: Vec::new(),
                 lines: HashSet::new(),
                 map: None,
                 map_revision: String::new(),
                 entity: None,
+                known: Known::default(),
                 changed: None,
                 steps: (0, 0),
                 broken: None,
@@ -331,7 +340,13 @@ impl Editor {
         let steps = workspace.map_steps(project, &shown.name);
         let is_new = replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
-        if now == shown.revision {
+        let project_scripts = maps.project.as_ref().map(|project| {
+            let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
+            scripts
+        });
+        // They define entity types, so a map can mean something else with others.
+        let has_new_scripts = replace(&mut shown.scripts, project_scripts.unwrap_or_default());
+        if now == shown.revision && !has_new_scripts {
             return Ok(is_new);
         }
         shown.revision = now;
@@ -421,6 +436,7 @@ impl Editor {
                     map,
                     changed,
                     mistakes,
+                    known,
                 } => {
                     if let Some(last) = self.last.take() {
                         self.look = last;
@@ -435,6 +451,7 @@ impl Editor {
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.map_revision = shown.revision.clone();
                     shown.entity = None;
+                    shown.known = known;
                     shown.changed = changed;
                     shown.warnings = mistakes;
                     shown.preparing = Some("Preparing a preview");
@@ -592,6 +609,7 @@ impl Editor {
                 shown.lines.clear();
                 shown.map = None;
                 shown.entity = None;
+                shown.known = Known::default();
                 shown.changed = None;
                 shown.broken = None;
                 shown.warnings.clear();
@@ -795,7 +813,7 @@ impl Shown {
             });
         });
         if !added.tools.0.is_empty() {
-            Panel::top("tools").show(ui, |ui| tool_bar(ui, added));
+            Panel::top("tools").show(ui, |ui| self.tool_bar(ui, added));
         }
         Panel::bottom("state").show(ui, |ui| self.state(ui));
     }
@@ -813,6 +831,23 @@ impl Shown {
         });
     }
 
+    /// The tools, and what people can choose for the one in use.
+    fn tool_bar(&self, ui: &mut egui::Ui, added: &mut Added) {
+        ui.horizontal(|ui| {
+            ui.weak("Tools");
+            for (i, tool) in added.tools.0.iter().enumerate() {
+                let is_chosen = added.chosen == Some(i);
+                if ui.selectable_label(is_chosen, tool.name()).clicked() {
+                    added.chosen = (!is_chosen).then_some(i);
+                }
+            }
+            if let Some(i) = added.chosen {
+                ui.separator();
+                added.tools.0[i].options(ui, &self.open());
+            }
+        });
+    }
+
     /// What modules see.
     fn open(&self) -> Open<'_> {
         Open {
@@ -820,11 +855,12 @@ impl Shown {
             map_name: &self.name,
             map: self.map.as_deref(),
             revision: &self.map_revision,
+            entity_types: &self.known.types,
         }
     }
 
-    /// The 2D views, if they are on, and what the tool draws over all of them.
-    /// Returns the place of the 3D view.
+    /// The 2D views, if they are on, and what is drawn over all of them: links
+    /// between entities, and what the tool draws. Returns the place of the 3D view.
     fn views(
         &mut self,
         ui: &mut egui::Ui,
@@ -851,26 +887,34 @@ impl Shown {
             }
             (rest, whole, canvases) = (shown.rest, shown.rest, shown.canvases);
         }
+        // In 3D, those of all entities would hide the map.
+        if !canvases.is_empty() {
+            for line in &self.known.arrows(&map, None, ENTITY.gamma_multiply(0.6)) {
+                canvases.iter().for_each(|canvas| canvas.line(line, 1.0));
+            }
+        }
+        let mut lines = match self.entity {
+            Some(entity) => self.known.arrows(&map, Some(entity), SELECTED),
+            None => Vec::new(),
+        };
+        let sight = Sight::new(camera, whole);
         if let Some(i) = added.chosen {
-            let sight = Sight::new(camera, whole);
             let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
             let reach = sight.reach(REACH);
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
-            let (mut requests, mut lines) = (Vec::new(), Vec::new());
+            let mut requests = Vec::new();
             for mouse in &mouse {
                 tool.mouse(mouse, &open, &mut requests);
             }
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
-            let painter = ui.painter().with_clip_rect(rest);
-            for line in &lines {
-                for canvas in &canvases {
-                    canvas.line(line);
-                }
-                if let Some(ends) = sight.cut(line) {
-                    painter.line_segment(ends, Stroke::new(LINE, line.color));
-                }
+        }
+        let painter = ui.painter().with_clip_rect(rest);
+        for line in &lines {
+            canvases.iter().for_each(|canvas| canvas.line(line, LINE));
+            if let Some(ends) = sight.cut(line) {
+                painter.line_segment(ends, Stroke::new(LINE, line.color));
             }
         }
         rest
@@ -926,6 +970,7 @@ impl Shown {
     fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
         if pane == Pane::Entities {
             if let Some(map) = self.map.clone() {
+                self.problems(ui, &map, asks);
                 self.entities(ui, &map, asks);
             }
             return;
@@ -1047,6 +1092,31 @@ impl Shown {
         });
     }
 
+    /// What is wrong with the entities, below their list.
+    fn problems(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
+        let count = self.known.problem_count;
+        if count == 0 {
+            return;
+        }
+        let mut clicked = None;
+        Panel::bottom("problems").show(ui, |ui| {
+            ui.strong(format!("Problems: {count}"));
+            let list = ScrollArea::vertical().max_height(120.0);
+            list.show(ui, |ui| {
+                for (entity, problem) in &self.known.problems {
+                    let text = format!("{}: {problem}", title(&map.entities[*entity]));
+                    let is_open = self.entity == Some(*entity);
+                    if ui.selectable_label(is_open, text).clicked() {
+                        clicked = Some(*entity);
+                    }
+                }
+            });
+        });
+        if let Some(entity) = clicked {
+            self.select(entity, map, asks);
+        }
+    }
+
     fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
         self.entity = Some(entity);
         let mover = map.movers.iter().find(|mover| mover.entity == entity);
@@ -1059,18 +1129,6 @@ impl Shown {
 /// Returns whether that changes anything.
 fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
     std::mem::replace(old, new) != *old
-}
-
-fn tool_bar(ui: &mut egui::Ui, added: &mut Added) {
-    ui.horizontal(|ui| {
-        ui.weak("Tools");
-        for (i, tool) in added.tools.0.iter().enumerate() {
-            let is_chosen = added.chosen == Some(i);
-            if ui.selectable_label(is_chosen, tool.name()).clicked() {
-                added.chosen = (!is_chosen).then_some(i);
-            }
-        }
-    });
 }
 
 /// What the list and the 2D views call an entity.

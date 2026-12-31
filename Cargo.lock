@@ -808,6 +808,7 @@ dependencies = [
  "glam",
  "map_api",
  "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -873,6 +874,19 @@ name = "emath"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "81529a8267210f2d5956e1b248113915992b98046a2815a1e3e9989bf30e2c75"
+
+[[package]]
+name = "entity_tools"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "glam",
+ "map_api",
+ "map_text",
+ "modules",
+ "serde_json",
+ "world",
+]
 
 [[package]]
 name = "epaint"
@@ -1474,6 +1488,7 @@ dependencies = [
  "diagnostics",
  "editor_api",
  "egui_tiles",
+ "entity_tools",
  "game_client",
  "game_server",
  "game_shared",

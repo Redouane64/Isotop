@@ -196,6 +196,11 @@ impl World {
         &self.types
     }
 
+    /// The same, for whoever still needs them without the world.
+    pub fn shared_types(&self) -> Arc<EntityTypes> {
+        self.types.clone()
+    }
+
     /// The new entity has no name and default properties. Its logic first runs
     /// on the next step, even when it is created during one.
     pub fn create(&mut self, type_name: &str) -> Result<EntityId, Error> {
