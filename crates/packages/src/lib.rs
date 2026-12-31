@@ -36,7 +36,7 @@ const LIST_ENTRY: u64 = 46;
 const LIST_END: u64 = 22;
 
 /// What errors call the package itself.
-const PACKAGE: &str = "package";
+pub const PACKAGE: &str = "package";
 const PACK_AGAIN: &str = "build the package again with Isotope";
 
 /// What a package is, from its `isotope.toml`.

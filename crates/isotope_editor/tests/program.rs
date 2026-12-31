@@ -3,67 +3,20 @@
 
 //! Uses the real program as a coding agent would.
 
+mod agent;
 #[path = "../../model_reduce/tests/heavier/mod.rs"]
 mod heavier;
 
+use agent::Agent;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// An empty folder that is deleted afterwards, with the settings of nobody.
-struct Agent(PathBuf);
-
 impl Agent {
-    fn new(test: &str) -> Self {
-        let name = format!("isotope-editor-{}-{test}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
-        fs::create_dir(&folder).unwrap();
-        Self(folder)
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_isotope-editor"));
-        command.args(args).current_dir(&self.0);
-        for variable in [
-            "XDG_CONFIG_HOME",
-            "XDG_CACHE_HOME",
-            "HOME",
-            "APPDATA",
-            "LOCALAPPDATA",
-        ] {
-            command.env(variable, self.0.join("settings"));
-        }
-        command
-    }
-
-    fn run(&self, args: &[&str]) -> Output {
-        self.command(args).output().unwrap()
-    }
-
-    /// The exit code, and the only thing on standard output.
-    fn json(&self, args: &[&str]) -> (i32, Value) {
-        let output = self.run(&[args, &["--json"]].concat());
-        let text = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(text.lines().count(), 1, "{text}");
-        let value = serde_json::from_str(&text).unwrap();
-        (output.status.code().unwrap(), value)
-    }
-
-    fn done(&self, args: &[&str]) -> Value {
-        let (code, value) = self.json(args);
-        assert_eq!(code, 0, "{value}");
-        value
-    }
-
-    fn create_game(&self) {
-        self.done(&["create-project", "--folder", "game", "--author", "Ada"]);
-    }
-
     fn picture(&self, file: &str) -> Vec<u8> {
         let file = BufReader::new(File::open(self.0.join(file)).unwrap());
         let mut decoder = png::Decoder::new(file);
@@ -73,12 +26,6 @@ impl Agent {
         let info = reader.next_frame(&mut rgba).unwrap();
         assert_eq!((info.width, info.height), (1280, 720));
         rgba
-    }
-}
-
-impl Drop for Agent {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -1344,11 +1291,13 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     let list = list["commands"].as_array().unwrap();
     let names: Vec<_> = list.iter().map(|c| c["name"].as_str().unwrap()).collect();
     let checked = [
+        "build-package",
         "check-project",
         "compile-map",
         "create-map",
         "create-project",
         "edit-map",
+        "inspect-package",
         "list-commands",
         "list-entity-types",
         "list-maps",
@@ -1388,6 +1337,17 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     assert!(warning.contains("[model_types]"), "{warning}");
     assert_eq!(reduced["before"]["textures"][0], json!([512, 256]));
     assert_eq!(reduced["after"]["textures"][0], json!([64, 32]));
+
+    let build = |folder: &str, output: &str| json!({ "folder": folder, "output": output });
+    let inspect = |package: &str| json!({ "package": package });
+    let (_, built) = mcp.call("build-package", build("game", "game/a.package"));
+    let (_, inspected) = mcp.call("inspect-package", inspect("game/a.package"));
+    assert_eq!(built["files"], inspected["files"]);
+    fs::copy(
+        agent.0.join("game/a.package"),
+        agent.0.join("other/a.package"),
+    )
+    .unwrap();
 
     let (result, shot) = mcp.call(
         "screenshot",
@@ -1446,6 +1406,9 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         }
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
+        mcp.refused("build-package", build(folder, "game/b.package"));
+        let package = format!("{folder}/a.package");
+        mcp.refused("inspect-package", inspect(&package));
     }
     for map in [
         "../other/maps/start.map",
@@ -1478,8 +1441,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             json!({ "output": output, "renderer": "soft" }),
         );
         mcp.refused("screenshot-model", look("game", model, output));
-        let output = output.replace("png", "glb");
-        mcp.refused("reduce-model", reduce("game", model, &output));
+        let model_output = output.replace("png", "glb");
+        mcp.refused("reduce-model", reduce("game", model, &model_output));
+        let package = output.replace("png", "package");
+        mcp.refused("build-package", build("game", &package));
     }
     let also = json!([{ "after": 0, "output": "other/b.png" }]);
     let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });
@@ -1508,6 +1473,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "screenshot",
             json!({ "output": "game/out/b.png", "renderer": "soft" }),
         );
+        mcp.refused("inspect-package", inspect("game/out/a.package"));
+        mcp.refused("build-package", build("game", "game/out/b.package"));
         // The project itself, swapped while it is open.
         fs::rename(&game, agent.0.join("moved")).unwrap();
         symlink(agent.0.join("other"), &game).unwrap();
@@ -1517,7 +1484,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             json!({ "output": "game/b.png", "renderer": "soft" }),
         );
     }
-    for file in ["b.png", "b.glb"] {
+    for file in ["b.png", "b.glb", "b.package"] {
         assert!(!agent.0.join(file).exists());
         assert!(!agent.0.join("other").join(file).exists());
     }
