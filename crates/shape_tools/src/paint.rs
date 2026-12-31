@@ -3,7 +3,7 @@
 
 //! Gives shapes, single sides of them, or water another texture, and lines it up.
 
-use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_water};
+use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_everything};
 use crate::line::{ShapeLine, number};
 use crate::volume::is_volume;
 use crate::{COLOR, GROUP, PALE, Shared};
@@ -59,7 +59,8 @@ impl PaintTool {
     /// The side that a click paints. None for the whole shape, also of those whose
     /// sides can't have a texture of their own.
     fn side<'a>(&self, hit: &'a Hit) -> Option<&'a str> {
-        hit.face.side.as_deref().filter(|_| !self.is_whole)
+        let side = hit.face.as_ref()?.side.as_deref();
+        side.filter(|_| !self.is_whole)
     }
 
     /// None if no shape with a texture is selected.
@@ -94,18 +95,22 @@ impl PaintTool {
     /// Paints what is under the pointer, or with Shift only takes over its texture.
     /// Either way, that is the one to line up from now on.
     fn press(&mut self, map: &Map, mouse: &Mouse, open: &Open) -> Option<Request> {
-        let hits = hits_with_water(map, mouse);
+        let hits = hits_with_everything(map, mouse);
         let mut shared = self.shared.borrow_mut();
-        let Some(hit) = hits.first() else {
-            let why = "Nothing is there. Click a shape.";
+        let first = hits.first();
+        let Some((hit, face)) = first.and_then(|hit| Some((hit, hit.face.as_ref()?))) else {
+            let why = match first {
+                Some(_) => "A model gets its look from its file. Click a shape.",
+                None => "Nothing is there. Click a shape.",
+            };
             self.refusal = Some((why, shared.texture.get()));
             return None;
         };
         self.refusal = None;
         shared.select([hit.line], open);
-        shared.side = hit.face.side.as_ref().map(|_| hit.face.plane.normal);
+        shared.side = face.side.as_ref().map(|_| hit.normal);
         if mouse.has_shift {
-            let texture = &map.textures[hit.face.paint.texture];
+            let texture = &map.textures[face.paint.texture];
             shared.texture.set(texture);
             return None;
         }
@@ -314,9 +319,13 @@ impl Tool for PaintTool {
                 .flat_map(|v| box_edges((v.min, v.max)))
                 .for_each(&mut add);
         };
-        let hits = self.mouse.map(|mouse| hits_with_water(map, &mouse));
+        let hits = self.mouse.map(|mouse| hits_with_everything(map, &mouse));
         if let Some(hit) = hits.as_ref().and_then(|hits| hits.first()) {
-            outline(hit.line, self.side(hit).map(|_| &hit.face), PALE);
+            outline(
+                hit.line,
+                hit.face.as_ref().filter(|_| self.side(hit).is_some()),
+                PALE,
+            );
         }
         if let Some(target) = self.target(open) {
             // In front of the other one.
@@ -425,6 +434,22 @@ mod tests {
             // As the tool Select does it.
             tool.shared.borrow_mut().select([3], open);
             assert_eq!(side(&tool, open), None);
+        });
+    }
+
+    #[test]
+    fn a_model_is_not_painted_and_neither_is_what_is_behind_it() {
+        let table = "box min -9 -9 -1 max 9 9 0 texture a\nmodel table at 1 0 0";
+        with_line(table, |map, open| {
+            let map = crate::aim::tests::with_tables(map.clone());
+            let open = Open {
+                map: Some(&map),
+                ..*open
+            };
+            let mut tool = PaintTool::new(Rc::default());
+            assert!(tool.press(&map, &CLICK, &open).is_none());
+            assert!(tool.refusal.as_ref().unwrap().0.contains("model"));
+            assert!(tool.target(&open).is_none());
         });
     }
 

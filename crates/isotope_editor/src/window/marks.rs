@@ -10,12 +10,12 @@ use super::tool::Sight;
 use super::views::{ENTITY, LINE, REACH, SELECTED};
 use editor_api::{Kind, Line, Mark, Thing, VisibleMarks};
 use glam::Vec3;
-use map_api::{Map, VolumeKind};
+use map_api::{Map, PlacedModel, VolumeKind};
 use project::WindowLayout;
 use ui_egui::egui::containers::menu::{MenuConfig, SubMenuButton};
 use ui_egui::egui::{
     Checkbox, Color32, FontId, Painter, PopupCloseBehavior, Pos2, Rect, Rgba, RichText, Shape,
-    Stroke, Ui, Vec2, pos2, vec2,
+    Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use world::EntityTypes;
 
@@ -23,6 +23,8 @@ const PLAYER_START: Color32 = Color32::from_rgb(95, 215, 120);
 const SUN: Color32 = Color32::from_rgb(255, 210, 90);
 const SOUND: Color32 = Color32::from_rgb(200, 140, 255);
 const LADDER: Color32 = Color32::from_rgb(70, 205, 195);
+/// Of a model that can't be shown.
+const BROKEN: Color32 = Color32::from_rgb(255, 100, 90);
 const SHADOW: Color32 = Color32::from_black_alpha(130);
 
 /// Half the width of a mark in points: at first, and far away.
@@ -44,6 +46,7 @@ pub fn color(kind: Kind) -> Color32 {
         Kind::PlayerStart => PLAYER_START,
         Kind::Sound => SOUND,
         Kind::Ladder => LADDER,
+        Kind::Model => BROKEN,
         Kind::Area | Kind::Entity => ENTITY,
     }
 }
@@ -52,6 +55,11 @@ pub fn color(kind: Kind) -> Color32 {
 pub fn color_of_light(light: Vec3) -> Color32 {
     let [r, g, b] = (light / light.max_element().max(1e-6)).to_array();
     Rgba::from_rgb(r, g, b).into()
+}
+
+/// What people read about a model that can't be shown.
+pub fn missing(model: &PlacedModel) -> String {
+    format!("{} is missing or broken", model.file())
 }
 
 /// Those of the open map, and which of them people hide.
@@ -170,6 +178,7 @@ impl Marks {
                     }
                     "ladder".into()
                 }
+                Thing::Model(i) => missing(&map.models[i]),
                 Thing::Entity(i) => title(&map.entities[i]),
             };
             Shown {
@@ -411,6 +420,12 @@ impl Seen<'_> {
                     painter.line_segment([place(-0.45, y), place(0.45, y)], stroke);
                 }
                 arrow(painter, at, way, size, stroke);
+            }
+            Kind::Model => {
+                let frame = Rect::from_center_size(at, Vec2::splat(size * 1.5));
+                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
+                painter.line_segment([frame.left_top(), frame.right_bottom()], stroke);
+                painter.line_segment([frame.left_bottom(), frame.right_top()], stroke);
             }
             Kind::Entity => {
                 let square = Rect::from_center_size(at, Vec2::splat(size));

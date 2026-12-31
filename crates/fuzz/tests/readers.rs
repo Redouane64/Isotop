@@ -184,7 +184,20 @@ const NOT_READERS: &[(&str, &str)] = &[
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
     ),
-    ("shape_tools::aim::hits_with_water", "the same"),
+    ("shape_tools::aim::hits_with_models", "the same"),
+    ("shape_tools::aim::hits_with_everything", "the same"),
+    (
+        "entity_tools::place::find",
+        "takes a checked map, and only looks where the mouse meets it",
+    ),
+    (
+        "entity_tools::place::end",
+        "only counts the lines of the map",
+    ),
+    (
+        "entity_tools::place::Here::new",
+        "takes the first player start of a checked map",
+    ),
     (
         "shape_tools::select::outline",
         "leaves the line to shape_tools::ShapeLine",

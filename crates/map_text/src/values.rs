@@ -236,7 +236,7 @@ fn words(setting: &Setting, value: Option<&str>) -> Result<Option<Vec<String>>, 
     let allows = &setting.property.allows;
     if allows.meaning == Some(Meaning::Material) {
         check_name("a texture", words[0])?;
-    } else if name == "model" {
+    } else if allows.meaning == Some(Meaning::Model) {
         check_model_name(words[0]).map_err(|mistake| mistake.message)?;
     } else if !allows.choices.is_empty() {
         let mut choices = allows.choices.iter().map(|choice| choice.name.as_str());

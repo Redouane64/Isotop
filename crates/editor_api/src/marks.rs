@@ -25,6 +25,8 @@ pub enum Thing {
     Entity(usize),
     /// An index into `Map::volumes`.
     Ladder(usize),
+    /// An index into `Map::models`. Its file is missing or broken, so nothing else shows it.
+    Model(usize),
     Sun,
 }
 
@@ -39,12 +41,14 @@ pub enum Kind {
     /// An entity with a size, such as a trigger.
     Area,
     Ladder,
+    /// A model that can't be shown.
+    Model,
     /// Any other entity.
     Entity,
 }
 
 impl Kind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Light,
         Self::Spotlight,
         Self::Sun,
@@ -52,6 +56,7 @@ impl Kind {
         Self::Sound,
         Self::Area,
         Self::Ladder,
+        Self::Model,
         Self::Entity,
     ];
 
@@ -65,6 +70,7 @@ impl Kind {
             Self::Sound => "Sounds",
             Self::Area => "Areas",
             Self::Ladder => "Ladders",
+            Self::Model => "Broken models",
             Self::Entity => "Other entities",
         }
     }
@@ -104,6 +110,7 @@ impl Mark {
             Thing::Light(_) => Kind::Light,
             Thing::Spawn(_) => Kind::PlayerStart,
             Thing::Ladder(_) => Kind::Ladder,
+            Thing::Model(_) => Kind::Model,
             Thing::Sun => Kind::Sun,
             Thing::Entity(_) if self.has_size() => Kind::Area,
             Thing::Entity(i) => {
@@ -117,8 +124,8 @@ impl Mark {
     }
 }
 
-/// All lights, player starts, ladders, the sun, and entities that have a place but no
-/// shapes. The sun has no place, so it hangs where someone at the first player start
+/// All lights, player starts, ladders, the sun, models without a file that works, and
+/// entities that have a place but no shapes. The sun has no place, so it hangs where someone at the first player start
 /// sees it in the sky.
 pub fn marks(map: &Map) -> Vec<Mark> {
     let mut has_shapes = vec![false; map.entities.len()];
@@ -159,7 +166,14 @@ pub fn marks(map: &Map) -> Vec<Mark> {
             bounds: (at, at),
         }
     });
-    let own = lights.chain(spawns).chain(ladders).chain(sun);
+    let models = map.models.iter().enumerate();
+    let models = models.filter(|(_, model)| model.shape.is_none());
+    let models = models.map(|(i, model)| Mark {
+        thing: Thing::Model(i),
+        line: model.line,
+        bounds: (model.position, model.position),
+    });
+    let own = lights.chain(spawns).chain(ladders).chain(models).chain(sun);
     own.chain(entities).collect()
 }
 

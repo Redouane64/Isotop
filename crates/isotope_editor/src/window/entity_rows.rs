@@ -7,7 +7,7 @@
 
 use super::light::{WORLD, find_world};
 use super::links::Known;
-use super::marks::{color, color_of_light};
+use super::marks::{color, color_of_light, missing};
 use editor_api::{Icon, Kind, icon_of, makes_sound, place};
 use map_api::{Entity, Map, Mover};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -25,6 +25,8 @@ pub enum Item {
     },
     Light(usize),
     Spawn(usize),
+    /// One that belongs to no entity.
+    Model(usize),
     /// The statement of the sun, the sky or the ambient light.
     World(&'static str),
 }
@@ -79,6 +81,7 @@ pub fn rows(source: &Source, wanted: &Wanted) -> Vec<Row> {
         builder.by_links();
     } else {
         builder.by_type();
+        builder.models();
         builder.lights();
         builder.player_starts();
         builder.light_of_the_world();
@@ -133,6 +136,16 @@ impl<'a> Builder<'a> {
                 all.push('\n');
             }
             all.push_str(problem);
+        }
+        for model in map.models.iter().filter(|model| model.shape.is_none()) {
+            // Its own row can be closed.
+            if let Some(mover) = model.mover {
+                let all = problems.entry(map.movers[mover].entity).or_default();
+                if !all.is_empty() {
+                    all.push('\n');
+                }
+                all.push_str(&missing(model));
+            }
         }
         let words = wanted.search.split_whitespace();
         let mut builder = Self {
@@ -256,8 +269,12 @@ impl<'a> Builder<'a> {
                 row.is_open = (!shapes.is_empty()).then_some(is_open);
                 self.rows.push(row);
                 for line in shapes.into_iter().filter(|_| is_open) {
+                    let model = map.models.iter().find(|model| model.line == Some(line));
                     let said = lines.get(line - 1).and_then(|text| map_text::kind(text));
-                    let name = format!("{}, line {line}", said.unwrap_or("shape"));
+                    let name = match model {
+                        Some(model) => format!("model {}, line {line}", model.name),
+                        None => format!("{}, line {line}", said.unwrap_or("shape")),
+                    };
                     self.rows.push(Row {
                         key: inside(key, line),
                         depth: 2,
@@ -269,7 +286,7 @@ impl<'a> Builder<'a> {
                         name,
                         is_faint: false,
                         note: String::new(),
-                        problem: None,
+                        problem: model.filter(|m| m.shape.is_none()).map(missing),
                         hint: SHAPE,
                     });
                 }
@@ -311,6 +328,42 @@ impl<'a> Builder<'a> {
             hint: HAS_PLACE,
         });
         self.rows.extend(rows);
+    }
+
+    /// Those of entities are below them.
+    fn models(&mut self) {
+        const TITLE: &str = "Models";
+        let models = self.source.map.models.iter().enumerate();
+        let models = models.filter(|(_, model)| model.mover.is_none());
+        let models = models.filter(|(_, m)| self.is_found(&format!("{TITLE} {}", m.name)));
+        let models: Vec<_> = models.collect();
+        if models.is_empty() {
+            return;
+        }
+        let Some(section) = self.section(Icon::Package, Color32::GRAY, TITLE, models.len()) else {
+            return;
+        };
+        let mut same: HashMap<&str, usize> = HashMap::new();
+        for (i, model) in models {
+            let count = same.entry(&model.name).or_default();
+            *count += 1;
+            let line = model.line.map(|line| format!("line {line}"));
+            let line = line.unwrap_or_default();
+            self.rows.push(Row {
+                key: inside(section, (&model.name, *count)),
+                depth: 1,
+                is_open: None,
+                item: Some(Item::Model(i)),
+                icon: Some(Icon::Package),
+                color: Color32::GRAY,
+                name: model.name.clone(),
+                is_faint: false,
+                label: format!("model {}, {line}", model.name),
+                note: line,
+                problem: model.shape.is_none().then(|| missing(model)),
+                hint: HAS_PLACE,
+            });
+        }
     }
 
     fn lights(&mut self) {
@@ -584,6 +637,37 @@ mod tests {
         let closed = list(&map, ("", false), &|_, _| false);
         assert_eq!(closed.len(), 5, "{closed:?}");
         assert!(closed.iter().all(|row| row.starts_with("+ ")));
+    }
+
+    #[test]
+    fn models_have_a_section_or_are_below_their_entity() {
+        let (types, mut map, text) = known(
+            "model barrel at 1 0 0\nmodel barrel at 2 0 0\nmodel lost at 3 0 0\n\
+             entity door name gate\nmodel barrel at 4 0 0 entity gate\n\
+             model lost at 5 0 0 entity gate",
+        );
+        let shape = map_api::ModelShape {
+            min: glam::Vec3::ZERO,
+            max: glam::Vec3::ONE,
+            opaque: Vec::new(),
+        };
+        let barrels = map.models.iter_mut().filter(|model| model.name == "barrel");
+        barrels.for_each(|model| model.shape = Some(shape.clone().into()));
+        let map = (types, map, text);
+        let all = list(&map, ("", false), &|_, _| true);
+        let expected = [
+            "- door [1]",
+            "  - gate !",
+            "    model barrel, line 7",
+            "    model lost, line 8 !",
+            "- Models [3]",
+            "  barrel [line 3]",
+            "  barrel [line 4]",
+            "  lost [line 5] !",
+        ];
+        assert_eq!(all[..8], expected);
+        let found = list(&map, ("models lost", false), &at_first);
+        assert_eq!(found, ["- Models [1]", "  lost [line 5] !"]);
     }
 
     #[test]

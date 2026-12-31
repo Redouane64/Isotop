@@ -52,6 +52,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](weapon.png)
 
+**`placed-models.png`**: drums in the yard of the test level, which its map places from a file. Players can push the one at the right.
+
+![](placed-models.png)
+
 **`view-script.png`**: a view script of the test level shows the speed of the player at the lower left.
 
 ![](view-script.png)
@@ -229,6 +233,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`editor-textures.png`**: choosing a texture for **Box**, with a larger preview of the one under the pointer.
 
 ![](editor-textures.png)
+
+**`editor-models.png`, `editor-place-model.png`**: choosing a model for the tool **Model**, and the box that shows where the next click puts it.
+
+| | |
+|---|---|
+| ![](editor-models.png) | ![](editor-place-model.png) |
 
 **`editor-assets.png`**: the panel **Assets**, and the tool **Select** with a crate.
 

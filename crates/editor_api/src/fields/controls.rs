@@ -5,7 +5,7 @@
 
 use super::numbers::{is_color, limits, step};
 use super::{Held, REPEAT, REST, Row, Table, repaint_in};
-use crate::choose::material_button;
+use crate::choose::{What, chooser};
 use crate::{Icon, Open};
 use egui::collapsing_header::paint_default_icon;
 use egui::text::CCursorRange;
@@ -14,7 +14,7 @@ use egui::{
     Modifiers, MouseWheelUnit, PopupCloseBehavior, Rect, Response, RichText, Role as Kind,
     ScrollArea, Sense, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use world::{Meaning, Property, Role, Value};
+use world::{Property, Role, Value};
 
 const HEIGHT: f32 = 24.0;
 const GAP: f32 = 4.0;
@@ -239,14 +239,14 @@ impl Table {
             (Value::Text(_), _) if !property.allows.choices.is_empty() => {
                 self.choice(ui, row, &parts[0])
             }
-            (Value::Text(_), _) if property.allows.meaning == Some(Meaning::Material) => {
+            (Value::Text(_), _) if let Some(what) = What::of(property.allows.meaning) => {
                 let mut name = parts[0].clone();
                 let empty = match row.is_mixed {
                     true => MIXED,
                     false => row.automatic.unwrap_or("None"),
                 };
                 let look = (ui.available_width(), empty);
-                let (button, is_new) = material_button(ui, "material", open, &mut name, look);
+                let (button, is_new) = chooser(ui, "picture", open, what, &mut name, look);
                 if is_new {
                     self.choose(ui, row, name);
                     button.request_focus();
