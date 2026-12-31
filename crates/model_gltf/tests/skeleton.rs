@@ -76,7 +76,7 @@ fn a_leg_bends_as_in_blender() {
 /// and a rig that is moved, turned and scaled.
 #[test]
 fn a_plant_bends_as_in_blender() {
-    let file = include_bytes!("../../../examples/showcase/models/plant.glb");
+    let file = include_bytes!("../../../test-files/models/plant.glb");
     let model = assert_as_in_blender(file, include_str!("data/plant.json"), 6);
     let skeleton = model.skeleton.as_ref().unwrap();
     let names: Vec<_> = skeleton.bones.iter().map(|b| b.name.as_str()).collect();

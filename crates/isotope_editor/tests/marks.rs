@@ -9,11 +9,9 @@ use editor::*;
 use editor_api::Thing;
 use game_client::scene::camera;
 use glam::Vec3;
-use map_api::Map;
 use physics_api::PlayerState;
 use render_api::Image;
 use std::fs;
-use std::path::Path;
 
 const AREA: [u8; 3] = [80, 170, 255];
 const SELECTED: [u8; 3] = [255, 135, 50];
@@ -95,35 +93,26 @@ fn around([x, y]: [f32; 2]) -> [usize; 4] {
     [x - 16.0, y - 16.0, x + 16.0, y + 16.0].map(|n| n as usize)
 }
 
-fn example(name: &str) -> (Map, String) {
-    let file = format!("../../examples/{name}/maps/start.map");
-    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
-    (map_text::parse(text.as_bytes()).unwrap(), text)
-}
-
 #[test]
 fn everything_with_a_place_and_no_shape_has_a_mark() {
-    for name in ["test-level", "crossfire"] {
-        let (map, text) = example(name);
-        let marks = editor_api::marks(&map);
-        let mut expected = Vec::new();
-        for (i, line) in text.lines().enumerate() {
-            let has_mark = match line.split_whitespace().next() {
-                Some("light" | "spawn" | "ladder") => true,
-                Some("entity") => line.contains(" origin ") || line.contains(" min "),
-                _ => false,
-            };
-            expected.extend(has_mark.then_some(i + 1));
-        }
-        let mut found: Vec<_> = marks.iter().filter_map(|mark| mark.line).collect();
-        found.sort_unstable();
-        assert_eq!(found, expected, "{name}");
-        let count = |is_it: fn(&Thing) -> bool| marks.iter().filter(|m| is_it(&m.thing)).count();
-        let ladders = text.lines().filter(|line| line.starts_with("ladder "));
-        assert_eq!(count(|t| matches!(t, Thing::Ladder(_))), ladders.count());
-        let suns = text.lines().filter(|line| line.starts_with("sun "));
-        assert_eq!(count(|t| *t == Thing::Sun), suns.count());
+    let map = map_text::parse(ROOM.as_bytes()).unwrap();
+    let marks = editor_api::marks(&map);
+    let mut expected = Vec::new();
+    for (i, line) in ROOM.lines().enumerate() {
+        let has_mark = match line.split_whitespace().next() {
+            Some("light" | "spawn" | "ladder") => true,
+            Some("entity") => line.contains(" origin ") || line.contains(" min "),
+            _ => false,
+        };
+        expected.extend(has_mark.then_some(i + 1));
     }
+    assert_eq!(expected.len(), 6);
+    let mut found: Vec<_> = marks.iter().filter_map(|mark| mark.line).collect();
+    found.sort_unstable();
+    assert_eq!(found, expected);
+    let count = |is_it: fn(&Thing) -> bool| marks.iter().filter(|m| is_it(&m.thing)).count();
+    assert_eq!(count(|t| matches!(t, Thing::Ladder(_))), 1);
+    assert_eq!(count(|t| *t == Thing::Sun), 1);
 }
 
 #[test]

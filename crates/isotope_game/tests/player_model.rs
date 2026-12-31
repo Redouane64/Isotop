@@ -19,7 +19,7 @@ type Files = &'static [(&'static str, &'static [u8])];
 
 const PERSON: Files = &[(
     "models/player.glb",
-    include_bytes!("../../../examples/test-level/models/player.glb"),
+    include_bytes!("../../../test-files/models/player.glb"),
 )];
 
 /// The left half lies in the dark, below a roof. A ladder leads up a wall.

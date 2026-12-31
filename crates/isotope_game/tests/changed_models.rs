@@ -29,7 +29,7 @@ const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as 
 /// A busy computer can be this late.
 const LATE: Duration = Duration::from_secs(20);
 
-const LEVEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/test-level");
+const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
 
 const YARD: &str = "isotope-map 1
 ambient 255 255 255
@@ -57,9 +57,9 @@ impl Project {
         std::fs::remove_file(self.0.join(name)).unwrap();
     }
 
-    /// From the example.
+    /// From `test-files`.
     fn copy(&self, name: &str) {
-        self.write(name, std::fs::read(Path::new(LEVEL).join(name)).unwrap());
+        self.write(name, std::fs::read(Path::new(FILES).join(name)).unwrap());
     }
 
     fn assets(&self) -> Assets {
@@ -79,11 +79,11 @@ fn assets_in(folder: &Path) -> Assets {
     Assets::new(vec![Box::new(folder)], importers, None)
 }
 
-/// The player of the example, half as high and all in one color. It has only the first
+/// The default player, half as high and all in one color. It has only the first
 /// three of its bones, and of its animations only one.
 fn small(color: [u8; 4]) -> Vec<u8> {
-    let example = assets_in(Path::new(LEVEL));
-    let mut model = Model::clone(&example.load("models/player.glb").get());
+    let files = assets_in(Path::new(FILES));
+    let mut model = Model::clone(&files.load("models/player.glb").get());
     let skeleton = model.skeleton.as_mut().unwrap();
     skeleton.bones.truncate(3);
     skeleton.attachments.clear();
@@ -133,9 +133,14 @@ impl Window for NoWindow {
 #[test]
 fn someone_who_plays_sees_each_new_model() {
     let project = Project::new("play");
-    let settings = std::fs::read_to_string(Path::new(LEVEL).join("isotope.toml")).unwrap();
-    let cameras = "[\"first_person\", \"follow\", \"shoulder\"]";
-    project.write("isotope.toml", settings.replace(cameras, "[\"follow\"]"));
+    let settings = "format = 1
+name = \"Play\"
+version = \"1.0.0\"
+author = \"Ada\"
+license = \"MIT\"
+start_map = \"maps/start.map\"
+cameras = [\"follow\"]";
+    project.write("isotope.toml", settings);
     std::fs::create_dir(project.0.join("maps")).unwrap();
     let map = YARD.replace("\nentity giver", "");
     project.write("maps/start.map", map);

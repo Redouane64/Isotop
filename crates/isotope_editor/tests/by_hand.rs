@@ -26,6 +26,26 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const ROOM: &str = include_str!("../../content/maps/room.map");
+const STARTER: &str = include_str!("../../project/starter/start.map");
+/// Every kind of shape and thing.
+const MIXED: &str = "isotope-map 1
+ambient 90 90 90
+sky brightness 0.5
+sun direction 1 2 -3
+spawn at 6 -4 0  facing 90
+light at 4 4 3  color 255 255 255  brightness 1  radius 12
+box min -8 -8 -0.2  max 8 8 0.0  texture ground  on +z wall  tile-on +z 1.50
+box min -1 -1 0  max 1 1 1  texture metal  turn 0  shift 0.250 0
+wedge min 2 0 0  max 4 2 1  rises +x  texture wall  on slope metal
+cylinder min -6 1 0  max -5 2 3  texture wall  sides 24  top 0.7
+arch min -4 5 -1.5  max 4 9 1.5  texture wall  along x  from 0 to 180  thickness 0.3
+sphere min -1 -4 0  max 0.5 -2.5 1.5  texture metal  sides 8
+hull at -3 -4 0  at -1.5 -4 0  at -2 -3 0  at -2.5 -3.6 0.9  texture ground
+ladder min 5 0 0  max 5.25 0.8 3  facing 0
+water min 5 3 0  max 7 5 0.5  texture ground
+entity door  name hall  move \"0 0 2\"
+box min 1 6 0  max 2 6.2 2  texture metal  entity hall
+";
 
 /// Slow computers can take this long for a step.
 const LATE: Duration = Duration::from_secs(120);
@@ -705,22 +725,10 @@ fn untidy(text: &str) -> String {
 
 #[test]
 fn a_map_that_was_only_looked_at_stays_as_it_is() {
-    let top = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    let mut maps = vec![top.join("crates/project/starter/start.map")];
-    let folders = fs::read_dir(top.join("examples")).unwrap();
-    let folders = folders.map(|folder| folder.unwrap().path().join("maps"));
-    for folder in folders.chain([top.join("crates/content/maps")]) {
-        let files = fs::read_dir(folder)
-            .unwrap()
-            .map(|file| file.unwrap().path());
-        maps.extend(files.filter(|file| file.extension().is_some_and(|end| end == "map")));
-    }
-    assert!(maps.len() > 8, "{maps:?}");
-    for map in maps {
-        let text = fs::read_to_string(&map).unwrap();
-        let text = untidy(&text);
+    for (name, text) in [("starter", STARTER), ("room", ROOM), ("mixed", MIXED)] {
+        println!("{name}");
+        let text = untidy(text);
         let project = Project::with_map("look", &text);
-        println!("{map:?}");
         look_at(&project, &text);
         assert!(project.map() == text, "changed when the window closed");
     }
