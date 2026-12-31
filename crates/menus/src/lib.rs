@@ -14,6 +14,7 @@ mod style;
 
 pub use check::{Needed, check};
 pub use file::Menu;
+pub use settings::{Setting, Value};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -52,36 +53,6 @@ pub struct State {
     pub is_playing: bool,
     /// Nobody else is in it.
     pub is_alone: bool,
-}
-
-/// The value of a setting, and which others it can have. This decides how it looks.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Setting {
-    Switch(bool),
-    /// `step` is above 0. Each press of a key changes the value by it.
-    Number {
-        value: f64,
-        min: f64,
-        max: f64,
-        step: f64,
-    },
-    Choice {
-        value: String,
-        /// The values, each with what the person reads.
-        choices: Vec<(String, String)>,
-    },
-    Text {
-        value: String,
-        max_chars: usize,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Value {
-    Switch(bool),
-    Number(f64),
-    /// Also one of the choices.
-    Text(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

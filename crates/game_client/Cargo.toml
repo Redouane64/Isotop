@@ -28,6 +28,7 @@ platform_api.workspace = true
 project.workspace = true
 render_api.workspace = true
 serde.workspace = true
+settings.workspace = true
 tracing.workspace = true
 ui.workspace = true
 view_scripts.workspace = true

@@ -100,7 +100,7 @@ Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
 | `"picture"` | A file in the folder `textures` | `picture`, and `height` if it should not be as wide as the panel |
 | `"space"` | Nothing | `height` |
 | `"button"` | A button | `text`, [`does`](#what-buttons-do), and maybe a question |
-| `"setting"` | A setting of the game and its value | `text`, `setting` |
+| `"setting"` | A [setting](settings.md) and its value | `text`, `setting` |
 | `"key"` | An action and its key. Choosing it lets people press another key. | `action`; `text` instead of the name of the action; `waiting`, shown until a key is pressed, otherwise `...` |
 | `"saves"` | The saved games | [`does`](#saved-games), and maybe a question; `empty`, a text for when there are none |
 | `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
@@ -127,6 +127,7 @@ How a setting looks depends on what it is. One that is on or off has a box. A nu
 | `delete NAME` | Deletes a saved game |
 | `press ACTION` | Presses the key of an action once |
 | `reset controls`, `reset settings` | Gives all keys or settings the values that the game chose |
+| `keep settings` | Keeps a setting that is [only being tried out](settings.md#settings-that-are-tried-out-first) |
 
 To make people confirm, add `asks` with the question, and `yes` and `no` with the two answers. `no` has the focus at first.
 

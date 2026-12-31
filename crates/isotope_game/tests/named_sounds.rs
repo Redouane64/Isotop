@@ -161,8 +161,7 @@ fn play_with(
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(Recorder(recording.clone())),
         music: registry.take().unwrap(),
-        mouse_sensitivity: 1.0,
-        use_hint: true,
+        settings: Default::default(),
         load_view_scripts: Box::new(move |_| view_scripts.take()),
         cameras: Default::default(),
     })

@@ -201,8 +201,7 @@ fn listen_through(
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(Recorder(recording.clone())),
         music: Default::default(),
-        mouse_sensitivity: 1.0,
-        use_hint: true,
+        settings: Default::default(),
         load_view_scripts: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
@@ -228,7 +227,8 @@ fn listen_through(
         button: MouseButton::Left,
         pressed: true,
     };
-    let dx = -turn.to_degrees() / 0.022;
+    // At the usual sensitivity.
+    let dx = -turn.to_degrees() / 0.022 / 3.0;
     let platform = Scripted {
         frame_time: TICK * ticks,
         frames: 420 / ticks,

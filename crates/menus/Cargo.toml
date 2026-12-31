@@ -17,6 +17,7 @@ render_api.workspace = true
 requests.workspace = true
 serde.workspace = true
 serde_spanned.workspace = true
+settings.workspace = true
 tracing.workspace = true
 ui.workspace = true
 

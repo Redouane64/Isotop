@@ -128,7 +128,7 @@ pub const SETTINGS: Target = Target {
         vec![
             PROJECT.into(),
             SMALL.into(),
-            "mouse_sensitivity = 5\n".into(),
+            "mouse_sensitivity = 5\ntext_size = 2\nlanguage = \"de\"\n[volume]\nall = 0.5\n".into(),
             "renderer = \"soft\"\n".into(),
             LAST_VIEW.into(),
             LOCK.into(),

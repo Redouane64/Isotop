@@ -106,15 +106,14 @@ impl Window for Desktop {
         self.window.set_cursor_visible(!captured);
         self.captured = captured;
     }
-}
 
-impl Desktop {
-    fn toggle_fullscreen(&self) {
-        let fullscreen = match self.window.fullscreen() {
-            Some(_) => None,
-            None => Some(Fullscreen::Borderless(None)),
-        };
+    fn set_full_screen(&mut self, is_on: bool) {
+        let fullscreen = is_on.then_some(Fullscreen::Borderless(None));
         self.window.set_fullscreen(fullscreen);
+    }
+
+    fn is_full_screen(&self) -> bool {
+        self.window.fullscreen().is_some()
     }
 }
 
@@ -223,10 +222,10 @@ impl ApplicationHandler for Runner<'_> {
                     self.held_before_focus.remove(&code);
                 }
                 if pressed && toggles_fullscreen(self.modifiers, code) {
-                    if let Some(window) = &self.window
+                    if let Some(window) = &mut self.window
                         && !self.held_before_focus.contains(&code)
                     {
-                        window.toggle_fullscreen();
+                        window.set_full_screen(!window.is_full_screen());
                     }
                     return;
                 }

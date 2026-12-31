@@ -39,12 +39,14 @@ pub enum Request {
     /// Gives all keys, or all settings, the values that the game chose.
     ResetControls,
     ResetSettings,
+    /// Keeps the setting that is only being tried out.
+    KeepSettings,
 }
 
 impl Request {
     pub const EXPECTED: &str = "`open MENU`, `back`, `close`, `play`, `play maps/NAME.map`, \
         `join ADDRESS`, `leave`, `quit`, `save NAME`, `load`, `load NAME`, `delete NAME`, \
-        `press ACTION`, `reset controls` or `reset settings`";
+        `press ACTION`, `reset controls`, `reset settings` or `keep settings`";
 }
 
 /// It is none of the requests.
@@ -91,6 +93,7 @@ impl FromStr for Request {
             ("press", Some(action)) => Self::Press(checked(action)?),
             ("reset", Some("controls")) => Self::ResetControls,
             ("reset", Some("settings")) => Self::ResetSettings,
+            ("keep", Some("settings")) => Self::KeepSettings,
             _ => return Err(Unknown),
         })
     }
@@ -114,6 +117,7 @@ impl fmt::Display for Request {
             Self::Press(action) => write!(f, "press {}", &**action),
             Self::ResetControls => write!(f, "reset controls"),
             Self::ResetSettings => write!(f, "reset settings"),
+            Self::KeepSettings => write!(f, "keep settings"),
         }
     }
 }
@@ -144,7 +148,8 @@ mod tests {
     #[test]
     fn a_request_reads_as_it_is_written() {
         let texts = "open main,back,close,play,play maps/start.map,join [::1]:27500#ab,leave,quit,\
-            save quick,load,load quick,delete quick,press open-map,reset controls,reset settings";
+            save quick,load,load quick,delete quick,press open-map,reset controls,reset settings,\
+            keep settings";
         for text in texts.split(',') {
             let request: Request = text.parse().unwrap();
             assert_eq!(request.to_string(), text);
@@ -167,6 +172,8 @@ mod tests {
             "save",
             "save A",
             "reset",
+            "keep",
+            "keep controls",
             "Quit",
             " quit",
         ] {

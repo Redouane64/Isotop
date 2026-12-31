@@ -70,6 +70,7 @@ png.workspace = true
 render_api.workspace = true
 render_soft.workspace = true
 script_luau.workspace = true
+settings.workspace = true
 view_scripts.workspace = true
 weapons.workspace = true
 world.workspace = true

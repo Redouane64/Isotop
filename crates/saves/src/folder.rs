@@ -3,10 +3,8 @@
 
 use std::cmp::Reverse;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use project::{Line, ShortName};
 
@@ -14,7 +12,7 @@ use crate::file::{self, MAX_INFO};
 use crate::{Error, Info, MAX_BYTES, MAX_FILES, Save};
 
 const ENDING: &str = ".save";
-/// Of files that are still being written.
+/// Of files that [`project::write_safely`] is still writing.
 const NEW: &str = ".new";
 
 /// The saved games of one project. It need not exist before the first one.
@@ -103,19 +101,8 @@ impl Folder {
             return Err(Error::Refused(message));
         }
 
-        // Where locks don't work, two programs can get here at once.
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let (process, count) = (process::id(), COUNT.fetch_add(1, Relaxed));
-        let new = format!(".{}-{process}-{count}{NEW}", &**name);
-        let new = self.path.join(new);
-        let written = write_new(&new, &bytes).and_then(|()| fs::rename(&new, self.file(name)));
-        if let Err(error) = written {
-            let _ = fs::remove_file(&new);
-            return Err(fail(error));
-        }
-        // On Linux and macOS, only this puts the new name on the disk. Windows can't.
-        let _ = File::open(&self.path).and_then(|folder| folder.sync_all());
-        Ok(())
+        let file = format!("{}{ENDING}", &**name);
+        project::write_safely(&self.path, &file, &bytes).map_err(fail)
     }
 
     pub fn delete(&self, name: &ShortName) -> Result<(), Error> {
@@ -183,13 +170,6 @@ fn read_up_to(file: File, max: usize) -> Result<Vec<u8>, Error> {
     let read = file.take(max as u64).read_to_end(&mut bytes);
     read.map_err(|error| reason("read", &error))?;
     Ok(bytes)
-}
-
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    file.write_all(bytes)?;
-    // Otherwise the new name could reach the disk before the contents.
-    file.sync_all()
 }
 
 /// The system's own message can hold more than the kind says, such as a path.

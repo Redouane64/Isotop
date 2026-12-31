@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
 use crate::values::{
-    FolderName, Line, MapPath, ModelPath, Number, ShortName, Version, number_within,
+    FolderName, Line, MapPath, ModelPath, Number, ShortName, ShortText, Version, number_within,
 };
 use crate::{Error, in_file, revision};
 
@@ -229,6 +229,16 @@ pub struct PlayerSettings {
     /// On the scale that Half-Life uses.
     #[serde(deserialize_with = "sensitivity")]
     pub mouse_sensitivity: f64,
+    /// Moving the mouse up looks down.
+    pub invert_mouse: bool,
+    /// How much larger texts and buttons are than the system asks for.
+    #[serde(deserialize_with = "text_size")]
+    pub text_size: f64,
+    /// From the top of the picture to the bottom, in degrees.
+    #[serde(deserialize_with = "field_of_view")]
+    pub field_of_view: f64,
+    /// A name that the translations of a game have. Empty if the game should choose.
+    pub language: ShortText,
     /// Shows the use key below the crosshair when it reaches something.
     pub use_hint: bool,
     pub volume: Volume,
@@ -238,6 +248,9 @@ pub struct PlayerSettings {
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Volume {
+    /// Changes all of the others.
+    #[serde(deserialize_with = "volume")]
+    pub all: f64,
     /// Everything in the world.
     #[serde(deserialize_with = "volume")]
     pub effects: f64,
@@ -251,6 +264,7 @@ pub struct Volume {
 impl Default for Volume {
     fn default() -> Self {
         Self {
+            all: 1.0,
             effects: 1.0,
             music: 0.5,
             interface: 1.0,
@@ -262,6 +276,10 @@ impl Default for PlayerSettings {
     fn default() -> Self {
         Self {
             mouse_sensitivity: 3.0,
+            invert_mouse: false,
+            text_size: 1.0,
+            field_of_view: 69.0,
+            language: ShortText::new("").expect("it may be empty"),
             use_hint: true,
             volume: Volume::default(),
         }
@@ -280,6 +298,14 @@ fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Err
     number_within(deserializer, 0.1..=20.0)
 }
 
+fn text_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    number_within(deserializer, 0.75..=2.0)
+}
+
+fn field_of_view<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    number_within(deserializer, 50.0..=90.0)
+}
+
 /// What suits one computer. These may come to name programs to run, so they are
 /// never read from a project, which could come from a stranger.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
@@ -287,6 +313,7 @@ fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Err
 pub struct MachineSettings {
     /// The only renderer to use. Otherwise it is the first that works.
     pub renderer: Option<Line>,
+    pub full_screen: bool,
 }
 
 impl SettingsFile for MachineSettings {
@@ -396,7 +423,7 @@ pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
 }
 
 /// The line that holds the byte at this position.
-pub(crate) fn line_at(bytes: &[u8], position: usize) -> usize {
+pub fn line_at(bytes: &[u8], position: usize) -> usize {
     let before = &bytes[..position.min(bytes.len())];
     1 + before.iter().filter(|b| **b == b'\n').count()
 }

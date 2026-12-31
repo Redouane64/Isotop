@@ -26,5 +26,7 @@ physics_api.workspace = true
 project.workspace = true
 render_api.workspace = true
 script_api.workspace = true
+settings.workspace = true
+tracing.workspace = true
 view_scripts.workspace = true
 world.workspace = true

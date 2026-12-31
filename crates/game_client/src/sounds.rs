@@ -149,6 +149,11 @@ impl Sounds {
         self.heard.clear();
     }
 
+    /// From 0 to 1.
+    pub fn set_volume(&mut self, group: Group, volume: f32) {
+        self.audio.set_volume(group, volume);
+    }
+
     /// The use key was pressed. Only the server knows whether something reacts.
     pub fn use_key(&mut self) -> Result<(), AudioError> {
         self.audio.play(&Play {

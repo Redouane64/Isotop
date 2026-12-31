@@ -72,6 +72,24 @@ impl Rule for LineRule {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ShortTextRule;
+/// What a player types into a setting. It can be empty, and a space can be where the
+/// next word follows.
+pub type ShortText = Checked<ShortTextRule>;
+
+impl ShortText {
+    pub const MAX_CHARS: usize = 100;
+}
+
+impl Rule for ShortTextRule {
+    const EXPECTED: &str = "one line of up to 100 characters";
+
+    fn allows(text: &str) -> bool {
+        text.chars().count() <= ShortText::MAX_CHARS && !text.chars().any(char::is_control)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct VersionRule;
 pub type Version = Checked<VersionRule>;
 

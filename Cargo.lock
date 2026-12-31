@@ -1167,6 +1167,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "settings",
  "sha2",
  "shape_tools",
  "sound_wav",
@@ -1201,6 +1202,7 @@ dependencies = [
  "project",
  "render_api",
  "serde",
+ "settings",
  "tracing",
  "ui",
  "view_scripts",
@@ -1289,6 +1291,8 @@ dependencies = [
  "project",
  "render_api",
  "script_api",
+ "settings",
+ "tracing",
  "view_scripts",
  "world",
 ]
@@ -1703,6 +1707,7 @@ dependencies = [
  "render_soft",
  "script_api",
  "script_luau",
+ "settings",
  "sound_wav",
  "texture_png",
  "tracing",
@@ -2094,6 +2099,7 @@ dependencies = [
  "requests",
  "serde",
  "serde_spanned",
+ "settings",
  "tracing",
  "ui",
 ]
@@ -3390,6 +3396,18 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
+]
+
+[[package]]
+name = "settings"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "project",
+ "serde",
+ "serde_spanned",
+ "toml_edit",
+ "tracing",
 ]
 
 [[package]]

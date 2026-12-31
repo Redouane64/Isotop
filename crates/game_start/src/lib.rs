@@ -5,7 +5,7 @@
 //! editor to try out a map.
 
 use assets::Assets;
-use audio_api::{Audio, Group};
+use audio_api::Audio;
 use camera_api::{Cameras, FIRST_PERSON};
 use content::Maps;
 use game_client::{Client, Companion, LoadMap};
@@ -15,9 +15,9 @@ use hitboxes::Body;
 use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
-use project::{MachineSettings, PlayerSettings};
-use render_api::{Info, Renderers};
+use render_api::{Info, RenderError, Renderer, Renderers, Target};
 use script_api::Languages;
+use settings::Settings;
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
@@ -39,9 +39,9 @@ pub struct Options {
     pub maps: Maps,
     /// The map to play alone, instead of the one that opens first.
     pub map: Option<String>,
-    /// Use only this renderer.
+    /// Use only this renderer, whatever the settings say.
     pub renderer: Option<String>,
-    pub player: PlayerSettings,
+    pub settings: Settings,
     /// Someone tries out a map: they look around at once, and Escape ends the game
     /// once the mouse is free.
     pub is_trial: bool,
@@ -60,21 +60,36 @@ pub struct Place {
 }
 
 impl Options {
-    /// With the settings of the player and this computer.
+    /// With the settings of the game, the player and this computer.
     pub fn with_settings(maps: Maps) -> Result<Self, project::Error> {
         let user_folder = project::user_folder();
-        let (player, machine) = match &user_folder {
-            Some(folder) => (project::load(folder)?, project::load(folder)?),
-            None => (PlayerSettings::default(), MachineSettings::default()),
-        };
+        let settings = Settings::open(user_folder.as_deref(), maps.project.as_ref())?;
         Ok(Self {
             user_folder,
             maps,
-            renderer: machine.renderer.map(|name| name.to_string()),
-            player,
+            settings,
             ..Self::default()
         })
     }
+}
+
+/// `named` is the only one that may be used. One from the settings gives way to the first
+/// that works, because the player could not change it without a picture.
+fn open_renderer(
+    renderers: &Renderers,
+    named: Option<&str>,
+    chosen: Option<&str>,
+    target: Target,
+) -> Result<Box<dyn Renderer>, RenderError> {
+    if let (None, Some(chosen)) = (named, chosen) {
+        match renderers.open(Some(chosen), target.clone()) {
+            Ok(renderer) => return Ok(renderer),
+            Err(error) => {
+                tracing::warn!(renderer = chosen, %error, "the chosen renderer does not work");
+            }
+        }
+    }
+    renderers.open(named, target)
 }
 
 /// Prepares the client and starts what the options ask for. `on_renderer` runs when the
@@ -98,15 +113,10 @@ pub fn prepare(
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
-    let mut audio: Box<dyn Audio> = registry.take()?;
-    let volume = options.player.volume;
-    for (group, volume) in [
-        (Group::Effects, volume.effects),
-        (Group::Music, volume.music),
-        (Group::Interface, volume.interface),
-    ] {
-        audio.set_volume(group, volume as f32);
-    }
+    let audio: Box<dyn Audio> = registry.take()?;
+    let mut settings = options.settings;
+    settings.offer_renderers(renderers.0.iter().map(|backend| backend.name));
+    let chosen = settings.renderer();
     let mut assets = options.maps.assets(registry.take().unwrap_or_default());
     if options.maps.project.is_some() {
         assets.watch()?;
@@ -124,14 +134,14 @@ pub fn prepare(
         }),
         assets,
         open_renderer: Box::new(move |target| {
-            let renderer = renderers.open(options.renderer.as_deref(), target)?;
+            let named = options.renderer.as_deref();
+            let renderer = open_renderer(&renderers, named, chosen.as_deref(), target)?;
             on_renderer(renderer.info());
             Ok(renderer)
         }),
         audio,
         music: registry.take().unwrap_or_default(),
-        mouse_sensitivity: options.player.mouse_sensitivity as f32,
-        use_hint: options.player.use_hint,
+        settings,
         cameras,
     })?;
     if options.is_trial {

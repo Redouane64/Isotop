@@ -329,6 +329,12 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("project::Project::read_map", "leaves the map to map_text"),
     (
+        "project::Project::read_own",
+        "leaves the file to whoever asks for it",
+    ),
+    ("project::settings::line_at", "counts lines"),
+    ("project::write::write_safely", "writes our own files"),
+    (
         "project::Project::read_folder",
         "leaves the files to game_scripts::register and weapons::Weapon::read",
     ),

@@ -372,8 +372,7 @@ impl Played {
             open_renderer: Box::new(render_soft::BACKEND.create),
             audio: Box::new(audio_silent::Silent::default()),
             music: Default::default(),
-            mouse_sensitivity: 1.0,
-            use_hint: true,
+            settings: Default::default(),
             load_view_scripts: Box::new(|_| Default::default()),
             cameras,
         })
@@ -430,7 +429,8 @@ impl Played {
 
     /// Moves the mouse until this place is under the crosshair.
     fn look_at(&mut self, place: Vec3) {
-        const STEP: f64 = 0.022 * std::f64::consts::PI / 180.0;
+        // At the usual sensitivity.
+        const STEP: f64 = 3.0 * 0.022 * std::f64::consts::PI / 180.0;
         for _ in 0..40 {
             let camera = *self.client.placement().unwrap();
             let way = place - camera.position;
