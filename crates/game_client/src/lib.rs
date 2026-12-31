@@ -63,6 +63,7 @@ const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
 const USE_KEY: Key = Key::Letter('E');
+const RELOAD_KEY: Key = Key::Letter('R');
 /// Chooses the next camera.
 const CAMERA_KEY: Key = Key::Letter('V');
 const RUN: i8 = 127;
@@ -217,8 +218,10 @@ impl Client {
             duck: held(Key::Control),
             use_key: held(USE_KEY),
             fire: self.scene.is_some() && self.fires,
+            reload: held(RELOAD_KEY),
         };
-        match self.aim().filter(|_| command.use_key) {
+        let aims = command.use_key || command.fire && self.session.weapon().is_some();
+        match self.aim().filter(|_| aims) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
         }

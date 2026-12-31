@@ -15,7 +15,8 @@
 //! them with a key: see [`World::take_press`] and [`World::take_release`]. Logic
 //! can look around with [`World::trace`] and make itself heard with
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
-//! [`World::write`] leaves a text on their screens, such as a score.
+//! [`World::write`] leaves a text on their screens, such as a score. [`World::arm`]
+//! gives them a weapon.
 //!
 //! ```
 //! use std::time::Duration;
@@ -56,6 +57,7 @@ mod trace;
 mod types;
 mod using;
 mod value;
+mod weapons;
 mod world;
 
 pub use body::Body;
@@ -72,4 +74,5 @@ pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use trace::{SharedPhysics, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
+pub use weapons::PlayerHit;
 pub use world::{MAX_ENTITIES, MAX_PUSH, World};

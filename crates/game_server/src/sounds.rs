@@ -4,7 +4,7 @@
 use game_shared::protocol::Played;
 use glam::Vec3;
 use std::collections::VecDeque;
-use world::{MAX_SOUNDS, World};
+use world::{MAX_SOUNDS, Sound, World};
 
 /// Ticks for which packets repeat that something can be heard.
 pub const REPEATED: u32 = 20;
@@ -25,6 +25,17 @@ impl Sounds {
                 sound: sound.clone(),
             });
         }
+    }
+
+    /// Something that the world did not start, in the tick of the last step.
+    pub fn add(&mut self, tick: u32, sound: Sound) {
+        let same = self.0.iter().take_while(|played| played.tick == tick);
+        let number = same.count() as u8;
+        self.0.push_front(Played {
+            tick,
+            number,
+            sound,
+        });
     }
 
     /// What to tell someone with their ears here.

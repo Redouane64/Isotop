@@ -18,7 +18,9 @@ use modules::Registry;
 use project::Workspace;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Instant;
+use weapons::Weapon;
 use world::{EntityTypes, World};
 
 pub fn commands() -> [Command; 5] {
@@ -69,7 +71,8 @@ pub struct Loaded {
     pub physics: physics_api::Backend,
     pub assets: Assets,
     pub entity_types: EntityTypes,
-    /// The scripts that were left out.
+    pub weapons: BTreeMap<String, Weapon>,
+    /// The scripts and weapons that were left out.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
 }
@@ -107,7 +110,9 @@ pub fn load(
     let (map, checksum) = loaded?;
     // A program may have no importers.
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let (entity_types, mistakes) = maps.entity_types(&mut registry);
+    let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
+    let (weapons, more) = maps.weapons();
+    mistakes.extend(more);
     Ok(Loaded {
         file,
         name,
@@ -116,6 +121,7 @@ pub fn load(
         physics,
         assets: assets.map_err(Error::failed)?,
         entity_types,
+        weapons,
         mistakes,
         registry,
     })

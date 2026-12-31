@@ -513,6 +513,7 @@ dependencies = [
  "script_api",
  "script_toy",
  "tracing",
+ "weapons",
  "world",
 ]
 
@@ -1109,6 +1110,7 @@ dependencies = [
  "serde",
  "tracing",
  "ui",
+ "weapons",
  "world",
 ]
 
@@ -1155,6 +1157,7 @@ dependencies = [
  "siphasher",
  "tracing",
  "tracing-subscriber",
+ "weapons",
  "world",
 ]
 
@@ -1168,6 +1171,7 @@ dependencies = [
  "net_api",
  "physics_api",
  "siphasher",
+ "weapons",
  "world",
 ]
 
@@ -1489,6 +1493,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_egui",
+ "weapons",
  "world",
 ]
 

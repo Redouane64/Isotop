@@ -58,6 +58,8 @@ pub enum Error {
     TooManyEntities,
     /// Entities start each other so often that the rest has to be left out.
     TooManyActivations,
+    /// The project has no such weapon.
+    UnknownWeapon(String),
     /// Bytes for [`World::restore`](crate::World::restore) are not what a world saved.
     BadSave(&'static str),
     /// The logic of an entity gave up, for a reason of its own.
@@ -87,6 +89,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::UnknownType(name) => write!(f, "there is no entity type {}", Quoted(name)),
+            Self::UnknownWeapon(name) => write!(f, "there is no weapon {}", Quoted(name)),
             Self::UnknownProperty {
                 type_name,
                 property,

@@ -32,6 +32,7 @@ const STILL: Command = Command {
     duck: false,
     use_key: false,
     fire: false,
+    reload: false,
 };
 
 fn load_map() -> LoadMap {

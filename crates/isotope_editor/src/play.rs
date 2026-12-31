@@ -45,6 +45,7 @@ fn stand_still() -> Vec<Move> {
         duck: false,
         use_key: false,
         fire: false,
+        reload: false,
     }]
 }
 
@@ -79,9 +80,13 @@ pub struct Move {
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
     use_key: bool,
-    /// Holds the left mouse button, which throws what the player carries.
+    /// Holds the left mouse button, which throws what the player carries, or else
+    /// fires their weapon.
     #[serde(default)]
     fire: bool,
+    /// Holds the key to reload the weapon.
+    #[serde(default)]
+    reload: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -159,6 +164,7 @@ impl Game {
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
+        server.set_weapons(std::mem::take(&mut loaded.weapons));
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
@@ -204,6 +210,7 @@ impl Game {
             duck: held.duck,
             use_key: held.use_key,
             fire: held.fire,
+            reload: held.reload,
         };
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;

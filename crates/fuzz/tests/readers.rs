@@ -197,8 +197,8 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("project::Project::read_map", "leaves the map to map_text"),
     (
-        "project::Project::read_scripts",
-        "leaves the scripts to game_scripts::register",
+        "project::Project::read_folder",
+        "leaves the files to game_scripts::register and weapons::Weapon::read",
     ),
     (
         "map_build::file::light",

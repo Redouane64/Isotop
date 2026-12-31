@@ -63,6 +63,7 @@ serde_json.workspace = true
 texture_png.workspace = true
 ui.workspace = true
 ui_egui.workspace = true
+weapons.workspace = true
 tracing.workspace = true
 world.workspace = true
 
