@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! The line of a map that makes a shape. Whatever does not change in it stays as
+//! it was written, also spaces and comments.
+
+use glam::{DVec3, Vec3};
+use std::ops::Range;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Name {
+    Min,
+    Max,
+    At,
+}
+
+/// What has one word after it, and matters to a tool.
+const VALUES: [&str; 10] = [
+    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops",
+];
+
+pub struct ShapeLine<'a> {
+    pub text: &'a str,
+    /// Such as `box`.
+    pub kind: &'a str,
+    /// Where each point of the shape is written.
+    points: Vec<(Name, [Range<usize>; 3], DVec3)>,
+    /// Those of `VALUES` that are there, and where the word after each is.
+    values: Vec<(&'a str, Range<usize>)>,
+    /// Where the last word ends, before a comment.
+    end: usize,
+    /// Where the name of its texture is written.
+    texture: Option<Range<usize>>,
+    sides: Vec<SidePaint>,
+}
+
+/// Something like `on +x bricks`.
+struct SidePaint {
+    /// All of it, with the spaces before it.
+    whole: Range<usize>,
+    side: Range<usize>,
+    texture: Range<usize>,
+}
+
+/// Other text for a part of the line.
+pub type Edit = (Range<usize>, String);
+
+impl<'a> ShapeLine<'a> {
+    /// None if a point has no three numbers. Checks nothing else, because only a
+    /// line that the map format accepted belongs to a shape.
+    pub fn new(text: &'a str) -> Option<Self> {
+        let mut words = Words {
+            text: without_comment(text),
+            at: 0,
+        };
+        let kind = &text[words.next()?];
+        let (mut points, mut values) = (Vec::new(), Vec::new());
+        let (mut texture, mut sides) = (None, Vec::new());
+        loop {
+            let start = words.at;
+            let Some(word) = words.next() else {
+                break;
+            };
+            let name = match &text[word] {
+                "min" => Name::Min,
+                "max" => Name::Max,
+                "at" => Name::At,
+                other => {
+                    match other {
+                        // Their names can be any word, also `min`.
+                        "texture" => texture = words.next(),
+                        "on" => {
+                            if let (Some(side), Some(texture)) = (words.next(), words.next()) {
+                                sides.push(SidePaint {
+                                    whole: start..texture.end,
+                                    side,
+                                    texture,
+                                });
+                            }
+                        }
+                        "entity" => words.skip_name(),
+                        _ if VALUES.contains(&other) => values.push((other, words.next()?)),
+                        _ => {}
+                    }
+                    continue;
+                }
+            };
+            let places = [words.next()?, words.next()?, words.next()?];
+            let mut point = DVec3::ZERO;
+            for (axis, place) in places.iter().enumerate() {
+                let number = text[place.clone()].parse().ok();
+                point[axis] = number.filter(|n: &f64| n.is_finite())?;
+            }
+            points.push((name, places, point));
+        }
+        Some(Self {
+            text,
+            kind,
+            points,
+            end: words.text.trim_end().len(),
+            values,
+            texture,
+            sides,
+        })
+    }
+
+    pub fn without_comment(&self) -> &'a str {
+        &self.text[..self.end]
+    }
+
+    /// The word after a name. The last one counts.
+    pub fn value(&self, name: &str) -> Option<&'a str> {
+        let mut values = self.values.iter().rev();
+        let (_, place) = values.find(|(other, _)| *other == name)?;
+        Some(&self.text[place.clone()])
+    }
+
+    /// The same as a number. None if it is something else.
+    pub fn number(&self, name: &str, default: f64) -> Option<f64> {
+        let number = self.value(name).map_or(Some(default), |n| n.parse().ok());
+        number.filter(|n| n.is_finite())
+    }
+
+    /// Whether it has another angle than its box.
+    pub fn is_turned(&self) -> bool {
+        let is_turned = |name| self.number(name, 0.0) != Some(0.0);
+        ["turn", "pitch", "roll"].into_iter().any(is_turned)
+    }
+
+    /// Adds the value if it is not there yet.
+    pub fn set(&self, name: &str, value: &str) -> Vec<Edit> {
+        let same = self.values.iter().filter(|(other, _)| *other == name);
+        let edits: Vec<_> = same
+            .map(|(_, place)| (place.clone(), value.into()))
+            .collect();
+        match edits.is_empty() {
+            true => vec![(self.end..self.end, format!("  {name} {value}"))],
+            false => edits,
+        }
+    }
+
+    /// The box given by `min` and `max`. None if the shape has none, or is turned
+    /// in it.
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        let (min, max) = self.corners().filter(|_| !self.is_turned())?;
+        Some((min.as_vec3(), max.as_vec3()))
+    }
+
+    /// What `min` and `max` say.
+    pub fn corners(&self) -> Option<(DVec3, DVec3)> {
+        // The last one counts.
+        let last = |name| {
+            let mut points = self.points.iter().rev();
+            let point = points.find(|(other, ..)| *other == name);
+            point.map(|(_, _, point)| *point)
+        };
+        last(Name::Min).zip(last(Name::Max))
+    }
+
+    /// Every point of a `hull`.
+    pub fn hull_points(&self) -> impl Iterator<Item = DVec3> {
+        let points = self.points.iter().filter(|(name, ..)| *name == Name::At);
+        points.map(|(_, _, point)| *point)
+    }
+
+    pub fn moved(&self, by: Vec3) -> String {
+        self.replaced(self.with_points(|_, point| point + tidy(by)))
+    }
+
+    pub fn resized(&self, min: Vec3, max: Vec3) -> String {
+        let (min, max) = self.tidy_corners(min, max);
+        self.replaced(self.with_corners(min, max))
+    }
+
+    /// New corners. What is as it was keeps all of its digits.
+    fn tidy_corners(&self, min: Vec3, max: Vec3) -> (DVec3, DVec3) {
+        let Some((low, high)) = self.corners() else {
+            return (tidy(min), tidy(max));
+        };
+        let keep = |new: Vec3, old: DVec3| DVec3::select(new.cmpeq(old.as_vec3()), old, tidy(new));
+        (keep(min, low), keep(max, high))
+    }
+
+    pub fn with_corners(&self, min: DVec3, max: DVec3) -> Vec<Edit> {
+        self.with_points(|name, point| match name {
+            Name::Min => min,
+            Name::Max => max,
+            Name::At => point,
+        })
+    }
+
+    pub fn with_hull_points(&self, new: impl Fn(DVec3) -> DVec3) -> Vec<Edit> {
+        self.with_points(|_, point| new(point))
+    }
+
+    /// Gives one side another texture, or the whole shape without a side. None if
+    /// the shape has none yet, or `texture` is no word.
+    pub fn painted(&self, side: Option<&str>, texture: &str) -> Option<String> {
+        if texture.is_empty() || texture.contains(char::is_whitespace) {
+            return None;
+        }
+        let old = self.texture.clone()?;
+        let is_side =
+            |paint: &&SidePaint| side.is_none_or(|side| self.text[paint.side.clone()] == *side);
+        let mut same = self.sides.iter().filter(is_side);
+        let mut edits = Vec::new();
+        if side.is_none() || self.text[old.clone()] == *texture {
+            // The texture of the whole shape is enough.
+            edits.extend(same.map(|paint| (paint.whole.clone(), String::new())));
+            edits.push((old, texture.into()));
+        } else if let Some(last) = same.next_back() {
+            edits.push((last.texture.clone(), texture.into()));
+        } else if let Some(side) = side {
+            edits.push((old.end..old.end, format!("  on {side} {texture}")));
+        }
+        Some(self.replaced(edits))
+    }
+
+    /// Calls each side that has its own texture by another name.
+    pub fn with_side_names(&self, new: impl Fn(&str) -> Option<&'static str>) -> Vec<Edit> {
+        let sides = self.sides.iter().map(|paint| paint.side.clone());
+        let new = sides.filter_map(|side| Some((side.clone(), new(&self.text[side])?.into())));
+        new.collect()
+    }
+
+    /// A smaller box that was cut out of this one. Its sides inside the old box don't
+    /// have the textures that single sides had.
+    pub fn part(&self, min: Vec3, max: Vec3) -> String {
+        let (min, max) = self.tidy_corners(min, max);
+        let mut edits = self.with_corners(min, max);
+        if let Some((low, high)) = self.corners() {
+            let is_near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+            let is_outside = |side: &str| match side {
+                "-x" => is_near(min.x, low.x),
+                "-y" => is_near(min.y, low.y),
+                "-z" => is_near(min.z, low.z),
+                "+x" => is_near(max.x, high.x),
+                "+y" => is_near(max.y, high.y),
+                "+z" => is_near(max.z, high.z),
+                _ => true,
+            };
+            let inside = self.sides.iter();
+            let inside = inside.filter(|paint| !is_outside(&self.text[paint.side.clone()]));
+            edits.extend(inside.map(|paint| (paint.whole.clone(), String::new())));
+        }
+        self.replaced(edits)
+    }
+
+    fn with_points(&self, new: impl Fn(Name, DVec3) -> DVec3) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        for (name, places, old) in &self.points {
+            let new = new(*name, *old);
+            for (axis, place) in places.iter().enumerate() {
+                // As the map format reads it.
+                if new[axis] as f32 != old[axis] as f32 {
+                    edits.push((place.clone(), number(new[axis])));
+                }
+            }
+        }
+        edits
+    }
+
+    /// The whole line with other text in places that don't overlap.
+    pub fn replaced(&self, mut edits: Vec<Edit>) -> String {
+        edits.sort_by_key(|(place, _)| place.start);
+        let mut text = String::with_capacity(self.text.len());
+        let mut done = 0;
+        for (place, new) in edits {
+            text += &self.text[done..place.start];
+            text += &new;
+            done = place.end;
+        }
+        text + &self.text[done..]
+    }
+}
+
+/// A new box, as people write it in a map.
+pub fn box_line(min: Vec3, max: Vec3, texture: &str) -> String {
+    let point = |p: Vec3| tidy(p).to_array().map(number).join(" ");
+    let (min, max) = (point(min), point(max));
+    format!("box min {min}  max {max}  texture {texture}")
+}
+
+/// What was meant, such as 0.1 for 0.100000001.
+fn tidy(p: Vec3) -> DVec3 {
+    (p.as_dvec3() * 1e4).round() / 1e4
+}
+
+pub fn number(n: f64) -> String {
+    // Without the difference between 0 and -0.
+    ((n * 1e6).round() / 1e6 + 0.0).to_string()
+}
+
+/// A `#` in quotes is not a comment.
+fn without_comment(line: &str) -> &str {
+    let (mut is_quoted, mut is_escaped) = (false, false);
+    let end = line.find(|c| {
+        let is_plain = !std::mem::take(&mut is_escaped);
+        match c {
+            '\\' if is_quoted => is_escaped = is_plain,
+            '"' if is_plain => is_quoted = !is_quoted,
+            _ => {}
+        }
+        c == '#' && !is_quoted
+    });
+    &line[..end.unwrap_or(line.len())]
+}
+
+/// Where the words of a line are.
+struct Words<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl Words<'_> {
+    fn next(&mut self) -> Option<Range<usize>> {
+        let start = self.at + self.spaces();
+        let rest = &self.text[start..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        self.at = start + end;
+        (end > 0).then_some(start..self.at)
+    }
+
+    fn spaces(&self) -> usize {
+        let rest = &self.text[self.at..];
+        rest.len() - rest.trim_start().len()
+    }
+
+    /// A name can have quotes around it, with anything between them.
+    fn skip_name(&mut self) {
+        let start = self.at + self.spaces();
+        let Some(quoted) = self.text[start..].strip_prefix('"') else {
+            self.next();
+            return;
+        };
+        let mut is_escaped = false;
+        let end = quoted.find(|c| {
+            let is_plain = !std::mem::take(&mut is_escaped);
+            is_escaped = c == '\\' && is_plain;
+            c == '"' && is_plain
+        });
+        self.at = end.map_or(self.text.len(), |end| start + 1 + end + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_move_changes_only_the_numbers() {
+        let moved = |text, by: [f32; 3]| ShapeLine::new(text).unwrap().moved(by.into());
+        for (before, by, after) in [
+            (
+                "  box   min -1.50 0 +2\tmax 1 1e0 3  texture min fit turn 30   # at 1 2 3",
+                [0.1, 0.0, -2.0],
+                "  box   min -1.4 0 0\tmax 1.1 1e0 1  texture min fit turn 30   # at 1 2 3",
+            ),
+            (
+                "hull at 0 0 0  at 1 0 0.33333  texture a entity \"min 1 \\\" # max\" at 0 1 0# x",
+                [0.0, 0.05, 1.0],
+                "hull at 0 0.05 1  at 1 0.05 1.33333  texture a entity \"min 1 \\\" # max\" at 0 1.05 1# x",
+            ),
+        ] {
+            assert_eq!(moved(before, by), after);
+            assert_eq!(moved(before, [0.0; 3]), before);
+        }
+    }
+
+    #[test]
+    fn a_new_size_changes_only_the_sides_that_moved() {
+        let line = "wedge min 0 0.0 0 max 2.0 1 1 texture crate rises +x # ramp";
+        let shape = ShapeLine::new(line).unwrap();
+        let (min, max) = shape.bounds().unwrap();
+        let resized = shape.resized(min, max.with_y(3.0 * 0.1));
+        let expected = "wedge min 0 0.0 0 max 2.0 0.3 1 texture crate rises +x # ramp";
+        assert_eq!(resized, expected);
+    }
+
+    #[test]
+    fn sides_that_stay_keep_all_of_their_digits() {
+        let line = "box min 0.33333 0.12345 0 max 2 1.00004 1 texture a";
+        let shape = ShapeLine::new(line).unwrap();
+        let (min, max) = shape.bounds().unwrap();
+        let resized = shape.resized(min, max.with_x(3.0));
+        assert_eq!(resized, line.replace("max 2", "max 3"));
+        let part = shape.part(min.with_x(1.0), max);
+        assert_eq!(part, line.replace("0.33333", "1"));
+    }
+
+    #[test]
+    fn paint_changes_only_the_texture() {
+        let line = " box min 0 0 0\tmax 1 1 1 texture on  on +x min on -y b fit# on +x c";
+        for (side, texture, expected) in [
+            (Some("+x"), "new", line.replace("+x min", "+x new")),
+            (
+                Some("+z"),
+                "new",
+                line.replace("texture on", "texture on  on +z new"),
+            ),
+            (Some("+z"), "on", line.into()),
+            (Some("-y"), "on", line.replace(" on -y b", "")),
+            (None, "new", line.replace("on  on +x min on -y b", "new")),
+        ] {
+            let painted = ShapeLine::new(line).unwrap().painted(side, texture);
+            assert_eq!(painted, Some(expected), "{side:?} {texture}");
+        }
+        let line = "box min 0 0 0 on -x b max 1 1 1 texture a";
+        let painted = ShapeLine::new(line).unwrap().painted(None, "c");
+        assert_eq!(painted.unwrap(), "box min 0 0 0 max 1 1 1 texture c");
+        for nothing in ["", "a b"] {
+            assert_eq!(ShapeLine::new(line).unwrap().painted(None, nothing), None);
+        }
+    }
+
+    #[test]
+    fn only_boxes_along_the_axes_have_bounds() {
+        let bounds = |text| ShapeLine::new(text).unwrap().bounds();
+        let found = bounds("box min 0 0 0 min 1 1 1 max 2 2 2 texture turn");
+        assert_eq!(found, Some((Vec3::ONE, Vec3::ONE * 2.0)));
+        assert_eq!(bounds("box min 0 0 0 max 2 2 2 turn 30 texture a"), None);
+        let straight = "box min 0 0 0 max 2 2 2 turn 30 turn 0 texture a";
+        assert_eq!(bounds(straight), Some((Vec3::ZERO, Vec3::ONE * 2.0)));
+        assert_eq!(bounds("hull at 0 0 0 at 1 1 1 texture a"), None);
+        for wrong in [
+            "box min 0 0",
+            "box min 0 0 # 1",
+            "box min 0 0 nan",
+            "box turn",
+            "",
+        ] {
+            assert!(ShapeLine::new(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn new_boxes_are_written_without_needless_digits() {
+        let (min, max) = (
+            Vec3::new(-0.0, 3.0 * 0.1, -4.0),
+            Vec3::new(1.0, 500.1, 0.25),
+        );
+        let line = box_line(min, max, "tiles");
+        assert_eq!(line, "box min 0 0.3 -4  max 1 500.1 0.25  texture tiles");
+    }
+}

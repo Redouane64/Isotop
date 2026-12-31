@@ -22,10 +22,12 @@ commands = { path = "crates/commands" }
 content = { path = "crates/content" }
 diagnostics = { path = "crates/diagnostics" }
 editor_api = { path = "crates/editor_api" }
+entity_tools = { path = "crates/entity_tools" }
 game_client = { path = "crates/game_client" }
 game_scripts = { path = "crates/game_scripts" }
 game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
+game_start = { path = "crates/game_start" }
 hitboxes = { path = "crates/hitboxes" }
 map_api = { path = "crates/map_api" }
 map_build = { path = "crates/map_build" }
@@ -57,6 +59,7 @@ script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
+shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
@@ -66,6 +69,7 @@ weapons = { path = "crates/weapons" }
 world = { path = "crates/world" }
 alsa = "0.11"
 base64 = "0.23"
+cap-std = "4"
 cgl = "0.3"
 cpal = "0.18"
 getrandom = { version = "0.3", features = ["std"] }

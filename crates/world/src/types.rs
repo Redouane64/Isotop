@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, Error, Value, World};
+use crate::{EntityId, Error, Value, World, parse_vector};
 use serde::Serialize;
 
 type Logic = Box<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
@@ -14,6 +14,42 @@ pub struct Property {
     pub default: Value,
     #[serde(skip_serializing_if = "Role::is_setting")]
     pub role: Role,
+}
+
+impl Property {
+    /// Reads a value as maps write it. A name of an entity can't be read without the
+    /// world that has it.
+    pub fn value(&self, text: &str) -> Result<Value, Error> {
+        let property = || self.name.clone();
+        let bad_text = || Error::BadText {
+            property: property(),
+            text: text.into(),
+            expected: self.default.kind(),
+        };
+        let value = match self.default {
+            Value::Bool(_) => match text {
+                "true" | "1" => Value::Bool(true),
+                "false" | "0" => Value::Bool(false),
+                _ => return Err(bad_text()),
+            },
+            Value::Number(_) => Value::Number(text.trim().parse().map_err(|_| bad_text())?),
+            Value::Text(_) => text.into(),
+            Value::Vector(_) => Value::Vector(parse_vector(text).ok_or_else(bad_text)?),
+            Value::Entity(_) if text.is_empty() => Value::Entity(None),
+            Value::Entity(_) => {
+                return Err(Error::UnknownTarget {
+                    property: property(),
+                    target: text.into(),
+                });
+            }
+        };
+        match value.is_finite() {
+            true => Ok(value),
+            false => Err(Error::NotFinite {
+                property: property(),
+            }),
+        }
+    }
 }
 
 /// What a property is for.

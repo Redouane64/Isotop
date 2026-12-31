@@ -196,7 +196,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`editor.png`**: the window of the editor with 2D views. The crate that is selected in the list is orange in them.
+**`editor.png`**: the window of the editor with its tools, the properties of the crate that is selected in the list, and the 2D views, where that crate is orange.
 
 ![](editor.png)
 

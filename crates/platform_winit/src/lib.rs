@@ -57,6 +57,7 @@ impl Platform for Winit {
             window: None,
             modifiers: ModifiersState::empty(),
             held_before_focus: HashSet::new(),
+            has_focus: false,
             started: Instant::now(),
             has_news: false,
             result: Ok(()),
@@ -124,6 +125,7 @@ struct Runner<'a> {
     modifiers: ModifiersState,
     /// Keys that were already down when the window got the focus.
     held_before_focus: HashSet<KeyCode>,
+    has_focus: bool,
     started: Instant,
     /// Whether an event came since the last frame was asked for.
     has_news: bool,
@@ -271,7 +273,14 @@ impl ApplicationHandler for Runner<'_> {
                 };
                 Event::Scrolled { dx, dy }
             }
-            WindowEvent::Focused(false) => Event::FocusLost,
+            WindowEvent::Focused(has_focus) => {
+                // Some systems also say so of a new window, which had none to lose.
+                let had_focus = std::mem::replace(&mut self.has_focus, has_focus);
+                if has_focus || !had_focus {
+                    return;
+                }
+                Event::FocusLost
+            }
             WindowEvent::CloseRequested => Event::CloseRequested,
             _ => return,
         };
@@ -419,6 +428,7 @@ fn key(code: KeyCode) -> Option<Key> {
         Tab => Key::Tab,
         Enter => Key::Enter,
         Backspace => Key::Backspace,
+        Delete => Key::Delete,
         Escape => Key::Escape,
         Backquote => Key::Backquote,
         _ => return None,

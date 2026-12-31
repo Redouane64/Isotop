@@ -24,6 +24,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to music_ogg::Music",
     ),
     (
+        "audio_mixer::player::Player::start",
+        "only waits until the game uses it",
+    ),
+    (
         "audio_mixer::source::Source::read",
         "leaves the file to music_ogg::Music",
     ),
@@ -55,6 +59,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to content::parse",
     ),
     (
+        "isotope_editor::window::links::Known::arrows",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
+        "isotope_editor::window::links::Known::follow",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
+        "isotope_editor::window::links::Known::new",
+        "compares the names in a map that map_text::parse accepted",
+    ),
+    (
+        "isotope_editor::window::properties::Editor::try_to_write",
+        "leaves the map to map_text::parse, and its lines to map_text::with_property",
+    ),
+    (
         "isotope_editor::window::flat::Drawing::new",
         "takes a checked map, and only adds and multiplies",
     ),
@@ -69,6 +89,22 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::window::look::Look::at",
         "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "shape_tools::aim::brushes",
+        "takes a checked map, and only looks for shapes",
+    ),
+    (
+        "shape_tools::aim::hits",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "shape_tools::select::Shared::select_next",
+        "takes a checked map, and only looks for shapes",
+    ),
+    (
+        "shape_tools::select::outline",
+        "leaves the line to shape_tools::ShapeLine",
     ),
     (
         "isotope_editor::reduce::reduce_model",
@@ -91,7 +127,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to an importer or to assets::engine_file::read",
     ),
     ("assets::source::Sources::read", "copies files as they are"),
-    ("assets::source::read_file", "copies files as they are"),
+    ("assets::source::read_open", "copies files as they are"),
     (
         "content::maps::parse",
         "leaves the map to its format and to physics_api::check_spawns",
@@ -190,8 +226,24 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the text to commands::parse",
     ),
     (
-        "isotope_game::local_server",
+        "isotope_editor::window::trial::Trial::end",
+        "leaves the answer of the game to isotope_editor::window::trial::reason",
+    ),
+    (
+        "isotope_editor::window::trial::Trial::start",
+        "copies the answer of the game as it is",
+    ),
+    (
+        "game_start::local_server",
         "leaves the map to game_server and physics_classic",
+    ),
+    (
+        "isotope_editor::names::in_animations",
+        "leaves the file to animations::AnimationSet::change",
+    ),
+    (
+        "isotope_editor::names::in_map",
+        "leaves the map to map_text",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
@@ -203,10 +255,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "net_memory::Network::send_from",
         "copies packets as they are",
-    ),
-    (
-        "project::read",
-        "leaves the file to project::settings::parse or map_text",
     ),
     (
         "project::open_from",

@@ -1,0 +1,28 @@
+[package]
+name = "game_start"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "view"
+
+[dependencies]
+audio_api.workspace = true
+camera_api.workspace = true
+content.workspace = true
+game_client.workspace = true
+game_server.workspace = true
+game_shared.workspace = true
+glam.workspace = true
+hitboxes.workspace = true
+map_api.workspace = true
+modules.workspace = true
+net_api.workspace = true
+physics_api.workspace = true
+project.workspace = true
+render_api.workspace = true
+view_scripts.workspace = true
+world.workspace = true

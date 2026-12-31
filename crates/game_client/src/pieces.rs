@@ -304,7 +304,7 @@ impl Pieces {
         let most = MAX_PIECES / PER_SHAPE.0 as usize;
         let every = mover.brushes.len().div_ceil(most).max(1);
         for brush in mover.brushes.iter().step_by(every) {
-            let texture = brush.faces()[0].paint.texture;
+            let texture = brush.main_texture();
             let own = || Kind::named(made_of(texture)?);
             // Most of what says nothing about itself is a wall.
             let kind = wanted.or_else(own).unwrap_or(Kind::Stone);

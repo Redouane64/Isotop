@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Plays a map without a window, for the commands `run-game` and `screenshot`.
+//! Plays a map: without a window for the commands `run-game` and `screenshot`, and
+//! in one for `play-map`.
 
-use crate::maps::{Loaded, load, rounded};
-use commands::{Context, Error};
+use crate::maps::{Loaded, load, load_parts, rounded};
+use commands::{Command as EditorCommand, Context, Error};
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
+use game_start::Options;
+use glam::Vec3;
 use hitboxes::Body;
 use net_api::LocalNetwork;
 use physics_api::{Command, PlayerState};
+use platform_api::{Platform, WindowOptions};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -27,11 +31,40 @@ pub struct RunGame {
     /// The map, such as maps/start.map. The one that opens first unless given.
     #[serde(default)]
     map: Option<String>,
+    /// Where to start instead of a player start, such as to test one part of the map.
+    #[serde(default)]
+    start: Option<Place>,
     /// What the player does, in this order. Stands still for 3 seconds unless
     /// given.
     #[serde(default = "stand_still")]
     #[schemars(length(min = 1, max = 100))]
     moves: Vec<Move>,
+}
+
+/// Where to start. If a player has no room there, they appear at a player start.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct Place {
+    /// Where the eyes are, in metres, as for a screenshot. Closer to the floor, the
+    /// player stands on it.
+    pub position: [f32; 3],
+    /// Direction in degrees, as in maps.
+    #[serde(default)]
+    #[schemars(range(min = -360.0, max = 360.0))]
+    pub facing: f32,
+    /// How far up the player looks, in degrees.
+    #[serde(default)]
+    #[schemars(range(min = -89.0, max = 89.0))]
+    pub pitch: f32,
+}
+
+impl From<Place> for game_start::Place {
+    fn from(place: Place) -> Self {
+        Self {
+            eye: Vec3::from(place.position),
+            yaw: place.facing.to_radians(),
+            pitch: place.pitch.to_radians(),
+        }
+    }
 }
 
 fn stand_still() -> Vec<Move> {
@@ -94,13 +127,13 @@ pub struct Played {
     /// The map that was played.
     map: String,
     /// Where the player appeared.
-    start: Place,
+    start: Standing,
     /// Where the player was after each move.
-    after: Vec<Place>,
+    after: Vec<Standing>,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Place {
+struct Standing {
     /// The middle of the feet, in metres.
     position: [f64; 3],
     /// Whether the player stands on something.
@@ -112,8 +145,8 @@ struct Place {
 
 pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let mut loaded = load(context, input.folder, input.map)?;
-    let mut game = Game::start(&mut loaded)?;
-    let place = |game: &Game| Place {
+    let mut game = Game::start(&mut loaded, input.start)?;
+    let place = |game: &Game| Standing {
         position: rounded(game.player.position),
         on_ground: game.player.on_ground,
         surface: game.session.ground().and_then(|ground| {
@@ -134,6 +167,60 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     })
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct PlayMap {
+    /// Name of the project's folder. The engine's own maps unless given.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The map, such as maps/start.map. The one that opens first unless given.
+    #[serde(default)]
+    map: Option<String>,
+    /// Where to start instead of a player start.
+    #[serde(default)]
+    start: Option<Place>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Tried {
+    /// Where the player was at the end: the middle of the feet, in metres. None
+    /// if the window was closed before the map was there.
+    position: Option<[f64; 3]>,
+}
+
+/// Only for the command line, because systems want windows on the main thread and
+/// the window stays until a person closes it. Agents have `run-game`.
+///
+/// The window of the editor starts this in a process of its own, so that a crash of
+/// the game loses no work.
+pub fn play_map() -> EditorCommand {
+    EditorCommand::read_only(
+        "play-map",
+        "Opens a window where a person tries out a map. Pressing Escape twice closes it.",
+        |context, input: PlayMap| {
+            let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
+            let options = Options {
+                map: input.map,
+                is_trial: true,
+                place: input.start.map(Into::into),
+                ..Options::with_settings(maps)?
+            };
+            let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
+            let client = game_start::start(&mut registry, options, |_| {});
+            let mut client = client.map_err(Error::failed)?;
+            let window = WindowOptions {
+                title: "Isotope".into(),
+                width: 1280,
+                height: 720,
+            };
+            platform.run(window, &mut client).map_err(Error::failed)?;
+            let player = client.session().player();
+            Ok(Tried {
+                position: player.map(|player| rounded(player.position)),
+            })
+        },
+    )
+}
+
 /// One player on a server of their own, in the same program.
 pub struct Game {
     server: Server,
@@ -146,7 +233,7 @@ pub struct Game {
 
 impl Game {
     /// Returns as soon as the player has appeared.
-    pub fn start(loaded: &mut Loaded) -> Result<Self, Error> {
+    pub fn start(loaded: &mut Loaded, place: Option<Place>) -> Result<Self, Error> {
         let LocalNetwork(network) = loaded.registry.take().map_err(Error::failed)?;
         let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         let open = || network.open(any).map_err(Error::failed);
@@ -165,6 +252,8 @@ impl Game {
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
         server.set_weapons(loaded.weapons.clone());
+        let place = place.map(game_start::Place::from);
+        let place = place.filter(|place| server.start_first(place.eye, place.yaw));
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
@@ -190,6 +279,7 @@ impl Game {
             player,
             command: Command {
                 yaw,
+                pitch: place.map_or(0.0, |place| place.pitch),
                 ..Default::default()
             },
             now,

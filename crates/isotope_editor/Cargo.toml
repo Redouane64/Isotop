@@ -30,9 +30,11 @@ content.workspace = true
 diagnostics.workspace = true
 editor_api.workspace = true
 egui_tiles.workspace = true
+entity_tools.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
+game_start.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
 map_api.workspace = true
@@ -42,6 +44,7 @@ map_text.workspace = true
 material_toml.workspace = true
 mcp.workspace = true
 mechanisms.workspace = true
+music_ogg.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true
 model_reduce.workspace = true
@@ -63,6 +66,8 @@ script_api.workspace = true
 script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+shape_tools.workspace = true
+sound_wav.workspace = true
 texture_png.workspace = true
 ui.workspace = true
 ui_egui.workspace = true
@@ -71,7 +76,14 @@ weapons.workspace = true
 tracing.workspace = true
 world.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+audio_silent.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+audio_mixer.workspace = true
+
 [dev-dependencies]
+isotope_game = { path = "../isotope_game", default-features = false }
 platform_test.workspace = true
 render_soft.workspace = true
 syn = { version = "2", features = ["full", "visit"] }

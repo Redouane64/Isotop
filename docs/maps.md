@@ -47,7 +47,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `sky` | Light from above, wherever the map is open. `color` is white and `brightness` is 1 unless given. `top`, `horizon` and `texture` change only [what it looks like](#sky). |
 | `sun` | Light from one direction, wherever the map is open to it. `direction X Y Z`, the way the light goes, is required. `color` and `brightness` are as for the sky. |
 | `spawn` | `at X Y Z` is where the feet go. A standing player must fit there without being inside a shape, and there must be a floor somewhere below; otherwise the map does not load. `facing` is 0 unless given. A map needs at least one. |
-| `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
+| `box` | `min X Y Z`, `max X Y Z` and `texture NAME` are required. [Single sides](#textures-of-single-sides) can have another texture. |
 | `wedge` | Like a box, with a slope that `rises` (ramp) or `drops` (arch or vaulted ceiling) to `+x`, `-x`, `+y` or `-y`. |
 | `cylinder` | A pillar, pipe or cone, [described below](#curves-and-free-shapes). Its outermost corners reach each side of the box given by `min` and `max`. |
 | `arch` | A bent wall, a vault or a ring, [described below](#curves-and-free-shapes). |
@@ -66,6 +66,20 @@ All these shapes also take:
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
+
+### Textures of single sides
+
+    box min 0 0 0  max 4 0.3 3  texture bricks  on +y plaster  on +z concrete    # plastered inside
+    wedge min 4 0 0  max 6 2 1  rises +x  texture concrete  on slope tiles
+
+`on SIDE NAME` gives one side of a `box` or `wedge` another texture. Write it once for each such side.
+
+- The sides are `+x`, `-x`, `+y`, `-y`, `+z` (above) and `-z` (below), and `slope` for the slope of a `wedge`. They turn with the shape: with `turn 90`, the side `+x` looks along +Y.
+- A `wedge` has no upper side if it `rises`, no lower one if it `drops`, and none at its thin end. Naming a side that isn't there is a mistake.
+- `tile`, `fit` and `shift` count for all sides.
+- Each side has the sound of steps and the light of its own material, so a box can shine on one side only.
+- One side that is see-through makes the whole shape let light through and hide nothing, so a pane can have a frame of metal around its edges. Give the side across from it a see-through texture too, or light comes through what looks like a wall.
+- A `breakable` breaks into what covers most of the shape.
 
 ## Curves and free shapes
 

@@ -4,13 +4,12 @@
 //! Commands that build and inspect packages.
 
 use crate::command_line::wrong;
-use crate::maps::Warning;
 use assets::{Asset, Assets, Importers, Material, Mistake, Model, Name, Texture};
 use commands::{Command, Context, Error};
 use content::Maps;
 use modules::Registry;
 use packages::{Description, MAX_FILE_BYTES, Package, ReaderAt};
-use project::{NewFile, Version, Workspace};
+use project::{NewFile, Version, Warning, Workspace};
 use schemars::JsonSchema;
 use script_api::Languages;
 use serde::{Deserialize, Serialize};
@@ -105,9 +104,9 @@ fn build_package(context: &mut Context, input: BuildPackage) -> Result<Built, Er
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let script_endings = script_endings(&mut registry);
     let workspace = context.get::<Workspace>()?;
-    let (_, place) = workspace.open_place(&folder)?;
+    let (_, project) = workspace.open_files(&folder)?;
     let in_folder = |error| in_package(error, &folder);
-    let built = packages::build(&place, &script_endings).map_err(in_folder)?;
+    let built = packages::build(project.path(), &script_endings).map_err(in_folder)?;
     let bytes: Arc<[u8]> = built.bytes.into();
     let package = Package::from_bytes(bytes.clone(), &script_endings).map_err(in_folder)?;
     let files = files(&package);
@@ -131,8 +130,8 @@ fn inspect_package(context: &Context, input: InspectPackage) -> Result<Inspected
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let script_endings = script_endings(&mut registry);
     let workspace = context.get::<Workspace>()?;
-    let place = workspace.file_place("package", &input.package)?;
-    let package = Package::open(&place, &script_endings);
+    let file = workspace.open_file("package", &input.package)?;
+    let package = Package::open(file, &script_endings);
     let package = package.map_err(|error| in_package(error, &input.package))?;
     let about = package.description.clone();
     let needs = about.packages.iter().map(|(name, version)| Needed {
@@ -140,13 +139,7 @@ fn inspect_package(context: &Context, input: InspectPackage) -> Result<Inspected
         version: version.to_string(),
     });
     let files = files(&package);
-    let problems = problems(package, registry)?.into_iter();
-    let problems = problems.map(|problem| Warning {
-        file: problem.file,
-        line: problem.line,
-        message: problem.message,
-        fix: problem.fix,
-    });
+    let problems = problems(package, registry)?.into_iter().map(Warning::from);
     Ok(Inspected {
         name: about.name.to_string(),
         version: about.version.to_string(),
@@ -219,7 +212,7 @@ fn problems<R: ReaderAt + Send + Sync + 'static>(
             _ => assets
                 .read(file, MAX_FILE_BYTES)
                 .map(drop)
-                .map_err(|error| mistake_in(name, error)),
+                .map_err(|error| mistake_in(file, error)),
         };
         problems.extend(result.err());
     }
@@ -233,16 +226,17 @@ fn problems<R: ReaderAt + Send + Sync + 'static>(
 
 fn import<T: Asset>(assets: &Assets, name: &Name) -> Result<(), project::Error> {
     let made = assets.engine_file::<T>(name.as_str());
-    made.map(drop).map_err(|error| mistake_in(name, error))
+    made.map(drop)
+        .map_err(|error| mistake_in(name.as_str(), error))
 }
 
-fn mistake_in(name: &Name, error: assets::Error) -> project::Error {
+pub fn mistake_in(name: &str, error: assets::Error) -> project::Error {
     let mistake = match error {
         assets::Error::Other(mistake) => mistake,
         other => Mistake::from(other.to_string()),
     };
     project::Error {
-        file: name.to_string(),
+        file: name.into(),
         line: mistake.line,
         message: mistake.message,
         fix: mistake.fix,

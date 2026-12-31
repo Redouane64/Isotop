@@ -81,7 +81,7 @@ box min -9.6 -2.4 0    max -8.4 -1.2 1.2    texture crate fit turn 10
 box min -8.2 -2.3 0    max -7.2 -1.3 1      texture crate fit turn -6
 box min -9.3 -2.2 1.2  max -8.4 -1.3 2.1    texture crate fit turn 30
 box min -4.6 -3.9 0    max -3.4 -2.7 1.2    texture crate fit turn 40
-wedge min 5.2 2 0      max 8.2 4.6 1    texture deck rises +x
+wedge min 5.2 2 0      max 8.2 4.6 1    texture deck  on slope stripes  rises +x
 box min 8.2 2 0        max 12.2 4.6 1   texture wall
 box min 8.2 1.96 0.8   max 12.2 2 1.01  texture stripes tile 1
 box min 10.9 2.3 1     max 11.9 3.3 2   texture crate fit turn 5

@@ -27,11 +27,15 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
-| `check-project` | `folder` | Checks the settings, the folders and that the start map exists |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and [warns about names](#upper-and-lower-case) |
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
-`check-project` does not read the contents of the map, and does not know the names of cameras. Playing the game checks both.
+`check-project` does not know the names of cameras. Playing the game checks them. [`compile-map`](maps.md) finds more mistakes in a map.
+
+### Upper and lower case
+
+Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does not. So that a game works everywhere, Isotope finds a file only by its exact name, on every system. `check-project` warns when a map, a material, a model, a weapon or the settings name a file whose real name has other upper and lower case letters. It also lists maps, materials and weapons that it can't read, because it can't check the names in them. It does not look into scripts.
 
 ## Play it
 
@@ -108,6 +112,8 @@ A mistake stops the project from opening. The error names the file, the line and
     isotope.toml, line 14: invalid value: integer `90000`, expected a whole number from 1 to 50000
 
 A project can come from a stranger, so its settings, its start map and the standard folders may not lead outside it, neither with `..` nor through a link. `check-project` does not look for links deeper inside the folders. [Loading a file](assets.md) through one that leads outside fails.
+
+This also holds while another program on the same computer swaps files for links. A file is opened by its place in the project folder, with the library `cap-std`, and the system refuses to leave the folder on the way. Commands write in the same way. In Rust, `assets::Folder` does this for everything that reads or writes in a project. Only the project folder itself is trusted to stay where it is.
 
 ## For programs
 

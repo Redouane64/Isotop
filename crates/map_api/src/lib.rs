@@ -273,6 +273,9 @@ pub struct Paint {
 pub struct Face {
     pub plane: Plane,
     pub paint: Paint,
+    /// What the file calls this side of the shape, if it can name a texture for it
+    /// alone, such as "+x". That is from before the shape was turned.
+    pub side: Option<&'static str>,
     corners: Vec<Vec3>,
     /// For each corner, where a curved surface faces there. Empty if it is flat.
     normals: Vec<Vec3>,
@@ -329,6 +332,7 @@ impl Brush {
                         distance: distance as f32,
                     },
                     paint: *paint,
+                    side: None,
                     corners,
                     normals: Vec::new(),
                 })
@@ -353,6 +357,7 @@ impl Brush {
                     distance: distance as f32,
                 },
                 paint,
+                side: None,
                 corners,
                 normals: Vec::new(),
             });
@@ -396,6 +401,34 @@ impl Brush {
         &self.faces
     }
 
+    /// Fills in `Face::side`.
+    pub fn name_sides(&mut self, name: impl Fn(&Face) -> Option<&'static str>) {
+        for face in &mut self.faces {
+            face.side = name(face);
+        }
+    }
+
+    /// The texture that covers most of the shape, for what can only have one, such
+    /// as the pieces it breaks into.
+    pub fn main_texture(&self) -> usize {
+        let area = |face: &Face| {
+            let corners = &face.corners;
+            let triangles = corners[1..].windows(2);
+            let twice = triangles.map(|p| (p[0] - corners[0]).cross(p[1] - corners[0]).length());
+            twice.sum::<f32>()
+        };
+        let mut areas: Vec<(usize, f32)> = Vec::new();
+        for face in &self.faces {
+            let texture = face.paint.texture;
+            match areas.iter_mut().find(|(other, _)| *other == texture) {
+                Some((_, sum)) => *sum += area(face),
+                None => areas.push((texture, area(face))),
+            }
+        }
+        let largest = areas.into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        largest.map_or(0, |(texture, _)| texture)
+    }
+
     /// Makes faces look curved. `normal` gets a face and one of its corners, and
     /// returns where the curve faces there, or `None` for a face that is flat. A
     /// direction that points into the face is left out, like one without a length.
@@ -420,6 +453,26 @@ impl Brush {
         p.cmpge(self.min).all()
             && p.cmple(self.max).all()
             && faces.all(|f| f.plane.normal.dot(p) < f.plane.distance)
+    }
+
+    /// Where a straight way from `start` gets into the brush: the share of `way`
+    /// until there, and where that face looks. `None` if it starts inside.
+    pub fn hit(&self, start: Vec3, way: Vec3) -> Option<(f32, Vec3)> {
+        let (mut enter, mut leave, mut normal) = (f32::MIN, 1.0f32, Vec3::ZERO);
+        for Face { plane, .. } in &self.faces {
+            let outside = plane.normal.dot(start) - plane.distance;
+            let speed = plane.normal.dot(way);
+            if speed.abs() < 1e-6 {
+                if outside > 0.0 {
+                    return None;
+                }
+            } else if speed > 0.0 {
+                leave = leave.min(outside / -speed);
+            } else if outside / -speed > enter {
+                (enter, normal) = (outside / -speed, plane.normal);
+            }
+        }
+        (enter >= 0.0 && enter < leave).then_some((enter, normal))
     }
 }
 
@@ -576,6 +629,29 @@ mod tests {
             error(points.map(|p| p * 1e4), &faces),
             "too far from the middle of the map"
         );
+    }
+
+    #[test]
+    fn a_way_hits_the_first_face_that_it_gets_to() {
+        let paint = Paint {
+            texture: 0,
+            u: Vec4::X,
+            v: Vec4::Y,
+        };
+        let sides = [Vec3::X, Vec3::Y, Vec3::Z].map(|normal| {
+            [normal, -normal].map(|normal| {
+                let distance = 1.0;
+                (Plane { normal, distance }, paint)
+            })
+        });
+        let brush = Brush::new(sides.as_flattened()).unwrap();
+        let above = Vec3::new(0.5, 0.0, 5.0);
+        let down = Vec3::NEG_Z * 8.0;
+        assert_eq!(brush.hit(above, down), Some((0.5, Vec3::Z)));
+        assert_eq!(brush.hit(above, down / 4.0), None);
+        assert_eq!(brush.hit(above, -down), None);
+        assert_eq!(brush.hit(above + Vec3::X, down), None);
+        assert_eq!(brush.hit(Vec3::ZERO, down), None);
     }
 
     #[test]

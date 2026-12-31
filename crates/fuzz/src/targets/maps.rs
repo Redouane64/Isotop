@@ -11,6 +11,8 @@ use map_build::{Level, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
+use shape_tools::ShapeLine;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 const WORDS: Shape = Shape::Text(&[
@@ -40,6 +42,10 @@ const WORDS: Shape = Shape::Text(&[
     "min",
     "max",
     "texture",
+    "on",
+    "slope",
+    "+z",
+    "-z",
     "tile",
     "tile-v",
     "fit",
@@ -89,8 +95,8 @@ sun direction 1 2 -3 color 255 255 200 brightness 2
 spawn at 0 0 0 facing 90
 spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
-box min 1 -1 0 max 2 0 1 texture crate fit turn 30
-wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5 shift 0.25 0
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30
+wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0
 wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
 cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
 cylinder min 2 1 2 max 3 2 3 texture crate along x sides 5 top 0 wrap 2 smooth
@@ -136,9 +142,159 @@ pub const TEXT: Target = Target {
             return false;
         };
         check_map(&map);
+        check_edits(input, &map);
         true
     },
 };
+
+/// An entity gets another value for one of its properties, and only for that.
+fn check_edits(file: &[u8], map: &Map) {
+    let lines: Vec<&str> = std::str::from_utf8(file).unwrap().lines().collect();
+    for entity in map.entities.iter().take(4) {
+        let line = lines[entity.line.unwrap() - 1];
+        for (i, (name, _)) in entity.properties.iter().enumerate().take(4) {
+            for value in [Some("say \"#1\" \\"), None] {
+                let line = map_text::with_property(line, name, value).unwrap();
+                let file = format!("isotope-map 1\nspawn at 0 0 0\n{line}");
+                let new = map_text::parse(file.as_bytes()).unwrap();
+                let mut expected = entity.properties.clone();
+                match value {
+                    Some(value) => expected[i].1 = value.into(),
+                    None => drop(expected.remove(i)),
+                }
+                assert_eq!(new.entities[0].properties, expected);
+            }
+        }
+    }
+}
+
+/// Moves and turns every shape, and paints the sides of some, as the editor does, in the
+/// text of the map.
+pub const SHAPE_LINE: Target = Target {
+    name: "shape_line",
+    readers: &[],
+    shape: WORDS,
+    seeds,
+    max_len: 4096,
+    max_memory: 16 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| {
+        const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
+        let text = String::from_utf8_lossy(input);
+        // Also lines that no format accepted.
+        let shapes: Vec<_> = text.lines().map(ShapeLine::new).collect();
+        let Ok(map) = map_text::parse(input) else {
+            return false;
+        };
+        check_turns(&map, &text, &shapes);
+        check_paint(&text, &map);
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        for brush in all_brushes(&map) {
+            let i = brush.line.unwrap() - 1;
+            let shape = shapes[i].as_ref().expect("the line of a shape");
+            lines[i] = shape.moved(BY);
+            if let Some((min, max)) = shape.bounds()
+                && lines[i].trim_start().starts_with("box")
+            {
+                let (low, high) = brush.bounds();
+                assert!(low.abs_diff_eq(min, 0.001) && high.abs_diff_eq(max, 0.001));
+            }
+        }
+        let moved = match map_text::parse(lines.join("\n").as_bytes()) {
+            Ok(moved) => moved,
+            Err(error) => {
+                let mut shapes = all_brushes(&map).filter(|b| b.line == error.line);
+                let is_box = lines[error.line.unwrap() - 1]
+                    .trim_start()
+                    .starts_with("box");
+                assert!(!is_box || shapes.any(|b| is_extreme(b.bounds())), "{error}");
+                return true;
+            }
+        };
+        assert_eq!(all_brushes(&moved).count(), all_brushes(&map).count());
+        for (old, new) in all_brushes(&map).zip(all_brushes(&moved)) {
+            let ((min, max), (low, high)) = (old.bounds(), new.bounds());
+            let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + BY, 0.002);
+            assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
+        }
+        true
+    },
+};
+
+/// Whether a shape can break if it is rounded a little differently, or be too far
+/// away after a change. A turned one can have a `max` outside its bounds.
+fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
+    let (size, middle) = (max - min, (min + max) / 2.0);
+    let reach = middle.abs().max_element() + size.length() / 2.0;
+    size.min_element() < 0.01 || reach > 900.0
+}
+
+/// Only the side that was painted has the new texture afterwards.
+fn check_paint(text: &str, map: &Map) {
+    const NEW: &str = "just-painted";
+    let named = all_brushes(map).filter(|b| b.faces().iter().any(|f| f.side.is_some()));
+    for brush in named.take(4) {
+        let line = brush.line.unwrap();
+        for side in brush.faces().iter().map(|f| f.side).chain([None]) {
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            let shape = ShapeLine::new(&lines[line - 1]).unwrap();
+            lines[line - 1] = shape.painted(side, NEW).unwrap();
+            let painted = map_text::parse(lines.join("\n").as_bytes()).unwrap();
+            let new = all_brushes(&painted)
+                .find(|b| b.line == Some(line))
+                .unwrap();
+            for (old, new) in brush.faces().iter().zip(new.faces()) {
+                let expected = match side.is_none() || side == old.side {
+                    true => NEW,
+                    false => &map.textures[old.paint.texture],
+                };
+                assert_eq!(painted.textures[new.paint.texture], expected);
+            }
+        }
+    }
+}
+
+/// Turned to either side, each shape is as wide as it was deep.
+fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
+    let bounds = |map: &Map| {
+        let mut all: BTreeMap<usize, (Vec3, Vec3)> = BTreeMap::new();
+        for brush in all_brushes(map) {
+            let (min, max) = brush.bounds();
+            let line = all.entry(brush.line.unwrap()).or_insert((min, max));
+            *line = (line.0.min(min), line.1.max(max));
+        }
+        all
+    };
+    let before = bounds(map);
+    for to_left in [true, false] {
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        for line in before.keys() {
+            let shape = shapes[line - 1].as_ref().expect("the line of a shape");
+            lines[line - 1] = shape.turned(to_left, 0.5).expect("only numbers");
+        }
+        let turned = match map_text::parse(lines.join("\n").as_bytes()) {
+            Ok(turned) => bounds(&turned),
+            Err(error) => {
+                let line = error.line.unwrap();
+                let is_box = lines[line - 1].trim_start().starts_with("box");
+                assert!(!is_box || is_extreme(before[&line]), "{error}");
+                continue;
+            }
+        };
+        for (line, (min, max)) in &before {
+            let (low, high) = turned[line];
+            let (size, new) = (max - min, high - low);
+            let error = 0.01 + size.max_element() * 0.001;
+            let is_same = new.abs_diff_eq(Vec3::new(size.y, size.x, size.z), error);
+            assert!(is_same, "{} from {size} to {new}", lines[line - 1]);
+        }
+    }
+}
+
+fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+    let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
+    map.brushes.iter().chain(moving)
+}
 
 pub const BUILD: Target = Target {
     name: "map_build",

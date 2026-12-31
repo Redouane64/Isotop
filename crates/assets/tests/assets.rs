@@ -182,6 +182,64 @@ fn spelling_matters_on_every_system() {
 }
 
 #[test]
+fn a_wrongly_spelled_name_leads_to_the_real_one() {
+    let project = folder("real-name");
+    fs::write(project.join("textures/Brick \u{c9}.gray"), "a").unwrap();
+    fs::write(project.join("textures/own.gray"), "a").unwrap();
+    let real = |source: &dyn Source, name| source.real_name(&Name::new(name).unwrap());
+    let source = Folder::open(&project).unwrap();
+    let expected = Some("textures/Brick \u{c9}.gray".to_string());
+    for name in ["textures/brick \u{e9}.gray", "TEXTURES/Brick \u{c9}.gray"] {
+        assert_eq!(real(&source, name), expected, "{name}");
+    }
+    for name in ["textures/own.gray", "textures/none.gray", "sounds/a"] {
+        assert_eq!(real(&source, name), None, "{name}");
+    }
+    let sources = Sources::new(vec![Box::new(Embedded(&[])), Box::new(source)]);
+    let found = real(&sources, "Textures/Own.gray");
+    assert_eq!(found.unwrap(), "textures/own.gray");
+}
+
+/// Another program can only win such a race sometimes, so this tries it often.
+/// The tests of `Folder` do it at the worst moment.
+#[cfg(unix)]
+#[test]
+fn swapping_a_file_for_a_link_while_it_is_read_leads_nowhere() {
+    use std::sync::atomic::AtomicBool;
+    let outside = folder("swap-outside");
+    fs::write(outside.join("secret"), "secret").unwrap();
+    let project = folder("swap");
+    let file = project.join("textures/a");
+    fs::write(&file, "own").unwrap();
+    let source = Folder::open(&project).unwrap();
+    let name = Name::new("textures/a").unwrap();
+    let done = AtomicBool::new(false);
+    let mut good = 0;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let new = project.join("textures/new");
+            while !done.load(Relaxed) {
+                link(&outside.join("secret"), &new);
+                fs::rename(&new, &file).unwrap();
+                fs::write(&new, "own").unwrap();
+                fs::rename(&new, &file).unwrap();
+            }
+        });
+        let start = std::time::Instant::now();
+        let mut bad = 0;
+        while start.elapsed().as_secs_f32() < 1.0 || good == 0 {
+            match source.read(&name, MAX) {
+                Ok(bytes) if bytes == b"own" => good += 1,
+                Ok(_) => bad += 1,
+                Err(_) => {}
+            }
+        }
+        done.store(true, Relaxed);
+        assert_eq!(bad, 0, "of {good} other reads");
+    });
+}
+
+#[test]
 fn links_can_not_lead_out_of_the_folder() {
     let outside = folder("links-outside");
     fs::write(outside.join("secret.gray"), "abc").unwrap();
@@ -214,6 +272,10 @@ fn links_can_not_lead_out_of_the_folder() {
     assert!(entries.iter().all(|entry| entry.kind == EntryKind::Other));
     let error = list("textures/deep/outside").unwrap_err().to_string();
     assert!(error.contains("outside"), "{error}");
+    let real = |name| source.real_name(&Name::new(name).unwrap());
+    assert_eq!(real("textures/deep/outside/SECRET.gray"), None);
+    let own = real("textures/deep/inside/OWN.gray");
+    assert_eq!(own.unwrap(), "textures/deep/inside/own.gray");
     assert_eq!(list("textures/deep/inside").unwrap().len(), 2);
     #[cfg(unix)]
     refused("textures/deep/file.gray");

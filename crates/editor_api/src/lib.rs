@@ -36,6 +36,7 @@
 use glam::Vec3;
 use map_api::Map;
 use serde_json::Value;
+use world::EntityTypes;
 
 pub use egui;
 
@@ -79,6 +80,15 @@ pub trait Tool {
     /// Adds lines that every view shows in front of the map. Runs for every frame
     /// while the tool is chosen, after `mouse`.
     fn draw(&self, open: &Open, lines: &mut Vec<Line>);
+
+    /// Draws what people can choose for the tool, next to its button and as high as
+    /// one. A longer list goes into a menu. Runs for every frame while the tool is
+    /// chosen, also before there is a map. The commands run after the frame, in order.
+    fn options(&mut self, _ui: &mut egui::Ui, _open: &Open, _requests: &mut Vec<Request>) {}
+
+    /// Runs when someone presses the Delete key while the tool is chosen, unless they
+    /// are writing somewhere.
+    fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
 }
 
 /// Every tool that modules add, in the order of their registration.
@@ -131,9 +141,15 @@ pub struct Open<'a> {
     pub map_name: &'a str,
     /// The last version without mistakes. None until the map has been read.
     pub map: Option<&'a Map>,
+    /// The file of `map`, whose lines count from 1, as in `map_api::Brush::line`.
+    pub text: &'a str,
     /// Names the version of `map`, for `edit-map`, which refuses it if the file
-    /// has changed since.
+    /// has changed since. If that was just before the map was read, `map` can already
+    /// be newer than `text` and `revision`.
     pub revision: &'a str,
+    /// Every type that an entity can have: those of modules, and those that the
+    /// scripts of the project define. Empty until the map has been read.
+    pub entity_types: &'a EntityTypes,
 }
 
 /// A command to run. One that needs confirmation is refused.

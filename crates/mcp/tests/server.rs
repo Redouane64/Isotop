@@ -3,8 +3,8 @@
 
 //! Talks to a real server over the network, as agents, web pages and attackers do.
 
-use commands::{Command, Commands, Context, Error, Pictures};
-use mcp::{MAX_CONNECTIONS, Mcp};
+use commands::{Command, Commands, Context, Error, Picture, Pictures};
+use mcp::{MAX_CONNECTIONS, Mcp, Server};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,6 +12,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 struct Text {
@@ -21,19 +23,45 @@ struct Text {
 
 static DELETED: AtomicUsize = AtomicUsize::new(0);
 
+/// What `add` works on. Both numbers are always the same, except during a change.
+#[derive(Default)]
+struct Pair(usize, usize);
+
+fn context() -> Context {
+    let mut context = Context::default();
+    context.insert(Pair::default());
+    context
+}
+
 fn commands() -> Commands {
     let mut commands = Commands::default();
+    let total = Arc::new(Mutex::new(0));
     for command in [
         Command::read_only("echo", "Returns its input.", |_, input: Text| Ok(input)),
         Command::read_only("length", "Counts.", |_, input: Text| Ok(input.text.len())),
         Command::changes_project("draw", "Draws.", |context, input: Text| {
             let pictures = context.get_mut::<Pictures>()?;
-            pictures.0.push(b"a picture".into());
+            for name in input.text.split(' ') {
+                pictures.0.push(Picture {
+                    name: name.into(),
+                    png: format!("picture {name}").into(),
+                });
+            }
             Ok(input)
         }),
         Command::needs_confirmation("delete", "Deletes everything.", |_, input: Text| {
             DELETED.fetch_add(1, SeqCst);
             Ok(input)
+        }),
+        Command::changes_project("add", "Adds one.", move |context, input: Text| {
+            let mut total = total.lock().unwrap();
+            let pair = context.get_mut::<Pair>()?;
+            assert_eq!(pair.0, pair.1);
+            pair.0 += 1;
+            assert_ne!(input.text, "crash", "on purpose");
+            pair.1 += 1;
+            *total += 1;
+            Ok(*total)
         }),
         Command::read_only("fail", "Fails.", |_, _: Text| -> Result<Text, _> {
             Err(Error::Failed {
@@ -54,19 +82,24 @@ struct Session {
     secret: String,
 }
 
+fn start() -> (Server, Session) {
+    let server = Mcp.start("Be careful.".into()).unwrap();
+    let url = server.url();
+    let host = url.strip_prefix("http://").unwrap();
+    let host = host.strip_suffix("/mcp").unwrap().to_string();
+    let secret = server.secret().to_string();
+    (server, Session { host, secret })
+}
+
 /// Runs until the tests end.
 fn session() -> Session {
     let (sender, started) = channel();
     std::thread::spawn(move || {
-        let server = Mcp.start("Be careful.".into()).unwrap();
-        let url = server.url();
-        let host = url.strip_prefix("http://").unwrap();
-        let host = host.strip_suffix("/mcp").unwrap().to_string();
-        let secret = server.secret().to_string();
-        sender.send(Session { host, secret }).unwrap();
-        let (commands, mut context) = (commands(), Context::default());
+        let (server, session) = start();
+        sender.send(session).unwrap();
         loop {
-            server.answer_next(&commands, &mut context);
+            let (commands, mut context) = (commands(), context());
+            while server.answer_next(&commands, &mut context).is_ok() {}
         }
     });
     started.recv().unwrap()
@@ -86,6 +119,10 @@ impl Session {
     /// Sends headers that `change` has replaced or added. An empty value leaves
     /// one out.
     fn post(&self, change: &[(&str, &str)], body: &str) -> Answer {
+        self.send(self.request(change, body).as_bytes())
+    }
+
+    fn request(&self, change: &[(&str, &str)], body: &str) -> String {
         let authorization = format!("Bearer {}", self.secret);
         let length = body.len().to_string();
         let mut headers = vec![
@@ -99,7 +136,7 @@ impl Session {
         headers.extend(change.iter().filter(|(_, value)| !value.is_empty()));
         let headers = headers.iter().map(|(n, v)| format!("{n}: {v}\r\n"));
         let headers: String = headers.collect();
-        self.send(format!("POST /mcp HTTP/1.1\r\n{headers}\r\n{body}").as_bytes())
+        format!("POST /mcp HTTP/1.1\r\n{headers}\r\n{body}")
     }
 
     fn ask(&self, method: &str, mut params: Value) -> Answer {
@@ -180,11 +217,22 @@ fn commands_are_tools() {
 }
 
 #[test]
-fn pictures_are_images_and_belong_to_one_call() {
+fn pictures_have_names_and_belong_to_one_call() {
     let session = session();
-    let result = session.call("draw", json!({}));
-    let picture = json!({ "type": "image", "data": "YSBwaWN0dXJl", "mimeType": "image/png" });
-    assert_eq!(result["content"][1], picture);
+    let result = session.call("draw", json!({ "arguments": { "text": "b c a" } }));
+    let name = |name| json!({ "type": "text", "text": name });
+    let image = |data| json!({ "type": "image", "data": data, "mimeType": "image/png" });
+    assert_eq!(
+        result["content"].as_array().unwrap()[1..],
+        [
+            name("b"),
+            image("cGljdHVyZSBi"),
+            name("c"),
+            image("cGljdHVyZSBj"),
+            name("a"),
+            image("cGljdHVyZSBh"),
+        ]
+    );
     let next = session.call("echo", json!({}));
     assert_eq!(next["content"].as_array().unwrap().len(), 1);
 }
@@ -209,6 +257,56 @@ fn errors_tell_an_agent_what_to_do() {
 
     let unknown = session.ask("tools/call", json!({ "name": "gone" })).2;
     assert_eq!(unknown["error"]["code"], -32602);
+}
+
+#[test]
+fn a_command_that_crashes_is_an_error_and_the_next_one_works() {
+    let session = session();
+    let add = |text| session.call("add", json!({ "arguments": { "text": text } }));
+    assert_eq!(add("")["content"][0]["text"], "1");
+    for _ in 0..3 {
+        let result = add("crash");
+        assert_eq!(result["isError"], true);
+        let error = result["content"][0]["text"].as_str().unwrap();
+        let error: Value = serde_json::from_str(error).unwrap();
+        assert_eq!(error["error"], "crashed");
+        // Nothing is left of the lock it held or the half it changed.
+        assert_eq!(add("")["content"][0]["text"], "1");
+        assert_eq!(add("")["content"][0]["text"], "2");
+    }
+}
+
+#[test]
+fn a_waiting_call_whose_agent_has_gone_does_not_run() {
+    let (server, session) = start();
+    let (commands, mut context) = (commands(), context());
+    let add = message(
+        "tools/call",
+        json!({ "name": "add", "arguments": { "text": "" } }),
+    );
+    let request = session.request(&[("MCP-Protocol-Version", "2025-11-25")], &add);
+    let send = || {
+        let mut stream = TcpStream::connect(&session.host).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream
+    };
+    let first = send();
+    for _ in 0..5 {
+        drop(send());
+    }
+    let last = send();
+    // So that all of them wait for their turn.
+    std::thread::sleep(Duration::from_millis(500));
+    let answers = std::thread::spawn(move || [first, last].map(|stream| answer(stream).2));
+    while !answers.is_finished() {
+        server.answer_next(&commands, &mut context).unwrap();
+    }
+    let totals = answers.join().unwrap();
+    let mut totals = totals.map(|body| body["result"]["content"][0]["text"].clone());
+    // They can arrive in any order.
+    totals.sort_by_key(Value::to_string);
+    assert_eq!(totals, ["1", "2"]);
+    assert_eq!(context.get::<Pair>().unwrap().0, 2);
 }
 
 #[test]

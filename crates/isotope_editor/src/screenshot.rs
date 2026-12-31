@@ -5,9 +5,9 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
-use crate::play::{Game, Move};
+use crate::play::{Game, Move, Place};
 use camera_api::{Cameras, Placement, Player};
-use commands::{Context, Error, Pictures};
+use commands::{Context, Error, Picture, Pictures};
 use content::Found;
 use game_client::crosshair;
 use game_client::effects::Effects;
@@ -52,6 +52,9 @@ pub struct Screenshot {
     /// The map, such as maps/start.map. The one that opens first unless given.
     #[serde(default)]
     map: Option<String>,
+    /// Where the player starts instead of a player start, as in run-game.
+    #[serde(default)]
+    start: Option<Place>,
     /// What the player does first, as in run-game. Unless given, nothing in the
     /// map has moved yet.
     #[serde(default)]
@@ -212,9 +215,11 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     now.view_scripts = mem::take(&mut loaded.view_scripts);
     // A camera of the game needs a player to look at.
-    let has_player = !input.moves.is_empty() || shots.iter().any(|s| s.2.camera.is_some());
+    let has_player = !input.moves.is_empty()
+        || input.start.is_some()
+        || shots.iter().any(|s| s.2.camera.is_some());
     let mut game = match has_player {
-        true => Some(Game::start(&mut loaded)?),
+        true => Some(Game::start(&mut loaded, input.start)?),
         false => None,
     };
     let mut order: Vec<usize> = (0..shots.len()).collect();
@@ -284,7 +289,12 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
     context.get::<Workspace>()?.write_new(&files)?;
     if let Ok(shown) = context.get_mut::<Pictures>() {
-        shown.0.extend(files.into_iter().map(|file| file.bytes));
+        // The result starts with the last one.
+        files.rotate_right(1);
+        shown.0.extend(files.into_iter().map(|file| Picture {
+            name: file.path,
+            png: file.bytes,
+        }));
     }
     let last = also.pop();
     Ok(Saved {

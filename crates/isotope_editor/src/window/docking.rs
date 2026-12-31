@@ -281,8 +281,8 @@ fn default_layout() -> WindowLayout {
     };
     let lists = WindowPart::Column(vec![
         tabs(0.2, "Maps"),
-        tabs(0.5, "Entities"),
-        tabs(0.3, "Properties"),
+        tabs(0.3, "Entities"),
+        tabs(0.5, "Properties"),
     ]);
     let sized = |size, part| SizedPart { size, part };
     WindowLayout {
@@ -517,7 +517,7 @@ mod tests {
         let window = screen.window();
         let first = parts(parts(&window)[0])[0];
         assert_eq!(*first, tabs("Maps", &["Entities", "Maps"]));
-        screen.drag([100.0, 12.0], [115.0, 420.0]);
+        screen.drag([100.0, 12.0], [115.0, 250.0]);
         let window = screen.window();
         let left = parts(parts(&window)[0]);
         let entities = tabs("Entities", &["Entities"]);

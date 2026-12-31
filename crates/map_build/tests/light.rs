@@ -226,6 +226,48 @@ fn shining_surfaces_light_up_others() {
 }
 
 #[test]
+fn only_the_side_with_the_lamp_shines() {
+    let lamp = Surface {
+        light: 10.0,
+        ..Surface::default()
+    };
+    let level = |side: &str| {
+        let map = format!(
+            "box min -9 -9 -1 max 9 9 0 texture floor
+             box min -0.5 -0.5 2 max 0.5 0.5 3 texture floor on {side} lamp"
+        );
+        build(&parse(&map), &[Surface::default(), lamp], FULL).unwrap()
+    };
+    let below = level("-z");
+    assert!(floor(&below, 0.0, 0.0) > 0.1);
+    assert_eq!(floor(&level("+z"), 0.0, 0.0), 0.0);
+    // Of all triangles, only those that look down have the texture.
+    let shining: Vec<_> = below.parts.iter().filter(|p| p.texture == 1).collect();
+    let [part] = shining[..] else {
+        panic!("{} parts", shining.len());
+    };
+    assert!(part.vertices.iter().all(|v| v.position[2] == 2.0));
+}
+
+/// A frame around a pane is no wall for the light.
+#[test]
+fn light_goes_through_a_pane_with_other_edges() {
+    let glass = Surface {
+        color: Vec3::new(0.5, 0.1, 0.1),
+        transparency: Transparency::Blended,
+        ..Surface::default()
+    };
+    let light = |edges: &str| {
+        let room = ROOM.replace("ambient 32 32 32", "") + edges;
+        let level = build(&parse(&room), &[Surface::default(), glass], FULL).unwrap();
+        light_at(&level, Vec3::ZERO, Vec3::Z).unwrap()
+    };
+    let framed = light(" on +x floor on -x floor on +y floor on -y floor");
+    assert!(framed.x > 0.1);
+    assert!(framed.distance(light("")) < 0.01);
+}
+
+#[test]
 fn glass_colors_the_light_and_a_fence_weakens_it() {
     let through = |shelf| {
         let room = ROOM.replace("ambient 32 32 32", "");

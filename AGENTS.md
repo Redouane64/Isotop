@@ -136,7 +136,7 @@ A panel draws with egui and sees the open project and map. To change anything, i
 Make a crate as for a panel, and add to other lists in `register`:
 
 - A `MenuEntry` to `editor_api::MenuEntries`: its name, and a function that returns the command to run, with its input. It appears in the menu **Modules**.
-- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines in front of the map.
+- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines in front of the map, show `options` next to its button and react to the Delete key. `crates/shape_tools` and `crates/entity_tools` are real ones.
 
 ## Add a function for scripts
 

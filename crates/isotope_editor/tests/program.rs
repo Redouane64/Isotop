@@ -101,6 +101,55 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
+/// Only what connects to servers is missing, and on Linux what a server has no library for.
+#[test]
+fn the_editor_plays_with_the_modules_of_the_game() {
+    let editor = modules::names(isotope_editor::MODULES);
+    let missing = modules::names(isotope_game::MODULES);
+    let mut missing: Vec<_> = missing.iter().filter(|n| !editor.contains(n)).collect();
+    if cfg!(target_os = "linux") {
+        missing.retain(|name| **name != "audio_mixer");
+    }
+    assert_eq!(missing, [&"net_udp", &"net_noise"]);
+}
+
+#[test]
+fn a_game_starts_where_it_is_told_to() {
+    let agent = Agent::new("place");
+    agent.create_game();
+    let play = |start: &str| {
+        let moves = r#"[{ "seconds": 0.5, "forward": 1 }]"#;
+        let args = ["run-game", "--folder", "game", "--moves", moves];
+        let played = agent.done(&[&args[..], &["--start", start]].concat());
+        [&played["start"], &played["after"][0]]
+            .map(|place| [0, 1].map(|axis| place["position"][axis].as_f64().unwrap()))
+    };
+    let [start, after] = play(r#"{ "position": [0, 1, 1.7], "facing": 90 }"#);
+    assert_eq!(start, [0.0, 1.0]);
+    assert!(after[0].abs() < 0.1 && after[1] > 1.5, "{after:?}");
+    // The spawn of a new project, because there is no room.
+    let [start, _] = play(r#"{ "position": [500, 0, 1.7] }"#);
+    assert_eq!(start[0], -3.5);
+}
+
+/// Before it opens a window, which tests may not have.
+#[test]
+fn a_map_that_cannot_be_played_is_reported() {
+    let agent = Agent::new("play");
+    agent.create_game();
+    let play = |input: &[&str]| {
+        let args = ["play-map", "--folder", "game"];
+        agent.json(&[&args[..], input].concat())
+    };
+    let (code, error) = play(&["--map", "maps/gone.map"]);
+    assert!(
+        code == 1 && error.to_string().contains("maps/gone.map"),
+        "{error}"
+    );
+    let (code, error) = play(&["--start", r#"{ "facing": 90 }"#]);
+    assert_eq!((code, &error["error"]), (2, &json!("invalid_input")));
+}
+
 /// Four rooms in a row, whose doorways are at opposite sides. The last room has a
 /// hole in its ceiling.
 const ROOMS: &str = "isotope-map 1
@@ -268,6 +317,81 @@ fn errors_name_the_file_the_line_and_a_fix() {
     );
     assert_eq!(compiled["warnings"][1]["line"], 4);
     assert_eq!(compiled["entities"], 0);
+}
+
+#[test]
+fn names_with_the_wrong_case_are_reported() {
+    let agent = Agent::new("case");
+    agent.create_game();
+    let game = agent.0.join("game");
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -1 -1 -1 max 1 1 0 texture wall\n\
+        box min -1 -1 2 max 1 1 3 texture grass\nbox min -1 -1 4 max 1 1 5 texture lava\n\
+        entity music name song track theme";
+    let weapon = "kind = \"melee\"\nmodel = \"axe\"\nsounds.fire = \"swing\"";
+    for (file, text) in [
+        ("maps/case.map", map),
+        ("maps/broken.map", "isotope-map 1\nbax"),
+        ("materials/wall.toml", "texture = \"stone\""),
+        // `wall` is the material, so this does not matter.
+        ("textures/WALL.png", ""),
+        ("textures/Stone.png", ""),
+        ("textures/Grass.png", ""),
+        ("music/Theme.ogg", ""),
+        ("models/a.animations.toml", "share = [\"models/b.glb\"]"),
+        ("models/B.glb", ""),
+        ("weapons/axe.toml", weapon),
+        ("models/axe.glb", ""),
+        ("sounds/Swing.wav", ""),
+    ] {
+        fs::write(game.join(file), text).unwrap();
+    }
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    let warnings = checked["warnings"].as_array().unwrap().iter();
+    let warnings: Vec<_> = warnings
+        .map(|w| (w["file"].clone(), w["line"].clone(), w["message"].clone()))
+        .collect();
+    let case = |file: &str, line: Option<usize>, name: &str, real: &str| {
+        let message = format!("names {name:?}, but the file is called {real:?}");
+        (json!(format!("game/{file}")), json!(line), json!(message))
+    };
+    let expected = [
+        (
+            json!("game/maps/broken.map"),
+            json!(2),
+            json!("unknown statement \"bax\""),
+        ),
+        case(
+            "maps/case.map",
+            Some(4),
+            "textures/grass.png",
+            "textures/Grass.png",
+        ),
+        case(
+            "maps/case.map",
+            Some(6),
+            "music/theme.ogg",
+            "music/Theme.ogg",
+        ),
+        case(
+            "materials/wall.toml",
+            None,
+            "textures/stone.png",
+            "textures/Stone.png",
+        ),
+        case(
+            "models/a.animations.toml",
+            None,
+            "models/b.glb",
+            "models/B.glb",
+        ),
+        case(
+            "weapons/axe.toml",
+            None,
+            "sounds/swing.wav",
+            "sounds/Swing.wav",
+        ),
+    ];
+    assert_eq!(warnings, expected);
 }
 
 #[test]
@@ -1194,8 +1318,8 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
     let input = json!({ "folder": "game", "map": map });
     let started = Instant::now();
     let mut stops = 0;
-    // Four at least, also where programs start slowly.
-    while started.elapsed() < Duration::from_secs(12) || stops < 4 {
+    // Four at least, and one change, also where programs are slow.
+    while started.elapsed() < Duration::from_secs(12) || stops < 4 || versions.now == 0 {
         let mut mcp = Mcp::start(&agent);
 
         // The map is as it was before the last change, or as it was to become.
@@ -1221,7 +1345,7 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
 
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         // Longer each time, so that slow computers also get to the later commands.
-        let most = 60_000 * (1 + stops % 5);
+        let most = 60_000 * (1 + stops % 5 + stops / 20);
         let delay = Duration::from_micros(u64::from(nanos.subsec_nanos()) / 1000 % most);
         let Mcp {
             program,
@@ -1270,6 +1394,11 @@ fn a_program_that_is_stopped_at_any_moment_loses_nothing() {
             }
         });
         stops += 1;
+        // Whether the last one happened, nobody knows yet.
+        let found = fs::read_to_string(file(map)).unwrap();
+        if found == start {
+            versions.now = 0;
+        }
     }
     agent.done(&["undo-map", "--folder", "game", "--map", map]);
     let left = fs::read_dir(file(".isotope")).unwrap();
@@ -1323,7 +1452,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     let look = |folder: &str, model: &str, output: &str| json!({ "folder": folder, "model": model, "output": output, "renderer": "soft" });
     let model = "models/drum.glb";
     let (result, _) = mcp.call("screenshot-model", look("game", model, "game/drum.png"));
-    assert_eq!(result["content"][1]["mimeType"], "image/png");
+    assert_eq!(result["content"][1]["text"], "game/drum.png");
+    assert_eq!(result["content"][2]["mimeType"], "image/png");
 
     // Its texture is now too large.
     let settings = agent.0.join("game/isotope.toml");
@@ -1349,17 +1479,34 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     )
     .unwrap();
 
-    let (result, shot) = mcp.call(
-        "screenshot",
-        json!({ "folder": "game", "output": "game/a.png", "renderer": "soft" }),
-    );
-    assert_eq!(shot["output"], "game/a.png");
-    assert_eq!(result["content"][1]["mimeType"], "image/png");
-    // The start of every PNG file, as Base64.
-    let image = result["content"][1]["data"].as_str().unwrap();
-    assert!(image.starts_with("iVBORw0KGgo"), "not a PNG file");
-    let size = fs::metadata(agent.0.join("game/a.png")).unwrap().len();
-    assert_eq!(image.len() as u64, size.div_ceil(3) * 4);
+    let also = json!([
+        { "after": 0, "output": "game/z.png", "facing": 90 },
+        { "after": 0, "output": "game/a.png", "facing": 180 },
+    ]);
+    let input =
+        json!({ "folder": "game", "output": "game/m.png", "also": also, "renderer": "soft" });
+    let (result, shot) = mcp.call("screenshot", input);
+    let content = result["content"].as_array().unwrap();
+    let names = [
+        &shot["output"],
+        &shot["also"][0]["output"],
+        &shot["also"][1]["output"],
+    ];
+    assert_eq!(names, ["game/m.png", "game/z.png", "game/a.png"]);
+    assert_eq!(content.len(), 1 + 2 * names.len());
+    let mut sizes = HashSet::new();
+    for (name, shown) in names.iter().zip(content[1..].chunks(2)) {
+        assert_eq!(&shown[0]["text"], *name);
+        assert_eq!(shown[1]["mimeType"], "image/png");
+        // The start of every PNG file, as Base64.
+        let image = shown[1]["data"].as_str().unwrap();
+        assert!(image.starts_with("iVBORw0KGgo"), "not a PNG file");
+        let size = fs::metadata(agent.0.join(name.as_str().unwrap())).unwrap();
+        assert_eq!(image.len() as u64, size.len().div_ceil(3) * 4);
+        sizes.insert(image.len());
+    }
+    // So that a mix-up would have been noticed.
+    assert_eq!(sizes.len(), names.len());
 
     fs::write(agent.0.join("game/maps/bad.map"), "isotope-map 1\nbax").unwrap();
     let input = json!({ "folder": "game", "map": "maps/bad.map" });

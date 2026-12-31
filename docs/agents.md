@@ -32,7 +32,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types` and `list-materials` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
-- Screenshots come back as images, and are also saved in the project.
+- Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
 - Errors name the file, the line and the fix, as on the command line.
 - Commands run one at a time.
 
@@ -49,8 +49,9 @@ These limits hold for this connection. Many agents can also run programs and cha
 | Other computers | It listens only on 127.0.0.1. |
 | Other programs and people on this computer | Each session has a new random secret of 256 bits. It is shown to you and never written to a log. The command for Claude Code contains it, though: your terminal may keep it in its history, and other people who use this computer at that moment could see it in the list of running programs. |
 | Web pages you have open | Requests with an `Origin`, which browsers add, are refused. So are those for any other `Host` than the address shown, which stops pages that point their own name at your computer. No answer allows a page to read it. |
-| Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. |
-| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. |
+| Floods and stalled connections | At most 16 connections, 16 KiB of headers and about 1 MiB of input. A request must arrive within 10 seconds. The log gets the number of refused requests for each reason, at most once a minute, and nothing that they contain. |
+| Commands that take long | The agent gets an error after 5 minutes. A command that has started still finishes, because it can't be interrupted. One that still waits for its turn is dropped when its agent closes the connection. |
+| Commands that crash | The agent gets an error, and the connection keeps working. The next command starts from what is on disk, because nothing that the crash left in memory is used again. |
 
 Whoever has the secret can use the connection until you turn it off. Don't put it in a file that you share, such as one in Git.
 
@@ -60,4 +61,4 @@ The crate `mcp` implements version 2026-07-28 of the [specification](https://mod
 
 It has no connection over standard input and output, where the agent starts the program itself. Then the agent would turn it on and not you, and it could not use what you have open. An agent that may start programs can use the [command line](commands.md) directly.
 
-To let agents see a picture that a command makes, add it to `commands::Pictures` if that is in the context.
+To let agents see the pictures that a command makes, add them to `commands::Pictures` if that is in the context, in the order of the result.

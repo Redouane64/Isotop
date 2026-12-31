@@ -15,7 +15,7 @@ use glam::Vec3;
 use map_api::Map;
 use map_build::Settings;
 use modules::Registry;
-use project::Workspace;
+use project::{Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -190,18 +190,6 @@ struct Compiled {
     warnings: Vec<Warning>,
 }
 
-#[derive(Serialize, JsonSchema)]
-pub struct Warning {
-    /// The map, a script, or another file such as a material.
-    pub file: String,
-    /// Line in the file, if it is known.
-    pub line: Option<usize>,
-    /// What is wrong.
-    pub message: String,
-    /// What to do about it, if that is known.
-    pub fix: Option<String>,
-}
-
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {
     let folder = input.folder.clone();
     let loaded = load(context, input.folder, input.map)?;
@@ -227,9 +215,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     };
     let mistakes = loaded.mistakes.into_iter().map(|error| Warning {
         file: in_folder(&error.file),
-        line: error.line,
-        message: error.message,
-        fix: error.fix,
+        ..error.into()
     });
     let mut warnings: Vec<Warning> = mistakes.collect();
     for (file, error) in contents.problems() {

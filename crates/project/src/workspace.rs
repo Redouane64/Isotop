@@ -5,11 +5,14 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
+use assets::Folder;
+use cap_std::fs::{Dir, OpenOptions};
+
 use crate::commands::field;
 use crate::values::NewFilePath;
 use crate::{
-    Error, FolderName, Problem, Project, ProjectSettings, SettingsFile, find_file, open, reason,
-    resolve,
+    Error, FindUses, FolderName, Project, ProjectSettings, SettingsFile, Uses, find_folder,
+    in_file, open_files, reason,
 };
 
 /// What commands work on. The program puts one in the `commands::Context`. It
@@ -20,6 +23,7 @@ pub struct Workspace {
     /// Set by [`limit_to`](Self::limit_to).
     project: Option<FolderName>,
     modules: Vec<&'static str>,
+    pub(crate) find_uses: FindUses,
 }
 
 /// A file that a command made.
@@ -40,7 +44,14 @@ impl Workspace {
             folder,
             project: None,
             modules,
+            find_uses: |_| Ok(Uses::default()),
         }
+    }
+
+    /// `check-project` then also checks the names that this finds.
+    pub fn with_find_uses(mut self, find_uses: FindUses) -> Self {
+        self.find_uses = find_uses;
+        self
     }
 
     /// From now on, commands reach only the project in this folder. It may have
@@ -89,18 +100,19 @@ impl Workspace {
     /// Opens the project in the folder with this name. Errors name files from
     /// the workspace.
     pub fn open(&self, folder: &str) -> Result<Project, commands::Error> {
-        Ok(self.open_place(folder)?.0)
+        Ok(self.open_files(folder)?.0)
     }
 
-    /// Also returns where the project is, without links, so that other paths can be
-    /// compared with it.
-    pub fn open_place(&self, folder: &str) -> Result<(Project, PathBuf), commands::Error> {
+    /// Also returns the files of the project.
+    pub fn open_files(&self, folder: &str) -> Result<(Project, Folder), commands::Error> {
         let name: FolderName = field("folder", folder)?;
-        let path = self.folder_of(&name)?;
-        let project = open(&path, &self.modules).map_err(|error| error.inside(&name))?;
-        let place = path.canonicalize();
-        let place = place.map_err(|error| Error::new(&name, None, reason(&error)))?;
-        Ok((project, place))
+        let files = find_folder(&self.folder_of(&name)?).map_err(|error| error.inside(&name))?;
+        // It could have become a link since `folder_of` looked.
+        if files.path().parent() != self.folder.canonicalize().ok().as_deref() {
+            return Err(Error::new(&name, None, "is a link").into());
+        }
+        let project = open_files(&files, &self.modules).map_err(|error| error.inside(&name))?;
+        Ok((project, files))
     }
 
     /// Writes what a command made, all of it or nothing. Never changes a file
@@ -111,8 +123,8 @@ impl Workspace {
             match self.write_one(file) {
                 Ok(place) => made.push(place),
                 Err(error) => {
-                    for place in made {
-                        let _ = fs::remove_file(place);
+                    for (dir, place) in made {
+                        let _ = dir.remove_file(place);
                     }
                     return Err(error);
                 }
@@ -121,36 +133,19 @@ impl Workspace {
         Ok(())
     }
 
-    /// Where a command may make a file. Nothing is there yet.
-    pub(crate) fn new_place(&self, input: &str, path: &str) -> Result<PathBuf, commands::Error> {
-        let path: NewFilePath = field(input, path)?;
-        let fail = |message: String| Error::new(&path, None, message);
-        let (folder, inside) = self.split(&path)?;
-        let (parent, name) = inside.rsplit_once('/').unwrap_or((".", inside));
-        let parent = resolve(&folder, parent).map_err(|problem| match problem {
-            Problem::Missing => fail("the folder to put it in does not exist".into()),
-            Problem::Other(message) => fail(format!("its folder {message}")),
-        })?;
-        let place = parent.join(name);
-        // Refuses links too, wherever they lead.
-        match fs::symlink_metadata(&place) {
-            Ok(_) => Err(exists(&path).into()),
-            Err(_) => Ok(place),
-        }
-    }
-
-    /// Where a file is that a command reads and that need not belong to a project.
+    /// Opens a file that a command reads and that need not belong to a project.
     /// `input` is the name of the command's input that holds `path`.
-    pub fn file_place(&self, input: &str, path: &str) -> Result<PathBuf, commands::Error> {
+    pub fn open_file(&self, input: &str, path: &str) -> Result<File, commands::Error> {
         let path: NewFilePath = field(input, path)?;
         let (folder, inside) = self.split(&path)?;
-        let found = find_file(&folder, inside);
-        Ok(found.map_err(|message| Error::new(&path, None, message))?)
+        let file = folder
+            .find(inside)
+            .and_then(|place| folder.open_file(&place));
+        Ok(file.map_err(|error| in_file(&path, error))?)
     }
 
-    /// The folder that a path may not lead out of, without links, and the rest of
-    /// the path.
-    fn split<'a>(&self, path: &'a str) -> Result<(PathBuf, &'a str), Error> {
+    /// The folder that a path may not lead out of, and the rest of the path.
+    fn split<'a>(&self, path: &'a str) -> Result<(Folder, &'a str), Error> {
         let (folder, inside) = match &self.project {
             None => (self.folder.clone(), path),
             Some(project) => match path.split_once('/') {
@@ -158,26 +153,50 @@ impl Workspace {
                 _ => return Err(outside(path, project)),
             },
         };
-        let folder = folder.canonicalize();
+        let folder = Folder::open(&folder);
         let folder = folder.map_err(|error| Error::new(path, None, reason(&error)))?;
         Ok((folder, inside))
     }
 
-    /// Returns where the file is.
-    fn write_one(&self, file: &NewFile) -> Result<PathBuf, commands::Error> {
+    /// Returns where the file is, and the folder that this starts at.
+    fn write_one(&self, file: &NewFile) -> Result<(Dir, PathBuf), commands::Error> {
         let NewFile { input, path, bytes } = file;
-        let place = self.new_place(input, path)?;
-        let fail = |message: String| Error::new(path, None, message);
-        let mut file = File::create_new(&place).map_err(|error| match error.kind() {
-            ErrorKind::AlreadyExists => exists(path),
+        let path: NewFilePath = field(input, path)?;
+        let (folder, inside) = self.split(&path)?;
+        let place = new_place(&folder, &path, inside)?;
+        let fail = |message: String| Error::new(&path, None, message);
+        let dir = folder.dir().map_err(|error| fail(reason(&error)))?;
+        let mut options = OpenOptions::new();
+        let options = options.write(true).create_new(true);
+        let file = dir.open_with(&place, options);
+        let mut file = file.map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => exists(&path),
             _ => fail(reason(&error)),
         })?;
         file.write_all(bytes).map_err(|error| {
             drop(file);
-            let _ = fs::remove_file(&place);
+            let _ = dir.remove_file(&place);
             fail(format!("could not be written ({})", reason(&error)))
         })?;
-        Ok(place)
+        Ok((dir, place))
+    }
+}
+
+/// Where a command may make a file, from this folder. Nothing is there yet. `path`
+/// is for errors.
+pub(crate) fn new_place(folder: &Folder, path: &str, inside: &str) -> Result<PathBuf, Error> {
+    let fail = |message: String| Error::new(path, None, message);
+    let (parent, name) = inside.rsplit_once('/').unwrap_or((".", inside));
+    let parent = folder.find(parent).map_err(|error| match error {
+        assets::Error::Missing => fail("the folder to put it in does not exist".into()),
+        error => fail(format!("its folder {error}")),
+    })?;
+    let place = parent.join(name);
+    let dir = folder.dir().map_err(|error| fail(reason(&error)))?;
+    // Refuses links too, wherever they lead.
+    match dir.symlink_metadata(&place) {
+        Ok(_) => Err(exists(path)),
+        Err(_) => Ok(place),
     }
 }
 

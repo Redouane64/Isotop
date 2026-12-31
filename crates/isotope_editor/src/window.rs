@@ -7,8 +7,11 @@
 mod docking;
 mod flat;
 mod follow;
+mod links;
 mod look;
+mod properties;
 mod tool;
+mod trial;
 mod views;
 
 use crate::maps::{Quality, maps_of};
@@ -21,13 +24,16 @@ use follow::{News, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
+use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
-use project::{LastView, MapPath, WindowLayout, Workspace, revision};
+use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
+use properties::Properties;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
+use script_api::MAX_SOURCE_BYTES;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -36,13 +42,14 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use tool::{Hand, Sight};
+use trial::Trial;
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
     self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
     Stroke, TextEdit,
 };
-use views::{LINE, REACH, Views};
+use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -51,6 +58,8 @@ const CHECK_WORK: Duration = Duration::from_millis(50);
 /// The commands behind the buttons and keys.
 const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
+/// Tries out the map.
+const PLAY_KEY: Key = Key::Function(5);
 
 pub struct Editor {
     commands: Commands,
@@ -90,6 +99,9 @@ pub struct Editor {
     scene: Option<Scene>,
     work: Option<Work>,
     agents: Option<Agents>,
+    /// This program, which can also play.
+    program: PathBuf,
+    trial: Option<Trial>,
 }
 
 /// What the panels say.
@@ -107,12 +119,21 @@ struct Shown {
     name: String,
     /// Of the version that is shown or being prepared.
     revision: String,
+    text: String,
     /// The lines of the version before that, to find what changed.
     lines: HashSet<String>,
+    /// The numbers of those that changed.
+    new: HashSet<usize>,
+    /// Names the version of the scripts, which bring types of entities.
+    scripts: String,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
     map_revision: String,
+    map_text: String,
     entity: Option<usize>,
+    /// About the entities of `map`.
+    known: Known,
+    properties: Properties,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
     /// How many changes can be taken back, and made again.
@@ -126,6 +147,8 @@ struct Shown {
     warnings: Vec<String>,
     preparing: Option<&'static str>,
     agents: &'static str,
+    /// Whether someone tries out a map.
+    is_playing: bool,
 }
 
 /// What modules add.
@@ -152,6 +175,7 @@ impl Drop for Agents {
 
 /// What someone asked for with a button.
 enum Ask {
+    Play,
     /// A command that needs only the name of the map.
     Run(&'static str),
     RunWith(Request),
@@ -262,10 +286,16 @@ impl Editor {
                 maps: Vec::new(),
                 name: map,
                 revision: String::new(),
+                text: String::new(),
                 lines: HashSet::new(),
+                new: HashSet::new(),
+                scripts: String::new(),
                 map: None,
                 map_revision: String::new(),
+                map_text: String::new(),
                 entity: None,
+                known: Known::default(),
+                properties: Properties::default(),
                 changed: None,
                 steps: (0, 0),
                 broken: None,
@@ -274,11 +304,28 @@ impl Editor {
                 warnings: Vec::new(),
                 preparing: None,
                 agents: NO_AGENTS,
+                is_playing: false,
             },
             scene: None,
             work: None,
             agents: None,
+            program: std::env::current_exe().unwrap_or_default(),
+            trial: None,
         })
+    }
+
+    /// Plays with another program than this one, for tests.
+    pub fn play_with(&mut self, program: PathBuf) {
+        self.program = program;
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.trial.is_some()
+    }
+
+    /// What went wrong last, as the bottom of the window says it.
+    pub fn refused(&self) -> Option<&str> {
+        self.shown.refused.as_deref()
     }
 
     /// The last picture, for tests and coding agents.
@@ -308,7 +355,41 @@ impl Editor {
             };
             self.keep();
         }
+        is_new |= self.follow_trial();
         Ok(self.follow()? || is_new)
+    }
+
+    /// Starts the game on the open map, where the camera is.
+    fn play(&mut self) {
+        let shown = &mut self.shown;
+        let Some(project) = shown.project.as_ref().filter(|_| self.trial.is_none()) else {
+            return;
+        };
+        let started = Trial::start(
+            &self.program,
+            &shown.workspace,
+            project,
+            &shown.name,
+            &self.look,
+        );
+        match started {
+            Ok(trial) => self.trial = Some(trial),
+            Err(error) => shown.refused = Some(format!("the game can't start: {error}")),
+        }
+        shown.is_playing = self.trial.is_some();
+    }
+
+    /// Returns whether the game is over since the last time.
+    fn follow_trial(&mut self) -> bool {
+        let Some(end) = self.trial.as_mut().and_then(Trial::end) else {
+            return false;
+        };
+        self.trial = None;
+        self.shown.is_playing = false;
+        if let Err(error) = end {
+            self.shown.refused = Some(format!("The game ended with an error: {error}"));
+        }
+        true
     }
 
     /// Looks for a new version of the map, and starts to prepare it.
@@ -320,9 +401,11 @@ impl Editor {
             return Ok(replace(&mut shown.broken, None) || is_new);
         };
         let maps = maps_of(&self.context, Some(project))?;
-        if let Some(maps) = &maps.project {
+        let mut scripts = String::new();
+        if let Some(project) = &maps.project {
             // Also counts if the map can't be read below.
-            self.is_outdated |= replace(&mut shown.maps, maps.map_names()?);
+            self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
+            scripts = revision_of_scripts(project);
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
@@ -331,27 +414,31 @@ impl Editor {
         let steps = workspace.map_steps(project, &shown.name);
         let is_new = replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
-        if now == shown.revision {
+        let are_scripts_new = replace(&mut shown.scripts, scripts);
+        if now == shown.revision && !are_scripts_new {
             return Ok(is_new);
         }
-        shown.revision = now;
-        let text = String::from_utf8_lossy(&file);
-        let new = text.lines().enumerate();
-        let new = new.filter(|(_, line)| !shown.lines.contains(*line));
-        let new: HashSet<usize> = new.map(|(i, _)| i + 1).collect();
-        // Everything is new in a map that was just opened.
-        let new = if shown.lines.is_empty() {
-            HashSet::new()
-        } else {
-            new
-        };
-        shown.lines = text.lines().map(String::from).collect();
+        if now != shown.revision {
+            shown.revision = now;
+            let text = String::from_utf8_lossy(&file);
+            let new = text.lines().enumerate();
+            let new = new.filter(|(_, line)| !shown.lines.contains(*line));
+            let new: HashSet<usize> = new.map(|(i, _)| i + 1).collect();
+            // Everything is new in a map that was just opened.
+            shown.new = if shown.lines.is_empty() {
+                HashSet::new()
+            } else {
+                new
+            };
+            shown.lines = text.lines().map(String::from).collect();
+            shown.text = text.into_owned();
+        }
         shown.preparing = Some("Reading the map");
         self.work = Some(Work::start(
             shown.workspace.clone(),
             project.clone(),
             shown.name.clone(),
-            new,
+            shown.new.clone(),
         )?);
         Ok(true)
     }
@@ -421,6 +508,7 @@ impl Editor {
                     map,
                     changed,
                     mistakes,
+                    known,
                 } => {
                     if let Some(last) = self.last.take() {
                         self.look = last;
@@ -430,11 +518,11 @@ impl Editor {
                         let eyes = PlayerState::at(spawn.position).eye_height();
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
-                    self.views.follow(&map);
-                    shown.map = Some(map);
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
-                    shown.map_revision = shown.revision.clone();
-                    shown.entity = None;
+                    shown.known = known;
+                    let (revision, text) = (shown.revision.clone(), shown.text.clone());
+                    self.take_map(map, revision, text);
+                    let shown = &mut self.shown;
                     shown.changed = changed;
                     shown.warnings = mistakes;
                     shown.preparing = Some("Preparing a preview");
@@ -574,6 +662,7 @@ impl Editor {
         self.shown.result = None;
         self.is_outdated = true;
         match ask {
+            Ask::Play => self.play(),
             Ask::Run(command) => {
                 let input = json!({ "folder": self.shown.project, "map": self.shown.name });
                 self.run(command, input);
@@ -592,6 +681,8 @@ impl Editor {
                 shown.lines.clear();
                 shown.map = None;
                 shown.entity = None;
+                shown.known = Known::default();
+                shown.properties = Properties::default();
                 shown.changed = None;
                 shown.broken = None;
                 shown.warnings.clear();
@@ -644,6 +735,9 @@ impl App for Editor {
                 return Ok(Flow::Continue);
             }
             Event::CloseRequested => {
+                if let Some(problem) = self.finish_writing() {
+                    tracing::warn!(problem, "a property was not written");
+                }
                 self.keep_now();
                 return Ok(Flow::Exit);
             }
@@ -662,6 +756,29 @@ impl App for Editor {
             Event::FocusLost => {
                 self.look_around(window, false);
                 self.held.clear();
+            }
+            // Most Macs have only the other one, and call it Delete.
+            Event::Key {
+                key: Key::Delete | Key::Backspace,
+                pressed: true,
+            } if !self.look.is_on && !self.egui.is_writing() => {
+                let mut requests = Vec::new();
+                if let Some(i) = self.added.chosen {
+                    self.added.tools.0[i].delete(&self.shown.open(), &mut requests);
+                }
+                for request in requests {
+                    self.answer(window, Ask::RunWith(request))?;
+                }
+            }
+            Event::Key {
+                key: PLAY_KEY,
+                pressed: true,
+            } => {
+                let refused = self.finish_writing();
+                self.answer(window, Ask::Play)?;
+                if refused.is_some() {
+                    self.shown.refused = refused;
+                }
             }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
@@ -748,8 +865,13 @@ impl App for Editor {
             overlay,
         })?;
         renderer.present()?;
+        // Before a click elsewhere counts, such as on Undo.
+        let refused = self.write_properties();
         for ask in asks {
             self.answer(window, ask)?;
+        }
+        if refused.is_some() {
+            self.shown.refused = refused;
         }
         Ok(Flow::Continue)
     }
@@ -791,13 +913,22 @@ impl Shown {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.checkbox(&mut docking.has_2d_views, "2D views");
                     self.projects(ui, asks);
+                    self.play_button(ui, asks);
                 });
             });
         });
         if !added.tools.0.is_empty() {
-            Panel::top("tools").show(ui, |ui| tool_bar(ui, added));
+            Panel::top("tools").show(ui, |ui| self.tool_bar(ui, added, asks));
         }
         Panel::bottom("state").show(ui, |ui| self.state(ui));
+    }
+
+    fn play_button(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        let button = ui.add_enabled(!self.is_playing, egui::Button::new("Play"));
+        let hint = "Starts the game where the camera is, or else at a player start (F5)";
+        if button.on_hover_text(hint).clicked() {
+            asks.push(Ask::Play);
+        }
     }
 
     fn menu_of_modules(&self, ui: &mut egui::Ui, menu: &MenuEntries, asks: &mut Vec<Ask>) {
@@ -813,18 +944,39 @@ impl Shown {
         });
     }
 
+    /// The tools, and what people can choose for the one in use.
+    fn tool_bar(&self, ui: &mut egui::Ui, added: &mut Added, asks: &mut Vec<Ask>) {
+        ui.horizontal(|ui| {
+            ui.weak("Tools");
+            for (i, tool) in added.tools.0.iter().enumerate() {
+                let is_chosen = added.chosen == Some(i);
+                if ui.selectable_label(is_chosen, tool.name()).clicked() {
+                    added.chosen = (!is_chosen).then_some(i);
+                }
+            }
+            if let Some(i) = added.chosen {
+                ui.separator();
+                let mut requests = Vec::new();
+                added.tools.0[i].options(ui, &self.open(), &mut requests);
+                asks.extend(requests.into_iter().map(Ask::RunWith));
+            }
+        });
+    }
+
     /// What modules see.
     fn open(&self) -> Open<'_> {
         Open {
             folder: self.project.as_deref().unwrap_or_default(),
             map_name: &self.name,
             map: self.map.as_deref(),
+            text: &self.map_text,
             revision: &self.map_revision,
+            entity_types: &self.known.types,
         }
     }
 
-    /// The 2D views, if they are on, and what the tool draws over all of them.
-    /// Returns the place of the 3D view.
+    /// The 2D views, if they are on, and what is drawn over all of them: links
+    /// between entities, and what the tool draws. Returns the place of the 3D view.
     fn views(
         &mut self,
         ui: &mut egui::Ui,
@@ -851,26 +1003,34 @@ impl Shown {
             }
             (rest, whole, canvases) = (shown.rest, shown.rest, shown.canvases);
         }
+        // In 3D, those of all entities would hide the map.
+        if !canvases.is_empty() {
+            for line in &self.known.arrows(&map, None, ENTITY.gamma_multiply(0.6)) {
+                canvases.iter().for_each(|canvas| canvas.line(line, 1.0));
+            }
+        }
+        let mut lines = match self.entity {
+            Some(entity) => self.known.arrows(&map, Some(entity), SELECTED),
+            None => Vec::new(),
+        };
+        let sight = Sight::new(camera, whole);
         if let Some(i) = added.chosen {
-            let sight = Sight::new(camera, whole);
             let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
             let reach = sight.reach(REACH);
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
-            let (mut requests, mut lines) = (Vec::new(), Vec::new());
+            let mut requests = Vec::new();
             for mouse in &mouse {
                 tool.mouse(mouse, &open, &mut requests);
             }
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
-            let painter = ui.painter().with_clip_rect(rest);
-            for line in &lines {
-                for canvas in &canvases {
-                    canvas.line(line);
-                }
-                if let Some(ends) = sight.cut(line) {
-                    painter.line_segment(ends, Stroke::new(LINE, line.color));
-                }
+        }
+        let painter = ui.painter().with_clip_rect(rest);
+        for line in &lines {
+            canvases.iter().for_each(|canvas| canvas.line(line, LINE));
+            if let Some(ends) = sight.cut(line) {
+                painter.line_segment(ends, Stroke::new(LINE, line.color));
             }
         }
         rest
@@ -926,6 +1086,7 @@ impl Shown {
     fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
         if pane == Pane::Entities {
             if let Some(map) = self.map.clone() {
+                self.problems(ui, &map, asks);
                 self.entities(ui, &map, asks);
             }
             return;
@@ -944,25 +1105,6 @@ impl Shown {
             if clicked && *name != self.name {
                 asks.push(Ask::Open(name.clone()));
             }
-        }
-    }
-
-    /// Of the selected entity.
-    fn properties(&self, ui: &mut egui::Ui) {
-        let entities = self.map.as_ref().map(|map| &map.entities);
-        let Some(entity) = entities.zip(self.entity).and_then(|(all, i)| all.get(i)) else {
-            ui.weak("Click an entity to see its properties.");
-            return;
-        };
-        ui.strong(&entity.type_name);
-        if let Some(line) = entity.line {
-            ui.weak(format!("line {line} of the map"));
-        }
-        for (name, value) in &entity.properties {
-            ui.horizontal_wrapped(|ui| {
-                ui.weak(name);
-                ui.label(value);
-            });
         }
     }
 
@@ -1021,6 +1163,9 @@ impl Shown {
         }
         ui.horizontal(|ui| {
             ui.label(self.preparing.unwrap_or("Ready"));
+            if self.is_playing {
+                ui.strong("The game is running");
+            }
             ui.weak(
                 "Hold the right mouse button to look around, and fly with W A S D, E up, Q down. \
                  Shift is faster.",
@@ -1047,6 +1192,31 @@ impl Shown {
         });
     }
 
+    /// What is wrong with the entities, below their list.
+    fn problems(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
+        let count = self.known.problem_count;
+        if count == 0 {
+            return;
+        }
+        let mut clicked = None;
+        Panel::bottom("problems").show(ui, |ui| {
+            ui.strong(format!("Problems: {count}"));
+            let list = ScrollArea::vertical().max_height(120.0);
+            list.show(ui, |ui| {
+                for (entity, problem) in &self.known.problems {
+                    let text = format!("{}: {problem}", title(&map.entities[*entity]));
+                    let is_open = self.entity == Some(*entity);
+                    if ui.selectable_label(is_open, text).clicked() {
+                        clicked = Some(*entity);
+                    }
+                }
+            });
+        });
+        if let Some(entity) = clicked {
+            self.select(entity, map, asks);
+        }
+    }
+
     fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
         self.entity = Some(entity);
         let mover = map.movers.iter().find(|mover| mover.entity == entity);
@@ -1056,21 +1226,15 @@ impl Shown {
     }
 }
 
+/// Any change of a script gives another one.
+fn revision_of_scripts(project: &Project) -> String {
+    let (files, _) = project.read_scripts(MAX_SOURCE_BYTES);
+    revision(format!("{files:?}").as_bytes())
+}
+
 /// Returns whether that changes anything.
 fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
     std::mem::replace(old, new) != *old
-}
-
-fn tool_bar(ui: &mut egui::Ui, added: &mut Added) {
-    ui.horizontal(|ui| {
-        ui.weak("Tools");
-        for (i, tool) in added.tools.0.iter().enumerate() {
-            let is_chosen = added.chosen == Some(i);
-            if ui.selectable_label(is_chosen, tool.name()).clicked() {
-                added.chosen = (!is_chosen).then_some(i);
-            }
-        }
-    });
 }
 
 /// What the list and the 2D views call an entity.

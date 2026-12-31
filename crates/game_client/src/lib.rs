@@ -133,6 +133,8 @@ pub struct Client {
     /// It was pressed, and no command has said so yet.
     clicked: bool,
     looking: bool,
+    /// See [`Client::start_trial`].
+    is_trial: bool,
     mouse_speed: f32,
     use_hint: bool,
     yaw: f32,
@@ -176,11 +178,24 @@ impl Client {
             fires: false,
             clicked: false,
             looking: false,
+            is_trial: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
             use_hint: config.use_hint,
             yaw: 0.0,
             pitch: 0.0,
         })
+    }
+
+    /// For someone who tries out a map: they look around as soon as they see it, and
+    /// Escape ends the game once the mouse is free.
+    pub fn start_trial(&mut self) {
+        self.is_trial = true;
+        self.looking = true;
+    }
+
+    /// How far up the player looks, in radians.
+    pub fn look_up(&mut self, pitch: f32) {
+        self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
     }
 
     pub fn session(&self) -> &Session {
@@ -277,10 +292,10 @@ impl Client {
     fn look(&mut self, window: &mut dyn Window, looking: bool) {
         self.looking = looking;
         window.capture_mouse(looking);
-        window.set_title(if looking {
-            "Isotope - Esc frees the mouse"
-        } else {
-            "Isotope - click to look around"
+        window.set_title(match (looking, self.is_trial) {
+            (true, _) => "Isotope - Esc frees the mouse",
+            (false, false) => "Isotope - click to look around",
+            (false, true) => "Isotope - click to look around, Esc returns to the editor",
         });
     }
 }
@@ -327,7 +342,13 @@ impl App for Client {
             Event::Key {
                 key: Key::Escape,
                 pressed: true,
-            } => self.look(window, false),
+            } => {
+                if self.is_trial && !self.looking {
+                    self.session.leave();
+                    return Ok(Flow::Exit);
+                }
+                self.look(window, false);
+            }
             Event::Key {
                 key: DEBUG_KEY,
                 pressed: true,
@@ -363,7 +384,7 @@ impl App for Client {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.
                     self.yaw = (self.yaw - dx * self.mouse_speed).rem_euclid(TAU);
-                    self.pitch = (self.pitch - dy * self.mouse_speed).clamp(-MAX_PITCH, MAX_PITCH);
+                    self.look_up(self.pitch - dy * self.mouse_speed);
                 }
             }
             Event::FocusLost => {

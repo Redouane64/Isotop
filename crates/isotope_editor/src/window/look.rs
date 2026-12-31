@@ -4,7 +4,7 @@
 //! The camera of the window, which flies through walls.
 
 use glam::{DVec3, Vec3};
-use map_api::{Brush, Map};
+use map_api::Map;
 use platform_api::Key;
 use project::{LastView, MapPath};
 use std::collections::HashSet;
@@ -119,27 +119,9 @@ impl Look {
 fn way(map: &Map, start: Vec3, way: Vec3) -> f32 {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     let hits = map.brushes.iter().chain(moving);
-    let hits = hits.filter_map(|brush| hit(brush, start, way));
-    let first = hits.fold(1.0, f32::min);
+    let hits = hits.filter_map(|brush| brush.hit(start, way));
+    let first = hits.map(|(share, _)| share).fold(1.0, f32::min);
     (first - 0.2 / way.length()).max(0.0)
-}
-
-fn hit(brush: &Brush, start: Vec3, way: Vec3) -> Option<f32> {
-    let (mut enter, mut leave) = (f32::MIN, 1.0f32);
-    for face in brush.faces() {
-        let outside = face.plane.normal.dot(start) - face.plane.distance;
-        let speed = face.plane.normal.dot(way);
-        if speed.abs() < 1e-6 {
-            if outside > 0.0 {
-                return None;
-            }
-        } else if speed < 0.0 {
-            enter = enter.max(outside / -speed);
-        } else {
-            leave = leave.min(outside / -speed);
-        }
-    }
-    (enter >= 0.0 && enter < leave).then_some(enter)
 }
 
 #[cfg(test)]

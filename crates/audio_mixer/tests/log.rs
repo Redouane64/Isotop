@@ -4,6 +4,7 @@
 //! What the log says about a device. Alone in this program, because the log
 //! belongs to all of it.
 
+use audio_api::{Audio, Group};
 use audio_mixer::{Feed, Player};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;
@@ -55,7 +56,8 @@ fn a_missing_device_is_reported_once_until_one_works() {
         }
         _ => Err("fuse 2".into()),
     };
-    let player = Player::start(Box::new(open), RETRY).unwrap();
+    let mut player = Player::start(Box::new(open), RETRY).unwrap();
+    player.set_volume(Group::Effects, 1.0);
     let feed = opened.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!(count("fuse"), 1);
     wait_until("ready", || count("sound device ready") == 1);

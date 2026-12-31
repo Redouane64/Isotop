@@ -581,3 +581,81 @@ fn extreme_shapes_never_panic() {
     }
     assert!(made > 200, "{made}");
 }
+
+/// The texture of the face that looks most in this direction.
+fn texture_towards(line: &str, way: [f32; 3]) -> String {
+    let map = parse(line).unwrap();
+    let along = |face: &&Face| face.plane.normal.dot(way.into());
+    let faces = map.brushes[0].faces().iter();
+    let face = faces.max_by(|a, b| along(a).total_cmp(&along(b))).unwrap();
+    map.textures[face.paint.texture].clone()
+}
+
+#[test]
+fn sides_can_have_textures_of_their_own() {
+    let line = "box min -1 -1 -1 max 1 1 1 on +z grass texture a on -x min on -x b turn 90 fit";
+    let up = [0.0, 0.0, 1.0];
+    assert_eq!(texture_towards(line, up), "grass");
+    // It turns with the shape.
+    assert_eq!(texture_towards(line, [0.0, -1.0, 0.0]), "b");
+    for way in [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+        assert_eq!(texture_towards(line, way), "a");
+    }
+    // Everything but the texture stays the same.
+    let faces = |line: &str| parse(line).unwrap().brushes[0].faces().to_vec();
+    let plain = line.replace("on +z grass", "").replace("on -x b", "");
+    for (a, b) in faces(line).iter().zip(faces(&plain)) {
+        assert_eq!((a.paint.u, a.paint.v), (b.paint.u, b.paint.v));
+        assert_eq!((a.corners(), a.side), (b.corners(), b.side));
+    }
+    let wedge = "wedge min 0 0 0 max 1 1 1 texture a on slope grass";
+    for (way, slope) in [
+        ("rises +x", [-1.0, 0.0, 1.0]),
+        ("drops -y", [0.0, 1.0, -1.0]),
+    ] {
+        assert_eq!(texture_towards(&format!("{wedge} {way}"), slope), "grass");
+    }
+    for (line, message) in [
+        (
+            "box min 0 0 0 max 1 1 1 texture a on slope b",
+            "has no side slope",
+        ),
+        (
+            "wedge min 0 0 0 max 1 1 1 texture a rises +x on +z b",
+            "has no side +z",
+        ),
+        (
+            "wedge min 0 0 0 max 1 1 1 texture a drops +x on -x b",
+            "has no side -x",
+        ),
+        ("box min 0 0 0 max 1 1 1 texture a on top b", "not \"top\""),
+        ("box min 0 0 0 max 1 1 1 texture a on +x", "is missing"),
+        (
+            "box min 0 0 0 max 1 1 1 texture a on +x b/c",
+            "the name of a texture",
+        ),
+        ("box min 0 0 0 max 1 1 1 on +x b", "texture is missing"),
+        (
+            "sphere min 0 0 0 max 1 1 1 texture a on +x b",
+            "has no \"on\"",
+        ),
+    ] {
+        let error = parse(line).unwrap_err();
+        assert!(error.message.contains(message), "{error}");
+        assert!(error.line.is_some());
+    }
+}
+
+#[test]
+fn the_main_texture_covers_the_most() {
+    let main = |line: &str| {
+        let map = parse(line).unwrap();
+        map.textures[map.brushes[0].main_texture()].clone()
+    };
+    let pane = "box min 0 0 0 max 0.1 2 2 texture frame on +x glass on -x glass";
+    assert_eq!(main(pane), "glass");
+    assert_eq!(
+        main("box min 0 0 0 max 1 1 1 texture crate on +x label"),
+        "crate"
+    );
+}

@@ -71,6 +71,10 @@ impl Raster<'_> {
         let next = |along| uv(shares(p[0] + along)) - uv(start);
         let (right, down) = (next(I64Vec2::X * STEPS), next(I64Vec2::Y * STEPS));
 
+        // Places on the texture are rounded as well. A letter must look the same wherever
+        // it is among the others, whose order depends on which was needed first.
+        let finest = texture.size() * STEPS as f32;
+
         let [min, max] = [p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2])];
         let [left, top, clip_right, bottom] = part.clip;
         let bound = |steps: i64, low: u32, high: u32| {
@@ -90,7 +94,8 @@ impl Raster<'_> {
                 }
                 let [a, b, c] = shares.map(|s| s as f32 / area);
                 let tint = first.1 * a + second.1 * b + third.1 * c;
-                let color = texture.sample(uv(shares), right, down) * tint;
+                let texel = (uv(shares) * finest).round() / finest;
+                let color = texture.sample(texel, right, down) * tint;
                 let i = (y * self.width + x) as usize * 4;
                 let place = &mut self.color[i..i + 4];
                 let behind = Vec3::new(place[0].into(), place[1].into(), place[2].into());

@@ -21,35 +21,24 @@ soft = ["dep:render_soft"]
 luau = ["dep:script_luau"]
 
 [dependencies]
-animations.workspace = true
-assets.workspace = true
-audio_api.workspace = true
 audio_mixer.workspace = true
-camera_api.workspace = true
 cameras.workspace = true
 content.workspace = true
 diagnostics.workspace = true
-game_client.workspace = true
-game_server.workspace = true
-game_shared.workspace = true
-hitboxes.workspace = true
-map_api.workspace = true
+game_start.workspace = true
 map_text.workspace = true
 material_toml.workspace = true
 mechanisms.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true
 modules.workspace = true
-net_api.workspace = true
 net_memory.workspace = true
 net_noise.workspace = true
 net_udp.workspace = true
-physics_api.workspace = true
 physics_classic.workspace = true
 platform_api.workspace = true
 platform_winit.workspace = true
 project.workspace = true
-render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 script_luau = { workspace = true, optional = true }
@@ -58,14 +47,26 @@ sound_wav.workspace = true
 texture_png.workspace = true
 tracing.workspace = true
 ui.workspace = true
-view_scripts.workspace = true
-world.workspace = true
 
 [dev-dependencies]
+animations.workspace = true
+assets.workspace = true
+audio_api.workspace = true
 audio_silent.workspace = true
+camera_api.workspace = true
+game_client.workspace = true
+game_server.workspace = true
+game_shared.workspace = true
 glam.workspace = true
+hitboxes.workspace = true
+map_api.workspace = true
+net_api.workspace = true
+physics_api.workspace = true
 platform_test.workspace = true
 png.workspace = true
+render_api.workspace = true
 render_soft.workspace = true
 script_luau.workspace = true
+view_scripts.workspace = true
 weapons.workspace = true
+world.workspace = true
