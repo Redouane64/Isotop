@@ -127,7 +127,7 @@ Point at a name to read what it means, what it can be and what happens if you le
 | Change a number in steps | Click it, and press Up or Down or turn the mouse wheel. Shift makes the steps ten times as large, and Ctrl a tenth. |
 | Change a number with the mouse | Drag its name, or the X, Y or Z in front of it, to the left or right |
 | Switch something on or off | Tick it |
-| Choose from a list, a color or a [texture](#choose-a-texture-by-its-picture) | Click it. Lists of entities have only names that would work, and those that are linked already. |
+| Choose from a list, a color, a [texture](#choose-a-texture-by-its-picture) or a [model](#choose-a-model-by-its-picture) | Click it. Lists of entities have only names that would work, and those that are linked already. |
 | Choose something where the row only says what happens | Click that text |
 | Go back to the default | Click the arrow at the end of the row, or write the default. The value then disappears from the map. |
 | Go from a shape to its entity | Click the button after "Part of" |
@@ -479,7 +479,11 @@ With **Box** and **Paint**, the button next to **Texture** shows the picture and
 - To use a name before its file exists, write all of it into the field of the button's list and click **Use the name**.
 - A material hides a texture with the same name, as in a map. The picture shows only its texture, without its glow or movement.
 
-It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-and-missing-files) lists them, and says what nothing uses.
+The panel **Assets** does not show models and sounds yet. [`list-assets`](commands.md#find-unused-and-missing-files) lists them, and says what nothing uses.
+
+### Choose a model by its picture
+
+The row `model` of a model in **Properties** has the same kind of button and list, with every model that a map of the project can use, also those in folders and packages. Each picture shows the model at rest, from the front and a bit from the side and above. Below the large one are its size in metres and how many triangles it has.
 
 ## Change menus, controls and other files
 

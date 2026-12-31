@@ -23,10 +23,11 @@ pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Links", "Behavior"
 pub const SIDES: &str = "Sides";
 /// What people call a statement, and its icon. Others have the icon with their own name, or
 /// that of a box.
-const CALLED: [(&str, &str, Icon); 3] = [
+const CALLED: [(&str, &str, Icon); 4] = [
     ("spawn", "player start", Icon::User),
     ("sky", "sky", Icon::Cloud),
     ("ambient", "ambient light", Icon::SunDim),
+    ("model", "model", Icon::Package),
 ];
 /// Of a heading for several things.
 const MAX_KINDS: usize = 4;
@@ -455,7 +456,7 @@ fn group_of(property: &Property) -> &'static str {
         _ if property.role == Role::Links => "Links",
         (Value::Entity(_), _) => "Links",
         (_, Some(Meaning::Place | Meaning::Facing)) => "Place",
-        (_, Some(Meaning::Material | Meaning::Color)) => "Look",
+        (_, Some(Meaning::Material | Meaning::Color | Meaning::Model)) => "Look",
         _ => "Behavior",
     }
 }
@@ -548,7 +549,8 @@ light at 1 0 3  radius 4  brightness 1  toward 0 0 0
 entity door  name hall  nonsense 1
 box min 5 0 0  max 6 1 1  texture a  entity hall
 entity button  name bell  target \"hall gone\"
-entity nobody  knows this";
+entity nobody  knows this
+model yard/drum at 1 2 0  scale 2";
 
     fn sheet(lines: &[usize]) -> Sheet {
         let map = map_text::parse(MAP.as_bytes()).unwrap();
@@ -616,6 +618,16 @@ entity nobody  knows this";
         assert!(target.problem.as_ref().unwrap().contains("gone"));
         let nobody = sheet(&[10]);
         assert!(nobody.warning.is_some() && nobody.unknown[0].problem.is_none());
+    }
+
+    #[test]
+    fn a_model_is_chosen_by_its_picture() {
+        let sheet = sheet(&[11]);
+        assert_eq!(sheet.heading.called(), "model in line 11");
+        let model = sheet.cell("model").unwrap();
+        assert_eq!(model.property.allows.meaning, Some(Meaning::Model));
+        assert_eq!(model.value.as_deref(), Some("yard/drum"));
+        assert!(model.group == "Look" && model.is_required);
     }
 
     #[test]

@@ -152,7 +152,7 @@ fn mistakes_in_what_a_property_allows_are_named() {
         ("unit('text', 'm')", "a text has no range"),
         (
             "means('text', 'colour')",
-            "one of `material`, `sound`, `music`, `color`, `place`, `way`, `facing`",
+            "one of `material`, `sound`, `music`, `color`, `place`, `way`, `facing`, `model`",
         ),
         (
             "means('text', 'color')",

@@ -159,3 +159,62 @@ fn the_list_fits_into_a_small_window() {
         }
     });
 }
+
+#[test]
+fn a_model_gets_another_one_that_is_chosen_by_its_picture() {
+    let mut project = Project::new("model-chooser");
+    let models = project.workspace.join("game/models");
+    fs::create_dir_all(models.join("garden")).unwrap();
+    for (name, bytes) in [
+        ("drum", DRUM),
+        ("garden/plant", PLANT),
+        ("aa-bad", &b"no model"[..]),
+    ] {
+        fs::write(models.join(format!("{name}.glb")), bytes).unwrap();
+    }
+    project.add("model drum at 1.5 6 0  entity hall");
+    let mut events = left(5, on("Inside of door hall"));
+    events.extend(left(12, on("model, line 9")));
+    // So that the others come into view.
+    events.extend(left(20, on("Place rows")));
+    events.extend(left(26, on("Shape rows")));
+    events.extend(left(35, on("model: value")));
+    events.push((50, on_plant()));
+    events.extend(click_there(70));
+    let mut pictures = Vec::new();
+    let mut texts = Vec::new();
+    project.open(90, events, |_, frame, editor| {
+        if [34, 49, 69, 89].contains(&frame) {
+            pictures.push(picture(editor));
+            let has = |text: &str| editor.place_of(text).is_ok();
+            texts.push([has("aa-bad"), has("models/garden/plant.glb")]);
+        }
+    });
+    keep(&pictures, "model");
+    assert_eq!(texts, [[false; 2], [true, false], [true; 2], [false; 2]]);
+    // What is behind each model.
+    let behind = |i: usize| count(&pictures[i], true, [61, 69, 79]);
+    // Two pictures in the list, of which the models hide some, and a large one.
+    assert!((3000..2 * 64 * 64).contains(&behind(1)), "{}", behind(1));
+    assert!(behind(2) > behind(1) + 20_000, "{}", behind(2));
+    let map = project.map();
+    assert!(
+        map.contains("model garden/plant at 1.5 6 0  entity hall"),
+        "{map}"
+    );
+}
+
+const DRUM: &[u8] = include_bytes!("../../../test-files/models/drum.glb");
+const PLANT: &[u8] = include_bytes!("../../../test-files/models/plant.glb");
+
+fn on_plant() -> Event {
+    let [x, y] = on("garden/plant");
+    Event::PointerMoved { x, y }
+}
+
+/// Where the pointer is.
+fn click_there(at: u32) -> Vec<(u32, Event)> {
+    let button = MouseButton::Left;
+    let press = |pressed| Event::MouseButton { button, pressed };
+    vec![(at, press(true)), (at + 1, press(false))]
+}
