@@ -128,6 +128,7 @@ pub struct World {
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
     pub(crate) weapons: BTreeMap<String, Item>,
+    pub(crate) actions: Vec<String>,
     /// Who has which weapon.
     pub(crate) armed: BTreeMap<PlayerId, String>,
     pub(crate) armings: Vec<PlayerId>,
@@ -176,6 +177,7 @@ impl World {
             screens: Screens::default(),
             held: BTreeMap::new(),
             weapons: BTreeMap::new(),
+            actions: Vec::new(),
             armed: BTreeMap::new(),
             armings: Vec::new(),
             player_hits: Hits::default(),

@@ -3,7 +3,7 @@
 
 //! Scripts that run in the game of each player and add to what that player sees
 //! and hears, in whatever language. They get a copy of what the client knows, and
-//! return what to show, so they can't change the game or send anything.
+//! return what to show, and what to ask the program for, as a menu can.
 //! `docs/view-scripts.md` describes them for people who write scripts.
 
 mod functions;
@@ -11,8 +11,12 @@ mod functions;
 pub use functions::{Host, functions};
 
 use content::Maps;
+use controls::Key;
 use glam::{Vec2, Vec3};
+use requests::Request;
 use script_api::{Error, Functions, Languages, Limits, MAX_SOURCE_BYTES, Problem, Script};
+use settings::Value;
+use std::collections::BTreeMap;
 use std::mem;
 use std::time::{Duration, Instant};
 use world::{ScreenPlace, ScreenText};
@@ -69,6 +73,26 @@ pub struct Known {
     pub ammunition: Option<Ammunition>,
     /// What the server keeps on the screen.
     pub texts: Vec<(ScreenPlace, ScreenText)>,
+    /// All actions of the game, by name.
+    pub actions: BTreeMap<String, Action>,
+    /// What the player chose, or else the game or the engine, by the names of the settings.
+    pub settings: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Action {
+    /// The first of its keys, as they are now.
+    pub key: Option<Key>,
+    /// `None` if the engine or the program does something for it, and not the game.
+    pub own: Option<Pressed>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pressed {
+    /// Also if that was only for a moment since the last [`ViewScripts::run`].
+    pub is_held: bool,
+    /// Since then.
+    pub was_pressed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -258,6 +282,11 @@ impl ViewScripts {
     /// The names of the sounds that scripts have played since the last call.
     pub fn take_sounds(&mut self) -> Vec<String> {
         mem::take(&mut self.host.sounds)
+    }
+
+    /// What scripts asked the program for since the last call.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        mem::take(&mut self.host.requests)
     }
 }
 

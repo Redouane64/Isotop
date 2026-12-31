@@ -3,8 +3,9 @@
 
 //! What view scripts can call.
 
-use crate::{Ammunition, Form, Known, Shape};
+use crate::{Ammunition, Form, Known, Pressed, Shape};
 use glam::{Vec2, Vec3, vec2};
+use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
@@ -16,6 +17,8 @@ const MAX_SOUNDS: usize = 4;
 /// Different ones in one game. Each is a file that the game keeps, and the sounds of the
 /// server need room too.
 const MAX_SOUND_NAMES: usize = 32;
+/// Requests in one second, for all scripts together.
+const MAX_REQUESTS: usize = 4;
 /// Bytes of a line for the log.
 const MAX_LINE: usize = 1024;
 /// Lines in the log for all scripts together, in a minute.
@@ -44,6 +47,10 @@ pub struct Host {
     pub(crate) sounds: Vec<String>,
     /// All that were ever played.
     sound_names: BTreeSet<String>,
+    pub(crate) requests: Vec<Request>,
+    /// How many there were in this second.
+    asked: usize,
+    second: u64,
     /// Lines in the log, in this minute.
     lines: usize,
     minute: u64,
@@ -55,6 +62,7 @@ impl Host {
         self.now = now;
         // Nobody may have asked for the last ones.
         self.sounds.clear();
+        self.requests.clear();
     }
 
     pub(crate) fn begin_script(&mut self, file: &str, max_shapes: usize, max_text: usize) {
@@ -93,6 +101,30 @@ impl Host {
         self.sounds.push(name.into());
     }
 
+    fn ask(&mut self, request: Request) {
+        let second = self.now.as_secs();
+        if second != self.second {
+            (self.second, self.asked) = (second, 0);
+        }
+        if self.asked < MAX_REQUESTS {
+            self.asked += 1;
+            self.requests.push(request);
+        }
+    }
+
+    /// One of the game's own actions.
+    fn own_action(&self, inputs: &[Value]) -> Result<Pressed, String> {
+        let [Value::Text(name)] = inputs else {
+            return unexpected();
+        };
+        let actions = &self.known()?.actions;
+        let own = actions.get(&**name).and_then(|action| action.own);
+        own.ok_or_else(|| {
+            let own = actions.iter().filter(|(_, action)| action.own.is_some());
+            unknown("action of its own", name, own.map(|(name, _)| name))
+        })
+    }
+
     fn write_log(&mut self, text: &str, line: Option<usize>) {
         let minute = self.now.as_secs() / 60;
         if minute != self.minute {
@@ -118,6 +150,7 @@ pub fn functions() -> Functions<Host> {
     let mut list = List(Functions::default());
     draw(&mut list);
     know(&mut list);
+    choices(&mut list);
     engine(&mut list);
     list.0
 }
@@ -312,6 +345,117 @@ fn know(list: &mut List) {
             Ok(vec![text.unwrap_or(Value::Nothing)])
         },
     );
+}
+
+/// The keys and settings of the player, and what they do with them.
+fn choices(list: &mut List) {
+    let input = Parameter::new;
+    let own = || {
+        let what = "Its name in the file of the game's controls. It has neither `does` nor \
+                    `request` there";
+        input("action", Kind::Text, what)
+    };
+    list.add(
+        "is_held",
+        "Tells whether this player holds the key of one of the game's own actions, also if that \
+         was only for a moment since the last call of `draw`.",
+        vec![own()],
+        vec![input("held", Kind::Bool, "Whether they do")],
+        |host, inputs, _| Ok(vec![Value::Bool(host.own_action(inputs)?.is_held)]),
+    );
+    list.add(
+        "was_pressed",
+        "Tells whether this player pressed the key of one of the game's own actions since the \
+         last call of `draw`. Holding it down is one press.",
+        vec![own()],
+        vec![input("pressed", Kind::Bool, "Whether they did")],
+        |host, inputs, _| Ok(vec![Value::Bool(host.own_action(inputs)?.was_pressed)]),
+    );
+    list.add(
+        "key_of",
+        "Tells which key does something now, to write it on the screen.",
+        vec![input(
+            "action",
+            Kind::Text,
+            "The name of any action in the file of the game's controls",
+        )],
+        vec![
+            input(
+                "key",
+                Kind::Text,
+                "Such as `G` or `mouse right`. Nothing if it has none",
+            )
+            .optional(),
+        ],
+        |host, inputs, _| {
+            let [Value::Text(name)] = inputs else {
+                return unexpected();
+            };
+            let actions = &host.known()?.actions;
+            let action = actions.get(&**name);
+            let action = action.ok_or_else(|| unknown("action", name, actions.keys()))?;
+            let key = action.key.map(|key| Value::Text(key.name().into()));
+            Ok(vec![key.unwrap_or(Value::Nothing)])
+        },
+    );
+    list.add(
+        "setting",
+        "Reads a setting of the engine or of the game, as this player has it.",
+        vec![input("name", Kind::Text, "Such as `volume`")],
+        vec![input(
+            "value",
+            Kind::Any,
+            "A number, a text, or whether it is on",
+        )],
+        |host, inputs, _| {
+            let [Value::Text(name)] = inputs else {
+                return unexpected();
+            };
+            let settings = &host.known()?.settings;
+            let value = settings.get(&**name);
+            Ok(vec![
+                match value.ok_or_else(|| unknown("setting", name, settings.keys()))? {
+                    settings::Value::Switch(is_on) => Value::Bool(*is_on),
+                    settings::Value::Number(number) => Value::Number(*number),
+                    settings::Value::Text(text) => Value::Text(text.as_str().into()),
+                },
+            ])
+        },
+    );
+    list.add(
+        "request",
+        "Asks for something that a button of a menu can do, such as opening a menu, but not \
+         join a server. All view scripts together can ask 4 times a second. More is left out.",
+        vec![input(
+            "what",
+            Kind::Text,
+            "As in menus, such as `open map` or `press flare`",
+        )],
+        vec![],
+        |host, inputs, _| {
+            let [Value::Text(request)] = inputs else {
+                return unexpected();
+            };
+            let request = request.parse();
+            let request = request.map_err(|e: requests::Unknown| e.to_string())?;
+            // A script has no way into the network, whoever wrote it.
+            if matches!(request, Request::Join(_)) {
+                return Err("only a menu or a key can join a server".into());
+            }
+            host.ask(request);
+            Ok(vec![])
+        },
+    );
+}
+
+/// A mistake that names what there is instead.
+fn unknown<'a>(what: &str, name: &str, known: impl Iterator<Item = &'a String>) -> String {
+    let name: String = name.chars().take(64).collect();
+    let known: Vec<&str> = known.map(String::as_str).collect();
+    match known.is_empty() {
+        true => format!("the game has no {what} {name:?}, or any other"),
+        false => format!("the game has no {what} {name:?}, only {}", known.join(", ")),
+    }
 }
 
 fn engine(list: &mut List) {

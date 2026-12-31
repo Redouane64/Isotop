@@ -4,11 +4,12 @@
 //! What scripts can find out about players and the space around them, and how they
 //! reach players.
 
-use crate::functions::{Host, List, steps, text, unexpected};
+use crate::functions::{Host, List, Results, steps, text, unexpected};
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
 use world::{
-    Effect, EntityId, Explosion, Item, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Sound,
+    Actions, Effect, EntityId, Explosion, Item, Player, PlayerId, Projectile, ScreenPlace,
+    ScreenText, Sound,
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
@@ -266,6 +267,27 @@ fn players(list: &mut List) {
             }
             _ => unexpected(),
         },
+    );
+    let action = || {
+        let what = "Its name in the file of the game's controls. It has neither `does` nor \
+                    `request` there";
+        input("action", Kind::Text, what)
+    };
+    list.while_running(
+        "is_held",
+        "Tells whether a player holds the key of one of the game's own actions, also if that was \
+         only for a moment since the last step.",
+        vec![player(), action()],
+        vec![input("held", Kind::Bool, "Whether they do")],
+        |host, inputs| own_action(host, inputs, |actions| actions.held),
+    );
+    list.while_running(
+        "was_pressed",
+        "Tells whether a player pressed the key of one of the game's own actions since the last \
+         step. Holding it down is one press.",
+        vec![player(), action()],
+        vec![input("pressed", Kind::Bool, "Whether they did")],
+        |host, inputs| own_action(host, inputs, |actions| actions.pressed),
     );
     list.while_running(
         "player_look",
@@ -572,6 +594,16 @@ fn flight(list: &mut List) {
             Ok(vec![])
         },
     );
+}
+
+/// Whether a player has the bit of the action that the script names.
+fn own_action(host: &mut Host, inputs: &[Value], bits: fn(Actions) -> u16) -> Results {
+    let [Value::Player(id), Value::Text(name)] = inputs else {
+        return unexpected();
+    };
+    let action = host.world.action(name).map_err(text)?;
+    let bits = bits(host.player(*id)?.actions);
+    Ok(vec![Value::Bool(bits >> action & 1 != 0)])
 }
 
 /// What players see besides the world.

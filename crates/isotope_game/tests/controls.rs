@@ -75,13 +75,14 @@ fn play(
         events: events.to_vec(),
         scale: 1.0,
     };
-    let modules: [&dyn Module; 6] = [
+    let modules: [&dyn Module; 7] = [
         &render_soft::SoftModule,
         &platform,
         &net_memory::MemoryModule,
         &physics_classic::ClassicModule,
         &map_text::TextModule,
         &audio_silent::SilentModule,
+        &script_luau::LuauModule,
     ];
     let mut registry = modules::assemble(&modules).unwrap();
     let project = project::open(&temp.join("game"), &modules::names(&modules)).unwrap();
@@ -179,6 +180,53 @@ fn keys_reach_the_game_and_the_program() {
             pressed: 1
         }
     );
+}
+
+#[test]
+fn scripts_hear_of_own_actions_and_displays_can_ask_the_program() {
+    let temp = Temp::new("scripted-keys");
+    temp.choose_controls();
+    let game = temp.0.join("game");
+    let write = |file: &str, text: &str| {
+        let file = game.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let script = "entity_type('flares', 'x')
+        local count = 0
+        function tick(self)
+            for _, player in players() do
+                if was_pressed(player, 'flare') then
+                    count += 1
+                    show_text('top', `{count}`)
+                end
+            end
+        end";
+    write("scripts/flares.luau", script);
+    write(
+        "maps/start.map",
+        &format!("{MAP}\nentity flares name flares"),
+    );
+    let display = "function draw()
+        if was_pressed('flare') then
+            request('open map')
+            log(`{key_of('flare')} at volume {setting('volume')}`)
+        end
+    end";
+    write("view-scripts/display.luau", display);
+    // The first is shorter than a frame.
+    let g = Key::Letter('G');
+    let release = Event::Key {
+        key: g,
+        pressed: false,
+    };
+    let events = [(30, press(g)), (30, release), (40, press(g))];
+    let mut client = play(&temp.0, None, &events, |_| {});
+    let texts = client.session().unwrap().texts();
+    assert_eq!(texts[0].1.as_str(), "2");
+    let open = "open map".parse().unwrap();
+    let again = "open map".parse().unwrap();
+    assert_eq!(client.take_requests(), [open, again]);
 }
 
 #[test]

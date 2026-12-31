@@ -3,8 +3,10 @@
 
 //! Plays a map without a window, for the commands `run-game` and `screenshot`.
 
+use crate::command_line::wrong;
 use crate::maps::{Loaded, load, rounded};
 use commands::{Context, Error};
+use controls::Controls;
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
@@ -76,6 +78,7 @@ fn stand_still() -> Vec<Move> {
         use_key: false,
         fire: false,
         reload: false,
+        actions: Vec::new(),
     }]
 }
 
@@ -117,6 +120,11 @@ pub struct Move {
     /// Holds the key to reload the weapon.
     #[serde(default)]
     reload: bool,
+    /// Holds the keys of these actions that only the game knows, by their names in its
+    /// controls.
+    #[serde(default)]
+    #[schemars(length(max = 16))]
+    pub actions: Vec<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -142,6 +150,7 @@ struct Standing {
 
 pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let mut loaded = load(context, input.folder, input.map)?;
+    check_actions(&input.moves, &loaded.controls)?;
     let mut game = Game::start(&mut loaded, input.start)?;
     let place = |game: &Game| Standing {
         position: rounded(game.player.position),
@@ -162,6 +171,21 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
         start,
         after,
     })
+}
+
+/// The game's own actions in the moves have to exist.
+pub fn check_actions(moves: &[Move], controls: &Controls) -> Result<(), Error> {
+    let own: Vec<&str> = controls.own().map(|name| &**name).collect();
+    for (i, held) in moves.iter().enumerate() {
+        if let Some(name) = held.actions.iter().find(|name| !own.contains(&&***name)) {
+            let expected = match own.is_empty() {
+                true => "nothing, because the game has no actions of its own".into(),
+                false => own.join(" or "),
+            };
+            return Err(wrong(&format!("moves[{i}].actions"), &expected, name));
+        }
+    }
+    Ok(())
 }
 
 /// One player on a server of their own, in the same program.
@@ -195,6 +219,7 @@ impl Game {
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
         server.set_weapons(loaded.weapons.clone());
+        server.set_actions(loaded.controls.own().map(|name| name.to_string()));
         if let Some(place) = place.map(game_start::Place::from) {
             server.start_first(place.eye, place.yaw, place.pitch);
         }
@@ -247,6 +272,8 @@ impl Game {
             fire: held.fire,
             reload: held.reload,
         };
+        let actions: Vec<&str> = held.actions.iter().map(String::as_str).collect();
+        self.session.hold(&actions);
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;
             self.server.update(self.now);

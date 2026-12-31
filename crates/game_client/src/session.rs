@@ -111,6 +111,10 @@ struct World {
     name: String,
     map: Arc<Map>,
     first_look: [f32; 2],
+    /// The game's own actions, as the server numbers them.
+    actions: Vec<String>,
+    /// Which of these the player holds.
+    held: u16,
     physics: Box<dyn Physics>,
     /// When the server last confirmed what this player sent.
     confirmed: Duration,
@@ -279,6 +283,17 @@ impl Session {
         self.world.as_ref().is_some_and(|w| w.is_waiting(now))
     }
 
+    /// Says which of the game's own actions the player holds, from the next command on.
+    /// The server's files count, so it hears nothing of those that it doesn't have.
+    pub fn hold(&mut self, actions: &[&str]) {
+        if let Some(world) = &mut self.world {
+            let names = world.actions.iter().enumerate();
+            world.held = names.fold(0, |held, (number, name)| {
+                held | u16::from(actions.contains(&&**name)) << number
+            });
+        }
+    }
+
     /// Call every frame, with a clock that starts anywhere.
     pub fn update(&mut self, now: Duration, command: Command) -> Result<(), SessionError> {
         let started = *self.started.get_or_insert(now);
@@ -374,6 +389,7 @@ impl Session {
                     checksum,
                     yaw,
                     pitch,
+                    actions,
                 },
                 None,
             ) if nonce == self.nonce => {
@@ -387,6 +403,8 @@ impl Session {
                     session,
                     name,
                     first_look: [yaw, pitch],
+                    actions,
+                    held: 0,
                     physics: (self.physics.create)(&map),
                     map: Arc::new(map),
                     confirmed: now,
@@ -803,7 +821,11 @@ impl World {
             let view = Moment::new(self.shown);
             self.commands.push_back(Sent {
                 number: self.last_command,
-                given: Given { command, view },
+                given: Given {
+                    command,
+                    view,
+                    actions: self.held,
+                },
                 at: now,
             });
             let physics = self.physics.as_mut();

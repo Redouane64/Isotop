@@ -511,6 +511,8 @@ fn a_game_with_a_start_menu_comes_back_to_it() {
     let file = temp.0.join("game/isotope.toml");
     let text = fs::read_to_string(&file).unwrap();
     fs::write(file, format!("start_menu = 'main'\n{text}")).unwrap();
+    let menu = "[[panels]]\nparts = [{ kind = 'button', text = 'Play', does = 'play' }]";
+    temp.write("menus/main.toml", menu);
     let scripted = |frames, events: &[_]| Scripted {
         frame_time: FRAME,
         frames,

@@ -4,10 +4,14 @@
 //! What is written on top of the 3D view.
 
 use crate::session::Session;
+use controls::{Controls, Effect};
 use glam::{Vec2, Vec3, vec2};
+use project::ShortName;
+use settings::Settings;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
-use view_scripts::{Ammunition, Form, Known, Shape};
+use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -137,8 +141,25 @@ pub fn texts(
     }
 }
 
+/// The actions of a game, as scripts for the view may read them.
+pub fn actions(
+    controls: &Controls,
+    pressed: impl Fn(&ShortName, &controls::Action) -> Pressed,
+) -> BTreeMap<String, Action> {
+    let actions = controls.actions().map(|(name, action)| {
+        let own = matches!(action.effect, Effect::Own(_)).then(|| pressed(name, action));
+        let key = action.keys.first().copied();
+        (name.to_string(), Action { key, own })
+    });
+    actions.collect()
+}
+
 /// What scripts for the view may read. `None` until the player has appeared.
-pub fn known(session: &Session) -> Option<Known> {
+pub fn known(
+    session: &Session,
+    actions: BTreeMap<String, Action>,
+    settings: &Settings,
+) -> Option<Known> {
     let player = session.player()?;
     Some(Known {
         place: player.position,
@@ -150,6 +171,11 @@ pub fn known(session: &Session) -> Option<Known> {
             is_reloading: gun.reloaded.is_some(),
         }),
         texts: session.texts().to_vec(),
+        actions,
+        settings: settings
+            .list()
+            .filter_map(|listed| Some((listed.name.into(), settings.value(listed.name)?)))
+            .collect(),
     })
 }
 

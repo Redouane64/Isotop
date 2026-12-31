@@ -11,9 +11,12 @@ layer = "view"
 
 [dependencies]
 content.workspace = true
+controls.workspace = true
 glam.workspace = true
 project.workspace = true
+requests.workspace = true
 script_api.workspace = true
+settings.workspace = true
 tracing.workspace = true
 world.workspace = true
 

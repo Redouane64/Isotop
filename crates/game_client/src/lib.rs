@@ -425,7 +425,7 @@ impl Client {
         }
     }
 
-    /// What the player asked for with keys and menus, for the program to do now. The
+    /// What the player asked for with keys and menus, and view scripts too, for the program to do now. The
     /// client does the rest by itself, such as opening a menu. If that comes later in the
     /// list of a button, it waits until the program has taken what is before it, so call
     /// this after every event and frame.
@@ -631,6 +631,7 @@ impl Client {
             let contents = loading.finish().map_err(SessionError::Loading)?;
             if let Some(renderer) = &mut self.renderer {
                 game.scene = Some(Scene::new(renderer.as_mut(), contents)?);
+                self.keys.start();
             }
             self.screens.show_only(None, false);
             match self.has_menu {
@@ -748,6 +749,12 @@ impl Client {
             if let Some(companion) = &mut game.companion {
                 companion(now);
             }
+            // Nobody should do anything before they can see.
+            let held = match game.scene {
+                Some(_) => self.keys.own_names(),
+                None => Vec::new(),
+            };
+            game.session.hold(&held);
             let last = game.session.last_command();
             game.session.update(now, command)?;
             if game.session.last_command() != last || game.session.is_waiting(now) {
@@ -791,10 +798,14 @@ impl Client {
                 let gun = views::loaded_gun(&game.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
                 views::texts(&mut self.ui, screen, game.session.texts(), taken);
-                if game.view_scripts.is_due(now)
-                    && let Some(known) = views::known(&game.session)
-                {
-                    game.view_scripts.run(known, now);
+                if game.view_scripts.is_due(now) {
+                    let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
+                    if let Some(known) = views::known(&game.session, actions, settings) {
+                        game.view_scripts.run(known, now);
+                    }
+                    let room = MAX_REQUESTS.saturating_sub(self.asked.len());
+                    let asked = game.view_scripts.take_requests();
+                    self.asked.extend(asked.into_iter().take(room));
                 }
                 views::shapes(&mut self.ui, screen, game.view_scripts.shapes());
                 game.effects.draw_messages(&mut self.ui, screen, now);

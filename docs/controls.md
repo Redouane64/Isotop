@@ -32,9 +32,25 @@ An action has a name of up to 32 small letters, digits, `-` and `_`. A file can 
 | `request` | What the game asks the program for, as [buttons of menus](menus.md#what-buttons-do) do, except `press` | |
 | `changeable` | `false` keeps players from changing its keys | `true` |
 
-An action has `does` or `request`, or neither. One with neither is the game's own, and a game can have 16 of these.
+An action has `does` or `request`, or neither. One with neither is the game's own, and a game can have 16 of these. [Scripts](#in-scripts) decide what they do.
 
-> **Not connected yet:** scripts are not told about a game's own actions, and no menu shows or changes keys. No program gets presses from a controller yet either.
+## In scripts
+
+A script on the server asks what each player does with an action of the game's own:
+
+    function tick(self)
+        for _, player in players() do
+            if was_pressed(player, "flare") then
+                log("a flare")
+            end
+        end
+    end
+
+[`is_held`](script-functions.md#is_held) tells whether a player holds its key, and [`was_pressed`](script-functions.md#was_pressed) whether they pressed it since the last step. A press counts however short it was. A name that the game doesn't have is a mistake, and the log says which there are. In `examples/test-level`, `scripts/hands.luau` empties the hands of a player who presses Q.
+
+[View scripts](view-scripts.md#keys-settings-and-menus) can ask the same about their own player, and which key an action has.
+
+The files of the server count. If a player's own project has other actions, those with the same names still work, and nothing else happens.
 
 ## What the engine does
 
@@ -137,4 +153,4 @@ There is a table for each file of controls, and `[Isotope]` for the keys of the 
 
 ## For programs
 
-The crate `controls` reads the files: `load` finds those of a map, and `PlayerControls` adds and keeps what the player changed. It knows keys only by name, so a server can use it too. In `game_client`, `Client` turns presses into actions. It has `controls`, `change_key`, `reset_controls`, `press`, `take_requests` and `own_actions`, and `pressed_key` tells a menu which key the player presses.
+The crate `controls` reads the files: `load` finds those of a map, and `PlayerControls` adds and keeps what the player changed. It knows keys only by name, so a server can use it too. In `game_client`, `Client` turns presses into actions. It has `controls`, `change_key`, `reset_controls`, `press`, `take_requests` and `own_actions`, and `pressed_key` tells a menu which key the player presses. The server gets the names with `Server::set_actions` and tells them to everyone who joins, so both agree on which bit of a command is which action.

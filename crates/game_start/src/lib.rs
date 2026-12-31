@@ -371,6 +371,8 @@ fn serve(
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
     server.set_player_body(Body::load(assets));
     server.set_weapons(maps.weapons().0);
+    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
+    server.set_actions(controls.own().map(|name| name.to_string()));
     if let Some(place) = game.place {
         server.start_first(place.eye, place.yaw, place.pitch);
     }

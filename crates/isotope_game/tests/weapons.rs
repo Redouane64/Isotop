@@ -613,6 +613,7 @@ impl Client {
         let commands = (first..=self.last).map(|number| Given {
             command: command(number),
             view,
+            actions: 0,
         });
         let input = ToServer::Input {
             session: self.session,

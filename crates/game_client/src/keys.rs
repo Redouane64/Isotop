@@ -7,7 +7,10 @@ use controls::{Does, Effect, PlayerControls};
 use platform_api::{ControllerButton, Event, Key, MouseButton};
 use project::ShortName;
 use requests::Request;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use view_scripts::{Action, Pressed};
+
+use crate::views;
 
 /// How far the wheel turns for one press, in pixels: about one of its steps.
 const NOTCH: f32 = 49.0;
@@ -82,6 +85,8 @@ pub(crate) struct Keys {
     held: HashSet<controls::Key>,
     /// Actions that were pressed, and no command has said so yet.
     tapped: BTreeSet<ShortName>,
+    /// Those of the game's own that were pressed, and no view script knows it yet.
+    news: BTreeSet<ShortName>,
     requests: Vec<Request>,
     /// How far the wheel turned since it last pressed something.
     turned: f32,
@@ -118,16 +123,23 @@ impl Keys {
         };
         let does = match &action.effect {
             Effect::Asks(request) => {
-                if self.requests.len() < MAX_REQUESTS {
-                    self.requests.push(request.clone());
-                }
+                self.ask(request.clone());
                 return None;
             }
             Effect::Engine(does) => Some(*does),
-            Effect::Own(_) => None,
+            Effect::Own(_) => {
+                self.news.insert(name.clone());
+                None
+            }
         };
         self.tapped.insert(name.clone());
         does
+    }
+
+    pub fn ask(&mut self, request: Request) {
+        if self.requests.len() < MAX_REQUESTS {
+            self.requests.push(request);
+        }
     }
 
     /// Returns the key that this presses and releases, if the wheel turned far enough.
@@ -163,6 +175,29 @@ impl Keys {
         own
     }
 
+    /// The names of those that [`own`](Self::own) tells about.
+    pub fn own_names(&self) -> Vec<&str> {
+        let own = self.own();
+        let names = self.controls.now().own().enumerate();
+        let is_on = |number| (own.held | own.pressed) >> number & 1 != 0;
+        let names = names.filter(|(number, _)| is_on(*number));
+        names.map(|(_, name)| &**name).collect()
+    }
+
+    /// For view scripts, with what was pressed since the last call.
+    pub fn take_known(&mut self) -> BTreeMap<String, Action> {
+        let news = std::mem::take(&mut self.news);
+        views::actions(self.controls.now(), |name, action| Pressed {
+            is_held: news.contains(name) || self.is_held(&action.keys),
+            was_pressed: news.contains(name),
+        })
+    }
+
+    /// Forgets what was pressed before there was anything to see.
+    pub fn start(&mut self) {
+        self.news.clear();
+    }
+
     fn is_held(&self, keys: &[controls::Key]) -> bool {
         keys.iter().any(|key| self.held.contains(key))
     }
@@ -174,11 +209,14 @@ impl Keys {
 
     pub fn end_game(&mut self) {
         self.tapped.clear();
+        self.news.clear();
+        self.requests.clear();
     }
 
     pub fn release_all(&mut self) {
         self.held.clear();
         self.tapped.clear();
+        self.news.clear();
         self.turned = 0.0;
     }
 

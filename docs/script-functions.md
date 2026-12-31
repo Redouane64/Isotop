@@ -226,6 +226,33 @@ function timer(self)
 end
 ```
 
+## is_held
+
+`is_held(player, action) -> held`
+
+Tells whether a player holds the key of one of the game's own actions, also if that was only for a moment since the last step.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `action` | text | Its name in the file of the game's controls. It has neither `does` nor `request` there |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `held` | yes or no | Whether they do |
+
+```luau
+state("steps", 0, "For how many steps anyone has held the key")
+
+function tick(self)
+	for _, player in players() do
+		if is_held(player, "flare") then
+			set(self, "steps", get(self, "steps") + 1)
+		end
+	end
+end
+```
+
 ## is_hidden
 
 `is_hidden(entity) -> hidden`
@@ -1138,6 +1165,31 @@ function used(self)
 	local player = user(self)
 	if player then
 		play_sound("welcome", (player_place(player)))
+	end
+end
+```
+
+## was_pressed
+
+`was_pressed(player, action) -> pressed`
+
+Tells whether a player pressed the key of one of the game's own actions since the last step. Holding it down is one press.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `action` | text | Its name in the file of the game's controls. It has neither `does` nor `request` there |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `pressed` | yes or no | Whether they did |
+
+```luau
+function tick(self)
+	for _, player in players() do
+		if was_pressed(player, "flare") then
+			show_message("No flares left", 2, player)
+		end
 	end
 end
 ```

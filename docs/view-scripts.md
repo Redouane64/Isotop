@@ -6,10 +6,10 @@ View scripts add to what a player sees and hears, such as a display of the speed
 |---|---|---|
 | Folder | `scripts` | `view-scripts` |
 | Run | Once, on the server | In the game of every player |
-| Decide | What happens in the world | What this player sees and hears |
+| Decide | What happens in the world | What this player sees and hears, and when a menu opens |
 | Functions | [Functions for scripts](script-functions.md) | [Functions for view scripts](view-functions.md) |
 
-A view script only shows things. It can't change the game or send anything to the server. It comes from the player's own project folder, never from a server, and a dedicated server doesn't run it.
+A view script can't change what happens in the world. It only shows things, and [asks for what a menu could](#keys-settings-and-menus). It comes from the player's own project folder, never from a server, and a dedicated server doesn't run it.
 
 All view scripts of a project run in all its maps, unless `view_scripts` in [`isotope.toml`](projects.md) chooses some of them, for all maps or for one. They start afresh with every game.
 
@@ -31,6 +31,27 @@ The engine calls `draw` 60 times a second. What it draws stays on the screen unt
 
 `examples/test-level/view-scripts/speed.luau` shows how fast the player goes.
 
+## Keys, settings and menus
+
+A display can tell people which key to press, as they have set it, and react to it:
+
+```luau
+function draw()
+	local key = key_of("map")
+	if key then
+		draw_text("bottom right", `Map: {key}`, 0, 0, 14)
+	end
+	if was_pressed("map") and setting("volume") > 0 then
+		play_sound("paper")
+	end
+end
+```
+
+- `key_of` works for every action in [the file of the game's controls](controls.md), and without a file for [those of the engine](controls.md#the-keys-of-the-engine).
+- `is_held` and `was_pressed` only know the actions that are the game's own. They tell what happened since the last call of `draw`, before the server knows.
+- `setting` reads any [setting](settings.md) of the engine or the game.
+- `request` asks for [what a button of a menu can do](menus.md#what-buttons-do), such as `open map`, 4 times a second for all scripts together. With `press flare` it presses an action, so the server hears of that.
+
 ## Places on the screen
 
 A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.
@@ -49,6 +70,7 @@ A changed script is read when the game starts again.
 - **Memory:** 4 MB for each script.
 - **Files:** 16 in a project.
 - **Drawing:** 256 texts and boxes, and 4096 bytes of text, both in equal parts for all scripts. Together, boxes can fill the screen twice. More are left out.
+- **Requests:** 4 in a second for all scripts together. More are left out.
 - **Sounds:** 4 new ones each time, and 32 different ones in a game, for all scripts together. When too many sounds play at once, these go first.
 - **The log:** 100 lines a minute for all scripts together.
 
