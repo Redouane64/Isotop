@@ -38,7 +38,7 @@ impl Drawn {
             At::Ray { from, .. } => match hits(open.map?, mouse).first() {
                 Some(hit) => {
                     let surface = hit.surface();
-                    (surface, Some(hit.normal[surface.axis].signum()))
+                    (surface, Some(hit.face.plane.normal[surface.axis].signum()))
                 }
                 // Where the floor would be.
                 None => {

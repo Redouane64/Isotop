@@ -11,6 +11,18 @@ use map_api::*;
 /// How often a texture can go around a curve.
 const MAX_WRAP: usize = 1000;
 
+/// What a map calls the sides of a box or wedge that can have a texture of their
+/// own, by where they look before the shape is turned. A wedge has a slope too.
+const SIDES: [(&str, Vec3); 6] = [
+    ("+x", Vec3::X),
+    ("-x", Vec3::NEG_X),
+    ("+y", Vec3::Y),
+    ("-y", Vec3::NEG_Y),
+    ("-z", Vec3::NEG_Z),
+    ("+z", Vec3::Z),
+];
+const SLOPE: &str = "slope";
+
 /// What a statement makes, and which values it takes.
 pub struct Kind {
     /// With its article.
@@ -24,16 +36,16 @@ pub fn kind(statement: &str) -> Option<&'static Kind> {
         "box" => &Kind {
             name: "a box",
             options: &[
-                "min", "max", "texture", "tile", "tile-v", "fit", "shift", "turn", "pitch", "roll",
-                "entity",
+                "min", "max", "texture", "on", "tile", "tile-v", "fit", "shift", "turn", "pitch",
+                "roll", "entity",
             ],
             build: |options| flat_sided(options, None),
         },
         "wedge" => &Kind {
             name: "a wedge",
             options: &[
-                "min", "max", "texture", "rises", "drops", "smooth", "sharp", "tile", "tile-v",
-                "fit", "shift", "turn", "pitch", "roll", "entity",
+                "min", "max", "texture", "on", "rises", "drops", "smooth", "sharp", "tile",
+                "tile-v", "fit", "shift", "turn", "pitch", "roll", "entity",
             ],
             build: wedge,
         },
@@ -111,6 +123,8 @@ pub struct Options {
     /// `None` leaves it to the shape.
     pub smooth: Option<bool>,
     texture: usize,
+    /// The sides with another texture.
+    on: Vec<(&'static str, usize)>,
     pub fit: bool,
     pub wrap: Option<usize>,
     /// Metres that a copy of the texture covers to the right and down.
@@ -129,6 +143,7 @@ impl Kind {
         words: &mut Words,
     ) -> Result<(Vec<Brush>, Option<String>), Mistake> {
         let (mut texture, mut entity) = (None, None);
+        let mut on: Vec<(&'static str, &str)> = Vec::new();
         let (mut tile, mut tile_v) = (DEFAULT_TILE, None);
         let mut options = Options {
             min: None,
@@ -144,6 +159,7 @@ impl Kind {
             thickness: None,
             smooth: None,
             texture: 0,
+            on: Vec::new(),
             fit: false,
             wrap: None,
             tile: Vec2::ZERO,
@@ -166,6 +182,13 @@ impl Kind {
                     options.points.push(words.point("at")?);
                 }
                 "texture" => texture = Some(words.word("texture")?),
+                "on" => {
+                    let side = side_name(words)?;
+                    let texture = words.word("the texture after on")?;
+                    // The last one counts.
+                    on.retain(|(other, _)| *other != side);
+                    on.push((side, texture));
+                }
                 "tile" => {
                     tile = words.number("tile", 0.01, MAX_COORDINATE)?;
                     options.fit = false;
@@ -211,6 +234,9 @@ impl Kind {
             }
         }
         options.texture = texture_index(map, need(texture, "texture")?)?;
+        for (side, texture) in on {
+            options.on.push((side, texture_index(map, texture)?));
+        }
         options.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
         Ok(((self.build)(&options)?, entity))
     }
@@ -246,6 +272,14 @@ fn side(words: &mut Words, what: &str) -> Result<Vec3, String> {
         "-y" => Ok(Vec3::NEG_Y),
         other => Err(format!("{what} must be +x, -x, +y or -y, not {other:?}")),
     }
+}
+
+fn side_name(words: &mut Words) -> Result<&'static str, String> {
+    let word = words.word("the side after on")?;
+    let mut names = SIDES.iter().map(|(name, _)| *name).chain([SLOPE]);
+    names.find(|name| *name == word).ok_or_else(|| {
+        format!("the side after on must be +x, -x, +y, -y, +z, -z or slope, not {word:?}")
+    })
 }
 
 fn along(words: &mut Words) -> Result<Along, String> {
@@ -284,7 +318,10 @@ impl Options {
         let place = |p: &Vec3| middle + rotation.apply(*p - middle);
         let outlines = faces.iter().map(|face| {
             let corners = face.corners.iter().map(place).collect();
-            (corners, self.paint(&rotation, middle, face.u, face.v))
+            (
+                corners,
+                self.paint(self.texture, &rotation, middle, face.u, face.v),
+            )
         });
         let outlines: Vec<_> = outlines.collect();
         if !is_smooth {
@@ -300,9 +337,9 @@ impl Options {
         Ok(brush)
     }
 
-    fn paint(&self, rotation: &Rotation, middle: Vec3, u: Vec4, v: Vec4) -> Paint {
+    fn paint(&self, texture: usize, rotation: &Rotation, middle: Vec3, u: Vec4, v: Vec4) -> Paint {
         Paint {
-            texture: self.texture,
+            texture,
             u: rotation.turned(u, middle),
             v: rotation.turned(v, middle),
         }
@@ -384,22 +421,23 @@ fn wedge(options: &Options) -> Result<Vec<Brush>, Mistake> {
 fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mistake> {
     let (min, max) = options.bounds()?;
     let (size, middle) = (max - min, (min + max) / 2.0);
-    let mut normals = vec![Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y];
-    match slope {
-        None => normals.extend([Vec3::NEG_Z, Vec3::Z]),
-        Some(Slope { way, is_below }) => {
-            let (up, down) = match is_below {
-                false => (Vec3::Z, Vec3::NEG_Z),
-                true => (-Vec3::Z, Vec3::Z),
-            };
-            normals.push(down);
-            // It climbs the full height over the full length.
-            normals.push((up * size.dot(way.abs()) - way * size.z).normalize());
-            normals.retain(|n| *n != -way);
-        }
+    let mut normals = SIDES.to_vec();
+    if let Some(Slope { way, is_below }) = slope {
+        // `-Vec3::Z` has other signs of 0 than `NEG_Z`, and so gives other bytes.
+        let up = if is_below { -Vec3::Z } else { Vec3::Z };
+        normals.retain(|(_, normal)| *normal != -way && *normal != up);
+        // It climbs the full height over the full length.
+        let normal = up * size.dot(way.abs()) - way * size.z;
+        normals.push((SLOPE, normal.normalize()));
+    }
+    let has = |side| normals.iter().any(|(name, _)| *name == side);
+    if let Some((side, _)) = options.on.iter().find(|(side, _)| !has(*side)) {
+        let names: Vec<_> = normals.iter().map(|(name, _)| *name).collect();
+        let fix = format!("after on, name one of its sides: {}", names.join(", "));
+        return Err(Mistake::new(format!("this shape has no side {side}"), fix));
     }
     let rotation = Rotation::new(options);
-    let sides = normals.into_iter().map(|normal| {
+    let sides = normals.iter().map(|&(name, normal)| {
         // The furthest point of the box along the normal, except that a slope goes
         // through the middle.
         let distance = if normal.abs().max_element() < 0.999_999 {
@@ -413,9 +451,18 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
             distance: -plane.w,
         };
         let (u, v) = options.flat(normal, (min, max));
-        (plane, options.paint(&rotation, middle, u, v))
+        let own = options.on.iter().find(|(side, _)| *side == name);
+        let texture = own.map_or(options.texture, |(_, texture)| *texture);
+        (plane, options.paint(texture, &rotation, middle, u, v))
     });
     let mut brush = Brush::new(&sides.collect::<Vec<_>>())?;
+    brush.name_sides(|face| {
+        let along = |normal| face.plane.normal.dot(rotation.apply(normal));
+        let nearest = normals
+            .iter()
+            .max_by(|a, b| along(a.1).total_cmp(&along(b.1)));
+        nearest.map(|(name, _)| *name)
+    });
     if let (Some(Slope { way, is_below }), Some(true)) = (slope, options.smooth) {
         // A quarter of an ellipse: upright at the thin end, and level at the other.
         let up = if is_below { Vec3::NEG_Z } else { Vec3::Z };

@@ -5,7 +5,7 @@
 
 use editor_api::{At, Mouse};
 use glam::Vec3;
-use map_api::{Brush, MAX_COORDINATE, Map};
+use map_api::{Brush, Face, MAX_COORDINATE, Map};
 
 /// All shapes that never move, and then those of entities.
 pub fn brushes(map: &Map) -> impl Iterator<Item = &Brush> {
@@ -39,29 +39,29 @@ impl Surface {
 }
 
 /// A shape under the pointer.
-pub struct Hit {
+pub struct Hit<'a> {
     /// Where it is in the file.
     pub line: usize,
     /// From the eye. Means nothing in a 2D view.
     pub distance: f32,
     pub point: Vec3,
-    /// Of the side that it is on.
-    pub normal: Vec3,
+    /// Where it is on the shape.
+    pub face: &'a Face,
     /// How large it looks in a 2D view.
     size: f32,
 }
 
-impl Hit {
+impl Hit<'_> {
     /// The surface that is most like the side of the shape.
     pub fn surface(&self) -> Surface {
-        let axis = self.normal.abs().max_position();
+        let axis = self.face.plane.normal.abs().max_position();
         let height = self.point[axis];
         Surface { axis, height }
     }
 }
 
 /// Every shape under the pointer: in 3D the nearest first, and in 2D the smallest.
-pub fn hits(map: &Map, mouse: &Mouse) -> Vec<Hit> {
+pub fn hits<'a>(map: &'a Map, mouse: &Mouse) -> Vec<Hit<'a>> {
     let (from, direction, reach) = match mouse.at {
         At::Ray { from, direction } => (from, direction, 0.0),
         At::Flat { point, along } => {
@@ -72,7 +72,7 @@ pub fn hits(map: &Map, mouse: &Mouse) -> Vec<Hit> {
     let mut hits: Vec<Hit> = brushes(map)
         .filter_map(|brush| {
             let line = brush.line?;
-            let (distance, normal) = meet(brush, from, direction, reach)?;
+            let (distance, face) = meet(brush, from, direction, reach)?;
             let (min, max) = brush.bounds();
             let size = match mouse.at {
                 At::Flat { along, .. } => {
@@ -86,7 +86,7 @@ pub fn hits(map: &Map, mouse: &Mouse) -> Vec<Hit> {
                 line,
                 distance,
                 point: from + direction * distance,
-                normal,
+                face,
                 size,
             })
         })
@@ -103,8 +103,8 @@ pub fn hits(map: &Map, mouse: &Mouse) -> Vec<Hit> {
 }
 
 /// How far away a ray enters a shape that is larger by `reach` on every side, and
-/// the normal of the face there.
-fn meet(brush: &Brush, from: Vec3, direction: Vec3, reach: f32) -> Option<(f32, Vec3)> {
+/// the face there.
+fn meet(brush: &Brush, from: Vec3, direction: Vec3, reach: f32) -> Option<(f32, &Face)> {
     let (mut enter, mut leave) = (0.0, f32::INFINITY);
     let mut entered = None;
     for face in brush.faces() {
@@ -119,26 +119,27 @@ fn meet(brush: &Brush, from: Vec3, direction: Vec3, reach: f32) -> Option<(f32, 
             leave = f32::min(leave, -outside / speed);
         } else if -outside / speed > enter {
             enter = -outside / speed;
-            entered = Some(plane.normal);
+            entered = Some(face);
         }
     }
-    entered
-        .filter(|_| enter <= leave)
-        .map(|normal| (enter, normal))
+    entered.filter(|_| enter <= leave).map(|face| (enter, face))
 }
 
 /// The edges of a shape, once each.
 pub fn edges(brush: &Brush) -> impl Iterator<Item = [Vec3; 2]> {
-    let all = brush.faces().iter().flat_map(|face| {
-        let corners = face.corners();
-        let next = corners.iter().cycle().skip(1);
-        corners.iter().zip(next).map(|(&a, &b)| [a, b])
-    });
+    let all = brush.faces().iter().flat_map(face_edges);
     // Each belongs to two faces, once in each direction.
     all.filter(|[a, b]| a.to_array() < b.to_array())
 }
 
-/// The same of a box.
+/// The edges of a face, all the way around.
+pub fn face_edges(face: &Face) -> impl Iterator<Item = [Vec3; 2]> {
+    let corners = face.corners();
+    let next = corners.iter().cycle().skip(1);
+    corners.iter().zip(next).map(|(&a, &b)| [a, b])
+}
+
+/// The same as `edges`, of a box.
 pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
     (0..12).map(move |i| {
         let axis = i / 4;

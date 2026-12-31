@@ -273,6 +273,9 @@ pub struct Paint {
 pub struct Face {
     pub plane: Plane,
     pub paint: Paint,
+    /// What the file calls this side of the shape, if it can name a texture for it
+    /// alone, such as "+x". That is from before the shape was turned.
+    pub side: Option<&'static str>,
     corners: Vec<Vec3>,
     /// For each corner, where a curved surface faces there. Empty if it is flat.
     normals: Vec<Vec3>,
@@ -329,6 +332,7 @@ impl Brush {
                         distance: distance as f32,
                     },
                     paint: *paint,
+                    side: None,
                     corners,
                     normals: Vec::new(),
                 })
@@ -353,6 +357,7 @@ impl Brush {
                     distance: distance as f32,
                 },
                 paint,
+                side: None,
                 corners,
                 normals: Vec::new(),
             });
@@ -394,6 +399,34 @@ impl Brush {
 
     pub fn faces(&self) -> &[Face] {
         &self.faces
+    }
+
+    /// Fills in `Face::side`.
+    pub fn name_sides(&mut self, name: impl Fn(&Face) -> Option<&'static str>) {
+        for face in &mut self.faces {
+            face.side = name(face);
+        }
+    }
+
+    /// The texture that covers most of the shape, for what can only have one, such
+    /// as the pieces it breaks into.
+    pub fn main_texture(&self) -> usize {
+        let area = |face: &Face| {
+            let corners = &face.corners;
+            let triangles = corners[1..].windows(2);
+            let twice = triangles.map(|p| (p[0] - corners[0]).cross(p[1] - corners[0]).length());
+            twice.sum::<f32>()
+        };
+        let mut areas: Vec<(usize, f32)> = Vec::new();
+        for face in &self.faces {
+            let texture = face.paint.texture;
+            match areas.iter_mut().find(|(other, _)| *other == texture) {
+                Some((_, sum)) => *sum += area(face),
+                None => areas.push((texture, area(face))),
+            }
+        }
+        let largest = areas.into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        largest.map_or(0, |(texture, _)| texture)
     }
 
     /// Makes faces look curved. `normal` gets a face and one of its corners, and

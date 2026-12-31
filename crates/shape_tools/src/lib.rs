@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, the other selects, moves, resizes and deletes shapes.
+//! boxes, one selects, moves, resizes and deletes shapes, and one gives them and their
+//! sides another texture.
 
 mod aim;
 mod boxes;
 mod line;
+mod paint;
 mod select;
 
 pub use line::ShapeLine;
@@ -36,7 +38,10 @@ impl Module for ShapeToolsModule {
         let shared = Rc::new(RefCell::new(Shared::default()));
         let tools = registry.slot::<Tools>();
         tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
-        tools.0.push(Box::new(select::SelectTool::new(shared)));
+        tools
+            .0
+            .push(Box::new(select::SelectTool::new(shared.clone())));
+        tools.0.push(Box::new(paint::PaintTool::new(shared)));
         Ok(())
     }
 }
@@ -46,10 +51,10 @@ const COLOR: Color32 = Color32::from_rgb(255, 135, 50);
 /// In metres.
 const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 
-/// What both tools know.
+/// What all of them know.
 struct Shared {
     grid: f32,
-    /// Of new boxes.
+    /// Of new boxes, and what gets painted.
     texture: String,
     /// The box that was last made or changed. A new one is as deep.
     last: (Vec3, Vec3),

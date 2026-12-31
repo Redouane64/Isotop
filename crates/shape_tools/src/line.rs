@@ -19,6 +19,17 @@ pub struct ShapeLine<'a> {
     /// Where each point of the shape is written.
     points: Vec<(Name, [Range<usize>; 3], DVec3)>,
     is_turned: bool,
+    /// Where the name of its texture is written.
+    texture: Option<Range<usize>>,
+    sides: Vec<SidePaint>,
+}
+
+/// Something like `on +x bricks`.
+struct SidePaint {
+    /// All of it, with the spaces before it.
+    whole: Range<usize>,
+    side: Range<usize>,
+    texture: Range<usize>,
 }
 
 impl<'a> ShapeLine<'a> {
@@ -31,7 +42,12 @@ impl<'a> ShapeLine<'a> {
         };
         let mut points = Vec::new();
         let mut is_turned = false;
-        while let Some(word) = words.next() {
+        let (mut texture, mut sides) = (None, Vec::new());
+        loop {
+            let start = words.at;
+            let Some(word) = words.next() else {
+                break;
+            };
             let name = match &text[word] {
                 "min" => Name::Min,
                 "max" => Name::Max,
@@ -40,7 +56,16 @@ impl<'a> ShapeLine<'a> {
                     is_turned |= ["turn", "pitch", "roll"].contains(&other);
                     match other {
                         // Their names can be any word, also `min`.
-                        "texture" => drop(words.next()),
+                        "texture" => texture = words.next(),
+                        "on" => {
+                            if let (Some(side), Some(texture)) = (words.next(), words.next()) {
+                                sides.push(SidePaint {
+                                    whole: start..texture.end,
+                                    side,
+                                    texture,
+                                });
+                            }
+                        }
                         "entity" => words.skip_name(),
                         _ => {}
                     }
@@ -59,6 +84,8 @@ impl<'a> ShapeLine<'a> {
             text,
             points,
             is_turned,
+            texture,
+            sides,
         })
     }
 
@@ -85,6 +112,34 @@ impl<'a> ShapeLine<'a> {
             Name::Max => tidy(max),
             Name::At => point,
         })
+    }
+
+    /// Gives one side another texture, or the whole shape without a side. None if
+    /// the shape has none yet, or `texture` is no word.
+    pub fn painted(&self, side: Option<&str>, texture: &str) -> Option<String> {
+        if texture.is_empty() || texture.contains(char::is_whitespace) {
+            return None;
+        }
+        let old = self.texture.clone()?;
+        let is_side =
+            |paint: &&SidePaint| side.is_none_or(|side| self.text[paint.side.clone()] == *side);
+        let mut same = self.sides.iter().filter(is_side);
+        let mut changes = Vec::new();
+        if side.is_none() || self.text[old.clone()] == *texture {
+            // The texture of the whole shape is enough.
+            changes.extend(same.map(|paint| (paint.whole.clone(), String::new())));
+            changes.push((old, texture.into()));
+        } else if let Some(last) = same.next_back() {
+            changes.push((last.texture.clone(), texture.into()));
+        } else if let Some(side) = side {
+            changes.push((old.end..old.end, format!("  on {side} {texture}")));
+        }
+        changes.sort_by_key(|(place, _)| place.start);
+        let mut text = self.text.to_string();
+        for (place, new) in changes.into_iter().rev() {
+            text.replace_range(place, &new);
+        }
+        Some(text)
     }
 
     fn with(&self, new: impl Fn(Name, DVec3) -> DVec3) -> String {
@@ -206,6 +261,31 @@ mod tests {
         let resized = shape.resized(min, max.with_y(3.0 * 0.1));
         let expected = "wedge min 0 0.0 0 max 2.0 0.3 1 texture crate rises +x # ramp";
         assert_eq!(resized, expected);
+    }
+
+    #[test]
+    fn paint_changes_only_the_texture() {
+        let line = " box min 0 0 0\tmax 1 1 1 texture on  on +x min on -y b fit# on +x c";
+        for (side, texture, expected) in [
+            (Some("+x"), "new", line.replace("+x min", "+x new")),
+            (
+                Some("+z"),
+                "new",
+                line.replace("texture on", "texture on  on +z new"),
+            ),
+            (Some("+z"), "on", line.into()),
+            (Some("-y"), "on", line.replace(" on -y b", "")),
+            (None, "new", line.replace("on  on +x min on -y b", "new")),
+        ] {
+            let painted = ShapeLine::new(line).unwrap().painted(side, texture);
+            assert_eq!(painted, Some(expected), "{side:?} {texture}");
+        }
+        let line = "box min 0 0 0 on -x b max 1 1 1 texture a";
+        let painted = ShapeLine::new(line).unwrap().painted(None, "c");
+        assert_eq!(painted.unwrap(), "box min 0 0 0 max 1 1 1 texture c");
+        for nothing in ["", "a b"] {
+            assert_eq!(ShapeLine::new(line).unwrap().painted(None, nothing), None);
+        }
     }
 
     #[test]

@@ -875,12 +875,12 @@ fn the_map_appears_from_three_more_sides() {
 
 /// In the window with 2D views.
 const TWO_D: [f32; 2] = [1262.0, 14.0];
-const PLACE: [f32; 2] = [170.0, 40.0];
+const PLACE: [f32; 2] = [233.0, 40.0];
 /// What the tool places.
-const WHAT: [f32; 2] = [230.0, 40.0];
-const SEARCH: [f32; 2] = [260.0, 70.0];
+const WHAT: [f32; 2] = [293.0, 40.0];
+const SEARCH: [f32; 2] = [323.0, 70.0];
 /// The only one that was found.
-const FOUND: [f32; 2] = [260.0, 97.0];
+const FOUND: [f32; 2] = [323.0, 97.0];
 
 fn choose(at: u32, search: &'static str) -> Vec<(u32, Event)> {
     let mut events = click(at, WHAT[0], WHAT[1], MouseButton::Left);
@@ -1394,6 +1394,8 @@ fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
 
 const BOX: [f32; 2] = [67.0, 40.0];
 const SELECT: [f32; 2] = [121.0, 40.0];
+const WHOLE: [f32; 2] = [575.0, 40.0];
+const PAINT: [f32; 2] = [175.0, 40.0];
 const FLOOR: &str = "isotope-map 1
 ambient 90 90 90
 spawn at 0 0 0
@@ -1615,6 +1617,26 @@ fn a_box_is_drawn_and_deleted_in_the_3d_view() {
     );
     assert_eq!(maps[2], maps[1]);
     assert_eq!(maps[3], floor);
+}
+
+#[test]
+fn a_click_paints_the_side_under_the_pointer() {
+    const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles  turn 20  # a block";
+    let mut project = Project::with_map("paint", &format!("{FLOOR}{BLOCK}\n"));
+    let mut events = left(5, PAINT);
+    events.extend(left(10, [640.0, 360.0]));
+    // The same again changes nothing.
+    events.extend(left(20, [640.0, 360.0]));
+    events.extend(left(30, WHOLE));
+    events.extend(left(35, [640.0, 360.0]));
+    events.push((50, key(Key::Control, true)));
+    events.push((50, Event::Shortcut('Z')));
+    let maps = project.maps_at(&[9, 19, 29, 49, 60], events, "paint");
+    let line = |i: usize| maps[i].strip_prefix(FLOOR).unwrap().trim_end();
+    let one = BLOCK.replace("tiles", "tiles  on -x concrete");
+    assert_eq!((line(0), line(1), line(2)), (BLOCK, &*one, &*one));
+    assert_eq!(line(3), BLOCK.replace("tiles", "concrete"));
+    assert_eq!(line(4), one);
 }
 
 fn save(image: &Image, path: &str) {
