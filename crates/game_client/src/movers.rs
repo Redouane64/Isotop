@@ -10,6 +10,7 @@
 //! those.
 
 use crate::glide::Glide;
+use game_shared::TICK_SECONDS;
 use game_shared::protocol::Snapshot;
 use glam::Vec3;
 use physics_api::{Motion, Physics, PlayerState};
@@ -33,6 +34,14 @@ pub struct Movers {
     joined: Option<u32>,
     /// What broke since `take_breaks` was called last.
     breaks: Vec<Break>,
+}
+
+/// Another player, as last heard.
+pub struct Neighbor {
+    /// On the ground only if something carries them, because just that is known.
+    pub state: PlayerState,
+    /// The mover that carries them.
+    pub riding: Option<usize>,
 }
 
 /// Something in the map that has just broken.
@@ -124,8 +133,14 @@ impl Movers {
     }
 
     /// Lets time pass until the server runs this command, and takes the player
-    /// along.
-    pub fn advance(&mut self, physics: &mut dyn Physics, command: u32, player: &mut PlayerState) {
+    /// and the others along.
+    pub fn advance(
+        &mut self,
+        physics: &mut dyn Physics,
+        command: u32,
+        player: &mut PlayerState,
+        others: &mut [Neighbor],
+    ) {
         // The lead only grows for a moment when packets come late: the server
         // then runs several commands in one tick.
         let lead = self.leads.iter().min();
@@ -138,9 +153,19 @@ impl Movers {
                 continue;
             }
             // A mover that this player blocks waits for the server's decision.
-            if to != mover.place && physics.move_mover(i, to, &mut [&mut *player]) {
-                mover.place = to;
+            if to != mover.place {
+                let riders = others.iter_mut().filter(|other| other.riding == Some(i));
+                let mut players = vec![&mut *player];
+                players.extend(riders.map(|other| &mut other.state));
+                if physics.move_mover(i, to, &mut players) {
+                    mover.place = to;
+                }
             }
+            let before = match to == mover.place {
+                true => mover.motion.at(self.tick.saturating_sub(1)),
+                false => mover.place,
+            };
+            physics.set_before(i, before, TICK_SECONDS);
         }
     }
 

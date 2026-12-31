@@ -141,6 +141,8 @@ struct Mover {
     /// Around them, where the map puts them.
     bounds: Bounds,
     place: Vec3,
+    /// How far it has come lately, and in how many seconds.
+    latest: (Vec3, f32),
     /// It is in `Movers::strays`.
     is_stray: bool,
 }
@@ -172,6 +174,7 @@ impl Movers {
             return;
         }
         moved.place = to;
+        moved.latest = (Vec3::ZERO, 1.0);
         if !std::mem::replace(&mut moved.is_stray, true) {
             self.strays.push(mover);
         }
@@ -230,7 +233,7 @@ fn reach(from: Vec3, to: Vec3, half: Vec3) -> Bounds {
 }
 
 /// The space in which a player can touch the ground.
-fn below(player: &PlayerState) -> Bounds {
+fn below_feet(player: &PlayerState) -> Bounds {
     let Bounds { min, max } = player.bounds();
     let (half, down) = ((max - min) / 2.0, Vec3::NEG_Z * GROUND_REACH);
     reach(min + half, min + half + down, half)
@@ -404,6 +407,7 @@ impl Classic {
                 solids: shapes.chain(models.map(of_model)).collect(),
                 bounds: Bounds { min, max },
                 place: Vec3::ZERO,
+                latest: (Vec3::ZERO, 1.0),
                 is_stray: false,
             }
         };
@@ -466,15 +470,51 @@ impl Classic {
         if !rest.stuck && rest.fraction < hit.fraction {
             return false;
         }
-        !self.movers.near(&below(player)).into_iter().any(|other| {
-            let rest = self.sweep_mover(other, player, down);
-            let first = rest.fraction == hit.fraction && other < mover;
-            !rest.stuck && (rest.fraction < hit.fraction || first)
+        !self
+            .movers
+            .near(&below_feet(player))
+            .into_iter()
+            .any(|other| {
+                let rest = self.sweep_mover(other, player, down);
+                let first = rest.fraction == hit.fraction && other < mover;
+                !rest.stuck && (rest.fraction < hit.fraction || first)
+            })
+    }
+
+    /// Which of these players a mover carries: those on it, and those on their heads.
+    fn riders(&self, mover: usize, players: &[&mut PlayerState]) -> Vec<bool> {
+        let mut ride: Vec<bool> = players.iter().map(|p| self.rides(p, mover)).collect();
+        let is_above_rider = |ride: &[bool], i: usize| {
+            let mut below = players.iter().zip(ride);
+            !ride[i] && below.any(|(p, rides)| *rides && self.stands_on(players[i], &p.bounds()))
+        };
+        while let Some(i) = (0..players.len()).find(|i| is_above_rider(&ride, *i)) {
+            ride[i] = true;
+        }
+        ride
+    }
+
+    /// The velocity of the mover under the feet. Zero above anything else.
+    fn velocity_below(&self, player: &PlayerState) -> Vec3 {
+        let standing = PlayerState {
+            on_ground: true,
+            ..*player
+        };
+        self.ridden(&standing).map_or(Vec3::ZERO, |mover| {
+            let (by, seconds) = self.movers.list[mover].latest;
+            by / seconds
         })
     }
 
-    /// Where a mover on its way by `by` takes a player. `None` if there is no room.
-    fn pushed(&self, player: &PlayerState, mover: usize, by: Vec3) -> Option<PlayerState> {
+    /// Where a mover on its way by `by` takes a player, who may ride on it. `None` if
+    /// there is no room.
+    fn pushed(
+        &self,
+        player: &PlayerState,
+        mover: usize,
+        by: Vec3,
+        rides: bool,
+    ) -> Option<PlayerState> {
         let inside = |position| {
             let player = PlayerState {
                 position,
@@ -484,7 +524,7 @@ impl Classic {
         };
         let start = player.position;
         // Someone who is already inside must be able to get out.
-        if inside(start) || !(inside(start - by) || self.rides(player, mover)) {
+        if inside(start) || !(inside(start - by) || rides) {
             return Some(*player);
         }
         let others = self.step(Some(mover));
@@ -630,16 +670,21 @@ impl Step<'_> {
         }
     }
 
-    /// Returns where the player touches the ground.
-    fn find_ground(&self, player: &mut PlayerState) -> Option<Hit<'_>> {
+    /// Returns where the player touches the ground, which goes up by `rising` metres a
+    /// second.
+    fn find_ground(&self, player: &mut PlayerState, rising: f32) -> Option<Hit<'_>> {
         // Who walks up a ramp beside a ladder also moves up, but from the ground.
         let was_on_ground = std::mem::take(&mut player.on_ground);
         let climbs = !was_on_ground && player.velocity.z > 0.0 && self.ladder(player).is_some();
-        if climbs || player.velocity.z > LEAVE_GROUND_SPEED {
+        // Only a jump or a push leads away from the ground, not a walk to ground that
+        // moves in another way.
+        let rising = if was_on_ground { 0.0 } else { rising };
+        let up = player.velocity.z - rising;
+        if climbs || up > LEAVE_GROUND_SPEED {
             return None;
         }
         let swims = self.wet(player).is_some_and(|(wet, ..)| wet.swims);
-        if swims && player.velocity.z > 2.0 * NUDGE {
+        if swims && up > 2.0 * NUDGE {
             return None;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
@@ -656,7 +701,7 @@ impl Step<'_> {
             if !swims {
                 player.position += down * hit.fraction;
             }
-        } else if player.velocity.z <= 0.0 {
+        } else if up <= 0.0 {
             player.on_ground = self.is_wedged(player);
         }
         player.on_ground.then_some(hit)
@@ -908,7 +953,23 @@ impl Physics for Classic {
             seconds,
             ..self.step(None)
         };
-        step.find_ground(player);
+        // The mover under the player has gone on already and taken them along. So the
+        // velocity of someone on the ground is relative to it during the whole step,
+        // even if they jump. `frame` is what the velocity is relative to.
+        let find_ground = |player: &mut PlayerState, frame: Vec3| {
+            let below = self.velocity_below(player);
+            let hit = step.find_ground(player, below.z - frame.z);
+            let now = if player.on_ground { below } else { Vec3::ZERO };
+            if now != frame {
+                player.velocity += frame - now;
+            }
+            (hit, now)
+        };
+        let frame = match player.on_ground {
+            true => self.velocity_below(player),
+            false => Vec3::ZERO,
+        };
+        let (_, mut frame) = find_ground(player, frame);
         step.duck(player, command.duck);
 
         let wet = step.wet(player);
@@ -953,7 +1014,7 @@ impl Physics for Classic {
         let climbing = ladder.and_then(|ladder| step.climb(player, command, ladder));
         if let Some(velocity) = climbing {
             player.on_ground = false;
-            player.velocity = velocity;
+            (player.velocity, frame) = (velocity, Vec3::ZERO);
             step.slide(player);
             // Only a trace of the way up, which tells `find_ground` that the player
             // climbs. More would throw whoever ducks at the top or leaves sideways.
@@ -964,6 +1025,7 @@ impl Physics for Classic {
             player.on_ground = false;
             // Not along the edge, or steering in the air would not lead over it.
             player.velocity = (inward * AIR_SPEED).with_z(CLIMB_OUT_SPEED);
+            frame = Vec3::ZERO;
             step.slide(player);
             // The wall doesn't slow this down, and `way_out` knows it again.
             player.velocity.z = CLIMB_OUT_SPEED;
@@ -1001,8 +1063,8 @@ impl Physics for Classic {
             step.slide(player);
             player.velocity.z -= GRAVITY * seconds / 2.0;
         }
+        let (ground, _) = find_ground(player, frame);
         player.velocity = player.velocity.clamp_length_max(MAX_VELOCITY);
-        let ground = step.find_ground(player);
         if player.on_ground {
             player.velocity.z = 0.0;
         }
@@ -1015,7 +1077,9 @@ impl Physics for Classic {
         let Some(by) = self.movers.list.get(mover).map(|m| to - m.place) else {
             return true;
         };
-        let pushed = players.iter().map(|p| self.pushed(p, mover, by));
+        let ride = self.riders(mover, players);
+        let pushed = players.iter().zip(ride);
+        let pushed = pushed.map(|(p, rides)| self.pushed(p, mover, by, rides));
         let Some(pushed) = pushed.collect::<Option<Vec<_>>>() else {
             return false;
         };
@@ -1068,8 +1132,51 @@ impl Physics for Classic {
         self.movers.put(mover, to);
     }
 
+    fn set_before(&mut self, mover: usize, before: Vec3, seconds: f32) {
+        if let Some(mover) = self.movers.list.get_mut(mover) {
+            mover.latest = (mover.place - before, seconds);
+        }
+    }
+
+    fn stands_on(&self, player: &PlayerState, below: &Bounds) -> bool {
+        if !player.on_ground || !below_feet(player).overlaps(below) {
+            return false;
+        }
+        let down = Vec3::NEG_Z * GROUND_REACH;
+        let below = Solid::from_box(below);
+        let hit = sweep(player, down, |from, to, half, hit| {
+            below.sweep(from, to, half, hit);
+        });
+        // Unless a floor is as high as the head.
+        !hit.stuck
+            && hit.normal.z >= WALKABLE
+            && self.step(None).sweep(player, down).fraction > hit.fraction
+    }
+
+    fn carry(&self, from: &Bounds, by: Vec3, players: &mut [&mut PlayerState]) {
+        let mut left: Vec<usize> = (0..players.len()).collect();
+        let mut gone = vec![(*from, by)];
+        while let Some((below, by)) = gone.pop() {
+            let above = |i: &mut usize| self.stands_on(players[*i], &below);
+            for i in left.extract_if(.., above).collect::<Vec<_>>() {
+                let here = players[i].bounds();
+                let others = players.iter().filter(|other| {
+                    // Whoever is on this one's head comes along later.
+                    !other.bounds().overlaps(&here) && !self.stands_on(other, &here)
+                });
+                let step = Step {
+                    others: others.map(|p| Solid::from_box(&p.bounds())).collect(),
+                    ..self.step(None)
+                };
+                let by = by * step.sweep(players[i], by).fraction;
+                players[i].position += by;
+                gone.push((here, by));
+            }
+        }
+    }
+
     fn ridden(&self, player: &PlayerState) -> Option<usize> {
-        let mut near = self.movers.near(&below(player)).into_iter();
+        let mut near = self.movers.near(&below_feet(player)).into_iter();
         near.find(|mover| self.rides(player, *mover))
     }
 
@@ -1551,6 +1658,162 @@ mod tests {
         let start = player;
         assert!(world.move_mover(0, Vec3::Z, &mut [&mut player]));
         assert_eq!(player, start);
+    }
+
+    const JUMP: Command = Command {
+        jump: true,
+        forward: 0,
+        ..RUN
+    };
+
+    /// As in a game: the lift goes on by `step`, and then everyone moves.
+    fn tick(world: &mut Classic, step: Vec3, player: &mut PlayerState, command: &Command) {
+        let before = world.movers.list[0].place;
+        assert!(world.move_mover(0, before + step, &mut [player]));
+        world.set_before(0, before, TICK);
+        world.move_player(player, command, &[], TICK);
+    }
+
+    /// On the lift, which has gone on by `step` for a while.
+    fn riding(step: Vec3) -> (Classic, PlayerState) {
+        let mut world = world(LIFT);
+        let mut player = walk(&world, Vec3::new(0.0, 0.0, 0.3), Command::default(), 30);
+        for _ in 0..10 {
+            tick(&mut world, step, &mut player, &Command::default());
+        }
+        assert!(player.on_ground && player.velocity == Vec3::ZERO);
+        (world, player)
+    }
+
+    #[test]
+    fn a_jump_on_a_moving_lift_lands_where_it_began() {
+        let sideways = Vec3::X * 4.0 * TICK;
+        for step in [sideways, Vec3::Z * 0.02, Vec3::Z * -0.002, Vec3::ZERO] {
+            let (mut world, mut player) = riding(step);
+            let place = |world: &Classic, player: &PlayerState| {
+                player.position - world.movers.list[0].place
+            };
+            let (start, mut highest) = (place(&world, &player), 0.0f32);
+            tick(&mut world, step, &mut player, &JUMP);
+            assert!(!player.on_ground);
+            let mut ticks = 1;
+            while !player.on_ground {
+                tick(&mut world, step, &mut player, &Command::default());
+                highest = highest.max(place(&world, &player).z - start.z);
+                ticks += 1;
+            }
+            // As high and as long as anywhere else.
+            assert!((highest - JUMP_HEIGHT).abs() < 0.02, "{highest} for {step}");
+            assert!((39..=43).contains(&ticks), "{ticks} for {step}");
+            let gone = place(&world, &player) - start;
+            assert!(gone.length() < 0.01, "{gone} for {step}");
+            assert!(player.velocity.length() < 0.01, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_walks_off_a_moving_lift_keeps_its_speed() {
+        // Across the way of the lift.
+        let across = Command {
+            yaw: std::f32::consts::FRAC_PI_2,
+            ..RUN
+        };
+        let (mut world, mut player) = riding(Vec3::Z * 0.1);
+        for _ in 0..10 {
+            tick(&mut world, Vec3::ZERO, &mut player, &Command::default());
+        }
+        let step = Vec3::X * 4.0 * TICK;
+        while player.on_ground {
+            tick(&mut world, step, &mut player, &across);
+        }
+        assert!((player.velocity.x - 4.0).abs() < 0.01, "{player:?}");
+        // On the floor it wears off.
+        while !player.on_ground {
+            tick(&mut world, step, &mut player, &Command::default());
+        }
+        assert!(player.velocity.x > 3.0, "{player:?}");
+        for _ in 0..60 {
+            tick(&mut world, Vec3::ZERO, &mut player, &Command::default());
+        }
+        assert!(player.velocity.length() < 0.01, "{player:?}");
+    }
+
+    #[test]
+    fn nobody_is_thrown_by_a_lift_that_stops_or_goes_down() {
+        // Faster than what leads off the ground.
+        let (mut world, mut player) = riding(Vec3::Z * 0.15);
+        for _ in 0..10 {
+            tick(&mut world, Vec3::ZERO, &mut player, &Command::default());
+            assert!(player.on_ground && player.velocity == Vec3::ZERO);
+        }
+        // Nor by leaving one that goes down.
+        let mut last = player.position.z;
+        for _ in 0..40 {
+            let is_high = world.movers.list[0].place.z > 0.05;
+            let step = if is_high { Vec3::Z * -0.04 } else { Vec3::ZERO };
+            tick(&mut world, step, &mut player, &RUN);
+            assert!(player.position.z <= last + 1e-3, "{player:?}");
+            last = player.position.z;
+        }
+        assert!(player.position.z < 0.01 && player.on_ground);
+    }
+
+    #[test]
+    fn a_walk_from_a_rising_lift_onto_a_ledge_stays_on_the_ground() {
+        let ledge = format!("{LIFT}\nbox min 1 -9 0 max 9 9 1.6 texture a");
+        let mut world = world(&ledge);
+        let mut player = walk(&world, Vec3::new(0.5, 0.0, 0.3), Command::default(), 30);
+        for _ in 0..14 {
+            tick(&mut world, Vec3::Z * 0.1, &mut player, &Command::default());
+        }
+        // Level with the ledge while it still moves.
+        while player.position.x < 2.0 {
+            world.set_before(0, world.movers.list[0].place - Vec3::Z * 0.1, TICK);
+            world.move_player(&mut player, &RUN, &[], TICK);
+            assert!(player.on_ground, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_stands_on_a_head_comes_along() {
+        let mut world = world(LIFT);
+        let start = Vec3::new(0.0, 0.0, 0.201);
+        let on_ground = |position| PlayerState {
+            on_ground: true,
+            ..PlayerState::at(position)
+        };
+        let height = STANDING_HEIGHT + GAP;
+        let mut low = on_ground(start);
+        let mut middle = on_ground(start + Vec3::new(0.3, 0.0, height));
+        let mut high = on_ground(start + Vec3::new(0.6, 0.0, 2.0 * height));
+        // Has no room to stand up.
+        high.ducked = true;
+        // Beside them, on the floor.
+        let mut other = on_ground(Vec3::new(5.0, 0.0, GAP));
+        let before = [low, middle, high, other];
+        let step = Vec3::new(0.05, 0.02, 0.01);
+        let mut all = [&mut high, &mut other, &mut low, &mut middle];
+        assert!(world.move_mover(0, step, &mut all));
+        for (after, before) in [low, middle, high].iter().zip(before) {
+            assert!(after.position.distance(before.position + step) < 1e-4);
+        }
+        assert_eq!(other, before[3]);
+
+        // The same when the lowest one walks, until there is a wall at 9.
+        let below = low.bounds();
+        let mut all = [&mut high, &mut other, &mut middle];
+        world.carry(&below, Vec3::X * 0.1, &mut all);
+        assert!((middle.position.x - before[1].position.x - 0.15).abs() < 1e-4);
+        assert!((high.position.x - before[2].position.x - 0.15).abs() < 1e-4);
+        assert_eq!(other, before[3]);
+        world.carry(&low.bounds(), Vec3::X * 20.0, &mut [&mut middle]);
+        let wall = 9.0 - PLAYER_WIDTH / 2.0;
+        assert!((middle.position.x - wall).abs() < 0.01, "{middle:?}");
+        // Someone in the air doesn't come along.
+        high.on_ground = false;
+        let before = high;
+        world.carry(&high.bounds(), Vec3::X, &mut [&mut high]);
+        assert_eq!(high, before);
     }
 
     #[test]

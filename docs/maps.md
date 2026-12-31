@@ -341,7 +341,8 @@ Properties of `train`, `stop` and `breakable`:
 | `pieces` of a breakable | as its materials say | `wood`, `glass`, `metal` or `stone`: what it breaks into, and how that sounds |
 
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
-- Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
+- Whoever jumps or walks off a lift or train keeps its speed. A jump on a train that goes straight on ends where it began, and a lift that goes up throws a jump higher.
+- Players on a lift come along, also on the head of someone else, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
 - Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.

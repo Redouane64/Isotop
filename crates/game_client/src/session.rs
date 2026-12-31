@@ -15,7 +15,7 @@ use crate::burst::{Bursts, SeenBurst};
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::items::{Confirmed, Items, SAME};
-use crate::movers::{Break, Movers};
+use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
@@ -852,12 +852,8 @@ fn events(animations: &Animations, player: u8) -> impl Iterator<Item = (f64, Mak
     events.map(move |(time, sound)| (time, Maker::Player(player), sound.into()))
 }
 
-fn bounds(position: Vec3, ducked: bool) -> Bounds {
-    let player = PlayerState {
-        ducked,
-        ..PlayerState::at(position)
-    };
-    player.bounds()
+fn obstacles(others: &[Neighbor]) -> Vec<Bounds> {
+    others.iter().map(|other| other.state.bounds()).collect()
 }
 
 impl World {
@@ -943,7 +939,7 @@ impl World {
                 }
                 continue;
             }
-            let obstacles = self.obstacles();
+            let mut others = self.others_now();
             let Some(player) = &mut self.player else {
                 // Tells the server that the welcome arrived.
                 packets.push(self.input());
@@ -963,7 +959,8 @@ impl World {
             });
             let physics = self.physics.as_mut();
             self.movers
-                .advance(physics, self.last_command, &mut player.state);
+                .advance(physics, self.last_command, &mut player.state, &mut others);
+            let obstacles = obstacles(&others);
             self.movers.advance_view();
             let before = player.state;
             player.touched =
@@ -1012,12 +1009,18 @@ impl World {
     }
 
     /// The other players, as last heard.
-    fn obstacles(&self) -> Vec<Bounds> {
+    fn others_now(&self) -> Vec<Neighbor> {
         let latest = self.others.values().filter_map(|t| t.back());
         latest
             .map(|seen| {
                 let carried = seen.carried(|mover| self.movers.place(mover).unwrap_or_default());
-                bounds(seen.player.position + carried, seen.player.ducked)
+                let riding = seen.riding.map(|(mover, _)| mover);
+                let state = PlayerState {
+                    ducked: seen.player.ducked,
+                    on_ground: riding.is_some(),
+                    ..PlayerState::at(seen.player.position + carried)
+                };
+                Neighbor { state, riding }
             })
             .collect()
     }
@@ -1066,10 +1069,12 @@ impl World {
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
         }
         let mut state = snapshot.you;
-        let obstacles = self.obstacles();
+        let mut others = self.others_now();
         for sent in &self.commands {
             let physics = self.physics.as_mut();
-            self.movers.advance(physics, sent.number, &mut state);
+            self.movers
+                .advance(physics, sent.number, &mut state, &mut others);
+            let obstacles = obstacles(&others);
             self.physics
                 .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
         }

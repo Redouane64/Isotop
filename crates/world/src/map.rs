@@ -135,6 +135,15 @@ impl World {
             Value::Entity(_) => self.find_since(first, text).next(),
             _ => None,
         };
+        if let (Some(target), Some(type_name)) = (target, &setting.allows.type_name)
+            && self.type_of(target)?.name() != type_name
+        {
+            return Err(Error::WrongTarget {
+                property: property.into(),
+                target: text.into(),
+                type_name: type_name.clone(),
+            });
+        }
         let value = match target {
             Some(target) => target.into(),
             None => setting.value(text)?,

@@ -903,6 +903,14 @@ impl Physics for SlowPhysics {
 
     fn place_mover(&mut self, _: usize, _: Vec3) {}
 
+    fn set_before(&mut self, _: usize, _: Vec3, _: f32) {}
+
+    fn stands_on(&self, _: &PlayerState, _: &Bounds) -> bool {
+        false
+    }
+
+    fn carry(&self, _: &Bounds, _: Vec3, _: &mut [&mut PlayerState]) {}
+
     fn sweep_mover(&self, _: usize, _: Vec3, _: Vec3, _: Option<usize>) -> Option<Contact> {
         unimplemented!()
     }

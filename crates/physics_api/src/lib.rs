@@ -24,6 +24,7 @@ pub const DUCKED_HEIGHT: f32 = 0.9144;
 pub struct PlayerState {
     /// The middle of the feet.
     pub position: Vec3,
+    /// On the ground, relative to the mover that the player stands on.
     pub velocity: Vec3,
     pub on_ground: bool,
     pub ducked: bool,
@@ -163,8 +164,8 @@ pub trait Physics {
     ) -> Touched;
 
     /// Moves the shapes of one entity, from where they are to `to`. Players who
-    /// stand on them come along, and players in the way are pushed. If one of
-    /// them has no room, nothing moves and this returns false.
+    /// stand on them, or on the head of someone who does, come along, and players in
+    /// the way are pushed. If one of them has no room, nothing moves and this returns false.
     ///
     /// `mover` is a position in `Map::movers`, and places are distances from
     /// where the map puts them. Unknown movers are ignored.
@@ -189,6 +190,19 @@ pub trait Physics {
 
     /// Puts a mover somewhere without touching any player.
     fn place_mover(&mut self, mover: usize, to: Vec3);
+
+    /// Says where a mover was `seconds` ago. Whoever leaves it keeps its speed, and
+    /// whoever lands on it slides until they have the same. It counts until the mover
+    /// goes elsewhere, so say it for every mover after each step, also for those that
+    /// have stopped.
+    fn set_before(&mut self, mover: usize, before: Vec3, seconds: f32);
+
+    /// Whether the player stands on the head of someone with this box around them.
+    fn stands_on(&self, player: &PlayerState, below: &Bounds) -> bool;
+
+    /// Takes along whoever stands on the head of someone who has walked away by `by`.
+    /// `from` was the box around them before.
+    fn carry(&self, from: &Bounds, by: Vec3, players: &mut [&mut PlayerState]);
 
     /// The mover that a player stands on.
     fn ridden(&self, player: &PlayerState) -> Option<usize>;
