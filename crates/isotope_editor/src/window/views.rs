@@ -62,12 +62,11 @@ impl Views {
         (self.drawings, self.places) = (None, [None; 3]);
     }
 
-    /// Moves those that show nothing of the box.
+    /// Moves them to the box.
     pub fn look_at(&mut self, (min, max): Bounds) {
         for (side, place) in Side::ALL.into_iter().zip(&mut self.places) {
-            let (min, max) = (side.flat(min), side.flat(max));
-            if let Some(place) = place.as_mut().filter(|place| !place.shows(min, max)) {
-                place.middle = (min + max) / 2.0;
+            if let Some(place) = place {
+                place.look_at(side.flat(min), side.flat(max));
             }
         }
     }
