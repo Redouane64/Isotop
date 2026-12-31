@@ -153,24 +153,29 @@ def refused():
         yield blow + 0.35 * min(time / 0.01, 1) * min((0.35 - time) / 0.03, 1) * buzz
 
 
-def footstep():
-    """A boot on concrete: the heel taps, the weight lands, and the sole follows."""
-    snap, body = noise(8, 0.2), noise(20, 0.8)
-    # When each part of the boot lands, how loud, and how high it sounds.
-    hits = ((0.0, 0.55, 1.05), (0.03, 1.0, 1.0), (0.088, 0.08, 0.95), (0.12, 0.24, 0.9))
+def footstep(seed, hertz, crispness):
+    """A shoe on concrete: the heel comes down softly, and the sole rolls off.
+
+    It is only noise. Anything that rings makes steps sound like a drum.
+    """
+    parts = [
+        (band(seed, hertz, 260), 1.0, 75),
+        (band(seed + 1, 2.2 * hertz, 600), 0.6, 85),
+        (band(seed + 2, 1500, 1400), 0.35 * crispness, 110),
+    ]
     for index in range(int(RATE * 0.2)):
         time = index / RATE
-        crisp, dull = next(snap), next(body)
+        noises = [next(part[0]) for part in parts]
         sound = 0.0
-        for start, loudness, pitch in hits:
-            if time >= start:
-                since = time - start
-                knock = tone(since, 268 * pitch, 85) + 0.4 * tone(since, 205 * pitch, 85)
-                knock += 0.9 * tone(since, 335 * pitch, 90) + 0.3 * tone(since, 470 * pitch, 110)
-                knock += 1.2 * dull * math.exp(-130 * since)
-                knock += 0.5 * crisp * math.exp(-300 * since)
-                sound += loudness * knock
-        yield math.tanh(sound)
+        # When each part of the shoe comes down, how loud, and how long that takes.
+        for start, loudness, press in ((0.0, 1.0, 0.012), (0.07, 0.3, 0.025)):
+            since = time - start
+            if since < 0:
+                continue
+            swell = math.sin(math.pi / 2 * min(since / press, 1)) ** 2
+            for value, (_, share, fade) in zip(noises, parts):
+                sound += loudness * swell * share * value * math.exp(-fade * max(since - press, 0))
+        yield sound
 
 
 def break_wood():
@@ -355,7 +360,10 @@ BOTH = (TEST_LEVEL, CROSSFIRE)
 save("move-start", move_start(), 0.35, BOTH)
 save("move-stop", move_stop(), 0.25, BOTH)
 save("button", button(), 0.6, BOTH)
-save("footstep", footstep(), 0.45, BOTH)
+# One for each foot of a runner, and a quieter one for walking.
+save("footstep", footstep(300, 240, 1.0), 0.24, BOTH)
+save("footstep-right", footstep(340, 265, 0.85), 0.35, BOTH)
+save("footstep-walk", footstep(380, 215, 0.5), 0.13, BOTH)
 save("break-wood", break_wood(), 0.5, BOTH)
 save("break-glass", break_glass(), 0.4, BOTH)
 save("break-metal", break_metal(), 0.4, BOTH)
