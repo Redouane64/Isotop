@@ -189,3 +189,21 @@ fn nothing_covers_the_titles_in_a_narrow_window() {
         }
     });
 }
+
+#[test]
+fn delete_is_not_for_the_tool_while_its_menu_is_open() {
+    let mut project = Project::new("delete-in-menu");
+    project.add(LINE);
+    let mut events = left(10, on("Select"));
+    events.extend(left(20, [900.0, 420.0]));
+    events.extend(left(30, on("Make entity")));
+    for (at, key) in [(40, Key::Delete), (50, Key::Escape), (60, Key::Delete)] {
+        events.extend(press(at, key));
+    }
+    project.open(70, events, |project, frame, editor| match frame {
+        49 => assert!(has(editor, "door") && project.map().contains(LINE)),
+        59 => assert!(!has(editor, "door") && project.map().contains(LINE)),
+        69 => assert!(!project.map().contains(LINE)),
+        _ => {}
+    });
+}
