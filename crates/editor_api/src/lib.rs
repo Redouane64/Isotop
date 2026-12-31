@@ -111,6 +111,12 @@ pub trait Tool {
     fn selected(&self, _open: &Open) -> Option<usize> {
         None
     }
+
+    /// While someone drags a light: its line of the map, and what that would say if they
+    /// let go now. The window shows this light already.
+    fn dragged_light(&self, _open: &Open) -> Option<(usize, String)> {
+        None
+    }
 }
 
 /// Every tool that modules add, in the order of their registration.

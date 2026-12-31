@@ -9,6 +9,7 @@ mod bars;
 mod docking;
 mod flat;
 mod follow;
+mod guides;
 mod light;
 mod links;
 mod look;
@@ -1198,6 +1199,7 @@ impl Shown {
                 canvases.iter().for_each(|canvas| canvas.line(line, 1.0));
             }
         }
+        self.lights.dragged = None;
         let mut lines = match self.entity {
             Some(entity) => self.known.arrows(&map, Some(entity), SELECTED),
             None => Vec::new(),
@@ -1216,6 +1218,7 @@ impl Shown {
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
             let line = tool.selected(&open);
+            self.lights.dragged = tool.dragged_light(&open);
             let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
             let follows = std::mem::take(&mut self.follows_line) && line.is_some();
             if follows || mouse.iter().any(is_click) && before.or(line).is_some() {
@@ -1252,6 +1255,9 @@ impl Shown {
         let pointer = pointer.filter(|_| ui.rect_contains_pointer(rest) && !look.is_on);
         self.marks
             .draw(&painter, &sight, |mark| self.is_selected(mark), pointer);
+        if let Some(guides) = self.guides(&map) {
+            guides.draw(&painter, &sight, &canvases);
+        }
         for line in &lines {
             canvases.iter().for_each(|canvas| canvas.line(line, LINE));
             if let Some(ends) = sight.cut(line) {

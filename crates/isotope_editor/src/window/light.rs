@@ -60,6 +60,8 @@ pub struct Lights {
     /// The statement of the one that is selected in the list of entities.
     pub world: Option<&'static str>,
     draft: Option<Draft>,
+    /// The line of a lamp that someone drags, and what it will say.
+    pub dragged: Option<(usize, String)>,
     changes: Vec<Change>,
     /// The line that the 3D view shows, which the file doesn't have yet.
     tried: Option<String>,
@@ -398,6 +400,15 @@ fn place_for_world(text: &str) -> usize {
 }
 
 impl Shown {
+    /// The light that someone is changing: its line, and what that will say.
+    pub(super) fn light_draft(&self) -> Option<(usize, String)> {
+        let Some(draft) = &self.lights.draft else {
+            return self.lights.dragged.clone();
+        };
+        let line = find_line(&self.map_text, draft.line, &draft.text)?;
+        Some((line, draft.new_text().ok()?))
+    }
+
     pub(super) fn line_of_world_light(&self) -> Option<usize> {
         Some(find_world(&self.map_text, self.lights.world?)?.0)
     }
@@ -538,7 +549,7 @@ impl Editor {
     /// Shows a light in the 3D view while someone changes it, without writing the file.
     pub(super) fn show_draft(&mut self) -> Result<(), Error> {
         let shown = &mut self.shown;
-        let Some(draft) = &shown.lights.draft else {
+        if shown.lights.draft.is_none() && shown.lights.dragged.is_none() {
             if shown.lights.tried.take().is_some() {
                 // Shows the file again, changed or not.
                 self.work = None;
@@ -547,15 +558,12 @@ impl Editor {
                 self.is_outdated = true;
             }
             return Ok(());
-        };
+        }
         // The final light can wait until the change is done.
         let is_busy = self.work.is_some() && shown.preparing != Some(FINAL_LIGHT);
-        let new = draft.new_text().ok();
-        let is_new = |new: &String| Some(new) != shown.lights.tried.as_ref();
-        let (Some(new), Some(project)) = (new.filter(is_new), &shown.project) else {
-            return Ok(());
-        };
-        let Some(line) = find_line(&shown.map_text, draft.line, &draft.text) else {
+        let is_new = |(_, new): &(_, String)| Some(new) != shown.lights.tried.as_ref();
+        let draft = shown.light_draft().filter(is_new);
+        let (Some((line, new)), Some(project)) = (draft, &shown.project) else {
             return Ok(());
         };
         if is_busy || shown.broken.is_some() {

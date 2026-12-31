@@ -240,6 +240,18 @@ impl Canvas {
         }
     }
 
+    /// The axis that it looks along.
+    pub fn along(&self) -> usize {
+        self.side.along()
+    }
+
+    /// Draws something at a place, if that is in view.
+    pub fn point(&self, place: Vec3, draw: impl FnOnce(&Painter, Pos2)) {
+        if let Some(at) = self.visible(self.side.flat(place)) {
+            draw(&self.painter, at);
+        }
+    }
+
     fn visible(&self, p: Vec2) -> Option<Pos2> {
         // Its mark can be larger than the place.
         let margin = Vec2::splat(20.0 / self.place.scale);

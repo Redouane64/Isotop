@@ -250,7 +250,6 @@ fn an_agent_and_a_person_change_lights_at_once() {
     let mut project = Project::with_map("both", &text);
     let mut events = select_lamp();
     events.extend(hold(40, BRIGHTNESS, 100.0));
-    events.extend(left(70, above([0.0, 0.0])));
     events.extend(hold(80, BRIGHTNESS, 100.0));
     let mut refused = Vec::new();
     project.open(120, events, |project, frame, editor| match frame {
