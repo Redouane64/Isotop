@@ -88,6 +88,17 @@ impl Egui {
                 modifiers: self.modifiers,
             },
             Event::Typed(c) if !c.is_control() => egui::Event::Text(c.into()),
+            // By the letter on the key, not by its position.
+            Event::Shortcut(letter) => {
+                let press = self.key(Key::Letter(letter), true);
+                self.events.push(press);
+                self.key(Key::Letter(letter), false)
+            }
+            // `Shortcut` comes too.
+            Event::Key {
+                key: Key::Letter(_),
+                pressed: true,
+            } if self.modifiers.ctrl => return,
             Event::Key { key, pressed } => {
                 match key {
                     Key::Shift => self.modifiers.shift = pressed,
@@ -98,17 +109,7 @@ impl Egui {
                     }
                     _ => {}
                 }
-                let Some(key) = translated(key) else {
-                    let changed = egui::Event::ModifiersChanged(self.modifiers);
-                    return self.events.push(changed);
-                };
-                egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed,
-                    repeat: false,
-                    modifiers: self.modifiers,
-                }
+                self.key(key, pressed)
             }
             Event::FocusLost => {
                 self.modifiers = Modifiers::NONE;
@@ -119,6 +120,19 @@ impl Egui {
             _ => return,
         };
         self.events.push(event);
+    }
+
+    fn key(&self, key: Key, pressed: bool) -> egui::Event {
+        match translated(key) {
+            Some(key) => egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: self.modifiers,
+            },
+            None => egui::Event::ModifiersChanged(self.modifiers),
+        }
     }
 
     /// Whether keys go to a text field.
@@ -300,5 +314,34 @@ mod tests {
         for key in letters.chain(digits).chain(functions).chain(named) {
             assert!(translated(key).is_some(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn a_text_field_gets_shortcuts_by_the_letter() {
+        let mut egui = Egui::default();
+        // Control+Z on a German keyboard.
+        for event in [
+            Event::Key {
+                key: Key::Control,
+                pressed: true,
+            },
+            Event::Key {
+                key: Key::Letter('Y'),
+                pressed: true,
+            },
+            Event::Shortcut('Z'),
+        ] {
+            egui.event(&event);
+        }
+        let pressed = egui.events.iter().filter_map(|event| match event {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => Some((*key, modifiers.command)),
+            _ => None,
+        });
+        assert_eq!(pressed.collect::<Vec<_>>(), [(egui::Key::Z, true)]);
     }
 }

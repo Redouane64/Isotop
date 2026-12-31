@@ -17,6 +17,7 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | See what changed | **Look at the change** moves the camera to the first shape that the last change added or replaced |
 | Take a change back | **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
+| Use shortcuts on another keyboard | They go by the letter on the key. The keys to fly go by their position, so that they are next to each other on every keyboard. |
 | Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Open another map | Click it in the list |
 | Open another project | Click it under **Project**, which lists those in the same workspace |

@@ -13,7 +13,8 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorGrabMode, Fullscreen, WindowId};
 
 #[cfg(target_os = "macos")]
@@ -227,8 +228,15 @@ impl ApplicationHandler for Runner<'_> {
                     }
                     return;
                 }
-                let Some(key) = key(code) else { return };
-                Event::Key { key, pressed }
+                if let Some(key) = key(code) {
+                    self.send(event_loop, Event::Key { key, pressed });
+                }
+                let letter = shortcut(self.modifiers, code, &event.key_without_modifiers());
+                let is_new = pressed && !self.held_before_focus.contains(&code);
+                let Some(letter) = letter.filter(|_| is_new) else {
+                    return;
+                };
+                Event::Shortcut(letter)
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
@@ -325,6 +333,25 @@ fn typed(modifiers: ModifiersState, code: KeyCode, text: &str) -> Vec<char> {
     text.chars().filter(allowed).collect()
 }
 
+/// The letter that a key stands for while Control is held. `on_key` is what is on it.
+fn shortcut(modifiers: ModifiersState, code: KeyCode, on_key: &Logical) -> Option<char> {
+    let Logical::Character(text) = on_key else {
+        return None;
+    };
+    let c = text.chars().next()?;
+    // Together with Alt, it types characters on some keyboards.
+    if !modifiers.control_key() || modifiers.alt_key() || !c.is_alphabetic() {
+        return None;
+    }
+    match key(code) {
+        _ if c.is_ascii() => Some(c.to_ascii_uppercase()),
+        // Keyboards for other scripts, such as Cyrillic, also show the Latin letters,
+        // where the US layout has them.
+        Some(Key::Letter(letter)) => Some(letter),
+        _ => None,
+    }
+}
+
 fn key(code: KeyCode) -> Option<Key> {
     use KeyCode::*;
     Some(match code {
@@ -408,6 +435,32 @@ mod tests {
         assert_eq!(typed(control, KeyV, "v"), []);
         assert_eq!(typed(ModifiersState::SUPER, KeyV, "v"), []);
         assert_eq!(typed(control | alt, KeyV, "@"), ['@']);
+    }
+
+    #[test]
+    fn shortcuts_go_by_the_letter_on_the_key() {
+        use KeyCode::{BracketLeft, KeyQ, KeyY, KeyZ, Semicolon};
+        let control = ModifiersState::CONTROL;
+        let with = |modifiers, code, on_key: &str| {
+            shortcut(modifiers, code, &Logical::Character(on_key.into()))
+        };
+        let typed = |code, on_key| with(control, code, on_key);
+        assert_eq!(typed(KeyZ, "z"), Some('Z'));
+        // German, French and Dvorak.
+        assert_eq!(typed(KeyY, "z"), Some('Z'));
+        assert_eq!(typed(KeyZ, "y"), Some('Y'));
+        assert_eq!(typed(Semicolon, "ö"), None);
+        assert_eq!(typed(Semicolon, "m"), Some('M'));
+        assert_eq!(typed(KeyQ, "'"), None);
+        // Russian.
+        assert_eq!(typed(KeyZ, "я"), Some('Z'));
+        assert_eq!(typed(BracketLeft, "х"), None);
+        let shift = ModifiersState::SHIFT;
+        assert_eq!(with(control | shift, KeyY, "z"), Some('Z'));
+        assert_eq!(with(shift, KeyY, "z"), None);
+        assert_eq!(with(control | ModifiersState::ALT, KeyQ, "q"), None);
+        let named = Logical::Named(winit::keyboard::NamedKey::Tab);
+        assert_eq!(shortcut(control, KeyCode::Tab, &named), None);
     }
 
     #[test]

@@ -73,6 +73,9 @@ pub enum Event {
     /// It repeats while the key is held, and comes besides `Key`. Backspace
     /// types `\u{8}`; there are no other control characters.
     Typed(char),
+    /// A key that was pressed together with Control, by the letter on it, `A` to
+    /// `Z`: on a German keyboard, `Z` is where [`Key`] has `Y`. Comes after `Key`.
+    Shortcut(char),
     MouseButton {
         button: MouseButton,
         pressed: bool,

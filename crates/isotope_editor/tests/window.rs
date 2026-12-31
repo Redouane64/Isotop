@@ -222,12 +222,15 @@ fn a_change_from_outside_appears_and_can_be_taken_back() {
     // The button at the top left, and then the keys.
     let mut events = click(30, 30.0, 14.0, MouseButton::Left);
     events.extend([
+        // On a German keyboard, where Y and Z are in each other's place.
         (50, key(Key::Control, true)),
-        (50, key(Key::Letter('Y'), true)),
-        (51, key(Key::Letter('Y'), false)),
+        (50, key(Key::Letter('Z'), true)),
+        (50, Event::Shortcut('Y')),
+        (51, key(Key::Letter('Z'), false)),
         (51, key(Key::Control, false)),
         (70, key(Key::Control, true)),
-        (70, key(Key::Letter('Z'), true)),
+        (70, key(Key::Letter('Y'), true)),
+        (70, Event::Shortcut('Z')),
     ]);
     let mut pictures = Vec::new();
     project.open(91, events, |project, frame, editor| {
@@ -578,7 +581,7 @@ fn a_window_without_a_project_lists_them_and_makes_one() {
     // Keys for a map do nothing yet.
     let mut events = vec![
         (3, key(Key::Control, true)),
-        (3, key(Key::Letter('Z'), true)),
+        (3, Event::Shortcut('Z')),
         (4, key(Key::Control, false)),
     ];
     // Without a name, it is refused.

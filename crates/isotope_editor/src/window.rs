@@ -647,18 +647,18 @@ impl App for Editor {
             Event::FocusLost => self.look_around(window, false),
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
-                let has = |key| self.held.contains(&key);
-                if has(Key::Control) && !self.look.is_on && !self.egui.is_writing() {
-                    let ask = match (key, has(Key::Shift)) {
-                        (Key::Letter('Z'), false) => Some(UNDO),
-                        (Key::Letter('Z'), true) | (Key::Letter('Y'), false) => Some(REDO),
-                        _ => None,
-                    };
-                    if let Some(command) = ask
-                        && self.shown.project.is_some()
-                    {
-                        self.answer(window, Ask::Run(command))?;
-                    }
+            }
+            Event::Shortcut(letter) if self.shown.project.is_some() => {
+                let ask = match (letter, self.held.contains(&Key::Shift)) {
+                    ('Z', false) => Some(UNDO),
+                    ('Z', true) | ('Y', false) => Some(REDO),
+                    _ => None,
+                };
+                if let Some(command) = ask
+                    && !self.look.is_on
+                    && !self.egui.is_writing()
+                {
+                    self.answer(window, Ask::Run(command))?;
                 }
             }
             Event::Key { key, .. } => {

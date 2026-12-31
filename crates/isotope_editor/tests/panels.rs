@@ -282,7 +282,7 @@ fn a_module_adds_a_panel_whose_button_runs_a_command() {
     events.extend(click(60, 1120.0, 186.0));
     let key = |key, pressed| Event::Key { key, pressed };
     events.push((65, key(Key::Control, true)));
-    events.push((65, key(Key::Letter('Z'), true)));
+    events.push((65, Event::Shortcut('Z')));
 
     let mut pictures = Vec::new();
     run("panel", 80, events, |frame, picture, map| {
