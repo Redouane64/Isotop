@@ -102,6 +102,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         looks: HashMap::new(),
         shapes: shapes.all.len(),
         offsets: 0,
+        looked: 0,
     };
     for (place, keys) in places.into_iter().zip(&shapes.places) {
         let (matrix, follow) = match (place.skin, place.bone) {
@@ -233,6 +234,20 @@ fn position(primitive: &Primitive) -> Result<usize, Mistake> {
     Ok(*position.ok_or("has a part without positions")?)
 }
 
+/// A small file can use the same shape keys in many places. Even if they move
+/// nothing, finding that out takes time.
+fn check_looked(count: usize) -> Result<(), Mistake> {
+    /// Half a million points with 64 shape keys, which takes a few seconds.
+    const MAX: usize = 32_000_000;
+    match count <= MAX {
+        true => Ok(()),
+        false => Err(Mistake::with_fix(
+            format!("has more than {MAX} points, counted once for each shape key"),
+            "use fewer points or shape keys",
+        )),
+    }
+}
+
 struct Builder<'a> {
     file: &'a File<'a>,
     importers: &'a Importers,
@@ -248,6 +263,8 @@ struct Builder<'a> {
     shapes: usize,
     /// How many points they move so far, together.
     offsets: usize,
+    /// The same, also with those that a shape turned out not to move.
+    looked: usize,
 }
 
 impl Builder<'_> {
@@ -333,6 +350,8 @@ impl Builder<'_> {
                 };
                 *new = mesh.points.len() as u32;
                 mesh.points.push(point.moved(&place));
+                self.looked += targets.len();
+                check_looked(self.looked)?;
                 for (shape, positions, normals) in &targets {
                     let offset = Offset {
                         point: *new,

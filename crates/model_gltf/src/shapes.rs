@@ -4,6 +4,7 @@
 //! Shape keys, which glTF calls morph targets, and how animations change them.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use assets::{Mistake, Model, Shape, ShapeTrack, Skeleton};
 
@@ -16,7 +17,7 @@ use crate::skeleton::sampler;
 pub struct Shapes {
     pub all: Vec<Shape>,
     /// For each place, which shapes the targets of its mesh are.
-    pub places: Vec<Vec<u32>>,
+    pub places: Vec<Rc<[u32]>>,
     /// For each animation in the file.
     pub tracks: Vec<Vec<ShapeTrack>>,
     /// How many values these have in the file.
@@ -55,7 +56,7 @@ impl Shapes {
         let mut found: Vec<Found> = Vec::new();
         let mut counts: HashMap<usize, usize> = HashMap::new();
         // The shapes of meshes without weights or an animation of their own.
-        let mut plain: HashMap<usize, Vec<u32>> = HashMap::new();
+        let mut plain: HashMap<usize, Rc<[u32]>> = HashMap::new();
         let mut offsets = 0;
         for place in places {
             let count = match counts.get(&place.mesh) {
@@ -108,7 +109,7 @@ impl Shapes {
                 found.push(key);
                 Ok(shape)
             });
-            let own = own.collect::<Result<Vec<_>, Mistake>>()?;
+            let own = own.collect::<Result<Rc<[_]>, Mistake>>()?;
             if is_plain {
                 plain.insert(place.mesh, own.clone());
             }

@@ -106,7 +106,7 @@ Shape keys move points without bones, such as a smile. Give a mesh some in Blend
 - An action that is laid over the way a player moves changes only the shape keys that it animates. One that stays at rest during the whole animation doesn't count.
 - Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export it yourself with Animation > Animation mode > Scene, without Split Animation by Object.
 
-A recorded cloth is the same: one shape key for each picture, each of which fades into the next. A model can have 512 shape keys, which together may move 1,000,000 points. That is enough for 10 seconds at 30 pictures a second of a cloth with 3,000 points.
+A recorded cloth is the same: one shape key for each picture, each of which fades into the next. A model can have 512 shape keys, which together may move 1,000,000 points. That is enough for 10 seconds at 30 pictures a second of a cloth with 3,000 points. All points of a model, counted once for each shape key of their object, may be 32,000,000.
 
 ### Whether it repeats, and events
 
@@ -167,7 +167,7 @@ The server changes to the new files too, in the game as in `isotope-server --pro
 
 ## Hitboxes
 
-Shots hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on.
+Shots hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on. [Shape keys](#shape-keys) count as far as they show at rest: one that an animation changes doesn't move the boxes.
 
 This shows them, and lists their bones and corners:
 

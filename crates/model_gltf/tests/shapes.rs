@@ -471,6 +471,16 @@ fn a_small_file_can_not_fill_the_memory() {
     assert!(error.message.contains("1000000 points"), "{error}");
     assert!(error.fix.unwrap().contains("cloth"));
 
+    // Shapes that move nothing also take time.
+    let error = changed(|d| {
+        d["accessors"][LIFT] = json!({ "componentType": 5126, "count": 3, "type": "VEC3" });
+        d["meshes"][0]["primitives"][0]["targets"] = targets.clone();
+        d["nodes"] = vec![json!({ "mesh": 0 }); 30_000].into();
+        d["scenes"][0]["nodes"] = (0..30_000).collect::<Vec<_>>().into();
+    });
+    let error = error.unwrap_err();
+    assert!(error.message.contains("32000000 points"), "{error}");
+
     let (mut description, mut data) = description();
     let view = json!({ "buffer": 0, "byteOffset": data.len(), "byteLength": 4000 });
     data.extend((0..1000).flat_map(|i| (i as f32).to_le_bytes()));
