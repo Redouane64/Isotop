@@ -301,6 +301,7 @@ fn hands_can_be_empty_and_items_without_a_number() {
     let mut scripts = scripts(&["function draw()
         draw_text('top', `{own_item()} {own_state('charge')}`)
     end"]);
+    let mut now = Duration::ZERO;
     let mut shown = |item: Option<(&str, &[(&str, f32)])>| {
         let item = item.map(|(name, values)| HeldItem {
             name: name.into(),
@@ -310,7 +311,8 @@ fn hands_can_be_empty_and_items_without_a_number() {
             .collect(),
         });
         let known = Known { item, ..known() };
-        let log = logged(|| scripts.run(known, Duration::ZERO));
+        now += Duration::from_secs(1);
+        let log = logged(|| scripts.run(known, now));
         assert_eq!(log, "");
         texts(&scripts).join(",")
     };
