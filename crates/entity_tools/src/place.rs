@@ -272,10 +272,12 @@ pub fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
     match *at {
         At::Ray { from, direction } => {
             let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-            // One that belongs to an entity isn't shown yet.
-            let models = map.models.iter().filter(|model| model.mover.is_none());
-            let boxes: Vec<_> = models.clone().filter_map(around).collect();
-            let models = models.flat_map(|model| &model.brushes).chain(&boxes);
+            let boxes: Vec<_> = map.models.iter().filter_map(around).collect();
+            let models = map
+                .models
+                .iter()
+                .flat_map(|model| &model.brushes)
+                .chain(&boxes);
             let all = map.brushes.iter().chain(moving).chain(models);
             surface(all, from, direction)
         }

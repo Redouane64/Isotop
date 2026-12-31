@@ -199,7 +199,13 @@ pub fn hits_with_water(map: &Map, mouse: &Mouse) -> Vec<Hit> {
     in_order(shapes(map, mouse).chain(waters(map, mouse)).collect())
 }
 
-/// The same with models.
+/// The same with water and models.
+pub fn hits_with_everything(map: &Map, mouse: &Mouse) -> Vec<Hit> {
+    let all = shapes(map, mouse).chain(waters(map, mouse));
+    in_order(all.chain(models(map, mouse)).collect())
+}
+
+/// Shapes and models.
 pub fn hits_with_models(map: &Map, mouse: &Mouse) -> Vec<Hit> {
     in_order(shapes(map, mouse).chain(models(map, mouse)).collect())
 }

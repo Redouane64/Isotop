@@ -627,20 +627,28 @@ fn keep_models(old: &[PlacedModel], new: &mut [PlacedModel]) {
     let mut known = HashMap::new();
     for model in old {
         if let Some(shape) = &model.shape {
-            known.entry(&model.name).or_insert_with(|| {
-                // Nearly the same, because the shape has only what is opaque.
-                let reach = Reach::of(shape.opaque.as_flattened().iter().copied());
-                let reach = reach.or_else(|| Reach::of(shape.corners()));
-                (shape, reach)
-            });
+            known.entry(&model.name).or_insert((shape, None));
         }
     }
+    let place = |m: &PlacedModel| (m.position, m.rotation, m.scale, m.solid);
     for model in new {
-        if let Some((shape, reach)) = known.get(&model.name) {
-            let brush = reach.as_ref().and_then(|reach| reach.place(model));
-            model.brushes.extend(brush);
-            model.shape = Some((*shape).clone());
+        let Some((shape, reach)) = known.get_mut(&model.name) else {
+            continue;
+        };
+        model.shape = Some(shape.clone());
+        // Most stay where they are, and only the others take a while.
+        let is_same = |old: &&PlacedModel| old.name == model.name && place(old) == place(model);
+        if let Some(old) = old.iter().find(is_same) {
+            model.brushes = old.brushes.clone();
+            continue;
         }
+        let reach = reach.get_or_insert_with(|| {
+            // Nearly the same, because the shape has only what is opaque.
+            let reach = Reach::of(shape.opaque.as_flattened().iter().copied());
+            reach.or_else(|| Reach::of(shape.corners()))
+        });
+        let brush = reach.as_ref().and_then(|reach| reach.place(model));
+        model.brushes.extend(brush);
     }
 }
 

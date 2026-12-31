@@ -148,8 +148,8 @@ impl PlacedModel {
 
     /// Where a straight way from `start` meets what people see of it, not what they bump
     /// into: the share of `way` until there, and where the surface looks. So a way through
-    /// the gaps of a chair meets nothing. Of a model without opaque parts, it is the box
-    /// around it.
+    /// the gaps of a chair meets nothing, and glass does not count. Of a model without opaque
+    /// parts, it is the box around it.
     pub fn hit(&self, start: Vec3, way: Vec3) -> Option<(f32, Vec3)> {
         let shape = self.shape.as_ref()?;
         // In the model's own space, where nothing has to be turned for each triangle.

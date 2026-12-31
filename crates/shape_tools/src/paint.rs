@@ -3,7 +3,7 @@
 
 //! Gives shapes, single sides of them, or water another texture, and lines it up.
 
-use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_water};
+use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_everything};
 use crate::line::{ShapeLine, number};
 use crate::volume::is_volume;
 use crate::{COLOR, GROUP, PALE, Shared};
@@ -95,11 +95,14 @@ impl PaintTool {
     /// Paints what is under the pointer, or with Shift only takes over its texture.
     /// Either way, that is the one to line up from now on.
     fn press(&mut self, map: &Map, mouse: &Mouse, open: &Open) -> Option<Request> {
-        let hits = hits_with_water(map, mouse);
+        let hits = hits_with_everything(map, mouse);
         let mut shared = self.shared.borrow_mut();
         let first = hits.first();
         let Some((hit, face)) = first.and_then(|hit| Some((hit, hit.face.as_ref()?))) else {
-            let why = "Nothing is there. Click a shape.";
+            let why = match first {
+                Some(_) => "A model gets its look from its file. Click a shape.",
+                None => "Nothing is there. Click a shape.",
+            };
             self.refusal = Some((why, shared.texture.get()));
             return None;
         };
@@ -316,7 +319,7 @@ impl Tool for PaintTool {
                 .flat_map(|v| box_edges((v.min, v.max)))
                 .for_each(&mut add);
         };
-        let hits = self.mouse.map(|mouse| hits_with_water(map, &mouse));
+        let hits = self.mouse.map(|mouse| hits_with_everything(map, &mouse));
         if let Some(hit) = hits.as_ref().and_then(|hits| hits.first()) {
             outline(
                 hit.line,
@@ -431,6 +434,22 @@ mod tests {
             // As the tool Select does it.
             tool.shared.borrow_mut().select([3], open);
             assert_eq!(side(&tool, open), None);
+        });
+    }
+
+    #[test]
+    fn a_model_is_not_painted_and_neither_is_what_is_behind_it() {
+        let table = "box min -9 -9 -1 max 9 9 0 texture a\nmodel table at 1 0 0";
+        with_line(table, |map, open| {
+            let map = crate::aim::tests::with_tables(map.clone());
+            let open = Open {
+                map: Some(&map),
+                ..*open
+            };
+            let mut tool = PaintTool::new(Rc::default());
+            assert!(tool.press(&map, &CLICK, &open).is_none());
+            assert!(tool.refusal.as_ref().unwrap().0.contains("model"));
+            assert!(tool.target(&open).is_none());
         });
     }
 

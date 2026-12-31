@@ -12,7 +12,7 @@ use assets::Assets;
 use commands::Error;
 use editor_api::TextFile;
 use game_client::loading::Contents;
-use map_api::{Brush, Map};
+use map_api::{Brush, Map, PlacedModel};
 use map_build::{Lit, Settings};
 use project::split_package;
 use std::collections::HashSet;
@@ -259,6 +259,8 @@ fn changed(map: &Map, new: &HashSet<usize>) -> Option<Bounds> {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     let mut shapes = map.brushes.iter().chain(moving);
     let shape = shapes.find(|shape| is_new(shape.line)).map(Brush::bounds);
+    let model = map.models.iter().find(|model| is_new(model.line));
+    let shape = shape.or_else(|| model.map(PlacedModel::bounds));
     // An entity can change without its shapes.
     let mut movers = map.movers.iter();
     let mover = movers.position(|mover| is_new(map.entities[mover.entity].line));

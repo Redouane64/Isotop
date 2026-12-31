@@ -51,13 +51,21 @@ impl ModelTool {
             };
             return Some(why.into());
         }
+        let is_there = match models {
+            Some(all) => all.iter().any(|model| model.name == name),
+            // Until the list is there, unless it can't be read.
+            None => open.library.models_problem().is_none(),
+        };
+        // Its file may come later, as that of a texture may.
+        if !is_there {
+            return None;
+        }
         if let Some(details) = open.library.model_details(&name) {
             let problem = details.problem.as_ref()?;
             return Some(format!("{name} can't be shown: {problem}"));
         }
-        let is_there = models.is_some_and(|all| all.iter().any(|model| model.name == name));
         let is_read = size(open, &name).is_some();
-        (is_there && !is_read).then(|| format!("Reading {name}. Wait a moment."))
+        (!is_read).then(|| format!("Reading {name}. Wait a moment."))
     }
 
     /// None while nobody knows how large it is, such as if its file is missing.
@@ -317,7 +325,7 @@ mod tests {
             Some(&self.0)
         }
         fn model_details(&self, model: &str) -> Option<&ModelDetails> {
-            (model == "crate" || model == "broken").then_some(&self.1)
+            (model != "new").then_some(&self.1)
         }
     }
 
@@ -503,6 +511,14 @@ mod tests {
         // What was -Y is now +X.
         let [_, front] = lines[12].ends;
         assert!(front.distance(Vec3::new(2.5, 3.0, 0.0)) < 1e-5, "{front}");
+    }
+
+    #[test]
+    fn a_model_that_belongs_to_an_entity_carries_others_too() {
+        let map = format!("{MAP}entity door name gate\nmodel crate at 3 3 0.125 entity gate\n");
+        let at = ray([3.1, 3.1, 3.0], DOWN);
+        let line = click_in(&map, &mut tool("crate"), at).unwrap();
+        assert_eq!(line, "model crate  at 3 3 1.25");
     }
 
     #[test]
