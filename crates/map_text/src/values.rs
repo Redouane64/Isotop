@@ -84,7 +84,15 @@ pub fn with_value(line: &str, name: &str, value: Option<&str>) -> Result<String,
     let new: Option<Vec<&str>> = new
         .as_ref()
         .map(|new| new.iter().map(String::as_str).collect());
-    Ok(edited(&line, &written(&line)?.1, name, new.as_deref()))
+    let changed = edited(&line, &written(&line)?.1, name, new.as_deref());
+    // A quote inside of a word can turn what comes after it into something else.
+    let is_there = |all: &[Written]| all.iter().any(|value| value.name == name);
+    match written(&changed) {
+        Ok((_, all)) if is_there(&all) == new.is_some() => Ok(changed),
+        _ => Err(format!(
+            "{name} can't be changed here, because a word of this line has a quote in it"
+        )),
+    }
 }
 
 /// What each side of the line's shape has of its own, in the order of the line.

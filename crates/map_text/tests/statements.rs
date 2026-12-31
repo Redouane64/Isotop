@@ -187,7 +187,7 @@ fn the_parser_takes_every_choice_and_nothing_else() {
             let raw = raw(line, setting, &value);
             // Such as a `min` above the `max`.
             let is_range = |error: String| {
-                let is_whole = error.contains("must be a whole number");
+                let is_whole = |new: &String| read_value(new, "entity").as_deref() == Some("a#b");
                 is_whole
                     || ["must be from", "must be at most"]
                         .iter()
@@ -552,4 +552,12 @@ fn single_sides_have_values_of_their_own() {
     let new = with_side(hull, "1,1,1", "texture", Some("b")).unwrap();
     assert_eq!(new, format!("{hull}  on 1,1,1 b"));
     parse(&new).unwrap();
+}
+
+#[test]
+fn a_quote_inside_of_a_word_breaks_no_line() {
+    let line = "box min 0 0 0  max 1 1 1  texture 5\"";
+    let new = with_value(line, "entity", Some("a#b"));
+    let is_whole = |new: &String| read_value(new, "entity").as_deref() == Some("a#b");
+    assert!(new.as_ref().map_or(true, is_whole), "{new:?}");
 }
