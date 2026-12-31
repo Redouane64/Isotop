@@ -26,7 +26,7 @@ pub enum News {
         map: Arc<Map>,
         /// The first shape on one of the new lines.
         changed: Option<Bounds>,
-        /// Scripts that were left out.
+        /// Scripts and models that were left out.
         mistakes: Vec<String>,
         known: Known,
     },

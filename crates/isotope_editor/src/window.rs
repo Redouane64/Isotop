@@ -27,7 +27,7 @@ mod tool;
 mod views;
 
 use crate::import::{Convert, convert};
-use crate::maps::{Quality, maps_of};
+use crate::maps::{Quality, maps_of, other_problems};
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
@@ -696,7 +696,8 @@ impl Editor {
                 News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
                     let is_draft = self.work.as_ref().is_some_and(|work| work.is_draft);
-                    let problems = contents.problems().into_iter();
+                    let problems = shown.map.as_deref().into_iter();
+                    let problems = problems.flat_map(|map| other_problems(map, &contents));
                     let problems = problems.map(|(file, error)| format!("{file}: {error}"));
                     if matches!(quality, Quality::Preview) && !is_draft {
                         shown.warnings.extend(problems.map(Warning::from));

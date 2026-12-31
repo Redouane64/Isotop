@@ -13,13 +13,13 @@ use content::Maps;
 use controls::Controls;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
-use map_api::Map;
+use map_api::{Map, PlacedModel};
 use map_build::Settings;
 use modules::Registry;
 use project::{Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use texts::Texts;
 use view_scripts::ViewScripts;
@@ -80,7 +80,7 @@ pub struct Loaded {
     /// As the game chose them, whatever the person at this computer did.
     pub settings: settings::Settings,
     pub texts: Texts,
-    /// The scripts and weapons that were left out.
+    /// The scripts, weapons and models that were left out, and what is wrong with models.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
 }
@@ -117,10 +117,15 @@ pub fn load(
         ),
         None => (name.clone(), loaded),
     };
-    let content::Loaded { map, checksum, .. } = loaded?;
+    let content::Loaded {
+        map,
+        checksum,
+        problems,
+    } = loaded?;
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
+    mistakes.extend(problems);
     let (weapons, more) = maps.weapons();
     mistakes.extend(more);
     let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
@@ -188,6 +193,8 @@ struct Compiled {
     map: String,
     /// Boxes and wedges.
     shapes: usize,
+    /// Models that it places. Those with a missing or broken file count too.
+    models: usize,
     /// Lights.
     lights: usize,
     /// Places where players appear.
@@ -237,7 +244,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         ..error.into()
     });
     let mut warnings: Vec<Warning> = mistakes.collect();
-    for (file, error) in contents.problems() {
+    for (file, error) in other_problems(map, &contents) {
         let (line, message, fix) = match error {
             assets::Error::Other(mistake) => (mistake.line, mistake.message, mistake.fix),
             assets::Error::Missing => {
@@ -276,6 +283,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     let level = &contents.level;
     Ok(Compiled {
         shapes: map.brushes.len() + movers.map(|m| m.brushes.len()).sum::<usize>(),
+        models: map.models.len(),
         lights: map.lights.len(),
         spawns: map.spawns.len(),
         entities: world.ids().count(),
@@ -286,6 +294,20 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         warnings,
         map: loaded.file,
     })
+}
+
+/// The files of a map that have a problem, without those of models that `load` could not
+/// use, because it has said so with their lines.
+pub fn other_problems<'a>(map: &Map, contents: &'a Contents) -> Vec<(&'a str, assets::Error)> {
+    let placed = map.models.iter();
+    let (used, unused): (Vec<_>, Vec<_>) = placed.partition(|model| model.shape.is_some());
+    let files = |models: Vec<&PlacedModel>| -> HashSet<String> {
+        models.into_iter().map(PlacedModel::file).collect()
+    };
+    let (used, unused) = (files(used), files(unused));
+    let mut problems = contents.problems();
+    problems.retain(|(file, _)| used.contains(*file) || !unused.contains(*file));
+    problems
 }
 
 /// Says which shapes flicker, the worst first.

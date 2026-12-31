@@ -255,6 +255,12 @@ fn in_lines(uses: &mut Uses, assets: &Assets, file: &str, map: &Map) {
     if let Some(texture) = &map.backdrop.texture {
         add(None, texture);
     }
+    let mut models = BTreeSet::new();
+    for model in &map.models {
+        if models.insert(&model.name) {
+            uses.add(file, model.line, model.file());
+        }
+    }
     for entity in map.entities.iter().filter(|e| e.type_name == "music") {
         for (_, track) in entity.properties.iter().filter(|(name, _)| name == "track") {
             uses.add(file, entity.line, format!("music/{track}.ogg"));
