@@ -5,9 +5,9 @@
 //! and Y is up on it.
 
 use super::look::Bounds;
+use editor_api::Thing;
 use glam::{Vec2, Vec3};
-use map_api::{Brush, Entity, MAX_COORDINATE, Map};
-use world::parse_vector;
+use map_api::{Brush, MAX_COORDINATE, Map};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Side {
@@ -142,20 +142,17 @@ impl Drawing {
             let new = |brush| Shape::new(side, Some(mover.entity), brush);
             shapes.extend(mover.brushes.iter().map(new));
         }
-        let mut has_shapes = vec![false; map.entities.len()];
-        for mover in &map.movers {
-            has_shapes[mover.entity] = true;
-        }
         let mut marks = Vec::new();
-        for (i, entity) in map.entities.iter().enumerate() {
-            let Some((min, max)) = place(entity).filter(|_| !has_shapes[i]) else {
+        for mark in editor_api::marks(map) {
+            let Thing::Entity(entity) = mark.thing else {
                 continue;
             };
+            let (min, max) = mark.bounds;
             if min != max {
-                shapes.push(Shape::area(side, Some(i), (min, max)));
+                shapes.push(Shape::area(side, Some(entity), (min, max)));
             }
-            let at = side.flat((min + max) / 2.0);
-            marks.push(Mark { entity: i, at });
+            let at = side.flat(mark.middle());
+            marks.push(Mark { entity, at });
         }
         Self { shapes, marks }
     }
@@ -186,22 +183,6 @@ impl Drawing {
         let next = last.map_or(0, |i| (i + 1) % entities.len());
         entities.get(next).copied()
     }
-}
-
-/// Where an entity without shapes says it is: an area, or a single point.
-/// Nobody has checked its properties yet.
-pub fn place(entity: &Entity) -> Option<Bounds> {
-    let vector = |wanted: &str| {
-        let mut properties = entity.properties.iter();
-        let (_, text) = properties.find(|(name, _)| name == wanted)?;
-        let is_near = |p: &Vec3| p.abs().cmple(Vec3::splat(MAX_COORDINATE)).all();
-        parse_vector(text).filter(is_near)
-    };
-    if let Some(origin) = vector("origin") {
-        return Some((origin, origin));
-    }
-    let (a, b) = (vector("min")?, vector("max")?);
-    Some((a.min(b), a.max(b)))
 }
 
 /// The part of the surface that a view shows.

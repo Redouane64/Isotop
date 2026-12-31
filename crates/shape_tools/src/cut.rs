@@ -3,7 +3,7 @@
 
 //! Cuts boxes in two.
 
-use crate::aim::box_edges;
+use crate::aim::{box_edges, hits};
 use crate::line::ShapeLine;
 use crate::select::{Selected, outline};
 use crate::split::{cut, plain_box};
@@ -92,7 +92,7 @@ impl Tool for CutTool {
                     return;
                 };
                 if !drawn.is_drag {
-                    return shared.select_next(map, mouse, open);
+                    return shared.select_next(hits(map, mouse).iter().map(|hit| hit.line), open);
                 }
                 let held = shared.selected.as_ref().and_then(|s| s.held(open));
                 if let Some((line, shape)) = held

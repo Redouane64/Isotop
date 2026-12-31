@@ -55,7 +55,7 @@ Coding agents can change the map meanwhile. Your change is then made on top of t
 
 A script that you save or add counts at once. You don't have to open the project again to use its types.
 
-Lights and the places where players start can't be selected yet. Change those in the text of the map.
+The panel also shows the colour, brightness and radius of a light that is [selected with the mouse](#move-lights-player-starts-and-entities). Change those in the text of the map.
 
 ## Arrange the panels
 
@@ -110,6 +110,24 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 - A type without a place, such as `relay`, `stop` or `music`, is only added to the map and the list of entities, wherever you click.
 - Each click adds one line to the map, after the last shape, entity or player start. Undo takes it back. If a player has no room at a new start, the bottom of the window says so, and nothing changes.
 
+## Move lights, player starts and entities
+
+Choose **Select** in the tool bar. While a tool is chosen, the 3D view also shows the marks of the 2D views: yellow for lights, green for player starts, and blue for entities that have a place but no shapes. They can be seen through walls.
+
+| To | Do this |
+|---|---|
+| Select one | Click its mark. Marks come before shapes, and another click selects what is under it. |
+| Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
+| Delete it | Select it and press Delete, or Backspace |
+
+- In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
+- A selected entity is also selected in the list, so **Properties** shows it. The same goes for the entity of a selected shape.
+- An area, such as that of a `trigger`, has its mark in the middle, and keeps its size.
+- A spotlight that moves still shines at the same place, `toward`.
+- The last player start can't be deleted, because nobody could join. The bottom of the window says so.
+
+Each change is one step to undo, and leaves the comment and everything else in the line.
+
 ## Problems of entities
 
 Below the list of entities, the window lists what is wrong with them, such as a target that does not exist or can't be activated. These are the same warnings that `compile-map` gives, so at most the first 20. Click one to select its entity.
@@ -141,7 +159,7 @@ Choose a tool in the tool bar at the top, and click it again to put it away. Whi
 
 Sides of boxes and wedges can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole.
 
-All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet.
+All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 
 A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
 
@@ -153,7 +171,7 @@ The window can't cut at an angle yet.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. The tool that places them is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `trial.rs` starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark, for the window and for tools. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`. `trial.rs` starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

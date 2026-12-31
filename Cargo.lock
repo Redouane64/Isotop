@@ -1120,6 +1120,7 @@ dependencies = [
  "audio_api",
  "commands",
  "content",
+ "editor_api",
  "game_client",
  "game_scripts",
  "game_server",
@@ -3343,6 +3344,7 @@ dependencies = [
  "map_text",
  "modules",
  "serde_json",
+ "world",
 ]
 
 [[package]]

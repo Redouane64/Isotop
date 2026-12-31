@@ -19,14 +19,14 @@ use crate::screenshot::open;
 use crate::serve::serve;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
-use editor_api::{MenuEntries, Open, Panels, Request, Tools};
+use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
 use follow::{News, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
 use links::Known;
 use look::{Bounds, Look};
-use map_api::{Entity, Map};
+use map_api::{Entity, Map, Mover};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
@@ -49,7 +49,7 @@ use ui_egui::egui::{
     self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
     Stroke, TextEdit,
 };
-use views::{ENTITY, LINE, REACH, SELECTED, Views};
+use views::{ENTITY, LINE, REACH, SELECTED, Views, draw_marks};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -131,6 +131,8 @@ struct Shown {
     map_revision: String,
     map_text: String,
     entity: Option<usize>,
+    /// The line of what is selected with the tool.
+    line: Option<usize>,
     /// About the entities of `map`.
     known: Known,
     properties: Properties,
@@ -294,6 +296,7 @@ impl Editor {
                 map_revision: String::new(),
                 map_text: String::new(),
                 entity: None,
+                line: None,
                 known: Known::default(),
                 properties: Properties::default(),
                 changed: None,
@@ -680,7 +683,7 @@ impl Editor {
                 shown.revision.clear();
                 shown.lines.clear();
                 shown.map = None;
-                shown.entity = None;
+                (shown.entity, shown.line) = (None, None);
                 shown.known = Known::default();
                 shown.properties = Properties::default();
                 shown.changed = None;
@@ -1020,13 +1023,27 @@ impl Shown {
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
             let (tool, open) = (&mut added.tools.0[i], self.open());
             let mut requests = Vec::new();
+            let before = tool.selected(&open);
             for mouse in &mouse {
                 tool.mouse(mouse, &open, &mut requests);
             }
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
+            let line = tool.selected(&open);
+            let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
+            if mouse.iter().any(is_click) && before.or(line).is_some() {
+                self.entity = line.and_then(|line| entity_on(&map, line));
+                // The panels were perhaps drawn before.
+                ui.ctx().request_repaint();
+            }
+            self.line = line;
+        } else {
+            self.line = None;
         }
         let painter = ui.painter().with_clip_rect(rest);
+        if added.chosen.is_some() {
+            draw_marks(&painter, &sight, &map);
+        }
         for line in &lines {
             canvases.iter().for_each(|canvas| canvas.line(line, LINE));
             if let Some(ends) = sight.cut(line) {
@@ -1235,6 +1252,15 @@ fn revision_of_scripts(project: &Project) -> String {
 /// Returns whether that changes anything.
 fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
     std::mem::replace(old, new) != *old
+}
+
+/// The entity of a line, or of the shape there.
+fn entity_on(map: &Map, line: usize) -> Option<usize> {
+    let mut movers = map.movers.iter();
+    let own = |mover: &&Mover| mover.brushes.iter().any(|b| b.line == Some(line));
+    let with_shape = movers.find(own).map(|mover| mover.entity);
+    let mut entities = map.entities.iter();
+    with_shape.or_else(|| entities.position(|entity| entity.line == Some(line)))
 }
 
 /// What the list and the 2D views call an entity.

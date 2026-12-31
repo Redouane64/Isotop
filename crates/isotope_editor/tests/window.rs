@@ -1886,3 +1886,59 @@ fn text_looks_the_same_whatever_was_written_before() {
         assert!(draw(&before).rgba == first.rgba, "after {before:?}");
     }
 }
+
+#[test]
+fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
+    const LIGHT: [u8; 3] = [255, 230, 120];
+    const IN_3D: [usize; 4] = [240, 60, 750, 350];
+    let text = format!(
+        "{FLOOR}  light  at 3 1.0 2  color 255 200 100\tradius 4   # at 1 2 3\n\
+         entity stop  name near  origin \"-3 -2 1\"\n\
+         entity stop  name far  origin \"-2 1 1\"  # here\n"
+    );
+    let mut project = Project::with_map("marks", &text);
+    let mut events = left(5, TWO_D);
+    events.extend(left(10, SELECT));
+    events.extend(left(20, above([-2.0, 1.0], false)));
+    // It is selected in the list too, where a click puts it away.
+    events.extend(select(30, 1));
+    let (from, to) = (above([3.0, 1.0], false), above([2.1, 1.4], false));
+    events.extend(drag(40, from, to));
+    events.extend(press(60, Key::Delete));
+    events.extend([
+        (70, key(Key::Control, true)),
+        (70, Event::Shortcut('Z')),
+        (71, key(Key::Control, false)),
+    ]);
+    events.extend(left(80, above([0.0, 0.0], true)));
+    events.extend(press(90, Key::Delete));
+
+    let mut pictures = Vec::new();
+    let mut maps = Vec::new();
+    project.open(101, events, |project, frame, editor| {
+        if [9, 19, 29, 39, 59, 69, 79, 89, 100].contains(&frame) {
+            pictures.push(picture(editor));
+            maps.push(project.map());
+        }
+        let refused = editor.refused().unwrap_or_default();
+        assert_eq!(refused.contains("no spawn"), frame >= 90, "{refused}");
+    });
+    save_all(&pictures, "marks");
+    assert_eq!(count(&pictures[0], IN_3D, LIGHT), 0);
+    assert!(count(&pictures[1], IN_3D, LIGHT) > 10);
+    let words = |i: usize| count(&pictures[i], PANEL, [200, 200, 200]);
+    assert!(words(2) > words(3) + 50, "{} {}", words(2), words(3));
+    // The colour of the light.
+    assert!(count(&pictures[4], PANEL, [255, 200, 100]) > 100);
+    let moved = text.replace("at 3 1.0 2  color", "at 2 1.5 2  color");
+    let without: String = text
+        .split_inclusive('\n')
+        .filter(|l| !l.contains("light"))
+        .collect();
+    let expected = [
+        &text, &text, &text, &text, &moved, &without, &moved, &moved, &moved,
+    ];
+    for (i, map) in maps.iter().enumerate() {
+        assert_eq!(map, expected[i], "{i}");
+    }
+}

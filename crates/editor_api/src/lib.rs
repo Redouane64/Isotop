@@ -33,6 +33,10 @@
 //! panels.0.push(Box::new(Lamps));
 //! ```
 
+mod marks;
+
+pub use marks::{Mark, Thing, marks, place};
+
 use glam::Vec3;
 use map_api::Map;
 use serde_json::Value;
@@ -89,6 +93,12 @@ pub trait Tool {
     /// Runs when someone presses the Delete key while the tool is chosen, unless they
     /// are writing somewhere.
     fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
+
+    /// The line of the map with what is selected. After a click, the window shows the
+    /// properties of an entity or a light there.
+    fn selected(&self, _open: &Open) -> Option<usize> {
+        None
+    }
 }
 
 /// Every tool that modules add, in the order of their registration.
