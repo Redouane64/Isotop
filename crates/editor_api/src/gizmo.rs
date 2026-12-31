@@ -90,7 +90,7 @@ pub enum Form {
 }
 
 /// How long an arrow is, in units of `Mouse::reach`.
-const SIZE: f32 = 18.0;
+pub(crate) const SIZE: f32 = 18.0;
 /// How far from the middle of a line the pointer still finds it, in the same units.
 const WIDE: f32 = 1.6;
 

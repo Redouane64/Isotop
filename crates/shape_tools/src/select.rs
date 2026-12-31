@@ -9,11 +9,12 @@ use crate::change::{Axes, Change, changed};
 use crate::hold::{ANGLES, Held, Settings, Things, amount, owners, place};
 use crate::light::Turning;
 use crate::line::ShapeLine;
+use crate::pull::{Pull, Pulling};
 use crate::select_options::{change_shape, choose_angle, choose_owner, icon_button, make_volume};
 use crate::{COLOR, GROUP, Shared, edits, size};
 use editor_api::egui::{Button, TextEdit, Ui};
 use editor_api::{
-    Action, At, Gizmo, GizmoKind, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
+    Action, At, Gizmo, GizmoKind, Handle, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
 };
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Map};
@@ -21,6 +22,7 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::slice;
 
 pub struct SelectTool {
     shared: Rc<RefCell<Shared>>,
@@ -30,10 +32,12 @@ pub struct SelectTool {
     held: Option<Held>,
     grab: Option<Grab>,
     turning: Option<Turning>,
+    /// Someone holds the handle of a single value.
+    pulling: Option<Pulling>,
     /// What the lines of the selected things said when the button was pressed.
     before: Vec<String>,
-    /// What they will say if the mouse lets go of the gizmo or the thing now, or why that
-    /// is not possible.
+    /// What they will say if the mouse lets go of the gizmo, the thing or a single value
+    /// now, or why that is not possible.
     result: Option<Changed>,
     /// While the mouse drags the number.
     angle: Option<f64>,
@@ -158,6 +162,7 @@ impl SelectTool {
             held: None,
             grab: None,
             turning: None,
+            pulling: None,
             before: Vec::new(),
             result: None,
             angle: None,
@@ -183,7 +188,24 @@ impl SelectTool {
         self.result = None;
         let held = self.held.take().is_some();
         let grab = self.grab.take().is_some();
-        self.turning.take().is_some() || held || grab
+        let pulling = self.pulling.take().is_some();
+        self.turning.take().is_some() || held || grab || pulling
+    }
+
+    /// The handles for single values that can be seen now. Only the one that someone drags.
+    fn pulls<'a>(&'a self, things: &'a Things) -> &'a [Pull] {
+        if let Some(new) = self
+            .pulling
+            .as_ref()
+            .and_then(|pulling| pulling.new.as_ref())
+        {
+            return slice::from_ref(new);
+        }
+        let is_turning = self.turning.as_ref().is_some_and(|turning| turning.is_drag);
+        match self.result.is_some() || is_turning {
+            true => &[],
+            false => &things.pulls,
+        }
     }
 
     fn refuse(&mut self, open: &Open, why: impl Into<String>) {
@@ -200,7 +222,7 @@ impl SelectTool {
         lines.map(|(_, text)| text.into()).collect()
     }
 
-    /// What letting go would do now. None if nobody drags the gizmo or a thing.
+    /// What letting go would do now. None if nobody drags the gizmo, a thing or a value.
     fn changed(&self, open: &Open) -> Option<Changed> {
         let things = self.things(open)?;
         let at = (open.map?, open.text);
@@ -210,6 +232,12 @@ impl SelectTool {
             return Some(changed(held.change.as_ref()?, held.gizmo.at));
         }
         let shared = self.shared.borrow();
+        if let Some(pulling) = self.pulling.as_ref().filter(|pulling| pulling.is_drag) {
+            let (line, shape) = shared.held(open)?;
+            let new = pulling.written(&shape)?;
+            let new = (new != shape.text).then_some((line, new));
+            return Some(Ok(new.into_iter().collect()));
+        }
         match self
             .grab
             .as_ref()
@@ -257,6 +285,7 @@ impl SelectTool {
         if hits.is_empty() {
             self.refusal = Some((BTreeSet::new(), NOTHING.into()));
         }
+        let things = self.things(open);
         let mut shared = self.shared.borrow_mut();
         let mut old = shared.all_found(open);
         let owners = owners(map);
@@ -279,7 +308,10 @@ impl SelectTool {
             && let Some(light) = ShapeLine::new(text)
         {
             self.turning = Turning::new(mouse, (line, &light));
-            if self.turning.is_some() {
+            if self.turning.is_none() {
+                self.pulling = things.and_then(|things| Pulling::new(mouse, &things.pulls));
+            }
+            if self.turning.is_some() || self.pulling.is_some() {
                 self.refusal = None;
                 return shared.select([line], open);
             }
@@ -298,9 +330,10 @@ impl SelectTool {
 
     /// After a press without a drag.
     fn click(&mut self, mouse: &Mouse, map: &Map, open: &Open) {
-        let is_turning = self.turning.take().is_some();
+        let is_pulling = self.pulling.take().is_some();
+        let is_handle = self.turning.take().is_some() || is_pulling;
         let grab = self.grab.take();
-        if !is_turning && !grab.is_some_and(|grab| grab.again) {
+        if !is_handle && !grab.is_some_and(|grab| grab.again) {
             return;
         }
         let mut shared = self.shared.borrow_mut();
@@ -319,7 +352,10 @@ impl SelectTool {
                 }
             }
         }
-        shared.select_next(lines.into_iter(), open);
+        // Beside everything, a square is all that was clicked.
+        if !is_pulling || !lines.is_empty() {
+            shared.select_next(lines.into_iter(), open);
+        }
     }
 
     /// The buttons that choose what the gizmo does.
@@ -364,8 +400,8 @@ const KINDS: [(Option<GizmoKind>, Icon, &str, &str); 4] = [
         None,
         Icon::Pointer,
         "No handles",
-        "Shows no handles, so that nothing is in front of small things. They can still be dragged \
-         (key Q)",
+        "Hides the arrows, rings and cubes, so that nothing is in front of small things and small \
+         squares. They can still be dragged (key Q)",
     ),
     (
         Some(GizmoKind::Move),
@@ -429,6 +465,16 @@ impl Tool for SelectTool {
             };
             return what + " Hold Shift to go without steps. Escape cancels.";
         }
+        if let Some(new) = self
+            .pulling
+            .as_ref()
+            .and_then(|pulling| pulling.new.as_ref())
+        {
+            let (name, amount) = (new.name(), new.amount());
+            return format!(
+                "Let go to change {name} to {amount}. Hold Shift to go without steps. Escape cancels."
+            );
+        }
         let shared = self.shared.borrow();
         if let Some(grab) = self.grab.as_ref().filter(|grab| grab.is_drag) {
             return match grab.result(&shared) {
@@ -477,7 +523,13 @@ impl Tool for SelectTool {
             }
             _ => "Drag it to move it. Another click selects what is behind it.",
         };
-        format!("{handles} {step}").trim_start().into()
+        let mut names: Vec<&str> = things.pulls.iter().map(Pull::name).collect();
+        names.dedup();
+        let squares = match names.is_empty() {
+            true => String::new(),
+            false => format!(" Drag a small square to change its {}.", names.join(" or ")),
+        };
+        format!("{handles} {step}{squares}").trim_start().into()
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
@@ -507,6 +559,9 @@ impl Tool for SelectTool {
                 if let (Some(held), Some(things)) = (&mut self.held, things) {
                     held.drag(mouse, &things, self.settings, shared.grid);
                 }
+                if let Some(pulling) = &mut self.pulling {
+                    pulling.drag(mouse, shared.grid, self.settings.angle);
+                }
                 if let Some(grab) = &mut self.grab
                     && let Some(point) = grab.surface.point(mouse.at)
                 {
@@ -525,6 +580,7 @@ impl Tool for SelectTool {
                     }
                 } else if self.grab.as_ref().is_some_and(|grab| grab.is_drag)
                     || self.held.as_ref().is_some_and(|held| held.is_drag)
+                    || self.pulling.as_ref().is_some_and(|pulling| pulling.is_drag)
                 {
                     requests.extend(self.finish(open));
                 } else if let Some(held) = self.held.take() {
@@ -590,6 +646,14 @@ impl Tool for SelectTool {
                 amount(change, &things, new),
             ));
         }
+        if let Some(pull) = self
+            .pulling
+            .as_ref()
+            .and_then(|pulling| pulling.new.as_ref())
+        {
+            let text = format!("{} {}", pull.name(), pull.amount());
+            return Some((pull.handle().at, text));
+        }
         match self.grab.as_ref()?.result(&self.shared.borrow()) {
             Grabbed::Move(by) => Some((middle + by, amount(&Change::Move(by), &things, new))),
             Grabbed::Resize(min, max) => Some(((min + max) / 2.0, size((min, max)))),
@@ -618,6 +682,16 @@ impl Tool for SelectTool {
         let texts = open.text.lines().enumerate().map(|(i, text)| (i + 1, text));
         for found in texts.filter(|(line, _)| things.all.contains(line)) {
             outline(map, found).for_each(|ends| add(ends.map(place)));
+        }
+        let is_held = self.pulling.as_ref().is_some_and(|p| p.new.is_some());
+        for pull in self.pulls(&things) {
+            pull.draw(map, &things.all, is_held, lines);
+        }
+    }
+
+    fn handles(&self, open: &Open, handles: &mut Vec<Handle>) {
+        if let Some(things) = self.things(open) {
+            handles.extend(self.pulls(&things).iter().map(Pull::handle));
         }
     }
 

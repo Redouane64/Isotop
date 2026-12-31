@@ -1481,13 +1481,8 @@ impl Shown {
                 painter.line_segment(ends, Stroke::new(LINE, line.color));
             }
         }
-        for editor_api::Handle { at, color } in handles {
-            if let Some(at) = sight.point(at) {
-                guides::handle(&painter, at, color);
-            }
-            for canvas in &canvases {
-                canvas.point(at, |painter, at| guides::handle(painter, at, color));
-            }
+        for handle in &handles {
+            guides::draw_handle(handle, &painter, &sight, &canvases);
         }
         in_front.draw(ui, &painter, &sight, &canvases, pointer);
         if let Some(note) = &self.note
