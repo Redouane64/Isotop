@@ -11,6 +11,7 @@ use assets::Playing;
 use camera_api::Axes;
 use game_shared::protocol::OwnGun;
 use glam::{Mat3, Mat4, Vec2, Vec3, vec2};
+use item_scripts::{Kick, Turn};
 use render_api::Camera;
 use std::f32::consts::{PI, TAU};
 use std::time::Duration;
@@ -42,6 +43,9 @@ const THROW_SECONDS: f32 = 0.5;
 const RELOAD: f32 = 0.35;
 const RELOAD_SECONDS: f32 = 0.2;
 
+/// The share of the time of a script's kick after which it is the furthest.
+const KICK_PEAK: f32 = 0.2;
+
 /// How much space there always is around the eyes of a player, who is wider than this
 /// and higher, also while ducking. In metres along the axes of the world.
 const ROOM: (Vec3, Vec3) = (Vec3::splat(-0.4), Vec3::new(0.4, 0.4, 0.14));
@@ -59,7 +63,34 @@ pub struct Hands {
     fired: Option<Fired>,
     /// From 0 to 1, as far down as during a reload.
     reloads: f32,
+    kicked: Option<Kicked>,
+    /// How the script of the item wants it turned, and how far it is there, to the left and
+    /// up, in radians.
+    wanted: Vec2,
+    tilt: Vec2,
     last: Option<Last>,
+}
+
+/// The last kick of a script. All turns are to the left and up, in radians.
+struct Kicked {
+    /// Where the one before it was when this one began.
+    from: Vec2,
+    to: Vec2,
+    /// How long it takes until the item is back.
+    seconds: f32,
+    ago: f32,
+}
+
+impl Kicked {
+    fn turn(&self) -> Vec2 {
+        let share = self.ago / self.seconds;
+        if share < KICK_PEAK {
+            return self.from.lerp(self.to, smooth(share / KICK_PEAK));
+        }
+        // Also without any time, for which the share is no number.
+        let left = (1.0 - share).max(0.0) / (1.0 - KICK_PEAK);
+        self.to * smooth(left)
+    }
 }
 
 /// The last use of a weapon.
@@ -83,6 +114,19 @@ struct Last {
 }
 
 impl Hands {
+    /// What the script of the item wants. Call it before [`Self::follow`].
+    pub fn use_item(&mut self, kick: Option<Kick>, tilt: Turn) {
+        self.wanted = radians(tilt);
+        if let Some(Kick { turn, seconds }) = kick {
+            self.kicked = Some(Kicked {
+                from: self.kicked.as_ref().map_or(Vec2::ZERO, Kicked::turn),
+                to: radians(turn),
+                seconds,
+                ago: 0.0,
+            });
+        }
+    }
+
     /// Call it for every picture, or at least that often. `item` is what the player
     /// holds, who looks there, and `armed` is their weapon.
     pub fn follow(
@@ -115,6 +159,10 @@ impl Hands {
             1.0
         };
         self.behind = self.behind * left + turned * share;
+        self.tilt = self.wanted.lerp(self.tilt, left);
+        if let Some(kicked) = &mut self.kicked {
+            kicked.ago += seconds;
+        }
     }
 
     fn use_weapon(&mut self, armed: Option<(&Weapon, &OwnGun)>, seconds: f32) {
@@ -216,7 +264,10 @@ impl Hands {
             swing = swing.lerp(steps, *share);
         }
         let late = self.behind.map(|a| (a / MAX_BEHIND).tanh() * MAX_BEHIND);
-        swing + self.used() - late - Vec2::Y * LOWERED * (1.0 - smooth(self.raised))
+        let kick = self.kicked.as_ref().map_or(Vec2::ZERO, Kicked::turn);
+        swing + self.used() + kick + self.tilt
+            - late
+            - Vec2::Y * LOWERED * (1.0 - smooth(self.raised))
     }
 
     /// Where the model is in the world. `bounds` are the corners of the box around it.
@@ -247,6 +298,11 @@ impl Hands {
         let size = (0..8).map(fits).fold(1.0, f32::min);
         Mat4::from_translation(camera.position) * Mat4::from_scale(Vec3::splat(size)) * turned
     }
+}
+
+/// To the left and up.
+fn radians(turn: Turn) -> Vec2 {
+    vec2(turn.left, turn.up).map(f32::to_radians)
 }
 
 /// From 0 to 1, slowly at both ends.
@@ -399,6 +455,67 @@ mod tests {
         let blow = turns_of(crowbar, 100, |tick| tick == 10);
         assert!(blow.iter().any(|turn| turn.distance(BLOW) < 0.05));
         near(blow[99], Vec2::ZERO, 1e-3);
+    }
+
+    #[test]
+    fn a_script_turns_it_the_same_with_any_number_of_pictures() {
+        /// A kick at the start and a tilt, after so many pictures in this many seconds.
+        fn turn(pictures: u32, seconds: f32) -> Vec2 {
+            let mut hands = Hands {
+                raised: 1.0,
+                ..Hands::default()
+            };
+            hands.follow(None, None, 0.0, 0.0, Duration::ZERO);
+            for i in 1..=pictures {
+                let kick = Kick {
+                    turn: Turn {
+                        up: 0.0,
+                        left: 10.0,
+                    },
+                    seconds: 0.5,
+                };
+                let tilt = Turn {
+                    up: -20.0,
+                    left: 0.0,
+                };
+                hands.use_item(Some(kick).filter(|_| i == 1), tilt);
+                let now = Duration::from_secs_f32(seconds * i as f32 / pictures as f32);
+                hands.follow(None, None, 0.0, 0.0, now);
+            }
+            hands.raised = 1.0;
+            let turn = hands.turn(&[], &AnimationSet::default());
+            turn.map(f32::to_degrees)
+        }
+        for seconds in [0.05, 0.1, 0.3, 0.5, 2.0] {
+            near(turn(1, seconds), turn(100, seconds), 1e-2);
+        }
+        // To the left the most after a tenth of a second, and then back.
+        assert!((turn(9, 0.1).x - 10.0).abs() < 1e-3);
+        assert!((1.0..9.0).contains(&turn(9, 0.05).x) && (1.0..9.0).contains(&turn(9, 0.3).x));
+        near(turn(9, 1.0), vec2(0.0, -20.0), 1e-3);
+        // The tilt has nearly arrived after a quarter of a second.
+        assert!((-20.0..-18.0).contains(&turn(9, 0.25).y));
+    }
+
+    #[test]
+    fn a_new_kick_goes_on_from_the_last_one() {
+        let mut hands = Hands {
+            raised: 1.0,
+            ..Hands::default()
+        };
+        let mut kick = |up, seconds, at| {
+            let turn = Turn { up, left: 0.0 };
+            hands.use_item(Some(Kick { turn, seconds }), Turn::default());
+            hands.follow(None, None, 0.0, 0.0, Duration::from_millis(at));
+            hands.kicked.as_ref().unwrap().turn().y.to_degrees()
+        };
+        kick(10.0, 0.5, 0);
+        assert!((kick(10.0, 0.5, 100) - 10.0).abs() < 1e-3);
+        let next = kick(5.0, 0.5, 101);
+        assert!((9.9..10.0).contains(&next), "{next}");
+        // One that takes no time is over at once.
+        assert_eq!(kick(90.0, 0.0, 102), 0.0);
+        assert_eq!(kick(90.0, 0.0, 102), 0.0);
     }
 
     #[test]

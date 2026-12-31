@@ -6,15 +6,13 @@
 //! The same rules run here as on the server, so a shot is heard with the click. What the
 //! server then says about it is only for those cases in which it decided something else.
 
+use crate::items::SAME;
 use game_shared::protocol::OwnGun;
 use physics_api::Command;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use weapons::{Event, Signs, Weapon};
 
-/// How many commands the server can be off with something and still mean the same. It
-/// gives time to a weapon by its own clock, which differs a little after lost packets.
-pub const SAME: u32 = 8;
 /// Far more than wait for the server at once.
 const REMEMBERED: usize = 64;
 

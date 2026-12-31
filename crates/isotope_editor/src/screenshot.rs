@@ -281,6 +281,8 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             game.play(held, |session, command, time| {
                 let figure = session.own_figure(time, command.yaw);
                 let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
+                let (kick, tilt) = session.take_item_turns();
+                now.hands.use_item(kick, tilt);
                 now.hands
                     .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);

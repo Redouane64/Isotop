@@ -257,6 +257,8 @@ fn run_client(input: &[u8]) -> bool {
     let pistol = b"kind = \"bullets\"\nmodel = \"pistol\"\nautomatic = true\nsounds.fire = \"a\"";
     let pistol = Weapon::read(pistol, TICKS_PER_SECOND).unwrap();
     session.set_weapons([("pistol".into(), pistol)].into());
+    let actions = ["flare", "open-map"].map(String::from);
+    session.set_item_scripts(item_scripts(&["pistol"], ITEM_SCRIPT, &actions));
     let mut now = Duration::ZERO;
     let mut nonce = [0; 8];
     if session.update(now, command()).is_err() {

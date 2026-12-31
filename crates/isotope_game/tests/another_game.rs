@@ -378,6 +378,7 @@ fn a_server_that_does_not_answer_ends_only_its_game() {
                 server: nowhere,
                 companion: None,
                 weapons: Default::default(),
+                item_scripts: Default::default(),
             };
             client.join(connection).unwrap();
             assert!(client.session().is_some());

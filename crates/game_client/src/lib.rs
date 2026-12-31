@@ -15,6 +15,7 @@ pub mod flights;
 mod glide;
 pub mod hands;
 pub mod item_file;
+mod items;
 mod keys;
 pub mod loading;
 pub mod model;
@@ -43,6 +44,7 @@ use effects::Effects;
 use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
+use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
@@ -142,6 +144,8 @@ pub struct Connection {
     /// Those of the project, by name. The player hears their own weapon at once if it is
     /// among them, and otherwise when the server says so.
     pub weapons: BTreeMap<String, Weapon>,
+    /// See [`Session::set_item_scripts`].
+    pub item_scripts: ItemScripts,
 }
 
 /// Everything that ends with a game.
@@ -276,6 +280,7 @@ impl Client {
         let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
         session.set_weapons(game.weapons);
+        session.set_item_scripts(game.item_scripts);
         self.end_game();
         self.game = Some(Present {
             session,
@@ -899,6 +904,8 @@ impl Client {
                 game.flights.follow(&game.session, now);
                 scene.load_flights(renderer.as_mut(), &self.assets, &game.flights)?;
                 let item = own_figure.item.as_ref();
+                let (kick, tilt) = game.session.take_item_turns();
+                game.hands.use_item(kick, tilt);
                 game.hands
                     .follow(item, game.session.armed(), self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);

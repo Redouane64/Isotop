@@ -336,6 +336,7 @@ impl Games {
             server,
             companion,
             weapons: self.maps.weapons().0,
+            item_scripts: Default::default(),
         })
     }
 }

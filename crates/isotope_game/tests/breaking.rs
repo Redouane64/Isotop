@@ -432,6 +432,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
                 }
             })),
             weapons: Default::default(),
+            item_scripts: Default::default(),
         })
         .unwrap();
     let platform = Scripted {
