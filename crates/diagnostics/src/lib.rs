@@ -121,12 +121,13 @@ fn remove_old(directory: &Path, prefix: &str) -> io::Result<()> {
     // Names contain the start time, so they sort by age.
     files.sort();
     let extra = (files.len() + 1).saturating_sub(MAX_FILES_PER_KIND);
-    let remove = |file| match fs::remove_file(file) {
-        // Another one of this program that starts at the same moment was faster.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
-    };
-    files.iter().take(extra).try_for_each(remove)
+    for file in files.iter().take(extra) {
+        // What stays goes at the next start. Another program may be removing the same file
+        // right now, or still use it, and Windows then denies access. Neither may keep this
+        // one from starting.
+        let _ = fs::remove_file(file);
+    }
+    Ok(())
 }
 
 fn stamp() -> String {
@@ -276,6 +277,8 @@ mod tests {
                     });
                 }
             });
+            let left = fs::read_dir(&dir).unwrap().count();
+            assert_eq!(left, MAX_FILES_PER_KIND - 1);
         }
         fs::remove_dir_all(dir).unwrap();
     }
