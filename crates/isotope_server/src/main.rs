@@ -197,9 +197,9 @@ fn run(
     let OnlineNetwork(network) = registry.take()?;
     let SecureConnections(secure) = registry.take()?;
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
-    let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
-    let (entity_types, _) = maps.entity_types(&mut registry);
     let mut assets = maps.assets(registry.take()?);
+    let loaded = maps.load(map_format, physics, &assets, &map_name)?;
+    let (entity_types, _) = maps.entity_types(&mut registry);
     if maps.project.is_some() {
         assets.watch()?;
     }
@@ -215,9 +215,9 @@ fn run(
     tracing::info!(port = transport.address()?.port(), "listening");
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let config = game_server::Config {
-        map: &map,
+        map: &loaded.map,
         map_name,
-        map_checksum,
+        map_checksum: loaded.checksum,
         max_players: options.players,
         entity_types,
     };

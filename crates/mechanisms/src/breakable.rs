@@ -14,7 +14,7 @@ pub fn breakable() -> EntityType {
     .property(
         "pieces",
         "",
-        "What it breaks into: wood, glass, metal or stone. As its materials say unless given",
+        "What it breaks into: wood, glass, metal or stone. Unless given, as its materials say, and stone for models",
     )
     .links("target", "What breaking it activates")
     .state("touched", false, "A player touches it")

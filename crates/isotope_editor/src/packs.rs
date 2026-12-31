@@ -222,7 +222,7 @@ pub fn problems<R: ReaderAt + Send + Sync + 'static>(
         let file = name.as_str();
         let (folder, _) = file.split_once('/').unwrap_or_default();
         let result = match folder {
-            "maps" => maps.load(format, physics, file).map(drop),
+            "maps" => maps.load(format, physics, &assets, file).map(drop),
             "groups" => group(&maps, file, format),
             "materials" => import::<Material>(&assets, name),
             "textures" => import::<Texture>(&assets, name),

@@ -9,12 +9,15 @@ use assets::{
     Animation, Asset, Attachment, Bone, Event, Importers, Model, Offset, ShapeTrack, Skeleton,
     Skin, Texture, Track, Transform, Values,
 };
+use content::ModelOutline;
 use game_client::item_file::ItemPlace;
 use game_shared::Figure;
 use game_shared::gait::IDLE;
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use hitboxes::{Body, MAX_POSITION};
+use map_api::{Brush, ModelShape, PlacedModel, Solid};
 use modules::Registry;
+use std::sync::Arc;
 use std::time::Duration;
 
 const MIB: usize = 1 << 20;
@@ -395,6 +398,52 @@ pub const MODEL: Target = Target {
         };
         check(&model);
         assert_eq!(model.encode(), input);
+        true
+    },
+};
+
+/// What the cache keeps of a model for the maps that place it, without the header.
+pub const OUTLINE: Target = Target {
+    name: "model_outline",
+    readers: &["content::outline::ModelOutline::decode"],
+    shape: Shape::Packet,
+    seeds: || {
+        let mut empty = ModelOutline::placeholder();
+        let cube = empty.encode();
+        empty.shape.opaque.clear();
+        vec![cube, empty.encode()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(outline) = ModelOutline::decode(input) else {
+            return false;
+        };
+        assert_eq!(outline.encode(), input);
+        let ModelShape { min, max, opaque } = &outline.shape;
+        assert!(min.is_finite() && max.is_finite() && min.cmple(*max).all());
+        for corner in opaque.as_flattened() {
+            assert!(min.cmple(*corner).all() && corner.cmple(*max).all());
+        }
+        for (solid, scale) in [(Solid::Hull, 1.0), (Solid::Hull, 0.01), (Solid::Box, 100.0)] {
+            let model = PlacedModel {
+                line: None,
+                name: "a".into(),
+                position: Vec3::ONE,
+                rotation: Mat3::from_rotation_z(1.0),
+                scale,
+                solid,
+                mover: None,
+                shape: Some(Arc::new(outline.shape.clone())),
+                brushes: Vec::new(),
+            };
+            let (low, high) = model.bounds();
+            assert!(low.is_finite() && high.is_finite());
+            for face in outline.reach.place(&model).iter().flat_map(Brush::faces) {
+                assert!(face.plane.normal.is_finite() && face.plane.distance.is_finite());
+            }
+        }
         true
     },
 };

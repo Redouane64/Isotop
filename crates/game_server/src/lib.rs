@@ -1268,8 +1268,9 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
         })
         .collect();
     for (i, mover) in map.movers.iter().enumerate() {
-        let (min, max) = mover.bounds();
-        entities[mover.entity].body = Some(Body::new(i, Bounds { min, max }));
+        let bounds = map.mover_bounds(i);
+        let body = bounds.map(|(min, max)| Body::new(i, Bounds { min, max }));
+        entities[mover.entity].body = body;
     }
     let warnings = world.create_from_map(&entities);
     for warning in &warnings.first {

@@ -3,14 +3,17 @@
 
 //! What the maps of a project can use, and the command that lists it.
 
+use crate::maps::rounded;
 use crate::names::{MAX_FILES, Word, find_uses, find_words};
-use assets::{Material, Name, Source};
+use crate::packs::mistake_in;
+use assets::{Assets, EntryKind, Material, Model, Name, Source};
 use commands::{Command, Context, Error};
-use content::OWN_TEXTURES;
+use content::{Maps, OWN_TEXTURES};
 use project::{Project, Uses, Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// So that an answer stays readable.
 const MAX_SHOWN: usize = 1000;
@@ -49,7 +52,9 @@ pub fn commands() -> [Command; 1] {
         "list-assets",
         "Lists the materials, textures, models, sounds and music that a project can use: its \
          own, those of its packages and those of the engine. Says where each comes from and \
-         whether anything uses it, and which files are named but missing.",
+         whether anything uses it, and which files are named but missing. With the kind \
+         model, it also says how large each is. A map places one with a line such as: model \
+         NAME at 1 2 0.",
         list_assets,
     )]
 }
@@ -58,7 +63,8 @@ pub fn commands() -> [Command; 1] {
 struct ListAssets {
     /// Name of the project's folder.
     folder: String,
-    /// Lists only this kind. All unless given.
+    /// Lists only this kind. All unless given. Only model gives the size of models,
+    /// because all of them have to be read for it.
     #[serde(default)]
     kind: Option<Kind>,
     /// Lists only what has this text in its name, in upper or lower case.
@@ -113,13 +119,20 @@ impl Kind {
     /// Those of a project and its packages, by name. Maps can't name others.
     fn files(self, project: &Project) -> Result<BTreeMap<String, Origin>, project::Error> {
         let (folder, _) = self.folder_and_ending();
-        let files = project.files_in(folder, MAX_FILES);
-        let files = files.map_err(|message| project::Error {
+        let failed = |message| project::Error {
             file: folder.into(),
             line: None,
             message,
             fix: None,
-        })?;
+        };
+        let folders = match self {
+            Self::Model => model_folders(project).map_err(failed)?,
+            _ => vec![folder.into()],
+        };
+        let mut files = BTreeMap::new();
+        for folder in folders {
+            files.extend(project.files_in(&folder, MAX_FILES).map_err(failed)?);
+        }
         let files = files.into_iter().filter_map(|(file, package)| {
             let name = self.name(&file)?;
             let is_map_name = matches!(self, Self::Material | Self::Texture);
@@ -161,6 +174,21 @@ struct Asset {
     /// Whether a map, a group, a material, a model, a weapon, a script or the game
     /// itself uses it. Scripts can put names together, which is not noticed.
     used: bool,
+    /// Only with the kind model, and not if the file is broken: how large it is.
+    #[serde(flatten)]
+    size: Option<Size>,
+}
+
+/// How large a model is in a map that places it without scale.
+#[derive(Serialize, JsonSchema)]
+struct Size {
+    /// The smallest corner of the box around the model, seen from its origin, in
+    /// metres. The origin is where a map puts it.
+    min: [f64; 3],
+    /// The largest corner of that box.
+    max: [f64; 3],
+    /// Triangles of the model.
+    triangles: usize,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -192,7 +220,7 @@ fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error>
         files.push((kind, found));
     }
 
-    let Uses { uses, mistakes } = find_uses(project.clone())?;
+    let Uses { uses, mut mistakes } = find_uses(project.clone())?;
     let own_sounds = game_client::own_sounds().map(|name| Kind::Sound.file(&name));
     let mut missing = BTreeMap::new();
     for found in &uses {
@@ -232,20 +260,81 @@ fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error>
         .collect();
     let count = assets.len();
     let assets = assets.into_iter().skip(input.skip).take(MAX_SHOWN);
-    let assets = assets.map(|(kind, (name, origin))| Asset {
-        used: used.contains(&kind.file(&name)),
-        kind,
-        name,
-        file: origin.file,
-        package: origin.package,
+    let models = match input.kind {
+        Some(Kind::Model) => Some(models_of(&project)?),
+        _ => None,
+    };
+    let assets = assets.map(|(kind, (name, origin))| {
+        let file = kind.file(&name);
+        let size = models.as_ref().map(|models| size(models, &file));
+        Asset {
+            used: used.contains(&file),
+            size: size.and_then(|size| size.map_err(|error| mistakes.push(error)).ok()),
+            kind,
+            name,
+            file: origin.file,
+            package: origin.package,
+        }
     });
+    let assets: Vec<_> = assets.collect();
     let mistakes = mistakes.into_iter().take(MAX_PROBLEMS);
     Ok(AssetList {
-        assets: assets.collect(),
+        assets,
         count,
         missing: missing.into_values().take(MAX_PROBLEMS).collect(),
         mistakes: mistakes.map(|error| error.inside(folder).into()).collect(),
     })
+}
+
+fn models_of(project: &Project) -> Result<Assets, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let maps = Maps {
+        project: Some(project.clone()),
+    };
+    Ok(maps.assets(registry.take().unwrap_or_default()))
+}
+
+fn size(assets: &Assets, file: &str) -> Result<Size, project::Error> {
+    let handle = assets.load::<Model>(file);
+    let model = handle.get();
+    // Without a warning, a problem means that this is only the placeholder.
+    if let (Some(problem), None) = (handle.problem(), assets::Asset::warning(&*model)) {
+        return Err(mistake_in(file, problem));
+    }
+    let model = match model.skeleton {
+        // The others would only copy its pictures.
+        Some(_) => Arc::new(model.at_rest()),
+        None => model,
+    };
+    let [min, max] = model.bounds().map(|corner| rounded(corner.into()));
+    let triangles = model.triangles();
+    Ok(Size {
+        min,
+        max,
+        triangles,
+    })
+}
+
+/// The folders for models, as deep as they go, because maps can name those inside too.
+fn model_folders(project: &Project) -> Result<Vec<String>, String> {
+    let mut folders = vec!["models".to_owned()];
+    let (mut done, mut count) = (0, 0);
+    while let Some(folder) = folders.get(done) {
+        let entries = Name::new(folder).and_then(|name| project.files().list(&name, MAX_FILES));
+        let entries = match entries {
+            Err(assets::Error::Missing) => Vec::new(),
+            entries => entries.map_err(|error| error.to_string())?,
+        };
+        count += entries.len();
+        if count > MAX_FILES {
+            return Err(format!("has more than {MAX_FILES} files"));
+        }
+        let inside = entries.iter().filter(|e| e.kind == EntryKind::Folder);
+        let inside: Vec<_> = inside.map(|e| format!("{folder}/{}", e.name)).collect();
+        folders.extend(inside);
+        done += 1;
+    }
+    Ok(folders)
 }
 
 /// A file that is there never counts as missing, however little of it may be read.

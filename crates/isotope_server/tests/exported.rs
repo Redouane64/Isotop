@@ -81,6 +81,16 @@ fn an_exported_server_runs_and_players_join_it() {
     let music = game.join("music/a.ogg");
     fs::create_dir(music.parent().unwrap()).unwrap();
     fs::write(music, include_bytes!("../../music_ogg/tests/beep.ogg")).unwrap();
+    // Players bump into it, so the server has to know its shape.
+    let map = game.join("maps/start.map");
+    let text = fs::read_to_string(&map).unwrap();
+    fs::write(&map, format!("{text}\nmodel drum at -2 4 0\n")).unwrap();
+    fs::create_dir_all(game.join("models")).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(game.join("models/drum.glb"), drum).unwrap();
+    // What a player has.
+    let players = temp.0.join("players");
+    copy(&game, &players);
     let programs = temp.0.join("programs");
     fs::create_dir(&programs).unwrap();
     fs::write(programs.join("notes.txt"), "nothing to run").unwrap();
@@ -113,6 +123,7 @@ fn an_exported_server_runs_and_players_join_it() {
     let content = made["content"].as_array().unwrap().iter();
     let content: Vec<_> = content.map(|file| file["name"].as_str().unwrap()).collect();
     assert!(content.contains(&"maps/start.map") && content.contains(&"weapons/pistol.toml"));
+    assert!(content.contains(&"models/drum.glb"));
     // Scripts there hear of the game's own actions, whose names are in this file.
     assert!(content.contains(&"controls/usual.toml"));
     for folder in ["music", "textures", "derived", "view-scripts"] {
@@ -120,7 +131,7 @@ fn an_exported_server_runs_and_players_join_it() {
     }
 
     // Nobody needs the project any more.
-    let project = project::open(EXAMPLE.as_ref(), &modules::names(isotope_editor::MODULES));
+    let project = project::open(&players, &modules::names(isotope_editor::MODULES));
     fs::remove_dir_all(&game).unwrap();
     let program = match () {
         _ if cfg!(windows) => "a/Range server.exe",
@@ -160,8 +171,14 @@ fn an_exported_server_runs_and_players_join_it() {
     let maps = Maps {
         project: Some(project.unwrap()),
     };
-    let load_map =
-        move |name: &str| Ok(maps.load(map_text::FORMAT, physics_classic::BACKEND, name)?);
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let assets = maps.assets(registry.take().unwrap());
+    // The player only gets in if both agree on what the model stops.
+    let load_map = move |name: &str| {
+        let loaded = maps.load(map_text::FORMAT, physics_classic::BACKEND, &assets, name)?;
+        assert_eq!(loaded.map.models[0].brushes.len(), 1);
+        Ok((loaded.map, loaded.checksum))
+    };
     let mut player = Session::new(
         connect(&game, address),
         address,

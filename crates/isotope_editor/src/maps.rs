@@ -13,13 +13,13 @@ use content::Maps;
 use controls::Controls;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
-use map_api::Map;
+use map_api::{Map, PlacedModel};
 use map_build::Settings;
 use modules::Registry;
 use project::{Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use texts::Texts;
 use view_scripts::ViewScripts;
@@ -64,6 +64,10 @@ pub fn commands() -> [Command; 5] {
 /// Warnings about pairs of shapes that flicker. A last one counts the others.
 const MAX_FLICKERS: usize = 20;
 
+/// Of all models that a map places. With more, compiling it gives a warning. The game
+/// has no limit, but draws all that are in view in every frame.
+const MANY_TRIANGLES: usize = 2_000_000;
+
 /// A map, wherever it comes from.
 pub struct Loaded {
     /// The name that errors and results use.
@@ -80,7 +84,7 @@ pub struct Loaded {
     /// As the game chose them, whatever the person at this computer did.
     pub settings: settings::Settings,
     pub texts: Texts,
-    /// The scripts and weapons that were left out.
+    /// The scripts, weapons and models that were left out, and what is wrong with models.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
 }
@@ -107,7 +111,9 @@ pub fn load(
     let name = map.unwrap_or_else(|| maps.start().into());
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;
-    let loaded = maps.load(format, physics, &name);
+    // A program may have no importers.
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let loaded = maps.load(format, physics, &assets, &name);
     let (file, loaded) = match folder {
         Some(folder) => (
             format!("{folder}/{name}"),
@@ -115,12 +121,15 @@ pub fn load(
         ),
         None => (name.clone(), loaded),
     };
-    let (map, checksum) = loaded?;
-    // A program may have no importers.
-    let assets = maps.assets(registry.take().unwrap_or_default());
+    let content::Loaded {
+        map,
+        checksum,
+        problems,
+    } = loaded?;
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
+    mistakes.extend(problems);
     let (weapons, more) = maps.weapons();
     mistakes.extend(more);
     let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
@@ -188,6 +197,8 @@ struct Compiled {
     map: String,
     /// Boxes and wedges.
     shapes: usize,
+    /// Models that it places. Those with a missing or broken file count too.
+    models: usize,
     /// Lights.
     lights: usize,
     /// Places where players appear.
@@ -237,7 +248,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         ..error.into()
     });
     let mut warnings: Vec<Warning> = mistakes.collect();
-    for (file, error) in contents.problems() {
+    for (file, error) in other_problems(map, &contents) {
         let (line, message, fix) = match error {
             assets::Error::Other(mistake) => (mistake.line, mistake.message, mistake.fix),
             assets::Error::Missing => {
@@ -266,6 +277,8 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         }
     }));
     warnings.extend(flickers(&loaded.file, map, &contents));
+    let triangles = contents.model_triangles();
+    warnings.extend(many_triangles(&loaded.file, &map.models, &triangles));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
         file: loaded.file.clone(),
         line: map.entities[warning.entity].line,
@@ -276,6 +289,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     let level = &contents.level;
     Ok(Compiled {
         shapes: map.brushes.len() + movers.map(|m| m.brushes.len()).sum::<usize>(),
+        models: map.models.len(),
         lights: map.lights.len(),
         spawns: map.spawns.len(),
         entities: world.ids().count(),
@@ -285,6 +299,48 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         areas: level.visibility.areas(),
         warnings,
         map: loaded.file,
+    })
+}
+
+/// The files of a map that have a problem, without those of models that `load` could not
+/// use, because it has said so with their lines.
+pub fn other_problems<'a>(map: &Map, contents: &'a Contents) -> Vec<(&'a str, assets::Error)> {
+    let placed = map.models.iter();
+    let (used, unused): (Vec<_>, Vec<_>) = placed.partition(|model| model.shape.is_some());
+    let files = |models: Vec<&PlacedModel>| -> HashSet<String> {
+        models.into_iter().map(PlacedModel::file).collect()
+    };
+    let (used, unused) = (files(used), files(unused));
+    let mut problems = contents.problems();
+    problems.retain(|(file, _)| used.contains(*file) || !unused.contains(*file));
+    problems
+}
+
+/// Says if models have too many triangles together, and which one adds the most.
+/// `triangles` are those of each model.
+fn many_triangles(file: &str, models: &[PlacedModel], triangles: &[usize]) -> Option<Warning> {
+    let all: usize = triangles.iter().sum();
+    if all <= MANY_TRIANGLES {
+        return None;
+    }
+    // By name: the first place, how many there are, and their triangles.
+    let mut files: BTreeMap<&str, (&PlacedModel, usize, usize)> = BTreeMap::new();
+    for (model, count) in models.iter().zip(triangles) {
+        let (_, places, sum) = files.entry(&model.name).or_insert((model, 0, 0));
+        *places += 1;
+        *sum += count;
+    }
+    let (first, places, sum) = files.into_values().max_by_key(|(.., sum)| *sum)?;
+    let times = if places == 1 { "place" } else { "places" };
+    Some(Warning {
+        file: file.into(),
+        line: first.line,
+        message: format!(
+            "the models of this map have {all} triangles together, and more than \
+             {MANY_TRIANGLES} can make the game slow. {} adds the most: {sum} in {places} {times}",
+            first.file()
+        ),
+        fix: Some("place fewer, or make a lighter one with reduce-model".into()),
     })
 }
 
@@ -330,4 +386,33 @@ pub fn flickers(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
 pub fn rounded(position: Vec3) -> [f64; 3] {
     let round = |n: f32| (f64::from(n) * 1000.0).round() / 1000.0;
     position.to_array().map(round)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn too_many_triangles_name_the_model_that_adds_the_most() {
+        let map = "isotope-map 1\nspawn at 0 0 0\nmodel tree at 0 0 0\nmodel grass at 1 0 0\n\
+                   model grass at 2 0 0\nmodel gone at 3 0 0";
+        let models = map_text::parse(map.as_bytes()).unwrap().models;
+        let warning = |triangles: &[usize]| many_triangles("maps/a.map", &models, triangles);
+        assert!(warning(&[900_000, 550_000, 550_000, 0]).is_none());
+
+        let found = warning(&[900_000, 550_001, 550_000, 0]).unwrap();
+        assert_eq!((&*found.file, found.line), ("maps/a.map", Some(4)));
+        assert_eq!(
+            found.message,
+            "the models of this map have 2000001 triangles together, and more than 2000000 can \
+             make the game slow. models/grass.glb adds the most: 1100001 in 2 places"
+        );
+        let fix = "place fewer, or make a lighter one with reduce-model";
+        assert_eq!(found.fix.as_deref(), Some(fix));
+
+        // The game leaves out what comes after too many files.
+        let found = warning(&[2_000_001]).unwrap();
+        assert_eq!(found.line, Some(3));
+        assert!(found.message.ends_with("2000001 in 1 place"));
+    }
 }

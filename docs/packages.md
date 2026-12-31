@@ -18,7 +18,7 @@ The name of the new file must end in `.package`, and the command never replaces 
 
 A project can [use packages](#use-one) itself. The new package then names them as needed, because they are in the project's settings, and doesn't contain them. Whoever installs it installs those first.
 
-Sounds, music, and the text files beside models are not checked, and neither is whether a map names a material that is missing. `compile-map` reports the latter.
+Sounds, music, and the text files beside models are not checked, and neither is whether a map names a material or a model that is missing. `compile-map` reports the latter.
 
 ## Inspect one
 

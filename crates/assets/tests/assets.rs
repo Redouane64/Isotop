@@ -390,6 +390,57 @@ fn a_file_is_converted_once() {
     }
 }
 
+/// Without decoding the asset again, and never from another file or by other rules.
+#[test]
+fn something_small_made_from_an_asset_is_kept() {
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    static CONVERTED: AtomicU32 = AtomicU32::new(0);
+    fn counting(file: &[u8]) -> Result<Texture, Mistake> {
+        CONVERTED.fetch_add(1, Relaxed);
+        gray(file)
+    }
+    let project = folder("derived-from");
+    let cache = project.join("cache");
+    let start = |importer, texture_size| {
+        let cache = Cache::open(&cache).unwrap();
+        let importer = Importer::new("gray", importer, &["gray"], counting);
+        let assets = Assets::new(open(&project), importers(importer), Some(cache));
+        assets.with_texture_size(texture_size)
+    };
+    // The first pixel, and how often it was looked for and the file converted.
+    let first = |assets: &Assets, recipe| {
+        let before = [&MADE, &CONVERTED].map(|count| count.load(Relaxed));
+        let made = assets.derive_from(NAME, ("first pixel", recipe), |texture: Texture| {
+            MADE.fetch_add(1, Relaxed);
+            Texture::new(1, 1, texture.rgba[..4].into())
+        });
+        let after = [&MADE, &CONVERTED].map(|count| count.load(Relaxed));
+        let counts = [after[0] - before[0], after[1] - before[1]];
+        (made.map(|pixel| pixel.rgba[0]), counts)
+    };
+    assert_eq!(first(&start(1, 9), 1), (Err(Error::Missing), [0, 0]));
+    fs::write(project.join(NAME), "abcd").unwrap();
+    assert_eq!(first(&start(1, 9), 1), (Ok(b'a'), [1, 1]));
+    assert_eq!(first(&start(1, 9), 1), (Ok(b'a'), [0, 0]));
+    assert_eq!(first(&start(1, 2), 1), (Ok(b'a'), [0, 0]), "smaller");
+    assert_eq!(first(&start(1, 9), 2), (Ok(b'a'), [1, 0]), "recipe");
+    assert_eq!(first(&start(2, 9), 1), (Ok(b'a'), [1, 1]), "importer");
+
+    // The old version is still loaded, because nothing watches the file.
+    let assets = start(1, 9);
+    let old = assets.load::<Texture>(NAME);
+    fs::write(project.join(NAME), "bcd").unwrap();
+    assert_eq!(first(&assets, 1), (Ok(b'b'), [1, 1]));
+    assert_eq!(old.get().rgba[0], b'a');
+
+    // What is wrong is said every time.
+    fs::write(project.join(NAME), "x").unwrap();
+    for _ in 0..2 {
+        let wrong = Err(Error::Other("has an x".into()));
+        assert_eq!(first(&start(1, 9), 1), (wrong, [0, 1]));
+    }
+}
+
 #[test]
 fn a_cache_that_can_not_be_written_changes_nothing() {
     let project = folder("cache-gone");

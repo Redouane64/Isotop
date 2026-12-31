@@ -9,6 +9,9 @@
 //! puts them. They cast no shadows, because those could not move along. For what
 //! is somewhere else now, there is the light in the air.
 //!
+//! Models that the map places and that never move cast shadows, but get no
+//! lightmaps. The light in the air is for them too.
+//!
 //! The same map gives the same result on every computer, with any number of
 //! threads. So nothing here may use functions such as `f32::sin`, which differ
 //! between systems.
@@ -17,6 +20,7 @@ mod air;
 mod file;
 mod flicker;
 mod lamps;
+mod models;
 mod pieces;
 mod rays;
 mod relight;
@@ -25,6 +29,7 @@ mod sheets;
 mod solve;
 mod spread;
 mod surface;
+mod tree;
 mod workers;
 
 pub use air::{Air, Cube, SIDES};
@@ -149,6 +154,7 @@ fn calculate(
     level.air = air;
     tracing::info!(
         shapes = map.brushes.len(),
+        models = map.models.len(),
         lights = map.lights.len(),
         lightmaps = level.pages.len(),
         spacing = solver.spacing(),

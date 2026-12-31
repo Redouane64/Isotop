@@ -26,7 +26,7 @@ pub enum News {
         map: Arc<Map>,
         /// The first shape on one of the new lines.
         changed: Option<Bounds>,
-        /// Scripts that were left out.
+        /// Scripts and models that were left out.
         mistakes: Vec<String>,
         known: Known,
     },
@@ -96,9 +96,13 @@ impl Work {
     ) -> Result<Self, Error> {
         Self::spawn(true, move |news, on_progress| {
             let context = crate::context(workspace);
-            let loaded = load(&context, Some(project), Some(map));
+            let loaded = load(&context, Some(project), Some(map.clone()));
             let assets = loaded.map_err(|error| error.to_string())?.assets;
-            let map = map_text::parse(text.as_bytes()).map_err(|error| error.to_string())?;
+            let parsed = map_text::parse(text.as_bytes());
+            let mut parsed = parsed.map_err(|error| error.to_string())?;
+            // Without their shapes, models would lose their shadows meanwhile.
+            content::place_models(&mut parsed, &assets, &map);
+            let map = parsed;
             let contents = match relit(&map, &assets, &last_light, on_progress) {
                 Some(contents) => contents,
                 None => {
@@ -244,8 +248,8 @@ fn changed(map: &Map, new: &HashSet<usize>) -> Option<Bounds> {
     let shape = shapes.find(|shape| is_new(shape.line)).map(Brush::bounds);
     // An entity can change without its shapes.
     let mut movers = map.movers.iter();
-    let mover = movers.find(|mover| is_new(map.entities[mover.entity].line));
-    shape.or_else(|| mover.map(|mover| mover.bounds()))
+    let mover = movers.position(|mover| is_new(map.entities[mover.entity].line));
+    shape.or_else(|| map.mover_bounds(mover?))
 }
 
 #[cfg(test)]
@@ -310,6 +314,15 @@ mod tests {
         let more = moved + "box min 5 5 0 max 6 6 1 texture crate\n";
         let [first, full] = places(&prepare_all(&workspace, &more, &last));
         assert_ne!(first, full);
+        let news = prepare_all(&workspace, &(more + "model gone at 1 1 0\n"), &last);
+        let mistakes = news.iter().find_map(|news| match news {
+            News::Map { mistakes, .. } => Some(mistakes),
+            _ => None,
+        });
+        let [mistake] = &mistakes.unwrap()[..] else {
+            panic!("{mistakes:?}");
+        };
+        assert!(mistake.contains("models/gone.glb"), "{mistake}");
         fs::remove_dir_all(workspace).unwrap();
     }
 }
