@@ -114,7 +114,7 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
     };
     let read = || {
         let name = Name::new(&input.model)?;
-        project.files()?.read(&name, Model::MAX_FILE_BYTES)
+        project.files().read(&name, Model::MAX_FILE_BYTES)
     };
     let bytes = read().map_err(|error| Error::Failed {
         message: error.to_string(),

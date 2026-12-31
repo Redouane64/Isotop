@@ -406,12 +406,18 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         renderer.capture().unwrap().rgba[0]
     };
     assert_eq!(frame(), 100);
-    std::fs::write(&file, [200, 0]).unwrap();
-    let start = Instant::now();
-    while frame() != 200 {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    // It should take less than a second. A busy computer can be late, but not each time.
+    let mut change = |gray: u8, size: usize| {
+        std::fs::write(&file, vec![gray; size]).unwrap();
+        let start = Instant::now();
+        while frame() != gray {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        start.elapsed()
+    };
+    let fastest = (2..7).map(|size| change(100 + size as u8, size)).min();
+    assert!(fastest < Some(Duration::from_secs(1)), "{fastest:?}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 

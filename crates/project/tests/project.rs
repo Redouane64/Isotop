@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use assets::Embedded;
 use map_build::{Quality, Settings};
 use std::fs;
 use std::ops::Deref;
@@ -10,7 +11,7 @@ use commands::{Call, Commands, Context};
 use physics_api::{Command, PlayerState};
 use project::{
     Error, HARD_LIMIT, MachineSettings, ModelType, NewFile, PlayerSettings, ProjectSettings, Step,
-    Workspace, load, open, parse, revision,
+    Workspace, load, open, open_from, parse, revision,
 };
 use serde_json::{Value, json};
 
@@ -574,6 +575,40 @@ fn any_map_of_a_project_can_be_read_but_nothing_else() {
         let error = project.read_map(name).unwrap_err();
         assert!(!error.to_string().contains(char::is_control), "{error}");
     }
+}
+
+#[test]
+fn a_project_can_be_in_memory_and_use_other_sources_after_its_own() {
+    let settings: &'static [u8] = VALID.as_bytes();
+    let own: &'static [(&str, &[u8])] = vec![
+        ("isotope.toml", settings),
+        ("maps/start.map", &b"own"[..]),
+        ("maps/deep/cave.map", b"cave"),
+        ("scripts/b.luau", b"own b"),
+    ]
+    .leak();
+    let other = Embedded(&[
+        ("isotope.toml", b"not even settings"),
+        ("maps/start.map", b"other"),
+        ("scripts/a.luau", b"other a"),
+        ("scripts/b.luau", b"other b"),
+        ("weapons/club.toml", b"club"),
+    ]);
+    let project = open_from(vec![Box::new(Embedded(own)), Box::new(other)], &[]).unwrap();
+    assert_eq!(project.read_start_map().unwrap(), b"own");
+    let maps = project.map_names().unwrap();
+    assert_eq!(maps, ["maps/deep/cave.map", "maps/start.map"]);
+    assert_eq!(project.read_map(&maps[0]).unwrap(), b"cave");
+    let (scripts, errors) = project.read_scripts(100);
+    let expected = [("scripts/a.luau", "other a"), ("scripts/b.luau", "own b")];
+    assert_eq!(scripts, expected.map(|(a, b)| (a.into(), b.into())));
+    assert!(errors.is_empty());
+    let (weapons, _) = project.read_weapons(100);
+    assert_eq!(weapons, [("weapons/club.toml".into(), b"club".to_vec())]);
+
+    let without_map = Embedded(&own[..1]);
+    let error = open_from(vec![Box::new(without_map)], &[]).unwrap_err();
+    assert_eq!((&*error.file, error.line), ("isotope.toml", Some(6)));
 }
 
 fn new_file(path: &str) -> NewFile {

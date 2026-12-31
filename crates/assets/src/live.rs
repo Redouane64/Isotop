@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::loader::Loader;
 use crate::source::Stamp;
-use crate::{Asset, Cache, Error, Importers, Mistake, Name, Source, Texture};
+use crate::{Asset, Cache, Error, Importers, Mistake, Name, Source, Sources, Texture};
 
 /// How often files are checked. A change counts when two checks in a row agree
 /// on it, so that a file is not read while something still writes to it.
@@ -29,7 +29,7 @@ impl Assets {
     /// Without a cache, source files are converted again in every run.
     pub fn new(sources: Vec<Box<dyn Source>>, importers: Importers, cache: Option<Cache>) -> Self {
         let loader = Loader {
-            sources,
+            sources: Sources::new(sources),
             importers,
             cache,
             texture_size: Texture::MAX_SIZE,
@@ -70,7 +70,7 @@ impl Assets {
 
     /// A file as it is, for what needs no conversion, such as a map.
     pub fn read(&self, name: &str, max_bytes: usize) -> Result<Vec<u8>, Error> {
-        self.loader.read(&Name::new(name)?, max_bytes)
+        self.loader.sources.read(&Name::new(name)?, max_bytes)
     }
 
     /// What an exported game holds under this name. It loads the same asset
@@ -155,7 +155,7 @@ struct Entry<T> {
     /// `None` if the name is not allowed, so no file can have it.
     name: Option<Name>,
     current: Mutex<Current<T>>,
-    files: Mutex<Files>,
+    file: Mutex<Seen>,
 }
 
 struct Current<T> {
@@ -165,65 +165,65 @@ struct Current<T> {
     problem: Option<Error>,
 }
 
-struct Files {
-    loaded: Vec<Option<Stamp>>,
-    /// Changed files, as the last check found them.
-    changed: Option<Vec<Option<Stamp>>>,
-    /// Whether the system refused to read them. That can end without a change.
+struct Seen {
+    loaded: Option<Stamp>,
+    /// A changed file, as the last check found it.
+    changed: Option<Option<Stamp>>,
+    /// Whether the system refused to read it. That can end without a change.
     unreadable: bool,
 }
 
 impl<T: Asset> Entry<T> {
     fn load(loader: &Loader, text: &str) -> Self {
-        let (name, stamps, loaded) = match Name::new(text) {
+        let (name, stamp, loaded) = match Name::new(text) {
             Ok(name) => {
                 // Before reading, so that a change in between is noticed.
-                let stamps = loader.stamps(&name);
+                let stamp = loader.sources.stamp(&name);
                 let loaded = loader.load(&name);
-                (Some(name), stamps, loaded)
+                (Some(name), stamp, loaded)
             }
-            Err(error) => (None, Vec::new(), Err(error)),
+            Err(error) => (None, None, Err(error)),
         };
-        let files = Files {
-            loaded: stamps,
+        let file = Seen {
+            loaded: stamp,
             changed: None,
             unreadable: matches!(loaded, Err(Error::Unreadable(_))),
         };
         Self {
             name,
             current: Mutex::new(Current::new(1, text, loaded)),
-            files: Mutex::new(files),
+            file: Mutex::new(file),
         }
     }
 }
 
 trait Reload: Any + Send + Sync {
-    /// Loads the asset again if its files have changed or can be read at last.
+    /// Loads the asset again if its file has changed or can be read at last.
     fn reload(&self, loader: &Loader);
 }
 
 impl<T: Asset> Reload for Entry<T> {
     fn reload(&self, loader: &Loader) {
         let Some(name) = &self.name else { return };
-        let now = loader.stamps(name);
-        let mut files = lock(&self.files);
-        if now == files.loaded {
-            files.changed = None;
-            let file = || loader.read(name, T::MAX_FILE_BYTES);
+        let now = loader.sources.stamp(name);
+        let mut seen = lock(&self.file);
+        if now == seen.loaded {
+            seen.changed = None;
+            let file = || loader.sources.read(name, T::MAX_FILE_BYTES);
             // While it stays unreadable, the log has already said so.
-            if !files.unreadable || matches!(file(), Err(Error::Unreadable(_))) {
+            if !seen.unreadable || matches!(file(), Err(Error::Unreadable(_))) {
                 return;
             }
-        } else if files.changed.as_ref() != Some(&now) {
-            files.changed = Some(now);
+        } else if seen.changed.as_ref() != Some(&now) {
+            seen.changed = Some(now);
             return;
         }
         let loaded = loader.load(name);
         if loaded.is_ok() {
             tracing::info!(%name, "asset reloaded");
         }
-        files.loaded = now;
-        files.unreadable = matches!(loaded, Err(Error::Unreadable(_)));
+        seen.loaded = now;
+        seen.unreadable = matches!(loaded, Err(Error::Unreadable(_)));
         let mut current = lock(&self.current);
         *current = Current::new(current.version + 1, name.as_str(), loaded);
     }
@@ -301,7 +301,7 @@ mod tests {
             .add(Importer::new("test", 1, &["raw"], import))
             .unwrap();
         Loader {
-            sources: vec![source],
+            sources: Sources::new(vec![source]),
             importers,
             cache: None,
             texture_size: Texture::MAX_SIZE,

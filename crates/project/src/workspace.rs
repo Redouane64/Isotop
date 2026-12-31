@@ -87,9 +87,18 @@ impl Workspace {
     /// Opens the project in the folder with this name. Errors name files from
     /// the workspace.
     pub fn open(&self, folder: &str) -> Result<Project, commands::Error> {
+        Ok(self.open_place(folder)?.0)
+    }
+
+    /// Also returns where the project is, without links, so that other paths can be
+    /// compared with it.
+    pub(crate) fn open_place(&self, folder: &str) -> Result<(Project, PathBuf), commands::Error> {
         let name: FolderName = field("folder", folder)?;
         let path = self.folder_of(&name)?;
-        Ok(open(&path, &self.modules).map_err(|error| error.inside(&name))?)
+        let project = open(&path, &self.modules).map_err(|error| error.inside(&name))?;
+        let place = path.canonicalize();
+        let place = place.map_err(|error| Error::new(&name, None, reason(&error)))?;
+        Ok((project, place))
     }
 
     /// Writes what a command made, all of it or nothing. Never changes a file

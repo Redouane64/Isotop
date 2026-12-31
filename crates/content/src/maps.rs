@@ -23,10 +23,10 @@ pub struct Maps {
 impl Maps {
     /// What maps name: materials and textures. Converted files are kept in this
     /// person's cache.
-    pub fn assets(&self, importers: Importers) -> Result<Assets, assets::Error> {
+    pub fn assets(&self, importers: Importers) -> Assets {
         let mut sources: Vec<Box<dyn Source>> = Vec::new();
         if let Some(project) = &self.project {
-            sources.push(Box::new(project.files()?));
+            sources.push(Box::new(project.files().clone()));
         }
         let cache = project::cache_folder().map(|folder| Cache::open(&folder));
         let cache = cache.and_then(|cache| {
@@ -37,10 +37,10 @@ impl Maps {
             cache.inspect_err(warn).ok()
         });
         let assets = Assets::new(sources, importers, cache);
-        Ok(match &self.project {
+        match &self.project {
             Some(project) => assets.with_texture_size(project.settings.texture_size()),
             None => assets,
-        })
+        }
     }
 
     /// What the entities of a map can be: the types in the registry, and those

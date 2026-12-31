@@ -83,7 +83,7 @@ pub fn start(
     ] {
         audio.set_volume(group, volume as f32);
     }
-    let mut assets = options.maps.assets(registry.take().unwrap_or_default())?;
+    let mut assets = options.maps.assets(registry.take().unwrap_or_default());
     if options.maps.project.is_some() {
         assets.watch()?;
     }
