@@ -3,7 +3,7 @@
 
 //! The hitboxes of the default player, `examples/test-level/models/player.glb`.
 
-use assets::{Assets, Clip, Embedded, Importers, Model, Playing};
+use assets::{Assets, Clip, Embedded, Importers, Model, Offset, Playing, Shape};
 use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
 use hitboxes::{Body, BodyPart, Hit};
@@ -290,4 +290,31 @@ fn the_file_beside_the_model_is_read() {
         ("models/player.glb", PLAYER),
         ("models/player.hitboxes.toml", b"[head]\nskip = 7"),
     ]));
+}
+
+/// Half of a shape shows at rest, which makes everything wider.
+#[test]
+fn boxes_fit_the_shapes_that_show_at_rest() {
+    let (model, _) = player();
+    let (mut model, mut wide) = (Model::clone(&model), Model::clone(&model));
+    model.skeleton.as_mut().unwrap().shapes = vec![Shape {
+        name: "wide".into(),
+        rest: 0.5,
+    }];
+    for (mesh, wide) in model.meshes.iter_mut().zip(&mut wide.meshes) {
+        let points = mesh.points.iter().zip(0..);
+        let offsets = points.map(|(at, point)| Offset {
+            point,
+            position: [at.position[0], 0.0, 0.0],
+            normal: [0.0; 3],
+        });
+        mesh.shapes = vec![offsets.collect()];
+        wide.points.iter_mut().for_each(|p| p.position[0] *= 1.5);
+    }
+    let (found, expected) = (Body::new(&model), Body::new(&wide));
+    assert_eq!(found.hitboxes().len(), expected.hitboxes().len());
+    for (found, expected) in found.hitboxes().iter().zip(expected.hitboxes()) {
+        assert!(found.min.distance(expected.min) < 1e-5);
+        assert!(found.max.distance(expected.max) < 1e-5);
+    }
 }
