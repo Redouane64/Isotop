@@ -19,14 +19,15 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `create-project` | Creates a project with a map to walk around in |
 | `list-projects` | Lists the folders of your projects |
 | `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, and about [Blender files](models.md#from-blender) that need to be imported |
-| `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
+| `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one. Those of [packages](packages.md) can only be read. |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
 | `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
 | `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm` |
 | `undo-file`, `redo-file` | Take back what these three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
-| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
+| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files |
+| `list-scripts` | Lists the scripts that a map uses, each with its entities, the view scripts that run on it, the scripts that it doesn't use, and those with mistakes |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `weapons` or `projects`, or all `script-functions` or `view-functions` |
@@ -77,6 +78,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 These work as the commands for [maps](#change-a-map) do, with revisions and with the same kept versions.
 
 - They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts`, `weapons` and `materials`, and the files directly in `scripts` and `view-scripts`. They change nothing else, and no links.
+- `read-file` also shows the files of packages, and names the `package`. They can't be changed. To replace a script of a package, make one in the project that defines the same type. For other files, make one with the same name.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
 - What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.

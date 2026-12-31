@@ -50,7 +50,7 @@ pub trait Files {
     /// Why they can't be listed now. `list` then still has those from before.
     fn problem(&self) -> Option<&str>;
 
-    /// What a file of the project says now, or why it can't be read. `None` until it has
+    /// What a file of the project or of its packages says now, or why it can't be read. `None` until it has
     /// been read. After a command of a panel, the next frame already has the new text.
     fn read(&self, file: &str) -> Option<Result<&FileText, &str>>;
 

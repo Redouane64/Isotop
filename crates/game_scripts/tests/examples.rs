@@ -14,7 +14,10 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{Ask, EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
+use world::{
+    Allows, Ask, EffectKind, EntityId, Item, Meaning, Player, PlayerId, ScreenPlace, ScreenText,
+    World,
+};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -69,6 +72,12 @@ impl After {
         body.motion.at(self.world.tick())
     }
 
+    fn allows(&self, property: &str) -> &Allows {
+        let sample = self.world.types().get("sample").unwrap();
+        let mut properties = sample.properties().iter();
+        &properties.find(|p| p.name == property).unwrap().allows
+    }
+
     fn is_hidden(&self, name: &str) -> bool {
         self.world.body(self.find(name)).unwrap().hidden
     }
@@ -84,6 +93,52 @@ const fn example(function: &'static str, code: &'static str, works: fn(&After) -
 }
 
 const EXAMPLES: &[Example] = &[
+    example(
+        "choices",
+        r#"property("pieces", "wood", "What it breaks into")
+choices("pieces", "wood glass", { "Splinters and dust", "Sharp and clear shards" })
+property("mode", "once", "How often it works")
+choices("mode", "once always")"#,
+        |after| {
+            let choices = &after.allows("pieces").choices;
+            choices.len() == 2 && choices[1].description == "Sharp and clear shards"
+        },
+    ),
+    example(
+        "range",
+        r#"property("speed", 4, "How fast it goes")
+range("speed", 0, 36)
+property("weight", 10, "How heavy it is")
+range("weight", 0.1)"#,
+        |after| {
+            let (speed, weight) = (after.allows("speed"), after.allows("weight"));
+            (speed.min, speed.max) == (Some(0.0), Some(36.0))
+                && (weight.min, weight.max) == (Some(0.1), None)
+        },
+    ),
+    example(
+        "unit",
+        r#"property("speed", 4, "How fast it goes")
+unit("speed", "m/s", 0.5)"#,
+        |after| {
+            let speed = after.allows("speed");
+            (speed.unit.as_deref(), speed.step) == (Some("m/s"), Some(0.5))
+        },
+    ),
+    example(
+        "means",
+        r#"property("way", vector.create(0, 0, 2), "Where it goes")
+means("way", "way")
+property("sound", "click", "What it plays")
+means("sound", "sound")"#,
+        |after| {
+            after.allows("way").meaning == Some(Meaning::Way)
+                && after.allows("sound").meaning == Some(Meaning::Sound)
+        },
+    ),
+    example("icon", r#"icon("lightbulb")"#, |after| {
+        after.world.types().get("sample").unwrap().icon() == Some("lightbulb")
+    }),
     example(
         "save_game",
         r#"-- A checkpoint, which works once.

@@ -406,7 +406,7 @@ It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-
 
 ## Change menus, controls and other files
 
-**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, weapons, materials and `isotope.toml`. Files of [packages](packages.md) are not in the list, because they can't be changed.
+**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, weapons, materials and `isotope.toml`. Files of [packages](packages.md) are at the end of the list, below the name of each package. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
 
 | To | Do this |
 |---|---|

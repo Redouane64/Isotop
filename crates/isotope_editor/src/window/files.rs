@@ -192,11 +192,14 @@ fn list(workspace: &Workspace, project: &str) -> Result<Listed, Error> {
 }
 
 fn read(workspace: &Workspace, project: &str, file: &str) -> Result<FileText, Error> {
-    let bytes = workspace.read(FileKind::File, project, file)?;
+    let (bytes, package) = workspace.read_file(project, file)?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| Error::failed(format!("{project}/{file} is not UTF-8 text")))?;
     // As with the map, it can be seen where nothing can be written.
-    let steps = workspace.steps(FileKind::File, project, file);
+    let steps = match package {
+        Some(_) => Ok((0, 0)),
+        None => workspace.steps(FileKind::File, project, file),
+    };
     Ok(FileText {
         text: text.lines().flat_map(|line| [line, "\n"]).collect(),
         revision: revision(&bytes),

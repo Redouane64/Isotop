@@ -7,7 +7,7 @@
 
 use commands::{Call, Commands, Context};
 use isotope_editor::window::Editor;
-use modules::Module;
+use modules::{Module, Registry};
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
 };
@@ -155,7 +155,19 @@ impl Project {
         at: impl FnMut(&mut Project, u32, &mut Editor),
     ) {
         let list = [isotope_editor::MODULES, added].concat();
-        let mut registry = modules::assemble(&list).unwrap();
+        let registry = modules::assemble(&list).unwrap();
+        self.open_in(registry, project, frames, events, at);
+    }
+
+    /// With what a test has added to the modules.
+    pub fn open_in(
+        &mut self,
+        mut registry: Registry,
+        project: Option<&str>,
+        frames: u32,
+        events: Vec<(u32, Event)>,
+        at: impl FnMut(&mut Project, u32, &mut Editor),
+    ) {
         let commands = isotope_editor::commands(&mut registry).unwrap();
         let workspace = self.workspace.clone();
         let project = project.map(String::from);
