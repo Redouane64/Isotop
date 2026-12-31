@@ -27,7 +27,6 @@ pub fn place_models(map: &mut Map, assets: &Assets, name: &str) -> Vec<project::
     let mut left = MAX_TRIANGLES;
     let mut shapes: BTreeMap<String, Option<Shape>> = BTreeMap::new();
     let mut problems = Vec::new();
-    let mut has_too_many = false;
     for model in &mut map.models {
         let mut tell = |line, mistake: Mistake| {
             problems.push(project::Error {
@@ -39,10 +38,10 @@ pub fn place_models(map: &mut Map, assets: &Assets, name: &str) -> Vec<project::
         };
         if !shapes.contains_key(&model.name) {
             if shapes.len() == MAX_MODEL_FILES {
-                if !std::mem::replace(&mut has_too_many, true) {
-                    tell(model.line, too_many_files());
-                }
-                continue;
+                // Also those of a file that is loaded: the game draws none of them, and
+                // nobody should bump into what they can't see.
+                tell(model.line, too_many_files());
+                break;
             }
             let shape = load(&model.file(), assets, &mut left);
             let (shape, mistake) = match shape {

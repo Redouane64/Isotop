@@ -928,3 +928,15 @@ fn crowds_of_models_are_refused_quickly() {
 
     assert!(seconds < 30.0, "{seconds}");
 }
+
+/// As the documentation of maps says about lanterns.
+#[test]
+fn a_lamp_in_a_closed_model_lights_nothing_outside() {
+    let text = format!("light at 0 0 2 radius 10\n{GROUND}model a at 0 0 2");
+    let size = Vec3::splat(0.2);
+    let map = with_slab(&text, -size, size);
+    let level = build(&map, &[], PREVIEW).unwrap();
+    assert_eq!(floor(&level, 1.0, 1.0), 0.0);
+    let bare = lit(&format!("light at 0 0 2 radius 10\n{GROUND}"));
+    assert!(floor(&bare, 1.0, 1.0) > 0.01);
+}

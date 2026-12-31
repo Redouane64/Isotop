@@ -140,8 +140,10 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 - **Something hollow**, such as a shelf or a gate: write `solid none`, and put a few simple shapes inside of what players see. They have to be a little smaller than the model, or they show.
 - **Light:** the whole model gets the light of the place where it is, as players do. So no shadow ends in the middle of it, and a very large model looks flat. Build walls and floors from shapes.
 - **Shadow:** it casts one. The parts that are see-through don't, and a model of an entity doesn't either. All different models of a map may have 1,000,000 triangles together. Those that are too many cast no shadow.
+- **Lamps:** a `light` inside of a closed model, such as a lantern, stays in there. Put it just outside, or make the glass of the lantern see-through.
 - **Hidden rooms:** a model [hides nothing](#hidden-rooms-and-leaks) that is behind it, and closes no hole in a wall.
 - **Animations** don't play. It stays as the file shows it at rest.
+- **Changes while you play:** a new version of the file shows within about a second. What players bump into and the shadow stay as they were until the map is opened again. Until then, someone who joins needs the old file, unless the new one stops players in the same places.
 - **A missing or broken file** doesn't stop the map from loading. The model shows nothing and stops nobody, and `compile-map` lists it with its line. Only a player start that stands on a model needs it.
 - **Limits:** a map can place 2,048 models, from 256 different files. Their textures count with [those of the map](#limits).
 

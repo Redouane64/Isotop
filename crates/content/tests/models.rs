@@ -138,11 +138,15 @@ fn too_many_files_or_triangles_are_a_problem_and_nothing_worse() {
             .map(|i| format!("model huge{i} at 0 0 0\n"))
             .collect()
     };
-    let none = assets(&[]);
-    let mut map = parse(&lines(MAX_MODEL_FILES + 5));
-    let found = problems(&mut map, &none);
-    assert_eq!(found.len(), MAX_MODEL_FILES + 1);
-    let (line, message, _) = &found[MAX_MODEL_FILES];
+    // One that comes again after too many others is left out too, as nothing draws it.
+    let last = "model box at 0 0 0\n";
+    let mut map = parse(&(last.to_owned() + &lines(MAX_MODEL_FILES + 4) + last));
+    let found = problems(&mut map, &assets(FILES));
+    assert!(map.models[0].shape.is_some());
+    let again = map.models.last().unwrap();
+    assert!(again.shape.is_none() && again.brushes.is_empty());
+    assert_eq!(found.len(), MAX_MODEL_FILES);
+    let (line, message, _) = found.last().unwrap();
     assert_eq!(*line, 4 + MAX_MODEL_FILES);
     assert!(
         message.contains("more than 256 different models"),
