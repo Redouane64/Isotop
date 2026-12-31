@@ -93,6 +93,8 @@ fn pushable() -> EntityType {
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let pressed = world.take_press(id)?;
     let released = world.take_release(id)?;
+    // Also when it is not free to move, or it would fly off later.
+    let blow = world.take_blow(id)?;
     let body = *world.body(id)?;
     if !body.loose {
         world.body_mut(id)?.loose = true;
@@ -118,7 +120,6 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         world.set(id, "pulled", pulls)?;
     }
     let pusher = wanted(world, id, &body)?;
-    let blow = world.take_blow(id)?;
     let has_changed = world.take_change(id)? || blow.is_some();
     let rest: f64 = world.get(id, "rest")?;
     let is_as_before =

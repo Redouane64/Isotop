@@ -873,7 +873,7 @@ fn scripts_hear_what_weapons_hit() {
     world.set_players(players.to_vec());
     let hit = |victim: usize, shooter: usize, damage, part| PlayerHit {
         victim: players[victim].id,
-        shooter: players[shooter].id,
+        shooter: Some(players[shooter].id),
         damage,
         part,
     };
@@ -914,4 +914,29 @@ fn a_script_can_only_give_weapons_that_there_are() {
         mistake.contains("there is no weapon \"bazooka\""),
         "{mistake}"
     );
+}
+
+#[test]
+fn a_script_hears_of_hits_that_no_player_is_behind() {
+    let script = "entity_type('trap', 'x')
+        state('heard', '', 'x')
+        local function hear(self, text) set(self, 'heard', get(self, 'heard') .. text) end
+        function activated(self)
+            launch('dart', vector.create(0, 0, 1), vector.create(60, 0, 0), 30)
+        end
+        function shot(self, player, damage) hear(self, `shot {player} {damage} `) end
+        function player_hit(self, victim, shooter, damage, part)
+            hear(self, `{player_place(victim).x} {shooter} {damage} {part} `)
+        end";
+    let mut world = world(&[("trap.luau", script)]);
+    let id = world.create("trap").unwrap();
+    world.set_players(vec![player(1, [2.0, 0.0, 0.0])]);
+    world.activate(id).unwrap();
+    for _ in 0..10 {
+        world.step();
+    }
+    world.strike(id, 5.0, Vec3::ZERO, None);
+    world.step();
+    let heard = world.get::<String>(id, "heard").unwrap();
+    assert_eq!(heard, "2 nil 30 body shot nil 5 ");
 }

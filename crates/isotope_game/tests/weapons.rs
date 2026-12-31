@@ -108,7 +108,7 @@ fn judge() -> EntityType {
     let judge = judge.state("part", "", "Which was hit last");
     judge.logic(|world, id| {
         while let Some(hit) = world.take_player_hit(id)? {
-            assert_ne!(hit.victim, hit.shooter);
+            assert_ne!(Some(hit.victim), hit.shooter);
             let before: f64 = world.get(id, "damage")?;
             world.set(id, "damage", before + f64::from(hit.damage))?;
             world.set(id, "part", hit.part)?;

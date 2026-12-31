@@ -46,8 +46,8 @@ A script defines one type. The part outside its functions describes the type, an
 | `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
 | `touched(self, player)` | A player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
 | `stepped_on(self, player)` | A player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
-| `shot(self, player, damage)` | A player hit its shapes with a [weapon](weapons.md), or something that they launched did. The pellets of a shotgun count as one hit, with the damage of all that hit. |
-| `player_hit(self, victim, shooter, damage, part)` | A player hit another with a weapon, wherever this entity is. `part` is `head`, `chest`, `stomach`, `arms` or `legs`, or `body` for what flies or explodes. The pellets that hit the same part count as one hit. |
+| `shot(self, player, damage)` | A player hit its shapes with a [weapon](weapons.md), or something that they launched did. `player` is `nil` for what nobody launched. The pellets of a shotgun count as one hit, with the damage of all that hit. |
+| `player_hit(self, victim, shooter, damage, part)` | A player hit another with a weapon, wherever this entity is, or something that flies hit one. `shooter` is `nil` if nobody launched that, and can have left. `part` is `head`, `chest`, `stomach`, `arms` or `legs`, or `body` for what flies or explodes. The pellets that hit the same part count as one hit. |
 | `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
 | `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |

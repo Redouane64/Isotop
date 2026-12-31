@@ -4,10 +4,10 @@
 //! Things that fly, bounce and explode, in a world without clients.
 
 use game_server::create_entities;
-use physics_api::PlayerState;
+use physics_api::{Motion, PlayerState};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use world::{
     EntityType, EntityTypes, Explosion, Item, MAX_PROJECTILES, Player, PlayerId, Projectile,
     Target, Vec3, World,
@@ -292,4 +292,61 @@ fn numbers_that_make_no_sense_are_refused() {
         world.step();
     }
     assert!(world.flying().is_empty());
+}
+
+#[test]
+fn many_explosions_among_many_shapes_do_not_stop_the_game() {
+    let mut map = String::new();
+    for i in 0..1000 {
+        let (x, y) = ((i % 32) as f32 * 0.9 - 14.0, (i / 32) as f32 * 0.9 - 14.0);
+        let (a, b, c) = (x + 0.6, y + 0.6, x + 0.7);
+        map += &format!(
+            "entity thing name thing{i}
+            box min {x} {y} 0 max {a} {b} 1 texture a entity thing{i}
+            box min {a} {y} 0 max {c} {b} 2 texture a\n"
+        );
+    }
+    let mut world = world(&map);
+    for _ in 0..MAX_PROJECTILES {
+        let mut mine = grenade();
+        mine.position = Vec3::new(-15.0, -15.0, 0.5);
+        mine.explosion.as_mut().unwrap().after_ticks = Some(0);
+        mine.explosion.as_mut().unwrap().radius = 50.0;
+        world.launch(mine).unwrap();
+    }
+    let start = Instant::now();
+    world.step();
+    let time = start.elapsed();
+    assert_eq!(world.explosions().len(), MAX_PROJECTILES);
+    // Without a limit it took 5 seconds in a release build.
+    assert!(time < Duration::from_secs(2), "{time:?}");
+    let nearest = Target::Entity(world.find("thing0").next().unwrap());
+    assert_eq!(world.hits()[0].target, nearest);
+}
+
+/// The save knows where a lift is, but new physics have it where the map puts it.
+#[test]
+fn a_restored_world_has_its_shapes_where_they_were() {
+    let map = "box min -1 -1 2 max 1 1 2.2 texture a entity lift
+        entity thing name lift
+        box min 3 -1 0 max 3.2 1 2 texture a entity door
+        entity thing name door
+        box min 3 3 0 max 3.2 5 2 texture a entity pane
+        entity thing name pane";
+    let mut before = world(map);
+    let [lift, door, pane] = ["lift", "door", "pane"].map(|n| before.find(n).next().unwrap());
+    before.body_mut(lift).unwrap().motion = Motion::still(Vec3::NEG_Z);
+    before.body_mut(door).unwrap().is_there = false;
+    before.remove(pane).unwrap();
+
+    let mut after = world(map);
+    after.restore(&before.save()).unwrap();
+    let hit = |from: Vec3, by: Vec3| {
+        let hit = after.trace(from, from + by);
+        hit.map(|hit| hit.place)
+    };
+    let top = hit(Vec3::Z * 5.0, Vec3::NEG_Z * 4.5).unwrap().z;
+    assert!((top - 1.2).abs() < 0.01, "{top}");
+    assert_eq!(hit(Vec3::new(2.0, 0.0, 1.0), Vec3::X * 2.0), None);
+    assert_eq!(hit(Vec3::new(2.0, 4.0, 1.0), Vec3::X * 2.0), None);
 }

@@ -280,7 +280,7 @@ Lets something fly, such as a grenade or a rocket. The first thing that it hits 
 | `bounces` | yes or no, optional | It bounces and comes to rest. Then it needs `seconds` to explode. No unless given |
 | `falls` | yes or no, optional | Yes unless given |
 | `sound` | text, optional | That of the explosion, as in `play_sound` |
-| `player` | player, optional | Who launches it. It passes through them for the first quarter of a second |
+| `player` | player, optional | Who launches it, for `shot` and `player_hit`. It passes through them for the first quarter of a second |
 
 ```luau
 function used(self)

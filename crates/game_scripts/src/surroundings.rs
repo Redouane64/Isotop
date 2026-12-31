@@ -515,7 +515,8 @@ fn flight(list: &mut List) {
             input(
                 "player",
                 Kind::Player,
-                "Who launches it. It passes through them for the first quarter of a second",
+                "Who launches it, for `shot` and `player_hit`. It passes through them for the first \
+                 quarter of a second",
             )
             .optional(),
         ],

@@ -10,10 +10,12 @@ use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
 use isotope_game::local_server;
 use net_memory::Network;
-use physics_api::{Command, Motion};
+use physics_api::{Command, Motion, PlayerState};
+use std::cell::RefCell;
 use std::f32::consts::{FRAC_PI_2, PI};
+use std::rc::Rc;
 use std::time::Duration;
-use world::{EntityType, EntityTypes};
+use world::{EntityType, EntityTypes, Player, PlayerId, World};
 
 const STILL: Command = Command {
     forward: 0,
@@ -180,15 +182,15 @@ fn a_box_is_pushed_onto_a_lift_and_leads_to_a_ledge() {
         let mut game = Game::new(network, 1, map);
         // Until the box is at the ledge, and the player on the lift behind it.
         game.run(5.0, |_, _| walk(0.0));
-        let crate_at = game.moved("crate");
-        assert!((5.0..5.86).contains(&crate_at.x), "{crate_at}");
-        assert!(crate_at.y.abs() < 0.01, "{crate_at}");
+        let thingat = game.moved("crate");
+        assert!((5.0..5.86).contains(&thingat.x), "{thingat}");
+        assert!(thingat.y.abs() < 0.01, "{thingat}");
         game.run(4.0, |_, _| STILL);
-        let crate_at = game.moved("crate");
-        assert!((crate_at.z - 2.01).abs() < 0.01, "{crate_at}");
+        let thingat = game.moved("crate");
+        assert!((thingat.z - 2.01).abs() < 0.01, "{thingat}");
         assert!((game.at(0).z - 2.01).abs() < 0.02, "{}", game.at(0));
         let seen = game.players[0].movers(game.now)[0];
-        assert!(seen.distance(crate_at) < 0.01, "{seen} {crate_at}");
+        assert!(seen.distance(thingat) < 0.01, "{seen} {thingat}");
         // Onto the box, and from there onto the ledge.
         let mut ticks = 0;
         game.run(3.0, |_, at| {
@@ -591,7 +593,7 @@ fn fall_asleep(game: &mut Game, names: &[&str]) {
 }
 
 #[test]
-fn a_sleeping_stack_falls_when_its_lowest_crate_is_taken() {
+fn a_sleeping_stack_falls_when_its_lowest_thingis_taken() {
     let map = "spawn at -3 0 0
         entity pushable name can carry true
         box min -2 -0.2 0 max -1.6 0.2 0.4 texture a entity can
@@ -621,7 +623,7 @@ fn a_sleeping_stack_falls_when_its_lowest_crate_is_taken() {
 }
 
 #[test]
-fn a_sleeping_stack_comes_along_when_its_lowest_crate_is_pulled() {
+fn a_sleeping_stack_comes_along_when_its_lowest_thingis_pulled() {
     let map = "spawn at -3 0 0
         entity pushable name a
         box min -2 -0.6 0 max -0.8 0.6 1 texture a entity a
@@ -667,7 +669,7 @@ fn a_sleeping_stack_falls_when_what_is_below_it_breaks() {
 
 /// Whether its logic runs before or after that of what lies on it.
 #[test]
-fn a_sleeping_crate_falls_when_what_is_below_it_goes_away_at_once() {
+fn a_sleeping_thingfalls_when_what_is_below_it_goes_away_at_once() {
     for how in ["jump", "hide", "remove"] {
         let trick = format!(
             "entity trick name base how {how}
@@ -837,4 +839,38 @@ fn a_click_counts_however_short_it_is() {
             assert!(!game.is_carried("can"), "round {round}");
         }
     }
+}
+
+#[test]
+fn what_hits_a_crate_as_it_is_picked_up_does_not_throw_it_later() {
+    let modules: [&dyn modules::Module; 1] = [&pushables::PushablesModule];
+    let types = modules::assemble(&modules).unwrap().take().unwrap();
+    let mut world = World::new(types, Duration::from_secs(1) / TICKS_PER_SECOND);
+    let map = b"isotope-map 1
+        spawn at 0 0 0
+        box min -9 -9 -1 max 9 9 0 texture a
+        box min 1 -0.2 0 max 1.4 0.2 0.4 texture a entity crate
+        entity pushable name crate carry true";
+    let map = map_text::parse(map).unwrap();
+    assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
+    let physics = (physics_classic::BACKEND.create)(&map);
+    world.set_physics(Rc::new(RefCell::new(physics)));
+    let holder = PlayerId::from_bits(1);
+    let state = PlayerState::at(Vec3::ZERO);
+    world.set_players(vec![Player::new(holder, state, Vec3::X)]);
+    let thing = world.find("crate").next().unwrap();
+
+    world.strike(thing, 10.0, Vec3::Y * 8.0, None);
+    world.press(thing, holder).unwrap();
+    world.step();
+    assert_eq!(world.body(thing).unwrap().carried_by, Some(holder));
+    world.press(thing, holder).unwrap();
+    world.step();
+    let body = world.body_mut(thing).unwrap();
+    assert_eq!(body.carried_by, None);
+    // As the server does.
+    body.is_there = true;
+    world.step();
+    let velocity: Vec3 = world.get(thing, "velocity").unwrap();
+    assert_eq!(velocity.y, 0.0);
 }

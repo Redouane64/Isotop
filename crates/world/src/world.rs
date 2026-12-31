@@ -51,8 +51,8 @@ pub(crate) struct Entity {
     /// Another entity changed a property since its logic asked.
     pub(crate) changed: bool,
     pub(crate) noticed: Noticed,
-    /// Who hit it since its logic asked, and how much damage that did.
-    pub(crate) shots: Vec<(PlayerId, f32)>,
+    /// Who hit it since its logic asked, if a player did, and how much damage that did.
+    pub(crate) shots: Vec<(Option<PlayerId>, f32)>,
     /// How many of the hits at players it has heard of.
     pub(crate) hits_heard: u64,
     /// What hit it since its logic asked.
@@ -138,6 +138,8 @@ pub struct World {
     pub(crate) projectiles: Projectiles,
     pub(crate) explosions: Vec<Exploded>,
     pub(crate) hits: Vec<Hit>,
+    /// What explosions have followed during this step.
+    pub(crate) lines: usize,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -180,6 +182,7 @@ impl World {
             projectiles: Projectiles::default(),
             explosions: Vec::new(),
             hits: Vec::new(),
+            lines: 0,
             broken: HashSet::new(),
             ridden: None,
             activations: 0,
@@ -377,6 +380,7 @@ impl World {
         self.broken.clear();
         self.explosions.clear();
         self.hits.clear();
+        self.lines = 0;
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
