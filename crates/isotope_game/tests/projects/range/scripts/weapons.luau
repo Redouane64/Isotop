@@ -1,4 +1,5 @@
--- Decides what the weapons in item-scripts do: shots, blows and grenades. A map needs one:
+-- Decides what the weapons in item-scripts do: shots, blows and grenades. A map needs exactly
+-- one:
 --
 --     entity weapons  name weapons
 --

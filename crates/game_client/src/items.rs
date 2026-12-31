@@ -248,6 +248,12 @@ impl Items {
         Some((name, names.zip(own.state.values).collect()))
     }
 
+    /// Whether the script may react to these actions in the next command, or to one that was
+    /// held in the last.
+    pub fn may_react(&self, held: u16) -> bool {
+        self.name.is_some() && self.own.is_some_and(|own| held | own.state.held != 0)
+    }
+
     /// How the item is turned until the script changes it.
     pub fn tilt(&self) -> Turn {
         self.own.map_or(Turn::default(), |own| own.state.tilt)

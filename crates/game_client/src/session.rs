@@ -624,9 +624,10 @@ impl Session {
     }
 
     /// Whether the player holds an item with a script, and a key of the game that it may
-    /// react to.
+    /// react to. Also right after they let go of it.
     pub fn uses_item(&self) -> bool {
-        self.world.as_ref().is_some_and(|world| world.held != 0) && self.own_item().is_some()
+        let world = self.world.as_ref();
+        world.is_some_and(|world| world.own_item.may_react(world.held))
     }
 
     /// How the script of the item turned it in the player's own view: for a moment, if it
