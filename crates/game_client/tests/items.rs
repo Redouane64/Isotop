@@ -134,6 +134,19 @@ fn count(items: &Items) -> f32 {
 }
 
 #[test]
+fn a_script_may_also_react_to_a_key_that_was_let_go() {
+    let mut items = items();
+    assert!(!items.may_react(0));
+    assert!(items.may_react(HELD));
+    items.foretell(1, HELD);
+    assert!(items.may_react(0));
+    items.foretell(2, 0);
+    assert!(!items.may_react(0));
+    items.hold(None, 4);
+    assert!(!items.may_react(HELD));
+}
+
+#[test]
 fn a_new_command_shows_at_once_what_the_item_does() {
     let mut items = items();
     let first = items.foretell(1, HELD);

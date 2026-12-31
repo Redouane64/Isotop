@@ -60,7 +60,7 @@ keys = ["R", "controller north"]
 
 No key can belong to two actions, and `throw` has the left mouse button in the keys of the engine. Give it another key. Or leave it out, and write `throw_action fire` for the [things that players carry](maps.md#things-to-push-and-carry): then the same button throws them, and no weapon fires with that press.
 
-Last, put this into your map. The entity `weapons` needs no shapes, and one is enough for the whole map:
+Last, put this into your map. The entity `weapons` needs no shapes. Put only one into a map, because with two of them every shot counts twice:
 
 ```text
 entity weapons  name weapons
