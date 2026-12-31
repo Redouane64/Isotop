@@ -1,6 +1,6 @@
 # View scripts
 
-View scripts add to what a player sees and hears, such as a display of the speed or the ammunition. They are text files in the folder `view-scripts` of a [project](projects.md), written like the [other scripts](scripts.md), but they run somewhere else and have [functions of their own](view-functions.md):
+View scripts add to what a player sees and hears, such as a display of the speed or of a battery. They are text files in the folder `view-scripts` of a [project](projects.md), written like the [other scripts](scripts.md), but they run somewhere else and have [functions of their own](view-functions.md):
 
 | | Scripts | View scripts |
 |---|---|---|
@@ -15,17 +15,20 @@ All view scripts of a project run in all its maps, unless `view_scripts` in [`is
 
 ## Your first view script
 
-This warns when there are few shots left. Save it as `view-scripts/warning.luau`:
+This shows the battery of [the torch](item-scripts.md#your-first-item) while the player holds it, as a bar that turns red near the end. Save it as `view-scripts/battery.luau`:
 
 ```luau
 function draw()
-	local magazine = own_ammunition()
-	if magazine and magazine < 3 then
-		draw_box("middle", 120, 24, 0, 80, vector.create(160, 0, 0), 0.6)
-		draw_text("middle", "Reload!", 0, 80, 16)
+	local charge = own_state("charge")
+	if charge then
+		local color = if charge < 10 then vector.create(200, 0, 0) else vector.create(217, 153, 51)
+		draw_box("bottom", 124, 14, 0, 0, vector.zero, 0.5)
+		draw_box("bottom", 2 * charge, 10, 0, -2, color)
 	end
 end
 ```
+
+`own_state` reads a number that the [script of the item](item-scripts.md#what-it-remembers) in the player's hand keeps, here `charge`, which begins at 60. It returns nothing if the item has no such number or the hands are empty. `own_item` tells the name of the item.
 
 The engine calls `draw` 60 times a second. What it draws stays on the screen until the next call, so draw everything each time. A script can remember things in its variables.
 
@@ -57,7 +60,7 @@ end
 
 A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.
 
-The engine shows the ammunition at the bottom right, and `show_text` on the server uses the same places. Later things cover earlier ones, and files draw in the order of their names.
+`show_text` on the server uses the same places. Later things cover earlier ones, and files draw in the order of their names.
 
 ## Mistakes and limits
 

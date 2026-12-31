@@ -9,8 +9,10 @@ use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
 use glam::Vec3;
 use isotope_game::{MODULES, local_server};
+use item_scripts::{ItemScripts, Times};
 use net_memory::Network;
 use physics_api::Command;
+use script_api::Languages;
 use std::path::Path;
 use std::time::Duration;
 
@@ -23,8 +25,24 @@ pub struct Game {
     pub now: Duration,
 }
 
+/// The scripts of the project's items. A test on a busy computer must not reach their
+/// limits of time.
+fn item_scripts(maps: &Maps, languages: &Languages, actions: &[String]) -> ItemScripts {
+    let project = maps.project.as_ref().unwrap();
+    let (files, unread) = project.read_item_scripts(script_api::MAX_SOURCE_BYTES);
+    let long = Duration::from_secs(20);
+    let times = Times {
+        step: long,
+        call: long,
+        load: long,
+    };
+    let (scripts, mistakes) = ItemScripts::new(files, languages, actions, times);
+    assert!(unread.is_empty() && mistakes.is_empty(), "{mistakes:?}");
+    scripts
+}
+
 impl Game {
-    /// A map with the weapons, scripts and keys of that project. Each player starts
+    /// A map with the scripts and keys of that project. Each player starts
     /// at another spawn, in the order of the map.
     pub fn new(map: &'static [u8], network: Network, players: usize) -> Self {
         let parsed = move || map_text::parse(map).unwrap();
@@ -33,24 +51,29 @@ impl Game {
         let maps = Maps { project };
         let (_, controls, mistake) = controls::load(maps.project.as_ref(), None);
         assert_eq!(mistake, None);
-        let (types, mistakes) = maps.entity_types(&mut modules::assemble(MODULES).unwrap());
+        let mut registry = modules::assemble(MODULES).unwrap();
+        let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+        let mut items = || item_scripts(&maps, registry.slot::<Languages>(), &actions);
+        let for_server = items();
+        let for_players: Vec<_> = (0..players).map(|_| items()).collect();
+        let (types, mistakes) = maps.entity_types(&mut registry);
         assert!(mistakes.is_empty(), "{mistakes:?}");
         let (mut server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
-        server.set_weapons(maps.weapons().0);
-        server.set_actions(controls.own().map(|name| name.to_string()));
+        server.set_item_scripts(for_server);
+        server.set_actions(actions);
         let mut game = Self {
             network,
             server,
             players: Vec::new(),
             now: Duration::ZERO,
         };
-        for _ in 0..players {
+        for scripts in for_players {
             let load_map = move |_: &str| Ok((parsed(), 1));
             let transport = Box::new(game.network.endpoint());
             let session = Session::new(transport, address, physics, Box::new(load_map));
             let mut session = session.unwrap();
-            session.set_weapons(maps.weapons().0);
+            session.set_item_scripts(scripts);
             game.players.push(session);
             for _ in 0..10 {
                 game.step(|_, _| Command::default());
@@ -129,7 +152,6 @@ impl Game {
     pub fn tap(&mut self, command: Command) {
         let released = Command {
             use_key: false,
-            fire: false,
             ..command
         };
         for command in [command, released] {

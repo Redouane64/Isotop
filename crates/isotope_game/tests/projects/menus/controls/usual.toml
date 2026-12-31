@@ -42,16 +42,6 @@ label = "Use"
 keys = ["E", "controller west"]
 does = "use"
 
-[fire]
-label = "Fire"
-keys = ["mouse left", "controller right trigger"]
-does = "fire"
-
-[reload]
-label = "Reload"
-keys = ["R", "controller north"]
-does = "reload"
-
 [next-camera]
 label = "Change the camera"
 keys = ["V", "controller right stick"]

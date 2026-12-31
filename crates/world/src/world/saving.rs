@@ -5,10 +5,11 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
-use crate::explosion::{MAX_HITS, MAX_SHOOTERS};
-use crate::projectile::is_in_map;
+use crate::messages::{MAX_MESSAGES, Messages};
+use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
+use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, EntityId, Error, Explosion, Flying, Item, MAX_PROJECTILES, Path, PlayerHit,
+    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Item, MAX_PROJECTILES, Message, Path,
     PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
 };
 use glam::Vec3;
@@ -16,7 +17,7 @@ use physics_api::Motion;
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -24,9 +25,6 @@ const MAX_STEPS: u64 = 1 << 31;
 /// Players in a save. More than any server has, and few enough to look through them for
 /// each entity.
 const MAX_SAVED_PLAYERS: usize = 256;
-
-/// What a hit can have as its [`PlayerHit::part`].
-const PARTS: [&str; 6] = ["body", "head", "chest", "stomach", "arms", "legs"];
 
 /// Nobody ever gets this id, so logic sees that whoever it was has left.
 const LEFT: PlayerId = PlayerId::from_bits(u64::MAX);
@@ -42,7 +40,7 @@ impl World {
         self.save_with(&[])
     }
 
-    /// The same, but these players stay, except for their weapons. Each comes with what
+    /// The same, but these players stay. Each comes with what
     /// they use: what they have pressed and not released.
     pub fn save_with(&self, players: &[(PlayerId, Option<EntityId>)]) -> Vec<u8> {
         let mut w = Writer {
@@ -54,8 +52,7 @@ impl World {
         for (id, using) in players {
             let using = using.filter(|id| self.contains(*id));
             w.option(using, |w, id| w.u64(id.to_bits()));
-            let held = self.held(*id).filter(|_| self.weapon(*id).is_none());
-            w.option(held, |w, item| w.text(item.name()));
+            w.option(self.held(*id), |w, item| w.text(item.name()));
             w.screen(self, Some(*id));
         }
         w.u64(self.steps);
@@ -66,19 +63,22 @@ impl World {
             w.text(track.name());
         }
         w.screen(self, None);
-        w.count(self.player_hits.last.len());
-        for hit in &self.player_hits.last {
-            w.player(Some(hit.victim));
-            w.player(hit.shooter);
-            w.f32(hit.damage);
-            let part = PARTS.iter().position(|part| *part == hit.part);
-            w.count(part.unwrap_or(0));
-        }
-
         let entities = || {
             self.ids()
                 .filter_map(|id| Some((id, self.entity(id).ok()?)))
         };
+        let waiting = |entity: &Entity| self.messages.waiting(entity.messages_heard);
+        // Without logic, nobody hears them.
+        let listeners =
+            entities().filter(|(_, entity)| self.types.list[entity.type_index].logic.is_some());
+        let messages = listeners.map(|(_, entity)| waiting(entity)).max();
+        let messages = messages.unwrap_or(0);
+        w.count(messages);
+        let heard_by_all = self.messages.last.len() - messages;
+        for message in self.messages.last.iter().skip(heard_by_all) {
+            w.message(message, &self.slots);
+        }
+
         // The position of each type in the save.
         let mut types: BTreeMap<usize, usize> =
             entities().map(|(_, e)| (e.type_index, 0)).collect();
@@ -107,13 +107,7 @@ impl World {
             w.count(types[&entity.type_index]);
             w.text(&entity.name);
             for value in &entity.values {
-                match value {
-                    // It could belong to a later entity, and `restore` refuses it.
-                    Value::Entity(Some(id)) if !was_given(&self.slots, *id) => {
-                        w.value(&Value::Entity(None));
-                    }
-                    value => w.value(value),
-                }
+                w.value_in(value, &self.slots);
             }
             w.bool(entity.activated);
             w.bool(entity.pressed);
@@ -126,21 +120,34 @@ impl World {
             w.option(entity.noticed.arrival, Writer::motion);
             w.present(&entity.noticed.touching);
             w.present(&entity.noticed.riding);
-            w.count(entity.shots.len());
-            for (by, damage) in &entity.shots {
+            w.count(entity.strikes.len());
+            for (by, strength) in &entity.strikes {
                 w.player(*by);
-                w.f32(damage.min(f32::MAX));
+                w.f32(strength.min(f32::MAX));
             }
-            // How many of the hits it has not heard of.
-            w.u64(self.player_hits.count - entity.hits_heard);
-            w.f32(entity.blow.damage);
+            w.count(waiting(entity).min(messages));
+            w.f32(entity.blow.strength);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
+            let news = &entity.flight_news;
+            w.count(news.hits.len());
+            for hit in &news.hits {
+                w.u32(hit.flight.0);
+                w.vec3(hit.place);
+                w.entity(hit.entity.filter(|id| self.contains(*id)));
+                w.player(hit.player);
+            }
+            w.count(news.ends.len());
+            for (flight, place) in &news.ends {
+                w.u32(flight.0);
+                w.vec3(*place);
+            }
         }
         w.u32(self.projectiles.next);
         w.count(self.projectiles.list.len());
         for flying in &self.projectiles.list {
             w.flying(flying);
+            w.entity(flying.launch.owner.filter(|id| self.contains(*id)));
         }
         w.bytes
     }
@@ -199,19 +206,8 @@ impl World {
             Ok((id, track.map_err(wrong)?))
         })?;
         let texts = r.screen()?;
-        let hits = r.list(|r| {
-            Ok(PlayerHit {
-                victim: r.player()?.unwrap_or(LEFT),
-                shooter: r.player()?,
-                damage: r.damage()?,
-                part: PARTS
-                    .get(r.u32()? as usize)
-                    .ok_or(Error::BadSave("a hit is at no part of a body"))?,
-            })
-        })?;
-        if hits.len() > MAX_HITS {
-            return Err(Error::BadSave("it has too many hits"));
-        }
+        let too_many = Error::BadSave("it has too many messages");
+        let messages = r.short_list(MAX_MESSAGES, too_many, Reader::message)?;
 
         let types = r.list(|r| self.read_type(r))?;
         let count = r.u32()? as usize;
@@ -250,7 +246,9 @@ impl World {
                 generation: slot.generation,
             };
             let mut entity = self.read_entity(&mut r, &types, order)?;
-            entity.hits_heard = (hits.len() as u64).saturating_sub(entity.hits_heard);
+            let heard = (messages.len() as u64).checked_sub(entity.messages_heard);
+            entity.messages_heard =
+                heard.ok_or(Error::BadSave("an entity waits for too many messages"))?;
             let mut users = known.iter().filter(|player| player.using == Some(id));
             let is_held = users.clone().next().is_some();
             entity.holders = users.by_ref().filter(|p| p.id.is_some()).count() as u32;
@@ -278,13 +276,23 @@ impl World {
         if !r.bytes.is_empty() {
             return Err(Error::BadSave("something follows after its end"));
         }
-        let mut values = slots.iter().flat_map(|slot| &slot.entity);
-        if !values.all(|entity| {
-            entity.values.iter().all(|value| match value {
-                Value::Entity(Some(id)) => was_given(&slots, *id),
-                _ => true,
-            })
-        }) {
+        let entities = slots.iter().flat_map(|slot| &slot.entity);
+        let mut named = entities.flat_map(|entity| {
+            let values = entity.values.iter().filter_map(|value| match value {
+                Value::Entity(id) => *id,
+                _ => None,
+            });
+            let hits = entity.flight_news.hits.iter();
+            values.chain(hits.filter_map(|hit| hit.entity))
+        });
+        let told = messages.iter().flat_map(Message::values);
+        let mut told = told.filter_map(|value| match value {
+            Detail::Value(Value::Entity(id)) => *id,
+            _ => None,
+        });
+        let mut owners = flying.iter().filter_map(|flying| flying.launch.owner);
+        let was_given = |id| was_given(&slots, id);
+        if !named.all(was_given) || !told.all(was_given) || !owners.all(was_given) {
             return Err(Error::BadSave("it refers to an entity that never existed"));
         }
 
@@ -304,8 +312,10 @@ impl World {
         self.random = random;
         self.music = music;
         self.screens.0 = screen_of(None, texts);
-        self.player_hits.count = hits.len() as u64;
-        self.player_hits.last = hits.into();
+        self.messages = Messages {
+            count: messages.len() as u64,
+            last: messages.into(),
+        };
         self.slots = slots;
         self.free = free;
         self.by_order = by_order;
@@ -376,44 +386,37 @@ impl World {
         entity.noticed.arrival = r.option(Reader::motion)?;
         entity.noticed.touching = r.present()?;
         entity.noticed.riding = r.present()?;
-        entity.shots = r.list(|r| Ok((r.player()?, r.damage()?)))?;
-        if entity.shots.len() > MAX_SHOOTERS {
-            return Err(Error::BadSave("an entity was hit by too many players"));
-        }
+        let too_many = Error::BadSave("an entity was struck by too many players");
+        let strike = |r: &mut Reader| Ok((r.player()?, r.strength()?));
+        entity.strikes = r.short_list(MAX_STRIKERS, too_many, strike)?;
         // Until the caller turns it around.
-        entity.hits_heard = r.u64()?;
+        entity.messages_heard = r.u32()?.into();
         entity.blow = Blow {
-            damage: r.f32()?,
+            strength: r.f32()?,
             push: r.vec3()?,
         };
-        if !(entity.blow.damage >= 0.0 && entity.blow.push.length() <= 1.01 * MAX_PUSH) {
-            return Err(Error::BadSave("what hit an entity is wrong"));
+        if !(entity.blow.strength >= 0.0 && entity.blow.push.length() <= 1.01 * MAX_PUSH) {
+            return Err(Error::BadSave("what struck an entity is wrong"));
         }
         entity.body = r.option(|r| self.read_body(r))?;
+        entity.flight_news = read_flight_news(r)?;
         Ok(entity)
     }
 
     /// `now` is the tick of the save.
     fn read_flying(&self, r: &mut Reader, now: u32) -> Result<Flying, Error> {
         const WRONG: Error = Error::BadSave("something that flies is wrong");
-        let flying = Flying {
+        let mut flying = Flying {
             id: ProjectileId(r.u32()?),
             launch: Projectile {
                 model: Item::new(r.text()?).map_err(|_| WRONG)?,
                 position: r.vec3()?,
                 velocity: r.vec3()?,
                 by: r.player()?,
+                owner: None,
                 falls: r.bool()?,
                 bounces: r.bool()?,
-                damage: r.f32()?,
-                explosion: r.option(|r| {
-                    Ok(Explosion {
-                        after_ticks: r.option(Reader::u32)?,
-                        radius: r.f32()?,
-                        damage: r.f32()?,
-                        sound: r.option(|r| Ok(r.text()?.into()))?,
-                    })
-                })?,
+                after_ticks: r.option(Reader::u32)?,
             },
             path: Path {
                 from: r.vec3()?,
@@ -425,6 +428,7 @@ impl World {
             since: r.u32()?,
             rests: r.bool()?,
         };
+        flying.launch.owner = r.entity()?;
         flying.launch.check().map_err(|_| WRONG)?;
         let path = &flying.path;
         // The time is limited too, so no place gets out of the reach of numbers.
@@ -452,6 +456,29 @@ impl World {
             ..*self.body(id)?
         })
     }
+}
+
+fn read_flight_news(r: &mut Reader) -> Result<FlightNews, Error> {
+    const WRONG: Error = Error::BadSave("what flew for an entity is wrong");
+    let hits = r.short_list(MAX_WAITING, WRONG, |r| {
+        Ok(FlightHit {
+            flight: ProjectileId(r.u32()?),
+            place: r.vec3()?,
+            entity: r.entity()?,
+            player: r.player()?,
+        })
+    })?;
+    let end = |r: &mut Reader| Ok((ProjectileId(r.u32()?), r.vec3()?));
+    let ends = r.short_list(MAX_WAITING, WRONG, end)?;
+    let ended = ends.iter().map(|(_, place)| *place);
+    let mut places = hits.iter().map(|hit| hit.place).chain(ended);
+    if !places.all(is_in_map) {
+        return Err(WRONG);
+    }
+    Ok(FlightNews {
+        hits: hits.into(),
+        ends: ends.into(),
+    })
 }
 
 /// Whether an entity has this id or had it once, so that no later one gets it.
@@ -570,9 +597,36 @@ impl Writer {
             }
             Value::Entity(id) => {
                 self.bytes.push(4);
-                self.option(*id, |w, id| w.u64(id.to_bits()));
+                self.entity(*id);
             }
         }
+    }
+    /// Without an id that nobody had: it could belong to a later entity, and `restore`
+    /// refuses it.
+    fn value_in(&mut self, value: &Value, slots: &[Slot]) {
+        match value {
+            Value::Entity(Some(id)) if !was_given(slots, *id) => self.value(&Value::Entity(None)),
+            value => self.value(value),
+        }
+    }
+    fn message(&mut self, message: &Message, slots: &[Slot]) {
+        self.text(message.name());
+        self.count(message.values().len());
+        for value in message.values() {
+            match value {
+                Detail::Value(value) => {
+                    self.bool(false);
+                    self.value_in(value, slots);
+                }
+                Detail::Player(player) => {
+                    self.bool(true);
+                    self.player(Some(*player));
+                }
+            }
+        }
+    }
+    fn entity(&mut self, id: Option<EntityId>) {
+        self.option(id, |w, id| w.u64(id.to_bits()));
     }
     fn motion(&mut self, motion: Motion) {
         self.vec3(motion.end());
@@ -591,13 +645,7 @@ impl Writer {
         self.player(launch.by);
         self.bool(launch.falls);
         self.bool(launch.bounces);
-        self.f32(launch.damage);
-        self.option(launch.explosion.as_ref(), |w, explosion| {
-            w.option(explosion.after_ticks, Self::u32);
-            w.f32(explosion.radius);
-            w.f32(explosion.damage);
-            w.option(explosion.sound.as_deref(), Self::text);
-        });
+        self.option(launch.after_ticks, Self::u32);
         let path = &flying.path;
         self.vec3(path.from);
         self.vec3(path.velocity);
@@ -683,12 +731,12 @@ impl<'a> Reader<'a> {
         }
         Ok(texts)
     }
-    fn damage(&mut self) -> Result<f32, Error> {
-        let damage = self.f32()?;
-        let is_right = damage >= 0.0 && damage.is_finite();
+    fn strength(&mut self) -> Result<f32, Error> {
+        let strength = self.f32()?;
+        let is_right = strength >= 0.0 && strength.is_finite();
         is_right
-            .then_some(damage)
-            .ok_or(Error::BadSave("the damage of a hit is wrong"))
+            .then_some(strength)
+            .ok_or(Error::BadSave("the strength of a blow is wrong"))
     }
     fn f32(&mut self) -> Result<f32, Error> {
         Ok(f32::from_le_bytes(self.array()?))
@@ -709,15 +757,43 @@ impl<'a> Reader<'a> {
     ) -> Result<Vec<T>, Error> {
         (0..self.u32()?).map(|_| read(self)).collect()
     }
+    /// The same, but it refuses more than `most` before they take far more memory than
+    /// the save.
+    fn short_list<T>(
+        &mut self,
+        most: usize,
+        too_many: Error,
+        mut read: impl FnMut(&mut Self) -> Result<T, Error>,
+    ) -> Result<Vec<T>, Error> {
+        let count = self.u32()?;
+        if count as usize > most {
+            return Err(too_many);
+        }
+        (0..count).map(|_| read(self)).collect()
+    }
     fn value(&mut self) -> Result<Value, Error> {
         Ok(match self.array()? {
             [0] => Value::Bool(self.bool()?),
             [1] => Value::Number(f64::from_bits(self.u64()?)),
             [2] => self.text()?.into(),
             [3] => Value::Vector(self.vec3()?),
-            [4] => Value::Entity(self.option(|r| Ok(EntityId::from_bits(r.u64()?)))?),
+            [4] => Value::Entity(self.entity()?),
             _ => return Err(Error::BadSave("a value is of no known kind")),
         })
+    }
+    fn message(&mut self) -> Result<Message, Error> {
+        const WRONG: Error = Error::BadSave("a message is wrong");
+        let name = self.text()?;
+        let values = self.list(|r| {
+            Ok(match r.bool()? {
+                false => Detail::Value(r.value()?),
+                true => Detail::Player(r.player()?.ok_or(WRONG)?),
+            })
+        })?;
+        Message::new(name, values).map_err(|_| WRONG)
+    }
+    fn entity(&mut self) -> Result<Option<EntityId>, Error> {
+        self.option(|r| Ok(EntityId::from_bits(r.u64()?)))
     }
     fn motion(&mut self) -> Result<Motion, Error> {
         let to = self.vec3()?;

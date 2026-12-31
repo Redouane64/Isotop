@@ -14,8 +14,8 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music and
-//!                         Flights when there are any
+//!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
+//!                         Flights and Bursts when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -30,17 +30,17 @@ use crate::MAX_REWIND;
 use crate::gait::Stride;
 use animations::Act;
 use glam::Vec3;
+use item_scripts::{ItemState, MAX_VALUES, Turn};
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use weapons::{Event, Gun, Weapon};
 use world::{
-    Effect, EffectKind, Item, MAX_SOUNDS, Path, Projectile, ProjectileId, ScreenPlace, ScreenText,
+    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
     Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 20;
+pub const VERSION: u16 = 21;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -52,7 +52,7 @@ pub const MAX_NAME: usize = 64;
 pub const MAX_ACTIONS: usize = u16::BITS as usize;
 const MAX_ACTION_NAME: usize = 32;
 /// Movers in one snapshot. More would not fit beside a full server's players.
-pub const MAX_MOTIONS: usize = 8;
+pub const MAX_MOTIONS: usize = 7;
 /// Things in one snapshot that players carry.
 pub const MAX_CARRIED: usize = 8;
 /// Actions of players in one snapshot.
@@ -65,6 +65,8 @@ pub const MAX_PRESSES: usize = 4;
 pub const MAX_EFFECTS: usize = 5;
 /// Flights in one packet. A server sends several packets if there are more.
 pub const MAX_FLIGHTS: usize = 16;
+/// Bursts in one packet. A server sends several packets if there are more.
+pub const MAX_BURSTS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -137,8 +139,9 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         items: Vec<(u8, Item)>,
-        /// The name of this player's own weapon, and its `OwnGun::arming`.
-        weapon: Option<(String, u8)>,
+        /// [`OwnItem::taking`] for what this player holds now, whether it has a script or
+        /// not.
+        taking: u8,
     },
     /// What plays now. The one with the latest tick counts.
     Music {
@@ -151,6 +154,11 @@ pub enum ToClient {
     Flights {
         session: u64,
         flights: Vec<(ProjectileId, Flight)>,
+    },
+    /// What everyone sees burst, each in several packets too. At most [`MAX_BURSTS`].
+    Bursts {
+        session: u64,
+        bursts: Vec<ShownBurst>,
     },
     /// The game is over for this player.
     Bye {
@@ -231,56 +239,21 @@ pub struct Snapshot {
     /// The movers that players carry, and the `Other::id` of each player, or `YOU`.
     /// They are not in the way of anyone.
     pub carried: Vec<(u16, u8)>,
-    /// What some of the players did last, such as reloading. Who never did anything is
+    /// What some of the players did last, such as waving. Who never did anything is
     /// not sent, and more than fit take turns.
     pub doings: Vec<Doing>,
-    /// The weapon of this player, after `command`.
-    pub gun: Option<OwnGun>,
+    /// What this player holds, after `command`, if it has a script.
+    pub item: Option<OwnItem>,
 }
 
-/// What a client needs to know to go on with its own weapon as the server will.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OwnGun {
-    pub gun: Gun,
-    /// The last one that [`Gun::step`] got. See [`next_gun_tick`].
-    pub tick: u32,
-    /// The number of this player for [`weapons::directions`].
-    pub player: u8,
-    /// Differs from that of the weapon before, so that it is clear which name belongs
-    /// to this.
-    pub arming: u8,
-    /// The button that is held threw something, so it doesn't fire.
-    pub threw: bool,
-}
-
-impl OwnGun {
-    /// Goes on by one command, in this tick of the server. Whoever carries something
-    /// has no hand free.
-    pub fn step(
-        &mut self,
-        weapon: &Weapon,
-        now: u32,
-        command: &Command,
-        carries: bool,
-    ) -> Option<Event> {
-        self.tick = next_gun_tick(self.tick, now);
-        self.threw = command.fire && (self.threw || carries);
-        let fires = command.fire && !self.threw;
-        let reloads = command.reload && !carries;
-        self.gun.step(weapon, self.tick, fires, reloads)
-    }
-}
-
-/// How many ticks a weapon can catch up on. As many commands can run at once when
-/// packets come in bunches.
-const MAX_GUN_DELAY: u32 = 7;
-
-/// The tick for [`Gun::step`] with the next command of a player, after the one before
-/// and in this tick of the server. Every command takes a tick, as for whoever gives it,
-/// but the time of the server is the limit. So it doesn't help to send more commands.
-pub fn next_gun_tick(last: u32, now: u32) -> u32 {
-    let delay = now.wrapping_sub(last).saturating_sub(1);
-    now.wrapping_sub(delay.min(MAX_GUN_DELAY))
+/// What a client needs to know to go on with the script of its own item as the server
+/// will. Its name comes with [`ToClient::Items`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnItem {
+    pub state: ItemState,
+    /// Goes up whenever the player gets something into the hand, also the same again, or
+    /// has it taken away. After 255 comes 0. So it is clear which name belongs to this.
+    pub taking: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,6 +317,14 @@ pub struct Shown {
     pub effect: Effect,
 }
 
+/// A burst, with the tick at which it began. No other one has the same tick and number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShownBurst {
+    pub tick: u32,
+    pub number: u8,
+    pub burst: Burst,
+}
+
 /// What became of something that flies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Flight {
@@ -355,19 +336,7 @@ pub enum Flight {
         bounces: bool,
     },
     /// Nobody sees it any more, from this tick and this many 256ths of a tick on.
-    End {
-        tick: u32,
-        part: u8,
-        explosion: Option<Blast>,
-    },
-}
-
-/// How an explosion looks.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Blast {
-    pub place: Vec3,
-    /// How far it does damage, in metres.
-    pub radius: f32,
+    End { tick: u32, part: u8 },
 }
 
 /// Why a packet was not understood.
@@ -434,25 +403,30 @@ impl Writer {
             EffectKind::Message(text) => w.u8(2).text(text),
         }
     }
-    fn gun(self, own: Option<OwnGun>) -> Self {
-        let Some(OwnGun {
-            gun,
-            tick,
-            player,
-            arming,
-            threw,
-        }) = own
-        else {
+    /// The first byte has the number of values, and which other parts follow.
+    fn item(self, own: Option<OwnItem>) -> Self {
+        let Some(OwnItem { state, taking }) = own else {
             return self.u8(0);
         };
-        let flags = 1 | u8::from(gun.released) << 1 | u8::from(gun.reloaded.is_some()) << 2;
-        let flags = flags | u8::from(threw) << 3;
-        let w = self.u8(flags).u8(player).u8(arming).u32(tick);
-        let w = w.u16(gun.magazine).u16(gun.spare).u32(gun.ready);
-        match gun.reloaded {
-            Some(end) => w.u32(end),
-            None => w,
+        let last = state.values.iter().rposition(|v| v.to_bits() != 0);
+        let values = &state.values[..last.map_or(0, |last| last + 1)];
+        let Turn { up, left } = state.tilt;
+        let is_tilted = [up, left].iter().any(|v| v.to_bits() != 0);
+        let flags = ITEM | values.len() as u8;
+        let flags = flags | if is_tilted { ITEM_TILTED } else { 0 };
+        let flags = flags | if state.held != 0 { ITEM_HELD } else { 0 };
+        let flags = flags | if state.blocked != 0 { ITEM_BLOCKED } else { 0 };
+        let w = self.u8(flags).u8(taking).u32(state.start).u32(state.tick);
+        let mut w = values.iter().fold(w, |w, value| w.f32(*value));
+        if is_tilted {
+            w = w.f32(up).f32(left);
         }
+        for keys in [state.held, state.blocked] {
+            if keys != 0 {
+                w = w.u16(keys);
+            }
+        }
+        w
     }
     fn motion(self, motion: Motion) -> Self {
         let w = self.vec3(motion.end());
@@ -473,19 +447,15 @@ impl Writer {
                 let w = w.vec3(path.from).vec3(path.velocity).f32(path.fall);
                 w.text(model.name())
             }
-            Flight::End {
-                tick,
-                part,
-                explosion,
-            } => {
-                let w = w.u8(2 + u8::from(explosion.is_some()));
-                let w = w.u32(*tick).u8(*part);
-                match explosion {
-                    Some(blast) => w.vec3(blast.place).f32(blast.radius),
-                    None => w,
-                }
-            }
+            Flight::End { tick, part } => w.u8(2).u32(*tick).u8(*part),
         }
+    }
+    fn burst(self, shown: &ShownBurst) -> Self {
+        let burst = &shown.burst;
+        let mut w = self.u32(shown.tick).u8(shown.number);
+        w = w.vec3(burst.place()).f32(burst.size());
+        w.0.extend(burst.colors().as_flattened());
+        w
     }
 }
 
@@ -518,6 +488,11 @@ impl<'a> Reader<'a> {
         } else {
             Err(Invalid::Malformed)
         }
+    }
+    /// The number of a script, which may be larger.
+    fn finite(&mut self) -> Result<f32, Invalid> {
+        let v = f32::from_le_bytes(self.array()?);
+        v.is_finite().then_some(v).ok_or(Invalid::Malformed)
     }
     /// How fast to walk. The one value that is out of range is -128.
     fn speed(&mut self) -> Result<i8, Invalid> {
@@ -558,29 +533,34 @@ impl<'a> Reader<'a> {
         };
         effect.map_err(|_| Invalid::Malformed)
     }
-    fn gun(&mut self) -> Result<Option<OwnGun>, Invalid> {
-        let flags = self.flags(15)?;
-        if flags & 1 == 0 {
+    fn item(&mut self) -> Result<Option<OwnItem>, Invalid> {
+        let flags = self.u8()?;
+        if flags & ITEM == 0 {
             return match flags {
                 0 => Ok(None),
                 _ => Err(Invalid::Malformed),
             };
         }
-        let (player, arming, tick) = (self.u8()?, self.u8()?, self.u32()?);
-        let gun = Gun {
-            magazine: self.u16()?,
-            spare: self.u16()?,
-            ready: self.u32()?,
-            reloaded: (flags & 4 != 0).then(|| self.u32()).transpose()?,
-            released: flags & 2 != 0,
-        };
-        Ok(Some(OwnGun {
-            gun,
-            tick,
-            player,
-            arming,
-            threw: flags & 8 != 0,
-        }))
+        let count = usize::from(flags & ITEM_VALUES);
+        let mut state = ItemState::default();
+        let taking = self.u8()?;
+        (state.start, state.tick) = (self.u32()?, self.u32()?);
+        for value in state.values.get_mut(..count).ok_or(Invalid::Malformed)? {
+            *value = self.finite()?;
+        }
+        if flags & ITEM_TILTED != 0 {
+            (state.tilt.up, state.tilt.left) = (self.finite()?, self.finite()?);
+            if !state.tilt.is_possible() {
+                return Err(Invalid::Malformed);
+            }
+        }
+        if flags & ITEM_HELD != 0 {
+            state.held = self.u16()?;
+        }
+        if flags & ITEM_BLOCKED != 0 {
+            state.blocked = self.u16()?;
+        }
+        Ok(Some(OwnItem { state, taking }))
     }
     fn motion(&mut self) -> Result<Motion, Invalid> {
         let to = self.vec3()?;
@@ -593,7 +573,7 @@ impl<'a> Reader<'a> {
     }
     fn flight(&mut self) -> Result<(ProjectileId, Flight), Invalid> {
         let id = ProjectileId(self.u32()?);
-        let kind = self.flags(3)?;
+        let kind = self.count(2)?;
         let (tick, part) = (self.u32()?, self.u8()?);
         let flight = match kind {
             0 | 1 => Flight::Path {
@@ -607,22 +587,20 @@ impl<'a> Reader<'a> {
                 model: Item::new(self.text(Item::MAX_NAME)?).map_err(|_| Invalid::Malformed)?,
                 bounces: kind == 1,
             },
-            _ => {
-                let blast = |r: &mut Self| {
-                    let (place, radius) = (r.vec3()?, r.f32()?);
-                    let is_right = radius > 0.0 && radius <= Projectile::MAX_RADIUS;
-                    is_right
-                        .then_some(Blast { place, radius })
-                        .ok_or(Invalid::Malformed)
-                };
-                Flight::End {
-                    tick,
-                    part,
-                    explosion: (kind == 3).then(|| blast(self)).transpose()?,
-                }
-            }
+            _ => Flight::End { tick, part },
         };
         Ok((id, flight))
+    }
+    fn burst(&mut self) -> Result<ShownBurst, Invalid> {
+        let (tick, number) = (self.u32()?, self.u8()?);
+        let (place, size) = (self.vec3()?, self.f32()?);
+        let colors = [self.array()?, self.array()?, self.array()?];
+        let burst = Burst::new(place, size, &colors).map_err(|_| Invalid::Malformed)?;
+        Ok(ShownBurst {
+            tick,
+            number,
+            burst,
+        })
     }
     fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
         let v = self.u8()?;
@@ -655,6 +633,14 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The bits of the first byte of an item.
+const ITEM_VALUES: u8 = 15;
+const ITEM: u8 = 16;
+const ITEM_TILTED: u8 = 32;
+const ITEM_HELD: u8 = 64;
+const ITEM_BLOCKED: u8 = 128;
+const _: () = assert!(MAX_VALUES <= ITEM_VALUES as usize);
+
 /// No map has as many.
 const NO_MOVER: u16 = u16::MAX;
 
@@ -673,6 +659,7 @@ const TEXTS: u8 = 135;
 const ITEMS: u8 = 136;
 const MUSIC: u8 = 137;
 const FLIGHTS: u8 = 138;
+const BURSTS: u8 = 139;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -721,9 +708,7 @@ impl ToServer {
                             .u8(u8::from(c.jump)
                                 | u8::from(c.duck) << 1
                                 | u8::from(c.use_key) << 2
-                                | u8::from(c.fire) << 3
-                                | u8::from(c.reload) << 4
-                                | u8::from(given.actions != 0) << 5);
+                                | u8::from(given.actions != 0) << 3);
                         match given.actions {
                             0 => w,
                             actions => w.u16(actions),
@@ -771,7 +756,7 @@ impl ToServer {
                 for view in views {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(63)?;
+                    let flags = r.flags(15)?;
                     let command = Command {
                         forward,
                         side,
@@ -780,10 +765,8 @@ impl ToServer {
                         jump: flags & 1 != 0,
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
-                        fire: flags & 8 != 0,
-                        reload: flags & 16 != 0,
                     };
-                    let actions = match flags & 32 {
+                    let actions = match flags & 8 {
                         0 => 0,
                         _ => r.u16()?,
                     };
@@ -868,7 +851,7 @@ impl ToClient {
                     let Act { action, number } = doing.act;
                     w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
                 });
-                w.gun(snapshot.gun).0
+                w.item(snapshot.item).0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -904,12 +887,10 @@ impl ToClient {
                 session,
                 tick,
                 items,
-                weapon,
+                taking,
             } => {
                 let w = Writer::new(ITEMS).u64(*session).u32(*tick);
-                let (name, arming) = weapon.as_ref().map_or(("", 0), |(name, n)| (name, *n));
-                let w = w.text(name).u8(arming);
-                let w = w.u8(items.len() as u8);
+                let w = w.u8(*taking).u8(items.len() as u8);
                 let items = items.iter();
                 items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
             }
@@ -925,6 +906,10 @@ impl ToClient {
                 let w = Writer::new(FLIGHTS).u64(*session);
                 let w = w.u8(flights.len() as u8);
                 flights.iter().fold(w, Writer::flight).0
+            }
+            Self::Bursts { session, bursts } => {
+                let w = Writer::new(BURSTS).u64(*session).u8(bursts.len() as u8);
+                bursts.iter().fold(w, Writer::burst).0
             }
             Self::Bye { session, reason } => {
                 let reason = match reason {
@@ -1047,7 +1032,7 @@ impl ToClient {
                         usable,
                         carried,
                         doings,
-                        gun: r.gun()?,
+                        item: r.item()?,
                     },
                 }
             }
@@ -1105,13 +1090,7 @@ impl ToClient {
             }
             ITEMS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
-                let weapon = match (r.text(weapons::MAX_NAME)?, r.u8()?) {
-                    ("", 0) => None,
-                    (name, arming) if is_name(name, weapons::MAX_NAME) => {
-                        Some((name.into(), arming))
-                    }
-                    _ => return Err(Invalid::Malformed),
-                };
+                let taking = r.u8()?;
                 let count = r.count(MAX_PLAYERS)?;
                 let mut items = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -1122,7 +1101,7 @@ impl ToClient {
                     session,
                     tick,
                     items,
-                    weapon,
+                    taking,
                 }
             }
             MUSIC => Self::Music {
@@ -1138,6 +1117,12 @@ impl ToClient {
                 let count = r.count(MAX_FLIGHTS)?;
                 let flights = (0..count).map(|_| r.flight()).collect::<Result<_, _>>()?;
                 Self::Flights { session, flights }
+            }
+            BURSTS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_BURSTS)?;
+                let bursts = (0..count).map(|_| r.burst()).collect::<Result<_, _>>()?;
+                Self::Bursts { session, bursts }
             }
             SERVER_BYE => Self::Bye {
                 session: r.u64()?,
@@ -1175,8 +1160,6 @@ mod tests {
             jump: n.is_multiple_of(2),
             duck: n.is_multiple_of(3),
             use_key: n.is_multiple_of(5),
-            fire: n.is_multiple_of(7),
-            reload: n.is_multiple_of(4),
         }
     }
 
@@ -1253,19 +1236,7 @@ mod tests {
                             ago: 255,
                         })
                         .collect(),
-                    gun: Some(OwnGun {
-                        gun: Gun {
-                            magazine: 1000,
-                            spare: 9999,
-                            ready: 7,
-                            reloaded: Some(u32::MAX),
-                            released: true,
-                        },
-                        tick: 5,
-                        player: 31,
-                        arming: 255,
-                        threw: true,
-                    }),
+                    item: Some(own_item()),
                 },
             },
             ToClient::Sounds {
@@ -1293,13 +1264,13 @@ mod tests {
                 items: (0..MAX_PLAYERS as u8)
                     .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
                     .collect(),
-                weapon: Some(("w".repeat(weapons::MAX_NAME), 255)),
+                taking: 255,
             },
             ToClient::Items {
                 session: 1,
                 tick: 7,
                 items: Vec::new(),
-                weapon: None,
+                taking: 0,
             },
             ToClient::Music {
                 session: 1,
@@ -1312,10 +1283,76 @@ mod tests {
                 track: None,
             },
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
-            flights(vec![end(None), end(Some(5.0))]),
+            flights(vec![Flight::End { tick: 7, part: 8 }]),
+            bursts(MAX_BURSTS as u8),
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
         ]
+    }
+
+    fn own_item() -> OwnItem {
+        OwnItem {
+            state: ItemState {
+                start: 7,
+                tick: u32::MAX,
+                values: [f32::MIN, 0.0, 0.1, f32::MAX, 5.0, 6.0, 7.0, 8.0],
+                tilt: Turn {
+                    up: -90.0,
+                    left: 90.0,
+                },
+                held: 0x8001,
+                blocked: 0x0102,
+            },
+            taking: 255,
+        }
+    }
+
+    fn write_item(item: Option<OwnItem>) -> Vec<u8> {
+        Writer(Vec::new()).item(item).0
+    }
+
+    #[test]
+    fn an_item_takes_no_more_room_than_it_needs() {
+        let size = |change: fn(&mut ItemState)| {
+            let mut state = ItemState::default();
+            change(&mut state);
+            let item = Some(OwnItem { state, taking: 3 });
+            let bytes = write_item(item);
+            let mut reader = Reader(&bytes);
+            assert_eq!(reader.item(), Ok(item));
+            reader.end(()).unwrap();
+            bytes.len()
+        };
+        assert_eq!(write_item(None), [0]);
+        let least = size(|_| {});
+        assert_eq!(least, 10);
+        assert_eq!(size(|s| s.values[1] = 2.0), least + 8);
+        assert_eq!(size(|s| s.values[7] = 2.0), least + 32);
+        assert_eq!(size(|s| s.tilt.left = 2.0), least + 8);
+        assert_eq!(size(|s| s.held = 1), least + 2);
+        assert_eq!(size(|s| s.blocked = 1), least + 2);
+    }
+
+    #[test]
+    fn items_that_no_server_can_have_are_refused() {
+        let good = write_item(Some(own_item()));
+        let read = |bytes: &[u8]| Reader(bytes).item();
+        assert!(read(&good).is_ok());
+        // After the flags, the number and two ticks come 8 values and the tilt.
+        for (at, bad) in [
+            (10, f32::NAN),
+            (38, f32::INFINITY),
+            (42, f32::NAN),
+            (46, 91.0),
+        ] {
+            let mut bytes = good.clone();
+            bytes[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+            assert!(read(&bytes).is_err(), "{bad} at {at}");
+        }
+        for flags in [1, ITEM_HELD, ITEM | 9] {
+            let bytes = [&[flags], &good[1..], &good[1..]].concat();
+            assert!(read(&bytes).is_err(), "{flags}");
+        }
     }
 
     fn bye(reason: Farewell) -> ToClient {
@@ -1345,13 +1382,35 @@ mod tests {
         }
     }
 
-    fn end(radius: Option<f32>) -> Flight {
-        let place = Vec3::new(1.0, -2.0, 3.0);
-        Flight::End {
+    fn bursts(count: u8) -> ToClient {
+        let colors = [[255, 0, 7], [1, 2, 3], [0; 3]];
+        let burst = Burst::new(Vec3::new(1.0, -2.0, 3.0), 5.0, &colors).unwrap();
+        let shown = |number| ShownBurst {
             tick: 7,
-            part: 8,
-            explosion: radius.map(|radius| Blast { place, radius }),
+            number,
+            burst,
+        };
+        ToClient::Bursts {
+            session: 1,
+            bursts: (0..count).map(shown).collect(),
         }
+    }
+
+    #[test]
+    fn bursts_that_no_server_can_show_are_refused() {
+        // After the start of a packet, the session, the count, the tick and the number
+        // come the place and the size.
+        let place = 5 + 8 + 1 + 4 + 1;
+        for (at, bad) in [f32::NAN, 0.0, -1.0, 51.0]
+            .map(|size| (place + 12, size))
+            .into_iter()
+            .chain([(place, f32::NAN), (place, 1e9)])
+        {
+            let mut packet = bursts(1).encode();
+            packet[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+            assert!(ToClient::decode(&packet).is_err(), "{bad} at {at}");
+        }
+        assert!(ToClient::decode(&bursts(MAX_BURSTS as u8 + 1).encode()).is_err());
     }
 
     fn flights(flights: Vec<Flight>) -> ToClient {
@@ -1364,9 +1423,6 @@ mod tests {
     #[test]
     fn flights_that_no_server_can_tell_are_refused() {
         let decode = |flight| ToClient::decode(&flights(vec![flight]).encode());
-        for radius in [f32::NAN, 0.0, -1.0, 51.0] {
-            assert!(decode(end(Some(radius))).is_err(), "{radius}");
-        }
         for bad in [f32::NAN, f32::INFINITY, 1e9] {
             let Flight::Path {
                 path,
@@ -1529,24 +1585,15 @@ mod tests {
     fn packets_survive_the_trip_and_fit() {
         for message in to_server() {
             let packet = message.encode();
-            assert!(packet.len() <= MAX_PACKET);
+            let size = packet.len();
+            assert!(size <= MAX_PACKET, "{size} bytes: {message:?}");
             assert_eq!(ToServer::decode(&packet), Ok(message));
         }
         for message in to_client() {
             let packet = message.encode();
-            assert!(packet.len() <= MAX_PACKET);
+            let size = packet.len();
+            assert!(size <= MAX_PACKET, "{size} bytes: {message:?}");
             assert_eq!(ToClient::decode(&packet), Ok(message));
-        }
-    }
-
-    #[test]
-    fn a_weapon_never_gets_more_time_than_the_server_has() {
-        // A command in every tick, several at once, and a bunch after a while.
-        for (last, now, next) in [(9, 10, 10), (10, 10, 10), (0, 7, 1), (0, 9, 2), (0, 99, 92)] {
-            assert_eq!(next_gun_tick(last, now), next, "{last} {now}");
-            // Also when the numbers start again.
-            let [last, now, next] = [last, now, next].map(|tick: u32| tick.wrapping_sub(5));
-            assert_eq!(next_gun_tick(last, now), next);
         }
     }
 

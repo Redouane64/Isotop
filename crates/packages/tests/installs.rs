@@ -273,6 +273,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     temp.write("game/isotope.toml", own);
     for (name, content) in [
         ("scripts/a.script", "own"),
+        ("item-scripts/torch.script", "torch"),
         ("fonts/interface.ttf", "font"),
         ("settings.toml", "choices"),
         ("LICENSE.txt", "Do what you like."),
@@ -307,6 +308,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
         "derived/a.asset",
         "fonts/interface.ttf",
         "isotope.toml",
+        "item-scripts/torch.script",
         "maps/start.map",
         "packages/wood.package",
         "pictures/icon.png",
@@ -346,6 +348,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     }));
     let project = opened.project(&[]).unwrap();
     assert_eq!(read(&project, "scripts/b.script"), "theirs");
+    assert_eq!(read(&project, "item-scripts/torch.script"), "torch");
     let song = Name::new("music/song.ogg").unwrap();
     assert_eq!(
         project.files().read(&song, 1000),

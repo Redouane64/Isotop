@@ -149,13 +149,12 @@ shot --folder test-level --output view-script.png --moves '[
     { "seconds": 0.5 },
     { "seconds": 1.1, "forward": 1, "facing": 0 }
 ]'
-# Takes the shotgun from the bunker to the range, and fires.
-shot --folder test-level --output weapon.png --moves '[
-    { "seconds": 0.1, "forward": 1, "facing": -90 },
-    { "seconds": 0.6, "facing": 197, "pitch": -8 },
+# Takes a grenade in the bunker, throws it into the yard, and waits until it bursts.
+shot --folder test-level --output weapon.png --start '{ "position": [-24.8, -4.1, 1.7], "facing": 180, "pitch": -8 }' --moves '[
+    { "seconds": 0.3 },
     { "seconds": 0.1, "use": true },
     { "seconds": 0.3 },
-    { "seconds": 0.5, "forward": 1, "facing": 90 },
+    { "seconds": 1.2, "forward": 1, "facing": 90, "pitch": 0 },
     { "seconds": 0.5 },
     { "seconds": 1.1, "forward": 1, "facing": 0 },
     { "seconds": 0.2 },
@@ -164,8 +163,9 @@ shot --folder test-level --output weapon.png --moves '[
     { "seconds": 1.0, "forward": 1, "facing": -15 },
     { "seconds": 1.6, "forward": 1, "facing": 35 },
     { "seconds": 0.55, "forward": 1, "facing": 20 },
-    { "seconds": 0.6, "facing": 183, "pitch": -4 },
-    { "seconds": 0.05, "fire": true }
+    { "seconds": 0.6, "facing": 209, "pitch": -7 },
+    { "seconds": 0.1, "actions": ["fire"] },
+    { "seconds": 3.23, "pitch": -3 }
 ]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[

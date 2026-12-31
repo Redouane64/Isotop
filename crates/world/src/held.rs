@@ -3,6 +3,7 @@
 
 use crate::sound::is_name;
 use crate::{PlayerId, World};
+use std::collections::BTreeSet;
 
 /// What a player holds in the hand: a model of the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,8 +32,9 @@ impl Item {
 
 impl World {
     /// Puts something into the hand of a player, instead of what was there, or takes
-    /// it away.
+    /// it away. The same item again counts as a new one.
     pub fn hold(&mut self, player: PlayerId, item: Option<Item>) {
+        self.holdings.insert(player);
         match item {
             Some(item) => self.held.insert(player, item),
             None => self.held.remove(&player),
@@ -41,6 +43,12 @@ impl World {
 
     pub fn held(&self, player: PlayerId) -> Option<&Item> {
         self.held.get(&player)
+    }
+
+    /// Who got something into the hand or had it taken away since the last step began.
+    /// What a player already holds when a saved game goes on doesn't count.
+    pub fn holdings(&self) -> &BTreeSet<PlayerId> {
+        &self.holdings
     }
 }
 

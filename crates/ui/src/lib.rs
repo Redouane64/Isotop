@@ -15,7 +15,7 @@
 //! let screen = ui.begin([1920, 1080], 1.5);
 //! let panel = screen.place(vec2(0.5, 1.0), vec2(200.0, 40.0));
 //! ui.fill(panel, [0, 0, 0, 160]);
-//! ui.text(panel.shrink(8.0), "Health 100", &TextStyle::default());
+//! ui.text(panel.shrink(8.0), "Score 100", &TextStyle::default());
 //! // `ui.finish(renderer)` returns what `render_api::Frame` needs.
 //! ```
 

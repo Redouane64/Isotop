@@ -1,184 +1,142 @@
-# Weapons
+# Build weapons for a game
 
-Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. Players have no health yet, so a [script](#hits) decides what a hit does.
+The engine knows no weapons. It has no ammunition, no damage and no health, and a game without them has nothing to turn off. A game that wants weapons builds them from general tools: [item scripts](item-scripts.md), [scripts](scripts.md) and [view scripts](view-scripts.md).
 
-![A shot with the shotgun breaks glass and a crate](screenshots/weapon.png)
+`examples/test-level` does this with a pistol, a shotgun, a crowbar and grenades. This guide shows how they work, how to copy them into your project, and how to change them.
 
-A weapon is a text file in the folder `weapons` of a [project](projects.md). This is a complete one, `weapons/pistol.toml`:
+![A grenade bursts in the yard of the test level](screenshots/weapon.png)
 
-    kind = "bullets"
-    model = "pistol"               # models/pistol.glb
-    damage = 8
-    range = 80
-    spread = 1
-    seconds_between_shots = 0.3
-    magazine = 17
-    spare = 34
-    max_spare = 120
-    reload_seconds = 1.5
+To try them, start the test level with `isotope-game --project examples/test-level`. They hang on the wall of the bunker, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range, with a target that tells the damage of each hit.
 
-    [sounds]
-    fire = "pistol-shot"           # sounds/pistol-shot.wav
-    empty = "click"
-    reload = "pistol-reload"
+## The parts
 
-    [actions]
-    fire = "fire"
-    reload = "reload"
-
-## Settings
-
-Only `kind` and `model` are required. A setting that does nothing for the kind of the weapon is a mistake, and so is one that this page does not name.
-
-| Setting | Kinds | Value | Without it |
-|---|---|---|---|
-| `kind` | | What it does, as below | |
-| `model` | All | Name of the model in the hand, without its folder and ending | |
-| `damage` | All | What each hit does, from 0 to 1000. Each pellet counts on its own, and an explosion has its own damage. | 10 for bullets and melee, otherwise 0 |
-| `seconds_between_shots` | All | From 0.05 to 10 | 0.5 |
-| `automatic` | All | Whether it goes on firing while the button is held | `false` |
-| `range` | Bullets, melee | How far it reaches in metres, from 0.1 to 1000 | 100 for bullets, 1 for melee |
-| `pellets` | Bullets | How many fly at once, from 1 to 32 | 1 |
-| `spread` | Bullets | How far a pellet can be off, in degrees to each side, from 0 to 45 | 0 |
-| `speed` | Projectile, thrown | In metres a second, from 0.1 to 200 | 30 for a projectile, 12 for thrown |
-| `bounces` | Projectile, thrown | Whether it bounces off what it hits | `false` |
-| `magazine` | All but melee | Shots until it must be reloaded, from 1 to 1000. It is full at the start. | 10 |
-| `spare` | All but melee | Further shots at the start, from 0 to 9999 | 0 |
-| `max_spare` | All but melee | The most further shots a player can carry, from 0 to 9999 | As many as `spare` |
-| `reload_seconds` | All but melee | From 0.1 to 20 | 1.5 |
-
-| Kind | Meaning |
+| File | What it does |
 |---|---|
-| `"bullets"` | Hits at once, along a line |
-| `"melee"` | Hits what is close, and needs no ammunition |
-| `"projectile"` | Fires something that flies |
-| `"thrown"` | Is thrown by hand |
+| `item-scripts/pistol.luau`, `shotgun.luau`, `crowbar.luau`, `grenade.luau` | What the keys do with the weapon in the hand: its pace, its magazine, its sounds and how it moves |
+| `scripts/weapons.luau` | What a shot, a blow or a grenade does in the world |
+| `scripts/rack.luau` | Gives a player an item, and takes it back |
+| `scripts/target.luau` | Shows how much damage a player did |
+| `view-scripts/ammunition.luau` | Shows how many shots are left |
 
-A projectile or something thrown can have `[explosion]`:
+A shot goes through them like this:
 
-| Setting | Value | Without it |
-|---|---|---|
-| `after` | Seconds until it explodes, from 0.1 to 60. It also explodes when it hits something, unless it bounces. | Only a hit sets it off, so it can't bounce |
-| `sound` | The [sound](assets.md) that it makes | None |
-| `radius` | How far the explosion reaches in metres, from 0.1 to 50 | Required |
-| `damage` | What it does in its middle, from 0 to 1000 | Required |
+1. A player who holds the pistol presses the key of the action `fire`. `step` in `pistol.luau` sees that with `pressed`.
+2. If the pistol is ready and has a shot left, `step` counts it with `set`. `play_sound`, `kick` and `act` let everyone notice it.
+3. `step` says `tell("shot", 8, 80, 1, 1)`.
+4. On the server, `weapons.luau` hears this in `told`. It follows the line of the shot with [`player_trace`](script-functions.md#player_trace), which finds what the player aimed at, [also with a slow connection](multiplayer-security.md#where-a-player-saw-the-others).
+5. If the line hits an entity, `weapons.luau` gives it a blow with [`strike`](script-functions.md#strike). A [`breakable`](maps.md#things-that-break) breaks, a [`pushable`](maps.md#things-to-push-and-carry) moves, and any script can react with `struck`.
+6. If it hits a player, `weapons.luau` says `tell("damage", ...)`. That does nothing by itself. A script that keeps the health of players can listen to it.
+7. In the player's own game, `ammunition.luau` reads the new number with [`own_state`](view-functions.md#own_state).
 
-Something in the file must do damage.
+Steps 1 to 3 also run in the game of the player, without waiting for the server. So they hear and see their shot at once. Only the server decides what it hits.
 
-| Setting | Name of |
+The names `fire`, `shot` and `damage` mean nothing to the engine. You can choose others, as long as your files agree.
+
+A grenade says `tell("throw")` instead. `weapons.luau` lets it fly with [`launch`](script-functions.md#launch) and hears of its end in `flight_ended`. Then it makes the explosion from [`burst`](script-functions.md#burst), `shake_screen`, `flash_screen` and `play_sound`. [`reach`](script-functions.md#reach) finds who and what is near and not behind a wall.
+
+## Copy them into your project
+
+Copy these files from `examples/test-level` into the same folders of your project:
+
+- All of `item-scripts`
+- `scripts/weapons.luau`, `scripts/rack.luau` and, if you like, `scripts/target.luau`
+- `view-scripts/ammunition.luau`
+- From `models`: `pistol.glb`, `shotgun.glb`, `crowbar.glb` and `grenade.glb`, and the file `.item.toml` beside each, which [says where it is in first person](models.md#things-to-hold)
+- From `sounds`: `pistol-shot.wav`, `pistol-reload.wav`, `shotgun-shot.wav`, `shotgun-reload.wav`, `swing.wav`, `throw.wav`, `click.wav` and `explosion.wav`
+
+For the arms of the players, also copy `player.glb`, `player.animations.toml` and `player.hitboxes.toml` from `models`, with the four footsteps from `sounds`. If you have a model of your own, name the actions `fire`, `reload`, `swing` and `throw` in [its file about the animations](models.md#a-file-about-the-animations). Without them, the weapons work, but the arms stay still.
+
+Then name the two actions in [the controls](controls.md) of your project. If it has no such file yet, begin one with [the keys of the engine](controls.md#the-keys-of-the-engine), and name it in `isotope.toml`:
+
+```toml
+[fire]
+label = "Fire"
+keys = ["mouse left", "controller right trigger"]
+
+[reload]
+label = "Reload"
+keys = ["R", "controller north"]
+```
+
+No key can belong to two actions, and `throw` has the left mouse button in the keys of the engine. Give it another key. Or leave it out, and write `throw_action fire` for the [things that players carry](maps.md#things-to-push-and-carry): then the same button throws them, and no weapon fires with that press.
+
+Last, put this into your map. The entity `weapons` needs no shapes. Put only one into a map, because with two of them every shot counts twice:
+
+```text
+entity weapons  name weapons
+entity rack  name pistol-rack  item pistol
+box min 2 -0.4 1  max 2.1 0.4 1.5  texture metal  entity pistol-rack
+```
+
+`isotope-editor compile-map --folder my-game` and `check-project` find mistakes in all of this before you play. A map without the entity `weapons` has weapons that only make noise.
+
+## Change them
+
+Each weapon has its numbers at the top of its file. A second has 60 steps:
+
+| In `pistol.luau` | Meaning |
 |---|---|
-| `fire`, `empty` and `reload` in `[sounds]` | A [sound](assets.md#sounds), without its folder and ending. Without one, it is silent. |
-| `fire` and `reload` in `[actions]` | An action from [the file about the animations](models.md#a-file-about-the-animations) of the player. Without one, the player does not move. |
+| `SIZE` | Shots in a full magazine |
+| `PACE` | Steps between two shots |
+| `RELOAD` | Steps that a reload takes |
+| `state("spare", 34)` | Shots that a player has besides, at the start |
+| `tell("shot", 8, 80, 1, 1)` | The damage of a hit, how far it gets in metres, how far off it can be in degrees, and how many pellets there are |
 
-A melee weapon has only `fire`. Names have up to 32 small letters, digits, `-` and `_`.
+The shotgun is the same file with other numbers: 8 pellets with 5 damage each, up to 5 degrees off. The crowbar is a shot that gets 1.2 metres far. The speed of a grenade, the time until it explodes and what the explosion does are at the top of `weapons.luau`.
 
-## Give players a weapon
-
-Nobody has a weapon until a [script](scripts.md) gives them one. This is one to pick up, `scripts/gun.luau`:
+**A new weapon** is a copy of one of these files with a new name. `item-scripts/rifle.luau` belongs to the item `rifle`, with the model `models/rifle.glb`. For one that goes on shooting while the key is held, ask `held` as the crowbar does:
 
 ```luau
-entity_type("gun", "A weapon that players take by touching it")
+	local shoots = held("fire") and now >= get("ready")
+```
+
+**Another way to get one:** a script gives a player a weapon with [`player_hold`](script-functions.md#player_hold). This is one to pick up, `scripts/pickup.luau`:
+
+```luau
+entity_type("pickup", "An item that players take by touching it")
 needs_shapes()
-property("weapon", "pistol", "The file in the folder weapons, without its ending")
+property("item", "pistol", "The item that they get")
 
 function touched(self, player)
-	player_arm(player, get(self, "weapon"))
+	player_hold(player, get(self, "item"))
 	remove(self)
 end
 ```
 
-A player has one weapon at a time. [`player_arm`](script-functions.md#player_arm) replaces the one from before, and its ammunition is gone. The new one is full and can fire at once, so a script that hands out weapons without a limit also hands out ammunition without a limit. The server reads the files when it starts. One with a mistake is left out. The log says why, and so does `isotope-editor compile-map`.
+A player holds one thing at a time. The weapon always begins with its first numbers, so whoever takes another pistol has a full one. In a [saved game](saves.md) and on the next map, players keep the weapon and its shots.
 
-While players carry something, they can't fire or reload. The left mouse button throws it.
+**Another kind of shot** is a message that `weapons.luau` doesn't know yet. Let the item script `tell` it, with up to 8 values, and add it to `told`. A rocket is a `launch` that does not bounce and has no time: then `flight_ended` comes with its first hit. A tool that pulls things closer is a `player_trace` and a `strike` with a push towards the player.
 
-## Ammunition on the screen
+**Chance** belongs in `weapons.luau`, as in `scatter` there. The item script runs in two places, and `math.random` would give each of them [another number](item-scripts.md#what-it-remembers).
 
-The bottom right of the screen shows what is in the magazine and the spare, such as "12 / 36". It is darker during a reload. A melee weapon shows nothing.
+**The display** is an ordinary [view script](view-scripts.md). Change it, or leave it out. It shows any item that keeps a number `magazine`, and nothing for others.
 
-A [text of a script](scripts.md#players) at the bottom right moves up to make room.
+## Health
 
-## Hits
+What damage does to a player is up to the game. This script counts down from 100 and takes the weapon away at 0. Save it as `scripts/health.luau`, and add `entity health  name health` to the map:
 
-- A shot hits the first thing in its way: a player, or shapes of the map. What players see is what counts, [also with a slow connection](multiplayer-security.md#shots-at-what-a-player-saw).
-- A [`breakable`](maps.md#things-that-break) breaks when it is hit, unless it has `shot false`.
-- [Functions of scripts](scripts.md#your-first-script) hear of the rest: `shot` when a weapon hits shapes of the entity, and `player_hit` when one hits a player.
-- A shot is heard up to 80 metres away, and a click or a reload up to 15.
-- Players hear their own weapon and begin its action with the click, however slow the connection is. For that, their copy of the project needs the file of the weapon. Without it, they wait for the server, which always decides what a shot hits.
+```luau
+entity_type("health", "Counts the health of the players")
 
-## Examples
+local FULL = 100
+local health = {}
 
-`examples/test-level/weapons` has these weapons and the pistol from above, with models, sounds and actions. They hang in the bunker of its map, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range to try them, with a target that tells the damage of each hit.
+function told(self, message, victim, shooter, damage, part)
+	if message ~= "damage" or not victim or not is_playing(victim) then
+		return
+	end
+	if part == "head" then
+		damage *= 3
+	end
+	local left = (health[victim] or FULL) - damage
+	if left <= 0 then
+		left = FULL
+		player_hold(victim)
+		show_message("You are out. Get a new weapon.", 4, victim)
+	end
+	health[victim] = left
+	show_text("bottom left", `Health {math.ceil(left)}`, victim)
+end
+```
 
-A shotgun:
-
-    kind = "bullets"
-    model = "shotgun"
-    damage = 5
-    range = 40
-    pellets = 8
-    spread = 5
-    seconds_between_shots = 0.9
-    magazine = 8
-    spare = 16
-    max_spare = 64
-    reload_seconds = 2.5
-    sounds.fire = "shotgun-shot"
-
-A crowbar, which goes on swinging:
-
-    kind = "melee"
-    model = "crowbar"
-    damage = 20
-    range = 1.2
-    seconds_between_shots = 0.4
-    automatic = true
-    actions.fire = "swing"
-
-A grenade that explodes after 3 seconds. The player has 5 and never reloads:
-
-    kind = "thrown"
-    model = "grenade"
-    speed = 14
-    bounces = true
-    seconds_between_shots = 1
-    magazine = 5
-    actions.fire = "throw"
-
-    [explosion]
-    sound = "explosion"
-    after = 3
-    radius = 5
-    damage = 100
-
-## The rules of firing
-
-- The game counts time in steps of 1/60 of a second, so it rounds all seconds to those.
-- A weapon that is not automatic fires once for each press of the button. A press that comes a little too early counts as soon as the weapon can fire, if the button is still held.
-- Firing an empty weapon reloads it if there is spare ammunition. Otherwise it clicks.
-- Nothing stops a reload, and firing does nothing until it ends. What was left in the magazine is kept.
-
-## Things that fly
-
-Grenades and rockets fly from place to place, so the server moves them and everyone sees them. The kinds `projectile` and `thrown` launch them, and so can a script, with [`launch`](script-functions.md#launch).
-
-- A thing flies with its front ahead, or tumbles if it bounces. The model is one from the folder `models`, without a skeleton, and gets the light of the place where it is. For hits, it is a box of 10 centimetres, whatever the model looks like.
-- It hits walls, everything in the map that has shapes, and players. It passes through whoever launched it for the first quarter of a second. Later, they can be hit too.
-- One that bounces loses speed each time until it lies on the floor. A lift takes it along, and it falls when what it lies on is gone.
-- Water does not slow it down.
-- It disappears outside the map, after a minute, or when 64 newer ones fly.
-- A saved game keeps it, but not who launched it.
-- If hundreds of things are near explosions in one step, only the nearest are hit.
-
-An explosion does all of its damage in its middle and less the further away something is, until nothing is left at its radius. Whoever and whatever is behind a wall is safe. It pushes players and `pushable` things away, and breaks a `breakable`, which any other damage does too, unless its `shot` is false. Players near it see a flash and feel it shake, up to 4 times as far as its radius. Its sound is heard up to 100 metres away.
-
-Players have no health yet, so damage does nothing to them but push.
-
-## For programs
-
-The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a weapon that a player has, and `Gun::step` moves it on by one tick. `directions` says where the pellets of a shot fly, from the tick and the number of the player. Server and client get the same results from the same input on every system.
-
-A client uses this to go on with the player's own weapon without waiting for the server. `OwnGun::step` in `game_shared::protocol` goes on by one command, on both sides. With every snapshot, the client starts from the state that the server sent, and runs the commands that the server has not confirmed again. `Session::gun` has the result. The server says which command of the player caused a sound, so that the client can leave out what it has already played. If the server decided something else, the player hears that too, when the client learns of it.
-
-`World::launch` in the crate `world` lets a `Projectile` fly. After each step, `World::hits` lists who and what was hit, how much damage it was, and who launched it. The logic of an entity gets its own with `World::take_blow`, and `World::strike` and `World::strike_player` are for anything else that hits something.
-
-A server does not send where things are, but the path of each from its last bounce on: `world::Path`. Clients calculate the rest. They show it a tenth of a second late, as they do with other players, so that they know of most bounces before they show them.
+`shooter` is nothing if whoever threw a grenade has left. Another game can count points here, freeze the player for a while, or not listen to `damage` at all.

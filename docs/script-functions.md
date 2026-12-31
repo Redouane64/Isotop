@@ -40,11 +40,31 @@ function used(self)
 end
 ```
 
+## burst
+
+`burst(place, size, colors?)`
+
+Shows glowing pieces that fly apart from a place and shrink, for less than a second. Everyone sees them, but they touch nothing and make no sound. 64 can be seen at once.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | vector | Where in the world it begins |
+| `size` | number | How far the pieces fly, in metres, up to 50 |
+| `colors` | list of vectors, optional | 1 to 3, from the hottest in the middle to the coldest: red, green and blue from 0 to 255. From light yellow to dark red unless given |
+
+```luau
+function used(self)
+	-- Fireworks: one as usual, and a green one above.
+	burst(place(self), 2)
+	burst(place(self) + vector.create(0, 0, 3), 4, { vector.create(200, 255, 200), vector.create(0, 90, 0) })
+end
+```
+
 ## change_map
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold, their weapon, and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -351,32 +371,42 @@ end
 
 ## launch
 
-`launch(model, from, speed, damage, radius?, seconds?, bounces?, falls?, sound?, player?)`
+`launch(model, from, speed, seconds?, bounces?, falls?, player?, owner?) -> flight`
 
-Lets something fly, such as a grenade or a rocket. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. 64 can fly at once, and then the oldest disappears.
+Lets something fly, such as a ball or a paper plane. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. What it does besides is up to its owner. 64 can fly at once, and then the oldest ends.
 
 | Input | Value | Description |
 | --- | --- | --- |
-| `model` | text | `grenade` for the model `models/grenade.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies |
+| `model` | text | `ball` for the model `models/ball.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies |
 | `from` | vector | Where it starts, outside all shapes |
 | `speed` | vector | In metres per second, at most 200 in all |
-| `damage` | number | What it does to whatever it hits, or in the middle of its explosion if it has a `radius`. Up to 1000 |
-| `radius` | number, optional | How far its explosion reaches in metres, up to 50. It does not explode unless given |
-| `seconds` | number, optional | When it explodes by itself. Only a hit sets it off unless given |
-| `bounces` | yes or no, optional | It bounces and comes to rest. Then it needs `seconds` to explode. No unless given |
+| `seconds` | number, optional | When its flight ends by itself. After a minute unless given |
+| `bounces` | yes or no, optional | It bounces off whatever it hits, and comes to rest. No unless given |
 | `falls` | yes or no, optional | Yes unless given |
-| `sound` | text, optional | That of the explosion, as in `play_sound` |
-| `player` | player, optional | Who launches it, for `shot` and `player_hit`. It passes through them for the first quarter of a second |
+| `player` | player, optional | Whom it passes through for the first quarter of a second, because they launch it |
+| `owner` | entity, optional | Whose script hears of it, with `flight_hit` and `flight_ended` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `flight` | number | Its number, which `flight_hit` and `flight_ended` get. No other flight has it |
 
 ```luau
 function used(self)
 	local player = user(self)
 	if player then
-		-- A grenade that explodes after half a second.
+		-- A ball that bounces for half a second.
 		local _, eyes = player_place(player)
 		local speed = player_speed(player) + player_look(player) * 12
-		launch("grenade", eyes, speed, 100, 5, 0.5, true, true, "explosion", player)
+		launch("ball", eyes, speed, 0.5, true, true, player, self)
 	end
+end
+
+function flight_hit(self, flight, place, entity, player)
+	play_sound("bounce", place)
+end
+
+function flight_ended(self, flight, place)
+	play_sound("pop", place)
 end
 ```
 
@@ -569,33 +599,11 @@ function used(self)
 end
 ```
 
-## player_arm
-
-`player_arm(player, weapon?)`
-
-Gives a player a weapon of the project, instead of the one from before: into their hand, loaded, and with the spare ammunition that belongs to it at the start.
-
-| Input | Value | Description |
-| --- | --- | --- |
-| `player` | player | Which one |
-| `weapon` | text, optional | `pistol` for the file `weapons/pistol.toml`. Nothing takes their weapon away |
-
-```luau
--- A pistol to take.
-function used(self)
-	local player = user(self)
-	if player then
-		player_arm(player, "pistol")
-		remove(self)
-	end
-end
-```
-
 ## player_hold
 
 `player_hold(player, item?)`
 
-Puts something into the hand of a player, where others see it, instead of what was there.
+Puts something into the hand of a player, where others see it, instead of what was there. If the item has a [script of its own](item-scripts.md), that begins with its first values, also when the player already held the same one.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -712,6 +720,41 @@ function used(self)
 end
 ```
 
+## player_trace
+
+`player_trace(player, direction, distance) -> place?, surface?, entity?, player?, part?`
+
+Follows a straight line from the eyes of a player to the first thing it hits, as `trace` does. But the other players are where this player saw them, up to half a second ago, because it takes time until news get to a player and back. So it hits whom they aimed at. It never hits the player themselves.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | From whose eyes |
+| `direction` | vector | Where to, with any length but 0, such as from `player_look` |
+| `distance` | number | How far in metres, more than 0 and up to 1000 |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector, optional | Where it hits. Nothing if it gets to its end |
+| `surface` | vector, optional | Straight out of the surface, with a length of 1. For a player, back along the line |
+| `entity` | entity, optional | Whose shapes it hits, if they have one |
+| `player` | player, optional | Whom it hits |
+| `part` | text, optional | What of the player's body: `head`, `chest`, `stomach`, `arms` or `legs` |
+
+```luau
+function used(self)
+	-- What the player points at, if it is close.
+	local player = user(self)
+	if player then
+		local hit, surface, entity, other, part = player_trace(player, player_look(player), 3)
+		if other then
+			show_message(`You can reach their {part}`, 2, player)
+		elseif entity == self then
+			show_message("You can reach it", 2, player)
+		end
+	end
+end
+```
+
 ## player_water
 
 `player_water(player) -> feet, eyes, liquid?`
@@ -735,33 +778,6 @@ function tick(self)
 		if liquid == "slime" and eyes == 0 then
 			log(`{feet} metres deep, and can breathe`)
 		end
-	end
-end
-```
-
-## player_weapon
-
-`player_weapon(player) -> weapon?`
-
-Tells which weapon a player has.
-
-| Input | Value | Description |
-| --- | --- | --- |
-| `player` | player | Which one |
-
-| Result | Value | Description |
-| --- | --- | --- |
-| `weapon` | text, optional | As in `player_arm` |
-
-```luau
--- A crate with more ammunition.
-function used(self)
-	local player = user(self)
-	local weapon = player and player_weapon(player)
-	if weapon then
-		player_arm(player, weapon)
-	else
-		log("nothing to load")
 	end
 end
 ```
@@ -850,6 +866,35 @@ end
 
 function timer(self)
 	log("nobody knows when")
+end
+```
+
+## reach
+
+`reach(place, radius) -> entities, entity_shares, players, player_shares`
+
+Finds the players and entities near a place that nothing hides, the nearest first. All scripts together can follow 1024 lines in a step to find out what is hidden, 1 to 4 for most bodies, and then nothing else is found.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | any value | A place in the world, or an entity with shapes, for the middle of where it is now. Its own shapes then hide nothing |
+| `radius` | number | How close the nearest part of their body has to be, in metres, up to 50 |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entities` | list of entities | Those with shapes, at most 1000. Also the one given as `place` |
+| `entity_shares` | list of numbers | One for each of them: from 1 right at the place to 0 at the radius |
+| `players` | list of players | At most 1000 |
+| `player_shares` | list of numbers | One for each of them |
+
+```luau
+function used(self)
+	-- A gust pushes everyone near, more the closer they are.
+	local _, _, near, shares = reach(self, 5)
+	for i, player in near do
+		push(player, vector.create(0, 0, 8 * shares[i]))
+	end
+	log(`it lifted {#near}`)
 end
 ```
 
@@ -1093,6 +1138,66 @@ function used(self)
 end
 ```
 
+## strike
+
+`strike(entity, strength, push?, player?)`
+
+Gives an entity a blow. Its script hears of it with `struck`, a `breakable` breaks, and a `pushable` gets the push. 1024 blows count in a step.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `strength` | number | What that means is up to the game, from 0 to 1000000. Nothing breaks from 0 |
+| `push` | vector, optional | Speed that it gets, in metres per second. None unless given |
+| `player` | player, optional | Who is behind it, if anyone |
+
+```luau
+state("left", 3, "How much it can still take")
+
+function used(self)
+	strike(self, 2, vector.zero, user(self))
+	strike(self, 1)
+end
+
+function struck(self, player, strength)
+	set(self, "left", get(self, "left") - strength)
+	if get(self, "left") <= 0 then
+		shatter(self)
+	end
+end
+```
+
+## tell
+
+`tell(message, a?, b?, c?, d?, e?, f?, g?, h?)`
+
+Tells something to every entity whose script has a function `told`, also to this one. That gets the message and the values, once and in order, in this step or the next. The last 1024 messages wait for whoever has not heard them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `message` | text | What the scripts of the game call it, in 1 to 64 bytes |
+| `a` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `b` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `c` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `d` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `e` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `f` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `g` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `h` | any value, optional | Any value but a list. A text can have 256 bytes |
+
+```luau
+function used(self)
+	tell("goal", user(self), 3)
+end
+
+-- Every script can have this function, also in other files.
+function told(self, message, player, points)
+	if message == "goal" and player then
+		show_message(`{points} points for you`, 4, player)
+	end
+end
+```
+
 ## time
 
 `time() -> seconds`
@@ -1150,7 +1255,7 @@ end
 
 `user(entity) -> player?`
 
-Tells which player used, touched, shot or activated an entity last, also through a button or other entities in between.
+Tells which player used, touched, struck or activated an entity last, also through a button or other entities in between.
 
 | Input | Value | Description |
 | --- | --- | --- |

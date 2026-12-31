@@ -15,7 +15,7 @@ pub struct Kind {
 
 const TOML: &str = "The name of the file, without its ending";
 
-pub const KINDS: [Kind; 6] = [
+pub const KINDS: [Kind; 5] = [
     Kind {
         name: "Menu",
         folder: "menus",
@@ -43,12 +43,6 @@ pub const KINDS: [Kind; 6] = [
         folder: "texts",
         hint: "The short name of the language, such as de",
         beginning: "name = \"{name}\"\n\n[texts]\n",
-    },
-    Kind {
-        name: "Weapon",
-        folder: "weapons",
-        hint: TOML,
-        beginning: "kind = \"bullets\"\nmodel = \"{name}\"\n",
     },
     Kind {
         name: "Material",

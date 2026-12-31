@@ -69,10 +69,8 @@ pub struct Known {
     pub place: Vec3,
     /// In metres a second.
     pub speed: Vec3,
-    /// The name of the weapon.
-    pub weapon: Option<String>,
-    /// What is left in it, if it needs any.
-    pub ammunition: Option<Ammunition>,
+    /// What the player holds.
+    pub item: Option<HeldItem>,
     /// What the server keeps on the screen.
     pub texts: Vec<(ScreenPlace, ScreenText)>,
     /// All actions of the game, by name.
@@ -81,6 +79,13 @@ pub struct Known {
     pub settings: BTreeMap<String, Value>,
     /// What this player reads instead of the texts of the game.
     pub translation: Arc<Translation>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct HeldItem {
+    pub name: String,
+    /// What the script of the item keeps, by name. Empty without a script.
+    pub values: Vec<(String, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,13 +102,6 @@ pub struct Pressed {
     pub is_held: bool,
     /// Since then.
     pub was_pressed: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Ammunition {
-    pub magazine: u16,
-    pub spare: u16,
-    pub is_reloading: bool,
 }
 
 /// Something that a script draws.

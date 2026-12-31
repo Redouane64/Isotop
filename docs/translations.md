@@ -73,9 +73,9 @@ A script on the server says the same to all players, and the game of each player
 
 ```luau
 function draw()
-	local magazine, spare = own_ammunition()
-	if magazine then
-		draw_text("bottom", translate("{left} shots, {spare} spare", { magazine, spare }))
+	local charge = own_state("charge")
+	if charge then
+		draw_text("bottom", translate("{item}: {seconds} seconds left", { own_item(), charge // 1 }))
 	end
 end
 ```

@@ -406,7 +406,7 @@ impl Played {
                     network.advance(TICK);
                     companion.borrow_mut().update(now);
                 })),
-                weapons: Default::default(),
+                item_scripts: Default::default(),
             })
             .unwrap();
         let mut played = Self {

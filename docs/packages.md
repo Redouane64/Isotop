@@ -1,6 +1,6 @@
 # Packages
 
-A package is one file with the content of a [project](projects.md): maps, materials, models, textures, sounds, music, scripts and weapons. Others can use it in their own projects, on any system.
+A package is one file with the content of a [project](projects.md): maps, materials, models, textures, sounds, music and scripts. Others can use it in their own projects, on any system.
 
 The crate `packages` builds and reads this file, and puts it into projects.
 
@@ -14,7 +14,7 @@ The name of the new file must end in `.package`, and the command never replaces 
 - No `engine` setting, or one that is newer than this version of Isotope. `create-project` writes this setting.
 - A map with a mistake, or without room for a player to appear
 - A model, texture or material that the engine refuses, such as a model above the [hard limit](projects.md#model-budgets). The smaller budgets of a project don't count here, because games use such models too.
-- A script or a weapon that a game would leave out. To find out, the scripts are loaded in their sandbox.
+- A script that a game would leave out. To find out, the scripts are loaded in their sandbox.
 
 A project can [use packages](#use-one) itself. The new package then names them as needed, because they are in the project's settings, and doesn't contain them. Whoever installs it installs those first.
 
@@ -50,17 +50,17 @@ A project uses the files of its packages as its own, by the same names: a map wr
 - A package that needs others which are not there in exactly that version, and a version that doesn't suit the packages which need it. The error names both. To change two packages that belong together, remove the one that needs the other, and then install both.
 - A package with a material that the project would then show instead of its own texture with the same name
 - Two packages with the same file or the same entity type, as [below](#who-wins)
-- More than 64 packages, or more scripts and weapons than [a project can have](#who-wins)
+- More than 64 packages, or more scripts than [a project can have](#who-wins)
 
-**Removing** first looks for what still uses the package: the maps, groups, materials, models, weapons and scripts of the project and of its other packages. If there is anything, the command lists it and changes nothing until you add `--confirm`. In scripts it looks for the names in quotes. It can't find a name that a script puts together from parts.
+**Removing** first looks for what still uses the package: the maps, groups, materials, models and scripts of the project and of its other packages. If there is anything, the command lists it and changes nothing until you add `--confirm`. In scripts it looks for the names in quotes. It can't find a name that a script puts together from parts.
 
 If the computer stops in the middle of either, the project may not open and says why. The same command once more completes it.
 
 ### Who wins
 
-- **The project:** its own file always takes the place of a file with the same name in a package. In the same way, an entity type that one of its scripts defines takes the place of one with the same name in a package, whatever the files are called.
+- **The project:** its own file always takes the place of a file with the same name in a package. In the same way, an entity type that one of its scripts defines takes the place of one with the same name in a package, whatever the files are called. An [item script](item-scripts.md) of the project takes the place of one for the same item, also in another language.
 - **Between two packages** nobody wins. If both have a file with the same name, the project doesn't open, unless it has a file with that name itself. Many packages have a `maps/start.map`, and so do most projects. If the scripts of both define the same entity type, `install-package` refuses the second one.
-- **Limits:** a project can have 128 scripts, 16 view scripts and 128 weapons together with its packages. Its own count first. If those of a package are too many for the rest, all of that kind in this package are left out, which `compile-map` and the log say.
+- **Limits:** a project can have 128 scripts, 64 item scripts and 16 view scripts together with its packages. Its own count first. If those of a package are too many for the rest, all of that kind in this package are left out, which `compile-map` and the log say.
 
 To change something in a package, make your own file with the same name. `edit-map` refuses to change a map in a package; `create-map` makes the copy.
 
@@ -95,12 +95,12 @@ Only kinds of files that the engine reads, each in its own folder:
 |---|---|
 | `maps` | `map` |
 | `groups` | `group` |
-| `materials`, `weapons`, `menus`, `controls`, `texts` | `toml` |
+| `materials`, `menus`, `controls`, `texts` | `toml` |
 | `models` | `glb`, `toml` |
 | `textures` | `png` |
 | `sounds` | `wav` |
 | `music` | `ogg` |
-| `scripts`, `view-scripts` | Those of the program's scripting languages, such as `luau` |
+| `scripts`, `item-scripts`, `view-scripts` | Those of the program's scripting languages, such as `luau` |
 
 There is no place for native code. A file only has to have the right name to get in, but the engine never runs it as a program, whatever it holds.
 

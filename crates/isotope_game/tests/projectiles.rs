@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Things that fly, as players see them on a bad connection, and what they do to the
-//! things of a map.
+//! Things that fly, as players see them on a bad connection, and what a game can
+//! let them do to the things of a map.
 
 use game_client::session::Session;
 use game_server::Server;
@@ -13,7 +13,7 @@ use net_memory::Network;
 use physics_api::Command;
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::{EntityType, EntityTypes, Explosion, Item, Path, Projectile};
+use world::{Burst, EntityType, EntityTypes, Item, Path, Projectile};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 /// Four walls to bounce off.
@@ -26,21 +26,17 @@ const ROOM: &str = "isotope-map 1
     box min -9 -9 0 max 9 -8 9 texture a
     entity launcher name launcher\n";
 
-fn grenade(velocity: Vec3) -> Projectile {
+/// It flies for three seconds.
+fn ball(velocity: Vec3) -> Projectile {
     Projectile {
-        model: Item::new("grenade").unwrap(),
+        model: Item::new("ball").unwrap(),
         position: Vec3::Z,
         velocity,
         by: None,
+        owner: None,
         falls: true,
         bounces: true,
-        damage: 0.0,
-        explosion: Some(Explosion {
-            after_ticks: Some(180),
-            radius: 3.0,
-            damage: 50.0,
-            sound: None,
-        }),
+        after_ticks: Some(180),
     }
 }
 
@@ -94,13 +90,22 @@ impl Game {
 }
 
 #[test]
-fn a_player_sees_grenades_where_they_were_on_a_bad_connection() {
+fn a_player_sees_balls_where_they_were_on_a_bad_connection() {
     // Every half second from the second one on.
     let launcher = |world: &mut world::World, time: f64| {
         if time >= 2.0 && (time * 2.0).fract() == 0.0 {
             let turn = time as f32;
             let velocity = vec3(12.0 * turn.cos(), 12.0 * turn.sin(), 5.0);
-            world.launch(grenade(velocity)).unwrap();
+            let owner = world.find("launcher").next();
+            let ball = Projectile {
+                owner,
+                ..ball(velocity)
+            };
+            world.launch(ball).unwrap();
+        }
+        let owner = world.find("launcher").next().unwrap();
+        while let Some((_, place)) = world.take_flight_end(owner).unwrap() {
+            world.burst(Burst::new(place, 1.0, &[]).unwrap());
         }
     };
     let network = Network::with_faults(Duration::from_millis(100), 5);
@@ -108,7 +113,7 @@ fn a_player_sees_grenades_where_they_were_on_a_bad_connection() {
     let mut session = game.session();
     let mut paths: Vec<(u32, Path)> = Vec::new();
     let mut before: Vec<(u32, Vec3)> = Vec::new();
-    let (mut compared, mut wrong, mut explosions) = (0, 0, 0);
+    let (mut compared, mut wrong, mut bursts) = (0, 0, 0);
     for _ in 0..12 * TICKS_PER_SECOND {
         game.step();
         session.update(game.now, Command::default()).unwrap();
@@ -136,22 +141,22 @@ fn a_player_sees_grenades_where_they_were_on_a_bad_connection() {
             let last = before.iter().find(|(other, _)| other == id);
             assert!(last.is_none_or(|(_, last)| last.distance(*seen) < 0.35));
         }
-        explosions += session.explosions(game.now).len();
+        bursts += session.bursts(game.now).len();
         before = now;
     }
     println!("{wrong} of {compared} wrong, and {} paths", paths.len());
     assert!(compared > 2000, "{compared}");
     // After more losses in a row than there is time for.
     assert!(wrong * 200 < compared, "{wrong} of {compared}");
-    assert!(explosions > 12 * 40, "{explosions}");
+    assert!(bursts > 12 * 40, "{bursts}");
 }
 
 #[test]
-fn a_grenade_rides_a_lift() {
+fn a_ball_rides_a_lift() {
     let launcher = |world: &mut world::World, time: f64| {
         if time == 0.5 {
-            let mut dropped = grenade(Vec3::ZERO);
-            dropped.explosion = None;
+            let mut dropped = ball(Vec3::ZERO);
+            dropped.after_ticks = None;
             world.launch(dropped).unwrap();
         }
         if time == 2.0 {
@@ -183,12 +188,12 @@ fn a_grenade_rides_a_lift() {
 }
 
 #[test]
-fn an_explosion_breaks_and_pushes_what_it_reaches() {
+fn blows_to_all_that_is_near_break_and_push_it() {
     let launcher = |world: &mut world::World, time: f64| {
         if time == 1.0 {
-            let mut bomb = grenade(Vec3::ZERO);
-            bomb.explosion.as_mut().unwrap().after_ticks = Some(30);
-            world.launch(bomb).unwrap();
+            for near in world.reach_entities(Vec3::Z, 3.0, None) {
+                world.strike(near.who, near.share, near.way * 8.0 * near.share, None);
+            }
         }
     };
     let things = "box min 1.5 -0.4 0 max 2.3 0.4 0.8 texture a entity crate

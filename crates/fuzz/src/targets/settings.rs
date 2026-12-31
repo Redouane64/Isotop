@@ -31,7 +31,7 @@ texture_size = 256
 bones = 0
 [models.character]
 triangles = 50_000
-[models.held_weapon]
+[models.held_item]
 bones = 128
 [models]
 large_object = { triangles = 1 , texture_size = 2048 }
@@ -93,7 +93,7 @@ pub const SETTINGS: Target = Target {
         "[models.tree]",
         "[model_types]",
         "\"models/../a\"",
-        "\"held_weapon\"",
+        "\"held_item\"",
         "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]",
         "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.",
         "[[[[[[[[[[[[[[[[",
@@ -270,7 +270,7 @@ fn check_project(settings: &ProjectSettings) {
     for budget in [
         models.small_prop,
         models.character,
-        models.held_weapon,
+        models.held_item,
         models.large_object,
     ] {
         let Budget {

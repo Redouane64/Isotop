@@ -11,9 +11,10 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
-use crate::arms::{Arms, SAME};
-use crate::flights::{Explosion, Flights, Projectile};
+use crate::burst::{Bursts, SeenBurst};
+use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
+use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers};
 use crate::news::News;
 use crate::scene::Figure;
@@ -23,6 +24,7 @@ use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::Vec3;
+use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Touched, carried_place};
@@ -32,7 +34,6 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use weapons::Weapon;
 use world::{Item, ScreenPlace, ScreenText};
 
 const RESEND: Duration = Duration::from_millis(300);
@@ -102,7 +103,8 @@ pub struct Session {
     world: Option<World>,
     left: bool,
     animations: Arc<AnimationSet>,
-    weapons: Arc<BTreeMap<String, Weapon>>,
+    /// Until `world` has them.
+    item_scripts: ItemScripts,
 }
 
 struct World {
@@ -154,10 +156,11 @@ struct World {
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
-    arms: Arms,
+    own_item: Items,
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
     flights: Flights,
+    bursts: Bursts,
 }
 
 struct Sent {
@@ -185,6 +188,11 @@ impl Doings {
             // Including what happens at its start.
             self.told = self.told.min(time - 0.001);
         }
+    }
+
+    /// Whether something began that has not been ended early.
+    fn is_busy(&self) -> bool {
+        self.acts.last().is_some_and(|(act, _)| act.action != 0)
     }
 
     /// The sounds of what happened up to a time, which can go back a little.
@@ -236,15 +244,21 @@ impl Session {
             world: None,
             left: false,
             animations: Arc::default(),
-            weapons: Arc::default(),
+            item_scripts: ItemScripts::default(),
         })
     }
 
-    /// The weapons of the project, by name, to know at once what the player's own does.
-    /// Of any other, the player hears from the server. Call this before the first
-    /// update.
-    pub fn set_weapons(&mut self, weapons: BTreeMap<String, Weapon>) {
-        self.weapons = Arc::new(weapons);
+    /// The scripts of the project's items, to know at once what the player's own does. They
+    /// can have any actions, because those of the server count. Of an item without a script,
+    /// the player hears from the server.
+    pub fn set_item_scripts(&mut self, mut scripts: ItemScripts) {
+        match &mut self.world {
+            Some(world) => {
+                scripts.set_actions(&world.actions);
+                world.own_item.set_scripts(scripts);
+            }
+            None => self.item_scripts = scripts,
+        }
     }
 
     /// Says how the model of the players moves. The server has to use the same. While
@@ -404,7 +418,10 @@ impl Session {
                     return Err(SessionError::OtherMap(name));
                 }
                 tracing::info!(map = name, "joined");
+                self.item_scripts.set_actions(&actions);
                 let movers = Movers::new(map.movers.len());
+                let mut own_item = Items::default();
+                own_item.set_scripts(std::mem::take(&mut self.item_scripts));
                 self.world = Some(World {
                     session,
                     name,
@@ -439,9 +456,10 @@ impl Session {
                     steps: VecDeque::new(),
                     texts: Default::default(),
                     items: Default::default(),
-                    arms: Arms::new(Arc::clone(&self.weapons)),
+                    own_item,
                     music: Default::default(),
                     flights: Flights::default(),
+                    bursts: Bursts::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -482,12 +500,16 @@ impl Session {
                     session,
                     tick,
                     items,
-                    weapon,
+                    taking,
+                    ..
                 },
                 Some(world),
             ) if session == world.session && tick >= world.items.0 => {
                 world.items = (tick, items);
-                world.arms.weapon = weapon;
+                let name = world.item(YOU).map(|item| item.name().into());
+                if world.own_item.hold(name, taking) {
+                    world.run_item_again(now);
+                }
             }
             (
                 ToClient::Music {
@@ -503,6 +525,11 @@ impl Session {
                 for (id, flight) in flights {
                     world.flights.hear(world.snapshot_tick, id, flight);
                 }
+            }
+            (ToClient::Bursts { session, bursts }, Some(world)) if session == world.session => {
+                bursts
+                    .into_iter()
+                    .for_each(|shown| world.bursts.hear(shown));
             }
             (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
                 return Err(match reason {
@@ -556,14 +583,14 @@ impl Session {
     }
 
     /// What this player hears since the last call, besides what follows from the movers:
-    /// their own weapon at once, and the rest when the server says so.
+    /// their own item at once, and the rest when the server says so.
     pub fn take_sounds(&mut self) -> Vec<world::Sound> {
         let Some(world) = &mut self.world else {
             return Vec::new();
         };
         let mut sounds = world.sounds.take();
         sounds.retain(|(command, sound)| {
-            command.is_none_or(|command| !world.arms.has_sounded(command, sound.name()))
+            command.is_none_or(|command| !world.own_item.has_sounded(command, sound.name()))
         });
         sounds.into_iter().map(|(_, sound)| sound).collect()
     }
@@ -585,22 +612,29 @@ impl Session {
         self.world.as_ref().map_or(&[], |world| &world.texts.1)
     }
 
-    /// The name of the weapon that this player has.
-    pub fn weapon(&self) -> Option<&str> {
-        self.world.as_ref()?.arms.name()
+    /// What this player holds, as the server said last.
+    pub fn held(&self) -> Option<Item> {
+        self.world.as_ref()?.item(YOU)
     }
 
-    /// Its state after the last command of this player, as predicted. If this client
-    /// doesn't know the weapon, it is the state that the server sent last. After a change
-    /// of the weapon, this and the name can arrive one after the other.
-    pub fn gun(&self) -> Option<&OwnGun> {
-        self.world.as_ref()?.arms.gun.as_ref()
+    /// The item with a script that this player holds, and its numbers by name, as predicted.
+    /// If this client doesn't have the script, there are no numbers.
+    pub fn own_item(&self) -> Option<(&str, Vec<(&str, f32)>)> {
+        self.world.as_ref()?.own_item.own()
     }
 
-    /// The weapon that this player has, and its state as predicted. `None` also if this
-    /// client doesn't know the weapon.
-    pub fn armed(&self) -> Option<(&Weapon, &OwnGun)> {
-        self.world.as_ref()?.arms.armed()
+    /// Whether the player holds an item with a script, and a key of the game that it may
+    /// react to. Also right after they let go of it.
+    pub fn uses_item(&self) -> bool {
+        let world = self.world.as_ref();
+        world.is_some_and(|world| world.own_item.may_react(world.held))
+    }
+
+    /// How the script of the item turned it in the player's own view: for a moment, if it
+    /// did since the last call, and until it changes that again.
+    pub fn take_item_turns(&mut self) -> (Option<Kick>, Turn) {
+        let own = self.world.as_mut().map(|world| &mut world.own_item);
+        own.map_or_else(Default::default, |own| (own.take_kick(), own.tilt()))
     }
 
     /// The number of the last command that this player gave. An update doesn't always
@@ -620,12 +654,10 @@ impl Session {
         world.map_or_else(Vec::new, |world| world.flights.at(world.view_time(now)))
     }
 
-    /// The explosions that can be seen now.
-    pub fn explosions(&self, now: Duration) -> Vec<Explosion> {
+    /// The bursts that can be seen now.
+    pub fn bursts(&self, now: Duration) -> Vec<SeenBurst> {
         let world = self.world.as_ref();
-        world.map_or_else(Vec::new, |world| {
-            world.flights.explosions(world.view_time(now))
-        })
+        world.map_or_else(Vec::new, |world| world.bursts.at(world.view_time(now)))
     }
 
     /// What broke since the last call, and since this player joined.
@@ -819,6 +851,7 @@ impl World {
             self.waited_after = Some(self.last_command);
         }
         let mut packets = Vec::new();
+        self.own_item.begin(now);
         while self.next_tick <= now {
             self.next_tick += tick;
             if self.is_waiting(now) {
@@ -870,16 +903,19 @@ impl World {
             player.times = (player.times.1, time);
             player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
             remember(&mut self.steps, player.gait.animations(), YOU);
-            if let Some(signs) = self.arms.foretell(self.last_command, &command) {
-                if let Some(name) = signs.sound
-                    && let Ok(sound) = world::Sound::new(name, player.state.eye(), signs.range)
-                {
+            let outcome = self.own_item.foretell(self.last_command, self.held);
+            for sound in outcome.sounds {
+                let eye = player.state.eye();
+                if let Ok(sound) = world::Sound::new(&sound.name, eye, sound.distance) {
                     self.sounds.add((None, sound));
                 }
-                let action = signs.action.and_then(|name| self.set.action_number(name));
-                if let Some(action) = action {
-                    player.foretell(action, self.last_command);
-                }
+            }
+            let action = outcome.act.and_then(|act| match act {
+                item_scripts::Act::Begin(name) => self.set.action_number(&name),
+                item_scripts::Act::End => player.acts.is_busy().then_some(0),
+            });
+            if let Some(action) = action {
+                player.foretell(action, self.last_command);
             }
             packets.push(self.input());
         }
@@ -917,6 +953,7 @@ impl World {
         }
         self.snapshot_tick = snapshot.tick;
         self.flights.forget(snapshot.tick);
+        self.bursts.forget(snapshot.tick);
         self.usable = snapshot.usable.map(usize::from);
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();
@@ -926,7 +963,12 @@ impl World {
         let places = self.movers.places();
         self.movers.apply(physics, &snapshot);
         let carries = self.movers.carried().iter().any(|(_, by)| *by == YOU);
-        (self.arms).confirm(snapshot.tick, snapshot.gun, carries);
+        self.own_item.confirm(Confirmed {
+            tick: snapshot.tick,
+            command: snapshot.command,
+            item: snapshot.item,
+            hands_free: !carries,
+        });
         self.track(now, &snapshot);
         self.act(now, &snapshot);
 
@@ -945,8 +987,8 @@ impl World {
             self.movers.advance(physics, sent.number, &mut state);
             self.physics
                 .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
-            self.arms.step(&sent.given.command);
         }
+        self.run_item_again(now);
         match &mut self.player {
             Some(player) => {
                 player.correct(state);
@@ -969,6 +1011,14 @@ impl World {
                 self.movers.show();
             }
         }
+    }
+
+    /// Finds out what the script of the item does with all that the server has not
+    /// confirmed.
+    fn run_item_again(&mut self, now: Duration) {
+        let commands = self.commands.iter();
+        let commands = commands.map(|sent| (sent.number, sent.given.actions));
+        self.own_item.run_again(now, commands);
     }
 
     /// Hears what players do on top of moving.

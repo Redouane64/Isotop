@@ -4,9 +4,11 @@
 //! Saved games: the files, and the worlds in them with everything that the engine puts
 //! into a map.
 
+use super::scripts::item_scripts;
 use crate::{Shape, Target};
-use game_server::{Config, Luggage, Server, Traveler, Traveling};
+use game_server::{Config, ItemLuggage, Server, Traveler, Traveling};
 use game_shared::protocol::{ToClient, ToServer};
+use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
@@ -16,9 +18,8 @@ use saves::{Info, Picture};
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
-use weapons::Weapon;
 use world::{
-    EntityType, EntityTypes, Explosion, Item, Player, PlayerHit, PlayerId, Projectile, ScreenPlace,
+    Detail, EntityType, EntityTypes, Item, Message, Player, PlayerId, Projectile, ScreenPlace,
     ScreenText, Track, Value, Vec3, World,
 };
 
@@ -71,16 +72,18 @@ pub const SERVER: Target = Target {
         let start = server.save().unwrap();
         // The player who has arrived counts as one who plays.
         let player = Traveling {
-            held: Item::new("lamp").ok(),
-            weapon: Some(Luggage {
-                weapon: "rifle".into(),
-                magazine: 2,
-                spare: 9,
-                ready: 3,
-                reloaded: Some(7),
-                released: true,
-                threw: false,
-                late: 1,
+            held: Item::new("torch").ok(),
+            item: Some(ItemLuggage {
+                item: "torch".into(),
+                values: vec![("on".into(), 1.0), ("gone".into(), -2.5)],
+                tilt: Turn {
+                    up: 9.0,
+                    left: -9.0,
+                },
+                age: 100,
+                late: 2,
+                held: 1,
+                blocked: 2,
             }),
             yaw: 1.0,
             pitch: 0.5,
@@ -152,9 +155,8 @@ fn new_server() -> (Server, Connected) {
     let connected = (network.endpoint(), endpoint.address());
     let server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config);
     let mut server = server.unwrap();
-    let rifle = b"kind = 'bullets'\nmodel = 'rifle'\nmagazine = 5\nspare = 9\nreload_seconds = 1";
-    let rifle = Weapon::read(rifle, 60).unwrap();
-    server.set_weapons([("rifle".into(), rifle)].into());
+    let script = "state('on', 0) state('new', 3) function step() end";
+    server.set_item_scripts(item_scripts(&["torch", "lamp"], script, &[]));
     (server, connected)
 }
 
@@ -165,7 +167,14 @@ fn types() -> EntityTypes {
         .property("friend", Value::Entity(None), "")
         .property("text", "", "")
         .property("place", Vec3::ZERO, "")
-        .logic(|world, id| world.take_arrival(id).map(|_| ()));
+        .state("heard", "", "")
+        .logic(|world, id| {
+            // One in a step, so that others wait.
+            if let Some(message) = world.take_message(id)? {
+                world.set(id, "heard", &*format!("{message:?}"))?;
+            }
+            world.take_arrival(id).map(|_| ())
+        });
     types.register(own).unwrap();
     types
 }
@@ -184,12 +193,6 @@ fn used_world() -> World {
     world.press(button, PLAYER).unwrap();
     world.hold(PLAYER, Item::new("lamp").ok());
     world.strike(button, 1.0, Vec3::X, Some(PLAYER));
-    world.hit_player(PlayerHit {
-        victim: PLAYER,
-        shooter: None,
-        damage: 1.0,
-        part: "head",
-    });
     for name in ["door", "relay", "train"] {
         world.activate(find(&world, name)).unwrap();
     }
@@ -206,22 +209,33 @@ fn used_world() -> World {
     for _ in 0..30 {
         world.step();
     }
-    let grenade = Projectile {
-        model: Item::new("grenade").unwrap(),
+    let ball = Projectile {
+        model: Item::new("ball").unwrap(),
         position: Vec3::new(3.5, 0.5, 2.0),
         velocity: Vec3::X,
         by: Some(PLAYER),
+        owner: None,
         falls: true,
         bounces: true,
-        damage: 1.0,
-        explosion: Some(Explosion {
-            after_ticks: Some(3),
-            radius: 4.0,
-            damage: 50.0,
-            sound: Some("bang".into()),
-        }),
+        after_ticks: Some(3),
     };
-    world.launch(grenade).unwrap();
+    // One that ends, of which its owner has not heard, and one that flies on.
+    for after in [1, 9] {
+        let owned = Projectile {
+            owner: Some(own),
+            after_ticks: Some(after),
+            ..ball.clone()
+        };
+        world.launch(owned).unwrap();
+    }
+    world.launch(ball).unwrap();
+    for values in [
+        vec![Detail::Player(PLAYER), Detail::Value(Value::Number(1.5))],
+        vec![Detail::Value(Value::Entity(Some(own)))],
+        vec![Detail::Value("é".into()), Detail::Value(Vec3::X.into())],
+    ] {
+        world.tell(Message::new("rung", values).unwrap());
+    }
     world.step();
     world
 }

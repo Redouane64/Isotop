@@ -63,8 +63,8 @@ pub const FOLDERS: [&str; 13] = [
     "sounds",
     "music",
     "scripts",
+    "item-scripts",
     "view-scripts",
-    "weapons",
     "menus",
     "controls",
     "texts",
@@ -73,10 +73,12 @@ pub const FOLDERS: [&str; 13] = [
 /// Files in the folder for scripts. They share their memory, and each needs some
 /// before it does anything.
 pub const MAX_SCRIPTS: usize = 128;
+/// The same for the scripts of items.
+pub const MAX_ITEM_SCRIPTS: usize = 64;
 /// The same for view scripts. Every picture waits for them.
 const MAX_VIEW_SCRIPTS: usize = 16;
-/// Files in the folder for weapons.
-const MAX_WEAPONS: usize = 128;
+/// Projects from before item scripts have it.
+const NO_LONGER_READ: &str = "weapons";
 
 /// Something wrong with a file, in words for whoever wrote it.
 #[derive(Clone, Debug, PartialEq)]
@@ -339,10 +341,15 @@ impl Project {
     /// The name and text of each file in the folder for scripts, and what is wrong
     /// with the others. Its own come first, and then those of each package, in the
     /// order of their names. A file of a package has a name such as
-    /// `packages/props.package/weapons/club.toml`, which [`is_from_package`] knows.
+    /// `packages/props.package/scripts/lamp.script`, which [`is_from_package`] knows.
     /// Names that start with a dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
         self.read_folder("scripts", MAX_SCRIPTS, max_bytes, text)
+    }
+
+    /// The same for the scripts of items that players hold.
+    pub fn read_item_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
+        self.read_folder("item-scripts", MAX_ITEM_SCRIPTS, max_bytes, text)
     }
 
     /// The same for the scripts that run in the game of each player.
@@ -350,9 +357,14 @@ impl Project {
         self.read_folder("view-scripts", MAX_VIEW_SCRIPTS, max_bytes, text)
     }
 
-    /// The same for the folder for weapons, but as bytes.
-    pub fn read_weapons(&self, max_bytes: usize) -> (Vec<(String, Vec<u8>)>, Vec<Error>) {
-        self.read_folder("weapons", MAX_WEAPONS, max_bytes, Ok)
+    /// Says so if it has files of its own in a folder that Isotope once read.
+    pub fn unread_folder(&self) -> Option<Error> {
+        let own = self.parts.iter().find(|part| part.package.is_none())?;
+        // One is enough to know. More are an error.
+        let is_empty = matches!(own.list(NO_LONGER_READ, 1), Ok(files) if files.is_empty());
+        let message = "Isotope no longer reads this folder, because scripts now say what items \
+            do, as docs/item-scripts.md explains";
+        (!is_empty).then(|| Error::new(NO_LONGER_READ, None, message))
     }
 
     fn read_folder<T>(

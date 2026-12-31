@@ -76,8 +76,6 @@ fn stand_still() -> Vec<Move> {
         jump: false,
         duck: false,
         use_key: false,
-        fire: false,
-        reload: false,
         actions: Vec::new(),
     }]
 }
@@ -113,13 +111,6 @@ pub struct Move {
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
     use_key: bool,
-    /// Holds the left mouse button, which throws what the player carries, or else
-    /// fires their weapon.
-    #[serde(default)]
-    fire: bool,
-    /// Holds the key to reload the weapon.
-    #[serde(default)]
-    reload: bool,
     /// Holds the keys of these actions that only the game knows, by their names in its
     /// controls.
     #[serde(default)]
@@ -218,7 +209,8 @@ impl Game {
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
-        server.set_weapons(loaded.weapons.clone());
+        let [for_server, for_client] = std::mem::take(&mut loaded.item_scripts);
+        server.set_item_scripts(for_server);
         server.set_actions(loaded.controls.own().map(|name| name.to_string()));
         if let Some(place) = place.map(game_start::Place::from) {
             server.start_first(place.eye, place.yaw, place.pitch);
@@ -228,7 +220,7 @@ impl Game {
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
-        session.set_weapons(loaded.weapons.clone());
+        session.set_item_scripts(for_client);
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.
@@ -261,16 +253,16 @@ impl Game {
         held: &Move,
         mut after_tick: impl FnMut(&mut Session, &Command, Duration),
     ) -> Result<(), Error> {
+        let Command { yaw, pitch, .. } = &mut self.command;
+        *yaw = held.facing.map_or(*yaw, f32::to_radians);
+        *pitch = held.pitch.map_or(*pitch, f32::to_radians);
         self.command = Command {
             forward: (held.forward * 127.0) as i8,
             side: (held.side * 127.0) as i8,
-            yaw: held.facing.map_or(self.command.yaw, f32::to_radians),
-            pitch: held.pitch.map_or(self.command.pitch, f32::to_radians),
             jump: held.jump,
             duck: held.duck,
             use_key: held.use_key,
-            fire: held.fire,
-            reload: held.reload,
+            ..self.command
         };
         let actions: Vec<&str> = held.actions.iter().map(String::as_str).collect();
         self.session.hold(&actions);

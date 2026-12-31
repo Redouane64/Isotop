@@ -42,7 +42,7 @@ pub struct ScreenshotModel {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 3600.0))]
     at: Option<f32>,
-    /// Shows where shots would hit a player with this model: red is the head,
+    /// Shows where lines would hit a player with this model: red is the head,
     /// orange the chest, yellow the stomach, green the arms and blue the legs.
     #[serde(default)]
     hitboxes: bool,
@@ -93,7 +93,7 @@ pub struct Saved {
     warning: Option<String>,
 }
 
-/// A box that shots can hit, as the file with hitboxes describes it.
+/// A box that lines can hit, as the file with hitboxes describes it.
 #[derive(Serialize, JsonSchema)]
 struct Hitbox {
     /// The bone that it follows.

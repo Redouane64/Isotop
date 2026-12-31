@@ -56,9 +56,6 @@ pub enum Does {
     Duck,
     Use,
     NextCamera,
-    /// This and `Reload` go away when weapons move to scripts.
-    Fire,
-    Reload,
 }
 
 #[derive(Deserialize)]

@@ -21,12 +21,12 @@ Fills a box on the screen, over what was drawn before.
 | `opacity` | number, optional | From 0, which can't be seen, to 1, which hides what is behind it. 1 unless given |
 
 ```luau
--- A bar that shows how full the magazine is.
+-- A bar that shows how full the battery of a torch is.
 function draw()
-	local magazine = own_ammunition()
-	if magazine then
+	local charge = own_state("charge")
+	if charge then
 		draw_box("bottom", 124, 14, 0, 0, vector.zero, 0.5)
-		draw_box("bottom", 12 * magazine, 10, 0, -2, vector.create(217, 153, 51))
+		draw_box("bottom", 2 * charge, 10, 0, -2, vector.create(217, 153, 51))
 	end
 end
 ```
@@ -123,26 +123,19 @@ function draw()
 end
 ```
 
-## own_ammunition
+## own_item
 
-`own_ammunition() -> magazine?, spare?, reloading?`
+`own_item() -> name?`
 
-Tells what is left in the weapon of this player. Everything is nothing without a weapon that needs ammunition.
+Tells what this player holds.
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `magazine` | number, optional | Shots until the next reload |
-| `spare` | number, optional | Shots beside the magazine |
-| `reloading` | yes or no, optional | Whether a reload goes on |
+| `name` | text, optional | As in `player_hold` on the server. Nothing with empty hands |
 
 ```luau
 function draw()
-	local magazine, spare, reloading = own_ammunition()
-	if reloading then
-		draw_text("bottom", "Reloading")
-	elseif magazine then
-		draw_text("bottom", `{magazine} shots, and {spare} more`)
-	end
+	draw_text("bottom", own_item() or "empty hands")
 end
 ```
 
@@ -178,19 +171,27 @@ function draw()
 end
 ```
 
-## own_weapon
+## own_state
 
-`own_weapon() -> name?`
+`own_state(name) -> value?`
 
-Tells which weapon this player has.
+Reads a number that the script of the item in the hand of this player keeps.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | As in `state` of that script |
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `name` | text, optional | Nothing without a weapon |
+| `value` | number, optional | With about 7 digits. Nothing if the item has no number of this name, or the hands are empty |
 
 ```luau
+-- How long the battery of a torch lasts. Its script begins with `state("charge", 60)`.
 function draw()
-	draw_text("bottom", own_weapon() or "no weapon")
+	local charge = own_state("charge")
+	if charge then
+		draw_text("bottom", `{charge // 1} seconds of light`)
+	end
 end
 ```
 
@@ -208,11 +209,11 @@ Plays a sound that only this player hears. Only 4 new ones are heard in a step, 
 local before
 
 function draw()
-	local magazine = own_ammunition()
-	if magazine and magazine <= 7 and not before then
-		play_sound("few-left")
-		before = true
+	local on = own_state("on") == 1
+	if on and not before then
+		play_sound("hum")
 	end
+	before = on
 end
 ```
 
@@ -322,9 +323,9 @@ Returns a text in the language of this player, or as it is if the game has no tr
 ```luau
 -- The parts can have another order in the language of the player.
 function draw()
-	local magazine, spare = own_ammunition()
-	if magazine then
-		draw_text("bottom", translate("{left} shots, {spare} spare", { magazine, spare }))
+	local charge = own_state("charge")
+	if charge then
+		draw_text("bottom", translate("{item}: {seconds} seconds left", { own_item(), charge // 1 }))
 	end
 end
 ```

@@ -1116,8 +1116,6 @@ mod tests {
         jump: false,
         duck: false,
         use_key: false,
-        fire: false,
-        reload: false,
     };
 
     /// A floor from -10 to 10 with walls, and whatever the test adds.
@@ -1836,8 +1834,6 @@ mod tests {
                 jump: random >> 33 & 1 == 1,
                 duck: random >> 34 & 3 == 0,
                 use_key: false,
-                fire: false,
-                reload: false,
             }
         }
     }

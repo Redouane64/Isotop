@@ -7,14 +7,14 @@ use crate::{Shape, Target};
 use game_shared::gait::Stride;
 use game_shared::protocol::*;
 use glam::Vec3;
+use item_scripts::{ItemState, Turn};
 use net_api::{MAX_PACKET, Transport};
 use net_udp::Udp;
 use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use weapons::Gun;
-use world::{Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
+use world::{Burst, Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -107,8 +107,6 @@ pub fn command() -> Command {
         jump: true,
         duck: false,
         use_key: true,
-        fire: true,
-        reload: true,
     }
 }
 
@@ -180,18 +178,19 @@ pub fn to_client() -> Vec<ToClient> {
                 },
                 ago: 3,
             }],
-            gun: (others > 0).then_some(OwnGun {
-                gun: Gun {
-                    magazine: 3,
-                    spare: 20,
-                    ready: 9,
-                    reloaded: (others > 2).then_some(90),
-                    released: true,
+            item: (others > 0).then_some(OwnItem {
+                state: ItemState {
+                    start: 1,
+                    tick: 5,
+                    values: [17.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, f32::from(others) - 2.0],
+                    tilt: Turn {
+                        up: -25.0,
+                        left: 10.0,
+                    },
+                    held: 5,
+                    blocked: 2,
                 },
-                tick: 5,
-                player: 1,
-                arming: 1,
-                threw: false,
+                taking: 1,
             }),
         },
     };
@@ -206,15 +205,15 @@ pub fn to_client() -> Vec<ToClient> {
             pitch: 0.25,
             actions: vec!["flare".into(), "open-map".into()],
         },
-        // Before the snapshots, so that a client goes on with the weapon in them.
+        // Before the snapshots, so that a client goes on with the item in them.
         ToClient::Items {
             session: 5,
             tick: 6,
             items: vec![
-                (YOU, Item::new("pistol").unwrap()),
+                (YOU, Item::new("torch").unwrap()),
                 (1, Item::new("wrench").unwrap()),
             ],
-            weapon: Some(("pistol".into(), 1)),
+            taking: 1,
         },
         snapshot(2, 0),
         snapshot(4, 2),
@@ -277,18 +276,16 @@ pub fn to_client() -> Vec<ToClient> {
                         bounces: true,
                     },
                 ),
-                (
-                    ProjectileId(2),
-                    Flight::End {
-                        tick: 61,
-                        part: 0,
-                        explosion: Some(Blast {
-                            place: Vec3::ONE,
-                            radius: 5.0,
-                        }),
-                    },
-                ),
+                (ProjectileId(2), Flight::End { tick: 61, part: 0 }),
             ],
+        },
+        ToClient::Bursts {
+            session: 5,
+            bursts: vec![ShownBurst {
+                tick: 62,
+                number: 1,
+                burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
+            }],
         },
         ToClient::Bye {
             session: 5,

@@ -24,7 +24,7 @@ const MODULES: &[&dyn Module] = &[
     &net_noise::NoiseModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
-    // Shots hit the model of the players, whose file has pictures in it.
+    // Lines from scripts hit the model of the players, whose file has pictures in it.
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
@@ -192,13 +192,18 @@ fn run(
         (None, None) => None,
     };
     let maps = Maps { project };
+    maps.unread_folder();
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
     let SecureConnections(secure) = registry.take()?;
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
+    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
+    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    let (item_scripts, _) = maps.item_scripts(registry.slot(), &actions);
     let mut assets = maps.assets(registry.take()?);
     let loaded = maps.load(map_format, physics, &assets, &map_name)?;
+    // It takes the languages.
     let (entity_types, _) = maps.entity_types(&mut registry);
     if maps.project.is_some() {
         assets.watch()?;
@@ -213,7 +218,6 @@ fn run(
     let (transport, fingerprint) = secure.host(transport, &key_folder)?;
     tracing::info!(fingerprint, "players can add # and this to the address");
     tracing::info!(port = transport.address()?.port(), "listening");
-    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let config = game_server::Config {
         map: &loaded.map,
         map_name,
@@ -223,8 +227,8 @@ fn run(
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
     server.follow_player(hitboxes::Player::follow(&assets));
-    server.set_weapons(maps.weapons().0);
-    server.set_actions(controls.own().map(|name| name.to_string()));
+    server.set_item_scripts(item_scripts);
+    server.set_actions(actions);
     let start = Instant::now();
     let mut has_warned = false;
     while !is_stopped.load(Relaxed) {

@@ -53,7 +53,7 @@ fn a_text_of_a_script_is_translated_if_all_of_it_matches() {
         };
         let texts = [(ScreenPlace::Top, text)];
         [
-            draw(|ui, screen| views::texts(ui, screen, &texts, translation, 0.0)),
+            draw(|ui, screen| views::texts(ui, screen, &texts, translation)),
             draw(|ui, screen| views::shapes(ui, screen, [&shape].into_iter(), translation)),
         ]
     };

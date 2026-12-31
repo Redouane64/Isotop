@@ -150,7 +150,7 @@ pub enum ModelType {
     #[default]
     SmallProp,
     Character,
-    HeldWeapon,
+    HeldItem,
     LargeObject,
 }
 
@@ -177,7 +177,7 @@ pub const HARD_LIMIT: Budget = Budget {
 pub struct ModelBudgets {
     pub small_prop: Budget,
     pub character: Budget,
-    pub held_weapon: Budget,
+    pub held_item: Budget,
     pub large_object: Budget,
 }
 
@@ -186,7 +186,7 @@ impl ModelBudgets {
         match kind {
             ModelType::SmallProp => self.small_prop,
             ModelType::Character => self.character,
-            ModelType::HeldWeapon => self.held_weapon,
+            ModelType::HeldItem => self.held_item,
             ModelType::LargeObject => self.large_object,
         }
     }
@@ -202,7 +202,7 @@ impl Default for ModelBudgets {
         Self {
             small_prop: budget(1_500, 512, 16),
             character: budget(5_000, 1024, 64),
-            held_weapon: budget(5_000, 1024, 64),
+            held_item: budget(5_000, 1024, 64),
             large_object: budget(10_000, 1024, 64),
         }
     }
@@ -213,7 +213,7 @@ impl Default for ModelBudgets {
 struct ModelChanges {
     small_prop: BudgetChanges,
     character: BudgetChanges,
-    held_weapon: BudgetChanges,
+    held_item: BudgetChanges,
     large_object: BudgetChanges,
 }
 
@@ -236,7 +236,7 @@ impl From<ModelChanges> for ModelBudgets {
         Self {
             small_prop: apply(changes.small_prop, engine.small_prop),
             character: apply(changes.character, engine.character),
-            held_weapon: apply(changes.held_weapon, engine.held_weapon),
+            held_item: apply(changes.held_item, engine.held_item),
             large_object: apply(changes.large_object, engine.large_object),
         }
     }

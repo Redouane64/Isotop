@@ -13,6 +13,7 @@ use content::Maps;
 use controls::Controls;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
+use item_scripts::ItemScripts;
 use map_api::{Map, PlacedModel};
 use map_build::Settings;
 use modules::Registry;
@@ -23,7 +24,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use texts::Texts;
 use view_scripts::ViewScripts;
-use weapons::Weapon;
 use world::{EntityTypes, World};
 
 pub fn commands() -> [Command; 5] {
@@ -78,13 +78,14 @@ pub struct Loaded {
     pub physics: physics_api::Backend,
     pub assets: Assets,
     pub entity_types: EntityTypes,
-    pub weapons: BTreeMap<String, Weapon>,
+    /// Those for the server, and those for the player's own client.
+    pub item_scripts: [ItemScripts; 2],
     pub view_scripts: ViewScripts,
     pub controls: Controls,
     /// As the game chose them, whatever the person at this computer did.
     pub settings: settings::Settings,
     pub texts: Texts,
-    /// The scripts, weapons and models that were left out, and what is wrong with models.
+    /// The scripts and models that were left out, and what is wrong with models.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
 }
@@ -126,13 +127,17 @@ pub fn load(
         checksum,
         problems,
     } = loaded?;
+    let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
+    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    let (for_server, in_items) = maps.item_scripts(registry.slot(), &actions);
+    let (for_client, _) = maps.item_scripts(registry.slot(), &actions);
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
+    // It takes the languages.
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
+    mistakes.extend(in_items);
+    mistakes.extend(maps.unread_folder());
     mistakes.extend(problems);
-    let (weapons, more) = maps.weapons();
-    mistakes.extend(more);
-    let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
     mistakes.extend(mistake);
     let settings = settings::Settings::open(None, maps.project.as_ref());
     let mut settings = settings.unwrap_or_else(|mistake| {
@@ -150,7 +155,7 @@ pub fn load(
         physics,
         assets,
         entity_types,
-        weapons,
+        item_scripts: [for_server, for_client],
         view_scripts,
         controls,
         settings,
