@@ -153,29 +153,25 @@ def refused():
         yield blow + 0.35 * min(time / 0.01, 1) * min((0.35 - time) / 0.03, 1) * buzz
 
 
-def footstep(seed, hertz, crispness):
-    """A shoe on concrete: the heel comes down softly, and the sole rolls off.
+def footstep(seed, hertz):
+    """Someone moves: a soft swell, as of clothes, once for each step.
 
-    It is only noise. Anything that rings makes steps sound like a drum.
+    It is the same on every floor, so it has no heel, no sole and no sound of a surface.
     """
-    parts = [
-        (band(seed, hertz, 260), 1.0, 75),
-        (band(seed + 1, 2.2 * hertz, 600), 0.6, 85),
-        (band(seed + 2, 1500, 1400), 0.35 * crispness, 110),
-    ]
+    deep, high = band(seed, hertz, 500), band(seed + 1, 2 * hertz, 900)
+    # How long it takes to swell, in seconds.
+    rise = 0.055
+    # What is higher than 1100 hertz fades out, or it would hiss.
+    follow = 1 - math.exp(-math.tau * 1100 / RATE)
+    dull, duller = 0.0, 0.0
     for index in range(int(RATE * 0.2)):
         time = index / RATE
-        noises = [next(part[0]) for part in parts]
-        sound = 0.0
-        # When each part of the shoe comes down, how loud, and how long that takes.
-        for start, loudness, press in ((0.0, 1.0, 0.012), (0.07, 0.3, 0.025)):
-            since = time - start
-            if since < 0:
-                continue
-            swell = math.sin(math.pi / 2 * min(since / press, 1)) ** 2
-            for value, (_, share, fade) in zip(noises, parts):
-                sound += loudness * swell * share * value * math.exp(-fade * max(since - press, 0))
-        yield sound
+        swell = math.sin(math.pi / 2 * min(time / rise, 1)) ** 2
+        fall = max(time - rise, 0)
+        sound = next(deep) * math.exp(-45 * fall) + 0.6 * next(high) * math.exp(-50 * fall)
+        dull += (swell * sound - dull) * follow
+        duller += (dull - duller) * follow
+        yield duller
 
 
 def break_wood():
@@ -360,10 +356,11 @@ BOTH = (TEST_LEVEL, CROSSFIRE)
 save("move-start", move_start(), 0.35, BOTH)
 save("move-stop", move_stop(), 0.25, BOTH)
 save("button", button(), 0.6, BOTH)
-# One for each foot of a runner, and a quieter one for walking.
-save("footstep", footstep(300, 240, 1.0), 0.24, BOTH)
-save("footstep-right", footstep(340, 265, 0.85), 0.35, BOTH)
-save("footstep-walk", footstep(380, 215, 0.5), 0.13, BOTH)
+# They are heard three times a second, so they stay far behind everything else. One for each
+# foot of a runner, and a quieter one for walking.
+save("footstep", footstep(600, 420), 0.028, BOTH)
+save("footstep-right", footstep(640, 460), 0.032, BOTH)
+save("footstep-walk", footstep(680, 380), 0.018, BOTH)
 save("break-wood", break_wood(), 0.5, BOTH)
 save("break-glass", break_glass(), 0.4, BOTH)
 save("break-metal", break_metal(), 0.4, BOTH)
