@@ -21,6 +21,7 @@ use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
 use weapons::Weapon;
+use world::{EntityType, EntityTypes};
 
 const HOSTILE_CLIENTS: u8 = 3;
 /// A frame of this kind lets time pass. The others hold a packet, from the
@@ -32,8 +33,33 @@ const KIND: usize = 4;
 const FIRST: usize = 5;
 const SECOND: usize = 13;
 
-static MAP: LazyLock<Map> =
-    LazyLock::new(|| map_text::parse(content::map("machines").unwrap()).unwrap());
+static MAP: LazyLock<Map> = LazyLock::new(|| {
+    let machines = content::map("machines").unwrap();
+    map_text::parse(&[machines, b"\nentity armer\n"].concat()).unwrap()
+});
+
+/// One of each kind, for as many players.
+const WEAPONS: [&str; 4] = [
+    "kind = \"bullets\"\nmodel = \"a\"\npellets = 9\nspread = 20\nspare = 90\nsounds.fire = \"a\"",
+    "kind = \"melee\"\nmodel = \"a\"\nautomatic = true\nactions.fire = \"a\"",
+    "kind = \"projectile\"\nmodel = \"a\"\ndamage = 9\nautomatic = true\nsounds.empty = \"a\"",
+    "kind = \"thrown\"\nmodel = \"a\"\nbounces = true\nspare = 90\nreload_seconds = 0.1\n\
+     explosion = { after = 0.5, radius = 9, damage = 9 }",
+];
+
+/// Gives everyone a weapon.
+fn armer() -> EntityType {
+    EntityType::new("armer", "").logic(|world, _| {
+        let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
+        for player in players {
+            if world.weapon(player).is_none() {
+                let number = player.to_bits() as usize % WEAPONS.len();
+                world.arm(player, Some(&number.to_string()))?;
+            }
+        }
+        Ok(())
+    })
+}
 
 pub const SERVER: Target = Target {
     name: "server",
@@ -126,14 +152,21 @@ fn run_server(input: &[u8]) -> bool {
     let endpoint = network.endpoint();
     let address = endpoint.address();
     let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
+    let mut entity_types: EntityTypes = registry.take().unwrap();
+    entity_types.register(armer()).unwrap();
     let config = Config {
         map: &MAP,
         map_name: "room".into(),
         map_checksum: 0,
         max_players: usize::from(HOSTILE_CLIENTS),
-        entity_types: registry.take().unwrap(),
+        entity_types,
     };
     let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
+    let weapons = WEAPONS.iter().enumerate().map(|(number, text)| {
+        let weapon = Weapon::read(text.as_bytes(), TICKS_PER_SECOND).unwrap();
+        (number.to_string(), weapon)
+    });
+    server.set_weapons(weapons.collect());
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {
