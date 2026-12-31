@@ -10,7 +10,12 @@ use super::views::{ENTITY, LINE, REACH, SELECTED};
 use editor_api::{Kind, Line, Mark, Thing};
 use glam::Vec3;
 use map_api::Map;
-use ui_egui::egui::{Color32, FontId, Painter, Pos2, Rect, Rgba, Shape, Stroke, Vec2, pos2, vec2};
+use project::WindowLayout;
+use ui_egui::egui::containers::menu::{MenuConfig, SubMenuButton};
+use ui_egui::egui::{
+    Color32, FontId, Painter, PopupCloseBehavior, Pos2, Rect, Rgba, RichText, Shape, Stroke, Ui,
+    Vec2, pos2, vec2,
+};
 use world::EntityTypes;
 
 const PLAYER_START: Color32 = Color32::from_rgb(95, 215, 120);
@@ -48,9 +53,12 @@ pub fn color_of_light(light: Vec3) -> Color32 {
     Rgba::from_rgb(r, g, b).into()
 }
 
-/// Those of the open map.
+/// Those of the open map, and which of them people hide.
 #[derive(Default)]
 pub struct Marks {
+    are_hidden: bool,
+    /// Those that stay hidden when the others are shown.
+    hidden: Vec<Kind>,
     all: Vec<Shown>,
 }
 
@@ -77,6 +85,66 @@ struct Seen<'a> {
 }
 
 impl Marks {
+    /// As a project keeps it. Kinds from another version are left out.
+    pub fn new(kept: Option<&WindowLayout>) -> Self {
+        let is_hidden = |kind: &Kind| {
+            let mut names = kept.into_iter().flat_map(|kept| &kept.hidden_marks);
+            names.any(|name| name == kind.name())
+        };
+        Self {
+            are_hidden: kept.is_some_and(|kept| kept.hides_marks),
+            hidden: Kind::ALL.into_iter().filter(is_hidden).collect(),
+            all: Vec::new(),
+        }
+    }
+
+    /// Adds what the project keeps of this.
+    pub fn keep(&self, layout: WindowLayout) -> WindowLayout {
+        let hidden = self.hidden.iter().map(|kind| kind.name().into());
+        WindowLayout {
+            hides_marks: self.are_hidden,
+            hidden_marks: hidden.collect(),
+            ..layout
+        }
+    }
+
+    /// A menu inside of another one, with the switches.
+    pub fn menu(&mut self, ui: &mut Ui) {
+        // So that several can be changed at once.
+        let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let menu = SubMenuButton::new("Invisible things").config(stays);
+        let (button, _) = menu.ui(ui, |ui| {
+            let mut are_shown = !self.are_hidden;
+            let hint = "Shows marks in the 3D view for what players never see. Without them, you \
+                        see the map as players do.";
+            let all = ui
+                .checkbox(&mut are_shown, "Show marks")
+                .on_hover_text(hint);
+            if all.changed() {
+                self.are_hidden = !are_shown;
+            }
+            ui.separator();
+            ui.add_enabled_ui(are_shown, |ui| {
+                for kind in Kind::ALL {
+                    let mut is_shown = !self.hidden.contains(&kind);
+                    let text = RichText::new(kind.name()).color(color(kind));
+                    let hint = "Shows the marks of this kind in the 3D view";
+                    if ui
+                        .checkbox(&mut is_shown, text)
+                        .on_hover_text(hint)
+                        .changed()
+                    {
+                        match is_shown {
+                            true => self.hidden.retain(|other| *other != kind),
+                            false => self.hidden.push(kind),
+                        }
+                    }
+                }
+            });
+        });
+        button.on_hover_text("Chooses which marks of lights, triggers and the like are shown");
+    }
+
     /// Runs once for each version of the map.
     pub fn follow(&mut self, map: &Map, types: &EntityTypes) {
         let shown = |mark: Mark| {
@@ -117,7 +185,8 @@ impl Marks {
 
     /// The furthest first.
     fn seen<'a>(&'a self, sight: &Sight) -> Vec<Seen<'a>> {
-        let all = self.all.iter();
+        let all = self.all.iter().filter(|_| !self.are_hidden);
+        let all = all.filter(|shown| !self.hidden.contains(&shown.kind));
         let seen = all.filter_map(|shown| {
             let middle = shown.mark.middle();
             let distance = sight.distance(middle);
@@ -203,12 +272,22 @@ fn can_be_selected(thing: Thing) -> bool {
 
 /// Where a line of a map is in another version of it. None if it is gone.
 pub fn follow_line(line: usize, old: &str, new: &str) -> Option<usize> {
-    let text = old.lines().nth(line.checked_sub(1)?)?;
-    let same = new.lines().enumerate().filter(|(_, other)| *other == text);
-    let same = same.map(|(i, _)| i + 1).min_by_key(|i| i.abs_diff(line));
+    let [old, new] = [old, new].map(|text| text.lines().collect::<Vec<_>>());
+    let i = line.checked_sub(1)?;
+    let text = old.get(i)?;
+    // Most changes are in one place, and everything around that is the same.
+    let is_same = |(a, b): &(&&str, &&str)| a == b;
+    if old.iter().zip(&new).take_while(is_same).count() > i {
+        return Some(line);
+    }
+    let ends = old.iter().rev().zip(new.iter().rev());
+    if ends.take_while(is_same).count() >= old.len() - i {
+        return Some(line + new.len() - old.len());
+    }
+    let same = (1..=new.len()).filter(|other| new[other - 1] == *text);
     // Or someone changed it in its place.
-    let is_in_place = || old.lines().count() == new.lines().count();
-    same.or_else(|| is_in_place().then_some(line))
+    let in_place = (old.len() == new.len()).then_some(line);
+    same.min_by_key(|other| other.abs_diff(line)).or(in_place)
 }
 
 /// The marks under the pointer from the closest one, and then areas by their outlines.
@@ -392,6 +471,7 @@ mod tests {
         assert_eq!(find(2, old), Some(2));
         assert_eq!(find(4, "new\na\nlight 1\nb\nlight 1\nc"), Some(5));
         assert_eq!(find(2, "a\nlight 2\nb\nlight 2\nc"), Some(2));
+        assert_eq!(find(4, "light 1\nx\ny"), Some(1));
         assert_eq!(find(2, "a\nb\nc"), None);
     }
 }

@@ -50,6 +50,13 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu", "Panels", Look("opens the menu")),
     ("menu", "checkbox", Look("shows or hides a panel")),
     ("menu", "Reset layout", Look("moves the panels back")),
+    ("menu", "Invisible things", Look("opens the menu")),
+    (
+        "menu",
+        "Show marks",
+        Look("shows or hides all marks, which no picture of a command has"),
+    ),
+    ("menu", "checkbox", Look("shows or hides one kind of marks")),
     ("menu_of_modules", "Modules", Look("opens the menu")),
     (
         "menu_of_modules",
@@ -110,6 +117,7 @@ const WAYS: &[&str] = &[
     "button",
     "small_button",
     "menu_button",
+    "SubMenuButton",
     "MenuButton",
     "checkbox",
     "radio",

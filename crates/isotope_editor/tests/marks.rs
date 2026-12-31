@@ -193,3 +193,31 @@ fn what_is_selected_stays_so_while_the_map_changes() {
     assert!(count(&last, around(light), SELECTED) > 30);
     assert!(count(&last, PROPERTIES, [255, 0, 255]) > 100);
 }
+
+#[test]
+fn one_switch_hides_all_marks_and_another_one_kind_also_after_a_restart() {
+    const PANELS: [f32; 2] = [596.0, 14.0];
+    /// Of the menu with the switches: its button, the first one, and that of lights.
+    const INVISIBLE: [f32; 2] = [640.0, 184.0];
+    const ALL: [f32; 2] = [800.0, 184.0];
+    const LIGHTS: [f32; 2] = [800.0, 218.0];
+    const COLORS: [[u8; 3]; 4] = [[255, 0, 255], [95, 215, 120], AREA, LADDER];
+    let mut project = project("marks-hide");
+    let mut switch = |at, name| {
+        let mut events = left(5, PANELS);
+        events.extend(left(10, INVISIBLE));
+        events.extend(left(15, at));
+        events.extend(left(20, [900.0, 650.0]));
+        project.maps_at(&[19, 40], events, name);
+        let mut last = None;
+        project.open(12, Vec::new(), |_, frame, editor| {
+            if frame == 11 {
+                last = Some(picture(editor));
+            }
+        });
+        COLORS.map(|color| count(last.as_ref().unwrap(), VIEW, color) > 30)
+    };
+    assert_eq!(switch(ALL, "marks-all"), [false; 4]);
+    assert_eq!(switch(ALL, "marks-again"), [true; 4]);
+    assert_eq!(switch(LIGHTS, "marks-lights"), [false, true, true, true]);
+}

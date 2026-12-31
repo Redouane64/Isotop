@@ -56,8 +56,8 @@ use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
-    self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
-    Stroke, TextEdit,
+    self, Align, Atoms, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea,
+    Sense, Stroke, TextEdit,
 };
 use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
@@ -225,6 +225,7 @@ struct Opened {
     map: String,
     last: Option<LastView>,
     docking: Docking,
+    marks: Marks,
 }
 
 impl Opened {
@@ -235,6 +236,7 @@ impl Opened {
             map: String::new(),
             last: None,
             docking: Docking::new(None, std::iter::empty()),
+            marks: Marks::default(),
         }
     }
 
@@ -253,6 +255,7 @@ impl Opened {
             map,
             last,
             docking: Docking::new(layout.as_ref(), names),
+            marks: Marks::new(layout.as_ref()),
         })
     }
 }
@@ -280,6 +283,7 @@ impl Editor {
             map,
             last,
             docking,
+            marks,
         } = match &project {
             Some(project) => Opened::new(workspace.clone(), project, &added.panels)?,
             None => Opened::nothing(workspace.clone()),
@@ -298,7 +302,7 @@ impl Editor {
             rested: None,
             kept: last,
             rested_layout: None,
-            kept_layout: docking.layout(),
+            kept_layout: docking.layout().map(|layout| marks.keep(layout)),
             docking,
             views: Views::default(),
             added,
@@ -343,7 +347,7 @@ impl Editor {
                 is_playing: false,
                 play_menu: PlayMenu::default(),
                 pictures: Pictures::default(),
-                marks: Marks::default(),
+                marks,
             },
             scene: None,
             work: None,
@@ -542,12 +546,17 @@ impl Editor {
         Ok(())
     }
 
+    fn layout(&self) -> Option<WindowLayout> {
+        let layout = self.docking.layout()?;
+        Some(self.shown.marks.keep(layout))
+    }
+
     /// The same for the arrangement of the panels, once nobody changes it.
     fn keep_layout(&mut self) -> Result<(), Error> {
         let Some(project) = &self.shown.project else {
             return Ok(());
         };
-        let layout = self.docking.layout();
+        let layout = self.layout();
         if layout == self.rested_layout && layout != self.kept_layout {
             self.kept_layout = layout.clone();
             if let Some(layout) = &layout {
@@ -710,8 +719,9 @@ impl Editor {
         self.context = opened.context;
         self.last = opened.last.as_ref().map(Look::again);
         (self.rested, self.kept) = (None, opened.last);
-        (self.rested_layout, self.kept_layout) = (None, opened.docking.layout());
         self.docking = opened.docking;
+        self.shown.marks = opened.marks;
+        (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.shown.maps.clear();
         self.shown.project = Some(project);
         self.shown.pictures = Pictures::default();
@@ -1184,13 +1194,15 @@ impl Shown {
                 let entity = &map.entities[i];
                 let is_open = self.entity == Some(i);
                 let has_shapes = map.movers.iter().any(|mover| mover.entity == i);
-                let row = if has_shapes || place(entity).is_some() {
-                    ui.selectable_label(is_open, title(entity))
-                } else {
-                    let note = RichText::new("no place").weak();
-                    let row = ui.selectable_label(is_open, (title(entity), note));
-                    row.on_hover_text("The map says no place for it, so no view shows it")
-                };
+                let has_place = has_shapes || place(entity).is_some();
+                let mut text = Atoms::new(title(entity));
+                if !has_place {
+                    text.push_right(RichText::new("no place").weak());
+                }
+                let mut row = ui.selectable_label(is_open, text);
+                if !has_place {
+                    row = row.on_hover_text("The map gives it no place, so no view shows it");
+                }
                 if row.clicked() {
                     if is_open {
                         (self.entity, self.line) = (None, None);

@@ -6,6 +6,7 @@
 //! Tabs hold only panels, never a divided part. The map has a place of its own,
 //! which can't be closed, moved or shared.
 
+use super::marks::Marks;
 use egui_tiles::{
     Behavior, Container, EditAction, Linear, LinearDir, SimplificationOptions, Tabs, Tile, TileId,
     Tiles, Tree, UiResponse,
@@ -88,7 +89,7 @@ impl Docking {
         }
     }
 
-    pub fn menu(&mut self, ui: &mut Ui) {
+    pub fn menu(&mut self, ui: &mut Ui, marks: &mut Marks) {
         ui.menu_button("Panels", |ui| {
             for (name, pane) in &self.panels {
                 let Some(id) = self.tree.tiles.find_pane(pane) else {
@@ -104,6 +105,8 @@ impl Docking {
             if ui.button("Reset layout").clicked() {
                 self.tree = tree(&default_layout(), &self.panels);
             }
+            ui.separator();
+            marks.menu(ui);
         });
     }
 
@@ -215,6 +218,7 @@ impl Docking {
         tree.simplify(&RULES);
     }
 
+    /// Without what is kept of the marks.
     pub fn layout(&self) -> Option<WindowLayout> {
         let closed = self.panels.iter().filter(|(_, pane)| {
             let id = self.tree.tiles.find_pane(pane);
@@ -223,6 +227,8 @@ impl Docking {
         Some(WindowLayout {
             closed: closed.map(|(name, _)| name.clone()).collect(),
             has_2d_views: self.has_2d_views,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
             window: self.part(self.tree.root()?)?,
         })
     }
@@ -288,6 +294,8 @@ fn default_layout() -> WindowLayout {
     WindowLayout {
         closed: Vec::new(),
         has_2d_views: false,
+        hides_marks: false,
+        hidden_marks: Vec::new(),
         window: WindowPart::Row(vec![sized(SIDE, lists), sized(1.0 - SIDE, WindowPart::Map)]),
     }
 }
@@ -543,6 +551,8 @@ mod tests {
         let kept = WindowLayout {
             closed: vec!["Gone".into(), "Maps".into()],
             has_2d_views: true,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
             window: WindowPart::Column(vec![
                 SizedPart {
                     size: 0.5,

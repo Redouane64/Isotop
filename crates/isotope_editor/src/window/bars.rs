@@ -18,7 +18,7 @@ impl Shown {
             ui.horizontal(|ui| {
                 self.actions(ui, asks);
                 ui.separator();
-                docking.menu(ui);
+                docking.menu(ui, &mut self.marks);
                 self.menu_of_modules(ui, &added.menu, asks);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.checkbox(&mut docking.has_2d_views, "2D views");
