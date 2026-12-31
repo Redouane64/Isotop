@@ -10,21 +10,13 @@ use platform_api::{Event, Key};
 use render_api::Image;
 use serde_json::json;
 
-/// Of a lamp, in the panel with its values.
-const COLOR: [f32; 2] = [65.0, PROPERTIES + 97.0];
-const BRIGHTNESS: [f32; 2] = [98.0, PROPERTIES + 122.0];
-const ALL_DIRECTIONS: [f32; 2] = [62.0, PROPERTIES + 173.0];
-const SPOTLIGHT: [f32; 2] = [156.0, PROPERTIES + 173.0];
-const TOWARD_X: [f32; 2] = [26.0, PROPERTIES + 220.0];
-const CONE: [f32; 2] = [62.0, PROPERTIES + 246.0];
 /// Strong red, in the field that opens above the color.
 const PICKED: [f32; 2] = [320.0, 160.0];
-/// Of the sun.
-const COMPASS: [f32; 2] = [98.0, PROPERTIES + 98.0];
-const HEIGHT: [f32; 2] = [76.0, PROPERTIES + 124.0];
-const REMOVE_SUN: [f32; 2] = [38.0, PROPERTIES + 210.0];
-/// Of the sky.
-const SKY_TOP: [f32; 2] = [14.0, PROPERTIES + 169.0];
+/// Fields of Properties.
+const BRIGHTNESS: &str = "brightness: value";
+
+/// How far the name is from the field.
+const NAME: f32 = 115.0;
 
 const ROOM: &str = "isotope-map 1
 ambient 90 90 90
@@ -41,12 +33,12 @@ fn select_lamp() -> Vec<(u32, Event)> {
     events
 }
 
-/// Drags a number to the right by some points, and holds it for 20 frames.
-fn hold(at: u32, [x, y]: [f32; 2], by: f32) -> Vec<(u32, Event)> {
-    let mut events = left(at, [x, y]);
+/// Drags the name before a field to the right by some points, and holds it for 20 frames.
+fn hold(at: u32, name: &'static str, by: f32) -> Vec<(u32, Event)> {
+    let mut events = left(at, beside(name, -NAME));
     let release = events.pop().unwrap().1;
     for (i, share) in [0.5, 1.0].into_iter().enumerate() {
-        let x = x + by * share;
+        let [x, y] = beside(name, by * share - NAME);
         events.push((at + 2 + i as u32, Event::PointerMoved { x, y }));
     }
     events.push((at + 20, release));
@@ -90,19 +82,23 @@ fn a_lamp_becomes_a_colored_spotlight_that_points_at_a_wall() {
     let text = format!("{ROOM}{}\n", lamp(""));
     let mut project = Project::with_map("spotlight", &text);
     let mut events = select_lamp();
-    events.extend(left(30, SPOTLIGHT));
-    events.extend(write(40, TOWARD_X, "2"));
+    events.extend(left(28, on("shines: value")));
+    events.extend(left(33, on("spotlight")));
+    events.extend(write(40, on("toward: X"), "2"));
     // From one field to the next, before anything is written.
     events.extend(press(48, Key::Tab));
     events.push((49, Event::Typed('3')));
     events.extend(press(51, Key::Enter));
-    events.extend(write(60, CONE, "90"));
+    events.extend(left(55, FIRST_GROUP));
+    events.extend(write(60, on("cone: value"), "90"));
     events.extend(press(68, Key::Enter));
-    events.extend(left(75, COLOR));
+    events.extend(left(75, on("color: picker")));
     // All that the button is held for is one change.
     events.extend(drag(85, [200.0, 300.0], PICKED));
     events.extend(press(95, Key::Escape));
-    events.extend(left(105, ALL_DIRECTIONS));
+    events.extend(left(100, FIRST_GROUP));
+    events.extend(left(105, on("shines: value")));
+    events.extend(left(110, on("all directions")));
     let mut pictures: Vec<Image> = Vec::new();
     project.open(125, events, |_, frame, editor| {
         if [29, 104].contains(&frame) {
@@ -138,12 +134,13 @@ fn a_light_is_seen_before_the_map_changes() {
     let text = format!("{ROOM}{LAMP}");
     let mut project = Project::with_map("held", &text);
     let mut events = select_lamp();
+    events.extend(left(30, FIRST_GROUP));
     events.extend(hold(40, BRIGHTNESS, 100.0));
     // Escape leaves it as it was.
     events.extend(hold(80, BRIGHTNESS, 100.0));
     events.extend(press(95, Key::Escape));
     // Digits that nobody sees stay.
-    events.extend(left(120, [95.0, PROPERTIES + 148.0]));
+    events.extend(left(120, on("radius: value")));
     events.extend(press(125, Key::Enter));
     let mut pictures = Vec::new();
     let mut maps = Vec::new();
@@ -157,7 +154,7 @@ fn a_light_is_seen_before_the_map_changes() {
     assert!(far(0, 1) > 2000, "{}", far(0, 1));
     assert!(far(2, 3) > 2000, "{}", far(2, 3));
     assert!(far(2, 4) < 50, "{}", far(2, 4));
-    let brighter = text.replace("   # a lamp", "  brightness 6   # a lamp");
+    let brighter = text.replace("   # a lamp", "  brightness 3.5   # a lamp");
     assert_eq!(maps[..2], [text.clone(), text.clone()]);
     assert_eq!(maps[2..], [(); 4].map(|()| brighter.clone()));
     assert_eq!(undo_all(&mut project), [text, brighter]);
@@ -168,10 +165,10 @@ fn the_sun_is_added_turned_and_removed() {
     let mut project = Project::with_map("sun", ROOM);
     let mut events = menu(2, "View", "2D views");
     events.extend(left(13, on("+ Add a sun")));
-    events.extend(hold(30, COMPASS, 80.0));
-    events.extend(write(60, HEIGHT, "90"));
+    events.extend(hold(30, "compass: value", 32.0));
+    events.extend(write(60, on("height: value"), "90"));
     events.extend(press(68, Key::Enter));
-    events.extend(left(80, REMOVE_SUN));
+    events.extend(left(80, on("Remove")));
     let mut pictures = Vec::new();
     let mut maps = Vec::new();
     project.open(100, events, |project, frame, editor| {
@@ -214,7 +211,7 @@ fn a_number_that_is_not_confirmed_does_not_keep_the_sun() {
     let text = format!("{ROOM}sun direction 0 0 -1\n");
     let mut project = Project::with_map("sun-written", &text);
     let mut events = left(10, on("Sun"));
-    events.extend(write(20, HEIGHT, "80"));
+    events.extend(write(20, on("height: value"), "80"));
     events.extend(left(35, on("Remove")));
     project.open(50, events, |_, frame, editor| {
         assert_eq!(editor.refused(), None, "{frame}");
@@ -228,11 +225,11 @@ fn the_sky_gets_other_colors_and_a_picture() {
     let text = format!("{ROOM}{sky}\n");
     let mut project = Project::with_map("sky", &text);
     let mut events = left(10, on("Sky"));
-    events.extend(left(20, SKY_TOP));
-    events.extend(left(30, on("None")));
+    events.extend(left(20, on("top: value")));
+    events.extend(left(30, on("texture: value")));
     events.extend("dunes".chars().map(|c| (40, Event::Typed(c))));
     events.extend(left(50, on("Use the name \"dunes\" anyway")));
-    events.extend(left(70, on("Clear")));
+    events.extend(left(70, on("texture: back")));
     project.open(85, events, |_, frame, editor| {
         assert_eq!(editor.refused(), None, "{frame}");
     });
@@ -250,11 +247,14 @@ fn an_agent_and_a_person_change_lights_at_once() {
     let text = format!("{ROOM}{LAMP}");
     let mut project = Project::with_map("both", &text);
     let mut events = select_lamp();
+    events.extend(left(30, FIRST_GROUP));
     events.extend(hold(40, BRIGHTNESS, 100.0));
     events.extend(hold(80, BRIGHTNESS, 100.0));
-    let mut refused = Vec::new();
-    project.open(120, events, |project, frame, editor| match frame {
-        // While the button is held: first somewhere else, and then the same lamp.
+    events.extend(hold(120, BRIGHTNESS, 100.0));
+    let mut seen = Vec::new();
+    project.open(160, events, |project, frame, editor| match frame {
+        // While the button is held: first somewhere else, then in the same lamp, and then
+        // the same value of it.
         50 => {
             let lines = project.map().replace("spawn", "\nspawn");
             project.write_map(&lines);
@@ -263,16 +263,23 @@ fn an_agent_and_a_person_change_lights_at_once() {
             let lines = project.map().replace("radius 6.123456", "radius 3");
             project.write_map(&lines);
         }
-        79 | 119 => refused.push((project.map(), editor.refused().map(String::from))),
+        130 => {
+            let lines = project.map().replace("brightness 6", "brightness 1");
+            project.write_map(&lines);
+        }
+        79 | 119 | 159 => {
+            seen.push((project.map(), editor.refused().map(String::from)));
+        }
         _ => {}
     });
-    let brighter = text.replace("spawn", "\nspawn");
-    let brighter = brighter.replace("   # a lamp", "  brightness 6   # a lamp");
-    assert_eq!(refused[0], (brighter.clone(), None));
-    assert_eq!(
-        refused[1].0,
-        brighter.replace("radius 6.123456", "radius 3")
-    );
-    let why = refused[1].1.as_ref().expect("a reason");
-    assert!(why.contains("Someone else changed this light"), "{why}");
+    let text = text.replace("spawn", "\nspawn");
+    let with = |brightness: &str| {
+        let new = format!("  brightness {brightness}   # a lamp");
+        text.replace("   # a lamp", &new)
+    };
+    assert_eq!(seen[0], (with("3.5"), None));
+    let closer = |text: String| text.replace("radius 6.123456", "radius 3");
+    assert_eq!(seen[1], (closer(with("6")), None));
+    // Whoever comes second has to insist.
+    assert_eq!(seen[2].0, closer(with("1")));
 }

@@ -26,6 +26,7 @@ mod properties;
 mod question;
 mod ribbon;
 mod seen;
+mod sheet;
 mod tool;
 mod views;
 
@@ -184,6 +185,9 @@ struct Shown {
     /// The map is new, and `entity` was that of `line` before. The shapes there can
     /// now belong to another.
     follows_line: bool,
+    /// Properties shows the entity and not its shape at `line`, because that has just
+    /// become a part of it.
+    shows_owner: bool,
     /// About the entities of `map`.
     known: Known,
     list: EntityList,
@@ -397,6 +401,7 @@ impl Editor {
                 line: None,
                 selection: Vec::new(),
                 follows_line: false,
+                shows_owner: false,
                 known: Known::default(),
                 list: EntityList::default(),
                 properties: Properties::default(),
@@ -927,7 +932,7 @@ impl Editor {
                 (shown.entity, shown.line) = (None, None);
                 shown.known = Known::default();
                 shown.list.leave_map();
-                shown.properties = Properties::default();
+                shown.properties.leave_map();
                 shown.lights = Lights::default();
                 shown.changed = None;
                 shown.broken = None;
@@ -994,6 +999,13 @@ impl App for Editor {
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
         let was_alt_alone = self.is_alt_alone;
         self.is_alt_alone &= matches!(event, Event::PointerMoved { .. } | Event::MouseMoved { .. });
+        if let Event::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        } = event
+        {
+            self.leave_properties(window.scale());
+        }
         match event {
             Event::Key {
                 key: Key::Alt,
@@ -1349,7 +1361,9 @@ impl Shown {
             (self.lights.dragged, self.list.holds) = (dragged, holds);
             let follows = std::mem::take(&mut self.follows_line) && line.is_some();
             if follows || is_clicked && before.or(line).is_some() {
-                self.entity = line.and_then(|line| entity_on(&map, line));
+                let entity = line.and_then(|line| entity_on(&map, line));
+                self.shows_owner = !is_clicked && (self.shows_owner || entity != self.entity);
+                self.entity = entity;
                 // The panels were perhaps drawn before.
                 ui.ctx().request_repaint();
             }
@@ -1458,6 +1472,11 @@ impl Shown {
     fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
         if pane == Pane::Entities {
             return self.entities(ui, asks);
+        }
+        if pane == Pane::Properties {
+            // The bar must not cover the buttons at the end of the rows.
+            let scroll = &mut ui.spacing_mut().scroll;
+            scroll.floating_allocated_width = scroll.bar_width;
         }
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
         list.show(ui, |ui| match pane {

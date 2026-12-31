@@ -216,21 +216,17 @@ impl Table {
     }
 
     /// People begin with something else, but the rows stay, so [`Self::refused`] can still
-    /// show what they typed. Returns that, if it could be written.
+    /// show what they typed. Returns that. What is no number stays, until its row is left.
     pub fn leave(&mut self) -> Vec<Edit> {
         let mut edits = Vec::new();
         for (name, draft) in &mut self.drafts {
-            let change = match draft.next.take() {
-                Some(Next::Write(text)) => Change::Write(text),
+            let change = match &draft.next {
+                Some(Next::Write(text)) => Change::Write(text.clone()),
                 Some(Next::Reset) => Change::Reset,
                 Some(Next::Nothing) if draft.is_tried => Change::TakeBack,
-                Some(Next::Wrong(_, why)) => {
-                    draft.problem = Some(why);
-                    continue;
-                }
                 _ => continue,
             };
-            (draft.is_tried, draft.due) = (false, None);
+            (draft.next, draft.is_tried, draft.due) = (None, false, None);
             // The next frame forgets it, unless it is refused before that.
             draft.written = Some((None, f64::NEG_INFINITY));
             let name = name.clone();

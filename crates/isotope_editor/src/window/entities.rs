@@ -414,7 +414,7 @@ impl Shown {
     }
 
     fn choose(&mut self, item: Item, map: &Map) {
-        self.list.holds = true;
+        (self.list.holds, self.shows_owner) = (true, false);
         (self.entity, self.line, self.lights.world) = match item {
             Item::Entity(i) => (Some(i), map.entities[i].line, None),
             Item::Shape { entity, line } => (Some(entity), Some(line), None),
@@ -498,9 +498,13 @@ impl Shown {
             part.header_response.on_hover_text(hint);
         });
         if let Some(entity) = clicked {
-            self.choose(Item::Entity(entity), map);
-            // It can be anywhere in the list.
-            self.list.last = None;
+            self.choose_entity(entity, map);
         }
+    }
+
+    /// From somewhere else than its row, which can be anywhere in the list.
+    pub(super) fn choose_entity(&mut self, entity: usize, map: &Map) {
+        self.choose(Item::Entity(entity), map);
+        self.list.last = None;
     }
 }
