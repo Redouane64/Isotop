@@ -72,7 +72,7 @@ impl ScreenText {
 
 /// What stays on the screens of players: for everyone, and for some of them.
 #[derive(Default)]
-pub(crate) struct Screens(BTreeMap<(Option<PlayerId>, ScreenPlace), ScreenText>);
+pub(crate) struct Screens(pub BTreeMap<(Option<PlayerId>, ScreenPlace), ScreenText>);
 
 impl Screens {
     /// Forgets those who have left.

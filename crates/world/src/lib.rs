@@ -8,8 +8,8 @@
 //! [`World::step`] at a fixed rate.
 //!
 //! All state is plain data ([`Value`]), never hidden inside the logic, so it can
-//! be saved, sent over the network and shown to scripts and editors. Entities
-//! with shapes in the map also have a [`Body`].
+//! be saved with [`World::save`], sent over the network and shown to scripts and
+//! editors. Entities with shapes in the map also have a [`Body`].
 //!
 //! Entities start each other by name: see [`World::activate_linked`]. Players use
 //! them with a key: see [`World::take_press`] and [`World::take_release`]. Logic
