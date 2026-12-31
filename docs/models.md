@@ -170,7 +170,7 @@ The server changes to the new files too, in the game as in `isotope-server --pro
 
 ## Hitboxes
 
-Shots hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on. [Shape keys](#shape-keys) count as far as they show at rest: one that an animation changes doesn't move the boxes.
+Rays and flights hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on. [Shape keys](#shape-keys) count as far as they show at rest: one that an animation changes doesn't move the boxes.
 
 This shows them, and lists their bones and corners:
 
