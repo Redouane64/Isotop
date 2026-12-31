@@ -393,6 +393,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
             renderer
                 .render(&Frame {
                     camera: camera(Vec3::new(0.2, 0.2, 2.5), yaw, -0.1),
+                    area: None,
                     clear: [0.0; 3],
                     sky: None,
                     fog: None,
@@ -429,6 +430,7 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
             let clear = [0.0; 3];
             let frame = Frame {
                 camera,
+                area: None,
                 clear,
                 sky: None,
                 fog: None,

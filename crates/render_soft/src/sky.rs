@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 impl Raster<'_> {
-    /// Fills the whole picture, before anything else is drawn. `rays` is what
+    /// Fills the camera's area, before anything else is drawn. `rays` is what
     /// `Camera::rays` returns.
     pub fn sky(
         &mut self,
@@ -22,12 +22,17 @@ impl Raster<'_> {
             Ok((texture, panorama.height))
         });
         let panorama = panorama.transpose()?;
-        let size = Vec2::new(self.width as f32, self.height as f32);
-        for (i, place) in (0..).zip(self.color.as_chunks_mut::<4>().0) {
-            let (x, y) = (i % self.width, i / self.width);
-            let at = (Vec2::new(x as f32, y as f32) + 0.5) / size * 2.0 - 1.0;
-            let way = forward + right * at.x - up * at.y;
-            *place = pixel(color(sky, panorama, way.normalize()));
+        let [left, top, width, height] = self.area;
+        let size = Vec2::new(width as f32, height as f32);
+        let pixels = self.color.as_chunks_mut::<4>().0;
+        let rows = pixels.chunks_exact_mut(self.width as usize);
+        for (y, row) in rows.skip(top as usize).take(height as usize).enumerate() {
+            let row = &mut row[left as usize..(left + width) as usize];
+            for (x, place) in row.iter_mut().enumerate() {
+                let at = (Vec2::new(x as f32, y as f32) + 0.5) / size * 2.0 - 1.0;
+                let way = forward + right * at.x - up * at.y;
+                *place = pixel(color(sky, panorama, way.normalize()));
+            }
         }
         Ok(())
     }

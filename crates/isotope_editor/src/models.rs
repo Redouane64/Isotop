@@ -208,6 +208,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     }
     let frame = Frame {
         camera: camera(&shown, input.facing.to_radians(), input.pitch.to_radians()),
+        area: None,
         clear: BACKGROUND,
         sky: None,
         fog: None,

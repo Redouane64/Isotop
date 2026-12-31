@@ -67,6 +67,7 @@ fn clips_wrongly(info: &Info) -> bool {
 fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(), RenderError> {
     renderer.render(&Frame {
         camera,
+        area: None,
         clear: [0.0; 3],
         sky: None,
         fog: None,
@@ -103,6 +104,47 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     .unwrap();
     renderer.present().unwrap();
     renderer.capture().unwrap()
+}
+
+#[test]
+fn a_camera_can_fill_a_part_of_the_picture() {
+    let map = content::map("room").unwrap();
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        let sky = sky(renderer.as_mut());
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        let mut picture = |[width, height]: [u32; 2], area| {
+            renderer.resize(width, height).unwrap();
+            let frame = Frame {
+                camera: inside(),
+                area,
+                clear: [1.0, 0.0, 1.0],
+                sky: Some(sky),
+                fog: None,
+                draws: &draws,
+                overlay: &Overlay::default(),
+            };
+            renderer.render(&frame).unwrap();
+            renderer.capture().unwrap()
+        };
+        let small = picture([200, 120], None);
+        let large = picture([320, 240], Some([90, 40, 290, 160]));
+        let (small, large) = [&small, &large].map(|i| i.rgba.as_chunks::<4>().0).into();
+        let mut off = 0;
+        for (i, pixel) in large.iter().enumerate() {
+            let (x, y) = (i % 320, i / 320);
+            if (90..290).contains(&x) && (40..160).contains(&y) {
+                let expected = small[(y - 40) * 200 + x - 90];
+                off += usize::from((0..3).any(|c| pixel[c].abs_diff(expected[c]) > 8));
+            } else {
+                assert_eq!(*pixel, [255, 0, 255, 255], "{}: {x} {y}", backend.name);
+            }
+        }
+        assert!(off < 100, "{}: {off} pixels differ", backend.name);
+        // One that is not in the picture is no reason to fail.
+        picture([32, 32], Some([500, 7, 3, 900]));
+    }
 }
 
 #[test]
@@ -231,6 +273,7 @@ fn draw_with(
     for _ in 0..2 {
         let frame = Frame {
             camera,
+            area: None,
             clear: [0.0; 3],
             sky: None,
             fog: scene.fog(camera.position),
@@ -766,6 +809,7 @@ fn backends_draw_the_sky_the_same_behind_everything() {
     let overlay = Overlay::default();
     let frame = |camera, sky, fog| Frame {
         camera,
+        area: None,
         clear: [0.0; 3],
         sky: Some(sky),
         fog,
@@ -916,6 +960,7 @@ fn time_of_water() {
                 let camera = camera(Vec3::new(-3.5, 0.0, height), 0.0, pitch);
                 let frame = Frame {
                     camera,
+                    area: None,
                     clear: [0.0; 3],
                     sky: None,
                     fog: scene.fog(camera.position),

@@ -88,6 +88,7 @@ mod tests {
                 let clear = [0.0; 3];
                 let frame = Frame {
                     camera,
+                    area: None,
                     clear,
                     sky: None,
                     fog: None,

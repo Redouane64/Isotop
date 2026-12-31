@@ -54,9 +54,8 @@ impl Look {
             is_held(plus) - is_held(minus)
         };
         let right = Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.0);
-        let way = forward(self.yaw, self.pitch) * axis('W', 'S')
-            + right * axis('D', 'A')
-            + Vec3::Z * axis('E', 'Q');
+        let way =
+            self.forward() * axis('W', 'S') + right * axis('D', 'A') + Vec3::Z * axis('E', 'Q');
         let speed = match held.contains(&Key::Shift) {
             true => FAST,
             false => SPEED,
@@ -64,6 +63,10 @@ impl Look {
         // After a pause, it must not jump.
         let passed = passed.as_secs_f32().min(0.1);
         self.eye += way.normalize_or_zero() * speed * passed;
+    }
+
+    pub fn forward(&self) -> Vec3 {
+        forward(self.yaw, self.pitch)
     }
 
     /// Moves to where most of the box can be seen, with nothing in between.
