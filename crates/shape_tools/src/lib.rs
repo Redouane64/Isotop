@@ -7,6 +7,7 @@
 
 mod aim;
 mod boxes;
+pub mod change;
 mod corners;
 mod cut;
 mod group;
