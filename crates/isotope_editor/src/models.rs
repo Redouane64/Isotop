@@ -264,11 +264,13 @@ fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<(Vec<Mat4
         };
         return Err(wrong("animation", &expected, name));
     };
-    let bones = skeleton.matrices(Some(animation), seconds);
+    let pose = skeleton.pose(Some(animation), seconds);
+    let bones = pose.matrices(skeleton);
     let mut meshes = model.meshes.clone();
     for mesh in &mut meshes {
-        mesh.points = mesh.bent(&bones);
+        mesh.points = mesh.bent(&bones, pose.shapes());
         mesh.skins.clear();
+        mesh.shapes.clear();
     }
     // Also refuses points that ended up too far away.
     let bent = Model::new(meshes, model.textures.clone(), None);

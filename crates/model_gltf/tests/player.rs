@@ -24,7 +24,7 @@ fn animation<'a>(model: &'a Model, name: &str) -> &'a Animation {
 fn points(model: &Model, animation: &Animation, seconds: f32) -> Vec<Vec3> {
     let skeleton = model.skeleton.as_ref().unwrap();
     let bones = skeleton.matrices(Some(animation), seconds);
-    let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones));
+    let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones, &[]));
     bent.map(|point| point.position.into()).collect()
 }
 
@@ -249,7 +249,7 @@ fn slide(model: &Model, late: f64) -> f32 {
             playing("run", (round - late) * run.0, 0.5),
         ]);
         let bones = pose.matrices(skeleton);
-        let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones));
+        let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones, &[]));
         bent.map(|point| point.position.into()).collect()
     };
     let (mut sum, mut touching) = (0.0, 0);
@@ -299,7 +299,7 @@ fn nobody_sinks_into_the_ground_while_ducking() {
             share,
         });
         let bones = skeleton.mixed_pose(&playing).matrices(skeleton);
-        let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones));
+        let bent = model.meshes.iter().flat_map(|mesh| mesh.bent(&bones, &[]));
         let low = bent.map(|p| p.position[2]).fold(f32::MAX, f32::min);
         assert!(low.abs() < 0.03, "{low} m at {percent}%");
     }

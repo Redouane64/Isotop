@@ -367,6 +367,7 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
         transparency: assets::Transparency::None,
         points,
         skins,
+        shapes: Vec::new(),
         triangles: triangles.collect(),
     };
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
@@ -415,7 +416,7 @@ fn backends_bend_models_the_same() {
         let mut expected = model.clone();
         expected.skeleton = None;
         for mesh in &mut expected.meshes {
-            let points = mesh.bent(bones);
+            let points = mesh.bent(bones, &[]);
             mesh.points = points.iter().map(|p| p.moved(&transform)).collect();
             mesh.skins.clear();
         }

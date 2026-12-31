@@ -38,10 +38,10 @@ The settings also describe the [types](projects.md#model-types) and the [limits 
 
 - **Triangles:** points are left out, first where that changes the shape, the light, the texture and the bending least. Those that stay keep their place, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
 - **Textures:** halved until they fit.
-- **Bones and animations:** kept. A model with too many bones is refused, because removing some could break its animations.
+- **Bones, shape keys and animations:** kept. A model with too many bones is refused, because removing some could break its animations. Points are left out as the model looks without its shape keys: where it is flat then, few are left to bend.
 - **Within the limits:** no file is written, because the model can be used as it is.
 
-The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 64 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
+The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 96 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
 
 ## Animations
 
@@ -55,6 +55,29 @@ The result also names the animations of the model and how long they take. This s
 - Each action becomes an animation with the same name. It starts at its first key, whatever its first frame is.
 - Turn on Data > Armature > Export Deformation Bones Only when you export. Then control bones are left out, and what they do is kept.
 - Keep Animation > Sampling Animations turned on, as it is unless you change it.
+
+### Shape keys
+
+Shape keys move points without bones, such as a smile. Give a mesh some in Blender, and animate their values. `Relative` has to stay turned on.
+
+- A model can have bones, shape keys or both. Shape keys move the points first, and then the bones do.
+- How much of a shape key shows as you export is how much shows while no animation changes it.
+- Meshes share a shape key if it has the same name and always shows as much in all of them. Otherwise, the second one becomes `smile_2`.
+- An action that is laid over the way a player moves changes only the shape keys that it animates. One that stays at rest during the whole animation doesn't count.
+- Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export with Animation > Animation mode > Scene, without Split Animation by Object.
+
+A recorded cloth is the same: one shape key for each picture, each of which fades into the next. A model can have 512 shape keys, which together may move 1,000,000 points. That is enough for 10 seconds at 30 pictures a second of a cloth with 3,000 points.
+
+### Whether it repeats, and events
+
+glTF has no place for these facts, so the engine reads and writes them as extras of an animation. All of it can be left out:
+
+    "extras": { "isotope": {
+        "repeats": true,
+        "events": [{ "at": 0.5, "name": "footstep" }]
+    } }
+
+`at` is in seconds from the first key of the animation. An animation can have 256 events.
 
 ## The players of a game
 
@@ -178,7 +201,9 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | Base color and its picture | The texture of the material. Only this picture is read. |
 | Skeleton | Bones with their names, parents and resting places |
 | Weights | The four bones that each point follows most, with weights that make up a whole |
-| Animations | Position, rotation and scale of bones, which change in a straight line or in steps |
+| Shape keys (morph targets) | How far each moves the points and their normals, its name, and how much of it shows at rest |
+| Animations | Position, rotation and scale of bones, and the values of shape keys, which change in a straight line or in steps |
+| `extras.isotope` of an animation | [Whether it repeats, and its events](#whether-it-repeats-and-events) |
 | Empties on bones | [Attachment points](#attachment-points) |
 | Alpha mode | None, cut out or blended, as in [materials](materials.md) |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
@@ -194,10 +219,12 @@ The command says why, and what to do about it.
 - Pictures larger than 2048 x 2048, which `reduce-model` also makes smaller, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
 - Pictures that are not PNG. JPEG is not supported yet.
 - Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
-- More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour
+- More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
+- More than 512 shape keys, or shape keys that move more than 1,000,000 points together. Record a cloth for a shorter time, with fewer pictures a second or with fewer points.
+- Shape keys with values below -10 or above 10, and animations with more than 256 events
 - Two bones, two animations or two attachment points with the same name
 - A skeleton that is stretched, mirrored or slanted. Apply its scale in Blender. The same scale in all directions is fine.
 - Curves between keys (`CUBICSPLINE`), which Blender only writes without Sampling Animations
-- Shape keys, and animations of anything else than bones. They are not left out silently, because the model would look wrong.
+- Animations of anything else than bones and shape keys, such as an object that moves by itself. They are not left out silently, because the model would look wrong.
 - Lines, loose points and triangle strips, compressed files, and files that need others beside them
 - Anything further than 1000 metres from the origin

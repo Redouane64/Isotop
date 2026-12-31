@@ -135,7 +135,7 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
         false => (None, Detail::new(&source, bytes.len())),
         true => {
             let reduced = model_reduce::reduce(&source, limit.triangles as usize);
-            let bytes = model_gltf::write(&reduced.map_err(refused)?);
+            let bytes = model_gltf::write(&reduced.map_err(refused)?, None);
             // What a game will get.
             let reduced = model_gltf::import(&bytes, &importers).map_err(refused)?;
             let after = Detail::new(&reduced, bytes.len());

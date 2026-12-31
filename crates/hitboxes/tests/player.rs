@@ -71,7 +71,7 @@ fn surface(model: &Model, figure: &Figure) -> Vec<Vec3> {
     let bones = pose.matrices(skeleton);
     let mut found = Vec::new();
     for mesh in &model.meshes {
-        let points = mesh.bent(&bones);
+        let points = mesh.bent(&bones, &[]);
         let at = |i: u32| Vec3::from(points[i as usize].position);
         for [a, b, c] in &mesh.triangles {
             let [a, b, c] = [at(*a), at(*b), at(*c)];

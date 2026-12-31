@@ -227,16 +227,16 @@ impl AnimationSet {
                 pose.mix(&body, act.share); // It ends.
                 continue;
             };
-            let animation = (skeleton.animations.iter()).find(|a| a.name == action.animation);
-            if animation.is_none() {
+            let mut animations = skeleton.animations.iter();
+            let Some(animation) = animations.find(|a| a.name == action.animation) else {
                 continue;
-            }
+            };
             let second = match action.repeats && action.seconds > 0.0 {
                 true => act.seconds.rem_euclid(action.seconds),
                 false => act.seconds,
             };
-            let mut next = skeleton.pose(animation, second as f32);
-            next.keep(&body, |bone| {
+            let mut next = skeleton.pose(Some(animation), second as f32);
+            next.keep(&body, animation, |bone| {
                 !action.moves.get(bone).copied().unwrap_or(false)
             });
             pose.mix(&next, act.share);

@@ -1021,7 +1021,7 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let importers = importers.take().unwrap();
     let heavy = heavier::heavier(&model_gltf::import(player, &importers).unwrap(), 10);
-    let heavy = model_gltf::write(&heavy);
+    let heavy = model_gltf::write(&heavy, None);
     fs::write(models.join("full.glb"), &heavy).unwrap();
     fs::write(models.join("light.glb"), player).unwrap();
     let reduce = |model: &'static str, output: &'static str| {

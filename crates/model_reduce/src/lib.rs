@@ -5,8 +5,7 @@
 
 use std::collections::HashMap;
 
-use assets::{Mesh, Mistake, Model, Point, Skin};
-use glam::Vec3;
+use assets::{Mesh, Mistake, Model, Offset, Point, Skin};
 use meshoptimizer::{SIMPLIFY_PERMISSIVE, SIMPLIFY_PRUNE, simplify_with_attributes};
 
 /// How much a change of these counts, compared with one of the shape by the size
@@ -28,7 +27,7 @@ const MAX_ERROR: f32 = 0.1;
 const MAX_CROWDS: u64 = 50_000_000;
 
 /// Leaves out points until at most `triangles` are left. Those that stay keep
-/// their places, normals, places on the texture and weights exactly.
+/// their places, normals, places on the texture, weights and shape keys exactly.
 pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
     let count = model.triangles();
     if count <= triangles {
@@ -92,6 +91,8 @@ struct Whole<'a> {
     model: &'a Model,
     /// Whether each mesh looks flat.
     flat: Vec<bool>,
+    /// For each mesh and point, where the shapes move it.
+    moves: Vec<Vec<Vec<(usize, Offset)>>>,
     /// The mesh and the point in it. Points that are the same are here once.
     points: Vec<(usize, usize)>,
     corners: Vec<u32>,
@@ -101,6 +102,16 @@ impl<'a> Whole<'a> {
     /// Points of a flat mesh also count as the same with different normals.
     fn new(model: &'a Model) -> Self {
         let flat: Vec<bool> = model.meshes.iter().map(is_flat).collect();
+        let moves = model.meshes.iter().map(|mesh| {
+            let mut moves = vec![Vec::new(); mesh.points.len()];
+            for (shape, offsets) in mesh.shapes.iter().enumerate() {
+                for &offset in offsets {
+                    moves[offset.point as usize].push((shape, offset));
+                }
+            }
+            moves
+        });
+        let moves: Vec<Vec<Vec<(usize, Offset)>>> = moves.collect();
         let (mut points, mut corners) = (Vec::new(), Vec::new());
         for (index, mesh) in model.meshes.iter().enumerate() {
             let mut known = HashMap::new();
@@ -110,11 +121,17 @@ impl<'a> Whole<'a> {
                 let normal = if flat[index] { [0.0; 3] } else { point.normal };
                 let skin = mesh.skins.get(at).map(|skin| (skin.bones, skin.weights));
                 let bits = |n: f32| n.to_bits();
+                let moves = moves[index][at].iter().map(|(shape, offset)| {
+                    let normal = if flat[index] { [0.0; 3] } else { offset.normal };
+                    (*shape, offset.position.map(bits), normal.map(bits))
+                });
+                let moves: Vec<_> = moves.collect();
                 let same = (
                     point.position.map(bits),
                     normal.map(bits),
                     point.uv.map(bits),
                     skin,
+                    moves,
                 );
                 *known.entry(same).or_insert_with(|| {
                     points.push((index, at));
@@ -125,6 +142,7 @@ impl<'a> Whole<'a> {
         Self {
             model,
             flat,
+            moves,
             points,
             corners,
         }
@@ -180,6 +198,7 @@ impl<'a> Whole<'a> {
             material: mesh.material.clone(),
             points: Vec::new(),
             skins: Vec::new(),
+            shapes: vec![Vec::new(); mesh.shapes.len()],
             triangles: Vec::new(),
             ..*mesh
         };
@@ -189,27 +208,30 @@ impl<'a> Whole<'a> {
             let (index, ..) = self.point(corners[0]);
             let flat = self.flat[index];
             let mesh = &mut meshes[index];
-            let first = mesh.points.len();
             let new = corners.map(|corner| {
                 let mut add = || {
                     let (_, point, skin) = self.point(corner);
                     mesh.points.push(*point);
                     mesh.skins.extend(skin);
-                    mesh.points.len() as u32 - 1
+                    let new = mesh.points.len() as u32 - 1;
+                    let (index, at) = self.points[corner as usize];
+                    for &(shape, offset) in &self.moves[index][at] {
+                        mesh.shapes[shape].push(Offset {
+                            point: new,
+                            ..offset
+                        });
+                    }
+                    new
                 };
                 match flat {
                     true => add(),
                     false => *known.entry((index, corner)).or_insert_with(add),
                 }
             });
-            if flat {
-                let points = &mut mesh.points[first..];
-                let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(points[i].position));
-                if let Some(normal) = (b - a).cross(c - a).try_normalize() {
-                    points.iter_mut().for_each(|p| p.normal = normal.into());
-                }
-            }
             mesh.triangles.push(new);
+            if flat {
+                mesh.flatten();
+            }
         }
         meshes.retain(|mesh| !mesh.triangles.is_empty());
         meshes
