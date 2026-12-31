@@ -1158,6 +1158,27 @@ fn a_script_that_answers_itself_does_not_stop_the_world() {
     assert_eq!(counts, [5.0; 3]);
 }
 
+/// When too much flies, the oldest makes room, which its owner hears of.
+#[test]
+fn a_script_that_launches_when_a_flight_ends_does_not_stop_the_world() {
+    let script = "entity_type('juggler', 'x')
+        state('ended', 0, 'x')
+        local function throw(self)
+            launch('ball', vector.zero, vector.zero, nil, false, false, nil, self)
+        end
+        function started(self) for i = 1, 65 do throw(self) end end
+        function flight_ended(self)
+            set(self, 'ended', get(self, 'ended') + 1)
+            throw(self)
+        end";
+    let mut world = world(&[("juggler.luau", script)]);
+    let id = world.create("juggler").unwrap();
+    for _ in 0..5 {
+        world.step();
+    }
+    assert_eq!(world.get(id, "ended"), Ok(5.0));
+}
+
 #[test]
 fn a_script_strikes_things_and_hears_who_struck_it() {
     let script = "entity_type('anvil', 'x')

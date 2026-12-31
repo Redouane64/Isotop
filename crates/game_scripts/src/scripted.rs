@@ -238,14 +238,16 @@ const FLIGHT_HIT: &str = "flight_hit";
 const FLIGHT_ENDED: &str = "flight_ended";
 
 /// How often to ask in one step whether this happened. A script can strike its own entity
-/// when that is struck, or tell something when it is told something. That waits for the
-/// next step, or this one would never end.
+/// when that is struck, tell something when it is told something, or end a flight by
+/// launching another when one has ended. That waits for the next step, or this one would
+/// never end.
 fn waiting(world: &World, id: EntityId, function: &str) -> Result<usize, world::Error> {
     match function {
         SHOT => world.shots_waiting(id),
         STRUCK => world.strikes_waiting(id),
         TOLD => world.messages_waiting(id),
-        PLAYER_HIT | FLIGHT_HIT | FLIGHT_ENDED => Ok(usize::MAX),
+        FLIGHT_ENDED => world.flight_ends_waiting(id),
+        PLAYER_HIT | FLIGHT_HIT => Ok(usize::MAX),
         _ => Ok(1),
     }
 }

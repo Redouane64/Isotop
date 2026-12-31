@@ -488,6 +488,13 @@ impl World {
         Ok(self.entity_mut(id)?.flight_news.ends.pop_front())
     }
 
+    /// How many ends [`take_flight_end`](Self::take_flight_end) can still tell about.
+    /// Logic that may launch something when it hears of one must take no more than this
+    /// in one step: when too much flies, each launch ends another flight.
+    pub fn flight_ends_waiting(&self, id: EntityId) -> Result<usize, Error> {
+        Ok(self.entity(id)?.flight_news.ends.len())
+    }
+
     /// How far a mover gets in the tick after this one.
     fn speed_of(&self, mover: usize, tick: u32) -> Option<Vec3> {
         let motion: Motion = self.body(self.entity_of(mover)?).ok()?.motion;
