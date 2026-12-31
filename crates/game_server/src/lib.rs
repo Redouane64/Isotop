@@ -1393,8 +1393,9 @@ impl Player {
     }
 
     /// Fills the room that is left with the movers that the player doesn't know about, the
-    /// nearest first. Those that are left out come nearer the longer they wait. `hidden` are
-    /// carried by someone whom the player doesn't see.
+    /// nearest first. The longer ago they were sent, the nearer they count, so that each has
+    /// its turn even if the client never says what arrived. `hidden` are carried by someone
+    /// whom the player doesn't see.
     fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved], hidden: &[u16]) {
         let tick = snapshot.tick;
         let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
@@ -1416,7 +1417,9 @@ impl Player {
             };
             if let Some(waited) = self.known.motions.waits(index, motion, tick) {
                 let from = self.state.eye();
-                let away = bounds.map_or(0.0, |bounds| distance(&bounds, from));
+                // Never nothing, or those that are gone would come first however long the
+                // others wait.
+                let away = 1.0 + bounds.map_or(0.0, |bounds| distance(&bounds, from));
                 let turns = 1 + waited / TICKS_PER_SNAPSHOT;
                 news.push((away / turns as f32, *index, *motion));
             }

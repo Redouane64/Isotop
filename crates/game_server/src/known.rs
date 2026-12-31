@@ -74,7 +74,7 @@ struct Last<V> {
     value: Option<V>,
     /// The first tick from which only this value was sent.
     since: u32,
-    /// The last tick at which it was sent, or began to wait.
+    /// The last tick at which it was sent, or the first at which it was asked about.
     at: u32,
     is_confirmed: bool,
 }
@@ -86,8 +86,9 @@ impl<K, V> Default for Told<K, V> {
 }
 
 impl<K: Ord + Clone, V: PartialEq> Told<K, V> {
-    /// How many ticks something has waited to be sent again. `None` if the client knows
-    /// the value already.
+    /// How many ticks ago something was sent last, whatever its value was, or was asked
+    /// about first. After a long rest, even a new value counts as old. `None` if the
+    /// client knows the value already.
     pub fn waits(&mut self, key: &K, value: &V, tick: u32) -> Option<u32> {
         let Some(last) = self.0.get(key) else {
             let last = Last {
