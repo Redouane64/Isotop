@@ -269,8 +269,8 @@ Only people editing Blender files need Blender. The finished game contains the c
 | Armature | Skeleton |
 | Weight painting | Skin that bends with up to 4 bones per point |
 | Action named “walk” | Animation named “walk” |
-| Cyclic setting on an action | Looping animation |
-| Moments of an action, such as “footstep” | Events that play a sound, in [a text file](models.md#a-file-about-the-animations) beside the model |
+| Cyclic setting on an action, or the modifier Cycles on all its curves | Looping animation |
+| Markers of an action, such as “footstep” | Events that play a sound. They can also be in [a text file](models.md#a-file-about-the-animations) beside the model |
 | Empty attached to a bone | Attachment point, such as a weapon in a hand |
 | IK, constraints and control bones | Baked into the animation, so any rig works |
 | Material color and texture | Simple engine material |
@@ -284,9 +284,9 @@ Complex shader materials do not carry over, only their color and texture.
 | Skeleton | Walking, shooting | Read directly |
 | Shape keys | Faces, talking | Read directly |
 | Moving objects | Doors, lifts, machines, cameras | Read directly |
-| Materials | Glowing or color-changing surfaces | Read directly |
-| Cloth and soft bodies | Flags, curtains | Recorded frame by frame during import |
-| Fluids and other changing shapes | Splashes, explosions | Recorded as a short sequence of models |
+| Materials | Glowing or color-changing surfaces | Left out, and reported |
+| Cloth and soft bodies | Flags, curtains | Recorded frame by frame during import, as shape keys |
+| Fluids and other changing shapes | Splashes, explosions | Left out, and reported, because the number of points changes |
 | Calculated in the game | Aiming, feet on stairs, ragdolls | Made by engine modules, not in Blender |
 
 The recorded kinds use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
@@ -328,7 +328,9 @@ A game can raise or lower its budgets in its [settings](projects.md#model-budget
 
 A test leg with an IK rig, a control bone and two animations was converted by Blender 5.3.1. At all 10 frames checked, the shape calculated from the converted file matched Blender’s own shape. The control bone was left out and an attachment point survived. `crates/model_gltf/tests/skeleton.rs` repeats this test with the engine's own code, except for the attachment point, which it checks with a small file made by hand.
 
-Markers do not come through Blender’s [standard converter](https://docs.blender.org/manual/en/4.4/addons/import_export/scene_gltf2.html), so our import step reads those itself, along with the cyclic setting. Blender files can also contain scripts, so the import runs with automatic scripts turned off.
+Markers do not come through Blender’s [standard converter](https://docs.blender.org/manual/en/4.4/addons/import_export/scene_gltf2.html), so our import step reads those itself, along with the cyclic setting. It writes them into the .glb, as `extras.isotope` of each animation: `{"repeats": true, "events": [{"at": 0.25, "name": "footstep"}]}`, with seconds from its start. Blender files can also contain scripts, so the import runs with automatic scripts turned off.
+
+The crate `blender` is this import step. Its [tests](models.md#blender-files) compare the points of the .glb with those of Blender 4.0 and 5.3 in every frame, for a rig, a face, cloth and a cape with two actions. All are within 0.1 mm. What is recorded is no longer moved by bones: the points of each frame are kept where they are in the world, because cloth on a body already contains what the bones do.
 
 Further tests on simple models covered the other kinds and automatic reduction:
 
@@ -339,7 +341,7 @@ Further tests on simple models covered the other kinds and automatic reduction:
 
 `reduce-model` was tried on the default player, split into 261,856 triangles with small waves. With 5,000 triangles left, 99% of the checked points were within 6 mm of the old surface at one moment of each animation, and within 0.012 of their old place on the texture. Over 18 slightly different models, the worst figures were 8 mm and 0.019. The triangles are chosen by [meshoptimizer](https://github.com/zeux/meshoptimizer), which is widely used, keeps the edges of textures together and counts what bones do. Its C++ would make the programs need more than a clean system has, so we use a [port to Rust](https://crates.io/crates/meshopt-pure) without unsafe code in the parts that we use. The port is young, so its version is fixed. It chose the same triangles as the C++ version in all 72 cases that we compared.
 
-Fluids have not been tested. Detailed models with thin parts will lose more in reduction than this smooth head did.
+Detailed models with thin parts will lose more in reduction than this smooth head did.
 
 ## Sharing and reuse
 
