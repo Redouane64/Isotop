@@ -129,7 +129,7 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
 2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
 
-A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `editor_api::choose_material` is a button that chooses a material by its picture; use it wherever people choose one. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
 
 ## Add a menu entry or a tool to the editor
 

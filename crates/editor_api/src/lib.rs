@@ -33,11 +33,13 @@
 //! panels.0.push(Box::new(Lamps));
 //! ```
 
+mod choose;
 mod library;
 mod marks;
 mod names;
 
-pub use library::{ChosenTexture, Library, MapMaterial};
+pub use choose::{choose_material, pick_material};
+pub use library::{ChosenTexture, Details, Library, MapMaterial};
 pub use marks::{Mark, Thing, marks, place};
 pub use names::new_name;
 

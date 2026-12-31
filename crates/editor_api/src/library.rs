@@ -15,8 +15,19 @@ pub struct MapMaterial {
     pub package: Option<String>,
 }
 
-/// What maps of the open project can name. It is read beside the window, only while a
-/// panel asks for it in every frame, and follows the files.
+/// What is known about a material once its files have been read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Details {
+    /// Width and height of the picture in its file, in pixels.
+    pub size: [u32; 2],
+    /// What it does besides showing a picture, such as "glowing".
+    pub special: Vec<&'static str>,
+    /// Why it can't be shown as it should be. Its picture then has magenta squares.
+    pub problem: Option<String>,
+}
+
+/// What maps of the open project can name. It is read beside the window, only while
+/// something in view asks for it in every frame, and follows the files.
 pub trait Library {
     /// Sorted by name. `None` until it has been read.
     fn materials(&self) -> Option<&[MapMaterial]>;
@@ -27,6 +38,17 @@ pub trait Library {
     /// A small picture of a material. `None` until it has been made. Ask only for those
     /// that can be seen, because the others are forgotten.
     fn picture(&self, material: &str) -> Option<SizedTexture>;
+
+    /// A larger picture, for the one that people point at. The small one until it has
+    /// been made.
+    fn preview(&self, material: &str) -> Option<SizedTexture> {
+        self.picture(material)
+    }
+
+    /// Comes with the picture, so ask for that in the same frame.
+    fn details(&self, _material: &str) -> Option<&Details> {
+        None
+    }
 }
 
 /// Nothing, for tests of what doesn't need it.
