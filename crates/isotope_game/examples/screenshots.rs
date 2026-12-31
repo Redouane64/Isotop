@@ -105,6 +105,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         server: address,
         companion: None,
         weapons: Default::default(),
+        item_scripts: Default::default(),
     })?;
     let mut others = Vec::new();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;

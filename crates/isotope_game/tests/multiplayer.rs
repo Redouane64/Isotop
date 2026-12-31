@@ -602,6 +602,7 @@ fn play_with(
                 }
             })),
             weapons: Default::default(),
+            item_scripts: Default::default(),
         })
         .unwrap();
     let platform = Scripted {
@@ -855,6 +856,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
                 server.update(now);
             })),
             weapons: Default::default(),
+            item_scripts: Default::default(),
         })
         .unwrap();
     client

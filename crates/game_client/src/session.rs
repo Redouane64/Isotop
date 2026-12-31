@@ -24,6 +24,7 @@ use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::Vec3;
+use item_scripts::ItemScripts;
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Touched, carried_place};
@@ -104,6 +105,7 @@ pub struct Session {
     left: bool,
     animations: Arc<AnimationSet>,
     weapons: Arc<BTreeMap<String, Weapon>>,
+    item_scripts: ItemScripts,
 }
 
 struct World {
@@ -239,6 +241,7 @@ impl Session {
             left: false,
             animations: Arc::default(),
             weapons: Arc::default(),
+            item_scripts: ItemScripts::default(),
         })
     }
 
@@ -247,6 +250,13 @@ impl Session {
     /// update.
     pub fn set_weapons(&mut self, weapons: BTreeMap<String, Weapon>) {
         self.weapons = Arc::new(weapons);
+    }
+
+    /// The scripts of the items in the project, to know at once what the player's own does.
+    /// They can have any actions, because those of the server count. Call this before the
+    /// first update.
+    pub fn set_item_scripts(&mut self, scripts: ItemScripts) {
+        self.item_scripts = scripts;
     }
 
     /// Says how the model of the players moves. The server has to use the same. While
@@ -406,6 +416,7 @@ impl Session {
                     return Err(SessionError::OtherMap(name));
                 }
                 tracing::info!(map = name, "joined");
+                self.item_scripts.set_actions(&actions);
                 let movers = Movers::new(map.movers.len());
                 self.world = Some(World {
                     session,

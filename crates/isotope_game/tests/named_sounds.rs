@@ -182,6 +182,7 @@ fn play_with(
                 server.update(now);
             })),
             weapons,
+            item_scripts: Default::default(),
         })
         .unwrap();
     let platform = Scripted {

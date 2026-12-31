@@ -20,6 +20,7 @@ game_shared.workspace = true
 getrandom.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
+item_scripts.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_visibility.workspace = true

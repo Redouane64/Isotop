@@ -45,10 +45,13 @@ pub struct Host {
 
 impl Host {
     pub(crate) fn new(actions: &[String]) -> Self {
-        Self {
-            actions: actions.iter().take(MAX_ACTIONS).cloned().collect(),
-            ..Default::default()
-        }
+        let mut new = Self::default();
+        new.set_actions(actions);
+        new
+    }
+
+    pub(crate) fn set_actions(&mut self, names: &[String]) {
+        self.actions = names.iter().take(MAX_ACTIONS).cloned().collect();
     }
 
     pub(crate) fn begin_call(&mut self, state: ItemState, held: u16, defined: &Arc<Defined>) {
