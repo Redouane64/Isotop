@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use game_shared::TICK_SECONDS;
 use game_shared::protocol::{MAX_MOTIONS, MAX_PRESSES};
 use glam::Vec3;
 use physics_api::{Bounds, Motion, Physics, PlayerState};
@@ -183,6 +184,11 @@ impl Movers {
                 broken.unwrap_or(Motion::gone())
             };
             self.tell(i, motion);
+        }
+        // From what clients hear, so that they calculate the same.
+        for mover in &self.list {
+            let before = mover.motion.at(tick.saturating_sub(1));
+            physics.set_before(mover.index, before, TICK_SECONDS);
         }
     }
 

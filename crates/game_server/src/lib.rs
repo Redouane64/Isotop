@@ -33,7 +33,7 @@ use map_api::Map;
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, PlayerState};
+use physics_api::{Bounds, Command, Physics, PlayerState};
 use saving::Newcomer;
 use sight::{Target, figure, targets, trace_targets};
 use siphasher::sip::SipHasher24;
@@ -815,12 +815,6 @@ impl Server {
             let Some(mut player) = self.players[index].take() else {
                 continue;
             };
-            let others: Vec<Bounds> = self
-                .players
-                .iter()
-                .flatten()
-                .map(|p| p.state.bounds())
-                .collect();
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
             player.actions = Actions {
@@ -840,12 +834,22 @@ impl Server {
                     actions,
                 } = given;
                 player.credit -= COMMAND_COST;
+                let others = self.players.iter().flatten();
+                let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
+                let before = player.state;
                 self.physics.borrow().move_player(
                     &mut player.state,
                     &command,
                     &others,
                     TICK_SECONDS,
                 );
+                let by = player.state.position - before.position;
+                if player.state.on_ground && by != Vec3::ZERO {
+                    let others = self.players.iter_mut().flatten();
+                    let mut others: Vec<_> = others.map(|p| &mut p.state).collect();
+                    let physics = self.physics.borrow();
+                    physics.carry(&before.bounds(), by, &mut others);
+                }
                 player.last_run = number;
                 player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
@@ -859,7 +863,7 @@ impl Server {
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
-                player.state = PlayerState::at(self.spawns[0].position);
+                player.state = PlayerState::at(self.choose_spawn().position);
                 player.jumps = (player.jumps + 1) % 4;
             }
             self.players[index] = Some(player);
@@ -1007,19 +1011,20 @@ impl Server {
     fn look_at_players(&mut self) {
         let physics = self.physics.borrow();
         let time = tick_time(self.tick);
-        let bounds = |p: &Player| p.state.bounds();
-        let all: Vec<_> = self
+        let all: Vec<Option<PlayerState>> = self
             .players
             .iter()
-            .map(|p| p.as_ref().map(bounds))
+            .map(|p| p.as_ref().map(|p| p.state))
             .collect();
         for (index, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let state = &player.state;
             let others = all.iter().enumerate().filter(|(other, _)| *other != index);
-            let others: Vec<Bounds> = others.filter_map(|(_, bounds)| *bounds).collect();
+            let others: Vec<Bounds> = others
+                .filter_map(|(_, p)| Some(p.as_ref()?.bounds()))
+                .collect();
             let footing = Footing::find(physics.as_ref(), state, &others);
-            let riding = physics.ridden(state);
+            let riding = find_ridden(physics.as_ref(), state, &all);
             let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
             let gait = match (&player.gait, player.track.back()) {
                 (Some(gait), Some(last)) => {
@@ -1187,6 +1192,24 @@ fn action_number(set: &AnimationSet, name: &str) -> Option<u8> {
         tracing::debug!(name, "the model of the players has no such action");
     }
     number
+}
+
+/// The mover that a player stands on, or that carries whoever is under them.
+fn find_ridden(
+    physics: &dyn Physics,
+    player: &PlayerState,
+    all: &[Option<PlayerState>],
+) -> Option<usize> {
+    let mut lowest = *player;
+    for _ in all {
+        let ridden = physics.ridden(&lowest);
+        if ridden.is_some() {
+            return ridden;
+        }
+        let mut others = all.iter().flatten();
+        lowest = *others.find(|other| physics.stands_on(&lowest, &other.bounds()))?;
+    }
+    None
 }
 
 /// What players carry, for one of them: their own first, and then as many as fit.

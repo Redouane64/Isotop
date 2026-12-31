@@ -300,6 +300,37 @@ fn a_train_goes_from_stop_to_stop_until_it_is_told_to_stay() {
 }
 
 #[test]
+fn a_train_reports_what_is_not_a_stop() {
+    let map = "isotope-map 1
+        spawn at 0 0 0
+        box min 0 0 0 max 1 1 1 texture a entity train
+        entity train name train first door
+        entity stop name a next train
+        entity stop name b next a
+        box min 5 0 0 max 6 1 1 texture a entity door
+        entity door name door";
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
+    let mut world = World::new(registry.take().unwrap(), Duration::from_millis(16));
+    let warnings = game_server::create_entities(&mut world, &map);
+    let messages: Vec<_> = warnings.first.iter().map(|w| w.error.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            r#""first" refers to "door", which is not a "stop""#,
+            r#""next" refers to "train", which is not a "stop""#,
+        ]
+    );
+    // It stays where it is.
+    activate(&mut world, "train");
+    run(&mut world, 1.0);
+    assert_eq!(
+        world.body(find(&world, "train")).unwrap().motion,
+        Motion::default()
+    );
+}
+
+#[test]
 fn a_train_can_run_by_itself_and_ends_at_a_stop_without_a_next_one() {
     let map = TRAIN
         .replace("speed 6", "speed 6 runs true")

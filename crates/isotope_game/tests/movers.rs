@@ -251,6 +251,118 @@ fn a_jump_from_a_lift_lands_on_it() {
     }
 }
 
+/// Over nothing, so that whoever misses it falls.
+const TRAIN: &str = "isotope-map 1
+    spawn at 0 0 0.2
+    spawn at 0 0.2 2.1
+    box min -1 -1 0 max 1 1 0.2 texture a entity train
+    entity train name train first a speed 4
+    entity relay target train delay 0.5 name start
+    entity trigger min \"-1 -1 0.2\" max \"1 1 1\" target start
+    entity stop name a move \"30 0 0\"";
+
+#[test]
+fn a_jump_on_a_train_lands_on_the_same_place_of_it() {
+    let mut game = Game::on(far_away(), mechanisms(), TRAIN.into());
+    let mut a = game.session();
+    let (mut highest, mut largest_jump) = (0.0f32, 0.0f32);
+    for tick in 0..480 {
+        let before = a.eye(game.now);
+        let jump = Command {
+            jump: (150..400).contains(&tick) && tick % 60 == 0,
+            ..STILL
+        };
+        game.step(&mut [(&mut a, jump)]);
+        let (Some(before), Some(eye)) = (before, a.eye(game.now)) else {
+            continue;
+        };
+        if tick > 60 {
+            largest_jump = largest_jump.max(eye.distance(before));
+            // Both on the screen, where the newest command counts, and on the server.
+            let floor = a.movers(game.now)[0] + Vec3::Z * 0.2;
+            let own = eye - Vec3::Z * 1.6256 - floor;
+            let server = game.server.world().players()[0].state.position;
+            let off = server - game.place("train") - Vec3::Z * 0.2;
+            highest = highest.max(own.z);
+            for away in [own, off] {
+                assert!(away.truncate().length() < 0.15, "{away} in tick {tick}");
+            }
+        }
+    }
+    assert!(game.place("train").x > 20.0 && highest > 1.0);
+    // Along with the train, and down with the speed of a jump. Landing takes the
+    // last few centimetres at once, as on any floor.
+    assert!(largest_jump < 0.16, "the view jumped by {largest_jump} m");
+}
+
+#[test]
+fn a_player_on_the_head_of_another_rides_along() {
+    let mut game = Game::on(far_away(), mechanisms(), TRAIN.into());
+    let (mut a, mut b) = (game.session(), game.session());
+    for tick in 0..480 {
+        let before = b.eye(game.now);
+        // Walks a little on the train, and takes the other one along.
+        let walk = Command {
+            forward: if (200..230).contains(&tick) { 40 } else { 0 },
+            ..STILL
+        };
+        game.step(&mut [(&mut a, walk), (&mut b, STILL)]);
+        let (Some(before), Some(eye), true) = (before, b.eye(game.now), tick > 90) else {
+            continue;
+        };
+        assert!(
+            eye.distance(before) < 0.2,
+            "{before} to {eye} in tick {tick}"
+        );
+        let feet = eye - Vec3::Z * 1.6256;
+        let head = a.eye(game.now).unwrap() + Vec3::Z * 0.2032;
+        // What the other one does is only known about 0.3 seconds later.
+        assert!(feet.distance(head) < 0.9, "{feet} on {head} in tick {tick}");
+        assert!((feet.z - head.z).abs() < 0.02, "{feet} on {head}");
+        // Others see it as well.
+        let own = a.eye(game.now).unwrap() - Vec3::Z * 1.6256;
+        let seen = a.figures(game.now).remove(0).position - own;
+        assert!(seen.truncate().length() < 0.9, "{seen} in tick {tick}");
+    }
+    let [a, b] = [0, 1].map(|i| game.server.world().players()[i].state.position);
+    let walked = a.x - game.place("train").x;
+    assert!((0.3..1.4).contains(&walked), "{walked}");
+    assert!(
+        (b - a - Vec3::new(0.0, 0.2, 1.83)).length() < 0.05,
+        "{b} on {a}"
+    );
+}
+
+#[test]
+fn whoever_fell_out_of_the_map_starts_where_nobody_is() {
+    // The floor ends behind the second start.
+    let map = "isotope-map 1
+        spawn at 0 0 0
+        spawn at 3 0 0
+        box min -1 -1 -1 max 4 1 0 texture a";
+    let mut game = Game::on(Network::default(), EntityTypes::default(), map.into());
+    let (mut a, mut b) = (game.session(), game.session());
+    let run = looking(0.0, 0.0, false);
+    let mut fell = false;
+    for _ in 0..3600 {
+        let command = Command {
+            forward: if fell { 0 } else { 127 },
+            ..run
+        };
+        game.step(&mut [(&mut a, STILL), (&mut b, command)]);
+        let players = game.server.world().players();
+        if let [a, b] = players {
+            let is_back = fell && b.state.position.z > -10.0;
+            fell |= b.state.position.z < -10.0;
+            if is_back {
+                assert!(a.state.position.x == 0.0 && b.state.position.x == 3.0);
+                return;
+            }
+        }
+    }
+    panic!("nobody came back");
+}
+
 fn mechanisms() -> EntityTypes {
     let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
     registry.take().unwrap()

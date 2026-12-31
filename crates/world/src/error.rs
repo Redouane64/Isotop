@@ -44,6 +44,12 @@ pub enum Error {
         property: String,
         target: String,
     },
+    /// A property refers to an entity of a type that is no use there.
+    WrongTarget {
+        property: String,
+        target: String,
+        type_name: String,
+    },
     /// An entity links to one that nothing can activate.
     NotActivatable {
         property: String,
@@ -150,6 +156,17 @@ impl fmt::Display for Error {
                     Quoted(target)
                 )
             }
+            Self::WrongTarget {
+                property,
+                target,
+                type_name,
+            } => write!(
+                f,
+                "{} refers to {}, which is not a {}",
+                Quoted(property),
+                Quoted(target),
+                Quoted(type_name)
+            ),
             Self::NotActivatable { property, target } => write!(
                 f,
                 "{} refers to {}, which can't be activated",

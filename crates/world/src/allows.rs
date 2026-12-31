@@ -24,6 +24,9 @@ pub struct Allows {
     pub step: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meaning: Option<Meaning>,
+    /// The type of the entity that it refers to. Loading a map reports others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub type_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -126,6 +129,9 @@ impl Allows {
                 "its meaning needs another kind of value: `material`, `sound`, `music` and \
                  `model` a text, `color`, `place` and `way` a vector, and `facing` a number",
             );
+        }
+        if self.type_name.is_some() && !matches!(default, Value::Entity(_)) {
+            return Some("only a reference to an entity has a type");
         }
         let has_range = numbers.into_iter().any(|n| n.is_some());
         match default {

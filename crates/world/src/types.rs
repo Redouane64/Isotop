@@ -185,6 +185,11 @@ impl EntityType {
         self.allow(|allows| allows.meaning = Some(meaning))
     }
 
+    /// The type of the entities that the last property can refer to.
+    pub fn refers_to(self, type_name: &str) -> Self {
+        self.allow(|allows| allows.type_name = Some(type_name.into()))
+    }
+
     /// Changes what the property with this name allows, unless its default would not fit
     /// or a map can't set it. The error says why.
     pub fn allow_for(

@@ -15,6 +15,7 @@ pub fn train() -> EntityType {
     )
     .with_icon("train")
     .property("first", None, "The stop it goes to first")
+    .refers_to("stop")
     .property("speed", 3.0, "How fast it goes")
     .unit("m/s", 0.5)
     .range(0.0, 36.0)
@@ -43,6 +44,7 @@ pub fn stop() -> EntityType {
             None,
             "The stop after this one. Without one, the train stays",
         )
+        .refers_to("stop")
         .property(
             "wait",
             0.0,
