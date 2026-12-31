@@ -37,15 +37,17 @@ The crate `blender` turns a .blend file into a .glb, with the Blender that is in
 
 The Blender of Ubuntu also needs the package `python3-numpy`. One from Flatpak is not found.
 
-- **What comes along:** all objects that the file shows when it is opened, with an armature that is hidden, and all actions that fit one of them. No settings are needed: the script chooses those of the exporter.
+- **What comes along:** all objects that the file shows when it is opened, with an armature that is hidden, and all actions that fit one of them. No settings are needed: the script chooses those of the exporter. Without any action, an armature stays as it was posed.
 - **Modifiers** are applied. On an object with shape keys they are left out, because Blender can't apply them there.
 - **Repeating:** an animation repeats if its action is set to Cyclic Animation, or if all its curves have the modifier Cycles.
+- **Motion** needs bones or shapes. An object that moves by itself, such as a door without an armature, stays where it is, and this is reported.
 - **Markers** of an action become events, with the same name.
-- **Cloth, soft bodies** and other modifiers that change a shape over time are recorded: each frame becomes a shape key. On an armature, this happens once for each of its actions, always from the first frame. Otherwise, it becomes an animation with the name of the object, over the frames of the scene. The number of points must stay the same. Every frame holds all points, so keep both low, and shade the object smooth: a flat one has about four times as many points.
-- **Pictures** become PNG. Those outside the project are left out, and so are linked Blender files, unless a picture is packed into the file. Otherwise, a file from a stranger could copy private pictures into the model.
+- **Cloth, soft bodies** and other modifiers that change a shape over time are recorded: each frame becomes a shape key. On an armature, this happens once for each of its actions, always from the first frame. Otherwise, it becomes an animation with the name of the object, over the frames of the scene. The number of points must stay the same. A model can have 512 such frames in all, and a file with more is refused at once. Every frame holds all points, so keep both low, and shade the object smooth: a flat one has about four times as many points.
+- **Pictures** become PNG. A film, a sequence or a picture made of tiles is left out.
+- **Files outside the project** are left out: pictures that are not packed into the file, linked Blender files, volumes and recorded shapes. So are all nodes that import a file, such as Import Text. Otherwise, a file from a stranger could copy something private into the model. Blender still looks for linked files while it opens the file.
 - **Left out:** fluids, particles, rigid bodies, materials that change, and copies made with nodes. Each is reported with the name of the object and what to do about it.
 
-Blender runs without a window, without the settings and add-ons of the person, and in a temporary folder. The .blend file is only read. Scripts and drivers with Python in it never run. After 5 minutes, Blender is ended.
+Blender runs without a window, without the settings and add-ons of the person, and in a temporary folder. The .blend file is only read. Scripts and drivers with Python in it never run. After 5 minutes, or when the program that started it is gone, Blender ends.
 
 These tests need Blender, so they run only every Monday on GitHub, or by hand. `ISOTOPE_BLENDER` can name the program:
 

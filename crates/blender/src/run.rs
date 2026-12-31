@@ -22,16 +22,28 @@ pub enum Ended {
     TimeUp,
 }
 
+/// What the program can read.
+pub enum Input {
+    Nothing,
+    /// Nothing either, but it closes only when this program is gone, however that happens.
+    /// The other one can wait for that.
+    Open,
+}
+
 /// Returns what the program wrote, too. It keeps its own files in `folder`.
 pub fn run(
     mut command: Command,
+    input: Input,
     folder: &Folder,
     limit: Duration,
     cancel: &AtomicBool,
 ) -> io::Result<(Ended, String)> {
     command
         .current_dir(folder.path())
-        .stdin(Stdio::null())
+        .stdin(match input {
+            Input::Nothing => Stdio::null(),
+            Input::Open => Stdio::piped(),
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for name in ["TMPDIR", "TEMP", "TMP"] {
@@ -137,7 +149,8 @@ mod tests {
     fn shell(script: &str, folder: &Folder, limit: u64, cancel: &AtomicBool) -> (Ended, String) {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
-        run(command, folder, Duration::from_millis(limit), cancel).unwrap()
+        let limit = Duration::from_millis(limit);
+        run(command, Input::Nothing, folder, limit, cancel).unwrap()
     }
 
     fn is_running(id: &str) -> bool {

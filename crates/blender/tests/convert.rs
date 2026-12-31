@@ -13,8 +13,8 @@ mod glb;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use blender::{Blender, Converted, Problem, find};
@@ -38,7 +38,9 @@ impl Test {
     fn new(name: &str) -> Self {
         let program = std::env::var_os("ISOTOPE_BLENDER").map(PathBuf::from);
         let blender = find(program.as_deref(), &AtomicBool::new(false)).unwrap();
-        let folder = format!("isotope-blender-test-{name}-{}", std::process::id());
+        static NEXT: AtomicU32 = AtomicU32::new(0); // Several tests use the same name.
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = format!("isotope-blender-test-{}-{number}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
         let _ = fs::remove_dir_all(&folder);
         let test = Self {
@@ -297,6 +299,64 @@ fn pictures_are_png_and_from_the_project() {
     }
 }
 
+#[test]
+#[ignore = "needs Blender"]
+fn modifiers_read_nothing_outside_the_project() {
+    let test = Test::new("private");
+    let (glb, warnings) = test.convert();
+    assert_eq!(glb.json.get("images"), None);
+    // Without the text, nothing is left of the other object.
+    assert_eq!(names(&glb.json["meshes"]).len(), 1);
+    let highest = glb.triangles(None).into_iter().flatten().map(|(p, _)| p.z);
+    let highest = highest.fold(0.0, f32::max);
+    assert!(highest < 1.6, "{highest}");
+    let has = |text: &str| warnings.iter().any(|warning| warning.contains(text));
+    assert!(has("“secret.png” of “Paint” is outside"), "{warnings:?}");
+    assert!(has("“secret.png” of “Bumps” is outside"), "{warnings:?}");
+    if test.outside().join("secret.txt").exists() {
+        assert!(has("The node Import Text in “Letters”"), "{warnings:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_pose_without_an_action_stays() {
+    let test = Test::new("statue");
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    let points = glb.triangles(None);
+    let points: Vec<_> = points.iter().flatten().map(|(point, _)| *point).collect();
+    let expected: Vec<Vec3> = test.truth()[""][0].iter().map(|p| (*p).into()).collect();
+    assert!(farthest(&points, &expected) < 1e-4, "{points:?}");
+}
+
+/// What the engine can't use is reported, and the rest still works in it.
+#[test]
+#[ignore = "needs Blender"]
+fn clothes_follow_the_bones_without_being_recorded() {
+    let test = Test::new("clothes");
+    let (glb, warnings) = test.convert();
+    assert_moves_as_in_blender(&glb, &test.truth(), |p| p.z > 4.0);
+    assert!(glb.node("Shirt").get("skin").is_some());
+    let [marker, door] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(marker.contains("marker at frame 3"), "{marker}");
+    assert!(door.contains("“Door” stays where it is"), "{door}");
+    let model = model_gltf::import(&test.try_convert().unwrap().glb, &Default::default()).unwrap();
+    let animations = model.skeleton.unwrap().animations;
+    assert_eq!(animations.len(), 1);
+    assert!(animations[0].events.is_empty());
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_long_simulation_is_refused_at_once() {
+    let problem = Test::new("long").try_convert().unwrap_err();
+    let expected = "The motion of “Flag” would take 513 recorded frames, but a model can have 512";
+    assert_eq!(problem.message, expected);
+}
+
 /// `make.py` checks that the same file does run its scripts if it is trusted.
 #[test]
 #[ignore = "needs Blender"]
@@ -352,6 +412,35 @@ fn a_damaged_file_is_explained() {
     }
     fs::remove_file(&test.file).unwrap();
     assert!(test.try_convert().is_err());
+}
+
+/// Even if the editor crashes. Its end of the pipe is closed then.
+#[test]
+#[ignore = "needs Blender"]
+fn blender_ends_with_the_program_that_started_it() {
+    let test = Test::new("flag");
+    let folder = test.folder.join("result");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/convert.py");
+    let run = || {
+        fs::create_dir(&folder).unwrap();
+        Command::new(&test.blender.program)
+            .args(["--background", "--factory-startup", "--python"])
+            .args([&script, Path::new("--"), &test.file])
+            .args([&test.project(), &folder])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut open = run();
+    let _pipe = open.stdin.take();
+    assert!(open.wait().unwrap().success());
+    assert!(folder.join("model.glb").exists());
+    fs::remove_dir_all(&folder).unwrap();
+    // Waiting closes it.
+    assert_eq!(run().wait().unwrap().code(), Some(1));
+    assert!(!folder.exists());
 }
 
 #[test]
