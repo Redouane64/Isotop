@@ -6,7 +6,7 @@
 //! `edit-map`, made on the newest version of the map, whoever changed that meanwhile.
 
 use super::marks::follow_line;
-use super::sheet::{GROUPS, Heading, SIDES, Sheet, Source, changed, read};
+use super::sheet::{GROUPS, Heading, SIDES, Sheet, Source, changed, filled, read};
 use super::{Editor, Shown, entity_on};
 use crate::maps::maps_of;
 use commands::Call;
@@ -15,9 +15,9 @@ use editor_api::{Icon, Open};
 use map_api::{Entity, Map};
 use project::revision;
 use serde_json::{Value as Json, json};
-use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use ui_egui::egui::{self, Align, Layout, Rect, RichText, Role, WidgetInfo};
+use world::Value;
 
 const COMMAND: &str = "edit-map";
 /// How often to start again because the map changes at the same moment.
@@ -63,6 +63,7 @@ struct Change {
     /// What a message calls them.
     title: String,
     row: String,
+    default: Value,
     /// None takes it out. Or why it can't be written.
     value: Result<Option<String>, String>,
     /// Whether the row is still there, to explain what is wrong.
@@ -77,16 +78,23 @@ enum Click {
 }
 
 impl Properties {
-    pub fn lines(&self) -> &[usize] {
-        &self.lines
-    }
-
-    /// What people are changing, by the names of the rows.
-    pub fn unwritten(&self) -> BTreeMap<String, Option<String>> {
-        let values = self.table.unwritten();
-        values
-            .map(|(name, text)| (name.into(), Some(text.into())))
-            .collect()
+    /// What people are changing: the lines, and what they will say.
+    pub fn drafts(&self, map: &Map, text: &str) -> Vec<(usize, String)> {
+        let Some((_, sheet)) = self.sheet.as_ref().filter(|_| self.table.is_writing()) else {
+            return Vec::new();
+        };
+        let all: Vec<&str> = text.lines().collect();
+        let drafts = self.lines.iter().filter_map(|line| {
+            let old = *all.get(line.checked_sub(1)?)?;
+            let mut new = old.to_owned();
+            for (name, value) in self.table.unwritten() {
+                let property = &sheet.cell(name)?.property;
+                let value = filled(old, name, value, &property.default);
+                new = changed(map, &new, name, Some(&value)).ok()?;
+            }
+            (new != old).then_some((*line, new))
+        });
+        drafts.collect()
     }
 
     /// Before another map is opened. Groups that people closed stay so.
@@ -158,7 +166,7 @@ impl Properties {
             let Some((_, sheet)) = &self.sheet else {
                 return;
             };
-            let cell = sheet.cells.iter().find(|cell| cell.property.name == name);
+            let cell = sheet.cell(&name);
             let value = match change {
                 // The 3D view asks for these.
                 fields::Change::Try(_) | fields::Change::TakeBack => continue,
@@ -174,6 +182,7 @@ impl Properties {
                 text: text.into(),
                 lines: lines.collect(),
                 title: sheet.heading.called(),
+                default: cell.map_or(Value::Text(String::new()), |c| c.property.default.clone()),
                 row: name,
                 value,
                 is_shown,
@@ -306,6 +315,9 @@ impl Shown {
             click = click.or(self.owner(ui, sheet));
             if let Some(warning) = sheet.warning {
                 ui.colored_label(ui.visuals().warn_fg_color, warning);
+            }
+            if sheet.cells.is_empty() {
+                ui.weak("They have no value in common.");
             }
             let edits = properties.draw(ui, &self.open());
             click = click.or(properties.unknown(ui, &self.open()));
@@ -485,6 +497,8 @@ impl Editor {
                 })?;
                 let old = *lines.get(line - 1).ok_or("the map is shorter now")?;
                 let now = read(old, &change.row);
+                let fill = |value: &String| filled(old, &change.row, value, &change.default);
+                let value = value.as_ref().map(fill);
                 if now == value {
                     continue;
                 }
@@ -495,8 +509,7 @@ impl Editor {
                          that, or press Escape in the field to keep it."
                     ));
                 }
-                let values = BTreeMap::from([(change.row.clone(), value.clone())]);
-                let new = changed(map, old, &values)?;
+                let new = changed(map, old, &change.row, value.as_deref())?;
                 edits.push(json!({ "line": line, "remove": 1, "insert": [new] }));
             }
             Ok(edits)

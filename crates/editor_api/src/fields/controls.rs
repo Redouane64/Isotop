@@ -37,6 +37,8 @@ const LIST_HEIGHT: f32 = 300.0;
 const FOUND_HEIGHT: f32 = 220.0;
 const TOOLTIP_WIDTH: f32 = 300.0;
 const MIXED: &str = "several";
+/// The same in a field that is too small for the word.
+const MIXED_NUMBER: &str = "...";
 
 /// Like the lines of the axes in most programs for 3D.
 const AXES: [(&str, Color32); 3] = [
@@ -353,6 +355,7 @@ impl Table {
         let mut parts = self.parts(row);
         let faint = (!self.is_set(row)).then(|| ui.visuals().weak_text_color());
         let hint = match row.is_mixed {
+            true if matches!(property.default, Value::Vector(_)) => MIXED_NUMBER,
             true => MIXED,
             false => row.automatic.unwrap_or_default(),
         };
@@ -672,6 +675,11 @@ fn call(control: &Response, row: &Row, part: &str) {
     let name = &row.property.name;
     control.ctx.accesskit_node_builder(control.id, |node| {
         node.set_label(format!("{name}: {part}"));
+        // What stands in an empty field is not its name.
+        if let Some(hint) = node.placeholder().map(String::from) {
+            node.clear_placeholder();
+            node.set_description(hint);
+        }
     });
 }
 

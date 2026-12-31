@@ -671,13 +671,25 @@ fn values_that_do_not_agree_are_empty_until_people_write() {
     let mut edits = window.press(Key::Tab);
     edits.extend(window.wait(2));
     assert_eq!(edits, []);
-    // One number of three is not enough.
+    // The others keep what they have.
     window.write("1");
     let mut edits = window.press(Key::Tab);
     edits.extend(window.wait(2));
-    window.focus("note", 0);
+    edits.extend(window.click(window.place("note", 0).center()));
     edits.extend(window.wait(2));
-    assert_eq!(edits, []);
+    assert_eq!(edits, wrote("move", "1 _ _"));
+    window.map.insert("move".into(), "_ _ 3".into());
+    window.wait(20);
+    assert_eq!([0, 2].map(|i| window.shown("move", i)), ["...", "3"]);
+    window.map.remove("move");
+    // If they agree, all three are needed.
+    window.mixed.pop();
+    window.wait(20);
+    window.focus("move", 0);
+    window.write(" ");
+    window.press(Key::Tab);
+    window.focus("note", 0);
+    assert_eq!(window.wait(2), []);
     assert!(window.find("Write all three numbers.").is_some());
     // The same as the first of them is still a change for the others.
     window.focus("speed", 0);

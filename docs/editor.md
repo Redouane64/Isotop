@@ -116,35 +116,47 @@ The panel **Entities** lists all entities, lights and player starts, and the lig
 
 ## Change an entity
 
-Select an entity in the list, by its [mark](#invisible-things) or in a [2D view](#2d-views). The panel **Properties** then shows everything that you can choose for its type, also for types from the scripts of the project. Point at a name to read what it means. Gray names have their default, which the map doesn't mention.
+Select something in the list, by its [mark](#invisible-things), in a [2D view](#2d-views) or with **Select**. The panel **Properties** then shows a table of everything that you can choose for it. This works for entities, also of types from the scripts of the project, and for whatever else is a line of the map: shapes, water, ladders, lights, player starts and the [light of the world](#change-the-light). Above the table is what it is, with its line in the map.
+
+Point at a name to read what it means, what it can be and what happens if you leave it out. Gray values are not in the map, so the default counts. Some say in words what happens then, such as "made from color". Click a title such as **Look** to close or open its rows.
 
 | To | Do this |
 |---|---|
-| Write a number, a text or a place | Click the field, write, and press Enter or click elsewhere. Escape leaves it as it was. |
+| Write a number, a text or a place | Click the field, write, and press Enter or click elsewhere. Escape leaves it as it was. Tab goes to the next one. |
+| Change a number in steps | Click it, and press Up or Down or turn the mouse wheel. Shift makes the steps ten times as large, and Ctrl a tenth. |
 | Change a number with the mouse | Drag its name, or the X, Y or Z in front of it, to the left or right |
 | Switch something on or off | Tick it |
-| Link to other entities | Click the button beside the name, and tick or choose them. It lists only names that would work, and those that are linked already. |
-| Go back to the default | Write the default. The property then disappears from the map. |
+| Choose from a list, a color or a [texture](#choose-a-texture-by-its-picture) | Click it. Lists of entities have only names that would work, and those that are linked already. |
+| Choose something where the row only says what happens | Click that text |
+| Go back to the default | Click the arrow at the end of the row, or write the default. The value then disappears from the map. |
+| Go from a shape to its entity | Click the button after "Part of" |
+| Give a shape to an entity, or back to the world | Choose the name beside `entity`, or **None** |
+| Change a side that has a texture of its own | Open **Sides**, at the end |
 
-Each change is one [`edit-map`](commands.md#change-a-map), so **Undo** takes it back. Only the line of the entity changes, and its order, spacing and comment stay. If something can't be written, the panel says why below it, and the map stays as it is. For example, an entity with shapes can't get another name, because its shapes would lose it.
+Each change is one [`edit-map`](commands.md#change-a-map), so **Undo** takes it back. Only that line changes, and its order, spacing and comment stay. If something can't be written, the panel says why below it, and the map stays as it is. For example, an entity with shapes can't get another name, because its shapes would lose it.
 
-Coding agents can change the map meanwhile. Your change is then made on top of theirs. If they changed the same property, or the entity is gone, the window tells you instead of writing anything.
+What you wrote without pressing Enter counts too, when you select or drag something, close the panel or the window, or start the game.
+
+Coding agents can change the map meanwhile. Your change is then made on top of theirs. If they changed the same value, or the line is gone, the window tells you instead of writing anything.
 
 A script that you save or add counts at once. You don't have to open the project again to use its types.
 
+### Change the values of several things
+
+Select [several things](#change-several-things-together) with **Select** and Shift. **Properties** says how many there are and of which kinds, and shows the values that all of them have. Where they don't agree, the field says "several", or "..." for one of three numbers. A change goes to all of them, in one step to undo. If you write only one of three numbers, such as Z, everything keeps its own X and Y.
+
 ## Change the light
 
-Choose **Select** and click the mark of a [light](#move-lights-player-starts-and-entities). **Properties** then shows its values. The sun, the sky and the ambient light have no place in the map, so they are at the end of the panel **Entities**, under **Light of the world**. A gray line with a + adds the one that is missing.
+Choose **Select** and click the mark of a [light](#move-lights-player-starts-and-entities). **Properties** then shows [its values](#change-an-entity). The sun, the sky and the ambient light have no place in the map, so they are at the end of the panel **Entities**, under **Light of the world**. A gray line with a + adds the one that is missing.
 
 | To | Do this |
 |---|---|
-| Choose a color | Click the color, and then click or drag in the field that opens |
-| Change a number | Drag it to the left or right, or click it, write, and press Enter. Escape leaves it as it was. |
+| Choose a color | Click the color, and then click or drag in the field that opens, or write its red, green and blue |
 | Make its shadows softer | Give it a larger `size`: the radius of the shining ball |
-| Make a spotlight | Click **Spotlight**. It shines on what is below at first. `toward` is the place that it points to, and `cone` how wide it shines. **All directions** removes both. |
+| Make a spotlight | Choose **spotlight** beside `shines`. It shines on what is below at first. `toward` is the place that it points to, and `cone` how wide it shines. **all directions** removes both. |
 | Add the sun, the sky or ambient light | Click its gray row, which begins with **+** |
 | Turn the sun | `compass` is where it stands: 0 is north, which is +Y, and 90 is east. `height` goes from 0 at the horizon to 90 straight above. The sky must be open for it. |
-| Change what players see of the sky | Tick `top` or `horizon` to choose that color, and click the button below `picture` to [choose one](#choose-a-texture-by-its-picture) that goes [around the horizon](maps.md#sky) |
+| Change what players see of the sky | Click the text beside `top` or `horizon` to choose that color, and the one beside `texture` to [choose a picture](#choose-a-texture-by-its-picture) that goes [around the horizon](maps.md#sky). The arrows at the end take them away. |
 | Take one of these three away | Select it and click **Remove** |
 
 The selected light also shows where it shines, in its own color, in the 3D view and in the [2D views](#2d-views), with or without a tool:
@@ -155,9 +167,7 @@ The selected light also shows where it shines, in its own color, in the 3D view 
 
 To turn a spotlight, choose **Select** and drag its handle. In the 3D view, it goes along the surface under the pointer, such as a wall. In a 2D view, it stays as high or deep as it was. It goes to the grid that you choose next to **Grid**, but always exactly on the surface. The light follows, and the map changes once you let go, in one step to undo. If the handle is under the mark of its light, such as in the view from above while it shines straight down, use another view: there, you move the light. The handle can only be dragged while nothing else is selected.
 
-While you drag, the 3D view already shows the new light, a little coarser if it is that of the sun or the sky. The map changes once you let go: one step to undo, which touches only the line of that light. [The map format](maps.md#light) explains the values.
-
-If a coding agent changes the same light meanwhile, its change stays, and the bottom of the window says what was not written.
+While you write a value, turn the wheel or drag, the 3D view already shows the new light, a little coarser if it is that of the sun or the sky. The map changes once you let go: one step to undo, which touches only the line of that light. [The map format](maps.md#light) explains the values.
 
 ## Arrange the panels
 
@@ -250,7 +260,7 @@ Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
-- A selected entity is also selected in the list, so **Properties** shows it. The same goes for the entity of a selected shape.
+- A selected entity is also selected in the list, so **Properties** shows it. The entity of a selected shape is selected there too, while **Properties** shows the shape.
 - An area, such as that of a `trigger`, can be clicked at its mark in the middle or at its outline, and keeps its size.
 - A spotlight that moves still shines at the same place, `toward`. If it is copied, or moved together with something else, that place moves too.
 - The last player start can't be deleted, because nobody could join. The bottom of the window says so.
@@ -270,7 +280,7 @@ Choose **Select**, click the first thing, and then hold Shift and click others: 
 
 - Each of these is one step to undo.
 - A click with Shift takes what is in front. To reach what is under it, start with that one, by clicking until it is selected.
-- **Properties** shows the entity that comes last in the selection.
+- **Properties** shows the values that [all of them have](#change-the-values-of-several-things).
 - A copied entity gets a name that is still free. Links between the copies lead to the copies, and all others stay as they are.
 - A shape of an entity, such as a door, is selected alone. Its copy belongs to the same entity. To get a second door, save it as a group.
 - If someone else changes one of the things while you drag, nothing moves.
@@ -453,7 +463,7 @@ While the window is open, save a Blender file in the folder `models` of the proj
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `gizmo.rs` draws the handles that move, rotate and scale, and the label of a tool; `crates/editor_api/src/gizmo.rs` says what is under the pointer and what a drag means. `links.rs` finds the links and problems of entities. `entities.rs` is the panel with their list, which draws only the rows that can be seen. `entity_rows.rs` says what they are, once for each version of the map. `crates/editor_api/src/icon_of.rs` chooses the icon of a type that names none. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. The controls of the window and of its modules explain themselves with tooltips, and `crates/isotope_editor/tests/hints.rs` fails for one without. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `models.rs` looks for saved Blender files about once a second and imports them, on a thread of its own. `files.rs` in `window/` reads the other texts of the project for panels, together with the map, and draws a menu on a thread of its own, once for each change. The panel **Files** is in `crates/project_texts`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `gizmo.rs` draws the handles that move, rotate and scale, and the label of a tool; `crates/editor_api/src/gizmo.rs` says what is under the pointer and what a drag means. `links.rs` finds the links and problems of entities. `entities.rs` is the panel with their list, which draws only the rows that can be seen. `entity_rows.rs` says what they are, once for each version of the map. `crates/editor_api/src/icon_of.rs` chooses the icon of a type that names none. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. The controls of the window and of its modules explain themselves with tooltips, and `crates/isotope_editor/tests/hints.rs` fails for one without. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds each line again in the newest version of the map before it asks for `edit-map`. `sheet.rs` says which rows it has, from what `crates/map_text/src/statements.rs` and the types of entities describe, so new statements appear by themselves. `crates/editor_api/src/fields.rs` draws the table. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` has the rows that only lights have, such as where the sun stands. It lets `follow.rs` show a draft of the map while someone still changes one. `models.rs` looks for saved Blender files about once a second and imports them, on a thread of its own. `files.rs` in `window/` reads the other texts of the project for panels, together with the map, and draws a menu on a thread of its own, once for each change. The panel **Files** is in `crates/project_texts`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

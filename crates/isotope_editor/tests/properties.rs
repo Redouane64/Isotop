@@ -15,7 +15,7 @@ ambient 90 90 90
 sun direction -0.5 0.55 -0.75  brightness 2
 spawn at 0 -2.5 0
 box min -4 -3 -0.5  max 4 3 0  texture tiles
-box min -2 0 0  max -1 1 1  texture metal  on +x wood
+box min -2 0 0  max -1 1 1  texture metal  on +x concrete
 light at 0 0 2  radius 6   # a lamp
 entity door  name hall  move \"0 0 2\"
 box min 2 0 0  max 3 0.2 2  texture metal  entity hall
@@ -87,8 +87,8 @@ fn a_box_and_one_of_its_sides_are_changed() {
     events.extend(write(75, on("+x tile: value"), "0.5"));
     events.extend(press(83, Key::Enter));
     let (map, refused) = play(&mut project, events, "box");
-    let new = "box min -2 0 0  max -1 1 2.5  texture metal  on +x wood  tile-on +x 0.5";
-    let old = "box min -2 0 0  max -1 1 1  texture metal  on +x wood";
+    let new = "box min -2 0 0  max -1 1 2.5  texture metal  on +x concrete  tile-on +x 0.5";
+    let old = "box min -2 0 0  max -1 1 1  texture metal  on +x concrete";
     assert_eq!(map, ROOM.replace(old, new));
     assert_eq!(refused, "");
     assert_eq!(steps(&mut project), 2);
@@ -118,12 +118,12 @@ fn a_value_that_makes_no_sense_stays_with_the_reason() {
     events.extend(write(30, on("max: Z"), "-3"));
     events.extend(press(38, Key::Enter));
     let mut reasons = Vec::new();
-    let at_first = "Write";
     project.open(60, events, |project, frame, editor| {
         if frame == 59 {
             let missing = editor.place_of("no such text").unwrap_err();
-            reasons.push(missing.contains("min") && missing.contains("lower"));
-            assert!(!missing.contains(at_first));
+            assert!(missing.contains("max: Z"), "{missing}");
+            reasons.push(missing.contains("min must be"));
+            eprintln!("{missing}");
             assert_eq!(project.map(), ROOM);
         }
     });
@@ -173,15 +173,13 @@ fn a_change_goes_to_everything_that_is_selected() {
     events.extend(select(20, BOX));
     events.extend(select_more(28, &[DOOR]));
     // Both have it, but not the same.
-    events.extend(write(50, on("max: X"), "3.5"));
-    events.extend(write(56, on("max: Y"), "2"));
-    events.extend(write(62, on("max: Z"), "2.5"));
-    events.extend(press(68, Key::Enter));
+    events.extend(write(50, on("max: Z"), "2.5"));
+    events.extend(press(58, Key::Enter));
     let (map, refused) = play(&mut project, events, "several");
     assert_eq!(refused, "");
     let expected = ROOM
-        .replace("max -1 1 1", "max 3.5 2 2.5")
-        .replace("max 3 0.2 2", "max 3.5 2 2.5");
+        .replace("max -1 1 1", "max -1 1 2.5")
+        .replace("max 3 0.2 2", "max 3 0.2 2.5");
     assert_eq!(map, expected);
     assert_eq!(steps(&mut project), 1);
 }
@@ -217,4 +215,32 @@ fn different_things_share_only_the_rows_that_all_of_them_have() {
     assert_eq!(two, [false, true, true, false]);
     // A lamp has neither.
     assert_eq!(three, [true, false, false, false]);
+}
+
+#[test]
+fn each_kind_of_thing_has_its_rows() {
+    let mut project = Project::with_map("properties-looks", ROOM);
+    for (name, on_what, row) in [
+        ("look-door", "door hall", "name: value"),
+        ("look-sun", "Sun", "compass: value"),
+        ("look-start", "player start 1", "facing: value"),
+    ] {
+        let mut events = menu(2, "View", "2D views");
+        if !on_what.starts_with("door") {
+            // So that the others come into view.
+            events.extend(left(10, on("door (1)")));
+            events.extend(left(15, on("Lights (1)")));
+        }
+        events.extend(left(20, on(on_what)));
+        let mut is_there = false;
+        project.open(30, events, |_, frame, editor| {
+            if frame == 29 {
+                is_there = editor.place_of(row).is_ok();
+                if let Ok(folder) = std::env::var("PICTURES") {
+                    save(&picture(editor), &format!("{folder}/{name}.png"));
+                }
+            }
+        });
+        assert!(is_there, "{name}");
+    }
 }

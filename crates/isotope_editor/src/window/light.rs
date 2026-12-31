@@ -6,7 +6,7 @@
 //! changes a light, the 3D view shows it already.
 
 use super::follow::Work;
-use super::sheet::{Cell, changed};
+use super::sheet::Cell;
 use super::*;
 use map_api::MAX_COORDINATE;
 use map_text::{kind, option, with_option};
@@ -308,18 +308,12 @@ impl Shown {
         let Some(map) = &self.map else {
             return Vec::new();
         };
-        let values = self.properties.unwritten();
-        if values.is_empty() {
-            return self.lights.dragged.clone().into_iter().collect();
+        let mut drafts = self.properties.drafts(map, &self.map_text);
+        drafts.retain(|(_, new)| matches!(kind(new), Some("light" | SUN | "sky" | "ambient")));
+        if drafts.is_empty() {
+            drafts.extend(self.lights.dragged.clone());
         }
-        let lines: Vec<&str> = self.map_text.lines().collect();
-        let drafts = self.properties.lines().iter().filter_map(|line| {
-            let old = lines.get(line.checked_sub(1)?)?;
-            let is_light = matches!(kind(old), Some("light" | SUN | "sky" | "ambient"));
-            let new = changed(map, old, &values).ok().filter(|_| is_light)?;
-            (new != *old).then_some((*line, new))
-        });
-        drafts.collect()
+        drafts
     }
 
     pub(super) fn line_of_world_light(&self) -> Option<usize> {

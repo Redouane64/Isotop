@@ -10,11 +10,10 @@ use super::links::Known;
 use super::marks::{color, color_of_light};
 use super::views::ENTITY;
 use super::{entity_on, title};
-use editor_api::fields::Row;
+use editor_api::fields::{KEPT, Row};
 use editor_api::{Icon, Kind, icon_of};
 use map_api::{Entity, Map};
 use map_text::{Group, Setting, kind, read_value, sides, statement, with_side, with_value};
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use ui_egui::egui::Color32;
 use world::{Allows, EntityType, Error, Meaning, Property, Role, Value};
@@ -77,7 +76,10 @@ impl Cell {
         let is_default = match property.default {
             // The list has only names that exist.
             Value::Entity(_) => text.is_empty(),
-            _ => property.value(text).map_err(|e| e.to_string())? == property.default,
+            _ => {
+                let whole = property.value(&text.replace(KEPT, "0"));
+                whole.map_err(|e| e.to_string())? == property.default && !text.contains(KEPT)
+            }
         };
         let can_leave_out = !self.is_required && self.automatic.is_none();
         Ok((!(is_default && can_leave_out)).then(|| text.into()))
@@ -88,13 +90,21 @@ impl Cell {
         if self.value.is_some() || self.automatic.is_some() {
             return self.value.clone();
         }
-        Some(match &self.property.default {
-            Value::Bool(value) => value.to_string(),
-            Value::Number(value) => value.to_string(),
-            Value::Text(value) => value.clone(),
-            Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
-            Value::Entity(_) => String::new(),
-        })
+        Some(written(&self.property.default))
+    }
+
+    /// Of a vector, the numbers that both have, and `KEPT` for the others.
+    fn numbers_in_common(&self, other: &Self) -> Option<String> {
+        let is_vector = matches!(self.property.default, Value::Vector(_));
+        let [a, b] = [self, other].map(|cell| match cell.is_mixed {
+            true => cell.value.clone(),
+            false => cell.counts(),
+        });
+        let (a, b) = a.zip(b).filter(|_| is_vector)?;
+        let words = a.split_whitespace().zip(b.split_whitespace());
+        let words: Vec<&str> = words.map(|(a, b)| if a == b { a } else { KEPT }).collect();
+        let has_some = words.iter().any(|word| *word != KEPT);
+        has_some.then(|| words.join(" "))
     }
 
     /// Whether one control fits both.
@@ -169,6 +179,10 @@ impl Source<'_> {
 }
 
 impl Sheet {
+    pub fn cell(&self, name: &str) -> Option<&Cell> {
+        self.cells.iter().find(|cell| cell.property.name == name)
+    }
+
     /// None if none of the lines has a value.
     pub fn new(source: &Source, lines: &[usize]) -> Option<Self> {
         let all: Vec<&str> = source.text.lines().collect();
@@ -236,10 +250,10 @@ impl Sheet {
             let Some(other) = others.find(|other| other.is_like(cell)) else {
                 return false;
             };
-            cell.is_mixed |= other.is_mixed || cell.counts() != other.counts();
             cell.is_required |= other.is_required;
-            if cell.is_mixed {
-                cell.value = None;
+            if cell.is_mixed || cell.counts() != other.counts() {
+                cell.value = cell.numbers_in_common(other);
+                cell.is_mixed = true;
             } else if cell.value.is_none() {
                 cell.value.clone_from(&other.value);
             }
@@ -413,6 +427,17 @@ impl Names {
     }
 }
 
+/// As a map writes it.
+fn written(value: &Value) -> String {
+    match value {
+        Value::Bool(value) => value.to_string(),
+        Value::Number(value) => value.to_string(),
+        Value::Text(value) => value.clone(),
+        Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
+        Value::Entity(_) => String::new(),
+    }
+}
+
 fn text_property(name: &str, description: &str) -> Property {
     Property {
         name: name.into(),
@@ -497,22 +522,115 @@ pub fn read(line: &str, name: &str) -> Option<String> {
     light::read(line, name).unwrap_or_else(|| read_value(line, name))
 }
 
-/// The line with other values in some rows. None takes one out.
-pub fn changed(
-    map: &Map,
-    line: &str,
-    values: &BTreeMap<String, Option<String>>,
-) -> Result<String, String> {
-    let mut line = line.to_owned();
-    for (name, value) in values {
-        let value = value.as_deref();
-        line = if let Some((side, what)) = side_of(&line, name) {
-            with_side(&line, side, what, value)?
-        } else if let Some(new) = light::with(map, &line, name, value) {
-            new?
-        } else {
-            with_value(&line, name, value)?
-        };
+/// Puts what a line says in place of the numbers that it keeps. `default` counts if it says
+/// nothing.
+pub fn filled(line: &str, name: &str, value: &str, default: &Value) -> String {
+    if !matches!(default, Value::Vector(_)) || !value.contains(KEPT) {
+        return value.into();
     }
-    Ok(line)
+    let old = read(line, name).unwrap_or_else(|| written(default));
+    let words = value.split_whitespace().zip(old.split_whitespace());
+    let words = words.map(|(new, old)| if new == KEPT { old } else { new });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// The line with another value in a row. None takes it out.
+pub fn changed(map: &Map, line: &str, name: &str, value: Option<&str>) -> Result<String, String> {
+    if let Some((side, what)) = side_of(line, name) {
+        return with_side(line, side, what, value);
+    }
+    light::with(map, line, name, value).unwrap_or_else(|| with_value(line, name, value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAP: &str = "isotope-map 1
+spawn at 0 0 0
+box min 0 0 0  max 1 1 1  texture a  tile 2  on +x b
+wedge min 0 0 0  max 1 2 1  texture a  tile 2  rises +x
+light at 0 0 3  radius 4
+light at 1 0 3  radius 4  brightness 1  toward 0 0 0
+entity door  name hall  nonsense 1
+box min 5 0 0  max 6 1 1  texture a  entity hall
+entity button  name bell  target \"hall gone\"
+entity nobody  knows this";
+
+    fn sheet(lines: &[usize]) -> Sheet {
+        let map = map_text::parse(MAP.as_bytes()).unwrap();
+        let mut registry = modules::assemble(crate::MODULES).unwrap();
+        let known = Known::new(registry.take().unwrap(), &map);
+        let source = Source {
+            map: &map,
+            text: MAP,
+            known: &known,
+        };
+        Sheet::new(&source, lines).unwrap()
+    }
+
+    #[test]
+    fn every_value_of_every_statement_has_a_row() {
+        // These show others instead, or only when they mean something.
+        let hidden = ["direction", "toward", "cone"];
+        for known in map_text::statements() {
+            let line = known.name;
+            let cells = known
+                .values
+                .iter()
+                .map(|setting| Cell::new(setting.property.clone(), title_of(setting.group)));
+            let rows = light::rows(line, cells.collect());
+            for setting in &known.values {
+                let name = &setting.property.name;
+                let has_row = rows.iter().any(|cell| cell.property.name == *name);
+                assert!(has_row || hidden.contains(&name.as_str()), "{line} {name}");
+            }
+            assert!(rows.iter().all(|cell| GROUPS.contains(&cell.group)));
+        }
+    }
+
+    #[test]
+    fn different_shapes_share_what_both_have() {
+        let sheet = sheet(&[3, 4]);
+        assert_eq!(sheet.heading.title, "2 things selected");
+        assert_eq!(sheet.heading.name, "box, wedge");
+        let value = |name: &str| {
+            let cell = sheet.cell(name)?;
+            Some((cell.is_mixed, cell.value.clone()?))
+        };
+        assert_eq!(value("tile"), Some((false, "2".into())));
+        assert_eq!(value("max"), Some((true, "1 _ 1".into())));
+        assert!(sheet.cell("rises").is_none() && sheet.cell("+x texture").is_none());
+    }
+
+    #[test]
+    fn a_default_is_the_same_as_the_value_written_out() {
+        let sheet = sheet(&[5, 6]);
+        let brightness = sheet.cell("brightness").unwrap();
+        assert!(!brightness.is_mixed && brightness.value.as_deref() == Some("1"));
+        assert!(sheet.cell("shines").unwrap().is_mixed);
+        // Only one of them is a spotlight.
+        assert!(sheet.cell("toward").is_none());
+    }
+
+    #[test]
+    fn entities_say_what_is_wrong_and_shapes_whose_they_are() {
+        let door = sheet(&[7]);
+        assert!(door.unknown.len() == 1 && door.unknown[0].problem.is_some());
+        assert_eq!(sheet(&[8]).owner, Some((0, "door hall".into())));
+        let bell = sheet(&[9]);
+        let target = bell.cell("target").unwrap();
+        assert!(target.problem.as_ref().unwrap().contains("gone"));
+        let nobody = sheet(&[10]);
+        assert!(nobody.warning.is_some() && nobody.unknown[0].problem.is_none());
+    }
+
+    #[test]
+    fn only_numbers_that_someone_wrote_replace_others() {
+        let default = Value::Vector(world::Vec3::ZERO);
+        let line = "box min 1 2 3  max 4 5 6  texture a";
+        assert_eq!(filled(line, "min", "_ 7 _", &default), "1 7 3");
+        assert_eq!(filled("light", "at", "_ 7 _", &default), "0 7 0");
+        assert_eq!(filled("entity a name _", "name", "_", &"".into()), "_");
+    }
 }
