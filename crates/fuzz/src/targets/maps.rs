@@ -351,6 +351,7 @@ pub const GROUP: Target = Target {
         "shape_tools::group::Group::save",
         "shape_tools::group::bounds",
         "shape_tools::group::copies",
+        "shape_tools::group::moving",
     ],
     shape: WORDS,
     seeds: || vec![PARTS.into()],
