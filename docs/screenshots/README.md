@@ -42,6 +42,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](third-person-follow.png) | ![](third-person-shoulder.png) |
 
+**`carrying.png`, `held-item.png`**: a player who carries a box through the yard, and one who holds a wrench, which `player_hold` put into the hand.
+
+| | |
+|---|---|
+| ![](carrying.png) | ![](held-item.png) |
+
 **`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
 
 ![](crosshair.png)
