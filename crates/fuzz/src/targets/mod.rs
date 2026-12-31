@@ -13,6 +13,7 @@ mod menus;
 mod models;
 mod packages;
 mod packets;
+mod programs;
 mod saves;
 mod scripts;
 mod settings;
@@ -58,6 +59,7 @@ pub static TARGETS: &[Target] = &[
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
     packages::PACKAGE,
+    programs::PROGRAM,
     scripts::VIEW,
     packets::TO_SERVER,
     packets::TO_CLIENT,
