@@ -1196,9 +1196,10 @@ impl Server {
             let others = everyone.iter().filter(|other| sees(other.id));
             let others: Vec<Other> = others.copied().collect();
             let shown = carried_by(&carried, id as u8, sees);
-            let is_shown = |mover: u16| shown.iter().any(|(other, _)| *other == mover);
-            let hidden = carried.iter().map(|(mover, _)| *mover);
-            let hidden: Vec<u16> = hidden.filter(|mover| !is_shown(*mover)).collect();
+            // Not those that only have no room in `carried`.
+            let hidden = carried.iter();
+            let hidden = hidden.filter(|(_, by)| usize::from(*by) != id && !sees(*by));
+            let hidden: Vec<u16> = hidden.map(|(mover, _)| *mover).collect();
             let base = player.known.base(self.tick);
             let before = |id| base?.others.iter().find(|other| other.id == id);
             let changes = others.iter().map(|now| Change::new(before(now.id), now));
