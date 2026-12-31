@@ -51,6 +51,7 @@ net_memory = { path = "crates/net_memory" }
 net_noise = { path = "crates/net_noise" }
 net_udp = { path = "crates/net_udp" }
 packages = { path = "crates/packages" }
+paths = { path = "crates/paths" }
 physics_api = { path = "crates/physics_api" }
 physics_classic = { path = "crates/physics_classic" }
 platform_api = { path = "crates/platform_api" }

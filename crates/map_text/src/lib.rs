@@ -20,6 +20,7 @@ pub use values::{Side, read_value, sides, with_side, with_value};
 use glam::Vec3;
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
+use paths::{MIN_RADIUS, Path, Point};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -340,6 +341,7 @@ fn read_statement(
         "spawn" => spawn(map, line, known, words),
         "ladder" => ladder(map, line, known, words),
         "water" => water(map, line, known, words),
+        "path" => path(map, line, known, words),
         "model" => models::model(map, parts, line, known, words),
         _ => {
             let kind = shapes::kind(kind).ok_or_else(unknown)?;
@@ -564,6 +566,61 @@ fn corners(min: Option<Vec3>, max: Option<Vec3>) -> Result<(Vec3, Vec3), String>
         return Err("every number of min must be below the one of max".into());
     }
     Ok((min, max))
+}
+
+fn path(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+    let name = words.word("the name of the path")?;
+    check_name("a path", name)?;
+    if let Some(other) = map.paths.iter().find(|other| other.name == name) {
+        let place = other
+            .line
+            .map_or(String::new(), |line| format!(" on line {line}"));
+        return Err(Mistake::new(
+            format!("the path{place} has the name {name:?} too"),
+            "give each path a name of its own",
+        ));
+    }
+    let used: usize = map
+        .paths
+        .iter()
+        .map(|other| other.path.points().len())
+        .sum();
+    let (mut points, mut is_closed): (Vec<Point>, _) = (Vec::new(), false);
+    while let Some(name) = known.next(words)? {
+        match name {
+            "at" => {
+                if used + points.len() == MAX_PATH_POINTS {
+                    return Err("too many points in all paths together".into());
+                }
+                let (place, radius) = (words.point("at")?, None);
+                points.push(Point { place, radius });
+            }
+            "radius" => {
+                let radius = words.number("radius", MIN_RADIUS, MAX_COORDINATE)?;
+                let last = points.last_mut().ok_or_else(|| {
+                    let fix =
+                        "write it after the point where the bend is, such as: at 9 0 0 radius 4";
+                    Mistake::new("radius is there before the first point".into(), fix)
+                })?;
+                if last.radius.replace(radius).is_some() {
+                    return Err(format!("point {} has radius twice", points.len()).into());
+                }
+            }
+            "closed" => is_closed = true,
+            _ => return Err(known.unknown(name)),
+        }
+    }
+    if map.paths.len() == MAX_PATHS {
+        return Err("too many paths".into());
+    }
+    let path = Path::new(&points, is_closed);
+    let path = path.map_err(|error| Mistake::new(error.to_string(), error.fix()))?;
+    map.paths.push(NamedPath {
+        line: Some(line),
+        name: name.into(),
+        path,
+    });
+    Ok(())
 }
 
 fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
@@ -817,6 +874,48 @@ mod tests {
                 "water min 0 0 0 max 1 1 1 texture a entity b",
                 "water has no \"entity\"",
             ),
+            ("path", "the name of the path is missing"),
+            (
+                "path a/b at 0 0 0 at 1 0 0",
+                "the name of a path has up to 64 letters, digits, - and _",
+            ),
+            ("path a", "a path needs at least 2 points"),
+            (
+                "path a at 0 0 0 at 1 0 0 closed",
+                "a closed path needs at least 3 points",
+            ),
+            (
+                "path a radius 1 at 0 0 0 at 1 0 0",
+                "radius is there before the first point",
+            ),
+            (
+                "path a at 0 0 0 at 1 0 0 radius 1 radius 2",
+                "point 2 has radius twice",
+            ),
+            (
+                "path a at 0 0 0 radius 0 at 1 0 0",
+                "radius must be from 0.01 to 1000, not 0",
+            ),
+            (
+                "path a at 0 0 0 at 1001 0 0",
+                "at must be from -1000 to 1000, not 1001",
+            ),
+            (
+                "path a at 0 0 0 at 1 0 0 at 1 0 0",
+                "points 2 and 3 are at the same place",
+            ),
+            (
+                "path a at 0 0 0 at 5 0 0 at 1 0 0",
+                "the path turns back at point 2",
+            ),
+            (
+                "path a at 0 0 0 at 5 0 0 radius 6 at 5 9 0",
+                "the radius at point 2 is too large",
+            ),
+            (
+                "path a at 0 0 0 at 20 0 0 radius 8 at 20 15 0 radius 8 at 40 15 2",
+                "the radii at points 2 and 3 are too large for the way between them",
+            ),
             ("sun color 1 1 1", "direction is missing"),
             ("sun direction 0 0 0", "direction must not be 0 0 0"),
             ("entity", "the type of the entity is missing"),
@@ -981,6 +1080,50 @@ mod tests {
     }
 
     #[test]
+    fn paths_have_names_of_their_own_and_are_limited() {
+        let map = with(
+            "path rails at 0 0 0  at 20 0 0 radius 8  at 20 16 0 # up\n\
+             path at  closed at 0 0 0 at 10 0 0 at 10 10 0 at 0 10 0\n\
+             entity a name rails",
+        )
+        .unwrap();
+        let [rails, other] = &map.paths[..] else {
+            panic!("there are two paths");
+        };
+        assert_eq!((rails.line, rails.name.as_str()), (Some(3), "rails"));
+        assert_eq!((other.line, other.name.as_str()), (Some(4), "at"));
+        assert!(!rails.path.is_closed() && other.path.is_closed());
+        let radii: Vec<_> = rails.path.points().iter().map(|p| p.radius).collect();
+        assert_eq!(radii, [None, Some(8.0), None]);
+        assert_eq!(rails.path.at(1e9).place, Vec3::new(20.0, 16.0, 0.0));
+
+        let message = |text: &str| with(text).unwrap_err().message;
+        let paths = |count, points: usize| -> String {
+            let points: String = (0..points)
+                .map(|i| format!(" at 0 0 {}", i as f32 / 5.0))
+                .collect();
+            (0..count).map(|i| format!("path n{i}{points}\n")).collect()
+        };
+        assert_eq!(
+            message(&(paths(1, 2) + &paths(1, 2))),
+            "the path on line 3 has the name \"n0\" too"
+        );
+        let most = MAX_PATH_POINTS / MAX_PATHS;
+        assert_eq!(
+            with(&paths(MAX_PATHS, most)).unwrap().paths.len(),
+            MAX_PATHS
+        );
+        assert_eq!(message(&paths(MAX_PATHS + 1, 2)), "too many paths");
+        let many = paths(MAX_PATHS - 1, most) + &paths(MAX_PATHS, most + 1);
+        let many = many.replacen("n0 ", "m ", 1);
+        let last = many.lines().take(MAX_PATHS - 1).chain(many.lines().last());
+        assert_eq!(
+            message(&last.collect::<Vec<_>>().join("\n")),
+            "too many points in all paths together"
+        );
+    }
+
+    #[test]
     fn water_is_no_shape_and_is_painted_like_a_floor() {
         let place = "min 1 2 -3 max 4 6 -1 texture a tile 4";
         let map = with(&format!("water {place}\nbox {place}")).unwrap();
@@ -1052,6 +1195,14 @@ mod tests {
             (&format!("{START}spawn size 1"), "a spawn has at"),
             (&format!("{START}ladder size 1"), "a ladder has min, max"),
             (&format!("{START}water size 1"), "water has min, max"),
+            (
+                &format!("{START}path a size 1"),
+                "a path has path, closed, at and radius",
+            ),
+            (
+                &format!("{START}path a at 0 0 0 at 5 0 0 radius 6 at 5 9 0"),
+                "use a radius of at most 5",
+            ),
         ] {
             assert!(fix(text).contains(expected), "{text}: {}", fix(text));
         }
@@ -1133,6 +1284,8 @@ mod tests {
             "ladder",
             "water",
             "facing",
+            "path",
+            "closed",
         ];
         let mut random = 1u64;
         for _ in 0..20_000 {

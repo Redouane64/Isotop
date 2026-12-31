@@ -562,6 +562,26 @@ fn all() -> Vec<Statement> {
             repeats: &[],
             called: "water",
         },
+        Statement {
+            name: "path",
+            description: "A way through the map that something can follow, such as rails. It goes straight from point to point, with a round bend at each one. Nobody sees it.",
+            values: vec![
+                text(
+                    "path",
+                    "",
+                    Group::Behavior,
+                    "Its name. No other path of the map can have it.",
+                )
+                .required(),
+                flag(
+                    "closed",
+                    Group::Shape,
+                    "Goes on from the last point to the first one.",
+                ),
+            ],
+            repeats: &[("at", 3), ("radius", 1)],
+            called: "a path",
+        },
     ]
 }
 
