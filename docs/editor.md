@@ -236,6 +236,33 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 - A type without a place, such as `relay`, `stop` or `music`, is only added to the map and the list of entities, wherever you click.
 - Each click adds one line to the map, after the last shape, entity or player start. Undo takes it back. If a player has no room at a new start, the bottom of the window says so, and nothing changes.
 
+## Move, turn and scale with handles
+
+Choose **Select** and click something: a shape, water, a ladder, a light, a player start or an entity. Colored handles appear at its middle, in every view. Red goes along X, green along Y and blue along Z. They also work for [several things](#change-several-things-together) at once, around the middle of all of them.
+
+| To | Do this |
+|---|---|
+| Move it | Press W, or click the arrows in the row below the tool bar. Drag an arrow, or a square to move along two axes. |
+| Turn it | Press E, or click the ring. Drag a ring. |
+| Make it larger or smaller | Press R, or click the third button. Drag a cube, or the one in the middle for all directions at once. |
+| Hide the handles | Press Q. Do this if they are in front of a small thing. You can still drag the thing itself and its edges. |
+| Go along the axes of a turned shape | Press X, or click **Own axes**. Scaling always goes along them. |
+| Choose the steps | Moving goes by the size next to **Grid**, and turning by the angle next to the ring. A single box, water or ladder gets a size that fits the grid. Everything else gets larger by tenths. |
+| Go without steps | Hold Shift while you drag |
+| Cancel a drag | Press Escape before you let go |
+| Hide the label | Click the eye at the end of the row |
+
+- Orange lines show the result while you drag, and a label says how far, by which angle or how large. The map changes once you let go, in one step to undo. If someone else changed the thing meanwhile, nothing changes.
+- Without a drag, the label says what is selected, how large it is and on which line of the map.
+- Only handles that work are shown. A lamp looks the same from all sides, so it can't be turned, and areas, water and ladders turn only by 90 degrees. The bottom of the window says why.
+- Turning a spotlight also turns the place that it shines at. Scaling a light changes its radius.
+- A handle comes before everything behind it. A click on it, without a drag, still selects what is there.
+- The letters don't change the handles while you write or fly.
+
+### All shapes of an entity
+
+A click on a door selects one of its shapes. Click it again, or click **Whole entity**, or choose the entity in the list, and all of its shapes are selected. They then move, turn, scale, copy and disappear together. The next click selects what is behind it.
+
 ## Move lights, player starts and entities
 
 Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
@@ -263,7 +290,8 @@ Choose **Select**, click the first thing, and then hold Shift and click others: 
 
 | To | Do this |
 |---|---|
-| Move all of them | Drag one of them, without Shift. Nothing is resized while several are selected. |
+| Move all of them | Drag one of them, without Shift, or an arrow. |
+| Turn or scale them together | Use the [handles](#move-turn-and-scale-with-handles) |
 | Copy them | Click **Copy**. The copies are placed next to all of them, towards +X, and are selected. |
 | Delete them | Press Delete, or Backspace |
 | Select only one again | Click it without Shift |
@@ -272,15 +300,15 @@ Choose **Select**, click the first thing, and then hold Shift and click others: 
 - A click with Shift takes what is in front. To reach what is under it, start with that one, by clicking until it is selected.
 - **Properties** shows the entity that comes last in the selection.
 - A copied entity gets a name that is still free. Links between the copies lead to the copies, and all others stay as they are.
-- A shape of an entity, such as a door, is selected alone. Its copy belongs to the same entity. To get a second door, save it as a group.
+- A shape of an entity, such as a door, is selected alone at first. Its copy belongs to the same entity. To get a second door, select the [whole entity](#all-shapes-of-an-entity) and copy that.
 - If someone else changes one of the things while you drag, nothing moves.
 
 ## Use something again
 
 A group is a part of a map in a file of its own, such as a table with a lamp, or a door with its button. You can place it in every map of the project.
 
-1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too.
-2. Write a name next to **Copy** and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
+1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too, or if the [whole entity](#all-shapes-of-an-entity) is.
+2. Write a name in the field **Group** and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
 3. Choose **Place**, and choose the group from the list. It is at the end, and the search finds all groups with `saved`.
 4. Click where the middle of its lower side goes.
 
@@ -309,11 +337,11 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Line up a texture | With **Paint**, click the side, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. [They belong to this side](#line-up-a-texture), or with **Whole shape** to all of them. |
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
-| Resize it | Select it first, and then drag an edge or a corner |
+| Resize it | Select it first, and then drag an edge or a corner. If a [handle](#move-turn-and-scale-with-handles) is in front of it, use another place of the edge, or press Q. |
 | Select several | [Hold Shift](#change-several-things-together) and click them |
 | Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
-| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above. For any other angle, drag **Angle**, or click it to write one. Resize the shape first, because the mouse can't do that while it has an angle. Go back to 0 for that. |
+| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above. For any other angle, drag a [ring](#move-turn-and-scale-with-handles) or **Angle**, or click it to write one. Resize the shape first, because the mouse can't do that while it has an angle. Go back to 0 for that. |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
 | Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
 | Cut a shape in two | Choose **Cut**, click the shape if it is not selected yet, and drag a line across it in a 2D view. [More about it](#cut-at-any-angle) |
@@ -453,7 +481,7 @@ While the window is open, save a Blender file in the folder `models` of the proj
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `gizmo.rs` draws the handles that move, rotate and scale, and the label of a tool; `crates/editor_api/src/gizmo.rs` says what is under the pointer and what a drag means. `links.rs` finds the links and problems of entities. `entities.rs` is the panel with their list, which draws only the rows that can be seen. `entity_rows.rs` says what they are, once for each version of the map. `crates/editor_api/src/icon_of.rs` chooses the icon of a type that names none. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. The controls of the window and of its modules explain themselves with tooltips, and `crates/isotope_editor/tests/hints.rs` fails for one without. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `models.rs` looks for saved Blender files about once a second and imports them, on a thread of its own. `files.rs` in `window/` reads the other texts of the project for panels, together with the map, and draws a menu on a thread of its own, once for each change. The panel **Files** is in `crates/project_texts`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `gizmo.rs` draws the handles that move, rotate and scale, and the label of a tool; `crates/editor_api/src/gizmo.rs` says what is under the pointer and what a drag means. `links.rs` finds the links and problems of entities. `entities.rs` is the panel with their list, which draws only the rows that can be seen. `entity_rows.rs` says what they are, once for each version of the map. `crates/editor_api/src/icon_of.rs` chooses the icon of a type that names none. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `hold.rs` decides what the handles of **Select** do, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. The controls of the window and of its modules explain themselves with tooltips, and `crates/isotope_editor/tests/hints.rs` fails for one without. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `models.rs` looks for saved Blender files about once a second and imports them, on a thread of its own. `files.rs` in `window/` reads the other texts of the project for panels, together with the map, and draws a menu on a thread of its own, once for each change. The panel **Files** is in `crates/project_texts`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 

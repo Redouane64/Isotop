@@ -92,7 +92,7 @@ impl Things {
             let around = middle.unwrap_or_default();
             changed(&lines, at, open.entity_types, &change, around).err()
         });
-        let kind = kind.or_else(|| Some(GizmoKind::Move).filter(|_| has_other && can.moves));
+        let kind = kind.or_else(|| (has_other && can.moves).then_some(GizmoKind::Move));
         let axes = axes(&lines, open.text, settings.axes_of(kind));
         let gizmo = kind.zip(middle).map(|(kind, at)| Gizmo {
             at,
