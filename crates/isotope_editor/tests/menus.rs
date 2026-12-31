@@ -149,3 +149,43 @@ fn a_menu_keeps_the_keys_to_itself() {
         );
     });
 }
+
+#[test]
+fn a_click_that_closes_a_menu_is_not_for_the_tool() {
+    let mut project = Project::new("click-away");
+    let before = project.map();
+    let floor = [700.0, 560.0];
+    let mut events = left(10, on("Place"));
+    events.extend(left(20, on("File")));
+    events.extend(left(30, floor));
+    events.extend(left(40, floor));
+    project.open(50, events, |project, frame, editor| match frame {
+        29 => assert!(has(editor, "Open map")),
+        39 => assert!(!has(editor, "Open map") && project.map() == before),
+        49 => assert!(project.map() != before),
+        _ => {}
+    });
+}
+
+#[test]
+fn nothing_covers_the_titles_in_a_narrow_window() {
+    let mut project = Project::new("narrow-titles");
+    let resized = |at, width| (at, Event::Resized { width, height: 720 });
+    let mut events = menu(2, "Agents", "Let agents connect");
+    events.extend([resized(10, 640), resized(20, 260)]);
+    events.extend(menu(30, "Help", "Fly"));
+    let connected = "Agents can connect. The terminal says how.";
+    project.open(45, events, |_, frame, editor| {
+        if let Ok(folder) = std::env::var("PICTURES") {
+            save(&picture(editor), &format!("{folder}/narrow-{frame}.png"));
+        }
+        let play = has(editor, "Play: 1 player");
+        match frame {
+            // Text at its full length would begin at the title of the last menu.
+            19 => assert!(play && editor.place_of(connected).unwrap()[0] > 250.0 + 100.0),
+            29 => assert!(!play),
+            36 => assert!(has(editor, "Look around")),
+            _ => {}
+        }
+    });
+}

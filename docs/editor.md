@@ -51,7 +51,7 @@ You can also use the menus with the keyboard alone:
 | Choose the entry | Enter |
 | Close the menu | Escape |
 
-While a menu is open, it has all keys: tools, shortcuts and the camera get none. If you start to look around, the menu closes.
+While a menu is open, it has all keys: tools, shortcuts and the camera get none. If you start to look around, the menu closes. No tool gets the click that closes a menu.
 
 ## The tool bar
 
@@ -59,7 +59,7 @@ It has a button with an icon and a text for each tool, for **Undo** and **Redo**
 
 The row below has what the chosen tool offers, such as its grid and its texture. It is always there, so nothing moves when you choose another tool.
 
-In a narrow window, the texts go first: point at an icon to read its name. If that isn't enough, the last groups move into a menu, behind the button with three dots. If the tool offers more than fits into its row, turn the mouse wheel there to see the rest.
+In a narrow window, the texts go first: point at an icon to read its name. If that isn't enough, the last groups move into a menu, behind the button with three dots. The button and the text at the top right are only there if they fit beside the menus, which have the same. If the tool offers more than fits into its row, turn the mouse wheel there to see the rest.
 
 ## While the light is calculated
 

@@ -44,7 +44,10 @@ impl<'a> Act<'a> {
         asks: &mut Vec<Ask>,
     ) -> egui::Response {
         let mut response = ui.add_enabled(self.refusal.is_none(), widget);
-        response = response.on_hover_text(self.hint);
+        response = match self.shortcut {
+            "" => response.on_hover_text(self.hint),
+            keys => response.on_hover_text(format!("{}\n{keys}", self.hint)),
+        };
         if let Some(why) = self.refusal {
             response = response.on_disabled_hover_text(why);
         }

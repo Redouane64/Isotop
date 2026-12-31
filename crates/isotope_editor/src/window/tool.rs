@@ -6,7 +6,7 @@
 use editor_api::{Action, At, Line, Mouse};
 use glam::{Vec2, Vec3};
 use render_api::Camera;
-use ui_egui::egui::{Id, Pos2, Rect, Response, Ui, vec2};
+use ui_egui::egui::{Id, Popup, Pos2, Rect, Response, Ui, vec2};
 
 /// What the mouse does with the tool that is chosen.
 #[derive(Default)]
@@ -39,6 +39,8 @@ impl Hand {
         let latest = pointer.latest_pos();
         if view.contains_pointer()
             && pointer.primary_pressed()
+            // Such a click only closes the menu.
+            && !Popup::is_any_open(ui.ctx())
             && let Some(start) = pointer.press_origin().or(latest)
         {
             self.held = Some(view.id);
