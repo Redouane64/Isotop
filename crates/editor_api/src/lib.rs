@@ -38,7 +38,7 @@ mod marks;
 mod names;
 
 pub use library::{ChosenTexture, Library, MapMaterial};
-pub use marks::{Mark, Thing, marks, place};
+pub use marks::{Kind, Mark, Thing, marks, place};
 pub use names::new_name;
 
 use glam::Vec3;

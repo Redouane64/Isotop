@@ -10,6 +10,7 @@ mod flat;
 mod follow;
 mod links;
 mod look;
+mod marks;
 mod pictures;
 mod play_menu;
 mod properties;
@@ -23,7 +24,7 @@ use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
-use editor_api::{Action, MenuEntries, Mouse, Open, Panels, Request, Tools};
+use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools};
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
@@ -31,6 +32,7 @@ use glam::Vec3;
 use links::Known;
 use look::{Bounds, Look};
 use map_api::{Entity, Map, Mover};
+use marks::Marks;
 use mcp::Question;
 use modules::Registry;
 use physics_api::PlayerState;
@@ -57,7 +59,7 @@ use ui_egui::egui::{
     self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
     Stroke, TextEdit,
 };
-use views::{ENTITY, LINE, REACH, SELECTED, Views, draw_marks};
+use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -174,6 +176,7 @@ struct Shown {
     is_playing: bool,
     play_menu: PlayMenu,
     pictures: Pictures,
+    marks: Marks,
 }
 
 /// What modules add.
@@ -340,6 +343,7 @@ impl Editor {
                 is_playing: false,
                 play_menu: PlayMenu::default(),
                 pictures: Pictures::default(),
+                marks: Marks::default(),
             },
             scene: None,
             work: None,
@@ -1079,9 +1083,13 @@ impl Shown {
             self.line = None;
         }
         let painter = ui.painter().with_clip_rect(rest);
-        if added.chosen.is_some() {
-            draw_marks(&painter, &sight, &map);
-        }
+        let pointer = ui.input(|input| {
+            let pointer = &input.pointer;
+            pointer.hover_pos().filter(|_| !pointer.any_down())
+        });
+        let pointer = pointer.filter(|_| ui.rect_contains_pointer(rest) && !look.is_on);
+        self.marks
+            .draw(&painter, &sight, |mark| self.is_selected(mark), pointer);
         for line in &lines {
             canvases.iter().for_each(|canvas| canvas.line(line, LINE));
             if let Some(ends) = sight.cut(line) {
@@ -1089,6 +1097,13 @@ impl Shown {
             }
         }
         rest
+    }
+
+    fn is_selected(&self, mark: &Mark) -> bool {
+        match mark.thing {
+            Thing::Entity(i) => self.entity == Some(i),
+            _ => mark.line.is_some() && mark.line == self.line,
+        }
     }
 
     /// Instead of everything else, before there is a project.

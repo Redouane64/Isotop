@@ -523,7 +523,8 @@ impl Editor {
                 shown.refused = Some(lost);
             }
         }
-        self.views.follow(&map);
+        self.views.follow(&map, &shown.known.types);
+        shown.marks.follow(&map, &shown.known.types);
         shown.map = Some(map);
         shown.map_revision = revision;
         shown.map_text = text;

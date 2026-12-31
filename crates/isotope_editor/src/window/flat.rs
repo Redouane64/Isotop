@@ -5,9 +5,10 @@
 //! and Y is up on it.
 
 use super::look::Bounds;
-use editor_api::Thing;
+use editor_api::{Kind, Thing};
 use glam::{Vec2, Vec3};
-use map_api::{Brush, MAX_COORDINATE, Map};
+use map_api::{Brush, MAX_COORDINATE, Map, Volume, VolumeKind};
+use world::EntityTypes;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Side {
@@ -124,19 +125,23 @@ impl Shape {
 pub struct Mark {
     pub entity: usize,
     pub at: Vec2,
+    pub kind: Kind,
 }
 
 /// Everything in a map that a view shows.
 pub struct Drawing {
     /// Those of entities come last.
     pub shapes: Vec<Shape>,
+    pub ladders: Vec<Shape>,
     pub marks: Vec<Mark>,
 }
 
 impl Drawing {
-    pub fn new(side: Side, map: &Map) -> Self {
-        let volumes = map.volumes.iter().map(|volume| (volume.min, volume.max));
-        let mut shapes: Vec<_> = volumes.map(|area| Shape::area(side, None, area)).collect();
+    pub fn new(side: Side, map: &Map, types: &EntityTypes) -> Self {
+        let (ladders, water): (Vec<_>, Vec<_>) = (map.volumes.iter())
+            .partition(|volume| matches!(volume.kind, VolumeKind::Ladder { .. }));
+        let area = |volume: &Volume| Shape::area(side, None, (volume.min, volume.max));
+        let mut shapes: Vec<_> = water.into_iter().map(area).collect();
         shapes.extend(map.brushes.iter().map(|b| Shape::new(side, None, b)));
         for mover in &map.movers {
             let new = |brush| Shape::new(side, Some(mover.entity), brush);
@@ -147,14 +152,18 @@ impl Drawing {
             let Thing::Entity(entity) = mark.thing else {
                 continue;
             };
-            let (min, max) = mark.bounds;
-            if min != max {
-                shapes.push(Shape::area(side, Some(entity), (min, max)));
+            if mark.has_size() {
+                shapes.push(Shape::area(side, Some(entity), mark.bounds));
             }
             let at = side.flat(mark.middle());
-            marks.push(Mark { entity, at });
+            let kind = mark.kind(map, types);
+            marks.push(Mark { entity, at, kind });
         }
-        Self { shapes, marks }
+        Self {
+            shapes,
+            ladders: ladders.into_iter().map(area).collect(),
+            marks,
+        }
     }
 
     /// The entity at a point, the smallest one first. If `selected` is there too,
@@ -280,7 +289,7 @@ mod tests {
     fn drawings(map: &str) -> [Drawing; 3] {
         let map = format!("isotope-map 1\nspawn at 0 0 0\n{map}");
         let map = map_text::parse(map.as_bytes()).unwrap();
-        Side::ALL.map(|side| Drawing::new(side, &map))
+        Side::ALL.map(|side| Drawing::new(side, &map, &EntityTypes::default()))
     }
 
     #[test]
