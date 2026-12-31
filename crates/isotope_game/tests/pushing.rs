@@ -13,6 +13,7 @@ use net_memory::Network;
 use physics_api::{Command, Motion};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::Duration;
+use world::{EntityType, EntityTypes};
 
 const STILL: Command = Command {
     forward: 0,
@@ -25,6 +26,44 @@ const STILL: Command = Command {
     fire: false,
 };
 const DELAY: Duration = Duration::from_millis(100);
+
+/// The entity types `alarm`, which lets nothing sleep, and `trick`, which goes away
+/// all at once after two seconds.
+struct TestModule;
+
+impl modules::Module for TestModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "test",
+            version: "1",
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut modules::Registry) -> Result<(), modules::RegisterError> {
+        let alarm = EntityType::new("alarm", "").logic(|world, _| {
+            let ids: Vec<_> = world.ids().collect();
+            ids.into_iter().try_for_each(|id| world.mark_changed(id))
+        });
+        let trick = EntityType::new("trick", "").property("how", "", "");
+        let trick = trick.logic(|world, id| {
+            if world.steps() != u64::from(2 * TICKS_PER_SECOND) {
+                return Ok(());
+            }
+            match world.get(id, "how")? {
+                "jump" => world.body_mut(id)?.jump(Vec3::X * 3.0),
+                "hide" => world.body_mut(id)?.hidden = true,
+                _ => world.remove(id)?,
+            }
+            Ok(())
+        });
+        let types = registry.slot::<EntityTypes>();
+        types.register(alarm)?;
+        types.register(trick)?;
+        Ok(())
+    }
+}
 
 struct Game {
     network: Network,
@@ -47,8 +86,11 @@ impl Game {
         );
         let parsed = move || map_text::parse(map.as_bytes()).unwrap();
         let physics = physics_classic::BACKEND;
-        let modules: [&dyn modules::Module; 2] =
-            [&mechanisms::MechanismsModule, &pushables::PushablesModule];
+        let modules: [&dyn modules::Module; 3] = [
+            &mechanisms::MechanismsModule,
+            &pushables::PushablesModule,
+            &TestModule,
+        ];
         let types = modules::assemble(&modules).unwrap().take().unwrap();
         let (server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
@@ -99,6 +141,12 @@ impl Game {
         let world = self.server.world();
         let entity = world.find(name).next().unwrap();
         world.body(entity).unwrap().motion
+    }
+
+    fn sleeps(&self, name: &str) -> bool {
+        let world = self.server.world();
+        let entity = world.find(name).next().unwrap();
+        world.get::<f64>(entity, "rest") == Ok(2.0)
     }
 
     fn is_carried(&self, name: &str) -> bool {
@@ -359,56 +407,68 @@ impl Dice {
     }
 }
 
+/// For three players, with ramps, trains and things to push and carry.
+fn random_room(dice: &mut Dice) -> String {
+    let mut map = String::from("spawn at -9 -9 0\nspawn at 9 9 0\nspawn at -9 9 0\n");
+    for i in 0..14 {
+        let [x, y] = [(); 2].map(|()| dice.between(-7.5, 6.0));
+        let (size, height) = (dice.between(0.4, 1.6), dice.between(0.3, 1.5));
+        let z = dice.between(0.0, 3.0);
+        let shape = format!(
+            "min {x} {y} {z} max {} {} {}",
+            x + size,
+            y + size,
+            z + height
+        );
+        match i % 7 {
+            0 => map += &format!("box {shape} texture a turn 20\n"),
+            1 => map += &format!("wedge {shape} texture a rises +x\n"),
+            2 => {
+                let way = dice.between(-3.0, 3.0);
+                map += &format!(
+                    "entity train name t{i} first t{i}a speed 2 runs true
+                    entity stop name t{i}a move \"{way} 0 0\" next t{i}b
+                    entity stop name t{i}b move \"0 {way} 1\" next t{i}a
+                    box {shape} texture a entity t{i}\n"
+                );
+            }
+            _ => {
+                let carry = size < 0.8 && height < 0.8;
+                map += &format!(
+                    "entity pushable name p{i} carry {carry}\nbox {shape} texture a entity p{i}\n"
+                );
+            }
+        }
+    }
+    map
+}
+
+impl Dice {
+    fn command(&mut self) -> Command {
+        Command {
+            forward: 127,
+            yaw: self.between(-PI, PI),
+            pitch: self.between(-0.8, 0.5),
+            jump: self.between(0.0, 1.0) < 0.3,
+            use_key: self.between(0.0, 1.0) < 0.5,
+            fire: self.between(0.0, 1.0) < 0.2,
+            ..STILL
+        }
+    }
+}
+
 #[test]
 fn nothing_is_pushed_through_a_wall_in_random_rooms() {
     let mut dice = Dice(42);
     let mut moved = 0.0;
     for room in 0..12 {
-        let mut map = String::from("spawn at -9 -9 0\nspawn at 9 9 0\nspawn at -9 9 0\n");
-        for i in 0..14 {
-            let [x, y] = [(); 2].map(|()| dice.between(-7.5, 6.0));
-            let (size, height) = (dice.between(0.4, 1.6), dice.between(0.3, 1.5));
-            let z = dice.between(0.0, 3.0);
-            let shape = format!(
-                "min {x} {y} {z} max {} {} {}",
-                x + size,
-                y + size,
-                z + height
-            );
-            match i % 7 {
-                0 => map += &format!("box {shape} texture a turn 20\n"),
-                1 => map += &format!("wedge {shape} texture a rises +x\n"),
-                2 => {
-                    let way = dice.between(-3.0, 3.0);
-                    map += &format!(
-                        "entity train name t{i} first t{i}a speed 2 runs true
-                        entity stop name t{i}a move \"{way} 0 0\" next t{i}b
-                        entity stop name t{i}b move \"0 {way} 1\" next t{i}a
-                        box {shape} texture a entity t{i}\n"
-                    );
-                }
-                _ => {
-                    let carry = size < 0.8 && height < 0.8;
-                    map += &format!(
-                        "entity pushable name p{i} carry {carry}\nbox {shape} texture a entity p{i}\n"
-                    );
-                }
-            }
-        }
+        let map = random_room(&mut dice);
         let mut game = Game::new(Network::default(), 3, &map);
         let mut commands = [STILL; 3];
         for tick in 0..900 {
             if tick % 25 == 0 {
                 for command in &mut commands {
-                    *command = Command {
-                        forward: 127,
-                        yaw: dice.between(-PI, PI),
-                        pitch: dice.between(-0.8, 0.5),
-                        jump: dice.between(0.0, 1.0) < 0.3,
-                        use_key: dice.between(0.0, 1.0) < 0.5,
-                        fire: dice.between(0.0, 1.0) < 0.2,
-                        ..STILL
-                    };
+                    *command = dice.command();
                 }
             }
             game.step(|player, _| commands[player]);
@@ -519,4 +579,261 @@ fn nobody_pulls_what_they_stand_on() {
     }
     assert!(game.at(0).x > -7.9, "{}", game.at(0));
     assert_eq!(game.moved("crate").x, 0.0);
+}
+
+/// Waits until these sleep, and gives them time to move although they should not.
+fn fall_asleep(game: &mut Game, names: &[&str]) {
+    game.run(1.0, |_, _| STILL);
+    for name in names {
+        assert!(game.sleeps(name), "{name}");
+    }
+}
+
+#[test]
+fn a_sleeping_stack_falls_when_its_lowest_crate_is_taken() {
+    let map = "spawn at -3 0 0
+        entity pushable name can carry true
+        box min -2 -0.2 0 max -1.6 0.2 0.4 texture a entity can
+        entity pushable name b
+        box min -2 -0.2 0.4 max -1.6 0.2 0.8 texture a entity b
+        entity pushable name c
+        box min -2 -0.2 0.8 max -1.6 0.2 1.2 texture a entity c";
+    let mut game = Game::new(Network::default(), 1, map);
+    fall_asleep(&mut game, &["can", "b", "c"]);
+    let look = Command {
+        pitch: -0.95,
+        ..STILL
+    };
+    game.run(0.2, |_, _| look);
+    game.run(0.2, |_, _| Command {
+        use_key: true,
+        ..look
+    });
+    assert!(game.is_carried("can"));
+    // Up and away, not into the others.
+    game.run(1.0, |_, _| walk(PI));
+    for name in ["b", "c"] {
+        let z = game.moved(name).z;
+        assert!((z + 0.4).abs() < 0.01, "{name}: {z}");
+    }
+    fall_asleep(&mut game, &["b", "c"]);
+}
+
+#[test]
+fn a_sleeping_stack_comes_along_when_its_lowest_crate_is_pulled() {
+    let map = "spawn at -3 0 0
+        entity pushable name a
+        box min -2 -0.6 0 max -0.8 0.6 1 texture a entity a
+        entity pushable name b
+        box min -2 -0.6 1 max -0.8 0.6 2 texture a entity b
+        entity pushable name wide
+        box min -1 -0.6 2 max 1 0.6 2.5 texture a entity wide
+        box min 0 -0.6 0 max 1 0.6 1.999 texture a";
+    let mut game = Game::new(Network::default(), 1, map);
+    fall_asleep(&mut game, &["a", "b", "wide"]);
+    game.run(1.5, |_, _| Command {
+        forward: -40,
+        pitch: -0.8,
+        use_key: true,
+        ..STILL
+    });
+    let (a, b) = (game.moved("a"), game.moved("b"));
+    assert!(a.x < -1.5, "{a}");
+    assert!(a.distance(b) < 0.1, "{a} {b}");
+    fall_asleep(&mut game, &["a", "b"]);
+}
+
+#[test]
+fn a_sleeping_stack_falls_when_what_is_below_it_breaks() {
+    let map = "spawn at -8 0 0
+        entity breakable name base
+        box min 0 0 0 max 1 1 1 texture a entity base
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target base delay 2
+        entity pushable name a
+        box min 0 0 1 max 1 1 2 texture a entity a
+        entity pushable name b
+        box min 0 0 2 max 1 1 3 texture a entity b";
+    let mut game = Game::new(Network::default(), 1, map);
+    game.run(0.5, |_, _| STILL);
+    assert!(game.sleeps("a") && game.sleeps("b"));
+    assert_eq!(game.moved("a"), Vec3::ZERO);
+    game.run(2.5, |_, _| STILL);
+    for name in ["a", "b"] {
+        let z = game.moved(name).z;
+        assert!((z + 1.0).abs() < 0.01, "{name}: {z}");
+    }
+}
+
+/// Whether its logic runs before or after that of what lies on it.
+#[test]
+fn a_sleeping_crate_falls_when_what_is_below_it_goes_away_at_once() {
+    for how in ["jump", "hide", "remove"] {
+        let trick = format!(
+            "entity trick name base how {how}
+            box min 0 0 0 max 1 1 1 texture a entity base\n"
+        );
+        let thing = "entity pushable name a
+            box min 0 0 1 max 1 1 2 texture a entity a\n";
+        for map in [format!("{trick}{thing}"), format!("{thing}{trick}")] {
+            let mut game = Game::new(Network::default(), 1, &format!("spawn at -8 0 0\n{map}"));
+            game.run(0.5, |_, _| STILL);
+            assert!(game.sleeps("a"));
+            assert_eq!(game.moved("a"), Vec3::ZERO);
+            game.run(2.0, |_, _| STILL);
+            let z = game.moved("a").z;
+            assert!((z + 1.0).abs() < 0.01, "{how}: {z}");
+        }
+        // It has only just come to rest when that happens.
+        for height in 0..40 {
+            let z = 34.0 + height as f32 * 0.2;
+            let map = format!(
+                "spawn at -8 0 0\n{trick}entity pushable name a
+                box min 0 0 {z} max 1 1 {} texture a entity a",
+                z + 1.0
+            );
+            let mut game = Game::new(Network::default(), 1, &map);
+            game.run(3.0, |_, _| STILL);
+            let at = game.moved("a").z + z;
+            assert!(at.abs() < 0.01, "{how}: {at}");
+        }
+    }
+}
+
+#[test]
+fn sleeping_stacks_stay_on_a_lift_and_on_a_door_that_opens() {
+    // The door opens like a trapdoor that sinks into a shaft.
+    let map = "spawn at -8 0 0
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target \"lift door\" delay 3
+        entity lift name lift move \"0 0 2\" speed 1 wait 2
+        box min 0 0 0 max 2 2 0.5 texture a entity lift
+        entity pushable name a
+        box min 0.5 0.5 0.5 max 1.5 1.5 1.5 texture a entity a
+        entity pushable name b
+        box min 0.5 0.5 1.5 max 1.5 1.5 2.5 texture a entity b
+        entity door name door move \"0 0 -2\" speed 1 wait -1
+        box min 4 0 2 max 6 2 2.5 texture a entity door
+        entity pushable name c
+        box min 4.5 0.5 2.5 max 5.5 1.5 3.5 texture a entity c";
+    let mut game = Game::new(Network::default(), 1, map);
+    let names = ["a", "b", "c"];
+    fall_asleep(&mut game, &names);
+    let (mut highest, mut apart) = (0.0f32, 0.0f32);
+    for tick in 0..600 {
+        game.step(|_, _| STILL);
+        let [a, b, c] = names.map(|name| game.moved(name));
+        let (lift, door) = (game.moved("lift"), game.moved("door"));
+        highest = highest.max(b.z);
+        apart = apart
+            .max(a.distance(lift))
+            .max(b.distance(lift))
+            .max(c.distance(door));
+        if tick == 599 {
+            assert!((c.z + 2.0).abs() < 0.01, "{c}");
+            assert!(b.length() < 0.01, "{b}");
+        }
+    }
+    assert!((highest - 2.0).abs() < 0.03, "{highest}");
+    assert!(apart < 0.08, "{apart}");
+    fall_asleep(&mut game, &names);
+}
+
+#[test]
+fn what_floats_sleeps_until_it_is_moved_or_free_to_rise() {
+    let map = "spawn at -8 0 0
+        water min 3 -9 0 max 9 -3 3 texture a
+        entity pushable name wood
+        box min 4 -8 2 max 5 -7 3 texture a entity wood
+        entity train name train first one speed 1
+        entity stop name one next two
+        entity stop name two move \"2 0 0\"
+        box min 3 -8 2 max 3.5 -7 4 texture a entity train
+        entity pushable name held
+        box min 7 -8 1 max 8 -7 2 texture a entity held
+        entity door name lid move \"0 4 0\" speed 4 wait -1
+        box min 6.5 -8.5 2 max 8.5 -6.5 2.2 texture a entity lid
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target \"train lid\" delay 6";
+    let mut game = Game::new(Network::default(), 1, map);
+    game.run(3.0, |_, _| STILL);
+    fall_asleep(&mut game, &["wood"]);
+    let before = (game.moved("wood"), game.moved("held"));
+    assert!((before.0.z - 0.5).abs() < 0.03, "{before:?}");
+    assert!(before.1.z.abs() < 0.01, "{before:?}");
+    game.run(7.0, |_, _| STILL);
+    let (wood, held) = (game.moved("wood"), game.moved("held"));
+    assert!((wood.x - 1.5).abs() < 0.05, "{wood}");
+    assert!((held.z - 1.5).abs() < 0.03, "{held}");
+    fall_asleep(&mut game, &["wood", "held"]);
+}
+
+#[test]
+fn sleeping_changes_nothing_in_random_rooms() {
+    let mut dice = Dice(7);
+    let mut slept = 0;
+    for room in 0..5 {
+        let map = random_room(&mut dice);
+        let awake = format!("{map}entity alarm\n");
+        let mut games = [&map, &awake].map(|map| Game::new(Network::default(), 3, map));
+        let mut commands = [STILL; 3];
+        for tick in 0..900 {
+            if tick % 50 == 0 {
+                // Most stand still for a while, so that something can sleep.
+                commands = [(); 3].map(|()| match dice.between(0.0, 1.0) < 0.5 {
+                    true => dice.command(),
+                    false => STILL,
+                });
+            }
+            let ends = games.each_mut().map(|game| {
+                game.step(|player, _| commands[player]);
+                let world = game.server.world();
+                let bodies = world.ids().filter_map(|id| world.body(id).ok());
+                bodies.map(|body| body.motion).collect::<Vec<_>>()
+            });
+            assert_eq!(ends[0], ends[1], "room {room}, tick {tick}");
+            let asleep = games.each_ref().map(|game| {
+                let names = (0..14).map(|i| format!("p{i}"));
+                let world = game.server.world();
+                let mut there = names.filter(|name| world.find(name).next().is_some());
+                there.any(|name| game.sleeps(&name))
+            });
+            assert!(!asleep[1]);
+            slept += u32::from(asleep[0]);
+        }
+    }
+    assert!(slept > 1000, "{slept}");
+}
+
+#[test]
+fn a_click_counts_however_short_it_is() {
+    let map = "spawn at -4 0 0 facing 0
+        entity pushable name can carry true throw 0.5
+        box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
+    let look = Command {
+        pitch: -0.8,
+        ..STILL
+    };
+    let clicks = [false, true, false, false];
+    for network in [Network::default(), Network::with_faults(DELAY, 30)] {
+        let mut game = Game::new(network, 1, map);
+        for round in 0..10 {
+            game.run(0.5, |_, _| look);
+            game.run(0.1, |_, _| Command {
+                use_key: true,
+                ..look
+            });
+            game.run(0.5, |_, _| look);
+            assert!(game.is_carried("can"), "round {round}");
+            // The server does not get around to it for some ticks, and then has
+            // several commands at once.
+            for fire in clicks {
+                let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+                game.now += tick;
+                game.network.advance(tick);
+                game.players[0]
+                    .update(game.now, Command { fire, ..look })
+                    .unwrap();
+            }
+            game.run(0.5, |_, _| look);
+            assert!(!game.is_carried("can"), "round {round}");
+        }
+    }
 }

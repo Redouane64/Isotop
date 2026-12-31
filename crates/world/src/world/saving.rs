@@ -8,9 +8,9 @@ use super::{Entity, MAX_ENTITIES, Slot, World};
 use crate::{Body, EntityId, Error, PlayerId, ScreenPlace, ScreenText, Track, Value};
 use glam::Vec3;
 use physics_api::Motion;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Numbers in properties can't count steps any further.
 const MAX_STEPS: u64 = 1 << 53;
@@ -30,7 +30,11 @@ impl World {
         w.u32(VERSION);
         w.u64(self.steps);
         w.u64(self.random);
-        w.option(self.music.as_ref(), |w, track| w.text(track.name()));
+        w.count(self.music.len());
+        for (id, track) in &self.music {
+            w.u64(id.to_bits());
+            w.text(track.name());
+        }
         for place in ScreenPlace::ALL {
             let text = self.screens.0.get(&(None, place));
             w.option(text, |w, text| w.text(text.as_str()));
@@ -104,8 +108,11 @@ impl World {
             return Err(Error::BadSave("it has too many steps"));
         }
         let random = r.u64()?;
-        let music = r.option(|r| {
-            Track::new(r.text()?).map_err(|_| Error::BadSave("the name of its music is wrong"))
+        let music = r.list(|r| {
+            let id = EntityId::from_bits(r.u64()?);
+            let track = Track::new(r.text()?);
+            let wrong = |_| Error::BadSave("the name of its music is wrong");
+            Ok((id, track.map_err(wrong)?))
         })?;
         let mut texts = BTreeMap::new();
         for place in ScreenPlace::ALL {
@@ -172,6 +179,15 @@ impl World {
             })
         }) {
             return Err(Error::BadSave("it refers to an entity that never existed"));
+        }
+
+        let mut playing = HashSet::new();
+        if !music.iter().all(|(id, _)| {
+            let slot = slots.get(id.index as usize);
+            let is_there = |slot: &Slot| slot.generation == id.generation && slot.entity.is_some();
+            slot.is_some_and(is_there) && playing.insert(*id)
+        }) {
+            return Err(Error::BadSave("the entity that plays its music is wrong"));
         }
 
         self.steps = steps;

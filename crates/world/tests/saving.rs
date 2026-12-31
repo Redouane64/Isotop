@@ -79,7 +79,10 @@ fn used_world() -> World {
     body.loose = true;
     body.is_there = false;
     body.pressed = Some(3);
-    world.set_music(Some(Track::new("calm").unwrap()));
+    for (id, track) in [(c, "wild"), (a, "calm")] {
+        let track = Track::new(track).unwrap();
+        world.set_music(id, Some(track)).unwrap();
+    }
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text), None);
     world.step();
@@ -114,6 +117,12 @@ fn a_world_comes_back_as_it_was() {
     assert_eq!(after.music(), before.music());
     assert_eq!(after.written(PLAYER), before.written(PLAYER));
     assert_eq!(after.written(PLAYER).len(), 1);
+
+    assert_eq!(after.music().unwrap().name(), "calm");
+    for world in [&mut before, &mut after] {
+        world.set_music(a, None).unwrap();
+        assert_eq!(world.music().unwrap().name(), "wild");
+    }
 
     // What comes later is the same too, and nobody gets the id of what was removed.
     assert_eq!(after.random(), before.random());
@@ -256,6 +265,29 @@ fn ids_that_nobody_had_are_neither_saved_nor_restored() {
             Ok(None::<EntityId>)
         );
     }
+}
+
+#[test]
+fn music_needs_an_entity_that_plays_it() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    for id in [a, b] {
+        let track = Track::new("wild").unwrap();
+        world.set_music(id, Some(track)).unwrap();
+    }
+    let saved = world.save();
+    let entry = |bits: u64| [&bits.to_le_bytes(), &4u32.to_le_bytes()[..], b"wild"].concat();
+    let wrong = Error::BadSave("the entity that plays its music is wrong");
+    for bits in [a.to_bits(), a.to_bits() + 1, u64::MAX] {
+        let bad = replace(&saved, &entry(b.to_bits()), &entry(bits));
+        assert_eq!(new_world().restore(&bad), Err(wrong.clone()));
+    }
+    world.remove(a).unwrap();
+    world.remove(b).unwrap();
+    assert_eq!(world.music(), None);
+    assert_eq!(restored(&world.save()).music(), None);
+    let track = Track::new("wild").unwrap();
+    assert_eq!(world.set_music(a, Some(track)), Err(Error::Removed(a)));
 }
 
 #[test]

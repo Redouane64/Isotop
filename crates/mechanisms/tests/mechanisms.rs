@@ -438,3 +438,32 @@ fn nobody_touches_what_is_hidden() {
     world.step();
     assert!(!world.contains(pane));
 }
+
+#[test]
+fn music_goes_on_until_nothing_plays_it_any_more() {
+    let mut world = world(
+        "entity music name one track calm
+        entity music name two track calm on false
+        entity music name three track wild on false",
+    );
+    let playing = |world: &World| world.music().map(|track| track.name().to_owned());
+    let mut turn = |name: &str| {
+        activate(&mut world, name);
+        world.step();
+        playing(&world)
+    };
+    let (calm, wild) = (Some("calm".to_owned()), Some("wild".to_owned()));
+    // The same track from two of them.
+    assert_eq!(turn("two"), calm);
+    assert_eq!(turn("one"), calm);
+    assert_eq!(turn("two"), None);
+    // The latest is heard, and then the one before it.
+    assert_eq!(turn("one"), calm);
+    assert_eq!(turn("three"), wild);
+    assert_eq!(turn("one"), wild);
+    assert_eq!(turn("one"), calm);
+    for (name, left) in [("one", wild), ("three", None)] {
+        world.remove(find(&world, name)).unwrap();
+        assert_eq!(playing(&world), left);
+    }
+}
