@@ -418,11 +418,19 @@ impl Voice {
         self.state != State::New
     }
 
-    /// Reads between two samples along a straight line.
     fn add_to(&mut self, out: &mut [[f32; 2]]) {
         if self.stream.is_some() {
-            return self.add_stream_to(out);
+            self.add_stream_to(out);
+        } else if self.open < 1.0 {
+            self.add_sound_to::<true>(out);
+        } else {
+            self.add_sound_to::<false>(out);
         }
+    }
+
+    /// Reads between two samples along a straight line. Most sounds have nothing in
+    /// their way, and then cost less.
+    fn add_sound_to<const MUFFLED: bool>(&mut self, out: &mut [[f32; 2]]) {
         let samples = &*self.sound.samples;
         let end = (samples.len() as u64) << 32;
         // What comes after the last sample.
@@ -440,8 +448,13 @@ impl Voice {
             let from = f32::from(samples[index]);
             let to = f32::from(*samples.get(index + 1).unwrap_or(&after));
             let sample = (from + (to - from) * part) / 32768.0;
-            self.passed += (sample - self.passed) * self.open;
-            let sample = self.passed;
+            let sample = match MUFFLED {
+                true => self.passed + (sample - self.passed) * self.open,
+                false => sample,
+            };
+            if MUFFLED {
+                self.passed = sample;
+            }
             *left += sample * self.volume[0];
             *right += sample * self.volume[1];
             self.volume[0] += self.slope[0];
