@@ -31,8 +31,7 @@ fn activate(world: &mut World, name: &str) {
 }
 
 fn height(world: &World, name: &str) -> f32 {
-    let body = world.body(find(world, name)).unwrap();
-    body.motion.at(world.tick()).z
+    world.pose(find(world, name)).unwrap().place().z
 }
 
 fn run(world: &mut World, seconds: f32) {
@@ -53,8 +52,9 @@ fn stand(world: &mut World, at: [f32; 3]) {
 fn block(world: &mut World, name: &str) {
     let tick = world.tick();
     let id = find(world, name);
+    let before = world.body(id).unwrap().motion.at(tick - 1, world.paths());
     let body = world.body_mut(id).unwrap();
-    body.motion = Motion::still(body.motion.at(tick - 1));
+    body.motion = Motion::still(before);
     body.blocked = true;
     world.step();
     world.body_mut(id).unwrap().blocked = false;
@@ -141,14 +141,14 @@ fn a_lift_says_in_time_when_it_starts() {
     };
     ride(&mut world, 1.0 / STEPS as f32);
     let motion = |world: &World| world.body(find(world, "lift")).unwrap().motion;
-    let (_, start, _) = motion(&world).path().unwrap();
+    let (start, _) = motion(&world).time().unwrap();
     assert_eq!(start, world.tick() - 1 + STEPS / 4);
     ride(&mut world, 0.2);
     assert_eq!(height(&world, "lift"), 0.0);
     ride(&mut world, 2.1);
     assert_eq!(height(&world, "lift"), 4.0);
     // The way back is known as soon as it arrives.
-    let (_, start, _) = motion(&world).path().unwrap();
+    let (start, _) = motion(&world).time().unwrap();
     assert!(start > world.tick() + STEPS / 2);
     ride(&mut world, 10.0);
     assert_eq!(height(&world, "lift"), 0.0);
@@ -261,8 +261,7 @@ const TRAIN: &str = "box min 0 0 0 max 2 1 0.2 texture a entity train
     entity door name door move \"0 0 2\" speed 10 wait -1";
 
 fn train(world: &World) -> Vec3 {
-    let body = world.body(find(world, "train")).unwrap();
-    body.motion.at(world.tick())
+    world.pose(find(world, "train")).unwrap().place()
 }
 
 #[test]
@@ -426,7 +425,8 @@ fn numbers_of_a_hostile_map_do_no_harm() {
     run(&mut world, 5.0);
     let door = world.body(find(&world, "door")).unwrap();
     for tick in [0, world.tick(), u32::MAX] {
-        assert!(door.motion.at(tick).abs().max_element() <= 2000.0);
+        let place = door.motion.at(tick, world.paths()).place();
+        assert!(place.abs().max_element() <= 2000.0);
     }
 }
 
@@ -455,7 +455,7 @@ fn a_door_that_starts_away_closes_and_opens_again() {
     );
     world.step();
     assert_eq!(
-        world.body(find(&world, "door")).unwrap().motion.path(),
+        world.body(find(&world, "door")).unwrap().motion.time(),
         None
     );
     for _ in 0..2 {

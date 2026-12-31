@@ -13,6 +13,8 @@ use crate::{
     Player, PlayerId, SharedPhysics, Sight, Sound, Value,
 };
 use glam::Vec3;
+use paths::Paths;
+use physics_api::{Bounds, Pose};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -126,6 +128,7 @@ pub struct World {
     next_order: u64,
     step_length: Duration,
     steps: u64,
+    paths: Paths,
     players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sight: Option<Box<dyn Sight>>,
@@ -176,6 +179,7 @@ impl World {
             next_order: 0,
             step_length,
             steps: 0,
+            paths: Paths::default(),
             players: Vec::new(),
             physics: None,
             sight: None,
@@ -372,6 +376,27 @@ impl World {
     pub fn body_mut(&mut self, id: EntityId) -> Result<&mut Body, Error> {
         let entity = entity_mut(&mut self.slots, id)?;
         entity.body.as_mut().ok_or(Error::NoBody(id))
+    }
+
+    /// Where the shapes of an entity are after the last step.
+    pub fn pose(&self, id: EntityId) -> Result<Pose, Error> {
+        Ok(self.body(id)?.motion.at(self.tick(), &self.paths))
+    }
+
+    /// The upright box around the shapes of an entity after the last step.
+    pub fn bounds(&self, id: EntityId) -> Result<Bounds, Error> {
+        Ok(self.pose(id)?.bounds(self.body(id)?.bounds))
+    }
+
+    /// The paths of the map, which things can follow.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    /// The program that makes the world from a map also gives it the paths, before the
+    /// first step.
+    pub fn set_paths(&mut self, paths: Paths) {
+        self.paths = paths;
     }
 
     pub(crate) fn set_body(&mut self, id: EntityId, body: Option<Body>) -> Result<(), Error> {

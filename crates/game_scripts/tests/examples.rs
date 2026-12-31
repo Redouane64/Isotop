@@ -67,8 +67,7 @@ impl After {
     }
 
     fn offset(&self, name: &str) -> Vec3 {
-        let body = self.world.body(self.find(name)).unwrap();
-        body.motion.at(self.world.tick())
+        self.world.pose(self.find(name)).unwrap().place()
     }
 
     fn allows(&self, property: &str) -> &Allows {

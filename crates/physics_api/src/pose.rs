@@ -84,8 +84,11 @@ impl Pose {
     }
 
     /// Turned in the same way, with its pivot this far from where the map puts it.
-    pub(crate) fn moved_to(self, place: Vec3) -> Self {
-        Self { place, ..self }
+    pub fn moved_to(self, place: Vec3) -> Self {
+        Self {
+            place: in_reach(place),
+            ..self
+        }
     }
 
     /// Turned in another way, with its pivot at the same place.
@@ -129,6 +132,15 @@ impl Pose {
         }
     }
 
+    /// How far that is from where the point was.
+    pub fn carry_by(self, to: Self, point: Vec3) -> Vec3 {
+        if self.turn == to.turn && self.pivot == to.pivot {
+            to.place - self.place
+        } else {
+            to.apply(self.undo(point)) - point
+        }
+    }
+
     /// The upright box around a part of it, whose box is `bounds` where the map puts it.
     pub fn bounds(self, bounds: Bounds) -> Bounds {
         let Bounds { min, max } = bounds;
@@ -153,6 +165,14 @@ impl Pose {
     pub fn yaw(self) -> f32 {
         let ahead = self.turn * Vec3::X;
         ahead.y.atan2(ahead.x)
+    }
+
+    /// How far it turns to the left until it is at `to`, seen from above, from -PI to PI.
+    /// Whoever stands on it turns with it by this much.
+    pub fn yaw_to(self, to: Self) -> f32 {
+        let turn = to.turn * self.turn.inverse();
+        let side = if turn.w < 0.0 { -1.0 } else { 1.0 };
+        2.0 * (turn.z * side).atan2(turn.w * side)
     }
 
     /// The way between two poses. The turn takes the short way around.
@@ -195,6 +215,18 @@ mod tests {
         // Whoever stood there comes along.
         let carried = Pose::HOME.carry(pose, point);
         assert!(carried.distance(there) < 1e-5);
+    }
+
+    #[test]
+    fn only_a_turn_to_the_sides_turns_who_stands_on_it() {
+        let turned = |turn| Pose::new(Vec3::X, turn, Vec3::Y).unwrap();
+        let of = |yaw| turned(Quat::from_rotation_z(yaw));
+        for (from, to, yaw) in [(0.5, 0.8, 0.3), (0.8, 0.5, -0.3), (3.1, -3.1, 0.0832)] {
+            let told = of(from).yaw_to(of(to));
+            assert!((told - yaw).abs() < 1e-3, "{told} is not {yaw}");
+        }
+        let tilted = turned(Quat::from_rotation_y(2.0));
+        assert!(Pose::HOME.yaw_to(tilted).abs() < 1e-6);
     }
 
     #[test]

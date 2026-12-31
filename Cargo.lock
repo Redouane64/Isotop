@@ -1325,6 +1325,7 @@ dependencies = [
  "modules",
  "net_api",
  "net_memory",
+ "paths",
  "physics_api",
  "physics_classic",
  "pushables",
@@ -4768,6 +4769,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "map_api",
+ "paths",
  "physics_api",
  "serde",
  "serde_json",

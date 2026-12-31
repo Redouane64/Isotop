@@ -319,7 +319,7 @@ impl World {
                 return Some(parts);
             }
             let surface = obstacle.contact.mover.map_or(Vec3::ZERO, |mover| {
-                self.speed_of(mover, now as u32).unwrap_or_default()
+                self.speed_of(mover, now as u32, place).unwrap_or_default()
             });
             let after = match bounce < MAX_BOUNCES {
                 true => self.bounce(velocity - surface, &obstacle),
@@ -446,10 +446,11 @@ impl World {
         Ok(self.entity(id)?.flight_news.ends.len())
     }
 
-    /// How far a mover gets in the tick after this one.
-    fn speed_of(&self, mover: usize, tick: u32) -> Option<Vec3> {
+    /// How far a mover takes what is at a place on it, in the tick after this one.
+    fn speed_of(&self, mover: usize, tick: u32, place: Vec3) -> Option<Vec3> {
         let motion: Motion = self.body(self.entity_of(mover)?).ok()?.motion;
-        Some(motion.at(tick.saturating_add(1)) - motion.at(tick))
+        let at = |tick| motion.at(tick, self.paths());
+        Some(at(tick).carry_by(at(tick.saturating_add(1)), place))
     }
 
     /// Something that rests moves with what is below it, or falls if that is gone.
@@ -484,7 +485,9 @@ impl World {
                 }
             }
             Some(floor) => {
-                let speed = floor.mover.and_then(|m| self.speed_of(m, now as u32));
+                let speed = floor
+                    .mover
+                    .and_then(|m| self.speed_of(m, now as u32, place));
                 let speed = speed.unwrap_or_default();
                 // Small differences add up, until it is told anew.
                 if place.distance(here) > 0.01 || speed.distance(flying.path.velocity) > 1e-4 {

@@ -106,6 +106,11 @@ pub enum Faces {
     Everywhere,
 }
 
+impl Faces {
+    /// In the order of their numbers.
+    pub const ALL: [Self; 3] = [Self::Nowhere, Self::Sides, Self::Everywhere];
+}
+
 impl Default for Motion {
     fn default() -> Self {
         Self::still(Pose::HOME)

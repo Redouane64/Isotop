@@ -58,11 +58,10 @@ const NOTICE: f64 = 0.25;
 
 /// The space that an entity's shapes take up now, and a little around it.
 fn reach_of(world: &World, id: EntityId) -> Result<Bounds, Error> {
-    let body = world.body(id)?;
-    let place = body.motion.at(world.tick());
+    let bounds = world.bounds(id)?;
     Ok(Bounds {
-        min: body.bounds.min + place - Vec3::splat(REACH),
-        max: body.bounds.max + place + Vec3::splat(REACH),
+        min: bounds.min - Vec3::splat(REACH),
+        max: bounds.max + Vec3::splat(REACH),
     })
 }
 

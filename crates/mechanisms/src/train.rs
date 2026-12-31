@@ -89,7 +89,7 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     } else if toggled && !going && !body.motion.has_started(now) {
         // It had not left yet.
         travelling = false;
-        world.body_mut(id)?.motion = Motion::still(body.motion.at(now));
+        world.body_mut(id)?.motion = Motion::still(world.pose(id)?);
         false
     } else {
         going && !travelling
@@ -102,9 +102,8 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
             let to: Vec3 = world.get(stop, "move")?;
             let speed: f64 = world.get(id, "speed")?;
             let per_step = (speed * world.step_length().as_secs_f64()) as f32;
-            let here = Motion::still(body.motion.at(now));
             let start = now.saturating_add(pause);
-            world.body_mut(id)?.motion = here.towards(start, to, per_step);
+            world.body_mut(id)?.motion = Motion::line(world.pose(id)?, to, start, per_step);
         }
     }
     world.set(id, "going", going)?;

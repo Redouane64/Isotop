@@ -355,8 +355,8 @@ fn entities(list: &mut List) {
         vec![input("offset", Kind::Vector, "In metres")],
         |host, inputs| match inputs {
             [Value::Entity(id)] => {
-                let body = host.world.body(*id).map_err(text)?;
-                Ok(vec![Value::Vector(body.motion.at(host.world.tick()))])
+                let pose = host.world.pose(*id).map_err(text)?;
+                Ok(vec![Value::Vector(pose.place())])
             }
             _ => unexpected(),
         },
@@ -390,11 +390,15 @@ fn entities(list: &mut List) {
         vec![],
         |host, inputs| match inputs {
             [Value::Entity(id), Value::Vector(offset), speed, delay] => {
+                let here = host.world.pose(*id).map_err(text)?;
                 let speed = match (speed, delay) {
                     (Value::Number(speed), _) => *speed,
                     (_, Value::Number(_)) => return Err("`delay` needs a `speed`".into()),
                     _ => {
-                        host.world.body_mut(*id).map_err(text)?.jump(*offset);
+                        host.world
+                            .body_mut(*id)
+                            .map_err(text)?
+                            .jump(here.moved_to(*offset));
                         return Ok(vec![]);
                     }
                 };
@@ -405,8 +409,8 @@ fn entities(list: &mut List) {
                 let now = host.world.tick();
                 let per_step = speed * host.world.step_length().as_secs_f64();
                 let body = host.world.body_mut(*id).map_err(text)?;
-                let here = Motion::still(body.motion.at(now));
-                body.motion = here.towards(now.saturating_add(delay), *offset, per_step as f32);
+                let start = now.saturating_add(delay);
+                body.motion = Motion::line(here, *offset, start, per_step as f32);
                 Ok(vec![])
             }
             _ => unexpected(),

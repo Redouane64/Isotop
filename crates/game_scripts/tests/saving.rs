@@ -54,8 +54,7 @@ fn find(world: &World, name: &str) -> EntityId {
 }
 
 fn height(world: &World, name: &str) -> f32 {
-    let body = world.body(find(world, name)).unwrap();
-    body.motion.at(world.tick()).z
+    world.pose(find(world, name)).unwrap().place().z
 }
 
 fn press(world: &mut World) {

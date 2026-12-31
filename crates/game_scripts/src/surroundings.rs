@@ -32,7 +32,8 @@ impl Host {
     fn place(&self, id: EntityId) -> Result<Vec3, String> {
         let body = self.world.body(id).map_err(text)?;
         let middle = (body.bounds.min + body.bounds.max) / 2.0;
-        Ok(middle + body.motion.at(self.world.tick()))
+        let pose = self.world.pose(id).map_err(text)?;
+        Ok(pose.apply(middle))
     }
 
     /// What the input `name` stands for: a place, or an entity that is there.

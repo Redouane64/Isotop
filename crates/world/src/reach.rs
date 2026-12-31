@@ -48,12 +48,9 @@ impl World {
         radius: f32,
         through: Option<EntityId>,
     ) -> Vec<Reached<EntityId>> {
-        let tick = self.tick();
         let bodies = self.by_mover.values().filter_map(|id| {
-            let body = self.body(*id).ok().filter(|body| body.is_touchable())?;
-            let by = body.motion.at(tick);
-            let (min, max) = (body.bounds.min + by, body.bounds.max + by);
-            Some((*id, Bounds { min, max }))
+            self.body(*id).ok().filter(|body| body.is_touchable())?;
+            Some((*id, self.bounds(*id).ok()?))
         });
         let bodies = bodies.collect();
         self.reached(place, radius, bodies, |id| [through, Some(id)])

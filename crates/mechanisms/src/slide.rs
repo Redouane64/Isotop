@@ -102,7 +102,6 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     let to = if goes_away { other } else { home };
     let speed: f64 = world.get(id, "speed")?;
     let per_step = (speed * world.step_length().as_secs_f64()) as f32;
-    let here = Motion::still(body.motion.at(now));
-    world.body_mut(id)?.motion = here.towards(start, to, per_step);
+    world.body_mut(id)?.motion = Motion::line(world.pose(id)?, to, start, per_step);
     world.set(id, "away", goes_away)
 }
