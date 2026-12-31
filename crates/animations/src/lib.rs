@@ -385,6 +385,23 @@ mod tests {
         cut.begin(act(1, 1), 1.0);
         cut.begin(act(0, 2), 1.02);
         assert_eq!(cut.events(&set, 0.0, 2.0), [""; 0]);
+        // Nor does it come up later.
+        assert_eq!(cut.events(&set, 1.5, 1.6), [""; 0]);
+    }
+
+    #[test]
+    fn an_action_is_silent_before_it_begins_and_after_it_ends() {
+        let mut set =
+            set("[actions.saw]\nrepeats = true\nevents = [{ at = 0.1, sound = \"rasp\" }]");
+        set.actions[0].seconds = 0.5;
+        let act = |action, number| Act { action, number };
+        let mut acts = Acts::default();
+        acts.begin(act(1, 1), 10.0);
+        acts.begin(act(0, 2), 11.0);
+        let count = |from: f64, to: f64| acts.events(&set, from, to).len();
+        assert_eq!([count(9.0, 9.7), count(9.0, 10.05)], [0, 0]);
+        assert_eq!([count(9.0, 10.2), count(9.0, 12.0)], [1, 2]);
+        assert_eq!([count(10.7, 12.0), count(12.0, 12.7)], [0, 0]);
     }
 
     #[test]

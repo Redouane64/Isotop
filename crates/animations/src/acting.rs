@@ -86,10 +86,15 @@ impl Acts {
             let Some(action) = set.action(act.action) else {
                 continue;
             };
+            // What happens right at its start belongs to it.
+            let start = from.max(begun - 1e-6);
             let end = self.0.get(i + 1).map_or(to, |(_, next)| next.min(to));
+            if end <= start {
+                continue;
+            }
             let length = if action.repeats { action.seconds } else { 0.0 };
             for event in &action.events {
-                let count = crate::times(event.at, length, from - begun, end - begun).count();
+                let count = crate::times(event.at, length, start - begun, end - begun).count();
                 found.extend(std::iter::repeat_n(event.sound.as_str(), count));
             }
         }
