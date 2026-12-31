@@ -274,6 +274,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to game_server and physics_classic",
     ),
     (
+        "isotope_editor::installs::hidden_texture",
+        "only asks which files are there",
+    ),
+    (
+        "isotope_editor::library::exists",
+        "only asks which files are there",
+    ),
+    (
         "isotope_editor::names::in_animations",
         "leaves the file to animations::AnimationSet::change",
     ),
