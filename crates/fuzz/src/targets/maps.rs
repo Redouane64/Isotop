@@ -116,6 +116,8 @@ ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 model barrel at 1 2 1 turn 20 scale 0.5
+entity crate name crate
+model barrel at 2 2 1 entity crate
 entity door name hall origin \"1 2 3\" open true
 entity stop name here origin \"2 2 2\"
 entity trigger min \"0 0 0\" max \"1 1.5 2\"
