@@ -4,7 +4,7 @@
 //! Keeps finished levels in the cache for assets, so that the light of a map is
 //! calculated only once.
 
-use assets::{Asset, Assets};
+use assets::{Asset, Assets, Mistake};
 use map_api::{
     Brush, Cone, Face, Light, MAX_BRUSHES, MAX_COORDINATE, MAX_FACES, Map, Mover, Sun, Volume,
     VolumeKind,
@@ -12,14 +12,14 @@ use map_api::{
 use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
-use crate::{Air, Level, MAX_PAGES, PAGE_SIZE, Part, Settings, Surface, calculate};
+use crate::{Air, Level, MAX_PAGES, PAGE_SIZE, Part, Quality, Settings, Surface, calculate};
 
 /// Raise the version whenever the same map would give another level.
 const RECIPE: (&str, u32) = ("light", 10);
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
-/// same surfaces and quality.
+/// same surfaces and quality. A draft is never kept.
 ///
 /// While it calculates, it reports the finished share, up to 1, and gives up if
 /// `on_progress` returns false.
@@ -42,6 +42,11 @@ pub fn light(
                 && p.water.is_none_or(is_water)
         })
     };
+    if matches!(settings.quality, Quality::Draft) {
+        // Every step of a change makes another one, which nobody needs again.
+        return calculate(map, surfaces, settings, on_progress)
+            .map_err(|e| Mistake::from(e).into());
+    }
     assets.derive(RECIPE, &source(map, surfaces, settings), usable, || {
         tracing::info!("calculating the light of the map");
         Ok(calculate(map, surfaces, settings, on_progress)?)
@@ -342,6 +347,21 @@ mod tests {
     fn files(folder: &Path) -> Vec<PathBuf> {
         let entries = fs::read_dir(folder).unwrap();
         entries.map(|entry| entry.unwrap().path()).collect()
+    }
+
+    #[test]
+    fn a_draft_is_not_kept() {
+        let folder = std::env::temp_dir().join(format!("isotope-draft-{}", std::process::id()));
+        let assets = Assets::new(vec![], Default::default(), Cache::open(&folder).ok());
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        let settings = Settings {
+            quality: Quality::Draft,
+            ..SETTINGS
+        };
+        light(&map, &[], settings, &assets, |_| true).unwrap();
+        let kept = files(&folder).len();
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(kept, 0);
     }
 
     #[test]
