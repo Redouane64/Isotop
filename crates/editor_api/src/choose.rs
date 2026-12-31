@@ -26,8 +26,20 @@ const LIST: Vec2 = vec2(412.0, 360.0);
 ///
 /// `id` tells it from others in the same place.
 pub fn choose_material(ui: &mut Ui, id: &str, open: &Open, name: &mut String) -> bool {
+    material_button(ui, id, open, name, (BUTTON_WIDTH, "None")).1
+}
+
+/// The same with another width, and another text instead of an empty name. Also returns
+/// the button.
+pub(crate) fn material_button(
+    ui: &mut Ui,
+    id: &str,
+    open: &Open,
+    name: &mut String,
+    (width, empty): (f32, &str),
+) -> (Response, bool) {
     let chosen = ui.push_id(id, |ui| {
-        let button = button(ui, open, name);
+        let button = button(ui, open, name, (width, empty));
         let written = button.id.with("search");
         let kept = ui.data(|data| data.get_temp(written)).unwrap_or_default();
         let (mut search, mut is_new): (String, bool) = match button.clicked() {
@@ -53,13 +65,12 @@ pub fn choose_material(ui: &mut Ui, id: &str, open: &Open, name: &mut String) ->
             picked
         });
         ui.data_mut(|data| data.insert_temp(written, (search, is_new)));
-        list.and_then(|list| list.inner)
+        (button, list.and_then(|list| list.inner))
     });
-    let Some(chosen) = chosen.inner else {
-        return false;
-    };
-    *name = chosen;
-    true
+    let (button, chosen) = chosen.inner;
+    let is_new = chosen.is_some();
+    *name = chosen.unwrap_or_else(|| std::mem::take(name));
+    (button, is_new)
 }
 
 /// A search with the pictures and names of everything that it finds, which fill `height`.
@@ -132,13 +143,13 @@ fn other_name(ui: &mut Ui, open: &Open, name: &str) -> Option<String> {
     button.on_hover_text(hint).clicked().then(|| name.into())
 }
 
-fn button(ui: &mut Ui, open: &Open, name: &str) -> Response {
-    let size = vec2(BUTTON_WIDTH, ui.spacing().interact_size.y);
+fn button(ui: &mut Ui, open: &Open, name: &str, (width, empty): (f32, &str)) -> Response {
+    let size = vec2(width, ui.spacing().interact_size.y);
     let (place, button) = ui.allocate_exact_size(size, Sense::click());
     let look = ui.style().interact(&button);
     ui.painter()
         .rect_filled(place, look.corner_radius, look.weak_bg_fill);
-    let mut text = RichText::new(if name.is_empty() { "None" } else { name });
+    let mut text = RichText::new(if name.is_empty() { empty } else { name });
     let square = Rect::from_min_size(place.min, Vec2::splat(size.y)).shrink(1.0);
     if !name.is_empty() {
         if let Some(picture) = open.library.picture(name) {
