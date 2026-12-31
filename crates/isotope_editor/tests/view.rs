@@ -68,6 +68,13 @@ impl Calls {
         self.going = Some(std::thread::spawn(call));
     }
 
+    /// Only for a call that needs nothing from the window. Windows takes two seconds to
+    /// say that nobody listens.
+    fn wait(&mut self) {
+        let answer = self.going.take().map(|call| call.join().unwrap());
+        self.answers.extend(answer);
+    }
+
     /// Before each frame. The agent has the time of the real world.
     fn follow(&mut self) {
         if self.going.is_some() {
@@ -199,6 +206,7 @@ fn an_agent_sees_where_the_person_flew_and_changes_what_is_there() {
                 // By the clock of the wall, until the thread of the agents ends.
                 std::thread::sleep(Duration::from_millis(1500));
                 calls.start(0, "show-view", json!({}));
+                calls.wait();
             }
             _ => {}
         }
