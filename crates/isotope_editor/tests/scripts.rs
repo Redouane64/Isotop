@@ -25,6 +25,8 @@ property('tint', vector.create(255, 255, 255), 'Its color')
 means('tint', 'color')
 links('target', 'What it starts')
 state('uses', 0, 'How often')
+share('uses')
+share('mood')
 ";
 const VIEW: &str = "function draw() end\n";
 
@@ -102,6 +104,7 @@ fn a_type_says_its_script_and_what_its_properties_allow() {
                     "is_links": true,
                 },
             ],
+            "shared": ["mood", "uses"],
         })
     );
     let torch = find("torch");
@@ -109,6 +112,7 @@ fn a_type_says_its_script_and_what_its_properties_allow() {
     // Nothing is said about a package or a script that isn't there.
     assert_eq!(torch.get("package"), None);
     assert_eq!(find("door").get("script"), None);
+    assert_eq!(find("door").get("shared"), None);
 }
 
 #[test]

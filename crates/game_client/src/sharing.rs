@@ -4,6 +4,7 @@
 //! The properties of entities that the server shares.
 
 use game_shared::protocol::{MAX_SHARED_VALUES, Shared};
+use std::mem;
 use std::sync::Arc;
 use view_scripts::SharedValues;
 use world::Value;
@@ -14,20 +15,41 @@ pub struct Sharing {
     /// Scripts keep them for a while too.
     values: Arc<SharedValues>,
     count: usize,
+    was_full: bool,
 }
 
 impl Sharing {
     /// A server only shares so many at a time. Beyond that, new ones are left out.
     pub fn hear(&mut self, news: &[Shared]) {
         for shared in news {
-            let (entity, property, value) = (shared.entity(), shared.property(), shared.value());
+            let (entity, property) = (shared.entity(), shared.property());
             let known = self.get(entity, property);
             // They are repeated until the server knows that they arrived.
-            if known == Some(value) || known.is_none() && self.count == MAX_SHARED_VALUES {
+            if known == shared.value() {
                 continue;
             }
-            self.count += usize::from(known.is_none());
+            let is_new = known.is_none();
+            if is_new && self.count == MAX_SHARED_VALUES {
+                if !mem::replace(&mut self.was_full, true) {
+                    tracing::warn!(
+                        most = MAX_SHARED_VALUES,
+                        "the server shares too many values, so some are missing"
+                    );
+                }
+                continue;
+            }
             let values = Arc::make_mut(&mut self.values);
+            let Some(value) = shared.value() else {
+                if let Some(of_entity) = values.get_mut(entity) {
+                    of_entity.remove(property);
+                    if of_entity.is_empty() {
+                        values.remove(entity);
+                    }
+                }
+                self.count -= 1;
+                continue;
+            };
+            self.count += usize::from(is_new);
             let of_entity = values.entry(entity.into()).or_default();
             of_entity.insert(property.into(), value.clone());
         }
@@ -59,5 +81,16 @@ mod tests {
         }
         assert_eq!(tell("one more", 1.0), None);
         assert_eq!(tell("lamp7", 2.0), Some(2.0.into()));
+
+        let lamp = Shared::new("lamp7", "charge", &2.0.into()).unwrap();
+        // It is repeated, and only counts once.
+        sharing.hear(&[lamp.gone(), lamp.gone()]);
+        assert_eq!(sharing.get("lamp7", "charge"), None);
+        assert!(!sharing.values().contains_key("lamp7"));
+        let more = ["one more", "too many"];
+        let more = more.map(|name| Shared::new(name, "charge", &1.0.into()).unwrap());
+        sharing.hear(&more);
+        assert!(sharing.get("one more", "charge").is_some());
+        assert_eq!(sharing.get("too many", "charge"), None);
     }
 }

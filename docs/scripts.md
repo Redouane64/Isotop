@@ -172,7 +172,7 @@ function tick(self)
 end
 ```
 
-View scripts find the entity by its name, so one without a name shares nothing, and of several with the same name, the oldest counts. Share only what every player may know. References to entities can't be shared, and players don't get a text longer than 128 bytes. 4096 values can be shared at a time.
+View scripts find the entity by its name, so one without a name shares nothing, and of several with the same name, the oldest counts. Share only what every player may know. References to entities can't be shared, and players get nothing in place of a text longer than 128 bytes. 4096 values can be shared at a time. New ones beyond that wait until others are gone.
 
 ## Things that fly
 
