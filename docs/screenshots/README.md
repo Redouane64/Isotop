@@ -52,6 +52,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](weapon.png)
 
+**`view-script.png`**: a view script of the test level shows the speed of the player at the lower left.
+
+![](view-script.png)
+
 **`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
 
 ![](crosshair.png)
