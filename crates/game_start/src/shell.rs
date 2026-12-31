@@ -456,7 +456,28 @@ impl App for Shell {
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
-        match self.client.frame(window, now) {
+        let result = self.client.frame(window, now);
+        self.follow(window, result)
+    }
+
+    fn unseen(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        let result = self.client.unseen(window, now);
+        self.follow(window, result)
+    }
+
+    fn rest(&mut self, now: Duration) -> AppResult<Duration> {
+        self.client.rest(now)
+    }
+
+    fn is_loading(&self) -> bool {
+        self.client.is_loading()
+    }
+}
+
+impl Shell {
+    /// Does what the client can't do itself, after it did its part.
+    fn follow(&mut self, window: &mut dyn Window, result: AppResult<Flow>) -> AppResult<Flow> {
+        match result {
             Ok(Flow::Continue) => {}
             Ok(Flow::Exit) => return Ok(Flow::Exit),
             Err(error) if error.is::<SessionError>() && self.leave() => {
@@ -484,14 +505,6 @@ impl App for Shell {
             }
         }
         Ok(Flow::Continue)
-    }
-
-    fn rest(&mut self, now: Duration) -> AppResult<Duration> {
-        self.client.rest(now)
-    }
-
-    fn is_loading(&self) -> bool {
-        self.client.is_loading()
     }
 }
 

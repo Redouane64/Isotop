@@ -200,9 +200,10 @@ pub struct Client {
     pitch: f32,
 }
 
-/// The time of the games, which stands still during a pause. So nothing in them notices
-/// one. It also does while the map is loading, if the server is inside this program: the
-/// world then waits for whoever plays alone.
+/// The time of the games, which stands still during a pause, also while nobody sees the
+/// window of someone who plays alone. So nothing in them notices one. It also does while
+/// the map is loading, if the server is inside this program: the world then waits for
+/// whoever plays alone.
 #[derive(Default)]
 struct Clock {
     time: Duration,
@@ -211,8 +212,17 @@ struct Clock {
 }
 
 impl Clock {
-    fn follow(&mut self, now: Duration, stands_still: bool) -> Duration {
-        let passed = now.saturating_sub(std::mem::replace(&mut self.last, now));
+    /// `is_own` says that the server is inside this program, so the game can wait for it.
+    fn follow(&mut self, now: Duration, stands_still: bool, is_own: bool) -> Duration {
+        /// Without a frame for this long, the whole program stood still, as when the
+        /// computer sleeps.
+        const FREEZE: Duration = Duration::from_secs(1);
+        /// What counts of that, so that a very slow computer still gets on.
+        const AFTER_FREEZE: Duration = Duration::from_millis(16);
+        let mut passed = now.saturating_sub(std::mem::replace(&mut self.last, now));
+        if is_own && passed > FREEZE {
+            passed = AFTER_FREEZE;
+        }
         if !stands_still {
             self.time += passed;
         }
@@ -772,13 +782,18 @@ impl Client {
         }
     }
 
-    fn game_frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Vec<Did>> {
+    /// Whether the server is inside this program. The game can then wait for the player.
+    fn has_own_server(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| g.companion.is_some())
+    }
+
+    /// The game goes on, unless it is paused. Returns its time.
+    fn advance(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Duration> {
         let is_paused = self.is_paused();
         self.sounds.pause(is_paused);
-        let real_time = now;
         let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
         let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
-        let now = self.clock.follow(now, stands_still);
+        let now = self.clock.follow(now, stands_still, self.has_own_server());
         if let Some(game) = &mut self.game {
             // Nobody should do anything before they can see.
             let held = match game.scene {
@@ -801,6 +816,36 @@ impl Client {
             }
             self.load(window)?;
         }
+        Ok(now)
+    }
+
+    /// The player hears what happens on a server while nobody sees the window.
+    fn hear_unseen(&mut self, now: Duration) -> AppResult<()> {
+        let Some(game) = &mut self.game else {
+            return Ok(());
+        };
+        let eye = game.session.eye(now);
+        let (Some(scene), Some(eye)) = (&game.scene, eye) else {
+            game.session.forget_news(now);
+            return Ok(());
+        };
+        game.effects.follow(&mut game.session, now);
+        let (session, pieces) = (&mut game.session, &mut game.pieces);
+        let ear = (eye, self.yaw);
+        hear(
+            &mut self.sounds,
+            &self.assets,
+            session,
+            pieces,
+            scene,
+            ear,
+            now,
+        )
+    }
+
+    fn game_frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Vec<Did>> {
+        let real_time = now;
+        let now = self.advance(window, now)?;
         let is_alone = self.is_alone();
         let seen = self.see(now);
         let (Some(renderer), Some(game)) = (&mut self.renderer, &mut self.game) else {
@@ -856,29 +901,21 @@ impl Client {
                 views::shapes(&mut self.ui, screen, shapes, translation);
                 game.effects
                     .draw_messages(&mut self.ui, screen, now, translation);
-                // The player hears with their own ears, whatever the camera does.
-                if let Some(physics) = game.session.physics() {
-                    self.sounds.listen(eye, self.yaw, physics, now);
-                }
-                self.sounds.play_music(&self.assets, game.session.music())?;
-                if let Some((map, movers)) = game.session.machines() {
-                    self.sounds.follow(game.session.physics(), map, movers)?;
-                }
-                for sound in game.session.take_sounds() {
-                    self.sounds
-                        .play(game.session.physics(), &self.assets, &sound)?;
-                }
                 for name in game.view_scripts.take_sounds() {
                     self.sounds.play_alone(&self.assets, &name)?;
                 }
-                for (sound, at) in game.session.take_steps(now) {
-                    self.sounds
-                        .step(game.session.physics(), &self.assets, &sound, at)?;
-                }
-                let made_of = |texture| scene.made_of(texture);
-                for (kind, at) in game.pieces.follow(&mut game.session, now, made_of) {
-                    self.sounds.shatter(game.session.physics(), kind, at)?;
-                }
+                // The player hears with their own ears, whatever the camera does.
+                let ear = (eye, self.yaw);
+                let (session, pieces) = (&mut game.session, &mut game.pieces);
+                hear(
+                    &mut self.sounds,
+                    &self.assets,
+                    session,
+                    pieces,
+                    scene,
+                    ear,
+                    now,
+                )?;
                 let mut camera = game.effects.camera(eye, &placement, now);
                 camera.fov_y = self.chosen.field_of_view;
                 let [width, height] = self.size.map(|n| n as f32);
@@ -905,10 +942,7 @@ impl Client {
             }
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
-                game.session.take_sounds();
-                game.session.take_steps(now);
-                game.session.take_breaks();
-                game.session.take_effects();
+                game.session.forget_news(now);
                 if let Some(loading) = &game.loading
                     && !self.screens.menus().is_open()
                 {
@@ -958,6 +992,36 @@ impl Client {
         }
         Ok(did)
     }
+}
+
+/// Plays what is heard of the game now. `ear` is where the player hears, and the yaw.
+fn hear(
+    sounds: &mut Sounds,
+    assets: &Assets,
+    session: &mut Session,
+    pieces: &mut Pieces,
+    scene: &Scene,
+    (eye, yaw): (Vec3, f32),
+    now: Duration,
+) -> AppResult<()> {
+    if let Some(physics) = session.physics() {
+        sounds.listen(eye, yaw, physics, now);
+    }
+    sounds.play_music(assets, session.music())?;
+    if let Some((map, movers)) = session.machines() {
+        sounds.follow(session.physics(), map, movers)?;
+    }
+    for sound in session.take_sounds() {
+        sounds.play(session.physics(), assets, &sound)?;
+    }
+    for (sound, at) in session.take_steps(now) {
+        sounds.step(session.physics(), assets, &sound, at)?;
+    }
+    let made_of = |texture| scene.made_of(texture);
+    for (kind, at) in pieces.follow(session, now, made_of) {
+        sounds.shatter(session.physics(), kind, at)?;
+    }
+    Ok(())
 }
 
 /// Why an action can't get a key, for the player.
@@ -1110,6 +1174,7 @@ impl App for Client {
             let [turn, tilt] = self.chosen.controller_speed;
             self.turn(by.x * turn, by.y * tilt);
         }
+        self.sounds.pause_menu_music(false);
         let music = self.screens.menus().music();
         self.sounds.play_menu_music(&self.assets, music)?;
         let did = match self.game {
@@ -1120,6 +1185,23 @@ impl App for Client {
         self.act(did, now)?;
         self.carry_out()?;
         self.follow_menus(window);
+        Ok(Flow::Continue)
+    }
+
+    /// Whoever plays alone finds the game as they left it. A server doesn't wait, so there
+    /// everything but the picture goes on.
+    fn unseen(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        self.announce(window);
+        self.carry_out()?;
+        self.follow_menus(window);
+        if self.game.is_some() && !self.has_own_server() {
+            let now = self.advance(window, now)?;
+            self.hear_unseen(now)?;
+        } else {
+            self.sounds.pause(true);
+            self.sounds.pause_menu_music(true);
+            self.clock.follow(now, true, true);
+        }
         Ok(Flow::Continue)
     }
 

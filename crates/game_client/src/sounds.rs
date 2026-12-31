@@ -61,6 +61,7 @@ pub struct Sounds {
     menu_music: Option<(String, Option<PlayingId>)>,
     is_paused: bool,
     is_music_held: bool,
+    is_menu_music_held: bool,
     /// When `listen` was called last.
     listened: Duration,
 }
@@ -130,6 +131,7 @@ impl Sounds {
             menu_music: None,
             is_paused: false,
             is_music_held: false,
+            is_menu_music_held: false,
             listened: Duration::ZERO,
         })
     }
@@ -276,6 +278,15 @@ impl Sounds {
             self.audio.hold(id, is_paused);
         }
         self.hold_music();
+    }
+
+    /// The music of a menu stands still, or goes on. It also plays while the game is paused.
+    pub fn pause_menu_music(&mut self, is_paused: bool) {
+        if std::mem::replace(&mut self.is_menu_music_held, is_paused) != is_paused
+            && let Some((_, Some(id))) = self.menu_music
+        {
+            self.audio.hold(id, is_paused);
+        }
     }
 
     fn hold_music(&mut self) {
