@@ -15,6 +15,7 @@ pub mod play_map;
 mod reduce;
 mod screenshot;
 pub mod serve;
+pub mod terminal;
 mod together;
 mod trial;
 pub mod window;

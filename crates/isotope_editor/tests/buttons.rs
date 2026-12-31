@@ -33,6 +33,13 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         "checkbox",
         Look("lets agents connect, who have no commands before that"),
     ),
+    ("ask", "Button", Look("draws the next two")),
+    (
+        "ask",
+        "Refuse",
+        Look("answers an agent, which must never do that itself"),
+    ),
+    ("ask", "Allow", Look("the same")),
     ("bars", "2D views", Look("shows or hides them")),
     ("entities", "selectable_label", Look("selects an entity")),
     (

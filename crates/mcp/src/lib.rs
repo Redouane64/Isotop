@@ -8,9 +8,12 @@
 //! Nothing listens until the program calls [`Mcp::start`], and nothing does
 //! after the [`Server`] is dropped. Commands run on the thread that calls
 //! [`Server::answer_next`], one at a time, because their state belongs to it.
+//! Before a command that needs a confirmation, the person gets a [`Question`].
+//! Other commands go on meanwhile.
 
 pub mod http;
 pub mod protocol;
+pub mod question;
 mod refusals;
 
 use std::io::{self, ErrorKind, Read, Write};
@@ -23,9 +26,12 @@ use std::time::{Duration, Instant};
 
 use commands::{Commands, Context};
 use modules::{Info, Module, Provides, RegisterError, Registry};
+use serde_json::Value;
 
 use http::{Guard, Refused, Request};
 use protocol::Reply;
+pub use question::Question;
+use question::{Permission, Waiting};
 use refusals::Refusals;
 
 pub const MAX_CONNECTIONS: usize = 16;
@@ -33,6 +39,11 @@ pub const MAX_CONNECTIONS: usize = 16;
 const TRANSFER_TIME: Duration = Duration::from_secs(10);
 /// For a command, including the wait for those before it.
 const ANSWER_TIME: Duration = Duration::from_secs(300);
+/// For the person to answer a question. Many agents give up after a minute.
+const QUESTION_TIME: Duration = Duration::from_secs(50);
+/// Before the next question, if the last one was not allowed, so that an agent
+/// can't get a yes by asking again and again.
+const PAUSE: Duration = Duration::from_secs(5);
 
 /// Puts [`Mcp`] in the registry, for a program to start.
 pub struct McpModule;
@@ -83,6 +94,9 @@ impl Mcp {
             instructions,
             jobs,
             refusals,
+            waiting: None,
+            question_time: QUESTION_TIME,
+            quiet_until: None,
             stop,
             thread: Some(thread),
         })
@@ -96,6 +110,11 @@ pub struct Server {
     instructions: String,
     jobs: Receiver<Job>,
     refusals: Arc<Refusals>,
+    /// For the answer of the person, and which call that is.
+    waiting: Option<(Waiting, Job, Value)>,
+    question_time: Duration,
+    /// No question comes before this.
+    quiet_until: Option<Instant>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -134,21 +153,84 @@ impl Server {
 
     /// Waits up to a second for a request, and answers it unless its agent has
     /// gone. After a crash, make new commands and a new context for the next one.
-    pub fn answer_next(&self, commands: &Commands, context: &mut Context) -> Result<(), Crashed> {
+    ///
+    /// `ask` gets a question for the person, one at a time. It must show it without
+    /// waiting for the answer, or drop it if there is nobody to ask.
+    pub fn answer_next(
+        &mut self,
+        commands: &Commands,
+        context: &mut Context,
+        ask: &mut dyn FnMut(Question),
+    ) -> Result<(), Crashed> {
         self.refusals.log(Instant::now());
-        let job = match self.jobs.recv_timeout(Duration::from_secs(1)) {
+        if let Some((job, permission)) = self.end_question() {
+            return self.run(job, permission, commands, context, ask);
+        }
+        let wait = Duration::from_millis(if self.waiting.is_some() { 50 } else { 1000 });
+        let job = match self.jobs.recv_timeout(wait) {
             Ok(job) => job,
             Err(RecvTimeoutError::Timeout) => return Ok(()),
             // The thread that listens is gone.
             Err(RecvTimeoutError::Disconnected) => {
-                thread::sleep(Duration::from_secs(1));
+                thread::sleep(wait);
                 return Ok(());
             }
         };
-        if Instant::now() >= job.until || is_gone(&job.stream) {
+        self.run(job, Permission::Unasked, commands, context, ask)
+    }
+
+    /// The call that the person was asked about, once that is over.
+    fn end_question(&mut self) -> Option<(Job, Permission)> {
+        let (waiting, job, _) = self.waiting.as_ref()?;
+        if is_gone(&job.stream) {
+            waiting.cancel();
+        }
+        let permission = waiting.end()?;
+        tracing::info!(?permission, "the question of an agent is over");
+        if !matches!(permission, Permission::Allowed | Permission::Nobody) {
+            self.quiet_until = Some(Instant::now() + PAUSE);
+        }
+        let (_, job, _) = self.waiting.take()?;
+        Some((job, permission))
+    }
+
+    fn run(
+        &mut self,
+        job: Job,
+        permission: Permission,
+        commands: &Commands,
+        context: &mut Context,
+        ask: &mut dyn FnMut(Question),
+    ) -> Result<(), Crashed> {
+        let now = Instant::now();
+        if now >= job.until || is_gone(&job.stream) {
             return Ok(());
         }
-        let reply = protocol::answer(&job.request, &self.instructions, commands, context);
+        let mut answer = |permission| {
+            let instructions = &self.instructions;
+            protocol::answer(&job.request, permission, instructions, commands, context)
+        };
+        let mut reply = answer(permission);
+        if let Some(wanted) = reply.wanted.take() {
+            if self.waiting.is_some() {
+                reply = answer(Permission::Busy);
+            } else if self.quiet_until.is_some_and(|until| now < until) {
+                reply = answer(Permission::TooSoon);
+            } else {
+                tracing::info!(command = wanted.command, "an agent asks for permission");
+                let id = wanted.id.clone();
+                let until = job.until.min(now + self.question_time);
+                let (question, waiting) = wanted.ask(until);
+                self.waiting = Some((waiting, job, id));
+                ask(question);
+                return Ok(());
+            }
+        }
+        if let (Some(id), Some((waiting, _, asked))) = (&reply.cancelled, &self.waiting)
+            && id == asked
+        {
+            waiting.cancel();
+        }
         let crashed = reply.crashed;
         let _ = job.answer.send(reply);
         match crashed {
@@ -243,8 +325,16 @@ impl Door {
         if self.jobs.send(job).is_err() {
             return refusal(503, "the connection was turned off");
         }
-        let reply = answered.recv_timeout(ANSWER_TIME);
-        reply.unwrap_or_else(|_| refusal(504, "the command takes too long, and may still finish"))
+        match answered.recv_timeout(ANSWER_TIME) {
+            Ok(reply) => reply,
+            Err(RecvTimeoutError::Timeout) => {
+                refusal(504, "the command takes too long, and may still finish")
+            }
+            Err(RecvTimeoutError::Disconnected) => refusal(
+                503,
+                "the command did not run, because the connection was turned off",
+            ),
+        }
     }
 
     fn refuse(&self, status: u16, why: &'static str) -> Reply {
@@ -258,6 +348,8 @@ fn refusal(status: u16, why: &str) -> Reply {
         status,
         body: protocol::error(None, protocol::INVALID_REQUEST, why, None),
         crashed: false,
+        wanted: None,
+        cancelled: None,
     }
 }
 
@@ -300,6 +392,9 @@ impl Write for Timed<'_> {
 mod tests {
     use super::*;
 
+    #[derive(serde::Deserialize, schemars::JsonSchema)]
+    struct Nothing {}
+
     #[test]
     fn a_slow_sender_runs_out_of_time() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -322,5 +417,43 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
         drop(stream);
         sender.join().unwrap();
+    }
+
+    #[test]
+    fn no_answer_means_no() {
+        let mut commands = Commands::default();
+        let delete = |_: &mut Context, _: Nothing| -> Result<(), _> {
+            panic!("nobody allowed it");
+        };
+        let delete = commands::Command::needs_confirmation("delete", "Deletes.", delete);
+        commands.register(delete).unwrap();
+        let mut server = Mcp.start(String::new()).unwrap();
+        server.question_time = Duration::from_millis(300);
+        let (address, secret) = (server.address, server.secret.clone());
+        let agent = thread::spawn(move || {
+            let body =
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete"}}"#;
+            let mut stream = TcpStream::connect(address).unwrap();
+            let request = format!(
+                "POST /mcp HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {secret}\r\n\
+                 MCP-Protocol-Version: 2025-11-25\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            answer
+        });
+        let mut asked = Vec::new();
+        while !agent.is_finished() {
+            let context = &mut Context::default();
+            let mut ask = |question| asked.push(question);
+            server.answer_next(&commands, context, &mut ask).unwrap();
+        }
+        let answer = agent.join().unwrap();
+        assert!(answer.contains("nobody answered in time"), "{answer}");
+        assert_eq!(asked.len(), 1);
+        assert!(!asked[0].answer(true));
     }
 }

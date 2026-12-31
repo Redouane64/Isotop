@@ -4,15 +4,16 @@
 //! Uses the real program as a coding agent would.
 
 mod agent;
+mod connection;
 #[path = "../../model_reduce/tests/heavier/mod.rs"]
 mod heavier;
 
 use agent::Agent;
+use connection::Connection;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1234,11 +1235,6 @@ struct Mcp {
     connection: Connection,
 }
 
-struct Connection {
-    url: String,
-    secret: String,
-}
-
 impl Mcp {
     fn start(agent: &Agent) -> Self {
         let mut command = agent.command(&["--mcp", "game", "--json"]);
@@ -1267,34 +1263,6 @@ impl Mcp {
         let (result, error) = self.call(command, input.clone());
         assert_eq!(result["isError"], true, "{command} {input}");
         error
-    }
-}
-
-impl Connection {
-    /// Nothing if the program stops before it has answered.
-    fn call(&self, command: &str, input: Value) -> Option<(Value, Value)> {
-        let params = json!({ "name": command, "arguments": input });
-        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
-        let body = body.to_string();
-        let host = self.url.strip_prefix("http://").unwrap();
-        let host = host.strip_suffix("/mcp").unwrap();
-        let request = format!(
-            "POST /mcp HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\n\
-             MCP-Protocol-Version: 2025-11-25\r\nContent-Type: application/json\r\n\
-             Content-Length: {}\r\n\r\n{body}",
-            self.secret,
-            body.len()
-        );
-        let mut stream = TcpStream::connect(host).ok()?;
-        stream.write_all(request.as_bytes()).ok()?;
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).ok()?;
-        let (_, body) = answer.split_once("\r\n\r\n")?;
-        let body: Value = serde_json::from_str(body).ok()?;
-        let result = body["result"].clone();
-        let text = result["content"][0]["text"].as_str().expect("a result");
-        let text = serde_json::from_str(text).unwrap();
-        Some((result, text))
     }
 }
 

@@ -55,6 +55,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to content::parse",
     ),
     (
+        "isotope_editor::terminal::person",
+        "takes the function that reads",
+    ),
+    (
+        "isotope_editor::terminal::read_lines",
+        "only compares what the person writes with one word",
+    ),
+    (
         "isotope_editor::maps::flickers",
         "leaves the map to map_build::flickers",
     ),
