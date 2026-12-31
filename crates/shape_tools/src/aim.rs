@@ -3,7 +3,7 @@
 
 //! What the pointer is on in the map.
 
-use editor_api::{At, Mouse, Thing, VisibleMarks, marks};
+use editor_api::{At, Mouse, Thing, VisibleMarks, marks, towards_viewer};
 use glam::{Vec3, Vec4};
 use map_api::{Brush, Face, MAX_COORDINATE, Map, Paint, Volume, under_water};
 use std::collections::HashSet;
@@ -170,15 +170,6 @@ pub fn closest([a, b]: [Vec3; 2], at: At) -> Vec3 {
     let (way, off) = (across(b - a), across(start - a));
     let share = way.dot(off) / way.length_squared().max(1e-6);
     a + (b - a) * share.clamp(0.0, 1.0)
-}
-
-/// A 2D view along an axis looks from above, from the right or from the front, which is
-/// towards -Y.
-pub fn towards_viewer(along: usize) -> Vec3 {
-    match along {
-        1 => Vec3::NEG_Y,
-        _ => Vec3::AXES[along],
-    }
 }
 
 /// Every shape under the pointer: in 3D the nearest first, and in 2D the smallest.

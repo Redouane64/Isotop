@@ -34,16 +34,6 @@ fn with(line: &str, name: &str, value: Option<&str>) -> String {
     with_value(line, name, value).unwrap_or_else(|error| panic!("{line}, {name}: {error}"))
 }
 
-fn written(value: &Value) -> String {
-    match value {
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::Text(value) => value.clone(),
-        Value::Vector(v) => format!("{} {} {}", v.x, v.y, v.z),
-        Value::Entity(_) => panic!("a statement names entities by text"),
-    }
-}
-
 /// Each statement with its line, and each of its values.
 fn all() -> impl Iterator<Item = (&'static str, &'static Statement, &'static Setting)> {
     assert_eq!(LINES.len(), statements().len());
@@ -116,7 +106,7 @@ fn everything_is_described() {
         };
         assert_eq!(*words, expected, "{name}");
         // Editors read the default as they read other values.
-        property.value(&written(&property.default)).unwrap();
+        property.value(&property.default.written()).unwrap();
         let same = statement
             .values
             .iter()
@@ -129,7 +119,7 @@ fn everything_is_described() {
 fn the_defaults_are_those_of_the_parser() {
     for (line, statement, setting) in all() {
         let name = setting.property.name.as_str();
-        let default = written(&setting.property.default);
+        let default = setting.property.default.written();
         if setting.is_required {
             assert!(with_value(line, name, None).is_err(), "{line}, {name}");
             // Something to begin with that works.
@@ -189,7 +179,7 @@ fn the_parser_takes_every_choice_and_nothing_else() {
             (min - step, false),
             (max + step, false),
         ] {
-            let rest = written(&property.default);
+            let rest = property.default.written();
             let rest = rest.split(' ').skip(1);
             let first = number.to_string();
             let value: Vec<&str> = [first.as_str()].into_iter().chain(rest).collect();

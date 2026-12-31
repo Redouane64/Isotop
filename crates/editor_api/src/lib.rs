@@ -45,7 +45,7 @@ mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
-pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece};
+pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece, towards_viewer};
 pub use icon_of::{icon_of, makes_sound};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
 pub use map_scripts::{MapScript, map_scripts};

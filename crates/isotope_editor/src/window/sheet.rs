@@ -90,7 +90,7 @@ impl Cell {
         if self.value.is_some() || self.automatic.is_some() {
             return self.value.clone();
         }
-        Some(written(&self.property.default))
+        Some(self.property.default.written())
     }
 
     /// Of a vector, the numbers that both have, and `KEPT` for the others.
@@ -427,17 +427,6 @@ impl Names {
     }
 }
 
-/// As a map writes it.
-fn written(value: &Value) -> String {
-    match value {
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::Text(value) => value.clone(),
-        Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
-        Value::Entity(_) => String::new(),
-    }
-}
-
 fn text_property(name: &str, description: &str) -> Property {
     Property {
         name: name.into(),
@@ -528,7 +517,7 @@ pub fn filled(line: &str, name: &str, value: &str, default: &Value) -> String {
     if !matches!(default, Value::Vector(_)) || !value.contains(KEPT) {
         return value.into();
     }
-    let old = read(line, name).unwrap_or_else(|| written(default));
+    let old = read(line, name).unwrap_or_else(|| default.written());
     let words = value.split_whitespace().zip(old.split_whitespace());
     let words = words.map(|(new, old)| if new == KEPT { old } else { new });
     words.collect::<Vec<_>>().join(" ")
