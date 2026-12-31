@@ -57,6 +57,8 @@ A value that never changes, such as the longest time, can be an ordinary `local`
 
 For the same reason, `step` must do the same thing each time it gets the same numbers and keys. `math.random` gives other numbers on the server than in the player's game. Leave chance to the script on the server that hears `told`.
 
+[View scripts](view-scripts.md) of the player who holds the item read the numbers with [`own_state`](view-functions.md#own_state), for example to show how full the battery is.
+
 A number has about 7 digits. Use 0 and 1 for no and yes.
 
 ## A pistol

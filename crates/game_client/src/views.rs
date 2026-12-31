@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Translation};
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
-use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
+use view_scripts::{Action, Ammunition, Form, HeldItem, Known, Pressed, Shape};
 use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
@@ -172,6 +172,11 @@ pub fn known(
     Some(Known {
         place: player.position,
         speed: player.velocity,
+        item: session.held().map(|item| HeldItem {
+            name: item.name().into(),
+            // Until the session predicts what the script of the item keeps.
+            values: Vec::new(),
+        }),
         weapon: session.weapon().map(Into::into),
         ammunition: loaded_gun(session).map(|gun| Ammunition {
             magazine: gun.magazine,
