@@ -34,14 +34,29 @@ impl Allowance {
     }
 
     pub fn take(&mut self, rate: Rate, now: Duration) -> bool {
+        self.fill(rate, now);
+        let allowed = self.left >= 1.0;
+        if allowed {
+            self.spend(1.0);
+        }
+        allowed
+    }
+
+    /// Adds what has come since the last time.
+    pub fn fill(&mut self, rate: Rate, now: Duration) {
         let passed = now.saturating_sub(self.updated).as_secs_f32();
         self.left = (self.left + passed * rate.per_second).min(rate.burst);
         self.updated = now;
-        let allowed = self.left >= 1.0;
-        if allowed {
-            self.left -= 1.0;
-        }
-        allowed
+    }
+
+    /// Less than nothing after more was spent than there was.
+    pub fn left(&self) -> f32 {
+        self.left
+    }
+
+    /// Takes this much even if it is not there.
+    pub fn spend(&mut self, amount: f32) {
+        self.left -= amount;
     }
 }
 
@@ -103,6 +118,15 @@ mod tests {
         assert_eq!(taken(1000), 2);
         assert_eq!(taken(60_000), 3);
         assert_eq!(taken(0), 0, "a clock that goes back gives nothing");
+    }
+
+    #[test]
+    fn what_was_spent_too_much_has_to_come_back_first() {
+        let mut allowance = Allowance::new(RATE, Duration::ZERO);
+        allowance.spend(7.0);
+        assert_eq!(allowance.left(), -4.0);
+        assert!(!allowance.take(RATE, Duration::from_secs(2)));
+        assert!(allowance.take(RATE, Duration::from_secs(3)));
     }
 
     #[test]

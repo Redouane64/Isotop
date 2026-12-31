@@ -56,6 +56,21 @@ end
 - `translate` returns a text in [the language of the player](translations.md#in-scripts), with values for its changing parts. `draw_text` finds whole texts by itself.
 - `request` asks for [what a button of a menu can do](menus.md#what-buttons-do), such as `open map`, 4 times a second for all scripts together. With `press flare` it presses an action, so the server hears of that.
 
+## What the server shares
+
+A view script knows nothing of the properties of entities, unless the script of their type [shares them](scripts.md#sharing-values-with-players). With `share("charge")` there, this shows how full the generator is that the map calls `main`:
+
+```luau
+function draw()
+	local charge = shared_value("main", "charge")
+	if charge then
+		draw_text("top right", `Generator: {charge // 1} %`)
+	end
+end
+```
+
+`shared_value` returns nothing until the server has told the value, soon after the game begins. A change arrives a moment after it happened, and quick ones in between can be left out. When no entity has that name any more, it returns nothing again.
+
 ## Places on the screen
 
 A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.

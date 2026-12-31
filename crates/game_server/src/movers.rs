@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use game_shared::protocol::{MAX_MOTIONS, MAX_PRESSES};
+use game_shared::protocol::MAX_PRESSES;
 use glam::Vec3;
 use physics_api::{Bounds, Motion, Physics, PlayerState};
-use std::collections::VecDeque;
 use world::{EntityId, PlayerId, World};
 
 /// How many times its own step something may push a loose thing in one tick.
@@ -26,10 +25,15 @@ const NO_ENTITY: EntityId = EntityId::from_bits(u64::MAX);
 /// and chooses what players have to be told about them.
 pub struct Movers {
     list: Vec<Mover>,
-    /// The ones in `list` that have moved, in the order to send them. New
-    /// motions go first, and the others take turns, because packets get lost and
-    /// players join.
-    queue: VecDeque<usize>,
+}
+
+/// Something that is not where the map puts it, or was not at some time.
+pub struct Moved {
+    /// Position in `Map::movers`.
+    pub index: u16,
+    pub motion: Motion,
+    /// The box around it now, or before it broke. `None` while it is hidden.
+    pub bounds: Option<Bounds>,
 }
 
 struct Mover {
@@ -41,8 +45,10 @@ struct Mover {
     place: Vec3,
     /// Its entity was removed.
     is_gone: bool,
-    /// Someone carried it when it was last told.
-    is_carried: bool,
+    /// The box around it where the map puts it.
+    bounds: Bounds,
+    /// Clients can't know where it is without being told.
+    has_moved: bool,
 }
 
 /// What a mover that pushes others has to deal with.
@@ -57,18 +63,19 @@ struct Around<'a, 'b> {
 impl Movers {
     pub fn new(world: &World) -> Self {
         let mover = |entity| {
+            let body = world.body(entity).ok()?;
             Some(Mover {
                 entity,
-                index: world.body(entity).ok()?.mover,
+                index: body.mover,
                 motion: Motion::default(),
                 place: Vec3::ZERO,
                 is_gone: false,
-                is_carried: false,
+                bounds: body.bounds,
+                has_moved: false,
             })
         };
         Self {
             list: world.ids().filter_map(mover).collect(),
-            queue: VecDeque::new(),
         }
     }
 
@@ -124,12 +131,8 @@ impl Movers {
                     mover.place = gone.end();
                     physics.place_mover(mover.index, mover.place);
                     body.is_there = false;
-                    // So its place is no news, which would keep others waiting.
                     mover.motion = body.motion;
-                    mover.is_carried = true;
-                    if !self.queue.contains(&i) {
-                        self.queue.push_back(i);
-                    }
+                    mover.has_moved = true;
                     continue;
                 }
                 if body.hidden || (to != mover.place && appears) {
@@ -186,14 +189,10 @@ impl Movers {
         }
     }
 
-    /// Sends a motion next, if it is a new one or nobody carries the mover any more.
     fn tell(&mut self, i: usize, motion: Motion) {
-        let was_carried = std::mem::take(&mut self.list[i].is_carried);
-        if was_carried || motion != self.list[i].motion {
-            self.list[i].motion = motion;
-            self.queue.retain(|other| *other != i);
-            self.queue.push_front(i);
-        }
+        let mover = &mut self.list[i];
+        mover.has_moved |= motion != mover.motion;
+        mover.motion = motion;
     }
 
     /// Loose things that all moved at once can be in each other now. The higher one
@@ -352,14 +351,22 @@ impl Movers {
         })
     }
 
-    /// What to tell every player next.
-    pub fn news(&mut self, tick: u32) -> Vec<(u16, Motion)> {
-        let count = self.queue.len().min(MAX_MOTIONS);
-        self.queue.rotate_left(count);
-        let sent = self.queue.iter().skip(self.queue.len() - count);
-        sent.map(|i| &self.list[*i])
-            .map(|mover| (mover.index as u16, mover.motion.since(tick)))
-            .collect()
+    /// All that clients may have to be told about.
+    pub fn moved(&self) -> impl Iterator<Item = Moved> {
+        let moved = self.list.iter().filter(|mover| mover.has_moved);
+        moved.map(|mover| {
+            let broke = mover.motion.broke().map(|(place, _)| place);
+            let place = broke.unwrap_or(mover.place);
+            let Bounds { min, max } = mover.bounds;
+            Moved {
+                index: mover.index as u16,
+                motion: mover.motion,
+                bounds: (place != Motion::gone().end()).then(|| Bounds {
+                    min: min + place,
+                    max: max + place,
+                }),
+            }
+        })
     }
 
     /// The buttons that were pressed lately, newest first, and how many ticks ago.

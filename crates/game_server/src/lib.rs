@@ -8,10 +8,15 @@ mod bursts;
 mod effects;
 mod flights;
 mod items;
+mod known;
 mod movers;
+mod outbox;
 mod saving;
+mod sharing;
 mod sight;
+mod sightlines;
 mod sounds;
+mod steps;
 mod told;
 
 use abuse::{Dropped, Wave};
@@ -29,13 +34,18 @@ use game_shared::{
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
+use known::{Known, Sent};
 use map_api::Map;
-use movers::Movers;
+use map_visibility::Visibility;
+use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, PlayerState};
+use outbox::Outbox;
+use physics_api::{Bounds, Command, Motion, PlayerState};
 use saving::Newcomer;
+use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
+use sightlines::{Sightlines, Someone};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
@@ -47,10 +57,11 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use steps::Unseen;
 use told::Told;
 use world::{
-    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings,
-    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId,
+    ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use items::ItemLuggage;
@@ -205,9 +216,12 @@ struct Player {
     /// What the player does on top of moving. It begins with a snapshot, because
     /// clients know nothing about the ticks in between.
     acts: Acts,
+    known: Known,
+    unseen: Unseen,
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
+    outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
     /// How often the player got or lost what they hold. It starts again after 255.
@@ -235,6 +249,9 @@ pub struct Server {
     item_scripts: ItemScripts,
     flights: Flights,
     bursts: Bursts,
+    sharing: Sharing,
+    /// `None` if everyone sees everyone.
+    sightlines: Option<Sightlines>,
     /// What a line can hit of players.
     body: Arc<PlayerBody>,
     /// Where `body` comes from, and which version of it that is.
@@ -301,9 +318,11 @@ impl Server {
             item_scripts: ItemScripts::default(),
             flights: Flights::default(),
             bursts: Bursts::default(),
+            sharing: Sharing::default(),
             transport,
             physics: shared,
             world,
+            sightlines: None,
             body: Arc::default(),
             look: None,
             spawns: spawns.collect(),
@@ -323,6 +342,13 @@ impl Server {
             now: Duration::ZERO,
             next_tick: None,
         })
+    }
+
+    /// From now on, players are told nothing about others who are behind walls. `reach` is
+    /// how far their cameras can be from their eyes, in metres. If it isn't finite,
+    /// everyone sees everyone, as without this.
+    pub fn hide_unseen(&mut self, visibility: Visibility, reach: f32) {
+        self.sightlines = Some(Sightlines::new(visibility, reach));
     }
 
     /// Says what the players look like. Until then, they are simple figures.
@@ -550,6 +576,7 @@ impl Server {
             ToServer::Join { nonce, token } => self.join(from, nonce, token),
             ToServer::Input {
                 session,
+                seen,
                 last,
                 commands,
             } => {
@@ -561,6 +588,7 @@ impl Server {
                     return Err(Dropped::Excessive);
                 }
                 player.accept(last, commands)?;
+                player.known.confirm(seen);
                 player.last_heard = self.now;
                 player.playing = true;
                 Ok(())
@@ -676,9 +704,12 @@ impl Server {
             gait: None,
             // Others may still remember who had this place before.
             jumps: (self.joined % 4) as u8,
+            known: Known::default(),
+            unseen: Unseen::default(),
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
+            outbox: Outbox::new(self.now),
             item,
             takings: 0,
         });
@@ -1032,6 +1063,10 @@ impl Server {
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
+            let doing = player.acts.last().map(|(act, begun)| Doing {
+                act,
+                begun: (begun * f64::from(TICKS_PER_SECOND)).round() as u32,
+            });
             let track = Rc::make_mut(&mut player.track);
             if track.len() == REMEMBERED {
                 track.pop_front();
@@ -1047,12 +1082,71 @@ impl Server {
                     jumps: player.jumps,
                     riding: riding.map(|(mover, _)| mover as u16),
                     stride: gait.stride(),
+                    doing: doing.unwrap_or_default(),
                 },
                 riding,
                 animations: gait.animations().clone(),
             });
             player.gait = Some(gait);
         }
+    }
+
+    /// The other players that each one can see, with a bit for each place in `players`.
+    fn seen_by_each(&mut self) -> Vec<u32> {
+        let Some(sightlines) = &mut self.sightlines else {
+            return (0..self.players.len())
+                .map(|viewer| !(1 << viewer))
+                .collect();
+        };
+        let carried = self.movers.carried(&self.world);
+        let carried = carried.filter_map(|(mover, by)| {
+            let body = self.world.body(self.movers.entity(mover.into())?).ok()?;
+            let place = body.motion.end();
+            let bounds = Bounds {
+                min: body.bounds.min + place,
+                max: body.bounds.max + place,
+            };
+            Some((by, bounds))
+        });
+        let carried: Vec<(PlayerId, Bounds)> = carried.collect();
+        let someone = |player: &Player| {
+            let carried = carried.iter().find(|(by, _)| *by == player.id);
+            Someone::new(
+                player.id,
+                &player.state,
+                sightlines::velocity(player.track.iter()),
+                self.world.held(player.id).is_some(),
+                carried.map(|(_, bounds)| *bounds),
+            )
+        };
+        let players = self.players.iter();
+        let players: Vec<_> = players.map(|p| p.as_ref().map(someone)).collect();
+        sightlines.find(self.tick, &players)
+    }
+
+    /// The sounds in the animations of all players since the last snapshot, and whose they
+    /// are.
+    fn steps(&self) -> Vec<(u8, Step)> {
+        let set = self.body.animations();
+        let mut steps = Vec::new();
+        for (id, player) in self.players.iter().enumerate() {
+            let Some((player, gait)) = player.as_ref().and_then(|p| Some((p, p.gait.as_ref()?)))
+            else {
+                continue;
+            };
+            let sounds = steps::sounds(gait, &player.acts, set, self.tick);
+            // Nobody could tell more of them apart.
+            for name in sounds.take(usize::from(u8::MAX) - steps.len()) {
+                let step = Step {
+                    tick: self.tick,
+                    number: steps.len() as u8,
+                    place: player.state.position,
+                    name: name.into(),
+                };
+                steps.push((id as u8, step));
+            }
+        }
+        steps
     }
 
     fn send_snapshots(&mut self) {
@@ -1063,7 +1157,7 @@ impl Server {
             .flatten()
             .filter_map(|player| Some(player.track.back()?.player))
             .collect();
-        let motions = self.movers.news(self.tick);
+        let moved: Vec<Moved> = self.movers.moved().collect();
         let presses = self.movers.presses(self.tick, &self.world);
         let players = self.players.iter().enumerate();
         let ids: Vec<(PlayerId, u8)> = players
@@ -1074,13 +1168,6 @@ impl Server {
             .carried(&self.world)
             .filter_map(|(mover, by)| Some((mover, ids.iter().find(|(id, _)| *id == by)?.1)))
             .collect();
-        let players = self.players.iter().enumerate();
-        let acts: Vec<(u8, Act, f64)> = players
-            .filter_map(|(id, player)| {
-                let (act, begun) = player.as_ref()?.acts.last()?;
-                Some((id as u8, act, begun))
-            })
-            .collect();
         let usable: Vec<Option<u16>> = self
             .players
             .iter()
@@ -1090,8 +1177,11 @@ impl Server {
             .iter()
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
+        let seen = self.seen_by_each();
+        let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
+        self.sharing.look(&self.world);
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -1099,79 +1189,100 @@ impl Server {
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
             }
-            let others = everyone.iter().filter(|o| usize::from(o.id) != id);
+            let sees = |other: u8| seen[id] & 1 << other != 0;
+            let others = everyone.iter().filter(|other| sees(other.id));
+            let others: Vec<Other> = others.copied().collect();
+            let shown = carried_by(&carried, id as u8, sees);
+            // Not those that only have no room in `carried`.
+            let hidden = carried.iter();
+            let hidden = hidden.filter(|(_, by)| usize::from(*by) != id && !sees(*by));
+            let hidden: Vec<u16> = hidden.map(|(mover, _)| *mover).collect();
+            let base = player.known.base(self.tick);
+            let before = |id| base?.others.iter().find(|other| other.id == id);
+            let changes = others.iter().map(|now| Change::new(before(now.id), now));
+            let mut snapshot = Snapshot {
+                tick: self.tick,
+                base: base.map(|base| base.tick),
+                command: player.last_run,
+                you: player.state,
+                is_alone: everyone.len() == 1,
+                others: changes.collect(),
+                motions: Vec::new(),
+                shared: Vec::new(),
+                presses: presses.clone(),
+                usable: usable[id],
+                carried: shown,
+                doing: player.last_doing(self.tick),
+                item: player.item.map(|state| OwnItem {
+                    state,
+                    taking: player.takings,
+                }),
+            };
+            let mut news = player.shared_news(&self.sharing, self.tick);
+            // Neither these nor the movers can keep the others from being sent.
+            player.add_shared(&mut snapshot, &mut news, 4);
+            player.add_motions(&mut snapshot, &moved, &hidden);
+            player.add_shared(&mut snapshot, &mut news, 1);
+            let known = others.iter().fold(0, |known, other| known | 1 << other.id);
+            player.known.send(Sent {
+                tick: self.tick,
+                others,
+                motions: snapshot.motions.iter().map(|(mover, _)| *mover).collect(),
+                shared: news.sent,
+            });
             let message = ToClient::Snapshot {
                 session: player.session,
-                snapshot: Snapshot {
-                    tick: self.tick,
-                    command: player.last_run,
-                    you: player.state,
-                    others: others.copied().collect(),
-                    motions: motions.clone(),
-                    presses: presses.clone(),
-                    usable: usable[id],
-                    carried: carried_by(&carried, id as u8),
-                    doings: doings(&acts, id as u8, self.tick),
-                    item: player.item.map(|state| OwnItem {
-                        state,
-                        taking: player.takings,
-                    }),
-                },
+                snapshot,
             };
+            let (session, eye) = (player.session, player.state.eye());
+            let outbox = &mut player.outbox;
+            outbox.count(&message, self.now);
             packets.push((player.address, message));
-            let sounds = self.sounds.heard_by(player.id, player.state.eye());
-            for sounds in sounds.chunks(MAX_SOUNDS) {
-                let message = ToClient::Sounds {
-                    session: player.session,
-                    sounds: sounds.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
-            let effects = self.effects.shown_to(player.id);
-            if !effects.is_empty() {
-                let session = player.session;
-                packets.push((player.address, ToClient::Effects { session, effects }));
-            }
-            for flights in flights.chunks(MAX_FLIGHTS) {
-                let message = ToClient::Flights {
-                    session: player.session,
-                    flights: flights.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
-            for bursts in bursts.chunks(MAX_BURSTS) {
-                let message = ToClient::Bursts {
-                    session: player.session,
-                    bursts: bursts.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
+            outbox.add_effects(session, &self.effects.shown_to(player.id));
+            outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
+            let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
+            let steps = player.unseen.hear(self.tick, eye, known, by_others);
+            outbox.add_steps(session, steps, eye);
+            outbox.add_flights(session, &flights, self.tick, eye);
+            outbox.add_bursts(session, bursts, eye);
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
                 let message = ToClient::Texts {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     texts,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
             }
             if let Some(track) = player.music.news(self.tick, self.world.music().cloned()) {
                 let message = ToClient::Music {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     track,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
-            let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
+            let held = held
+                .iter()
+                .filter(|(id, _)| usize::from(*id) == index || sees(*id));
+            let held = held.map(|(id, item)| (own(*id), item.clone()));
             let held = (held.collect(), player.takings);
             if let Some((items, taking)) = player.items.news(self.tick, held) {
                 let message = ToClient::Items {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     items,
                     taking,
                 };
+                outbox.add(message);
+            }
+            for message in outbox.take(self.tick) {
+                match &message {
+                    ToClient::Texts { .. } => player.texts.sent(),
+                    ToClient::Items { .. } => player.items.sent(),
+                    ToClient::Music { .. } => player.music.sent(),
+                    _ => {}
+                }
                 packets.push((player.address, message));
             }
         }
@@ -1189,40 +1300,29 @@ fn action_number(set: &AnimationSet, name: &str) -> Option<u8> {
     number
 }
 
-/// What players carry, for one of them: their own first, and then as many as fit.
-fn carried_by(carried: &[(u16, u8)], player: u8) -> Vec<(u16, u8)> {
+/// What players carry, for one of them: their own first, and then as many as fit of those
+/// whom the player sees.
+fn carried_by(carried: &[(u16, u8)], player: u8, sees: impl Fn(u8) -> bool) -> Vec<(u16, u8)> {
     let own = carried.iter().filter(|(_, by)| *by == player);
-    let others = carried.iter().filter(|(_, by)| *by != player);
+    let others = carried.iter().filter(|(_, by)| *by != player && sees(*by));
     own.map(|(mover, _)| (*mover, YOU))
         .chain(others.copied())
         .take(MAX_CARRIED)
         .collect()
 }
 
-/// What players did last, for one of them: the newest first, their own among them,
-/// and the others in turns.
-fn doings(acts: &[(u8, Act, f64)], player: u8, tick: u32) -> Vec<Doing> {
-    let mut all: Vec<Doing> = acts
-        .iter()
-        .map(|(id, act, begun)| {
-            let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
-            Doing {
-                player: if *id == player { YOU } else { *id },
-                act: *act,
-                ago: (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8,
-            }
-        })
-        .collect();
-    all.sort_by_key(|doing| doing.ago);
-    // Half of the room is for what is new.
-    let new = MAX_DOINGS / 2;
-    if all.len() > MAX_DOINGS {
-        let rest = &mut all[new..];
-        let turn = (tick / TICKS_PER_SNAPSHOT) as usize * (MAX_DOINGS - new);
-        rest.rotate_left(turn % rest.len());
-        all.truncate(MAX_DOINGS);
-    }
-    all
+/// Bytes that can still be added to a snapshot.
+fn room_in(snapshot: &Snapshot) -> usize {
+    let message = ToClient::Snapshot {
+        session: 0,
+        snapshot: snapshot.clone(),
+    };
+    MAX_PACKET.saturating_sub(message.encode().len())
+}
+
+/// Of a box from a point, in metres.
+fn distance(bounds: &Bounds, from: Vec3) -> f32 {
+    from.distance(from.max(bounds.min).min(bounds.max))
 }
 
 /// The point of a box that a look passes closest to, or almost, and a little
@@ -1280,6 +1380,58 @@ impl Player {
         if action != 0 || last.action != 0 {
             let number = last.number.wrapping_add(1);
             self.acts.begin(Act { action, number }, time);
+        }
+    }
+
+    /// As in [`Snapshot::doing`].
+    fn last_doing(&self, tick: u32) -> Option<(Act, u8)> {
+        let (act, begun) = self.acts.last()?;
+        let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
+        Some((act, (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8))
+    }
+
+    /// Fills the room that is left with the movers that the player doesn't know about, the
+    /// nearest first. The longer ago they were sent, the nearer they count, so that each has
+    /// its turn even if the client never says what arrived. `hidden` are carried by someone
+    /// whom the player doesn't see.
+    fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved], hidden: &[u16]) {
+        let tick = snapshot.tick;
+        let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
+        let mut news: Vec<(f32, u16, Motion)> = Vec::new();
+        for Moved {
+            index,
+            motion,
+            bounds,
+        } in moved
+        {
+            if is_carried(*index) {
+                continue;
+            }
+            let gone = Motion::gone();
+            let motion = if hidden.contains(index) {
+                &gone
+            } else {
+                motion
+            };
+            if let Some(waited) = self.known.motions.waits(index, motion, tick) {
+                let from = self.state.eye();
+                // Never nothing, or those that are gone would come first however long the
+                // others wait.
+                let away = 1.0 + bounds.map_or(0.0, |bounds| distance(&bounds, from));
+                let turns = 1 + waited / TICKS_PER_SNAPSHOT;
+                news.push((away / turns as f32, *index, *motion));
+            }
+        }
+        news.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut room = room_in(snapshot);
+        for (_, index, motion) in news.into_iter().take(MAX_MOTIONS) {
+            let told = motion.since(tick);
+            let Some(left) = room.checked_sub(motion_size(told)) else {
+                break;
+            };
+            room = left;
+            snapshot.motions.push((index, told));
+            self.known.motions.tell(index, motion, tick);
         }
     }
 

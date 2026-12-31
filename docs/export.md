@@ -34,7 +34,7 @@ The name is also that of the program's file, so it can't have characters such as
 - `fonts/interface.ttf`, `settings.toml`, `LICENSE.txt` or `LICENSE.md`, and the icon
 - The light of all maps, also of those in packages. It is often the largest part: a few MB for most maps, and more than 64 MB at worst. Delete maps that the game doesn't need.
 
-A server only gets maps, models, scripts, item scripts, and the controls, whose actions its scripts hear of.
+A server only gets maps, models, scripts, item scripts, the controls, whose actions its scripts hear of, and the materials, which say [what hides players](multiplayer-security.md#who-is-told-where-others-are).
 
 Nothing else goes in, such as notes, files of Blender, `.git`, or other files whose names start with a dot. The result lists as `content` what the program has, and as `left_out` the files in the folders of the project that it doesn't. The files are not compressed or encrypted, and people who know how can take them out.
 

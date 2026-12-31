@@ -39,6 +39,8 @@ pub struct Visibility {
     /// The smallest box around the map.
     min: Vec3,
     max: Vec3,
+    /// Whether nothing can be seen through each side of that box, as in `split::Split`.
+    closed: [bool; 6],
     /// The first one is the root. Without any, there is only area 0.
     nodes: Vec<Node>,
     /// For each area, those that can be seen from it.
@@ -83,6 +85,7 @@ impl Default for Visibility {
         Self {
             min: Vec3::ZERO,
             max: Vec3::ZERO,
+            closed: [false; 6],
             nodes: Vec::new(),
             visible: vec![Areas::from_iter([0])],
         }
@@ -116,12 +119,18 @@ impl Visibility {
         let split = split::split((min.as_dvec3(), max.as_dvec3()), &occluders, &space);
         visibility.visible = flow::visible(&split.openings, &split.areas);
         visibility.nodes = split.nodes;
+        visibility.closed = split.closed;
         tracing::info!(
             areas = split.areas.len(),
             openings = split.openings.len() / 2,
             "found what is visible from where"
         );
         visibility
+    }
+
+    /// The height of the lowest point of the map.
+    pub fn lowest(&self) -> f32 {
+        self.min.z
     }
 
     /// The number of areas.
@@ -162,11 +171,48 @@ impl Visibility {
         if !(min.cmpge(self.min).all() && max.cmple(self.max).all()) {
             return true;
         }
+        self.touches(min, max, |area| self.visible[from].has(area))
+    }
+
+    /// The areas of which anything may be visible from an eye, or from where it can get in
+    /// a box around it on a straight line. That is all of them if the eye is or can get
+    /// outside of the map.
+    pub fn seen_around(&self, eye: Vec3, min: Vec3, max: Vec3) -> Areas {
+        let from = self.area(eye).filter(|_| self.keeps_in(min, max));
+        let Some(from) = from else {
+            return (0..self.areas()).collect();
+        };
+        let mut seen = self.visible[from];
+        self.touches(min, max, |area| {
+            if self.visible[from].has(area) {
+                seen = seen.or(&self.visible[area]);
+            }
+            false
+        });
+        seen
+    }
+
+    /// Whether any part of a box may be visible to someone who sees these areas.
+    pub fn shows_box(&self, seen: &Areas, min: Vec3, max: Vec3) -> bool {
+        !self.keeps_in(min, max) || self.touches(min, max, |area| seen.has(area))
+    }
+
+    /// Whether nobody in the map sees what is outside of it in a box, because the box only
+    /// reaches out through sides that are closed.
+    fn keeps_in(&self, min: Vec3, max: Vec3) -> bool {
+        let (low, high) = ((min - self.min).to_array(), (self.max - max).to_array());
+        let mut sides = low.into_iter().chain(high).zip(self.closed);
+        let is_finite = min.is_finite() && max.is_finite();
+        is_finite && sides.all(|(room, closed)| room >= 0.0 || closed)
+    }
+
+    /// Whether `is_it` holds for any area that a box is in, or almost.
+    fn touches(&self, min: Vec3, max: Vec3, mut is_it: impl FnMut(usize) -> bool) -> bool {
         let (middle, half) = ((min + max) / 2.0, (max - min) / 2.0 + NEAR);
         let mut waiting = vec![self.root()];
         while let Some(place) = waiting.pop() {
             match place {
-                Place::Area(area) if self.visible[from].has(area) => return true,
+                Place::Area(area) if is_it(area) => return true,
                 Place::Area(_) => {}
                 Place::Node(index) => {
                     let Node { plane, children } = &self.nodes[index];

@@ -146,6 +146,7 @@ fn property(name: &str, description: String, default: Value) -> Property {
         description,
         default,
         role: Role::Setting,
+        shared: false,
         allows: Allows::default(),
     }
 }

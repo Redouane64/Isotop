@@ -21,6 +21,9 @@ use std::{
 };
 
 mod saving;
+mod sharing;
+
+pub use sharing::SharedValue;
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;

@@ -27,6 +27,7 @@ pub mod scene;
 pub mod screens;
 pub mod session;
 mod shapes;
+mod sharing;
 mod sky;
 mod sounds;
 pub mod view;

@@ -119,6 +119,7 @@ impl Setting {
                 description: description.into(),
                 default,
                 role: Role::Setting,
+                shared: false,
                 allows: Allows::default(),
             },
             is_required: false,
