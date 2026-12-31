@@ -23,7 +23,8 @@ use world::EntityTypes;
 
 use crate::command_line::wrong;
 use crate::edit::{
-    Edit, Lines, Version, WhichLines, apply, line_end, lines, read_version, refused, single_lines,
+    Edit, Lines, Version, WhichLines, apply, few_enough, line_end, lines, read_version, refused,
+    single_lines,
 };
 use crate::packs::mistake_in;
 
@@ -246,6 +247,7 @@ fn edit_file(context: &mut Context, input: EditFile) -> Result<Changed, Error> {
         edits,
     } = input;
     let old = read_version(context, FileKind::File, &folder, &file, &revision)?;
+    few_enough(&edits)?;
     let text = apply(&old, edits)?.text;
     let workspace = context.get::<Workspace>()?;
     change(workspace, &folder, &file, &text, || {
