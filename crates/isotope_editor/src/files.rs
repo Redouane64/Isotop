@@ -15,7 +15,6 @@ use project::{
 };
 use schemars::JsonSchema;
 use script_api::Languages;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use settings::GameSettings;
 use view_scripts::ViewScripts;
@@ -336,7 +335,7 @@ fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error> {
     let checked = match folder {
         "menus" => named(name).and_then(|()| Menu::read(bytes).map(drop)),
         "controls" => named(name).and_then(|()| Controls::read(bytes).map(drop)),
-        "texts" => project::parse::<Texts>(bytes).map(drop),
+        "texts" => named(name).and_then(|()| texts::TranslationFile::read(bytes).map(drop)),
         "weapons" => content::weapon(file, bytes).map(drop),
         "materials" => material(name, bytes, &registry.take().unwrap_or_default()),
         "scripts" | "view-scripts" => script(file, text, &mut registry),
@@ -347,14 +346,6 @@ fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error> {
         file: file.into(),
         ..error
     }))
-}
-
-/// The game has no reader for translations yet, so only their format is known.
-#[derive(Deserialize)]
-struct Texts(#[allow(dead_code)] IgnoredAny);
-
-impl SettingsFile for Texts {
-    const FILE: &str = "texts";
 }
 
 fn mistake(message: String) -> project::Error {

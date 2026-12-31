@@ -241,3 +241,19 @@ fn a_damaged_file_does_not_keep_players_from_changing_keys() {
     let old = temp.file().with_file_name("controls-damaged.toml");
     assert_eq!(fs::read_to_string(old).unwrap(), "[usual\njump =");
 }
+
+#[test]
+fn keys_for_another_version_of_the_game_stay_in_the_file() {
+    let temp = Temp::new("versions");
+    fs::create_dir_all(&temp.0).unwrap();
+    fs::write(
+        temp.file(),
+        "[usual]\n# mine\nglide = ['K']\njump = ['H']\n",
+    )
+    .unwrap();
+    let mut controls = temp.open(FILE, Some("usual"));
+    controls.change_key(&name("jump"), key("J")).unwrap();
+    let text = fs::read_to_string(temp.file()).unwrap();
+    assert!(text.contains("# mine\nglide = ['K']"), "{text}");
+    assert!(!text.contains('H'), "{text}");
+}

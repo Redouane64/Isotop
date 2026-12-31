@@ -79,6 +79,7 @@ serde_json.workspace = true
 settings.workspace = true
 shape_tools.workspace = true
 sound_wav.workspace = true
+texts.workspace = true
 texture_png.workspace = true
 tracing.workspace = true
 ui.workspace = true

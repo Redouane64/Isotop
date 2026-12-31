@@ -133,11 +133,16 @@ impl Table {
         let limits = limits.map(Spanned::span).next();
         let choices = self.choices.as_ref().map(Spanned::span);
         let usual = self.usual.as_ref().map(Spanned::span);
-        if known.name == name::RENDERER
+        let depends_on = match &*known.name {
+            name::RENDERER => Some("the computer"),
+            name::LANGUAGE => Some("the files in the folder texts"),
+            _ => None,
+        };
+        if let Some(depends_on) = depends_on
             && let Some(place) = usual.or(limits.clone()).or(choices.clone())
         {
-            let message = "it depends on the computer, so a game can only give it a label";
-            return Err(wrong(place, message, "remove this"));
+            let message = format!("it depends on {depends_on}, so a game can only give it a label");
+            return Err(wrong(place, &message, "remove this"));
         }
         match (&mut known.kind, limits, choices) {
             (Kind::Number { min, max, step }, _, None) => {

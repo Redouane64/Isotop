@@ -416,6 +416,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
         load_view_scripts: Box::new(|_| Default::default()),
         load_controls: Box::new(|_| Default::default()),
         load_menus: Box::new(Default::default),
+        load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
         cameras: Default::default(),

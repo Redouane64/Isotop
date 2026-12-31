@@ -50,6 +50,7 @@ end
 - `key_of` works for every action in [the file of the game's controls](controls.md), and without a file for [those of the engine](controls.md#the-keys-of-the-engine).
 - `is_held` and `was_pressed` only know the actions that are the game's own. They tell what happened since the last call of `draw`, before the server knows.
 - `setting` reads any [setting](settings.md) of the engine or the game.
+- `translate` returns a text in [the language of the player](translations.md#in-scripts), with values for its changing parts. `draw_text` finds whole texts by itself.
 - `request` asks for [what a button of a menu can do](menus.md#what-buttons-do), such as `open map`, 4 times a second for all scripts together. With `press flare` it presses an action, so the server hears of that.
 
 ## Places on the screen

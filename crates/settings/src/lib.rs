@@ -13,7 +13,7 @@ mod file;
 mod known;
 mod store;
 
-pub use engine::name;
+pub use engine::{AUTOMATIC_NAME, name};
 pub use file::GameSettings;
 
 use std::fmt;
@@ -21,6 +21,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use project::{Error, Project};
+use texts::Texts;
 
 use known::{Kind, Known};
 use store::Folders;
@@ -173,6 +174,22 @@ impl Settings {
         }
     }
 
+    /// The languages that people can choose from. Before this, there is only the one that
+    /// a game is written in.
+    pub fn offer_languages(&mut self, texts: &Texts) {
+        let old = self.value(name::LANGUAGE);
+        let Some(known) = self.find_mut(name::LANGUAGE) else {
+            return;
+        };
+        let languages = texts.languages();
+        let languages = languages.map(|(code, name)| (code.into(), name.into()));
+        known.kind = Kind::Choice(languages.collect());
+        known.usual = Value::Text(texts.usual().into());
+        if self.value(name::LANGUAGE) != old {
+            self.mark(name::LANGUAGE);
+        }
+    }
+
     /// The value with everything that it can be, for a menu.
     pub fn get(&self, name: &str) -> Option<Setting> {
         let known = self.find(name)?;
@@ -194,6 +211,14 @@ impl Settings {
     /// For a setting that is known to be on or off. Any other is off.
     pub fn is_on(&self, name: &str) -> bool {
         self.value(name) == Some(Value::Switch(true))
+    }
+
+    /// The one of [`Settings::offer_languages`] that the player reads.
+    pub fn language(&self) -> String {
+        match self.value(name::LANGUAGE) {
+            Some(Value::Text(language)) => language,
+            _ => String::new(),
+        }
     }
 
     /// The only renderer to use, if the player chose one that this program has.

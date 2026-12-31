@@ -201,8 +201,8 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
         ),
         (
             "texts/german.toml",
-            "\"Play\" = 'Spielen'",
-            "\n\"Play\" = Spielen",
+            "name = 'Deutsch'\n[texts]\n\"Play\" = 'Spielen'",
+            "name = 'Deutsch'\ntexts = 3",
             2,
         ),
         ("materials/a.toml", material, "texture = 3", 1),
@@ -409,7 +409,7 @@ fn only_one_of_two_writers_wins() {
     // First both make the file, and then both replace the same version.
     for round in 0..4 {
         let inputs = [0, 1].map(|writer| {
-            let text = format!("round = '{round}'\nwriter = '{writer}'");
+            let text = format!("name = '{round}'\ntexts = {{ writer = '{writer}' }}");
             let mut input = text_input(file, &text);
             input["revision"] = revision.clone();
             (input, text + "\n")

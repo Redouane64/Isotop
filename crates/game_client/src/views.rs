@@ -9,7 +9,9 @@ use glam::{Vec2, Vec3, vec2};
 use project::ShortName;
 use settings::Settings;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
+use texts::{Text, Translation};
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
 use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
 use weapons::Gun;
@@ -25,14 +27,18 @@ const BACK: Color = [0, 0, 0, 130];
 /// What boxes of view scripts can fill, as a multiple of the screen.
 const MAX_FILLED: f32 = 2.0;
 
+/// While a map loads and the game has no menu for that.
+pub const LOADING: &str = "Loading {percent}%";
+
 /// Shows how much of a map is prepared, from 0 to 1.
-pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
+pub fn loading(ui: &mut Ui, screen: Rect, share: f32, translation: &Translation) {
     let mut area = screen.place(vec2(0.5, 0.5), vec2(320.0, 40.0));
     let style = TextStyle {
         align: Align::Center,
         ..Default::default()
     };
-    let text = format!("Loading {}%", (share * 100.0) as u32);
+    let text = Text::new(LOADING).with("percent", (share * 100.0) as u32);
+    let text = text.translated(&|text| translation.translate(text).into());
     ui.text(area.cut_top(28.0), &text, &style);
     ui.fill(area, [48, 48, 48, 255]);
     area.max.x = area.min.x + area.size().x * share;
@@ -118,6 +124,7 @@ pub fn texts(
     ui: &mut Ui,
     screen: Rect,
     texts: &[(ScreenPlace, ScreenText)],
+    translation: &Translation,
     free_at_bottom_right: f32,
 ) {
     let free = screen.shrink(MARGIN);
@@ -127,7 +134,7 @@ pub fn texts(
             align: Align::Center,
             ..Default::default()
         };
-        let text = plain(text);
+        let text = plain(text, translation);
         // Leaves room for the texts beside it.
         let widest = (free.size().x / 3.0 - 16.0).max(1.0);
         let size = ui.measure(&text, &style, widest);
@@ -159,6 +166,7 @@ pub fn known(
     session: &Session,
     actions: BTreeMap<String, Action>,
     settings: &Settings,
+    translation: &Arc<Translation>,
 ) -> Option<Known> {
     let player = session.player()?;
     Some(Known {
@@ -172,6 +180,7 @@ pub fn known(
         }),
         texts: session.texts().to_vec(),
         actions,
+        translation: translation.clone(),
         settings: settings
             .list()
             .filter_map(|listed| Some((listed.name.into(), settings.value(listed.name)?)))
@@ -181,7 +190,12 @@ pub fn known(
 
 /// Draws what view scripts want, from back to front. Filled boxes take long where there
 /// is no graphics card, so those beyond [`MAX_FILLED`] are left out.
-pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Shape>) {
+pub fn shapes<'a>(
+    ui: &mut Ui,
+    screen: Rect,
+    shapes: impl Iterator<Item = &'a Shape>,
+    translation: &Translation,
+) {
     let free = screen.shrink(MARGIN);
     let area_of = |rect: Rect| rect.size().element_product();
     let mut left = MAX_FILLED * area_of(screen);
@@ -198,7 +212,7 @@ pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Sh
                     color: shape.color,
                     align: Align::Center,
                 };
-                let text = plain(text);
+                let text = plain(text, translation);
                 let size = ui.measure(&text, &style, free.size().x);
                 ui.text(area(size), &text, &style);
             }
@@ -226,11 +240,13 @@ fn corner(place: ScreenPlace) -> Vec2 {
     }
 }
 
-/// Each line on its own, because a server can have written them.
-fn plain(text: &ScreenText) -> String {
-    let lines = text.as_str().split('\n');
+/// What the player reads for it. Each line is on its own, because a server can have
+/// written them.
+fn plain(text: &ScreenText, translation: &Translation) -> String {
+    let text = translation.translate(text.as_str());
+    let lines = text.split('\n');
     let lines: Vec<_> = lines
-        .map(|line| ui::untrusted(line, ScreenText::MAX_BYTES))
+        .map(|line| ui::untrusted(line, Translation::MAX_CHARS))
         .collect();
     lines.join("\n")
 }

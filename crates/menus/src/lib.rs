@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use project::ShortName;
 use render_api::TextureId;
 use requests::Request;
+use texts::Text;
 use ui::{Rect, Ui};
 
 use draw::{Painter, Run};
@@ -50,8 +51,9 @@ pub trait Context {
     /// A file in the folder `textures`, without its ending. `None` while it is missing.
     /// [`Menu::pictures`] says early which ones there will be.
     fn picture(&self, name: &str) -> Option<Picture>;
-    /// Every text of a menu, and the names of actions and choices, pass through here.
-    fn translate<'a>(&self, text: &'a str) -> Cow<'a, str>;
+    /// Every text of a menu, the names of actions and choices, and the times of saved games
+    /// pass through here.
+    fn translate<'a>(&'a self, text: &'a str) -> Cow<'a, str>;
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -65,7 +67,7 @@ pub struct State {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Action {
     pub label: String,
-    /// Such as `W` or `Space`. Empty if it has none.
+    /// Such as `W` or `Space`, as the person reads it. Empty if it has none.
     pub key: String,
 }
 
@@ -75,7 +77,7 @@ pub struct Save {
     pub name: ShortName,
     pub label: String,
     /// When it was saved, as the person reads it.
-    pub time: String,
+    pub time: Text,
     pub map: String,
     pub picture: Option<Picture>,
 }

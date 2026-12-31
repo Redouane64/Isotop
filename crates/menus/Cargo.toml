@@ -18,6 +18,7 @@ requests.workspace = true
 serde.workspace = true
 serde_spanned.workspace = true
 settings.workspace = true
+texts.workspace = true
 tracing.workspace = true
 ui.workspace = true
 

@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use std::f32::consts::PI;
+use std::sync::Arc;
 use std::time::Duration;
 
 use audio_api::Group;
 use platform_api::Window;
 use settings::{Look, Settings, Value, name};
+use texts::{Texts, Translation};
 
+use crate::LoadTexts;
 use crate::sounds::Sounds;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
@@ -19,6 +22,10 @@ const CONTROLLER_SPEED: f32 = PI / 3.0;
 pub struct Choices {
     pub settings: Settings,
     look: Look,
+    load_texts: LoadTexts,
+    texts: Texts,
+    /// What the player reads instead of the texts of the game.
+    pub translation: Arc<Translation>,
     /// Radians for each step of the mouse, to the sides and up. The second is below 0
     /// for someone who wants it the other way around.
     pub mouse_speed: [f32; 2],
@@ -41,10 +48,13 @@ struct FullScreen {
 }
 
 impl Choices {
-    pub fn new(settings: Settings, sounds: &mut Sounds) -> Self {
+    pub fn new(settings: Settings, load_texts: LoadTexts, sounds: &mut Sounds) -> Self {
         let mut choices = Self {
             settings,
             look: Look::default(),
+            load_texts,
+            texts: Texts::default(),
+            translation: Arc::default(),
             mouse_speed: [0.0; 2],
             controller_speed: [0.0; 2],
             use_hint: false,
@@ -52,8 +62,16 @@ impl Choices {
             field_of_view: 1.0,
             full_screen: FullScreen::default(),
         };
+        choices.read_texts();
         choices.take(sounds);
         choices
+    }
+
+    /// Reads the translations again, because their files may have changed.
+    pub fn read_texts(&mut self) {
+        self.texts = (self.load_texts)();
+        self.settings.offer_languages(&self.texts);
+        self.translation = self.texts.translation(&self.settings.language());
     }
 
     /// In every frame.
@@ -87,6 +105,7 @@ impl Choices {
         self.mouse_speed = both_ways(speed, name::INVERT_MOUSE);
         let speed = number(name::CONTROLLER_SENSITIVITY) * CONTROLLER_SPEED;
         self.controller_speed = both_ways(speed, name::INVERT_CONTROLLER);
+        self.translation = self.texts.translation(&settings.language());
         self.use_hint = settings.is_on(name::USE_HINT);
         self.text_size = number(name::TEXT_SIZE);
         self.field_of_view = number(name::FIELD_OF_VIEW).to_radians();

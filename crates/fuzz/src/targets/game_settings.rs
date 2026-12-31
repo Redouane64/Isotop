@@ -26,7 +26,7 @@ usual = 0.5
 from = 0.1
 to = 0.9
 [language]
-choices = { de = 'Deutsch' }
+label = 'L'
 [renderer]
 label = 'R'
 ";

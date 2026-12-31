@@ -22,6 +22,7 @@ mod reduce;
 mod screenshot;
 pub mod serve;
 pub mod terminal;
+mod texts;
 mod together;
 mod trial;
 pub mod view;
@@ -91,6 +92,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands()).chain(exports::commands());
     let own = own.chain(files::commands()).chain(menu_picture::commands());
+    let own = own.chain(texts::commands());
     for command in own.chain(view::commands()) {
         commands.register(command)?;
     }

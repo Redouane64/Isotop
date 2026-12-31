@@ -9,6 +9,7 @@ mod common;
 use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
 use std::time::Duration;
+use texts::{Translation, TranslationFile};
 use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
@@ -210,6 +211,17 @@ end"#,
         works: |after| after.texts() == ["Hurry"],
     },
     Example {
+        function: "translate",
+        code: r#"-- The parts can have another order in the language of the player.
+function draw()
+	local magazine, spare = own_ammunition()
+	if magazine then
+		draw_text("bottom", translate("{left} shots, {spare} spare", { magazine, spare }))
+	end
+end"#,
+        works: |after| after.texts() == ["Reserve 21, Schuss 7"],
+    },
+    Example {
         function: "was_pressed",
         code: r#"-- Says so for two seconds.
 local until_then = 0
@@ -225,6 +237,12 @@ end"#,
         works: |after| after.texts() == ["Look up"],
     },
 ];
+
+fn translation() -> Translation {
+    let file = "name = 'Deutsch'\n[texts]\n\
+        '{left} shots, {spare} spare' = 'Reserve {spare}, Schuss {left}'";
+    TranslationFile::read(file.as_bytes()).unwrap().translation
+}
 
 fn run(example: &Example) -> After {
     let flare = Action {
@@ -246,6 +264,7 @@ fn run(example: &Example) -> After {
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
         actions: [("flare".into(), flare)].into(),
         settings: [("large-score".into(), settings::Value::Switch(true))].into(),
+        translation: translation().into(),
     };
     let (mut shapes, mut sounds, mut requests) = (Vec::new(), Vec::new(), Vec::new());
     let log = logged(|| {

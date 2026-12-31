@@ -3,6 +3,7 @@
 
 //! Saves pictures of the menus of a project, drawn as the game draws them.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use assets::Assets;
@@ -18,7 +19,8 @@ use render_api::{Frame, Image, Renderer, Renderers, Target};
 use requests::Request;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use settings::Settings;
+use settings::{Settings, Value, name};
+use texts::Translation;
 use ui::Ui;
 
 use crate::command_line::wrong;
@@ -60,6 +62,10 @@ struct ScreenshotMenu {
     /// given, only if isotope.toml names it as a pause_menu.
     #[serde(default)]
     playing: Option<bool>,
+    /// Shows texts in this language of the project, such as de, or as they are
+    /// written unless given.
+    #[serde(default)]
+    language: Option<String>,
     /// The only renderer to use, such as soft, which needs no graphics card. The one in
     /// machine.toml unless given, or else the first that works.
     #[serde(default)]
@@ -112,6 +118,15 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut settings = Settings::open(None, Some(project)).map_err(in_folder)?;
     settings.offer_renderers(renderers.0.iter().map(|renderer| renderer.name));
+    let (texts, _) = texts::load(Some(project), None);
+    settings.offer_languages(&texts);
+    if let Some(language) = input.language {
+        let chosen = settings.set(name::LANGUAGE, Value::Text(language.clone()));
+        if chosen.is_err() {
+            let languages: Vec<_> = texts.languages().map(|(code, _)| code).collect();
+            return Err(wrong("language", &languages.join(" or "), &language));
+        }
+    }
     let (controls_name, controls, broken) = controls::load(Some(project), Some(maps.start()));
     if let Some(broken) = broken {
         return Err(in_folder(broken).into());
@@ -140,6 +155,7 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
         assets,
         size: input.size,
         is_playing,
+        translation: texts.translation(&settings.language()),
         settings,
         controls: PlayerControls::new(controls, controls_name, None),
     };
@@ -168,7 +184,7 @@ fn examples(map: &str) -> Vec<Save> {
         Some(Save {
             name: ShortName::new(&format!("example-{i}"))?,
             label: format!("Example {i}"),
-            time: format!("2026-01-0{} 18:30", 4 - i),
+            time: format!("2026-01-0{} 18:30", 4 - i).into(),
             map: map.into(),
             picture: None,
         })
@@ -196,6 +212,7 @@ struct Picture<'a> {
     assets: Assets,
     size: [u32; 2],
     is_playing: bool,
+    translation: Arc<Translation>,
     settings: Settings,
     controls: PlayerControls,
 }
@@ -235,6 +252,7 @@ impl Picture<'_> {
             loading: 0.6,
             settings: &self.settings,
             controls: &self.controls,
+            translation: &self.translation,
         };
         let (ui, assets) = (&mut self.ui, &self.assets);
         let drawn = (self.screens).draw(ui, screen, self.renderer, assets, known, Duration::ZERO);

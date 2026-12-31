@@ -5,6 +5,7 @@
 //! editor to try out a map.
 
 mod saver;
+mod says;
 mod shell;
 
 use assets::Assets;
@@ -30,6 +31,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use world::EntityTypes;
 
+pub use says::own_texts;
 pub use shell::Shell;
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
@@ -50,6 +52,8 @@ pub struct Options {
     /// Use only this renderer, whatever the settings say.
     pub renderer: Option<String>,
     pub settings: Settings,
+    /// The language of the system, such as `pt-br`, for a player who has chosen none.
+    pub language: Option<String>,
     /// Where the saved games are, for a [`Shell`]. Without it, there are none.
     pub saves: Option<Folder>,
     /// The files of the game never change, because it was exported.
@@ -83,6 +87,7 @@ impl Options {
             user_folder,
             maps,
             settings,
+            language: texts::system_language(),
             saves,
             ..Self::default()
         })
@@ -146,6 +151,7 @@ pub fn prepare(
         _ => None,
     };
     let (controlled, listed, chosen_for) = (maps.clone(), maps.clone(), maps.clone());
+    let (translated, language) = (maps.clone(), options.language);
     let start_menu = maps.project.as_ref();
     let start_menu = start_menu.and_then(|project| project.settings.start_menu.clone());
     let mut client = Client::new(game_client::Config {
@@ -160,6 +166,9 @@ pub fn prepare(
             PlayerControls::new(controls, name, game_folder.clone())
         }),
         load_menus: Box::new(move || menus::load(listed.project.as_ref()).0),
+        load_texts: Box::new(move || {
+            texts::load(translated.project.as_ref(), language.as_deref()).0
+        }),
         start_menu,
         load_play: Box::new(move |map| match &chosen_for.project {
             // No map has an empty name.

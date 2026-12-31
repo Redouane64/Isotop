@@ -256,6 +256,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to menus::file::Menu::read",
     ),
     (
+        "isotope_editor::texts::List::of_controls",
+        "leaves the file to controls::Controls::read",
+    ),
+    (
+        "texts::load::load",
+        "leaves each file to texts::TranslationFile::read",
+    ),
+    (
         "isotope_editor::names::in_controls",
         "leaves the file to controls::file::Controls::read",
     ),

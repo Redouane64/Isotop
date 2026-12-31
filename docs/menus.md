@@ -233,7 +233,7 @@ What `focused`, `held` or `disabled` leaves out stays as usual. So a menu of pla
 
 ## Translations
 
-Any text can be a key instead, which the translations of the game will replace.
+Every text can have [translations](translations.md), and so can the names of actions, keys and choices. A menu with the setting `language` lets players choose one.
 
 ## For the engine
 
@@ -244,7 +244,7 @@ Any text can be a key instead, which the translations of the game will replace.
 | Function of `Client` | What it is for |
 |---|---|
 | `open_start_menu` | Shows the start menu. Returns false if there is none that works. |
-| `take_requests` | What the program has to do now. Call it after every event and frame, because what a button does after `save` or `leave` waits for that. |
+| `take_requests` | What the program has to do now. Call it after every event and frame, because what a button does after `save` or `leave` waits for that. After something that failed, `forget_requests` leaves out the rest. |
 | `ask` | For a request that comes from elsewhere, such as a script |
 | `set_saves`, `set_save_picture` | The saved games to show, and their pictures |
 | `tell` | Shows a text above everything, such as an error, for 6 seconds or until someone presses something |

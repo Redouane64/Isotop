@@ -78,7 +78,7 @@ fn it_is_at_the_bottom_right_and_no_text_covers_it() {
 
         let covered = |taken| {
             let texts = draw(size, scale, |ui, screen| {
-                views::texts(ui, screen, &texts, taken);
+                views::texts(ui, screen, &texts, &Default::default(), taken);
             });
             drawn(&texts).iter().zip(&ammunition).any(|(a, b)| *a && *b)
         };

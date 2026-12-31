@@ -699,3 +699,41 @@ fn saving_and_loading_while_a_game_loads_keeps_its_state() {
     let (saved, last) = (saved.unwrap(), seen(&shell).unwrap());
     assert_eq!((last.position, last.rounds), (saved.position, saved.rounds));
 }
+
+#[test]
+fn a_button_that_saves_and_leaves_stays_if_saving_fails() {
+    for works in [true, false] {
+        let temp = Temp::new(if works { "leaves" } else { "stays" });
+        let settings = temp.0.join("game/isotope.toml");
+        let text = fs::read_to_string(&settings).unwrap();
+        let text = format!("start_menu = 'main'\n{text}\npause_menu = 'pause'\n");
+        fs::write(settings, text).unwrap();
+        let button = |does: &str| {
+            format!("[[panels]]\nparts = [{{ kind = 'button', text = 'Go', does = {does} }}]")
+        };
+        temp.write("menus/main.toml", &button("['close', 'play']"));
+        let leave = button("['save quick', 'open main', 'leave']");
+        temp.write("menus/pause.toml", &leave);
+        if !works {
+            let saves = temp.quick().parent().unwrap().to_path_buf();
+            fs::create_dir_all(saves.parent().unwrap()).unwrap();
+            fs::write(saves, "in the way").unwrap();
+        }
+        let mut events = Vec::new();
+        for (frame, pressed) in [(10, Key::Enter), (80, Key::Escape), (90, Key::Enter)] {
+            events.push((frame, key(pressed, true)));
+            events.push((frame + 1, key(pressed, false)));
+        }
+        let mut told = Vec::new();
+        let mut was_playing = false;
+        let shell = temp.play(&events, |frame, shell| {
+            if frame == 78 {
+                was_playing = seen(shell).is_some();
+            }
+            told.extend(shell.take_told());
+        });
+        assert!(was_playing);
+        assert_eq!(seen(&shell).is_none(), works, "{told:?}");
+        assert_eq!(told.is_empty(), works, "{told:?}");
+    }
+}

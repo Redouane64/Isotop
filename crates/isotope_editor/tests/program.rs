@@ -1616,6 +1616,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-materials",
         "list-packages",
         "list-projects",
+        "list-texts",
         "place-group",
         "read-file",
         "read-map",
@@ -1783,6 +1784,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "list-maps",
             "list-materials",
             "list-packages",
+            "list-texts",
             "read-map",
             "run-game",
         ] {
@@ -1903,4 +1905,86 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "the secret is in a log"
         );
     }
+}
+
+#[test]
+fn list_texts_shows_what_a_language_lacks() {
+    let agent = Agent::new("texts");
+    agent.create_game();
+    let game = agent.0.join("game");
+    let settings = fs::read_to_string(game.join("isotope.toml")).unwrap();
+    let write = |file: &str, text: &str| {
+        let path = game.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "menus/main.toml",
+        "[[panels]]\nparts = [
+        { kind = 'text', text = 'Hello' },
+        { kind = 'button', text = 'Leave', does = 'quit', asks = 'Sure?', yes = 'Yes', no = 'No' },
+        { kind = 'key', action = 'jump' },
+        { kind = 'saves', does = 'load', empty = '...' },
+    ]",
+    );
+    write(
+        "settings.toml",
+        "[blood]\nlabel = 'Blood'\nusual = 'a'\nchoices = { a = 'Much' }",
+    );
+    write(
+        "scripts/a.luau",
+        "function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
+    );
+    let check = || {
+        let checked = agent.done(&["check-project", "--folder", "game"]);
+        let warnings = checked["warnings"].as_array().unwrap().iter();
+        let warnings = warnings.map(|w| {
+            let words = |name: &str| w[name].as_str().unwrap_or_default().to_string();
+            format!("{}: {}", words("file"), words("message"))
+        });
+        warnings.collect::<Vec<_>>()
+    };
+    // It needs no translations.
+    let none: [&str; 0] = [];
+    assert_eq!(check(), none);
+
+    write("isotope.toml", &format!("language = 'en'\n{settings}"));
+    write("texts/en.toml", "name = 'English'");
+    let german = "name = 'Deutsch'\n[texts]\nHello = 'Hallo'\nLeave = 'Beenden'\n\
+        'Sure?' = 'Sicher?'\nYes = 'Ja'\nNo = 'Nein'\nJump = 'Springen'\nBlood = 'Blut'";
+    write("texts/de.toml", german);
+    write("texts/fr.toml", "name = 'Français'\n[texts]\na = 1");
+    let warnings = check();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings[0].starts_with("game/texts/fr.toml: "));
+    assert_eq!(
+        warnings[1],
+        "game/texts/de.toml: 1 of 8 texts of menus, controls and settings have no translation, \
+         such as \"Much\""
+    );
+
+    let list = |more: &[&str]| {
+        let command = ["list-texts", "--folder", "game"];
+        agent.done(&[&command, more].concat())
+    };
+    let all = list(&[]);
+    assert_eq!(all["written_in"], "en");
+    assert_eq!(all["languages"][0]["name"], "Deutsch");
+    let texts = all["texts"].as_array().unwrap();
+    let find = |text: &str| texts.iter().find(|found| found["text"] == text);
+    let leave = json!({ "text": "Leave", "file": "menus/main.toml", "line": 4,
+        "translations": { "de": "Beenden" } });
+    assert_eq!(find("Leave"), Some(&leave));
+    let run = json!({ "text": "Run!", "file": "scripts/a.luau", "line": 2, "translations": {} });
+    assert_eq!(find("Run!"), Some(&run));
+    assert_eq!(find("mouse left").unwrap()["file"], Value::Null);
+    assert!(find("Hidden").is_none() && find("...").is_none());
+
+    let missing = list(&["--language", "de", "--missing"]);
+    assert_eq!(missing["count"], all["languages"][0]["missing"]);
+    let count = texts.len() - 7;
+    assert_eq!(missing["texts"].as_array().unwrap().len(), count);
+    let arabic = list(&["--language", "ar"]);
+    let language = json!([{ "language": "ar", "name": null, "missing": texts.len() }]);
+    assert_eq!(arabic["languages"], language);
 }

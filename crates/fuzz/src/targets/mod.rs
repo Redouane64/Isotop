@@ -20,6 +20,7 @@ mod saves;
 mod scripts;
 mod settings;
 mod sounds;
+mod texts;
 mod weapons;
 
 use crate::Target;
@@ -61,6 +62,7 @@ pub static TARGETS: &[Target] = &[
     agents::MESSAGE,
     settings::SETTINGS,
     game_settings::GAME_SETTINGS,
+    texts::TRANSLATION,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
     packages::PACKAGE,

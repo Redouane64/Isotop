@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::{fmt, io};
 
 use project::{MAX_SETTINGS_BYTES, ShortName};
-use toml_edit::{Array, DocumentMut, Item, Table, value};
+use toml_edit::{Array, DocumentMut, Item, value};
 
 use crate::{Controls, Key};
 
@@ -148,7 +148,13 @@ impl PlayerControls {
                 _ => DocumentMut::new(),
             },
         };
-        let mut table = Table::new();
+        let old = file.remove(table_name(self.name.as_ref()));
+        let mut table = old
+            .and_then(|old| old.into_table().ok())
+            .unwrap_or_default();
+        // What another version of the game knows stays.
+        let now: Vec<_> = self.now.actions().map(|(name, _)| &**name).collect();
+        table.retain(|name, _| !now.contains(&name));
         for (name, action) in self.now.actions() {
             if self.usual.get(name).map(|usual| &usual.keys) != Some(&action.keys) {
                 let keys: Array = action.keys.iter().map(|key| key.name()).collect();

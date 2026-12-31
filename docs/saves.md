@@ -88,7 +88,7 @@ In the folder of the game, inside the one for [player and machine settings](proj
 
     ~/.config/isotope/games/crossing-0123456789abcdef/saves/quick.save
 
-The folder of a game has a part of its name, and a number calculated from the whole name, so that two games never share one. **A project that gets another `name` therefore starts with an empty folder.** Change `version` instead.
+The folder of a game has a part of its name, and a number calculated from the whole name, so that every other name has a folder of its own. Projects with the same name share it, with the keys and settings that a player chose, so give your game a name that no other has. **A project that gets another `name` therefore starts with an empty folder.** Change `version` instead.
 
 Whoever tries out a map from the editor, or with `play-map`, has other ones: in `.isotope/saves` in the folder of the project, which doesn't get into Git. The commands `run-game` and `screenshot` save nothing, and their log says so.
 

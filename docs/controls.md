@@ -26,7 +26,7 @@ An action has a name of up to 32 small letters, digits, `-` and `_`. A file can 
 
 | Setting | Value | Without it |
 |---|---|---|
-| `label` | What players read, up to 100 characters | The name |
+| `label` | What players read, up to 100 characters. It can have [translations](translations.md). | The name |
 | `keys` | A list of up to 8 [keys](#keys). Players are told the first one. | It has no key, but a [menu](menus.md#what-buttons-do) can press it |
 | `does` | [Something that the engine does](#what-the-engine-does) | |
 | `request` | What the game asks the program for, as [buttons of menus](menus.md#what-buttons-do) do, except `press` | |
@@ -77,7 +77,7 @@ Keys of the keyboard go by their place, named after the US layout. So `W`, `A`, 
 | Mouse | `mouse left`, `mouse right`, `mouse middle`, `mouse back`, `mouse forward`, `wheel up`, `wheel down` |
 | Controller | `controller` and [a button](#controllers), such as `controller south` |
 
-In TOML, write the backslash in single quotes: `'\'`.
+In TOML, write the backslash in single quotes: `'\'`. A menu shows these names, and [translations](translations.md) can replace them, such as `Space` by `Leertaste`. The file of the controls always has the names from here.
 
 No action can have Escape, because it must always free the mouse. F3 shows the [debug view](interface.md), and F11 switches full screen on some systems.
 

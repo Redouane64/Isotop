@@ -24,6 +24,8 @@ const MAX_MESSAGE: usize = 500;
 /// shares nothing about the person or their computer.
 pub trait SettingsFile: DeserializeOwned {
     const FILE: &str;
+    /// Larger files are refused.
+    const MAX_BYTES: usize = MAX_BYTES;
     /// The settings that must be there, and what belongs in them.
     const REQUIRED: &[(&str, &str)] = &[];
 }
@@ -50,6 +52,8 @@ pub struct ProjectSettings {
     #[serde(default)]
     pub modules: Vec<Spanned<Line>>,
     pub(crate) cameras: Option<Spanned<Vec<Spanned<Line>>>>,
+    /// The one that its texts are written in, such as `en`. The game may have others.
+    pub language: Option<ShortName>,
     /// The menu to show before any game runs. Without it, the first map opens.
     pub start_menu: Option<ShortName>,
     #[serde(default)]
@@ -77,6 +81,12 @@ pub struct Play {
     pub controls: Option<ShortName>,
     /// The only view scripts to run: files in `view-scripts`, without their endings.
     pub view_scripts: Option<Vec<ShortName>>,
+    /// Whether the engine shows its crosshair, as it does unless given. A view script
+    /// can draw another one.
+    pub crosshair: Option<bool>,
+    /// Whether the engine shows the use key when it reaches something, as it does unless
+    /// given. Players can also turn that off.
+    pub use_hint: Option<bool>,
 }
 
 impl ProjectSettings {
@@ -90,6 +100,8 @@ impl ProjectSettings {
             loading_menu: own.loading_menu.or(all.loading_menu),
             controls: own.controls.or(all.controls),
             view_scripts: own.view_scripts.or(all.view_scripts),
+            crosshair: own.crosshair.or(all.crosshair),
+            use_hint: own.use_hint.or(all.use_hint),
         }
     }
 
@@ -250,7 +262,8 @@ pub struct PlayerSettings {
     /// From the top of the picture to the bottom, in degrees.
     #[serde(deserialize_with = "field_of_view")]
     pub field_of_view: f64,
-    /// A name that the translations of a game have. Empty if the game should choose.
+    /// The name of a file with translations, or empty for the language of the system. Not
+    /// every game has it.
     pub language: ShortText,
     /// Shows the use key below the crosshair when it reaches something.
     pub use_hint: bool,
@@ -372,7 +385,8 @@ fn user_folder_from(os: &str, var: impl Fn(&str) -> Option<OsString>) -> Option<
 }
 
 /// Where a person's own files for one game are: what they chose, and their saved games.
-/// `name` is that of the project, and every other name has another folder.
+/// `name` is that of the project, and every other name has another folder. Projects with the
+/// same name share one, so that a game finds its files after an update.
 pub fn game_folder(user_folder: &Path, name: &Line) -> PathBuf {
     // Not every system can have a folder with any name, and some mix up `Hall` and
     // `hall`. So a part of the name is only there for people to read.
@@ -411,8 +425,9 @@ pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
     let fail = |at: Option<usize>, message: &str| {
         Error::new(S::FILE, at.map(|at| line_at(bytes, at)), message)
     };
-    if bytes.len() > MAX_BYTES {
-        return Err(fail(None, &format!("is larger than {MAX_BYTES} bytes")));
+    if bytes.len() > S::MAX_BYTES {
+        let max = S::MAX_BYTES;
+        return Err(fail(None, &format!("is larger than {max} bytes")));
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|error| fail(Some(error.valid_up_to()), "this is not UTF-8 text"))?;
