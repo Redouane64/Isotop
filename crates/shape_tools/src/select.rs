@@ -19,7 +19,7 @@ use editor_api::{
     Action, At, Gizmo, GizmoKind, Handle, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
 };
 use glam::Vec3;
-use map_api::{MAX_COORDINATE, Map};
+use map_api::{MAX_COORDINATE, Map, PlacedModel};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,18 +55,21 @@ pub struct SelectTool {
 type Changed = Result<BTreeMap<usize, String>, String>;
 
 const CHANGED: &str = "Someone else changed this meanwhile. Drag it again.";
-const NOTHING: &str = "Nothing is there that can be selected. Click a shape or a mark.";
+const NOTHING: &str = "Nothing is there that can be selected. Click a shape, a model or a mark.";
 
 /// How far the box around a mark without a size goes, in metres.
 const AROUND: f32 = 0.2;
 
 /// The edges of a shape and of its box, which is what can be dragged to resize it.
-/// A mark gets a box around it.
+/// A model gets the box around it, turned with it, and a mark a small box.
 pub fn outline<'a>(
     map: &'a Map,
     (line, text): (usize, &str),
 ) -> impl Iterator<Item = [Vec3; 2]> + use<'a> {
     let same = brushes(map).filter(move |brush| brush.line == Some(line));
+    let models = map.models.iter().filter(move |m| m.line == Some(line));
+    let models = models.filter_map(PlacedModel::around);
+    let models = models.flat_map(|around| edges(&around).collect::<Vec<_>>());
     let sides = ShapeLine::new(text).and_then(|shape| shape.bounds());
     let sides = sides.into_iter().flat_map(box_edges);
     let marks = marks(map).into_iter();
@@ -76,7 +79,10 @@ pub fn outline<'a>(
         let size = if min == max { AROUND } else { 0.0 };
         box_edges((min - size, max + size))
     });
-    same.flat_map(edges).chain(sides).chain(around)
+    same.flat_map(edges)
+        .chain(models)
+        .chain(sides)
+        .chain(around)
 }
 
 /// While the button is held.
@@ -450,8 +456,8 @@ impl Tool for SelectTool {
     }
 
     fn hint(&self) -> &str {
-        "Selects shapes, water, lights and entities. Click one, and drag it to move it. Shift and a \
-         click selects several, and Delete removes them."
+        "Selects shapes, models, water, lights and entities. Click one, and drag it to move it. \
+         Shift and a click selects several, and Delete removes them."
     }
 
     fn next_step(&self, open: &Open) -> String {
@@ -500,7 +506,7 @@ impl Tool for SelectTool {
             return why.clone();
         }
         let Some(things) = things else {
-            return "Click a shape or a mark to select it. Shift and a click selects several."
+            return "Click a shape, a model or a mark to select it. Shift and a click selects several."
                 .into();
         };
         let kind = things.gizmo.map(|gizmo| gizmo.kind);
@@ -733,7 +739,8 @@ impl Tool for SelectTool {
         let one = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
         choose_owner(ui, &mut shared, open, &found, requests);
         let shape = one.as_ref();
-        let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
+        let others = ["light", "spawn", "entity", "model"];
+        let shape = shape.filter(|(_, s)| !others.contains(&s.kind));
         let shape = shape.map(|(line, shape)| (*line, shape));
         if let Some(shape) = shape {
             hollow(ui, &mut shared, open, shape, requests);
@@ -758,7 +765,9 @@ impl Tool for SelectTool {
         } else {
             self.angle = None;
         }
-        if let Some(shape) = shape {
+        let model = one.as_ref().filter(|(_, one)| one.kind == "model");
+        let model = model.map(|(line, model)| (*line, model));
+        if let Some(shape) = shape.or(model) {
             turn(ui, &mut shared, open, shape, requests);
         }
         ui.weak(match one {
@@ -944,6 +953,122 @@ mod tests {
             // Also through a wall, but not behind the eye.
             assert_eq!(click(ray([1.0, 1.0, 1.5], [5.0, 1.0, 1.5])), Some(5));
             assert_eq!(click(ray([1.0, 1.0, 1.5], [-3.0, 1.0, 1.5])), None);
+        });
+    }
+
+    /// A floor, two tables and a door that is one, too.
+    const TABLES: &str = "isotope-map 1\nspawn at 9 9 0\n\
+        box min -8 -8 -1 max 8 8 0 texture a\n\
+        model table at 0 0 0 turn 90 # large\nmodel table at 4 0 0 solid none scale 0.5\n\
+        entity door name gate\nmodel table at -4 0 0 entity gate\n";
+
+    fn with_models<T>(text: &str, act: impl FnOnce(&Open) -> T) -> T {
+        with(text, |open| {
+            let map = crate::aim::tests::with_tables(open.map.unwrap().clone());
+            let map = Some(&map);
+            act(&Open { map, ..*open })
+        })
+    }
+
+    #[test]
+    fn the_size_of_a_model_is_new_after_its_file_has_changed() {
+        let mut tool = tool();
+        let large = with_models(TABLES, |open| {
+            select(&mut tool, open, &[(0.0, 0.0)]);
+            tool.label(open).unwrap()
+        });
+        // The same map, but the file is gone.
+        let none = with(TABLES, |open| tool.label(open).unwrap());
+        assert_eq!(none.1, "Model table, line 4");
+        assert_ne!(large.1, none.1);
+    }
+
+    #[test]
+    fn a_model_is_selected_and_dragged_along_the_ground() {
+        with_models(TABLES, |open| {
+            let mut tool = tool();
+            let eye = [0.0, -4.0, 5.0];
+            let [from, to] = [[0.0, 0.0, 1.0], [2.0, 1.0, 1.0]].map(|to| ray(eye, to));
+            assert_eq!(
+                drag(&mut tool, open, from, from),
+                [] as [serde_json::Value; 0]
+            );
+            assert_eq!(tool.selected(open), Some(4));
+            // The box around it, which turns with it, and nothing else.
+            let mut lines = Vec::new();
+            tool.draw(open, &mut lines);
+            assert_eq!(lines.len(), 12);
+            // Without the arrows, which are in front of it.
+            tool.key(Key::Letter('Q'), open, &mut Vec::new());
+            let edits = drag(&mut tool, open, from, to);
+            assert_eq!(
+                edits[0]["insert"][0],
+                "model table at 2 1 0 turn 90 # large"
+            );
+            // A click through the space below its top reaches what is behind.
+            let low = ray([0.0, -4.0, 0.6], [0.0, 1.0, 0.0]);
+            drag(&mut tool, open, low, low);
+            assert_eq!(tool.selected(open), Some(3));
+        });
+    }
+
+    #[test]
+    fn a_second_click_on_a_model_of_an_entity_selects_all_of_that() {
+        with_models(TABLES, |open| {
+            let mut tool = tool();
+            let mut click = || {
+                drag(&mut tool, open, above(-4.5, 0.5), above(-4.5, 0.5));
+                tool.selected(open)
+            };
+            assert_eq!([click(), click(), click()], [7, 6, 3].map(Some));
+        });
+    }
+
+    #[test]
+    fn a_model_scales_evenly_and_turns_alone_and_with_a_box() {
+        with_models(TABLES, |open| {
+            let mut tool = tool();
+            let mut gizmo = |lines: &[usize], letter| {
+                tool.select(lines, open);
+                tool.key(Key::Letter(letter), open, &mut Vec::new());
+                tool.gizmo(open).unwrap().0
+            };
+            for lines in [&[4][..], &[6], &[4, 5]] {
+                assert_eq!(gizmo(lines, 'W').shown, [true; 3]);
+                let turn = gizmo(lines, 'E');
+                assert_eq!((turn.kind, turn.shown), (GizmoKind::Rotate, [true; 3]));
+                let scale = gizmo(lines, 'R');
+                assert_eq!((scale.kind, scale.shown), (GizmoKind::Scale, [false; 3]));
+                assert!(scale.has_middle);
+            }
+            // The cube in the middle, and then all others that are selected.
+            assert_eq!(gizmo(&[3, 4], 'E').shown, [true; 3]);
+            assert!(gizmo(&[3, 4], 'R').has_middle);
+        });
+    }
+
+    #[test]
+    fn models_are_copied_deleted_and_given_to_an_entity() {
+        with_models(TABLES, |open| {
+            let mut tool = tool();
+            tool.select(&[3, 4], open);
+            let copy = tool.shared.borrow_mut().copy(open).unwrap();
+            let after = apply(open, &copy);
+            assert!(
+                after.contains("\nmodel table at 16 0 0 turn 90\n"),
+                "{after}"
+            );
+            tool.select(&[4, 5], open);
+            let mut requests = Vec::new();
+            tool.delete(open, &mut requests);
+            let after = apply(open, &requests[0]);
+            assert_eq!(map_text::parse(after.as_bytes()).unwrap().models.len(), 1);
+            let texts: Vec<_> = TABLES.lines().collect();
+            let wanted = [(4, texts[3]), (5, texts[4])].into();
+            let to = crate::owner::Owner::Old("gate");
+            let given = tool.shared.borrow_mut().give(open, &wanted, &to).unwrap();
+            let map = map_text::parse(apply(open, &given).as_bytes()).unwrap();
+            assert!(map.models.iter().all(|model| model.mover == Some(0)));
         });
     }
 

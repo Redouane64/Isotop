@@ -433,7 +433,9 @@ impl Shown {
         line?;
         let light = map.lights.iter().position(|light| light.line == line);
         let start = || map.spawns.iter().position(|start| start.line == line);
-        light.map(Item::Light).or_else(|| start().map(Item::Spawn))
+        let model = || map.models.iter().position(|model| model.line == line);
+        let found = light.map(Item::Light).or_else(|| start().map(Item::Spawn));
+        found.or_else(|| model().map(Item::Model))
     }
 
     fn choose(&mut self, item: Item, map: &Map) {
@@ -444,6 +446,7 @@ impl Shown {
             Item::Shape { entity, line } => (Some(entity), Some(line), None),
             Item::Light(i) => (None, map.lights[i].line, None),
             Item::Spawn(i) => (None, map.spawns[i].line, None),
+            Item::Model(i) => (None, map.models[i].line, None),
             Item::World(kind) => (None, None, Some(kind)),
         };
         if let Item::World(kind) = item {

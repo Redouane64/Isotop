@@ -61,6 +61,11 @@ pub(crate) fn model(
     Ok(())
 }
 
+/// Whether a map can call a model so.
+pub fn is_model_name(name: &str) -> bool {
+    check_model_name(name).is_ok()
+}
+
 /// Folders and a file, such as `furniture/chair`.
 pub(crate) fn check_model_name(name: &str) -> Result<(), Mistake> {
     if name.len() > MAX_MODEL_NAME {

@@ -7,6 +7,7 @@
 mod editor;
 
 use editor::{Project, TOP, above, front, picture, save};
+use editor_api::ChosenModel;
 use game_client::session::Session;
 use game_shared::{TICKS_PER_SECOND, checksum};
 use game_start::local_server;
@@ -14,6 +15,7 @@ use glam::Vec3;
 use isotope_editor::window::Editor;
 use map_api::{Brush, Map};
 use map_text::{kind, parse};
+use modules::Registry;
 use net_memory::Network;
 use physics_api::Command;
 use platform_api::{App, Event, Key, MouseButton, Window};
@@ -137,7 +139,11 @@ struct Person {
 
 impl Person {
     fn new(project: &Project, folder: Option<&str>, map: &str) -> Self {
-        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        let registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        Self::with(registry, project, folder, map)
+    }
+
+    fn with(mut registry: Registry, project: &Project, folder: Option<&str>, map: &str) -> Self {
         let commands = isotope_editor::commands(&mut registry).unwrap();
         if pictures().is_none() {
             registry.slot::<Renderers>().0 = vec![Backend {
@@ -775,4 +781,60 @@ fn look_at(project: &Project, text: &str) {
     person.key(Key::Control, false);
     assert!(person.text() == text, "changed after undo");
     person.send([Event::CloseRequested]);
+}
+
+#[test]
+fn models_are_placed_by_clicks() {
+    let text = "isotope-map 1\nambient 90 90 90\nspawn at 4 2 0  facing 90\n\
+        box min 0 0 -1  max 8 8 0  texture tiles\nbox min 0 8 0  max 8 9 4  texture tiles\n";
+    let mut project = Project::with_map("place-models", text);
+    let folder = project.workspace.join("game/models");
+    fs::create_dir_all(&folder).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(folder.join("drum.glb"), drum).unwrap();
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    registry.slot::<ChosenModel>().set("drum");
+    let mut person = Person::with(registry, &project, Some("game"), "game/maps/test.map");
+    person.take("Model");
+    // In the 3D view.
+    let floor = [640.0, 590.0];
+    let start = Instant::now();
+    // A click does nothing until the model has been read, which happens beside the window.
+    while person.text() == text {
+        assert!(start.elapsed() < LATE, "{:?}", person.editor.refused());
+        person.click(floor);
+        person.wait();
+    }
+    person.has_changed = true;
+    let first = format!("{text}model drum  at 4 5.75 0\n");
+    assert_eq!(person.text(), first);
+    let clicks = [
+        // Its radius away from the wall.
+        ([640.0, 300.0], "model drum  at 4 7.698 2.25"),
+        // On top of the first one.
+        ([640.0, 470.0], "model drum  at 4 5.5 0.89"),
+    ];
+    let place = |person: &mut Person, at, expected| {
+        let line = person.added(|person| person.click(at));
+        if let Some(folder) = pictures() {
+            let file = format!("{folder}/models-{line}.png");
+            save(&picture(&mut person.editor), &file);
+        }
+        assert_eq!(person.text().lines().nth(line - 1), Some(expected));
+    };
+    for (at, expected) in clicks {
+        place(&mut person, at, expected);
+    }
+    person.click_on("Turn left");
+    person.click_on("View");
+    person.click_on("2D views");
+    // As high as the last one, and then as deep.
+    let seen = above([-1.0, 0.0], true);
+    place(&mut person, seen, "model drum  at 2.5 4.75 0.89  turn 45");
+    let seen = front([-1.0, 0.0]);
+    place(&mut person, seen, "model drum  at 2.75 4.75 1.75  turn 45");
+
+    let which = serde_json::json!({ "folder": "game", "map": "maps/test.map" });
+    (0..5).for_each(|_| drop(project.run("undo-map", which.clone())));
+    assert_eq!(project.map(), text);
 }

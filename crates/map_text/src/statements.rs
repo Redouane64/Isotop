@@ -699,6 +699,7 @@ fn model() -> Vec<Setting> {
             Group::Look,
             "Its file, without the folder models and the ending: `furniture/chair` is `models/furniture/chair.glb`.",
         )
+        .means(Meaning::Model)
         .required(),
         place("at", [0.0; 3], "Where the origin of the model goes.").required(),
     ];

@@ -127,7 +127,8 @@ impl Look {
 /// around the start don't count.
 fn way(map: &Map, start: Vec3, way: Vec3) -> f32 {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-    let hits = map.brushes.iter().chain(moving);
+    let models = map.models.iter().flat_map(|model| &model.brushes);
+    let hits = map.brushes.iter().chain(moving).chain(models);
     let hits = hits.filter_map(|brush| brush.hit(start, way));
     let first = hits.map(|(share, _)| share).fold(1.0, f32::min);
     (first - 0.2 / way.length()).max(0.0)

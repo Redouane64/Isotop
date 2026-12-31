@@ -504,7 +504,7 @@ Says what a property stands for, so that people can choose it in a better way th
 | Input | Value | Description |
 | --- | --- | --- |
 | `property` | text | The name of one that `property` has added |
-| `meaning` | text | For a text: `material`, `sound` or `music`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
+| `meaning` | text | For a text: `material`, `sound`, `music` or `model`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
 
 ```luau
 property("way", vector.create(0, 0, 2), "Where it goes")

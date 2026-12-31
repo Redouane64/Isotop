@@ -393,6 +393,10 @@ model drum at 0 -3 0  turn 90  solid box  entity hall
         );
         assert!(hit.get("material").is_none() && hit.get("side").is_none());
     }
+    // Players bump into its corner, but nobody sees anything there.
+    let beside = [-0.98 * max[0], -3.0 - 0.98 * max[1], 5.0];
+    let past = find(json!({ "from": beside, "direction": [0, 0, -1] }));
+    assert_eq!(lines(&json!({ "things": past["hits"] })), [3], "{past}");
     let inside = find(json!({ "at": [0, -3, high] }));
     assert_eq!(inside["contains"][0]["line"], 8, "{inside}");
     assert_eq!(inside["contains"].as_array().unwrap().len(), 1);

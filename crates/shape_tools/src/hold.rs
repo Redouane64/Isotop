@@ -13,7 +13,7 @@ use crate::line::{ShapeLine, number};
 use crate::pull::{Pull, pulls};
 use editor_api::{Gizmo, GizmoKind, Motion, Mouse, Open, Part};
 use glam::{Quat, Vec3};
-use map_api::Map;
+use map_api::{Map, PlacedModel};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// In degrees.
@@ -46,6 +46,8 @@ impl Default for Settings {
 pub struct Things {
     /// The folder, the map and its version.
     of: [String; 3],
+    /// Of each selected model. Another file can change it while the map stays the same.
+    models: Vec<(Vec3, Vec3)>,
     settings: Settings,
     /// The lines that are selected.
     pub lines: BTreeSet<usize>,
@@ -110,6 +112,7 @@ impl Things {
         });
         let (size, is_box) = size_along(open, map, &lines, &all, axes);
         Some(Self {
+            models: sizes(map, &all).collect(),
             of: [open.folder, open.map_name, open.revision].map(String::from),
             label: label(open, map, &lines, size),
             has_own_axes: self::axes(&lines, open.text, Axes::Own) != Vec3::AXES,
@@ -130,7 +133,13 @@ impl Things {
     pub fn are(&self, open: &Open, lines: &BTreeSet<usize>, settings: Settings) -> bool {
         self.of == [open.folder, open.map_name, open.revision]
             && (&self.lines, self.settings) == (lines, settings)
+            && (open.map).is_some_and(|map| sizes(map, &self.all).eq(self.models.iter().copied()))
     }
+}
+
+fn sizes(map: &Map, lines: &BTreeSet<usize>) -> impl Iterator<Item = (Vec3, Vec3)> {
+    let is_one = |model: &&PlacedModel| model.line.is_some_and(|line| lines.contains(&line));
+    map.models.iter().filter(is_one).map(PlacedModel::bounds)
 }
 
 impl Settings {
@@ -325,6 +334,11 @@ fn label(open: &Open, map: &Map, lines: &BTreeSet<usize>, size: Vec3) -> String 
             format!("{} {name}", entity.type_name).trim_end().into()
         }
         (_, "spawn") => "player start".into(),
+        (_, "model") => {
+            let model = map.models.iter().find(|model| model.line == Some(line));
+            let name = model.map_or("", |model| &model.name);
+            format!("model {name}").trim_end().into()
+        }
         (_, kind) => String::from(kind),
     };
     let mut first = name.chars();

@@ -5,7 +5,7 @@ use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
 use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
 use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, new_name};
 use glam::Vec3;
-use map_api::{Brush, MAX_COORDINATE, Map};
+use map_api::{Brush, MAX_COORDINATE, Map, PlacedModel, Reach, Solid};
 use serde_json::json;
 use world::{EntityType, Value};
 
@@ -19,8 +19,8 @@ const OFF_SURFACE: f32 = 0.25;
 /// How high a light hangs if it is placed from above.
 const OFF_GROUND: f32 = 2.0;
 /// From the middle of the cross to its ends.
-const CROSS: f32 = 0.3;
-const COLOR: Color32 = Color32::WHITE;
+pub const CROSS: f32 = 0.3;
+pub const COLOR: Color32 = Color32::WHITE;
 
 /// What people can place.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,22 +58,24 @@ pub struct Place {
 }
 
 /// What it remembers of a map.
-struct Here {
+pub struct Here {
     folder: String,
     map: String,
     /// The last place. A 2D view does not show one of its coordinates, so what is
     /// placed there gets that from here.
-    last: Vec3,
+    pub last: Vec3,
     /// Where the pointer is. In the 3D view, there may be nothing below it.
-    pointer: Option<Spot>,
+    pub pointer: Option<Spot>,
 }
 
 /// Where something new goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Spot {
-    at: Vec3,
+pub struct Spot {
+    pub at: Vec3,
     /// The way out of the surface there, along the axis that is closest to it.
-    out: Vec3,
+    pub out: Vec3,
+    /// The same, exactly.
+    pub normal: Vec3,
     seen: Seen,
 }
 
@@ -125,12 +127,7 @@ impl Tool for Place {
             return;
         };
         if !self.here.as_ref().is_some_and(|here| here.is_in(open)) {
-            self.here = Some(Here {
-                folder: open.folder.into(),
-                map: open.map_name.into(),
-                last: map.spawns.first().map_or(Vec3::ZERO, |s| s.position),
-                pointer: None,
-            });
+            self.here = Some(Here::new(open, map));
         }
         let Some(here) = &mut self.here else {
             return;
@@ -218,7 +215,16 @@ impl Tool for Place {
 }
 
 impl Here {
-    fn is_in(&self, open: &Open) -> bool {
+    pub fn new(open: &Open, map: &Map) -> Self {
+        Self {
+            folder: open.folder.into(),
+            map: open.map_name.into(),
+            last: map.spawns.first().map_or(Vec3::ZERO, |s| s.position),
+            pointer: None,
+        }
+    }
+
+    pub fn is_in(&self, open: &Open) -> bool {
         self.folder == open.folder && self.map == open.map_name
     }
 }
@@ -262,11 +268,18 @@ fn has_area(entity_type: &EntityType) -> bool {
 }
 
 /// `last` has the coordinate that a 2D view does not show.
-fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
+pub fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
     match *at {
         At::Ray { from, direction } => {
             let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-            surface(map.brushes.iter().chain(moving), from, direction)
+            let boxes: Vec<_> = map.models.iter().filter_map(around).collect();
+            let models = map
+                .models
+                .iter()
+                .flat_map(|model| &model.brushes)
+                .chain(&boxes);
+            let all = map.brushes.iter().chain(moving).chain(models);
+            surface(all, from, direction)
         }
         At::Flat { point, along } => {
             let mut at = snap(point);
@@ -274,6 +287,7 @@ fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
             Some(Spot {
                 at,
                 out: Vec3::Z,
+                normal: Vec3::Z,
                 seen: match along {
                     2 => Seen::FromAbove,
                     _ => Seen::FromSide,
@@ -281,6 +295,21 @@ fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
             })
         }
     }
+}
+
+/// The box around a model that players walk through, which has no other shape. People see
+/// it all the same, and put things on it.
+fn around(model: &PlacedModel) -> Option<Brush> {
+    let shape = model.shape.as_ref()?;
+    if model.solid != Solid::None {
+        return None;
+    }
+    let solid = Solid::Box;
+    let model = PlacedModel {
+        solid,
+        ..model.clone()
+    };
+    Reach::of([shape.min, shape.max])?.place(&model)
 }
 
 fn snap(p: Vec3) -> Vec3 {
@@ -305,6 +334,7 @@ fn surface<'a>(
     Some(Spot {
         at,
         out: Vec3::AXES[axis] * normal[axis].signum(),
+        normal,
         seen: Seen::OnSurface,
     })
 }
@@ -325,12 +355,18 @@ fn area(spot: &Spot) -> (Vec3, Vec3) {
 }
 
 /// Behind the last statement that says where it is.
-fn end(map: &Map) -> usize {
+pub fn end(map: &Map) -> usize {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     let shapes = map.brushes.iter().chain(moving).map(|shape| shape.line);
     let spawns = map.spawns.iter().map(|spawn| spawn.line);
     let entities = map.entities.iter().map(|entity| entity.line);
-    let last = shapes.chain(spawns).chain(entities).flatten().max();
+    let models = map.models.iter().map(|model| model.line);
+    let last = shapes
+        .chain(spawns)
+        .chain(entities)
+        .chain(models)
+        .flatten()
+        .max();
     last.unwrap_or(1) + 1
 }
 
@@ -356,7 +392,7 @@ fn entity_line(type_name: &str, spot: &Spot, open: &Open, map: &Map) -> String {
 }
 
 /// To the millimetre, without -0.
-fn numbers(p: Vec3) -> String {
+pub fn numbers(p: Vec3) -> String {
     let [x, y, z] = p.to_array().map(|n| (n * 1000.0).round() / 1000.0 + 0.0);
     format!("{x} {y} {z}")
 }
