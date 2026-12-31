@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
+use world::EntityTypes;
 
 pub enum News {
     /// It has no mistake that stops it.
@@ -22,6 +23,8 @@ pub enum News {
         map: Arc<Map>,
         /// The first shape on one of the new lines.
         changed: Option<Bounds>,
+        /// What its entities can be, also those of scripts.
+        types: Arc<EntityTypes>,
         /// Scripts that were left out.
         mistakes: Vec<String>,
     },
@@ -99,6 +102,7 @@ fn prepare(
     let Loaded {
         map,
         assets,
+        entity_types,
         mistakes,
         ..
     } = loaded;
@@ -107,6 +111,7 @@ fn prepare(
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
         map: map.clone(),
+        types: Arc::new(entity_types),
     });
     for quality in [Quality::Preview, Quality::Full] {
         let Settings { quality: light, .. } = quality.into();

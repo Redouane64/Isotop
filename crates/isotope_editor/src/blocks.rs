@@ -113,7 +113,7 @@ struct Property {
 }
 
 /// As a map writes it.
-fn written(value: &Value) -> String {
+pub fn written(value: &Value) -> String {
     match value {
         Value::Bool(value) => value.to_string(),
         Value::Number(value) => value.to_string(),

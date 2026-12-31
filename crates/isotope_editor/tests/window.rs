@@ -85,6 +85,10 @@ impl Project {
         fs::read_to_string(self.workspace.join("game/maps/test.map")).unwrap()
     }
 
+    fn write_map(&self, text: &str) {
+        fs::write(self.workspace.join("game/maps/test.map"), text).unwrap();
+    }
+
     /// As an agent would, from outside the window.
     fn add(&mut self, line: &str) {
         let map = json!({ "folder": "game", "map": "maps/test.map" });
@@ -891,6 +895,275 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
     }
     assert_ne!(pictures[0].rgba, pictures[1].rgba);
     assert_eq!(pictures[0].rgba, pictures[2].rgba);
+}
+
+/// The rows of the list of entities.
+fn select(at: u32, row: u32) -> Vec<(u32, Event)> {
+    click(at, 40.0, 198.0 + 26.0 * row as f32, MouseButton::Left)
+}
+
+/// Replaces what is in a field.
+fn write(at: u32, [x, y]: [f32; 2], text: &'static str) -> Vec<(u32, Event)> {
+    let mut events = click(at, x, y, MouseButton::Left);
+    events.extend([
+        (at + 3, key(Key::Control, true)),
+        (at + 3, Event::Shortcut('A')),
+        (at + 3, key(Key::Control, false)),
+    ]);
+    events.extend(text.chars().map(|c| (at + 4, Event::Typed(c))));
+    events
+}
+
+fn press(at: u32, wanted: Key) -> Vec<(u32, Event)> {
+    vec![(at, key(wanted, true)), (at, key(wanted, false))]
+}
+
+/// Of a door, in the panel with its properties.
+const MOVE_Z: [f32; 2] = [205.0, 483.0];
+const SPEED: [f32; 2] = [150.0, 509.0];
+const TOUCH: [f32; 2] = [15.0, 583.0];
+const PANEL: [usize; 4] = [0, 375, 230, 665];
+const RED: [u8; 3] = [255, 0, 0];
+
+fn keep(pictures: &[Image], name: &str) {
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/{name}-{i}.png"));
+        }
+    }
+}
+
+#[test]
+fn a_property_is_changed_in_its_line() {
+    let mut project = Project::new("properties");
+    let door = |rest: &str| {
+        format!(
+            "isotope-map 1\nentity  door name hall   {rest}  # \"the\" #1\nspawn at 1 1 0\nbox min 0 0 -1  max 9 9 0  texture wall\n"
+        )
+    };
+    let first = door("move \"0 0 2\"");
+    let file = project.workspace.join("game/maps/test.map");
+    fs::write(&file, &first).unwrap();
+    let mut events = select(5, 0);
+    // The whole time until Enter, the map stays as it is.
+    events.extend(write(15, SPEED, "3.5"));
+    events.extend(press(25, Key::Enter));
+    events.extend(write(30, MOVE_Z, "4"));
+    events.extend(press(38, Key::Enter));
+    events.extend(click(45, TOUCH[0], TOUCH[1], MouseButton::Left));
+    // Back to the defaults.
+    events.extend(write(55, SPEED, "2.0"));
+    events.extend(press(63, Key::Enter));
+    events.extend(click(70, TOUCH[0], TOUCH[1], MouseButton::Left));
+    // Not a number, and then Escape.
+    events.extend(write(80, SPEED, "fast"));
+    events.extend(press(90, Key::Enter));
+    events.extend(click(100, SPEED[0], SPEED[1], MouseButton::Left));
+    events.extend(press(104, Key::Escape));
+    let mut pictures = Vec::new();
+    project.open(120, events, |project, frame, editor| {
+        if [20, 29, 99, 119].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        let expected = match frame {
+            24 => first.clone(),
+            29 => door("move \"0 0 2\"  speed 3.5"),
+            44 => door("move \"0 0 4\"  speed 3.5"),
+            54 => door("move \"0 0 4\"  speed 3.5  touch true"),
+            69 => door("move \"0 0 4\"  touch true"),
+            79 | 99 | 119 => door("move \"0 0 4\""),
+            _ => return,
+        };
+        assert_eq!(project.map(), expected, "frame {frame}");
+    });
+    keep(&pictures, "properties");
+    let red = |i: usize| count(&pictures[i], PANEL, RED);
+    assert_eq!((red(1), red(3)), (0, 0));
+    assert!(red(2) > 20);
+    // Each change can be taken back.
+    let which = json!({ "folder": "game", "map": "maps/test.map" });
+    for left in (0..5).rev() {
+        assert_eq!(project.run("undo-map", which.clone())["can_undo"], left);
+    }
+    assert_eq!(project.map(), first);
+}
+
+#[test]
+fn a_number_is_dragged_in_one_change() {
+    let mut project = Project::new("dragged");
+    let left = |pressed| Event::MouseButton {
+        button: MouseButton::Left,
+        pressed,
+    };
+    let mut events = select(5, 0);
+    let at = |x: f32| Event::PointerMoved { x, y: SPEED[1] };
+    events.extend([(15, at(20.0)), (16, left(true))]);
+    events.extend((1..=20).map(|i| (16 + i, at(20.0 + 2.0 * i as f32))));
+    events.push((40, left(false)));
+    let mut pictures = Vec::new();
+    project.open(60, events, |project, frame, editor| {
+        if [14, 39].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        let speed = if frame < 41 { "" } else { "  speed 3" };
+        let door = format!("\nentity door  name hall  move \"0 0 2\"{speed}\n");
+        assert!(project.map().contains(&door), "{frame}: {}", project.map());
+    });
+    keep(&pictures, "dragged");
+    assert_ne!(pictures[0].rgba, pictures[1].rgba);
+    let which = json!({ "folder": "game", "map": "maps/test.map" });
+    assert_eq!(project.run("undo-map", which)["can_undo"], 0);
+}
+
+#[test]
+fn an_agent_and_a_person_change_the_map_at_once() {
+    let mut project = Project::new("at-once");
+    // With and without time for the window to notice.
+    for noticed in [20, 1] {
+        project.write_map(MAP);
+        let mut events = select(5, 0);
+        events.extend(write(15, SPEED, "3"));
+        events.extend(press(22 + noticed, Key::Enter));
+        project.open(60, events, |project, frame, _| {
+            if frame == 21 {
+                let text = project.map();
+                let text = text.replace("spawn", "entity stop  name far\nspawn");
+                project.write_map(&text.replace("name hall", "name hall  wait 9"));
+            }
+        });
+        let map = project.map();
+        assert!(map.contains("entity stop  name far\nspawn"), "{map}");
+        let door = "\nentity door  name hall  wait 9  move \"0 0 2\"  speed 3\n";
+        assert!(map.contains(door), "{map}");
+
+        // Both change the same thing. Whoever comes second has to insist.
+        project.write_map(MAP);
+        let mut events = select(5, 0);
+        events.extend(write(15, SPEED, "3"));
+        events.extend(press(22 + noticed, Key::Enter));
+        events.extend(click(60, SPEED[0], SPEED[1], MouseButton::Left));
+        events.extend(press(65, Key::Enter));
+        let mut pictures = Vec::new();
+        project.open(80, events, |project, frame, editor| {
+            if frame == 21 {
+                let text = project.map();
+                project.write_map(&text.replace("name hall ", "name hall  speed 8 "));
+            }
+            if [21, 59, 79].contains(&frame) {
+                pictures.push(picture(editor));
+            }
+            let speed = if frame < 66 { 8 } else { 3 };
+            let speed = project.map().contains(&format!("speed {speed}"));
+            assert!(speed || frame < 21, "{frame}: {}", project.map());
+        });
+        keep(&pictures, &format!("same-{noticed}"));
+        let red = |i: usize| count(&pictures[i], PANEL, RED);
+        assert_eq!((red(0), red(2)), (0, 0));
+        assert!(red(1) > 20);
+
+        // The entity is gone, so the window says what it could not write.
+        project.write_map(MAP);
+        let mut events = select(5, 0);
+        events.extend(write(15, SPEED, "3"));
+        events.extend(press(22 + noticed, Key::Enter));
+        let without = MAP.split("entity").next().unwrap();
+        let mut pictures = Vec::new();
+        project.open(60, events, |project, frame, editor| {
+            if frame == 21 {
+                project.write_map(without);
+            }
+            if [20, 59].contains(&frame) {
+                pictures.push(picture(editor));
+            }
+        });
+        keep(&pictures, &format!("gone-{noticed}"));
+        assert_eq!(project.map(), without);
+        let bottom = [0, 600, 1280, 720];
+        assert_eq!(count(&pictures[0], bottom, RED), 0);
+        assert!(count(&pictures[1], bottom, RED) > 20);
+    }
+}
+
+#[test]
+fn what_someone_wrote_counts_when_they_go_elsewhere() {
+    let mut project = Project::new("elsewhere");
+    let with_speed = MAP.replace("0 0 2\"\n", "0 0 2\"  speed 3\n");
+    let other = "entity stop  name far\n";
+    for (test, away) in [
+        ("entity", select(30, 1)),
+        ("window", vec![(30, Event::CloseRequested)]),
+        // Undo takes back what someone sees, not something before it.
+        ("undo", click(30, 30.0, 14.0, MouseButton::Left)),
+        // Closes the panel, also for the next window.
+        ("panels", click(30, 81.0, 362.0, MouseButton::Left)),
+    ] {
+        project.write_map(&format!("{MAP}{other}"));
+        let mut events = select(5, 0);
+        events.extend(write(15, SPEED, "3"));
+        events.extend(away);
+        project.open(50, events, |_, _, _| {});
+        let expected = if test == "undo" { MAP } else { &with_speed };
+        assert_eq!(project.map(), format!("{expected}{other}"), "{test}");
+    }
+}
+
+#[test]
+fn links_are_chosen_from_a_list() {
+    let mut project = Project::new("links");
+    project.add("entity relay  name both  target \"hall gone\"");
+    let target = [87.0, 461.0];
+    let mut events = select(5, 1);
+    events.extend(click(15, target[0], target[1], MouseButton::Left));
+    // Both, gone and hall.
+    events.extend(click(25, target[0] - 20.0, 488.0, MouseButton::Left));
+    events.extend(click(35, target[0] - 20.0, 510.0, MouseButton::Left));
+    let mut pictures = Vec::new();
+    project.open(60, events, |project, frame, editor| {
+        if [14, 24, 34, 59].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        let target = match frame {
+            0..25 => "\"hall gone\"",
+            34 => "\"hall gone both\"",
+            59 => "\"hall both\"",
+            _ => return,
+        };
+        let line = format!("\nentity relay  name both  target {target}\n");
+        assert!(project.map().contains(&line), "{frame}: {}", project.map());
+    });
+    keep(&pictures, "links");
+    let red = |i: usize| count(&pictures[i], PANEL, RED);
+    assert!(red(0) > 20);
+    assert_eq!(red(3), 0);
+}
+
+#[test]
+fn a_new_type_from_a_script_appears_in_the_open_window() {
+    let mut project = Project::new("script");
+    project.add("entity pillar  height 3");
+    let script = project.workspace.join("game/scripts/pillar.luau");
+    let about = "entity_type(\"pillar\", \"Sinks into the floor\")\n";
+    let height = "property(\"height\", 2, \"How far, in metres\")\n";
+    fs::create_dir_all(script.parent().unwrap()).unwrap();
+    let mut events = select(5, 1);
+    events.extend(write(30, [150.0, 461.0], "2"));
+    events.extend(press(40, Key::Enter));
+    let mut pictures = Vec::new();
+    project.open(80, events, |project, frame, editor| {
+        match frame {
+            15 => fs::write(&script, format!("{about}{height}")).unwrap(),
+            60 => fs::write(&script, about).unwrap(),
+            _ => {}
+        }
+        if [14, 29, 59, 79].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+        // It goes, because it is the default that the script says.
+        let is_there = project.map().contains("entity pillar  height 3\n");
+        assert_eq!(is_there, frame < 41, "{frame}: {}", project.map());
+    });
+    keep(&pictures, "script");
+    assert_ne!(pictures[2].rgba, pictures[3].rgba);
 }
 
 /// Counts what is not destroyed yet.

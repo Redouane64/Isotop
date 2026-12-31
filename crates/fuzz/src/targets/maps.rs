@@ -136,9 +136,31 @@ pub const TEXT: Target = Target {
             return false;
         };
         check_map(&map);
+        check_edits(input, &map);
         true
     },
 };
+
+/// An entity gets another value for one of its properties, and only for that.
+fn check_edits(file: &[u8], map: &Map) {
+    let lines: Vec<&str> = std::str::from_utf8(file).unwrap().lines().collect();
+    for entity in map.entities.iter().take(4) {
+        let line = lines[entity.line.unwrap() - 1];
+        for (i, (name, _)) in entity.properties.iter().enumerate().take(4) {
+            for value in [Some("say \"#1\" \\"), None] {
+                let line = map_text::with_property(line, name, value).unwrap();
+                let file = format!("isotope-map 1\nspawn at 0 0 0\n{line}");
+                let new = map_text::parse(file.as_bytes()).unwrap();
+                let mut expected = entity.properties.clone();
+                match value {
+                    Some(value) => expected[i].1 = value.into(),
+                    None => drop(expected.remove(i)),
+                }
+                assert_eq!(new.entities[0].properties, expected);
+            }
+        }
+    }
+}
 
 pub const BUILD: Target = Target {
     name: "map_build",
