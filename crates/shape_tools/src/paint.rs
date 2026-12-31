@@ -46,8 +46,8 @@ impl PaintTool {
 
     /// The side that a click paints. None for the whole shape, also of those whose
     /// sides can't have a texture of their own.
-    fn side(&self, hit: &Hit) -> Option<&'static str> {
-        hit.face.side.filter(|_| !self.is_whole)
+    fn side<'a>(&self, hit: &Hit<'a>) -> Option<&'a str> {
+        hit.face.side.as_deref().filter(|_| !self.is_whole)
     }
 
     /// Paints what is under the pointer, or with Shift only takes over its texture.

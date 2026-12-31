@@ -88,6 +88,13 @@ mod tests {
             "box min 1 0 0 max 4 4 4 texture a on +x b on +z c",
         ];
         assert_eq!(parts, expected);
+        let text = "box min 0 0 0 max 4 4 4 tile-on +x 3 texture a shift-on -x 0.5 0 # d";
+        let parts = cut(&ShapeLine::new(text).unwrap(), 0, 1.0).unwrap();
+        let expected = [
+            "box min 0 0 0 max 1 4 4 texture a shift-on -x 0.5 0 # d",
+            "box min 1 0 0 max 4 4 4 tile-on +x 3 texture a",
+        ];
+        assert_eq!(parts, expected);
         // The wall at the left, seen from inside.
         let walls = hollowed(&shape, 1.0).unwrap();
         assert_eq!(walls[4], "box min 0 1 1 max 1 3 3 texture a");

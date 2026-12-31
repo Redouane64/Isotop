@@ -264,7 +264,7 @@ mod tests {
                 reach: 0.1,
                 has_shift: false,
             };
-            assert_eq!(hits(&map, &mouse)[0].face.side, Some(side));
+            assert_eq!(hits(&map, &mouse)[0].face.side.as_deref(), Some(side));
         }
     }
 }

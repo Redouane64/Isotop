@@ -82,13 +82,19 @@ impl ShapeLine<'_> {
     fn with_other_directions(&self, to_left: bool) -> Option<Vec<Edit>> {
         let next = |way: &str| {
             const WAYS: [&str; 4] = ["+x", "+y", "-x", "-y"];
+            if let [x, y, z] = way.split(',').collect::<Vec<_>>()[..] {
+                return Some(match to_left {
+                    true => format!("{},{x},{z}", opposite(y)),
+                    false => format!("{y},{},{z}", opposite(x)),
+                });
+            }
             let i = WAYS.iter().position(|other| *other == way)?;
-            Some(WAYS[(if to_left { i + 1 } else { i + 3 }) % 4])
+            Some(WAYS[(if to_left { i + 1 } else { i + 3 }) % 4].into())
         };
         let mut edits = self.with_side_names(next);
         for name in ["rises", "drops"] {
             if let Some(way) = self.value(name) {
-                edits.extend(self.set(name, next(way)?));
+                edits.extend(self.set(name, &next(way)?));
             }
         }
         let along = self.along();
@@ -111,6 +117,15 @@ impl ShapeLine<'_> {
             edits.extend(self.set("along", other));
         }
         Some(edits)
+    }
+}
+
+/// The same number with the other sign.
+fn opposite(number: &str) -> String {
+    match number.strip_prefix('-') {
+        Some(rest) => rest.into(),
+        None if number.parse() == Ok(0.0) => number.into(),
+        None => format!("-{}", number.trim_start_matches('+')),
     }
 }
 
@@ -225,6 +240,16 @@ mod tests {
                 "box min 0 0 0 max 1 1 1 texture a on +x b on -y c on +z d",
                 "box min 0 0 0 max 1 1 1 texture a on +y b on +x c on +z d",
                 "box min 0 0 0 max 1 1 1 texture a on -y b on -x c on +z d",
+            ),
+            (
+                "box min 0 0 0 max 1 1 1 texture a tile-on +x 3 shift-on -y 0 1 tile-on +z 4",
+                "box min 0 0 0 max 1 1 1 texture a tile-on +y 3 shift-on +x 0 1 tile-on +z 4",
+                "box min 0 0 0 max 1 1 1 texture a tile-on -y 3 shift-on -x 0 1 tile-on +z 4",
+            ),
+            (
+                "hull at 0 0 0 at 1 0 0 at 0 1 0 at 0 0 1 texture a on +1,.5,0 b tile-on -x 3",
+                "hull at 1 0 0 at 1 1 0 at 0 0 0 at 1 0 1 texture a on -.5,+1,0 b tile-on -y 3",
+                "hull at 0 1 0 at 0 0 0 at 1 1 0 at 0 1 1 texture a on .5,-1,0 b tile-on +y 3",
             ),
             // It stays on the grid, though its middle was not.
             (
