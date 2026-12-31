@@ -421,7 +421,7 @@ fn a_broken_map_leaves_the_last_good_one_in_view() {
     assert!(difference(before, broken) < 200);
     // The panel at the bottom grows by the message.
     assert_ne!(before.rgba, broken.rgba);
-    assert!(before.rgba == repaired.rgba);
+    assert_same(before, repaired);
 }
 
 #[test]
@@ -579,14 +579,14 @@ fn panels_stay_where_they_were_put() {
     let kept_on = fs::read_to_string(&file).unwrap();
     // The one from above fits into its place at first, which the warnings make smaller.
     let lower = |picture: Vec<u8>| picture[360 * 1280 * 4..].to_vec();
-    let again = lower(reopen(&kept_on, Vec::new(), "views-again"));
+    let again = lower(reopen(&kept_on, Vec::new(), "views-again").rgba);
     assert!(again != lower(start.rgba.clone()));
-    assert!(again == lower(four));
+    assert!(again == lower(four.rgba));
     let mut off = views(5);
     off.push((10, at(700.0, 500.0)));
-    assert!(reopen(&kept_on, off, "views-off") == start.rgba);
+    assert_same(&reopen(&kept_on, off, "views-off"), start);
     let kept_off = fs::read_to_string(&file).unwrap();
-    assert!(reopen(&kept_off, Vec::new(), "views-off-again") == start.rgba);
+    assert_same(&reopen(&kept_off, Vec::new(), "views-off-again"), start);
 
     // Closed with its cross, and opened with the menu again.
     let mut close = click(5, 51.0, 39.0, MouseButton::Left);
