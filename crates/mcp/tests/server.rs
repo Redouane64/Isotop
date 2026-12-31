@@ -3,7 +3,7 @@
 
 //! Talks to a real server over the network, as agents, web pages and attackers do.
 
-use commands::{Command, Commands, Context, Error, Picture, Pictures};
+use commands::{Command, Commands, Context, Error, Pictures};
 use mcp::{MAX_CONNECTIONS, Mcp, Question, Server};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -40,12 +40,9 @@ fn commands() -> Commands {
         Command::read_only("echo", "Returns its input.", |_, input: Text| Ok(input)),
         Command::read_only("length", "Counts.", |_, input: Text| Ok(input.text.len())),
         Command::changes_project("draw", "Draws.", |context, input: Text| {
-            let pictures = context.get_mut::<Pictures>()?;
+            let pictures = context.get::<Pictures>()?;
             for name in input.text.split(' ') {
-                pictures.0.push(Picture {
-                    name: name.into(),
-                    png: format!("picture {name}").into(),
-                });
+                pictures.add(name.into(), format!("picture {name}").into());
             }
             Ok(input)
         }),

@@ -10,8 +10,6 @@ use platform_api::{Event, Key};
 use render_api::Image;
 use serde_json::json;
 
-const TWO_D: [f32; 2] = [1262.0, 14.0];
-const SELECT: [f32; 2] = [121.0, 40.0];
 /// The first row of the list of entities, and how far it is to the next.
 const ROW: [f32; 2] = [40.0, 219.0];
 const ROW_HEIGHT: f32 = 26.0;
@@ -31,7 +29,6 @@ const HEIGHT: [f32; 2] = [76.0, 488.0];
 const REMOVE_SUN: [f32; 2] = [38.0, 574.0];
 /// Of the sky.
 const TOP: [f32; 2] = [14.0, 533.0];
-const TEXTURE: [f32; 2] = [140.0, 582.0];
 
 fn row(i: u32) -> [f32; 2] {
     [ROW[0], ROW[1] + ROW_HEIGHT * i as f32]
@@ -51,8 +48,8 @@ fn above([x, y]: [f32; 2]) -> [f32; 2] {
 }
 
 fn select_lamp() -> Vec<(u32, Event)> {
-    let mut events = left(5, TWO_D);
-    events.extend(left(10, SELECT));
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(10, on("Select")));
     events.extend(left(20, above([0.0, 0.0])));
     events
 }
@@ -181,8 +178,8 @@ fn a_light_is_seen_before_the_map_changes() {
 #[test]
 fn the_sun_is_added_turned_and_removed() {
     let mut project = Project::with_map("sun", ROOM);
-    let mut events = left(5, TWO_D);
-    events.extend(left(10, row(1)));
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(13, row(1)));
     events.extend(hold(30, COMPASS, 80.0));
     events.extend(write(60, HEIGHT, "90"));
     events.extend(press(68, Key::Enter));
@@ -190,7 +187,7 @@ fn the_sun_is_added_turned_and_removed() {
     let mut pictures = Vec::new();
     let mut maps = Vec::new();
     project.open(100, events, |project, frame, editor| {
-        if [9, 29, 48, 59, 79, 99].contains(&frame) {
+        if [12, 29, 48, 59, 79, 99].contains(&frame) {
             pictures.push(picture(editor));
             maps.push(project.map());
         }
@@ -231,28 +228,20 @@ fn the_sky_gets_other_colors_and_a_picture() {
     let mut project = Project::with_map("sky", &text);
     let mut events = left(10, row(2));
     events.extend(left(20, TOP));
-    // The bottom of the window says why, and the map stays as it is.
-    events.extend(write(30, TEXTURE, "a#b"));
-    events.extend(press(42, Key::Enter));
-    events.extend(write(60, TEXTURE, "dunes"));
-    // Going elsewhere is as good as Enter.
-    events.extend(left(75, row(3)));
-    let mut refused = Vec::new();
-    project.open(95, events, |_, frame, editor| {
-        if [41, 59, 94].contains(&frame) {
-            refused.push(editor.refused().map(String::from));
-        }
+    events.extend(left(30, on("None")));
+    events.extend("dunes".chars().map(|c| (40, Event::Typed(c))));
+    events.extend(left(50, on("Use the name \"dunes\" anyway")));
+    events.extend(left(70, on("Clear")));
+    project.open(85, events, |_, frame, editor| {
+        assert_eq!(editor.refused(), None, "{frame}");
     });
-    assert_eq!(refused[0], None);
-    let why = refused[1].as_ref().expect("a reason");
-    assert!(why.contains("a#b"), "{why}");
-    assert_eq!(refused[2], None);
     let versions = undo_all(&mut project);
     let top = "sky  color 100 150 200  top 100 150 200 # mild";
     assert_eq!(changed(&versions[0], &versions[1]), top);
     let dunes = "sky  color 100 150 200  top 100 150 200  texture dunes # mild";
     assert_eq!(changed(&versions[1], &versions[2]), dunes);
-    assert_eq!(versions.len(), 3);
+    assert_eq!(changed(&versions[2], &versions[3]), top);
+    assert_eq!(versions.len(), 4);
 }
 
 #[test]

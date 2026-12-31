@@ -51,6 +51,7 @@ mod error;
 mod markdown;
 mod schema;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
@@ -214,9 +215,19 @@ pub struct Call<'a> {
 
 /// For the caller to look at. A caller that can show them puts an empty list in
 /// the [`Context`], and a command that makes pictures adds them there, in the
-/// order of its result.
+/// order of its result. Commands that change nothing can do that too.
 #[derive(Default)]
-pub struct Pictures(pub Vec<Picture>);
+pub struct Pictures(RefCell<Vec<Picture>>);
+
+impl Pictures {
+    pub fn add(&self, name: String, png: Vec<u8>) {
+        self.0.borrow_mut().push(Picture { name, png });
+    }
+
+    pub fn into_vec(self) -> Vec<Picture> {
+        self.0.into_inner()
+    }
+}
 
 pub struct Picture {
     /// The file, as the result names it.

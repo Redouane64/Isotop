@@ -18,6 +18,7 @@ mod pictures;
 mod play_menu;
 mod properties;
 mod question;
+mod seen;
 mod tool;
 mod views;
 
@@ -25,6 +26,7 @@ use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
+use crate::view::{Eyes, Wanted};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
@@ -49,6 +51,7 @@ use properties::Properties;
 use question::Asked;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
 use script_api::MAX_SOURCE_BYTES;
+use seen::Sees;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -206,6 +209,9 @@ struct Agents {
     news: Receiver<Result<(), Error>>,
     questions: Receiver<Question>,
     asked: Option<Asked>,
+    views: Receiver<Wanted>,
+    /// An agent waits to see the next frame.
+    wanted: Option<Wanted>,
 }
 
 impl Drop for Agents {
@@ -278,6 +284,7 @@ impl Opened {
 const FINAL_LIGHT: &str = "Preparing the final light";
 /// While someone still changes a light.
 const DRAFT: &str = "Showing what you change";
+const STOPPED: &str = "Stopped before the final light";
 const NO_AGENTS: &str = "Agents can't connect.";
 
 impl Editor {
@@ -681,6 +688,14 @@ impl Editor {
             agents.asked = Some(Asked::new(question));
             is_new = true;
         }
+        if agents.wanted.is_none()
+            && let Ok(wanted) = agents.views.try_recv()
+        {
+            agents.wanted = Some(wanted);
+            // The agent may just have changed the map.
+            self.checked_at = None;
+            is_new = true;
+        }
         match agents.news.try_recv() {
             Ok(Ok(())) => self.shown.agents = "Agents can connect. The terminal says how.",
             Ok(Err(error)) => {
@@ -701,12 +716,14 @@ impl Editor {
         let goes_on = Arc::new(AtomicBool::new(true));
         let (sender, news) = channel();
         let (asker, questions) = channel();
+        let (eyes, views) = channel();
         let going_on = goes_on.clone();
         let session = Session {
             project,
             workspace: self.shown.workspace.clone(),
             json: false,
             assemble: self.assemble,
+            window: Some(Eyes(eyes)),
         };
         let terminal = self.terminal;
         let work = move || {
@@ -725,6 +742,8 @@ impl Editor {
             news,
             questions,
             asked: None,
+            views,
+            wanted: None,
         });
         Ok(())
     }
@@ -851,7 +870,7 @@ impl Editor {
             Ask::StopLight => {
                 self.work = None;
                 self.shown.percent = None;
-                self.shown.preparing = Some("Stopped before the final light");
+                self.shown.preparing = Some(STOPPED);
             }
             Ask::Show2dViews(wanted) => self.docking.has_2d_views = wanted,
             Ask::ResetLayout => self.docking.reset(),
@@ -1000,6 +1019,8 @@ impl App for Editor {
         if self.look.is_on {
             self.look.fly(&self.held, passed);
         }
+        // One that comes from now on waits for the next frame, after a check of the map.
+        let wanted = self.agents.as_mut().and_then(|a| a.wanted.take());
         let is_new = self.catch_up(now)?;
         self.settles = std::mem::take(&mut self.is_outdated) || is_new;
         let Some(renderer) = &mut self.renderer else {
@@ -1012,7 +1033,8 @@ impl App for Editor {
         let (added, size) = (&mut self.added, self.size);
         let mut asked = self.agents.as_mut().and_then(|a| a.asked.as_mut());
         let camera = camera(look.eye, look.yaw, look.pitch);
-        let overlay = self.egui.show(renderer, size, scale, now, |ui| {
+        let (mut all_views, mut behind) = (egui::Rect::NOTHING, Vec::new());
+        self.egui.show(renderer, size, scale, now, |ui| {
             shown.pictures.upload(ui.ctx());
             if shown.project.is_none() {
                 return shown.start_page(ui, &mut asks);
@@ -1021,6 +1043,7 @@ impl App for Editor {
             let mut views = docking.has_2d_views.then_some(&mut *views);
             docking.show(ui, &mut |ui, pane| match pane {
                 Pane::Map => {
+                    all_views = ui.available_rect_before_wrap() * scale;
                     let rest =
                         shown.views(ui, views.as_deref_mut(), look, &camera, added, &mut asks);
                     *free = rest * scale;
@@ -1037,10 +1060,14 @@ impl App for Editor {
             if let Some(asked) = &mut asked {
                 asked.show(ui, now);
             }
+            if wanted.is_some() {
+                behind = ui_egui::behind_popups(ui.ctx());
+            }
         })?;
         if let Some(project) = &shown.project {
             shown.pictures.go_on(&shown.workspace, project)?;
         }
+        let overlay = self.egui.overlay();
         let area = self.docking.has_2d_views.then(|| {
             let egui::Rect { min, max } = self.free;
             [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
@@ -1053,7 +1080,7 @@ impl App for Editor {
         let scene = self.scene.as_ref();
         self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
         let draws = scene.map_or_else(Vec::new, |scene| scene.draws(Some(&view), &[], &[], now));
-        renderer.render(&Frame {
+        let frame = Frame {
             camera,
             fog: scene.and_then(|scene| scene.fog(camera.position)),
             area,
@@ -1061,7 +1088,35 @@ impl App for Editor {
             sky: scene.and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
-        })?;
+        };
+        if let Some(wanted) = wanted {
+            let (has_2d_views, free) = (self.docking.has_2d_views, self.free);
+            // The marks are as large as people see them, so this is in points.
+            let window = egui::vec2(self.size[0] as f32, self.size[1] as f32);
+            let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, window) / scale;
+            let (place, pointer) = (free / scale, self.pointer / scale);
+            let sees = Sees {
+                sight: Sight::new(&camera, if has_2d_views { place } else { whole }),
+                look: &self.look,
+                free: place,
+                pointer: Some(pointer).filter(|p| !self.look.is_on && place.contains(*p)),
+                has_2d_views,
+            };
+            let area = match wanted.with_2d_views {
+                true => all_views,
+                // Nothing is left if another panel hides the map.
+                false => free.intersect(all_views),
+            };
+            let overlay = &self.egui.overlay_of(behind);
+            let answer = self.shown.seen(&sees).and_then(|mut view| {
+                view.is_newest &= !self.has_failed;
+                let image = seen::picture(renderer, &Frame { overlay, ..frame }, area)?;
+                Ok((view, image))
+            });
+            // The agent may be gone.
+            let _ = wanted.answer.send(answer);
+        }
+        renderer.render(&frame)?;
         renderer.present()?;
         // Before a click elsewhere counts, such as on Undo.
         let refused = self.write_properties();

@@ -1593,6 +1593,7 @@ dependencies = [
  "assets",
  "audio_mixer",
  "audio_silent",
+ "base64",
  "camera_api",
  "cameras",
  "commands",

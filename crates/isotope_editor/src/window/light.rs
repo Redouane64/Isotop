@@ -7,6 +7,7 @@
 
 use super::follow::Work;
 use super::*;
+use editor_api::choose_material;
 use map_api::MAX_COORDINATE;
 use map_text::{kind, option, with_option};
 use std::ops::RangeInclusive;
@@ -321,7 +322,7 @@ fn direction([compass, height]: [f64; 2]) -> [f64; 3] {
     way.map(|n| (n * 1e4).round() / 1e4)
 }
 
-fn sky(ui: &mut egui::Ui, draft: &mut Draft) {
+fn sky(ui: &mut egui::Ui, draft: &mut Draft, open: &Open) {
     color_and_brightness(ui, draft);
     ui.weak("What players see of it:");
     for (name, hint) in [
@@ -348,19 +349,22 @@ fn sky(ui: &mut egui::Ui, draft: &mut Draft) {
             }
         });
     }
+    let mut name = draft.get("texture").unwrap_or_default().join(" ");
     ui.horizontal(|ui| {
-        let hint = "The name of a picture that goes around the horizon. Empty is none.";
-        ui.label("texture").on_hover_text(hint);
-        let mut text = draft.get("texture").unwrap_or_default().join(" ");
-        let field = TextEdit::singleline(&mut text).desired_width(f32::INFINITY);
-        if ui.add(field).on_hover_text(hint).changed() {
-            draft.set("texture", Some(text).filter(|text| !text.is_empty()));
+        let hint = "A picture that goes around the horizon";
+        ui.label("picture").on_hover_text(hint);
+        let hint = "Takes the picture away, so that only the colors are left";
+        if !name.is_empty() && ui.small_button("Clear").on_hover_text(hint).clicked() {
+            draft.set("texture", None);
         }
     });
+    if choose_material(ui, "sky-texture", open, &mut name) {
+        draft.set("texture", Some(name));
+    }
 }
 
 /// The line that counts, and what it says.
-fn find_world<'a>(text: &'a str, wanted: &str) -> Option<(usize, &'a str)> {
+pub fn find_world<'a>(text: &'a str, wanted: &str) -> Option<(usize, &'a str)> {
     let lines = text.lines().enumerate();
     let same = lines.filter(|(_, line)| kind(line) == Some(wanted));
     same.last().map(|(i, line)| (i + 1, line))
@@ -394,6 +398,15 @@ fn place_for_world(text: &str) -> usize {
 }
 
 impl Shown {
+    pub(super) fn line_of_world_light(&self) -> Option<usize> {
+        Some(find_world(&self.map_text, self.lights.world?)?.0)
+    }
+
+    pub(super) fn is_world_light(&self, line: usize) -> bool {
+        let is_there = |kind| find_world(&self.map_text, kind).is_some_and(|(at, _)| at == line);
+        WORLD.iter().any(|(kind, ..)| is_there(kind))
+    }
+
     /// The light that is selected. Returns whether there is one.
     pub(super) fn light(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(map) = self.map.clone() else {
@@ -428,16 +441,17 @@ impl Shown {
             return;
         };
         ui.weak(format!("line {line} of the map"));
-        self.lights
-            .edit(ui, (line, text), |ui, draft| match *wanted {
-                "sun" => sun(ui, draft),
-                "sky" => sky(ui, draft),
-                _ => {
-                    let hint = "Light that reaches everywhere, also into every shadow. A little is \
+        let mut lights = std::mem::take(&mut self.lights);
+        lights.edit(ui, (line, text), |ui, draft| match *wanted {
+            "sun" => sun(ui, draft),
+            "sky" => sky(ui, draft, &self.open()),
+            _ => {
+                let hint = "Light that reaches everywhere, also into every shadow. A little is \
                             enough.";
-                    color(ui, draft, "ambient", [0.0; 3], hint);
-                }
-            });
+                color(ui, draft, "ambient", [0.0; 3], hint);
+            }
+        });
+        self.lights = lights;
         ui.separator();
         let button = ui.button("Remove");
         let hint = "Takes it out of the map. You can add it again in the list of entities.";

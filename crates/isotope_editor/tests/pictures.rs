@@ -15,8 +15,6 @@ const PINK: [u8; 3] = [255, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
-const TWO_D: [f32; 2] = [1262.0, 14.0];
-const BOX: [f32; 2] = [67.0, 40.0];
 /// The button that shows what is chosen, behind the sizes of the grid.
 const CHOSEN: [f32; 2] = [820.0, 40.0];
 /// The first picture of its list, as far from the button as the list places it.
@@ -61,8 +59,8 @@ fn a_box_gets_a_texture_that_is_chosen_by_its_picture() {
         write_picture(&project, &format!("many-{i}.png"), GREEN);
     }
     write_picture(&project, "zebra.png", PINK);
-    let mut events = left(5, TWO_D);
-    events.extend(left(10, BOX));
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(10, on("Box")));
     events.extend(left(20, CHOSEN));
     events.extend(typed(35, "ZEB"));
     let [x, y] = FIRST;
@@ -108,8 +106,8 @@ fn a_broken_texture_is_marked() {
     let mut project = Project::new("broken");
     let textures = project.workspace.join("game/textures");
     fs::write(textures.join("aa-bad.png"), "not a picture").unwrap();
-    let mut events = left(5, TWO_D);
-    events.extend(left(10, BOX));
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(10, on("Box")));
     events.extend(left(20, CHOSEN));
     events.extend(typed(30, "aa-"));
     let [x, y] = FIRST;
