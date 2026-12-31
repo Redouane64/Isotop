@@ -63,8 +63,30 @@ struct OnSide {
     /// All of it, with the spaces before it.
     whole: Range<usize>,
     side: Range<usize>,
-    /// Only after `on`.
-    texture: Option<Range<usize>>,
+    own: Own,
+}
+
+/// Where that is written, after the side.
+enum Own {
+    Texture(Range<usize>),
+    Size(Range<usize>),
+    Shift([Range<usize>; 2]),
+}
+
+impl Own {
+    fn size(&self) -> Option<&Range<usize>> {
+        match self {
+            Self::Size(place) => Some(place),
+            _ => None,
+        }
+    }
+
+    fn shift(&self) -> Option<&[Range<usize>; 2]> {
+        match self {
+            Self::Shift(places) => Some(places),
+            _ => None,
+        }
+    }
 }
 
 /// Other text for a part of the line.
@@ -115,15 +137,14 @@ impl<'a> ShapeLine<'a> {
                         // Their names can be any word, also `min`.
                         "texture" => texture = words.next(),
                         "on" | "tile-on" | "shift-on" => {
-                            let (side, mut last) = (words.next()?, words.next()?);
-                            if other == "shift-on" {
-                                last = words.next()?;
-                            }
-                            sides.push(OnSide {
-                                whole: start..last.end,
-                                side,
-                                texture: (other == "on").then_some(last),
-                            });
+                            let (side, first) = (words.next()?, words.next()?);
+                            let own = match other {
+                                "on" => Own::Texture(first),
+                                "tile-on" => Own::Size(first),
+                                _ => Own::Shift([first, words.next()?]),
+                            };
+                            let whole = start..words.at;
+                            sides.push(OnSide { whole, side, own });
                         }
                         "entity" => {
                             let name = words.name();
@@ -310,10 +331,10 @@ impl<'a> ShapeLine<'a> {
             return None;
         }
         let old = self.texture.clone()?;
-        let painted = self
-            .sides
-            .iter()
-            .filter_map(|on| Some((on, on.texture.clone()?)));
+        let painted = self.sides.iter().filter_map(|on| match &on.own {
+            Own::Texture(place) => Some((on, place.clone())),
+            _ => None,
+        });
         let mut same =
             painted.filter(|(on, _)| side.is_none_or(|side| self.text[on.side.clone()] == *side));
         let mut edits = Vec::new();
@@ -422,6 +443,68 @@ impl<'a> ShapeLine<'a> {
         let changed = (0..2).filter(|&i| old.is_none_or(|old| old[i] != new[i]));
         let edits = changed.map(|i| (places[i].clone(), number(new[i])));
         self.replaced(edits.collect())
+    }
+
+    /// What this side has of its own.
+    fn own(&self, side: &str) -> impl DoubleEndedIterator<Item = &Own> {
+        let same = self.sides.iter();
+        let same = same.filter(move |on| self.text[on.side.clone()] == *side);
+        same.map(|on| &on.own)
+    }
+
+    /// The size of the texture on this side, if it has one of its own.
+    pub fn size_on(&self, side: &str) -> Option<f64> {
+        let place = self.own(side).rev().find_map(Own::size)?;
+        self.text[place.clone()].parse().ok()
+    }
+
+    /// The same for its shift.
+    pub fn shift_on(&self, side: &str) -> Option<[f64; 2]> {
+        let [u, v] = self.own(side).rev().find_map(Own::shift)?;
+        let read = |place: &Range<usize>| self.text[place.clone()].parse().ok();
+        Some([read(u)?, read(v)?])
+    }
+
+    /// Without words for it if it is the size of the whole shape.
+    pub fn with_size_on(&self, side: &str, new: f64) -> String {
+        let new = number(new);
+        if self.tiles().map(|tiles| tiles.map(number)) == Some([new.clone(), new.clone()]) {
+            return self.without(|on, own| on == side && own.size().is_some());
+        }
+        let old = self.own(side).rev().find_map(Own::size);
+        self.replaced(match old {
+            Some(place) => vec![(place.clone(), new)],
+            None => vec![(self.end..self.end, format!("  tile-on {side} {new}"))],
+        })
+    }
+
+    /// The same for its shift. What is as it was stays as it was written.
+    pub fn with_shift_on(&self, side: &str, new: [f64; 2]) -> String {
+        let [u, v] = new.map(number);
+        if self.shift().map(|shift| shift.map(number)) == Some([u.clone(), v.clone()]) {
+            return self.without(|on, own| on == side && own.shift().is_some());
+        }
+        let Some(places) = self.own(side).rev().find_map(Own::shift) else {
+            let words = format!("  shift-on {side} {u} {v}");
+            return self.replaced(vec![(self.end..self.end, words)]);
+        };
+        let old = self.shift_on(side);
+        let changed = (0..2).filter(|&i| old.is_none_or(|old| old[i] != new[i]));
+        let edits = changed.map(|i| (places[i].clone(), number(new[i])));
+        self.replaced(edits.collect())
+    }
+
+    /// Lets the texture lie on this side, or on all of them, as on the whole shape.
+    pub fn without_own_numbers(&self, side: Option<&str>) -> String {
+        self.without(|on, own| {
+            side.is_none_or(|side| on == side) && !matches!(own, Own::Texture(_))
+        })
+    }
+
+    fn without(&self, is_gone: impl Fn(&str, &Own) -> bool) -> String {
+        let gone = self.sides.iter();
+        let gone = gone.filter(|on| is_gone(&self.text[on.side.clone()], &on.own));
+        self.replaced(gone.map(|on| (on.whole.clone(), String::new())).collect())
     }
 
     /// Where the numbers of each `current` of water are written.
@@ -768,6 +851,72 @@ mod tests {
                 .with_shift(new);
             assert_eq!(shifted, format!("{BOX} {expected}"));
         }
+    }
+
+    #[test]
+    fn a_single_side_is_lined_up_in_its_own_words() {
+        const BOX: &str = "box min 0 0 0 max 1 1 1 texture tile-on";
+        let line = |words: &str| format!("{BOX}{words} # tile-on +x 9");
+        for (before, size, after) in [
+            ("", 3.0, "  tile-on +x 3"),
+            (
+                " on +x a tile-on -x 4",
+                3.0,
+                " on +x a tile-on -x 4  tile-on +x 3",
+            ),
+            // The last one counts.
+            (
+                " tile-on +x 1 tile-on +x 1.50 fit",
+                3.0,
+                " tile-on +x 1 tile-on +x 3 fit",
+            ),
+            // As the whole shape has it.
+            (
+                " tile-on +x 1 fit tile 3 tile-on +x 4 on +x b",
+                3.0,
+                " fit tile 3 on +x b",
+            ),
+            (" tile-on +x 1", 2.0, ""),
+            // Not as the whole shape has it.
+            (" tile 3 fit", 3.0, " tile 3 fit  tile-on +x 3"),
+            (" tile 3 tile-v 1", 3.0, " tile 3 tile-v 1  tile-on +x 3"),
+        ] {
+            let before = line(before);
+            let new = ShapeLine::new(&before).unwrap().with_size_on("+x", size);
+            assert_eq!(new, line(after));
+        }
+        for (before, shift, after) in [
+            (
+                " shift 0.5 1",
+                [0.5, 0.25],
+                " shift 0.5 1  shift-on +x 0.5 0.25",
+            ),
+            (" shift-on +x 0.50 1", [0.5, 0.25], " shift-on +x 0.50 0.25"),
+            (
+                " shift 0.5 1 shift-on +x 0 1 fit",
+                [0.5, 1.0],
+                " shift 0.5 1 fit",
+            ),
+            (
+                " shift-on +x 0 1 shift-on -x 0 1",
+                [0.0, 0.0],
+                " shift-on -x 0 1",
+            ),
+        ] {
+            let before = line(before);
+            let new = ShapeLine::new(&before).unwrap().with_shift_on("+x", shift);
+            assert_eq!(new, line(after));
+        }
+        let words = "tile-on +x 1  on +x b  shift-on +x 1 0  shift-on 1,0,1 1 0  tile-on -x 1";
+        let shape = format!("{BOX}  {words}");
+        let shape = ShapeLine::new(&shape).unwrap();
+        let one = format!("{BOX}  on +x b  shift-on 1,0,1 1 0  tile-on -x 1");
+        assert_eq!(shape.without_own_numbers(Some("+x")), one);
+        assert_eq!(shape.without_own_numbers(None), format!("{BOX}  on +x b"));
+        // Other paint leaves the numbers alone.
+        let painted = shape.painted(None, "c").unwrap();
+        let expected = format!("{BOX}  {words}").replace("texture tile-on", "texture c");
+        assert_eq!(painted, expected.replace("  on +x b", ""));
     }
 
     #[test]

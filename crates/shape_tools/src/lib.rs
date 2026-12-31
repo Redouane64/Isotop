@@ -65,6 +65,8 @@ impl Module for ShapeToolsModule {
 
 /// Of what the tools draw, like that of a selected entity.
 const COLOR: Color32 = Color32::from_rgb(255, 135, 50);
+/// Of what a click would choose instead.
+const PALE: Color32 = Color32::from_rgb(255, 225, 200);
 /// In metres.
 const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 
@@ -85,6 +87,9 @@ struct Shared {
     last: (Vec3, Vec3),
     /// The last one was selected last.
     selected: Vec<select::Selected>,
+    /// Where the side looks that was clicked to select its shape, if it can have
+    /// something of its own.
+    side: Option<Vec3>,
 }
 
 impl Default for Shared {
@@ -94,6 +99,7 @@ impl Default for Shared {
             texture: ChosenTexture::default(),
             last: (Vec3::ZERO, Vec3::ONE),
             selected: Vec::new(),
+            side: None,
         }
     }
 }

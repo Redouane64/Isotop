@@ -151,6 +151,7 @@ impl Shared {
         let lines = lines.into_iter();
         let selected = lines.map(|line| Selected::new(open, text.clone(), line));
         self.selected = selected.collect();
+        self.side = None;
     }
 
     /// Selects one more line, or no longer selects it.

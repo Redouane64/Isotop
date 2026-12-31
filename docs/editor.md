@@ -278,7 +278,7 @@ If the editor or the computer stops suddenly, there is nothing to save or repair
 
 ## Build with the mouse
 
-Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it away. Point at a tool, or at any other button, to read what it does. While a tool is chosen, the bottom of the window says what to do next, how large a new box gets, and why a click did nothing. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
+Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it away. Point at a tool, or at any other button, to read what it does. While a tool is chosen, the bottom of the window says what to do next, how large a new box gets, and why a click did nothing. While one is chosen, it gets the left mouse button in all four views, so move the 2D views with the right or middle one. Whatever would change is orange. With **Paint**, that is what the numbers belong to, and a pale outline shows what a click would paint. Each change is one step to undo. It touches only the line of the shape, and adds lines if one shape becomes several.
 
 | To | Do this |
 |---|---|
@@ -286,7 +286,7 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Choose its texture | Click the picture next to **Texture** and choose [another one](#choose-a-texture-by-its-picture) |
 | Paint a side | Choose **Paint** and a texture, and click the side in the 3D view. In a 2D view, it is the one that faces you. With **Whole shape**, all sides get the texture. |
 | Take over a texture | With **Paint**, hold Shift and click a side that has it |
-| Line up a texture | With **Paint**, click the shape, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. **Fit** stretches the texture over each side once. |
+| Line up a texture | With **Paint**, click the side, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. [They belong to this side](#line-up-a-texture), or with **Whole shape** to all of them. |
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner |
@@ -303,8 +303,6 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 
 Sides of a `box`, `wedge` or `hull` can have [textures of their own](maps.md#textures-of-single-sides). Other shapes are always painted as a whole. **Select same** looks only at the texture of the whole shape, not at those of single sides.
 
-**Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own, except where the text has a [`tile-on` or `shift-on`](maps.md#textures-of-single-sides). While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
-
 All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 
 A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
@@ -312,6 +310,17 @@ A change that would break the map is refused, such as taking away the floor unde
 Turning swaps the numbers of a shape where that gives the same shape. Its middle can then move by up to half a step, so that a shape on the grid stays there. Only something like a pillar with six sides gets a `turn`, and so can't be resized afterwards. Textures stay in line with the walls around them, and don't turn with a shape unless it has a `turn`.
 
 Only boxes without `turn`, `pitch` or `roll` can become hollow. The parts keep the texture and the entity of the box, and `fit` stretches the texture over each part. A comment stays in the first line, and a copy has none.
+
+### Line up a texture
+
+**Size** is in metres, and **Shift** counts in copies of the texture, across and down. In front of them stands what they belong to:
+
+- **Side +x**, or another side: only the side that you clicked last, which is orange. They are its [`tile-on` and `shift-on`](maps.md#textures-of-single-sides) in the map. A side that has none shows the numbers of the shape, until you change them. **Same as shape** takes its own ones away again.
+- **All sides**: the whole shape, so `tile` and `shift`. This is so while **Whole shape** is on, for shapes that can't have single sides, and until you click a side. Sides with a size or a shift of their own keep that. **Same on all sides** takes it away from all of them.
+
+**Fit** always counts for the whole shape. It stretches the texture over each side exactly once, except those with a size of their own. The size of a side that fits is shown as **fits**: change it, and only this side no longer fits. For all sides, the size does nothing while **Fit** is on.
+
+Painting changes nothing about size and shift, also with **Whole shape**. A number that you were still writing is dropped when you click another side or shape. A `tile-v` or `wrap` in the text stays as it is, but a side with a size of its own has the same size across and down.
 
 ### Cut at any angle
 
