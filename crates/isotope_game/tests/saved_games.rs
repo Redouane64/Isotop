@@ -679,3 +679,23 @@ fn the_world_waits_until_the_map_is_loaded() {
     assert!(steps < 5, "{steps}");
     assert!(seen(&shell.unwrap()).unwrap().steps > steps + 10);
 }
+
+#[test]
+fn saving_and_loading_while_a_game_loads_keeps_its_state() {
+    let temp = Temp::new("while-loading");
+    let mut events = shoot_and_save();
+    // Key events in one frame, and in the ones after it.
+    for (frame, number) in [(180, 9), (181, 5), (182, 9), (183, 5), (183, 10), (184, 9)] {
+        events.push((frame, press(number)));
+        events.push((frame, key(Key::Function(number), false)));
+    }
+    let mut saved = None;
+    let shell = temp.play(&events, |frame, shell| {
+        if frame == 100 {
+            saved = seen(shell);
+        }
+        assert_eq!(shell.take_told(), None);
+    });
+    let (saved, last) = (saved.unwrap(), seen(&shell).unwrap());
+    assert_eq!((last.position, last.rounds), (saved.position, saved.rounds));
+}
