@@ -4,10 +4,11 @@
 //! The interface of tools, made with egui and drawn by any of our renderers.
 //! `docs/editor.md` says why. Games use the crate `ui`.
 
-use egui::epaint::{ImageData, Primitive};
+use egui::epaint::{ClippedShape, ImageData, Primitive};
 use egui::{
-    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, Modifiers, PointerButton,
-    Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2, vec2,
+    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, LayerId, Modifiers,
+    PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2,
+    vec2,
 };
 use platform_api::{Event, Key, MouseButton};
 use render_api::{
@@ -18,6 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use egui;
+
+type Pictures = HashMap<Picture, (ColorImage, Option<TextureId>)>;
 
 pub struct Egui {
     context: egui::Context,
@@ -32,7 +35,7 @@ pub struct Egui {
     /// When egui wants to draw again, even if nothing happens until then.
     due: Option<Duration>,
     /// The pictures of egui, whole, because renderers can't change part of one.
-    pictures: HashMap<Picture, (ColorImage, Option<TextureId>)>,
+    pictures: Pictures,
     overlay: Overlay,
 }
 
@@ -182,13 +185,23 @@ impl Egui {
         self.change_pictures(&mut changes, renderer)?;
         let shapes = std::mem::take(&mut output.shapes);
         let primitives = self.context.tessellate(shapes, output.pixels_per_point);
-        self.draw(primitives, output.pixels_per_point);
+        draw(
+            &mut self.overlay,
+            &self.pictures,
+            primitives,
+            output.pixels_per_point,
+        );
         for id in std::mem::take(&mut changes.free) {
             if let Some((_, Some(shown))) = self.pictures.remove(&id) {
                 renderer.destroy_texture(shown);
             }
         }
         Ok(&self.overlay)
+    }
+
+    /// The last frame, as `show` returned it.
+    pub fn overlay(&self) -> &Overlay {
+        &self.overlay
     }
 
     fn change_pictures(
@@ -230,43 +243,59 @@ impl Egui {
         Ok(())
     }
 
-    fn draw(&mut self, primitives: Vec<ClippedPrimitive>, scale: f32) {
-        let Overlay {
-            vertices,
-            indices,
-            parts,
-        } = &mut self.overlay;
-        vertices.clear();
-        indices.clear();
-        parts.clear();
-        for ClippedPrimitive {
-            clip_rect,
-            primitive,
-        } in primitives
-        {
-            // Nothing here asks egui to call us back while it draws.
-            let Primitive::Mesh(mesh) = primitive else {
-                continue;
-            };
-            let Some((_, Some(texture))) = self.pictures.get(&mesh.texture_id) else {
-                continue;
-            };
-            let (first, start) = (vertices.len() as u32, indices.len() as u32);
-            indices.extend(mesh.indices.iter().map(|i| i + first));
-            let furthest = Overlay::MAX_POSITION;
-            vertices.extend(mesh.vertices.iter().map(|vertex| OverlayVertex {
-                position:
-                    [vertex.pos.x, vertex.pos.y].map(|n| (n * scale).clamp(-furthest, furthest)),
-                uv: [vertex.uv.x, vertex.uv.y],
-                color: vertex.color.to_srgba_unmultiplied(),
-            }));
-            let Rect { min, max } = clip_rect;
-            parts.push(OverlayPart {
-                texture: *texture,
-                clip: [min.x, min.y, max.x, max.y].map(|n| (n * scale).round() as u32),
-                indices: start..indices.len() as u32,
-            });
-        }
+    /// The same as `overlay`, of only what [`behind_popups`] found in that frame.
+    pub fn overlay_of(&self, shapes: Vec<ClippedShape>) -> Overlay {
+        let mut overlay = Overlay::default();
+        let primitives = self.context.tessellate(shapes, self.scale);
+        draw(&mut overlay, &self.pictures, primitives, self.scale);
+        overlay
+    }
+}
+
+/// Everything drawn so far in this frame, except menus, hints and whatever else is in
+/// front of the panels.
+pub fn behind_popups(context: &egui::Context) -> Vec<ClippedShape> {
+    context.graphics(|layers| {
+        let list = layers.get(LayerId::background());
+        list.map_or_else(Vec::new, |list| list.all_entries().cloned().collect())
+    })
+}
+
+fn draw(overlay: &mut Overlay, pictures: &Pictures, primitives: Vec<ClippedPrimitive>, scale: f32) {
+    let Overlay {
+        vertices,
+        indices,
+        parts,
+    } = overlay;
+    vertices.clear();
+    indices.clear();
+    parts.clear();
+    for ClippedPrimitive {
+        clip_rect,
+        primitive,
+    } in primitives
+    {
+        // Nothing here asks egui to call us back while it draws.
+        let Primitive::Mesh(mesh) = primitive else {
+            continue;
+        };
+        let Some((_, Some(texture))) = pictures.get(&mesh.texture_id) else {
+            continue;
+        };
+        let (first, start) = (vertices.len() as u32, indices.len() as u32);
+        indices.extend(mesh.indices.iter().map(|i| i + first));
+        let furthest = Overlay::MAX_POSITION;
+        vertices.extend(mesh.vertices.iter().map(|vertex| OverlayVertex {
+            position: [vertex.pos.x, vertex.pos.y].map(|n| (n * scale).clamp(-furthest, furthest)),
+            uv: [vertex.uv.x, vertex.uv.y],
+            color: vertex.color.to_srgba_unmultiplied(),
+        }));
+        let Rect { min, max } = clip_rect;
+        parts.push(OverlayPart {
+            texture: *texture,
+            clip: [min.x, min.y, max.x, max.y].map(|n| (n * scale).round() as u32),
+            indices: start..indices.len() as u32,
+        });
     }
 }
 

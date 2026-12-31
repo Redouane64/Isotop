@@ -52,6 +52,7 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 workspace,
                 json,
                 assemble: || modules::assemble(isotope_editor::MODULES),
+                window: None,
             };
             serve(
                 session,

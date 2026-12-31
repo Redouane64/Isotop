@@ -408,11 +408,16 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
     let mut content = vec![text(result.to_string())];
     let pictures = context.insert(Pictures::default()).unwrap_or_default();
     // Images have no field for a name.
-    content.extend(pictures.0.into_iter().flat_map(|Picture { name, png }| {
-        let data = BASE64_STANDARD.encode(png);
-        let image = json!({ "type": "image", "data": data, "mimeType": "image/png" });
-        [text(name), image]
-    }));
+    content.extend(
+        pictures
+            .into_vec()
+            .into_iter()
+            .flat_map(|Picture { name, png }| {
+                let data = BASE64_STANDARD.encode(png);
+                let image = json!({ "type": "image", "data": data, "mimeType": "image/png" });
+                [text(name), image]
+            }),
+    );
     let mut answer = json!({ "content": content, "isError": false });
     if info.is_some_and(|info| is_object(&info.result_schema)) {
         answer["structuredContent"] = result;

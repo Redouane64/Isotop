@@ -21,6 +21,7 @@ pub mod serve;
 pub mod terminal;
 mod together;
 mod trial;
+pub mod view;
 pub mod window;
 
 use commands::{Command, Commands, Context, RegisterError};
@@ -85,7 +86,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands());
-    for command in own {
+    for command in own.chain(view::commands()) {
         commands.register(command)?;
     }
     commands.register(Command::read_only(
