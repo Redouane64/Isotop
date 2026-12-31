@@ -16,6 +16,18 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "controllers::linux::Device::read",
+        "reads numbers that the kernel wrote, and only compares them",
+    ),
+    (
+        "controllers::linux::new_files",
+        "only looks which files are there",
+    ),
+    (
+        "controllers::linux::watch",
+        "waits for controllers and leaves them to Device::read",
+    ),
+    (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
     ),

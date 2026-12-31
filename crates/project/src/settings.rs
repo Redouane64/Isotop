@@ -239,6 +239,11 @@ pub struct PlayerSettings {
     pub mouse_sensitivity: f64,
     /// Moving the mouse up looks down.
     pub invert_mouse: bool,
+    /// How fast the stick of a controller turns the view.
+    #[serde(deserialize_with = "controller_sensitivity")]
+    pub controller_sensitivity: f64,
+    /// Pushing that stick up looks down.
+    pub invert_controller: bool,
     /// How much larger texts and buttons are than the system asks for.
     #[serde(deserialize_with = "text_size")]
     pub text_size: f64,
@@ -285,6 +290,8 @@ impl Default for PlayerSettings {
         Self {
             mouse_sensitivity: 3.0,
             invert_mouse: false,
+            controller_sensitivity: 3.0,
+            invert_controller: false,
             text_size: 1.0,
             field_of_view: 69.0,
             language: ShortText::new("").expect("it may be empty"),
@@ -304,6 +311,10 @@ fn volume<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
 
 fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
     number_within(deserializer, 0.1..=20.0)
+}
+
+fn controller_sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    number_within(deserializer, 0.1..=10.0)
 }
 
 fn text_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {

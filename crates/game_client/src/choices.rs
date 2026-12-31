@@ -12,6 +12,8 @@ use crate::sounds::Sounds;
 
 /// Radians for each step of the mouse with sensitivity 1, as in Half-Life.
 const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
+/// Radians for each second that the stick is pushed all the way, with sensitivity 1.
+const CONTROLLER_SPEED: f32 = PI / 3.0;
 
 /// The settings of the player, as this client uses them.
 pub struct Choices {
@@ -20,6 +22,8 @@ pub struct Choices {
     /// Radians for each step of the mouse, to the sides and up. The second is below 0
     /// for someone who wants it the other way around.
     pub mouse_speed: [f32; 2],
+    /// The same for the stick of a controller, for each second.
+    pub controller_speed: [f32; 2],
     /// Shows when something can be used.
     pub use_hint: bool,
     pub text_size: f32,
@@ -42,6 +46,7 @@ impl Choices {
             settings,
             look: Look::default(),
             mouse_speed: [0.0; 2],
+            controller_speed: [0.0; 2],
             use_hint: false,
             text_size: 1.0,
             field_of_view: 1.0,
@@ -74,13 +79,14 @@ impl Choices {
             return;
         }
         let number = |name| settings.number(name) as f32;
-        let speed = number(name::MOUSE_SENSITIVITY) * MOUSE_SPEED;
-        let up = if settings.is_on(name::INVERT_MOUSE) {
-            -speed
-        } else {
-            speed
+        let both_ways = |speed: f32, inverted| match settings.is_on(inverted) {
+            true => [speed, -speed],
+            false => [speed, speed],
         };
-        self.mouse_speed = [speed, up];
+        let speed = number(name::MOUSE_SENSITIVITY) * MOUSE_SPEED;
+        self.mouse_speed = both_ways(speed, name::INVERT_MOUSE);
+        let speed = number(name::CONTROLLER_SENSITIVITY) * CONTROLLER_SPEED;
+        self.controller_speed = both_ways(speed, name::INVERT_CONTROLLER);
         self.use_hint = settings.is_on(name::USE_HINT);
         self.text_size = number(name::TEXT_SIZE);
         self.field_of_view = number(name::FIELD_OF_VIEW).to_radians();

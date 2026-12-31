@@ -5,7 +5,7 @@
 
 use crate::Rect;
 use glam::{Vec2, vec2};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use platform_api::{ControllerButton, ControllerStick, Event, Key, MouseButton};
 use std::time::Duration;
 
 /// How long an arrow is held until it repeats, and then the time between two.
@@ -72,10 +72,44 @@ pub struct Input {
     is_shift_down: bool,
     /// The arrow that was pressed last and is still held, and when it repeats.
     arrow: Option<(Event, Option<Duration>)>,
+    /// Where the left stick of the controller is held, as the button that does the same.
+    pushed: Option<ControllerButton>,
+}
+
+/// Where a stick is pushed, if that is far enough. `before` holds a little longer, so that
+/// a hand that isn't steady moves the focus only once.
+fn way(at: Vec2, before: Option<ControllerButton>) -> Option<ControllerButton> {
+    use ControllerButton::{Down, Left, Right, Up};
+    let along = |button| match button {
+        Up => -at.y,
+        Down => at.y,
+        Left => -at.x,
+        _ => at.x,
+    };
+    if let Some(before) = before
+        && along(before) > 0.4
+    {
+        return Some(before);
+    }
+    let ways = [Up, Down, Left, Right].into_iter();
+    ways.max_by(|a, b| along(*a).total_cmp(&along(*b)))
+        .filter(|way| along(*way) > 0.6)
 }
 
 impl Input {
     pub fn event(&mut self, event: &Event) {
+        if let Event::ControllerStick { stick, x, y } = *event {
+            let pushed = way(vec2(x, y), self.pushed);
+            if stick == ControllerStick::Left && pushed != self.pushed {
+                let before = std::mem::replace(&mut self.pushed, pushed);
+                for (button, pressed) in [(before, false), (pushed, true)] {
+                    if let Some(button) = button {
+                        self.event(&Event::Controller { button, pressed });
+                    }
+                }
+            }
+            return;
+        }
         if let Some((arrow, pressed)) = arrow(event) {
             if pressed {
                 self.arrow = Some((arrow, None));
@@ -150,6 +184,7 @@ impl Input {
                 ControllerButton::Right => self.go(Vec2::X),
                 ControllerButton::South => self.chosen = self.focus.clone(),
                 ControllerButton::East => self.is_back = true,
+                _ => {}
             },
             Event::Typed(c) if self.is_typing() => self.edits.push(match c {
                 '\u{8}' => Edit::Backspace,
@@ -160,6 +195,7 @@ impl Input {
                 self.held = None;
                 self.is_shift_down = false;
                 self.arrow = None;
+                self.pushed = None;
             }
             _ => {}
         }

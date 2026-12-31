@@ -27,7 +27,9 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 |---|---|---|---|
 | Mouse | Point at it | Left button | |
 | Keyboard | Arrow keys, Tab, Shift+Tab | Enter, Space | Escape |
-| Controller | Directional pad | Lower button | Right button |
+| Controller | Directional pad, left stick | Lower button | Right button |
+
+Call `ui.repeat(now)` before each frame, and the focus moves on while the stick is held.
 
 Call `ui.repeat(now)` before each frame, so that the arrow keys and the directional pad act again and again while someone holds them.
 
@@ -43,7 +45,6 @@ The game passes events to `ui` only while a menu is open. The loading screen, th
 
 Not there yet:
 
-- **Controllers.** `platform_api` has the events and the interface understands them, but `platform_winit` doesn't send them: winit has no controllers. The usual library, `gilrs`, needs the system library `libudev` on Linux, and Isotope should run without installing anything.
 - **Input methods**, which write Chinese, Japanese and Korean.
 - **Selecting, copying and pasting** in text fields.
 

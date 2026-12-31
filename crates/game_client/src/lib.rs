@@ -577,14 +577,28 @@ impl Client {
         Some((player.eye, placement, figure))
     }
 
+    /// To the right and down, in radians.
+    fn turn(&mut self, right: f32, down: f32) {
+        // Wrapping keeps the angle precise after many turns.
+        self.yaw = (self.yaw - right).rem_euclid(TAU);
+        self.pitch = (self.pitch - down).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
     fn command(&self) -> Command {
         // Nobody should walk before they can see.
         let on = |does| self.scene().is_some() && self.keys.is_on(does);
         let speed = if on(Does::Walk) { WALK } else { RUN };
-        let axis = |plus, minus| (i8::from(on(plus)) - i8::from(on(minus))) * speed;
+        let [ahead, aside] = match self.scene() {
+            Some(_) => self.keys.walk(),
+            None => [0.0; 2],
+        };
+        let axis = |plus, minus, stick: f32| {
+            let keys = f32::from(i8::from(on(plus)) - i8::from(on(minus)));
+            ((keys + stick).clamp(-1.0, 1.0) * f32::from(speed)).round() as i8
+        };
         let command = Command {
-            forward: axis(Does::Forward, Does::Back),
-            side: axis(Does::Right, Does::Left),
+            forward: axis(Does::Forward, Does::Back, ahead),
+            side: axis(Does::Right, Does::Left, aside),
             yaw: self.yaw,
             pitch: self.pitch,
             jump: on(Does::Jump),
@@ -1008,6 +1022,7 @@ impl App for Client {
                     None => {}
                 }
             }
+            Event::ControllerStick { stick, x, y } => self.keys.push_stick(stick, vec2(x, y)),
             Event::Scrolled { dy, .. } => {
                 if self.looking
                     && let Some(key) = self.keys.turn_wheel(dy)
@@ -1020,10 +1035,8 @@ impl App for Client {
             Event::Typed(_) | Event::Shortcut(_) => {}
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
-                    // Wrapping keeps the angle precise after many turns.
                     let [turn, tilt] = self.chosen.mouse_speed;
-                    self.yaw = (self.yaw - dx * turn).rem_euclid(TAU);
-                    self.pitch = (self.pitch - dy * tilt).clamp(-MAX_PITCH, MAX_PITCH);
+                    self.turn(dx * turn, dy * tilt);
                 }
             }
             Event::FocusLost => {
@@ -1045,6 +1058,11 @@ impl App for Client {
         self.follow_menus(window);
         self.chosen.apply(window, &mut self.sounds, now);
         self.ui.repeat(now);
+        let by = self.keys.turn(now);
+        if self.scene().is_some() {
+            let [turn, tilt] = self.chosen.controller_speed;
+            self.turn(by.x * turn, by.y * tilt);
+        }
         let music = self.screens.menus().music();
         self.sounds.play_menu_music(&self.assets, music)?;
         let did = match self.game {

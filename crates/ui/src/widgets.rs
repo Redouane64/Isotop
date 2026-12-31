@@ -25,7 +25,7 @@ impl Ui {
     }
 
     /// Lets an arrow or a direction of the controller act again and again while it is
-    /// held. Call it once before each frame, with a clock that starts anywhere.
+    /// held, and the stick too. Call it once before each frame, with a clock that starts anywhere.
     pub fn repeat(&mut self, now: Duration) {
         self.input.repeat(now);
     }

@@ -14,7 +14,9 @@ use isotope_game::local_server;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::{Command, PlayerState};
-use platform_api::{App, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions};
+use platform_api::{
+    App, ControllerStick, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
+};
 use platform_test::Scripted;
 use settings::{Settings, Value};
 use std::net::SocketAddr;
@@ -714,6 +716,55 @@ fn keys_move_the_player_until_released_or_unfocused() {
     let long = x(vec![(20, key(true))]);
     assert!(still < short && short < long, "{still} {short} {long}");
     assert_eq!(short, unfocused);
+}
+
+/// Pushes it so far in frame 20, and lets go in frame 40.
+fn push(stick: ControllerStick, x: f32, y: f32) -> Vec<(u32, Event)> {
+    let at = |x, y| Event::ControllerStick { stick, x, y };
+    vec![(20, at(x, y)), (40, at(0.0, 0.0))]
+}
+
+#[test]
+fn the_left_stick_walks_as_fast_as_it_is_pushed() {
+    let at = |events| {
+        let client = play(events, false).0;
+        client.session().unwrap().player().unwrap().position
+    };
+    let still = at(vec![]);
+    let by_stick = |x, y| at(push(ControllerStick::Left, x, y));
+    let by_key = |key| {
+        let event = |pressed| Event::Key { key, pressed };
+        at(vec![(20, event(true)), (40, event(false))])
+    };
+    for (key, x, y) in [
+        ('W', 0.0, -1.0),
+        ('S', 0.0, 1.0),
+        ('A', -1.0, 0.0),
+        ('D', 1.0, 0.0),
+    ] {
+        assert_eq!(by_stick(x, y), by_key(Key::Letter(key)), "{key}");
+    }
+    let fast = by_stick(0.0, -1.0).distance(still);
+    let slow = by_stick(0.0, -0.4).distance(still);
+    assert!(0.1 < slow && slow < 0.6 * fast, "{slow} {fast}");
+}
+
+#[test]
+fn the_right_stick_looks_around_as_the_player_likes() {
+    let picture = |x, y, settings| {
+        let events = push(ControllerStick::Right, x, y);
+        play_with(events, false, settings).1
+    };
+    let usual = picture(0.5, 0.0, Settings::default());
+    let still = picture(0.0, 0.0, Settings::default());
+    assert!(difference(&usual, &still) > 1000);
+    let fast = chosen("controller-sensitivity", Value::Number(9.0));
+    assert!(difference(&usual, &picture(0.5, 0.0, fast)) > 1000);
+
+    let down = picture(0.0, 0.5, Settings::default());
+    let inverted = chosen("invert-controller", Value::Switch(true));
+    assert!(difference(&down, &still) > 1000);
+    assert_eq!(difference(&down, &picture(0.0, -0.5, inverted)), 0);
 }
 
 #[test]

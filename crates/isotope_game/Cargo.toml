@@ -25,6 +25,7 @@ assets.workspace = true
 audio_mixer.workspace = true
 cameras.workspace = true
 content.workspace = true
+controllers.workspace = true
 diagnostics.workspace = true
 game_client.workspace = true
 game_start.workspace = true
