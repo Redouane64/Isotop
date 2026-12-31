@@ -186,6 +186,15 @@ const NOT_READERS: &[(&str, &str)] = &[
         "adds up bytes, whatever they mean",
     ),
     ("project::private::Writer::write", "writes our own files"),
+    (
+        "controls::file::load",
+        "leaves the file to controls::file::Controls::read",
+    ),
+    (
+        "isotope_editor::names::in_controls",
+        "leaves the file to controls::file::Controls::read",
+    ),
+    ("project::own_files::replace_file", "writes our own files"),
     ("saves::file::encode", "writes our own files"),
     ("saves::folder::Folder::write", "writes our own files"),
     ("saves::folder::read_up_to", "copies files as they are"),

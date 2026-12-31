@@ -28,6 +28,7 @@ camera_api.workspace = true
 cameras.workspace = true
 commands.workspace = true
 content.workspace = true
+controls.workspace = true
 diagnostics.workspace = true
 editor_api.workspace = true
 egui_tiles.workspace = true

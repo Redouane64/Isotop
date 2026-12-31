@@ -48,24 +48,26 @@ pub fn crosshair(ui: &mut Ui, screen: Rect) {
     ui.cross(screen, &cross);
 }
 
-/// Shows below the crosshair that the use key reaches something.
-pub fn use_hint(ui: &mut Ui, screen: Rect, is_held: bool) {
-    let middle = (screen.min + screen.max) / 2.0;
-    let area = Rect::new(middle + vec2(-13.0, 22.0), vec2(26.0, 26.0));
+/// Shows below the crosshair that the use key reaches something. `key` is its name.
+pub fn use_hint(ui: &mut Ui, screen: Rect, key: &str, is_held: bool) {
     let (back, letter) = match is_held {
         true => ([217, 153, 51, 255], [0, 0, 0, 255]),
         false => ([0, 0, 0, 150], [255; 4]),
     };
-    ui.fill(area, back);
-    ui.frame(area, 1.0, [255, 255, 255, 200]);
     let style = TextStyle {
         size: 16.0,
         color: letter,
         align: Align::Center,
     };
-    let height = ui.measure("E", &style, 26.0).y;
-    let line = area.place(vec2(0.5, 0.5), vec2(26.0, height));
-    ui.text(line, "E", &style);
+    let size = ui.measure(key, &style, screen.size().x);
+    // A square around a single letter.
+    let width = (size.x + 12.0).max(26.0);
+    let middle = (screen.min + screen.max) / 2.0;
+    let area = Rect::new(middle + vec2(-width / 2.0, 22.0), vec2(width, 26.0));
+    ui.fill(area, back);
+    ui.frame(area, 1.0, [255, 255, 255, 200]);
+    let line = area.place(vec2(0.5, 0.5), vec2(width, size.y));
+    ui.text(line, key, &style);
 }
 
 /// The weapon that this player holds, if it needs ammunition.

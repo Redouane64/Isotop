@@ -344,13 +344,13 @@ The server alone calculates where it goes. Players with a slow connection see it
 
 ### The use key
 
-Players press E to use the `button`, `door` or `lift` that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
+Players press E, or [the key that the game or they themselves chose](controls.md), to use the `button`, `door` or `lift` that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
 
 - Players need not aim well. If they look at nothing that can be used, the key takes what says `use true` and is closest to where they look, up to 45 degrees away.
 - It must be within 2 metres of their eyes, which are 1.63 metres above their feet.
 - Shapes in the way hide it, also fences, glass and closed doors. Other players don't.
 - The server decides what a player reaches, so a changed game can't reach further.
-- An **E** below the crosshair shows that the key reaches something. It lights up as soon as the key is pressed, before the server has answered. Players can [turn it off](projects.md).
+- The name of the key, such as **E**, below the crosshair shows that the key reaches something. It lights up as soon as the key is pressed, before the server has answered. Players can [turn it off](projects.md).
 - Each press counts once, however long the key is held. A door with a negative `wait` opens with one press and closes with the next.
 
 ### Sounds

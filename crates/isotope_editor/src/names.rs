@@ -5,11 +5,12 @@
 //! `check-project`, `remove-package` and `list-assets`.
 
 use animations::AnimationSet;
-use assets::{Asset, Assets, Material};
+use assets::{Asset, Assets, Material, Name, Source};
 use commands::Error;
 use content::Maps;
+use controls::Controls;
 use map_api::{Brush, Format, Map};
-use project::{GroupPath, Project, Uses};
+use project::{GroupPath, MAX_SETTINGS_BYTES, Project, Uses};
 use script_api::MAX_SOURCE_BYTES;
 use weapons::{Attack, Weapon};
 
@@ -39,6 +40,7 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         }
     };
     let materials = files_in("materials", ".toml");
+    let controls = files_in("controls", ".toml");
     let animations = files_in("models", ".animations.toml");
     let map_names = project.map_names();
     let groups = files_in("groups", ".group").into_iter();
@@ -91,8 +93,22 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         uses.mistakes.extend(mistakes);
         let (_, mistakes) = project.read_view_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
+        for file in controls {
+            uses.mistakes.extend(in_controls(project, &file).err());
+        }
     }
     Ok(uses)
+}
+
+/// They name no files, but can have mistakes.
+fn in_controls(project: &Project, file: &str) -> Result<(), project::Error> {
+    let bytes = Name::new(file).and_then(|name| project.files().read(&name, MAX_SETTINGS_BYTES));
+    let bytes = bytes.map_err(|error| mistake_in(file, error))?;
+    Controls::read(&bytes).map_err(|error| project::Error {
+        file: file.into(),
+        ..error
+    })?;
+    Ok(())
 }
 
 fn in_map(

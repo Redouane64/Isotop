@@ -94,6 +94,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         mouse_sensitivity: 3.0,
         use_hint: true,
         load_view_scripts: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })?;
     client.join(Connection {

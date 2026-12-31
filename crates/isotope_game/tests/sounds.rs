@@ -204,6 +204,7 @@ fn listen_through(
         mouse_sensitivity: 1.0,
         use_hint: true,
         load_view_scripts: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();

@@ -26,7 +26,7 @@ The renderer asks for OpenGL 3.1, a low version that covers everything Half-Life
 
 The engine must not define a game or be tied to one. It provides primitives, and a game builds its behavior, rules and look from them, in its project: with text files, scripts, maps and models. People change these in the Isotope Editor, and coding agents with its commands. Decided by Redouane.
 
-This is the goal. Menus, keys that players can change, saved games and choices for single maps are not built yet.
+This is the goal. [Keys](controls.md) are chosen by games, also for single maps. Menus, saved games and changing keys in a menu are not connected yet.
 
 | | The engine provides | The game decides |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ To find out where something belongs, ask: would a very different game, such as a
 - **Examples live outside of the engine**, in `examples`, for games to copy and change.
 - **Without a choice of the game, less happens.** A project without menus opens its first map at once, and one that never saves has no saved games.
 
-Some older parts don't follow this yet, such as fixed keys, the crosshair, the display of the ammunition and the name `models/player.glb`. New work must, and changes to those parts should bring them closer.
+Some older parts don't follow this yet, such as the crosshair, the display of the ammunition and the name `models/player.glb`. New work must, and changes to those parts should bring them closer.
 
 ## Programs
 

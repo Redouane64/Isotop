@@ -355,6 +355,8 @@ fn names_with_the_wrong_case_are_reported() {
         ("weapons/axe.toml", weapon),
         ("models/axe.glb", ""),
         ("sounds/Swing.wav", ""),
+        ("controls/usual.toml", "[jump]\ndoes = \"jump\""),
+        ("controls/broken.toml", "[jump]\n[jump]"),
     ] {
         fs::write(game.join(file), text).unwrap();
     }
@@ -372,6 +374,11 @@ fn names_with_the_wrong_case_are_reported() {
             json!("game/maps/broken.map"),
             json!(2),
             json!("unknown statement \"bax\""),
+        ),
+        (
+            json!("game/controls/broken.toml"),
+            json!(2),
+            json!("duplicate key"),
         ),
         case(
             "maps/case.map",

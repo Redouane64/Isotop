@@ -13,6 +13,7 @@ mod groups;
 mod last_view;
 mod maps;
 mod names;
+mod own_files;
 mod packages;
 mod private;
 mod settings;
@@ -34,6 +35,7 @@ pub use create::{NewProject, create};
 pub use last_view::LastView;
 pub use maps::{Step, revision};
 pub use names::{FindUses, Use, Uses};
+pub use own_files::{lock_folder, replace_file};
 pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package_file};
 pub use private::{Writer, make_folder};
 pub use settings::{

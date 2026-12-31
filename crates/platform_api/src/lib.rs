@@ -20,8 +20,13 @@ pub enum Key {
     Letter(char),
     /// `0` to `9`, above the letters.
     Digit(u8),
+    /// `-`, `=`, `[`, `]`, `\`, `;`, `'`, `,`, `.` or `/`.
+    Sign(char),
     /// `F1` to `F12`.
     Function(u8),
+    /// `0` to `9`, `+`, `-`, `*`, `/` or `.` on the numeric pad.
+    Numpad(char),
+    NumpadEnter,
     Up,
     Down,
     Left,
@@ -33,7 +38,12 @@ pub enum Key {
     Tab,
     Enter,
     Backspace,
+    Insert,
     Delete,
+    Home,
+    End,
+    PageUp,
+    PageDown,
     Escape,
     /// The key that opens the console in Half-Life, left of `1`.
     Backquote,
@@ -44,6 +54,9 @@ pub enum MouseButton {
     Left,
     Right,
     Middle,
+    /// The two at the side of some mice.
+    Back,
+    Forward,
 }
 
 /// What menus need of a game controller. `South` and `East` are the lower and

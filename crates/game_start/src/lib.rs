@@ -8,6 +8,7 @@ use assets::Assets;
 use audio_api::{Audio, Group};
 use camera_api::{Cameras, FIRST_PERSON};
 use content::Maps;
+use controls::PlayerControls;
 use game_client::{Client, Companion, LoadMap};
 use game_server::{Config, Server};
 use glam::Vec3;
@@ -115,12 +116,21 @@ pub fn prepare(
     let maps = Rc::new(options.maps);
     let languages: Languages = registry.take().unwrap_or_default();
     let (scripted, view_languages) = (maps.clone(), languages.clone());
+    let game_folder = match (&options.user_folder, &maps.project) {
+        (Some(folder), Some(project)) => Some(project::game_folder(folder, &project.settings.name)),
+        _ => None,
+    };
+    let controlled = maps.clone();
     let mut client = Client::new(game_client::Config {
         title: maps.title().into(),
         physics,
         load_map: load_map(map_format, physics, maps.clone()),
         load_view_scripts: Box::new(move |map| {
             view_scripts::load(&scripted, Some(map), &view_languages).0
+        }),
+        load_controls: Box::new(move |map| {
+            let (name, controls, _) = controls::load(controlled.project.as_ref(), map);
+            PlayerControls::new(controls, name, game_folder.clone())
         }),
         assets,
         open_renderer: Box::new(move |target| {

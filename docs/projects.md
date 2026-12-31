@@ -16,7 +16,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       view-scripts/     displays on the screen, described in view-scripts.md
       weapons/          weapons, described in weapons.md
       menus/            screens with buttons and the like
-      controls/         actions and their usual keys
+      controls/         actions and their usual keys, described in controls.md
       texts/            translations
       packages/         the work of others that the game uses, described in packages.md
       .gitignore        leaves out logs and Blender's backups
@@ -76,7 +76,7 @@ Without `--project`, both play the map that is built into them. To join a server
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
 | `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
 | `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
-| `cameras` | The cameras that players can choose from with V: `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
+| `cameras` | The cameras that players can choose from with V, or [another key](controls.md): `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
 | `start_menu` | The menu to show before any game runs, without the folder and the ending. Without it, the start map opens at once. |
 | `play` | [What holds while a map is open](#choices-for-all-maps-or-one). May be left out. |
 | `maps` | The same for single maps. May be left out. |
@@ -103,10 +103,10 @@ The engine has no menus and no gameplay of its own. The project says which of it
 |---|---|
 | `pause_menu` | The menu that Escape opens. Without it, Escape only frees the mouse. |
 | `loading_menu` | The menu to show while the map loads. Without it, a plain bar shows how far that is. |
-| `controls` | The actions and their usual keys. Without it, the keys are those of the engine. |
+| `controls` | The [actions and their usual keys](controls.md). Without it, the keys are those of the engine. |
 | `view_scripts` | The only [view scripts](view-scripts.md) to run. Without it, all of them do. |
 
-These are names of files in [`menus`](menus.md), `controls` and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
+These are names of files in [`menus`](menus.md), [`controls`](controls.md) and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 
 ### Model budgets
 
@@ -132,8 +132,10 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 | File | Holds | Settings |
 |---|---|---|
-| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the letter below the crosshair](maps.md#the-use-key) when something can be used. Under `[volume]`, `effects`, `music` and `interface` go from 0 to 1. They are 1 unless given, and `music` is 0.5. |
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the key below the crosshair](maps.md#the-use-key) when something can be used. Under `[volume]`, `effects`, `music` and `interface` go from 0 to 1. They are 1 unless given, and `music` is 0.5. |
 | `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. |
+
+Keys that a player changed are kept [for each game](controls.md#what-players-change).
 
 They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures.
 

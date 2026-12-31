@@ -21,6 +21,7 @@ camera_api = { path = "crates/camera_api" }
 cameras = { path = "crates/cameras" }
 commands = { path = "crates/commands" }
 content = { path = "crates/content" }
+controls = { path = "crates/controls" }
 diagnostics = { path = "crates/diagnostics" }
 editor_api = { path = "crates/editor_api" }
 entity_tools = { path = "crates/entity_tools" }

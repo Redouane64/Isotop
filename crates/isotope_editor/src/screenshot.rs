@@ -9,6 +9,7 @@ use crate::play::{Game, Move, Place};
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Picture, Pictures};
 use content::Found;
+use controls::Does;
 use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::flights::Shown;
@@ -325,6 +326,8 @@ struct Now {
     view_scripts: ViewScripts,
     /// The weapon of the player, if it needs ammunition.
     gun: Option<Gun>,
+    /// What the project calls it.
+    use_key: Option<controls::Key>,
     /// Whether the use key is held, if it reaches something.
     usable: Option<bool>,
     /// By the clock of the effects.
@@ -349,6 +352,7 @@ impl Now {
             texts: Vec::new(),
             view_scripts: ViewScripts::default(),
             gun: None,
+            use_key: loaded.controls.key_that(Does::Use),
             usable: None,
             clock: Duration::ZERO,
         })
@@ -434,8 +438,8 @@ fn take(
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
-            if let Some(is_held) = now.usable {
-                views::use_hint(ui, screen, is_held);
+            if let (Some(key), Some(is_held)) = (now.use_key, now.usable) {
+                views::use_hint(ui, screen, key.name(), is_held);
             }
             let taken = now
                 .gun

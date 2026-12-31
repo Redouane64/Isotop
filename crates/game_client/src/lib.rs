@@ -14,6 +14,7 @@ pub mod flights;
 mod glide;
 pub mod hands;
 pub mod item_file;
+mod keys;
 pub mod loading;
 pub mod model;
 pub mod movers;
@@ -35,21 +36,25 @@ use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use content::Found;
+use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
+use keys::Keys;
 use loading::Loading;
 use map_api::Map;
 use net_api::Transport;
 use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
+use project::ShortName;
 use render_api::{Frame, Image, RenderError, Renderer, Target};
+use requests::Request;
 use scene::{Figure, Scene};
 use session::{Session, SessionError};
 use sounds::Sounds;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
@@ -62,6 +67,7 @@ use view_scripts::ViewScripts;
 use views::DebugView;
 use weapons::Weapon;
 
+pub use keys::{OwnActions, pressed_key};
 pub use sounds::own_sounds;
 pub use views::crosshair;
 
@@ -71,10 +77,6 @@ const MOUSE_SPEED: f32 = 0.022 * PI / 180.0;
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 /// Shows or hides the debug view.
 const DEBUG_KEY: Key = Key::Function(3);
-const USE_KEY: Key = Key::Letter('E');
-const RELOAD_KEY: Key = Key::Letter('R');
-/// Chooses the next camera.
-const CAMERA_KEY: Key = Key::Letter('V');
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -87,6 +89,8 @@ pub type Companion = Box<dyn FnMut(Duration)>;
 /// Loads the scripts that run in this client while a map is open, by the name a server
 /// gives. The connection waits meanwhile, so it must not take many seconds.
 pub type LoadViewScripts = Box<dyn Fn(&str) -> ViewScripts>;
+/// Loads the keys for a map, by the name a server gives, or those for all maps.
+pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
 
 /// What stays the same from one game to the next.
 pub struct Config {
@@ -105,6 +109,7 @@ pub struct Config {
     /// Shows when something can be used.
     pub use_hint: bool,
     pub load_view_scripts: LoadViewScripts,
+    pub load_controls: LoadControls,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
 }
@@ -137,6 +142,7 @@ pub struct Client {
     physics: physics_api::Backend,
     load_map: Rc<LoadMap>,
     load_view_scripts: LoadViewScripts,
+    load_controls: LoadControls,
     game: Option<Present>,
     /// The window has not been told yet that a game began or ended.
     is_new: bool,
@@ -150,11 +156,7 @@ pub struct Client {
     font: Found<Font>,
     debug_view: DebugView,
     camera: Chosen,
-    held: HashSet<Key>,
-    /// The left mouse button is held.
-    fires: bool,
-    /// It was pressed, and no command has said so yet.
-    clicked: bool,
+    keys: Keys,
     looking: bool,
     /// See [`Client::end_on_escape`].
     is_trial: bool,
@@ -176,6 +178,8 @@ impl Client {
             physics: config.physics,
             load_map: Rc::new(config.load_map),
             load_view_scripts: config.load_view_scripts,
+            keys: Keys::new((config.load_controls)(None)),
+            load_controls: config.load_controls,
             game: None,
             is_new: true,
             sounds: Sounds::new(config.audio, config.music, &config.assets)?,
@@ -187,9 +191,6 @@ impl Client {
             font,
             debug_view: DebugView::default(),
             camera: Chosen::new(&config.cameras),
-            held: HashSet::new(),
-            fires: false,
-            clicked: false,
             looking: false,
             is_trial: false,
             mouse_speed: config.mouse_sensitivity * MOUSE_SPEED,
@@ -228,7 +229,8 @@ impl Client {
     /// Ends the present game, if there is one. The window stays.
     pub fn leave(&mut self) {
         self.end_game();
-        self.release_all();
+        self.keys.release_all();
+        self.keys.controls = (self.load_controls)(None);
         self.looking = false;
     }
 
@@ -249,15 +251,9 @@ impl Client {
         }
         self.sounds.end_game();
         self.camera.restart();
-        self.clicked = false;
+        self.keys.end_game();
         (self.yaw, self.pitch) = (0.0, 0.0);
         self.is_new = true;
-    }
-
-    fn release_all(&mut self) {
-        self.held.clear();
-        self.fires = false;
-        self.clicked = false;
     }
 
     /// For someone who tries out a map: they look around as soon as they see it, and
@@ -289,6 +285,60 @@ impl Client {
     /// The connection of the present game.
     pub fn session(&self) -> Option<&Session> {
         self.game.as_ref().map(|game| &game.session)
+    }
+
+    /// The actions of the present map and their keys. Before the first game and between
+    /// two, those for all maps.
+    pub fn controls(&self) -> &PlayerControls {
+        &self.keys.controls
+    }
+
+    /// See [`PlayerControls::change_key`]. [`pressed_key`] says which one a player
+    /// presses.
+    pub fn change_key(
+        &mut self,
+        action: &ShortName,
+        key: controls::Key,
+    ) -> Result<Option<ShortName>, Refused> {
+        self.keys.controls.change_key(action, key)
+    }
+
+    /// Returns to the keys that the game chose.
+    pub fn reset_controls(&mut self) {
+        self.keys.controls.reset();
+    }
+
+    /// Presses and releases an action, whether or not it has a key. The next command to
+    /// the server carries it.
+    pub fn press(&mut self, action: &ShortName) -> AppResult<()> {
+        if self.game.is_none() {
+            return Ok(());
+        }
+        let does = self.keys.tap(action);
+        self.begin(does)
+    }
+
+    /// What the player asked for with keys since the last time, for the program to do.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        self.keys.take_requests()
+    }
+
+    /// What the player does now of the actions that only the game knows.
+    pub fn own_actions(&self) -> OwnActions {
+        match self.scene() {
+            Some(_) => self.keys.own(),
+            None => OwnActions::default(),
+        }
+    }
+
+    /// What the player notices as soon as they press a key.
+    fn begin(&mut self, does: Option<Does>) -> AppResult<()> {
+        match does.filter(|_| self.scene().is_some()) {
+            Some(Does::Use) => self.sounds.use_key()?,
+            Some(Does::NextCamera) => self.camera.next(),
+            _ => {}
+        }
+        Ok(())
     }
 
     /// What the player sees of the map, once it is loaded.
@@ -335,19 +385,19 @@ impl Client {
 
     fn command(&self) -> Command {
         // Nobody should walk before they can see.
-        let held = |key| self.scene().is_some() && self.held.contains(&key);
-        let speed = if held(Key::Shift) { WALK } else { RUN };
-        let axis = |plus, minus| (i8::from(held(plus)) - i8::from(held(minus))) * speed;
+        let on = |does| self.scene().is_some() && self.keys.is_on(does);
+        let speed = if on(Does::Walk) { WALK } else { RUN };
+        let axis = |plus, minus| (i8::from(on(plus)) - i8::from(on(minus))) * speed;
         let command = Command {
-            forward: axis(Key::Letter('W'), Key::Letter('S')),
-            side: axis(Key::Letter('D'), Key::Letter('A')),
+            forward: axis(Does::Forward, Does::Back),
+            side: axis(Does::Right, Does::Left),
             yaw: self.yaw,
             pitch: self.pitch,
-            jump: held(Key::Space),
-            duck: held(Key::Control),
-            use_key: held(USE_KEY),
-            fire: self.scene().is_some() && (self.fires || self.clicked),
-            reload: held(RELOAD_KEY),
+            jump: on(Does::Jump),
+            duck: on(Does::Duck),
+            use_key: on(Does::Use),
+            fire: on(Does::Fire),
+            reload: on(Does::Reload),
         };
         let aims =
             command.use_key || command.fire && self.session().is_some_and(|s| s.weapon().is_some());
@@ -376,6 +426,7 @@ impl Client {
         {
             self.yaw = yaw;
             game.view_scripts = (self.load_view_scripts)(name);
+            self.keys.controls = (self.load_controls)(Some(name));
             let loading = Loading::start(map.clone(), self.assets.clone());
             game.loading = Some(loading.map_err(|e| SessionError::Loading(e.to_string()))?);
         }
@@ -494,33 +545,27 @@ impl App for Client {
                 key: DEBUG_KEY,
                 pressed: true,
             } => self.debug_view.is_on = !self.debug_view.is_on,
-            Event::Key { key, pressed: true } => {
-                // Holding a key down can send it many times.
-                let is_new = self.held.insert(key);
-                if is_new && key == USE_KEY && self.scene().is_some() {
-                    self.sounds.use_key()?;
-                }
-                if is_new && key == CAMERA_KEY && self.scene().is_some() {
-                    self.camera.next();
-                }
-            }
-            Event::Key { key, .. } => {
-                self.held.remove(&key);
-            }
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
-            Event::MouseButton {
-                button: MouseButton::Left,
-                pressed,
-            } => {
-                self.fires = pressed;
-                self.clicked |= pressed;
+            Event::Key { .. } | Event::MouseButton { .. } | Event::Controller { .. } => {
+                match keys::key_of(&event) {
+                    Some((key, true)) => {
+                        let does = self.keys.press(key);
+                        self.begin(does)?;
+                    }
+                    Some((key, false)) => self.keys.release(key),
+                    None => {}
+                }
             }
-            Event::MouseButton { .. }
-            | Event::PointerMoved { .. }
-            | Event::Scrolled { .. }
-            | Event::Typed(_)
-            | Event::Shortcut(_)
-            | Event::Controller { .. } => {}
+            Event::Scrolled { dy, .. } => {
+                if self.looking
+                    && let Some(key) = self.keys.turn_wheel(dy)
+                {
+                    let does = self.keys.press(key);
+                    self.keys.release(key);
+                    self.begin(does)?;
+                }
+            }
+            Event::PointerMoved { .. } | Event::Typed(_) | Event::Shortcut(_) => {}
             Event::MouseMoved { dx, dy } => {
                 if self.looking {
                     // Wrapping keeps the angle precise after many turns.
@@ -529,7 +574,7 @@ impl App for Client {
                 }
             }
             Event::FocusLost => {
-                self.release_all();
+                self.keys.release_all();
                 if self.looking {
                     self.look(window, false);
                 }
@@ -551,7 +596,7 @@ impl App for Client {
         let last = game.session.last_command();
         game.session.update(now, command)?;
         if game.session.last_command() != last || game.session.is_waiting(now) {
-            self.clicked = false;
+            self.keys.end_taps();
         }
         self.load(window)?;
         let seen = self.see(now);
@@ -572,10 +617,13 @@ impl App for Client {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
                 views::crosshair(&mut self.ui, screen);
-                if self.use_hint && game.session.usable().is_some() {
+                if self.use_hint
+                    && game.session.usable().is_some()
+                    && let Some(key) = self.keys.controls.now().key_that(Does::Use)
+                {
                     // At once, before the server knows of the key.
-                    let is_held = self.held.contains(&USE_KEY);
-                    views::use_hint(&mut self.ui, screen, is_held);
+                    let is_held = self.keys.is_on(Does::Use);
+                    views::use_hint(&mut self.ui, screen, key.name(), is_held);
                 }
                 let gun = views::loaded_gun(&game.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));

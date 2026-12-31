@@ -4,6 +4,7 @@
 mod agents;
 mod assets;
 mod commands;
+mod controls;
 mod conversations;
 mod encryption;
 mod entities;
@@ -52,6 +53,7 @@ pub static TARGETS: &[Target] = &[
     interface::FONT,
     interface::PLAYER_TEXT,
     menus::MENU,
+    controls::CONTROLS,
     commands::INPUT,
     agents::HTTP,
     agents::MESSAGE,

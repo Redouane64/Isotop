@@ -164,6 +164,7 @@ fn play_with(
         mouse_sensitivity: 1.0,
         use_hint: true,
         load_view_scripts: Box::new(move |_| view_scripts.take()),
+        load_controls: Box::new(|_| Default::default()),
         cameras: Default::default(),
     })
     .unwrap();

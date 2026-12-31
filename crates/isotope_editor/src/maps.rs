@@ -10,6 +10,7 @@ use crate::screenshot::screenshot;
 use assets::Assets;
 use commands::{Command, Context, Error};
 use content::Maps;
+use controls::Controls;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
 use map_api::Map;
@@ -74,6 +75,7 @@ pub struct Loaded {
     pub entity_types: EntityTypes,
     pub weapons: BTreeMap<String, Weapon>,
     pub view_scripts: ViewScripts,
+    pub controls: Controls,
     /// The scripts and weapons that were left out.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
@@ -117,6 +119,8 @@ pub fn load(
     mistakes.extend(more);
     let (weapons, more) = maps.weapons();
     mistakes.extend(more);
+    let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
+    mistakes.extend(mistake);
     Ok(Loaded {
         file,
         name,
@@ -127,6 +131,7 @@ pub fn load(
         entity_types,
         weapons,
         view_scripts,
+        controls,
         mistakes,
         registry,
     })

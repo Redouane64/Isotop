@@ -14,6 +14,7 @@ assets.workspace = true
 audio_api.workspace = true
 camera_api.workspace = true
 content.workspace = true
+controls.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
