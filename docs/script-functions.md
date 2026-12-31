@@ -77,6 +77,25 @@ function used(self)
 end
 ```
 
+## choices
+
+`choices(property, names, descriptions?)`
+
+Says which texts a property can have, so that people choose one from a list. A map with another text gets a warning.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `property` | text | The name of one that `property` has added |
+| `names` | text | All of them, separated by spaces |
+| `descriptions` | list of texts, optional | What each of them means, in the same order |
+
+```luau
+property("pieces", "wood", "What it breaks into")
+choices("pieces", "wood glass", { "Splinters and dust", "Sharp and clear shards" })
+property("mode", "once", "How often it works")
+choices("mode", "once always")
+```
+
 ## create
 
 `create(type, name?) -> entity`
@@ -244,6 +263,20 @@ end
 function timer(self)
 	show(self)
 end
+```
+
+## icon
+
+`icon(name)`
+
+Chooses the icon of this type in the editor. One that the editor doesn't know changes nothing.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Such as `lightbulb` |
+
+```luau
+icon("lightbulb")
 ```
 
 ## is_held
@@ -460,6 +493,24 @@ Writes a line to the log of the server, for whoever makes the game. The log also
 function used(self)
 	log("someone used it")
 end
+```
+
+## means
+
+`means(property, meaning)`
+
+Says what a property stands for, so that people can choose it in a better way than by writing it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `property` | text | The name of one that `property` has added |
+| `meaning` | text | For a text: `material`, `sound` or `music`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
+
+```luau
+property("way", vector.create(0, 0, 2), "Where it goes")
+means("way", "way")
+property("sound", "click", "What it plays")
+means("sound", "sound")
 ```
 
 ## move_to
@@ -869,6 +920,25 @@ function timer(self)
 end
 ```
 
+## range
+
+`range(property, low?, high?)`
+
+Says which numbers make sense for a property, or for each part of a vector. A map can still have others, so the script has to cope with them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `property` | text | The name of one that `property` has added |
+| `low` | number, optional | The smallest. Any unless given |
+| `high` | number, optional | The largest. Any unless given |
+
+```luau
+property("speed", 4, "How fast it goes")
+range("speed", 0, 36)
+property("weight", 10, "How heavy it is")
+range("weight", 0.1)
+```
+
 ## reach
 
 `reach(place, radius) -> entities, entity_shares, players, player_shares`
@@ -1249,6 +1319,23 @@ function activated(self)
 		log("the map is in the way")
 	end
 end
+```
+
+## unit
+
+`unit(property, unit, step?)`
+
+Says what the numbers of a property count, and by how much they usually change.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `property` | text | The name of one that `property` has added |
+| `unit` | text | Such as `m`, `m/s`, `s` or `degrees`, up to 16 bytes |
+| `step` | number, optional | More than 0. 1 unless given |
+
+```luau
+property("speed", 4, "How fast it goes")
+unit("speed", "m/s", 0.5)
 ```
 
 ## user

@@ -7,9 +7,9 @@
 use super::light::SUN;
 use super::marks::color_of_light;
 use super::tool::Sight;
-use super::views::{Canvas, LINE};
+use super::views::{Canvas, LINE, REACH};
 use super::*;
-use editor_api::Line;
+use editor_api::{Eye, Handle, Home, Line};
 use map_text::option;
 use std::f32::consts::TAU;
 use ui_egui::egui::{Color32, Painter, Pos2, Rect, Vec2};
@@ -22,7 +22,7 @@ const SUN_HEAD: f32 = 0.3;
 /// Width of the rings that say how far a lamp shines, in points.
 const THIN: f32 = 1.5;
 /// How far the handle of a spotlight goes from its middle, in points.
-const HANDLE: f32 = 5.0;
+pub const HANDLE: f32 = 5.0;
 
 pub struct Guides {
     color: Color32,
@@ -107,7 +107,34 @@ fn ring(middle: Vec3, right: Vec3, up: Vec3) -> Vec<[Vec3; 2]> {
     (0..RING).map(|i| [point(i), point(i + 1)]).collect()
 }
 
-pub fn handle(painter: &Painter, at: Pos2, color: Color32) {
+/// One of a tool, in every view that shows it.
+pub fn draw_handle(handle: &Handle, painter: &Painter, sight: &Sight, canvases: &[Canvas]) {
+    let color = handle.color;
+    // From where a direction goes.
+    let arm = |at| match handle.home {
+        Some(Home::Direction(from)) => Some(Line {
+            ends: [from, at],
+            color,
+        }),
+        _ => None,
+    };
+    if let Some(at) = handle.seen(Eye::Near(sight.eye()), sight.reach(REACH)) {
+        if let Some(ends) = arm(at).and_then(|line| sight.cut(&line)) {
+            painter.line_segment(ends, Stroke::new(LINE, color));
+        }
+        if let Some(at) = sight.point(at) {
+            self::handle(painter, at, color);
+        }
+    }
+    for canvas in canvases {
+        if let Some(at) = handle.seen(Eye::Far(canvas.along()), canvas.reach()) {
+            arm(at).iter().for_each(|line| canvas.line(line, LINE));
+            canvas.point(at, |painter, at| self::handle(painter, at, color));
+        }
+    }
+}
+
+fn handle(painter: &Painter, at: Pos2, color: Color32) {
     let square = |size| Rect::from_center_size(at, Vec2::splat(size * 2.0));
     painter.rect_filled(square(HANDLE + 1.5), 0.0, Color32::BLACK);
     painter.rect_filled(square(HANDLE), 0.0, color);
@@ -140,9 +167,10 @@ impl Shown {
         line: usize,
         read: impl Fn(&Map, &str) -> Option<Guides>,
     ) -> Option<Guides> {
-        let draft = self.light_draft().filter(|(other, _)| *other == line);
+        let drafts = self.light_drafts();
+        let draft = drafts.iter().find(|(other, _)| *other == line);
         let old = self.map_text.lines().nth(line - 1)?;
-        let texts = [draft.as_ref().map(|(_, new)| &new[..]), Some(old)];
+        let texts = [draft.map(|(_, new)| &new[..]), Some(old)];
         texts.into_iter().flatten().find_map(|text| {
             let alone = format!("isotope-map 1\nspawn at 0 0 0\n{text}");
             read(&map_text::parse(alone.as_bytes()).ok()?, text)

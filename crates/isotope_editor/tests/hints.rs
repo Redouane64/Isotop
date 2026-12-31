@@ -38,7 +38,6 @@ const WITHOUT: &[(&str, &str, &str)] = &[
         "interact",
         "a button of the tool bar, which gets the hint of its `Act`",
     ),
-    ("button", "add", "only the text of a control that has one"),
     ("views", "interact", "the whole 3D view"),
     (
         "text",

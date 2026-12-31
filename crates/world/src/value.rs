@@ -56,6 +56,17 @@ impl Value {
         }
     }
 
+    /// As a map writes it. A reference is empty, because a map names entities instead.
+    pub fn written(&self) -> String {
+        match self {
+            Self::Bool(value) => value.to_string(),
+            Self::Number(value) => value.to_string(),
+            Self::Text(value) => value.clone(),
+            Self::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
+            Self::Entity(_) => String::new(),
+        }
+    }
+
     pub(crate) fn is_finite(&self) -> bool {
         match self {
             Self::Number(number) => number.is_finite(),

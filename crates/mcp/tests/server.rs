@@ -221,11 +221,23 @@ fn commands_are_tools() {
     let tool = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
     let commands = commands();
     for command in commands.list() {
-        assert_eq!(tool(&command.name)["inputSchema"], command.input_schema);
+        let input = &tool(&command.name)["inputSchema"];
+        assert_eq!(input["required"], command.input_schema["required"]);
+        let names = |schema: &Value| {
+            let names = schema["properties"].as_object().into_iter();
+            names
+                .flat_map(|all| all.keys().cloned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(input), names(&command.input_schema));
     }
     let echo = tool("echo");
     assert_eq!(echo["description"], "Returns its input.");
     assert_eq!(echo["outputSchema"]["required"], json!(["text"]));
+    // What costs an agent context and tells it nothing is left out.
+    assert_eq!(echo["inputSchema"]["additionalProperties"], false);
+    assert!(echo["outputSchema"]["additionalProperties"].is_null());
+    assert!(!result["tools"].to_string().contains("\"format\""));
     assert_eq!(echo["annotations"]["readOnlyHint"], true);
     assert_eq!(tool("draw")["annotations"]["readOnlyHint"], false);
     assert_eq!(tool("draw")["annotations"]["destructiveHint"], false);

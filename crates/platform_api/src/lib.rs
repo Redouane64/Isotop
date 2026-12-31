@@ -151,6 +151,23 @@ pub enum Event {
     CloseRequested,
 }
 
+/// How the pointer looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointerShape {
+    #[default]
+    Arrow,
+    /// Over text that people can change or select.
+    Text,
+    /// Over something that people can drag.
+    Grab,
+    /// While they drag it.
+    Grabbing,
+    /// Over an edge that moves to the left and right.
+    ResizeHorizontal,
+    /// Over an edge that moves up and down.
+    ResizeVertical,
+}
+
 pub trait Window {
     /// Where a renderer should draw to appear in this window.
     fn target(&self) -> Target;
@@ -160,6 +177,8 @@ pub trait Window {
     fn set_title(&mut self, title: &str);
     /// Hides the pointer and keeps it in the window, for looking around.
     fn capture_mouse(&mut self, captured: bool);
+    /// Can be called for every frame. A window without a screen does nothing.
+    fn set_pointer(&mut self, _shape: PointerShape) {}
     /// Asks for the whole screen or a window. It can take a moment, and the system can
     /// refuse. A window without a screen does nothing.
     fn set_full_screen(&mut self, _is_on: bool) {}

@@ -105,6 +105,20 @@ impl Shown {
     }
 }
 
+impl Shown {
+    pub(super) fn let_agents_point(&self) -> Act<'static> {
+        let are_away = self.agents == NO_AGENTS;
+        let hint = "Lets agents that are connected show you something in this window. It never \
+                    changes the map, and the bottom of the window says when an agent did it.";
+        let ask = Ask::LetAgentsPoint(!self.may_point);
+        let act = Act {
+            is_on: Some(self.may_point && !are_away),
+            ..Act::new("Let agents select and move the view", hint, ask)
+        };
+        act.unless(are_away, "Let agents connect first")
+    }
+}
+
 impl Marks {
     pub(super) fn show_marks(&self) -> Act<'static> {
         let hint = "Shows marks in the 3D view for what players never see. Without them, you see \

@@ -10,9 +10,11 @@ use super::look::Bounds;
 use crate::maps::{Loaded, Quality, flickers, load};
 use assets::Assets;
 use commands::Error;
+use editor_api::TextFile;
 use game_client::loading::Contents;
 use map_api::{Brush, Map};
 use map_build::{Lit, Settings};
+use project::split_package;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -29,6 +31,8 @@ pub enum News {
         /// Scripts and models that were left out.
         mistakes: Vec<String>,
         known: Known,
+        /// Those that run on this map.
+        view_scripts: Vec<TextFile>,
     },
     /// What is wrong with the shapes, before the final light.
     Warnings(Vec<Warning>),
@@ -183,14 +187,23 @@ fn prepare(
         map,
         assets,
         entity_types,
+        view_scripts,
         mistakes,
         ..
     } = loaded;
     let map = Arc::new(map);
+    let view_scripts = view_scripts.files().map(|file| {
+        let (package, name) = split_package(file);
+        TextFile {
+            name: name.into(),
+            package: package.map(String::from),
+        }
+    });
     let _ = news.send(News::Map {
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
         known: Known::new(entity_types, &map),
+        view_scripts: view_scripts.collect(),
         map: map.clone(),
     });
     let left = match relit(&map, &assets, last_light, on_progress) {

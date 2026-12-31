@@ -33,6 +33,12 @@ pub enum Error {
         text: String,
         expected: &'static str,
     },
+    /// The property can only have certain texts, which `choices` lists.
+    NoChoice {
+        property: String,
+        text: String,
+        choices: String,
+    },
     /// A map refers to an entity by a name that nothing in the map has.
     UnknownTarget {
         property: String,
@@ -123,6 +129,16 @@ impl fmt::Display for Error {
             } => write!(
                 f,
                 "{} needs a {expected}, not {}",
+                Quoted(property),
+                Quoted(text)
+            ),
+            Self::NoChoice {
+                property,
+                text,
+                choices,
+            } => write!(
+                f,
+                "{} needs one of {choices}, not {}",
                 Quoted(property),
                 Quoted(text)
             ),

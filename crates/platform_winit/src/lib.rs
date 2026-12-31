@@ -19,7 +19,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, WindowHandle,
 };
-use winit::window::{CursorGrabMode, Fullscreen, WindowId};
+use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, WindowId};
 
 #[cfg(target_os = "linux")]
 mod libraries;
@@ -132,6 +132,7 @@ impl NativeWindow for Native {
 struct Desktop {
     window: Arc<Native>,
     captured: bool,
+    pointer: PointerShape,
 }
 
 impl Window for Desktop {
@@ -168,6 +169,19 @@ impl Window for Desktop {
         }
         self.window.0.set_cursor_visible(!captured);
         self.captured = captured;
+    }
+
+    fn set_pointer(&mut self, shape: PointerShape) {
+        if std::mem::replace(&mut self.pointer, shape) != shape {
+            self.window.0.set_cursor(match shape {
+                PointerShape::Arrow => CursorIcon::Default,
+                PointerShape::Text => CursorIcon::Text,
+                PointerShape::Grab => CursorIcon::Grab,
+                PointerShape::Grabbing => CursorIcon::Grabbing,
+                PointerShape::ResizeHorizontal => CursorIcon::EwResize,
+                PointerShape::ResizeVertical => CursorIcon::NsResize,
+            });
+        }
     }
 
     fn set_full_screen(&mut self, is_on: bool) {
@@ -287,6 +301,7 @@ impl ApplicationHandler for Runner<'_> {
         let mut window = Desktop {
             window: Arc::new(Native(window)),
             captured: false,
+            pointer: PointerShape::default(),
         };
         let result = self.app.start(&mut window).map(|()| Flow::Continue);
         self.window = Some(window);

@@ -62,12 +62,11 @@ impl Views {
         (self.drawings, self.places) = (None, [None; 3]);
     }
 
-    /// Moves those that show nothing of the box.
+    /// Moves them to the box.
     pub fn look_at(&mut self, (min, max): Bounds) {
         for (side, place) in Side::ALL.into_iter().zip(&mut self.places) {
-            let (min, max) = (side.flat(min), side.flat(max));
-            if let Some(place) = place.as_mut().filter(|place| !place.shows(min, max)) {
-                place.middle = (min + max) / 2.0;
+            if let Some(place) = place {
+                place.look_at(side.flat(min), side.flat(max));
             }
         }
     }
@@ -243,6 +242,30 @@ impl Canvas {
     /// The axis that it looks along.
     pub fn along(&self) -> usize {
         self.side.along()
+    }
+
+    /// As in `Mouse`.
+    pub fn reach(&self) -> f32 {
+        REACH / self.place.scale
+    }
+
+    /// What is under a point of the screen.
+    pub fn at_pointer(&self, p: Pos2) -> At {
+        At::Flat {
+            point: self
+                .side
+                .deep(self.place.to_map(from_middle(self.painter.clip_rect(), p))),
+            along: self.along(),
+        }
+    }
+
+    /// Where a place is on the screen, also beside the view.
+    pub fn place(&self, p: Vec3) -> Pos2 {
+        self.at(self.side.flat(p))
+    }
+
+    pub fn painter(&self) -> &Painter {
+        &self.painter
     }
 
     /// Draws something at a place, if that is in view.
