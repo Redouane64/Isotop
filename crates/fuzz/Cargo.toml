@@ -40,6 +40,7 @@ packages.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
 png.workspace = true
+programs.workspace = true
 project.workspace = true
 render_api.workspace = true
 render_soft.workspace = true

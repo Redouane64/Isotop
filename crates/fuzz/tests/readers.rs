@@ -320,6 +320,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "project::open_from",
         "leaves the settings to project::settings::parse",
     ),
+    (
+        "programs::marker::open",
+        "reads 24 bytes of the running program's own file, and its tests damage them",
+    ),
     ("project::Project::read_map", "leaves the map to map_text"),
     (
         "project::Project::read_folder",

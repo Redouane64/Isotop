@@ -6,6 +6,7 @@
 use content::Maps;
 use modules::Module;
 use net_api::{OnlineNetwork, SecureConnections};
+use programs::{Kind, Marker};
 use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
@@ -28,6 +29,9 @@ const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
+
+/// Lets the editor recognise this program and attach a game to it.
+static PROGRAM: Marker = Marker::new(Kind::Server, env!("CARGO_PKG_VERSION"));
 
 /// `crates/modules/tests/licenses.rs` writes this file.
 const LICENSES: &str = include_str!("../licenses.txt");
@@ -91,6 +95,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
 }
 
 fn run(options: Options) -> Result<(), Box<dyn Error>> {
+    let attached = PROGRAM.attached();
+    if let Some(content) = attached.map_err(|error| format!("this program {error}"))? {
+        tracing::info!(bytes = content.length, "a game is attached");
+    }
     let mut registry = modules::assemble(MODULES)?;
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;

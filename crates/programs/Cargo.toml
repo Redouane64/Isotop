@@ -1,0 +1,15 @@
+[package]
+name = "programs"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "core"
+
+[dependencies]
+assets.workspace = true
+png.workspace = true
+project.workspace = true

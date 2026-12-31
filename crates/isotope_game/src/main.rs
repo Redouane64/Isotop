@@ -7,11 +7,15 @@ use content::Maps;
 use isotope_game::{MODULES, Options, start};
 use modules::Registry;
 use platform_api::{Platform, WindowOptions};
+use programs::{Kind, Marker};
 use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+/// Lets the editor recognise this program and attach a game to it.
+static PROGRAM: Marker = Marker::new(Kind::Game, env!("CARGO_PKG_VERSION"));
 
 /// `crates/modules/tests/licenses.rs` writes this file.
 const LICENSES: &str = include_str!("../licenses.txt");
@@ -84,6 +88,10 @@ fn options(arguments: Arguments, registry: &mut Registry) -> Result<Options, pro
 }
 
 fn run(arguments: Arguments, diagnostics: &diagnostics::Diagnostics) -> Result<(), Box<dyn Error>> {
+    let attached = PROGRAM.attached();
+    if let Some(content) = attached.map_err(|error| format!("this program {error}"))? {
+        tracing::info!(bytes = content.length, "a game is attached");
+    }
     let mut registry = modules::assemble(MODULES)?;
     let options = options(arguments, &mut registry)?;
     let platform: Box<dyn Platform> = registry.take()?;
