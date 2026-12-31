@@ -272,9 +272,10 @@ fn checksum_of(path: &Path, file: &File) -> Result<Checksum, Error> {
         return Ok(checksum.clone());
     }
     let checksum = checksum(file.take(MAX_BYTES)).map_err(unreadable)?;
-    // Another change at almost the same time could leave the same stamp.
+    // Another change at almost the same time could leave the same stamp. The time can
+    // also be far ahead, after a computer whose clock was wrong.
     let age = SystemTime::now().duration_since(changed);
-    if age.is_ok_and(|age| age > Duration::from_secs(5)) {
+    if age.unwrap_or_else(|ahead| ahead.duration()) > Duration::from_secs(5) {
         known().insert(path.into(), (stamp, checksum.clone()));
     }
     Ok(checksum)
@@ -367,4 +368,28 @@ pub fn installed(project: &Folder, script_endings: &[&str]) -> Result<Vec<Instal
         }
     });
     Ok(versions.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checksums_are_remembered_whether_the_clock_was_right_or_not() {
+        let name = format!("isotope-checksums-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let hour = Duration::from_secs(3600);
+        let now = SystemTime::now();
+        // Only right after a change, the same time can mean another one.
+        for (changed, is_remembered) in [(now - hour, true), (now + hour, true), (now, false)] {
+            let [first, second] = ["first", "other"].map(|content| {
+                std::fs::write(&path, content).unwrap();
+                let file = File::options().write(true).open(&path).unwrap();
+                file.set_modified(changed).unwrap();
+                checksum_of(&path, &File::open(&path).unwrap()).unwrap()
+            });
+            assert_eq!(first == second, is_remembered, "{changed:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
 }
