@@ -22,6 +22,7 @@ mod menus;
 mod models;
 mod pictures;
 mod play_menu;
+mod pointing;
 mod properties;
 mod question;
 mod ribbon;
@@ -31,10 +32,11 @@ mod views;
 
 use crate::import::{Convert, convert};
 use crate::maps::{Quality, maps_of};
+use crate::point::Point;
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
-use crate::view::{Eyes, Wanted};
+use crate::view::{self, Eyes, Wanted};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
@@ -58,6 +60,7 @@ use physics_api::PlayerState;
 use pictures::Pictures;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
 use play_menu::PlayMenu;
+use pointing::Note;
 use project::{FileKind, LastView, MapPath, Project, WindowLayout, Workspace, revision};
 use properties::Properties;
 use question::Asked;
@@ -71,7 +74,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::MenuConfig;
@@ -191,6 +194,10 @@ struct Shown {
     lights: Lights,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
+    /// What an agent shows, until the person goes on.
+    note: Option<Note>,
+    /// Whether agents may select things here and move the view.
+    may_point: bool,
     /// How many changes can be taken back, and made again.
     steps: (usize, usize),
     /// Why the newest version can't be shown.
@@ -230,9 +237,11 @@ struct Agents {
     news: Receiver<Result<(), Error>>,
     questions: Receiver<Question>,
     asked: Option<Asked>,
-    views: Receiver<Wanted>,
-    /// An agent waits to see the next frame.
-    wanted: Option<Wanted>,
+    requests: Receiver<view::Request>,
+    /// An agent waits to see the next frame, or to show something there.
+    wanted: Option<view::Request>,
+    /// When one showed something last.
+    pointed_at: Option<Duration>,
 }
 
 impl Drop for Agents {
@@ -265,6 +274,7 @@ enum Ask {
     /// Those of Blender files that wait for it.
     ImportModels,
     LetAgentsConnect(bool),
+    LetAgentsPoint(bool),
 }
 
 /// What the window needs of a project to start with it.
@@ -402,6 +412,8 @@ impl Editor {
                 properties: Properties::default(),
                 lights: Lights::default(),
                 changed: None,
+                note: None,
+                may_point: true,
                 steps: (0, 0),
                 broken: None,
                 refused: None,
@@ -482,6 +494,16 @@ impl Editor {
     /// What went wrong last, as the bottom of the window says it.
     pub fn refused(&self) -> Option<&str> {
         self.shown.refused.as_deref()
+    }
+
+    /// What an agent did here, as the bottom of the window says it.
+    pub fn note(&self) -> Option<&str> {
+        Some(&self.shown.note.as_ref()?.text)
+    }
+
+    /// Where the camera is, for tests.
+    pub fn eye(&self) -> [f32; 3] {
+        self.look.eye.to_array()
     }
 
     /// What it is doing, as the bottom of the window says it.
@@ -699,6 +721,10 @@ impl Editor {
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.known = known;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
+                    for line in std::mem::take(&mut shown.selection) {
+                        let line = marks::follow_line(line, &shown.map_text, &text);
+                        shown.selection.extend(line);
+                    }
                     self.take_map(map, revision, text);
                     let shown = &mut self.shown;
                     shown.changed = changed;
@@ -757,7 +783,7 @@ impl Editor {
             is_new = true;
         }
         if agents.wanted.is_none()
-            && let Ok(wanted) = agents.views.try_recv()
+            && let Ok(wanted) = agents.requests.try_recv()
         {
             agents.wanted = Some(wanted);
             // The agent may just have changed the map.
@@ -784,7 +810,7 @@ impl Editor {
         let goes_on = Arc::new(AtomicBool::new(true));
         let (sender, news) = channel();
         let (asker, questions) = channel();
-        let (eyes, views) = channel();
+        let (eyes, requests) = channel();
         let going_on = goes_on.clone();
         let session = Session {
             project,
@@ -810,8 +836,9 @@ impl Editor {
             news,
             questions,
             asked: None,
-            views,
+            requests,
             wanted: None,
+            pointed_at: None,
         });
         Ok(())
     }
@@ -925,11 +952,12 @@ impl Editor {
                 shown.lines.clear();
                 shown.map = None;
                 (shown.entity, shown.line) = (None, None);
+                shown.selection.clear();
                 shown.known = Known::default();
                 shown.list.leave_map();
                 shown.properties = Properties::default();
                 shown.lights = Lights::default();
-                shown.changed = None;
+                (shown.changed, shown.note) = (None, None);
                 shown.broken = None;
                 shown.warnings.clear();
                 self.checked_at = None;
@@ -960,6 +988,7 @@ impl Editor {
             Ask::ResetLayout => self.docking.reset(),
             Ask::ImportModels => self.shown.models.import_waiting(),
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
+            Ask::LetAgentsPoint(wanted) => self.shown.may_point = wanted,
         }
         Ok(())
     }
@@ -992,6 +1021,7 @@ impl App for Editor {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.notice(&event);
         let was_alt_alone = self.is_alt_alone;
         self.is_alt_alone &= matches!(event, Event::PointerMoved { .. } | Event::MouseMoved { .. });
         match event {
@@ -1117,7 +1147,13 @@ impl App for Editor {
             self.look.fly(&self.held, passed);
         }
         // One that comes from now on waits for the next frame, after a check of the map.
-        let wanted = self.agents.as_mut().and_then(|a| a.wanted.take());
+        let request = self.agents.as_mut().and_then(|a| a.wanted.take());
+        let request = request.filter(|request| Instant::now() < request.until);
+        let (wanted, point) = match request.map(|request| (request.wanted, request.until)) {
+            Some((Wanted::Look(look), _)) => (Some(look), None),
+            Some((Wanted::Point(point), until)) => (None, Some((point, until))),
+            None => (None, None),
+        };
         let is_new = self.catch_up(now)?;
         self.settles = std::mem::take(&mut self.is_outdated) || is_new;
         let Some(renderer) = &mut self.renderer else {
@@ -1231,6 +1267,10 @@ impl App for Editor {
         if refused.is_some() {
             self.shown.refused = refused;
         }
+        self.forget_note();
+        if let Some((point, until)) = point {
+            self.point(point, until, now);
+        }
         Ok(Flow::Continue)
     }
 
@@ -1296,6 +1336,7 @@ impl Shown {
             let shown = views.show(ui, &map, look, self.entity, tool);
             if let Some(entity) = shown.clicked {
                 (self.entity, self.line, self.lights.world) = (Some(entity), None, None);
+                self.selection.clear();
                 ui.ctx().request_repaint();
             }
             (rest, whole, canvases) = (shown.rest, shown.rest, shown.canvases);
@@ -1338,7 +1379,7 @@ impl Shown {
             // What people chose in a list counts until they click in a view.
             let holds = self.list.holds && !is_clicked;
             let (line, selection) = if holds {
-                let chosen: Vec<usize> = self.line.into_iter().collect();
+                let chosen = self.selected_lines();
                 if tool.selection(&open) != chosen {
                     tool.select(&chosen, &open);
                 }
@@ -1368,6 +1409,7 @@ impl Shown {
                     Thing::Sun => (None, None, Some(light::SUN)),
                     _ => (None, mark.line, None),
                 };
+                self.selection.clear();
                 ui.ctx().request_repaint();
             }
             if let Some(i) = self.entity {
@@ -1375,7 +1417,7 @@ impl Shown {
                 let own = self.line.filter(|line| entity_on(&map, *line) == Some(i));
                 self.line = own.or(map.entities[i].line);
             }
-            self.selection = self.line.into_iter().collect();
+            self.selection = self.selected_lines();
         }
         let painter = ui.painter().with_clip_rect(rest);
         let pointer = ui.input(|input| {
@@ -1404,14 +1446,33 @@ impl Shown {
             }
         }
         in_front.draw(ui, &painter, &sight, &canvases, pointer);
+        if let Some(note) = &self.note
+            && note.revision == self.map_revision
+        {
+            note.draw(&painter, &sight, &canvases);
+        }
         rest
+    }
+
+    /// The lines of all that is selected. A panel that chose something sets only `line`.
+    fn selected_lines(&self) -> Vec<usize> {
+        match self.selection.last() == self.line.as_ref() {
+            true => self.selection.clone(),
+            false => self.line.into_iter().collect(),
+        }
     }
 
     fn is_selected(&self, mark: &Mark) -> bool {
         match mark.thing {
             Thing::Entity(i) => self.entity == Some(i),
             Thing::Sun => self.lights.world == Some(light::SUN),
-            _ => mark.line.is_some() && mark.line == self.line,
+            _ => {
+                let is_one_of = |line| self.selection.contains(line);
+                let has_several = self.selection.last() == self.line.as_ref();
+                mark.line.is_some()
+                    && (mark.line == self.line
+                        || has_several && mark.line.as_ref().is_some_and(is_one_of))
+            }
         }
     }
 

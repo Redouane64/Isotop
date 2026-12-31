@@ -21,6 +21,7 @@ mod names;
 mod packs;
 pub mod play;
 pub mod play_map;
+mod point;
 mod reduce;
 mod references;
 mod renames;
@@ -102,7 +103,8 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(files::commands()).chain(menu_picture::commands());
     let own = own.chain(texts::commands()).chain(renames::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
-    for command in own.chain(view::commands()) {
+    let own = own.chain(view::commands()).chain(point::commands());
+    for command in own {
         commands.register(command)?;
     }
     commands.register(Command::read_only(

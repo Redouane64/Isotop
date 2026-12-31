@@ -198,7 +198,10 @@ impl Shown {
                             ui.separator();
                             self.play_menu.show(ui);
                         }
-                        "Agents" => self.let_agents_connect().entry(ui, asks),
+                        "Agents" => {
+                            self.let_agents_connect().entry(ui, asks);
+                            self.let_agents_point().entry(ui, asks);
+                        }
                         "Help" => controls(ui),
                         _ => {}
                     }

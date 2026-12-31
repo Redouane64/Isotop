@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! An agent sees what the person sees in the window.
+//! An agent sees what the person sees in the window, and shows the person something there.
 
 mod connection;
 mod editor;
@@ -24,7 +24,7 @@ use std::time::Duration;
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
 
 /// What the terminal shows in each test.
-static TERMINALS: [Mutex<Vec<u8>>; 3] = [const { Mutex::new(Vec::new()) }; 3];
+static TERMINALS: [Mutex<Vec<u8>>; 6] = [const { Mutex::new(Vec::new()) }; 6];
 
 struct Terminal<const TEST: usize>;
 
@@ -224,7 +224,7 @@ fn an_agent_sees_where_the_person_flew_and_changes_what_is_there() {
     assert_eq!(view["map"], "maps/test.map");
     assert_eq!(view["is_newest"], true);
     assert_eq!(view["is_light_final"], true);
-    assert_eq!(view["selected"], Value::Null);
+    assert_eq!(view["selection"], json!([]));
     assert!(view["pitch"].as_f64().unwrap() < -5.0, "{view}");
     assert!(view["position"][1].as_f64().unwrap() > 3.0, "{view}");
     let door = MAP.lines().position(|line| line.starts_with("box min 1 6"));
@@ -307,7 +307,9 @@ fn an_agent_sees_what_is_selected_and_no_menus() {
     for (i, window) in windows.iter().enumerate() {
         keep(window, &format!("window-{i}"));
     }
-    let selected = &plain.as_ref().unwrap().1["selected"];
+    let view = &plain.as_ref().unwrap().1;
+    assert_eq!(view["selected_count"], 1);
+    let selected = &view["selection"][0];
     assert_eq!(selected["kind"], "entity");
     assert_eq!(selected["line"], 7);
     assert_eq!(selected["entity"]["type"], "door");
@@ -362,8 +364,271 @@ fn an_agent_hears_of_the_ambient_light_although_a_tool_still_has_a_lamp() {
         }
     });
     let lines = calls.answers.iter().map(|answer| {
-        let selected = &answer.as_ref().unwrap().1["selected"];
-        selected["line"].as_u64()
+        let view = &answer.as_ref().unwrap().1;
+        assert_eq!(view["selected_count"], 1);
+        view["selection"][0]["line"].as_u64()
     });
     assert_eq!(lines.collect::<Vec<_>>(), [Some(6), Some(2)]);
+}
+
+/// An input of show-in-view for the open map.
+fn show(more: Value) -> Value {
+    let mut input = json!({ "folder": "game", "map": "maps/test.map" });
+    let all = input.as_object_mut().unwrap();
+    all.extend(more.as_object().unwrap().clone());
+    input
+}
+
+fn revision(project: &mut Project) -> Value {
+    let map = json!({ "folder": "game", "map": "maps/test.map" });
+    project.run("read-map", map)["revision"].clone()
+}
+
+fn done(answer: &Answer) -> &Value {
+    let (result, text) = answer.as_ref().unwrap();
+    assert_eq!(result["isError"], false, "{text}");
+    text
+}
+
+fn error(answer: &Answer) -> &str {
+    let (result, error) = answer.as_ref().unwrap();
+    assert_eq!(result["isError"], true, "{error}");
+    error["message"].as_str().unwrap()
+}
+
+fn lines(answer: &Answer) -> Vec<u64> {
+    let answer = done(answer);
+    let things = answer["selection"].as_array().unwrap();
+    assert_eq!(answer["selected_count"], things.len());
+    let lines = things.iter().map(|thing| thing["line"].as_u64().unwrap());
+    lines.collect()
+}
+
+#[test]
+fn an_agent_selects_several_things_and_moves_the_view_there() {
+    let mut events = menu(3, AGENTS.0, AGENTS.1);
+    events.extend(left(12, on("Select")));
+    events.extend(press(60, Key::Letter('X')));
+    events.extend(left(75, on("door hall")));
+    let mut project = Project::new("view-pointing");
+    let mut calls = Calls::default();
+    let (mut eyes, mut notes, mut pictures) = (Vec::new(), Vec::new(), Vec::new());
+    let hostile = "this\u{202e}\n\u{1b}[2J wall";
+    project.open(125, events, |project, frame, editor| {
+        calls.follow();
+        match frame {
+            0 => connect::<3>(editor),
+            20 => {
+                let revision = revision(project);
+                let input = json!({
+                    "lines": [5, 6, 5], "names": ["hall"], "revision": revision, "say": hostile,
+                });
+                calls.start(3, "show-in-view", show(input));
+            }
+            // Less than a second later.
+            26 => calls.start(3, "show-in-view", show(json!({ "names": ["hall"] }))),
+            35 | 65 | 85 => calls.start(3, "show-view", json!({})),
+            95 => {
+                let input = json!({ "position": [4, 1, 2.5], "facing": 90, "pitch": -10 });
+                calls.start(3, "show-in-view", show(input));
+            }
+            110 => {
+                let input = json!({ "names": ["hall"], "look": false });
+                calls.start(3, "show-in-view", show(input));
+            }
+            _ => {}
+        }
+        if [19, 33, 58, 72, 105, 120].contains(&frame) {
+            eyes.push(editor.eye());
+            notes.push(editor.note().map(String::from));
+            pictures.push(picture(editor));
+        }
+    });
+    assert_eq!(project.map(), MAP);
+    let [
+        pointed,
+        too_soon,
+        seen_then,
+        seen_later,
+        person,
+        placed,
+        still,
+    ] = &calls.answers[..]
+    else {
+        panic!("{} answers", calls.answers.len());
+    };
+    keep(&pictures[1], "pointed");
+    assert_eq!(lines(pointed), [5, 6, 7]);
+    let things = &done(pointed)["selection"];
+    let kinds = [0, 1, 2].map(|i| things[i]["kind"].as_str().unwrap());
+    assert_eq!(kinds, ["shape", "light", "entity"]);
+    assert_eq!(things[2]["entity"]["type"], "door");
+    assert_eq!(things[2]["entity"]["name"], "hall");
+    assert!(error(too_soon).contains("less than a second"));
+    // The tool has them too, also after the person went on.
+    assert_eq!(lines(seen_then), [5, 6, 7]);
+    assert_eq!(lines(seen_later), [5, 6, 7]);
+    assert_eq!(lines(person), [7]);
+
+    let text = "An agent selected 3 things and moved the view: \
+                this\\u{202e}\\n\\u{1b}[2J wall";
+    let expected = [
+        None,
+        Some(text),
+        Some(text),
+        None,
+        Some("An agent moved the view"),
+        Some("An agent selected this"),
+    ];
+    assert_eq!(notes, expected.map(|text| text.map(String::from)));
+    assert_eq!(done(pointed)["has_moved"], true);
+    assert_eq!(
+        done(pointed)["position"],
+        done(seen_then)["position"],
+        "the view shows another place"
+    );
+    assert!(eyes[0] != eyes[1] && eyes[1] == eyes[3]);
+    assert_eq!(eyes[4], [4.0, 1.0, 2.5]);
+    let placed = done(placed);
+    assert_eq!(placed["facing"], 90.0);
+    assert_eq!(placed["pitch"], -10.0);
+    assert_eq!(done(still)["has_moved"], false);
+    assert_eq!(eyes[5], eyes[4]);
+    // The outlines went with the note.
+    assert!(difference(&pictures[1], &pictures[3]) > 500);
+}
+
+#[test]
+fn an_agent_never_takes_the_window_from_the_person() {
+    let [x, y] = MIDDLE;
+    let mouse = |button, pressed| Event::MouseButton { button, pressed };
+    let mut events = menu(3, AGENTS.0, AGENTS.1);
+    events.extend([
+        (15, Event::PointerMoved { x, y }),
+        (16, mouse(MouseButton::Right, true)),
+        (30, mouse(MouseButton::Right, false)),
+        (32, mouse(MouseButton::Left, true)),
+        (45, mouse(MouseButton::Left, false)),
+    ]);
+    events.extend(write(48, on("Search entities"), "hall"));
+    events.extend(press(65, Key::Escape));
+    events.extend(left(67, on("Help")));
+    events.extend(left(82, on("Help")));
+    let allowed = "Let agents select and move the view";
+    events.extend(menu(86, AGENTS.0, allowed));
+    events.extend(menu(105, AGENTS.0, allowed));
+    let mut project = Project::new("view-busy");
+    let mut calls = Calls::default();
+    let mut eyes = Vec::new();
+    project.open(150, events, |project, frame, editor| {
+        calls.follow();
+        match frame {
+            0 => connect::<4>(editor),
+            20 | 35 | 55 | 72 | 95 => {
+                eyes.push(editor.eye());
+                calls.start(4, "show-in-view", show(json!({ "names": ["hall"] })));
+            }
+            115 => {
+                let input = json!({ "folder": "game", "map": "maps/start.map", "say": "here" });
+                calls.start(4, "show-in-view", input);
+            }
+            122 => {
+                let input = json!({ "lines": [5], "revision": "old" });
+                calls.start(4, "show-in-view", show(input));
+            }
+            129 => {
+                let input = json!({ "lines": [5, 2], "revision": revision(project) });
+                calls.start(4, "show-in-view", show(input));
+            }
+            136 => calls.start(4, "show-in-view", show(json!({ "names": ["gate"] }))),
+            _ => {}
+        }
+        if frame > 10 {
+            assert_eq!(editor.note(), None);
+            assert_eq!(editor.eye(), eyes.first().copied().unwrap_or(editor.eye()));
+        }
+    });
+    let expected = [
+        "flying",
+        "dragging",
+        "writing",
+        "menu open",
+        "does not let agents",
+        "has maps/test.map of game open",
+        "changed since",
+        "line 2 of maps/test.map is light of the world",
+        "has the name \"gate\"",
+    ];
+    assert_eq!(calls.answers.len(), expected.len());
+    for (answer, expected) in calls.answers.iter().zip(expected) {
+        assert!(error(answer).contains(expected), "{}", error(answer));
+    }
+}
+
+#[test]
+fn without_a_tool_an_agent_shows_what_it_just_added() {
+    let events = menu(3, AGENTS.0, AGENTS.1);
+    let mut project = Project::new("view-added");
+    let mut calls = Calls::default();
+    let mut notes = Vec::new();
+    project.open(75, events, |project, frame, editor| {
+        calls.follow();
+        match frame {
+            0 => connect::<5>(editor),
+            15 => {
+                project.add("box min 5 5 0  max 6 6 1  texture metal");
+                let input = json!({ "lines": [5, 9], "revision": revision(project) });
+                calls.start(5, "show-in-view", show(input));
+            }
+            // Every line moves down.
+            35 => project.write_map(&project.map().replacen('\n', "\n# new\n", 1)),
+            45 => calls.start(5, "show-view", json!({})),
+            55 => {
+                let input = json!({ "lines": [3], "revision": revision(project) });
+                calls.start(5, "show-in-view", show(input));
+            }
+            65 => calls.start(5, "show-view", json!({})),
+            _ => {}
+        }
+        if [34, 64].contains(&frame) {
+            notes.push(editor.note().map(String::from));
+        }
+    });
+    let [added, moved, world, seen] = &calls.answers[..] else {
+        panic!("{} answers", calls.answers.len());
+    };
+    assert_eq!(lines(added), [5, 9]);
+    assert_eq!(lines(moved), [6, 10]);
+    assert_eq!(lines(world), [3]);
+    assert_eq!(done(world)["selection"][0]["kind"], "light");
+    // The ambient light has no place to look at.
+    assert_eq!(done(world)["has_moved"], false);
+    assert_eq!(lines(seen), [3]);
+    let expected = [
+        "An agent selected 2 things and moved the view",
+        "An agent selected this",
+    ];
+    assert_eq!(notes, expected.map(|text| Some(text.into())));
+}
+
+#[test]
+fn an_agent_must_say_what_to_show() {
+    let mut project = Project::new("view-nothing");
+    for (input, expected) in [
+        (json!({}), "nothing to show"),
+        (json!({ "say": "  " }), "nothing to show"),
+        (json!({ "lines": [5] }), "need the revision"),
+        (json!({ "names": ["hall"] }), "there is no window"),
+        (json!({ "say": "x".repeat(201) }), "200"),
+        (json!({ "lines": vec![5; 101], "revision": "x" }), "100"),
+    ] {
+        let call = Call {
+            command: "show-in-view",
+            input: show(input),
+            confirmed: false,
+        };
+        let error = project.commands.run(&mut project.context, call);
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
 }

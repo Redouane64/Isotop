@@ -297,7 +297,8 @@ pub fn instructions(project: &str) -> String {
          texts too: use list-files, read-file, then write-file or edit-file with the revision, \
          and undo-file. rename-file and copy-file take these and maps and groups. list-scripts says which scripts a map uses. screenshot-menu shows a menu. No other command replaces a file. When the person says here, this, that wall or what I'm \
          looking at, call show-view first: it shows what they see in the window of the editor, \
-         with the lines of the map there."
+         with the lines of the map there. To show the person a place, use show-in-view: it \
+         selects things there and moves the view to them."
     )
 }
 

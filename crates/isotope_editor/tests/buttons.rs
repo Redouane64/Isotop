@@ -120,6 +120,10 @@ const ACTS: &[(&str, Does)] = &[
         Look("lets agents connect, who have no commands before that"),
     ),
     (
+        "Let agents select and move the view",
+        Look("limits agents, which must never do that itself"),
+    ),
+    (
         "Show marks",
         Look("shows or hides all marks, which no picture of a command has"),
     ),
