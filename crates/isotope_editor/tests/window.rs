@@ -38,6 +38,8 @@ struct Project {
     workspace: PathBuf,
     commands: Commands,
     context: Context,
+    /// How often the window drew.
+    drawn: u32,
 }
 
 impl Project {
@@ -52,6 +54,7 @@ impl Project {
             workspace,
             commands,
             context,
+            drawn: 0,
         };
         project.run(
             "create-project",
@@ -121,6 +124,7 @@ impl Project {
         let mut watched = Watched {
             editor,
             frame: 0,
+            has_news: false,
             project: self,
             at,
         };
@@ -145,9 +149,11 @@ impl Drop for Project {
     }
 }
 
+/// Draws only when a real window would.
 struct Watched<'a, F> {
     editor: Editor,
     frame: u32,
+    has_news: bool,
     project: &'a mut Project,
     at: F,
 }
@@ -158,6 +164,7 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.has_news = true;
         self.editor.event(window, event)
     }
 
@@ -166,7 +173,12 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
             (self.at)(self.project, self.frame, &mut self.editor);
             self.frame += 1;
         }
-        self.editor.frame(window, now)
+        let must_draw = self.editor.rest(now)?.is_zero();
+        if std::mem::take(&mut self.has_news) || must_draw {
+            self.project.drawn += 1;
+            return self.editor.frame(window, now);
+        }
+        Ok(Flow::Continue)
     }
 
     fn is_loading(&self) -> bool {
@@ -240,6 +252,42 @@ fn a_change_from_outside_appears_and_can_be_taken_back() {
     assert!(difference(before, without) < 200);
     assert!(difference(with, again) < 200);
     assert!(difference(before, end) < 200);
+}
+
+#[test]
+fn a_window_rests_while_nothing_changes() {
+    let mut project = Project::new("rest");
+    let right = |pressed| Event::MouseButton {
+        button: MouseButton::Right,
+        pressed,
+    };
+    let [x, y] = MIDDLE;
+    let events = vec![
+        (100, Event::PointerMoved { x, y }),
+        (100, right(true)),
+        (110, right(false)),
+    ];
+    let mut drawn = Vec::new();
+    let mut pictures = Vec::new();
+    project.open(200, events, |project, frame, editor| {
+        drawn.push(project.drawn);
+        match frame {
+            // Half a second later, it is there.
+            49 | 55 => pictures.push(picture(editor)),
+            50 => project.add("box min 3 5 0  max 5 6 2  texture crate"),
+            150 => project.add("water min 0 0 0  max 8 8 0.5  texture ground"),
+            _ => {}
+        }
+    });
+    let between = |from: usize, to: usize| drawn[to] - drawn[from];
+    assert!(between(0, 20) > 1);
+    assert_eq!(between(20, 50), 0);
+    assert!(difference(&pictures[0], &pictures[1]) > 5000);
+    assert_eq!(between(70, 100), 0);
+    // Someone looks around, and then sees water that moves.
+    assert!(between(100, 110) >= 10);
+    assert_eq!(between(120, 150), 0);
+    assert!(between(160, 199) >= 39, "{}", between(160, 199));
 }
 
 #[test]

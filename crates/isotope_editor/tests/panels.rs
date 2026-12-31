@@ -144,9 +144,11 @@ impl Panel for Sample {
     }
 }
 
+/// Draws only when a real window would.
 struct Watched<F> {
     editor: Editor,
     frame: u32,
+    has_news: bool,
     at: F,
 }
 
@@ -156,6 +158,7 @@ impl<F: FnMut(u32, &mut Editor)> App for Watched<F> {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.has_news = true;
         self.editor.event(window, event)
     }
 
@@ -164,7 +167,11 @@ impl<F: FnMut(u32, &mut Editor)> App for Watched<F> {
             (self.at)(self.frame, &mut self.editor);
             self.frame += 1;
         }
-        self.editor.frame(window, now)
+        let must_draw = self.editor.rest(now)?.is_zero();
+        if std::mem::take(&mut self.has_news) || must_draw {
+            return self.editor.frame(window, now);
+        }
+        Ok(Flow::Continue)
     }
 
     fn is_loading(&self) -> bool {
@@ -246,6 +253,7 @@ fn run(
     let mut watched = Watched {
         editor: editor.unwrap(),
         frame: 0,
+        has_news: false,
         at,
     };
     let platform = Scripted {

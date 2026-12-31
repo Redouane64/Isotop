@@ -46,6 +46,8 @@ use views::{LINE, REACH, Views};
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
+/// How often to look whether more of a new version is ready.
+const CHECK_WORK: Duration = Duration::from_millis(50);
 /// The commands behind the buttons and keys.
 const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
@@ -75,6 +77,10 @@ pub struct Editor {
     held: HashSet<Key>,
     frame_at: Option<Duration>,
     checked_at: Option<Duration>,
+    /// Whether the last frame no longer shows how things are.
+    is_outdated: bool,
+    /// Whether what it showed of the map moves by itself.
+    is_moving: bool,
     shown: Shown,
     scene: Option<Scene>,
     work: Option<Work>,
@@ -238,6 +244,8 @@ impl Editor {
             held: HashSet::new(),
             frame_at: None,
             checked_at: None,
+            is_outdated: false,
+            is_moving: false,
             shown: Shown {
                 workspace,
                 project,
@@ -271,27 +279,46 @@ impl Editor {
         self.renderer.as_mut().map(|renderer| renderer.capture())
     }
 
+    /// Looks for whatever changed without the window, now and then. Returns whether
+    /// there is something new to show.
+    fn catch_up(&mut self, now: Duration) -> AppResult<bool> {
+        let mut is_new = false;
+        if self.checked_at.is_none_or(|at| now >= at + CHECK) {
+            self.checked_at = Some(now);
+            is_new = self.check().unwrap_or_else(|error| {
+                // So that it is shown again once it can be read.
+                self.shown.revision.clear();
+                self.shown.preparing = None;
+                self.work = None;
+                replace(&mut self.shown.broken, Some(error.to_string()))
+            });
+            self.keep();
+        }
+        Ok(self.follow()? || is_new)
+    }
+
     /// Looks for a new version of the map, and starts to prepare it.
-    fn check(&mut self) -> Result<(), Error> {
+    fn check(&mut self) -> Result<bool, Error> {
         let shown = &mut self.shown;
         let Some(project) = &shown.project else {
-            shown.projects = self.context.get::<Workspace>()?.projects()?;
-            shown.broken = None;
-            return Ok(());
+            let projects = self.context.get::<Workspace>()?.projects()?;
+            let is_new = replace(&mut shown.projects, projects);
+            return Ok(replace(&mut shown.broken, None) || is_new);
         };
         let maps = maps_of(&self.context, Some(project))?;
+        let mut is_new = false;
         if let Some(maps) = &maps.project {
-            shown.maps = maps.map_names()?;
+            is_new = replace(&mut shown.maps, maps.map_names()?);
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
         // It fails where nothing can be written, such as on a disk that is read-only.
         // The map can be seen all the same, and changing it says why it can't be.
         let steps = workspace.map_steps(project, &shown.name);
-        shown.steps = steps.unwrap_or_default();
+        is_new |= replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
         if now == shown.revision {
-            return Ok(());
+            return Ok(is_new);
         }
         shown.revision = now;
         let text = String::from_utf8_lossy(&file);
@@ -312,7 +339,7 @@ impl Editor {
             shown.name.clone(),
             new,
         )?);
-        Ok(())
+        Ok(true)
     }
 
     /// Lets the next window open as this one is, once nobody changes that.
@@ -368,9 +395,12 @@ impl Editor {
         Ok(())
     }
 
-    /// Shows what is ready of the new version. The old one stays until then.
-    fn follow(&mut self) -> AppResult<()> {
+    /// Takes over what is ready of the new version. The old one stays until then.
+    /// Returns whether there was anything.
+    fn follow(&mut self) -> AppResult<bool> {
+        let mut is_new = false;
         while let Some(news) = self.work.as_ref().and_then(Work::news) {
+            is_new = true;
             let shown = &mut self.shown;
             match news {
                 News::Map {
@@ -423,7 +453,7 @@ impl Editor {
             }
         }
         let Some(agents) = &self.agents else {
-            return Ok(());
+            return Ok(is_new);
         };
         match agents.news.try_recv() {
             Ok(Ok(())) => self.shown.agents = "Agents can connect. The terminal says how.",
@@ -431,9 +461,9 @@ impl Editor {
                 self.shown.refused = Some(error.to_string());
                 self.let_agents_connect(false)?;
             }
-            Err(_) => {}
+            Err(_) => return Ok(is_new),
         }
-        Ok(())
+        Ok(true)
     }
 
     fn let_agents_connect(&mut self, wanted: bool) -> AppResult<()> {
@@ -528,6 +558,7 @@ impl Editor {
     fn answer(&mut self, window: &mut dyn Window, ask: Ask) -> AppResult<()> {
         self.shown.refused = None;
         self.shown.result = None;
+        self.is_outdated = true;
         match ask {
             Ask::Run(command) => {
                 let input = json!({ "folder": self.shown.project, "map": self.shown.name });
@@ -644,18 +675,8 @@ impl App for Editor {
         if self.look.is_on {
             self.look.fly(&self.held, passed);
         }
-        if self.checked_at.is_none_or(|at| now >= at + CHECK) {
-            self.checked_at = Some(now);
-            if let Err(error) = self.check() {
-                self.shown.broken = Some(error.to_string());
-                // So that it is shown again once it can be read.
-                self.shown.revision.clear();
-                self.shown.preparing = None;
-                self.work = None;
-            }
-            self.keep();
-        }
-        self.follow()?;
+        self.catch_up(now)?;
+        self.is_outdated = false;
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
@@ -695,6 +716,7 @@ impl App for Editor {
         });
         let view = View::new(&camera, width as f32 / height as f32);
         let scene = self.scene.as_ref();
+        self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
         let draws = scene.map_or_else(Vec::new, |scene| scene.draws(Some(&view), &[], &[], now));
         renderer.render(&Frame {
             camera,
@@ -710,6 +732,19 @@ impl App for Editor {
             self.answer(window, ask)?;
         }
         Ok(Flow::Continue)
+    }
+
+    fn rest(&mut self, now: Duration) -> AppResult<Duration> {
+        self.is_outdated |= self.catch_up(now)?;
+        if self.is_outdated || self.look.is_on || self.is_moving {
+            return Ok(Duration::ZERO);
+        }
+        let checked = self.checked_at.unwrap_or(now);
+        let mut rest = (checked + CHECK).saturating_sub(now);
+        if self.work.is_some() {
+            rest = rest.min(CHECK_WORK);
+        }
+        Ok(self.egui.rest(now).map_or(rest, |due| rest.min(due)))
     }
 
     fn is_loading(&self) -> bool {
@@ -999,6 +1034,11 @@ impl Shown {
             asks.push(Ask::LookAt(mover.bounds()));
         }
     }
+}
+
+/// Returns whether that changes anything.
+fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
+    std::mem::replace(old, new) != *old
 }
 
 fn tool_bar(ui: &mut egui::Ui, added: &mut Added) {

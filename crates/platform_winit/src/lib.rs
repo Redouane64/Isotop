@@ -50,7 +50,6 @@ impl Platform for Winit {
         let unavailable =
             |e: winit::error::EventLoopError| PlatformError::Unavailable(e.to_string());
         let event_loop = EventLoop::new().map_err(unavailable)?;
-        event_loop.set_control_flow(ControlFlow::Poll);
         let mut runner = Runner {
             options,
             app,
@@ -58,6 +57,7 @@ impl Platform for Winit {
             modifiers: ModifiersState::empty(),
             held_before_focus: HashSet::new(),
             started: Instant::now(),
+            has_news: false,
             result: Ok(()),
         };
         event_loop.run_app(&mut runner).map_err(unavailable)?;
@@ -124,6 +124,8 @@ struct Runner<'a> {
     /// Keys that were already down when the window got the focus.
     held_before_focus: HashSet<KeyCode>,
     started: Instant,
+    /// Whether an event came since the last frame was asked for.
+    has_news: bool,
     result: Result<(), PlatformError>,
 }
 
@@ -142,6 +144,7 @@ impl Runner<'_> {
             return;
         }
         if let Some(window) = &mut self.window {
+            self.has_news = true;
             let result = self.app.event(window, event);
             self.finish(event_loop, result);
         }
@@ -273,10 +276,24 @@ impl ApplicationHandler for Runner<'_> {
         }
     }
 
-    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
-        if let Some(window) = &self.window {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if event_loop.exiting() {
+            return;
+        }
+        let Some(window) = &self.window else {
+            return;
+        };
+        let rest = match self.app.rest(self.started.elapsed()) {
+            Ok(rest) => rest,
+            Err(error) => return self.finish(event_loop, Err(error)),
+        };
+        if std::mem::take(&mut self.has_news) || rest.is_zero() {
             window.window.request_redraw();
         }
+        event_loop.set_control_flow(match rest.is_zero() {
+            true => ControlFlow::Poll,
+            false => ControlFlow::wait_duration(rest),
+        });
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
