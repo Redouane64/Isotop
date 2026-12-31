@@ -412,6 +412,24 @@ fn panels_stay_where_they_were_put() {
 }
 
 #[test]
+fn a_project_that_nothing_can_be_written_to_is_still_shown() {
+    let mut project = Project::new("read-only");
+    let private = project.workspace.join("game/.isotope");
+    let _ = fs::remove_dir_all(&private);
+    // As good as no permission, which would not stop an administrator.
+    fs::write(private, "").unwrap();
+    let mut seen = None;
+    project.open(10, Vec::new(), |_, frame, editor| {
+        if frame == 9 {
+            seen = Some(picture(editor));
+        }
+    });
+    // Textures that are missing, on the floor and the wall.
+    let pink = count(&seen.unwrap(), [300, 60, 1280, 600], [160, 0, 160]);
+    assert!(pink > 5000, "{pink}");
+}
+
+#[test]
 fn a_window_that_closes_at_once_keeps_the_last_change() {
     let mut project = Project::new("closes");
     let button = |button, pressed| Event::MouseButton { button, pressed };

@@ -246,7 +246,10 @@ impl Editor {
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
-        shown.steps = workspace.map_steps(&shown.project, &shown.name)?;
+        // It fails where nothing can be written, such as on a disk that is read-only.
+        // The map can be seen all the same, and changing it says why it can't be.
+        let steps = workspace.map_steps(&shown.project, &shown.name);
+        shown.steps = steps.unwrap_or_default();
         let now = revision(&file);
         if now == shown.revision {
             return Ok(());
