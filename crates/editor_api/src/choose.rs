@@ -43,7 +43,9 @@ pub fn choose_material(ui: &mut Ui, id: &str, open: &Open, name: &mut String) ->
                 ui.memory_mut(|memory| memory.request_focus(search_id(ui)));
             }
             let hint = "Click to choose it";
-            let picked = pick_material(ui, open, &mut search, name, LIST.y, hint);
+            // The button below it must also fit into a small window.
+            let height = LIST.y.min(ui.ctx().content_rect().height() - 60.0);
+            let picked = pick_material(ui, open, &mut search, name, height, hint);
             let picked = picked.or_else(|| other_name(ui, open, search.trim()));
             if picked.is_some() {
                 ui.close();

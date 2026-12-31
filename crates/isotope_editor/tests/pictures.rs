@@ -143,3 +143,19 @@ fn a_broken_texture_is_marked() {
     assert!(marked(3)[1] > 10, "the button is not marked");
     assert_eq!(marked(4), [0, 0], "it is still marked after a repair");
 }
+
+#[test]
+fn the_list_fits_into_a_small_window() {
+    let mut project = Project::new("small-list");
+    let (width, height) = (640, 360);
+    let mut events = vec![(1, Event::Resized { width, height })];
+    events.extend(left(10, on("Box")));
+    events.extend(left(20, CHOSEN));
+    events.extend(typed(30, "nowhere"));
+    project.open(40, events, |_, frame, editor| {
+        if frame == 39 {
+            let button = editor.place_of("Use the name \"nowhere\" anyway").unwrap();
+            assert!(button[1] < height as f32 - 10.0, "{button:?}");
+        }
+    });
+}
