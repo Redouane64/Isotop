@@ -28,7 +28,7 @@ The [menu bar](#menus) at the top has everything that isn't in a panel or a tool
 | Open another map | Click it in the list, or under **File**, **Open map** |
 | Open another project | Click it under **File**, **Open project**, which lists those in the same workspace |
 | Make a project | Open **File**, **New project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
-| Look at an entity, a light or a player start | Double click it [in the list](#find-something-in-the-list), or select it and press F |
+| Look at an entity, a model, a light or a player start | Double click it [in the list](#find-something-in-the-list), or select it and press F |
 
 ## Menus
 
@@ -99,25 +99,25 @@ Only programs on this computer can reach the server of the test. Its packets are
 
 ## Find something in the list
 
-The panel **Entities** lists all entities, lights and player starts, and the light of the world. Each type has a section with its icon and how many there are. The icons have the colors of the [marks](#invisible-things) in the 3D view, and that of a light has the color of its light.
+The panel **Entities** lists all entities, models, lights and player starts, and the light of the world. **Models** has those that belong to the world, with their lines. Those of an entity are below it, with its shapes. Each type has a section with its icon and how many there are. The icons have the colors of the [marks](#invisible-things) in the 3D view, and that of a light has the color of its light.
 
 | To | Do this |
 |---|---|
 | Find something | Write part of its name or its type in the field at the top. Escape shows everything again. |
 | See its properties | Click it. Another click puts it away. |
 | Move the camera to it | Double click it. For what is selected, also in a view, click the button with the frame or press F. |
-| See the shapes of an entity | Click the arrow before its name. A click on a shape selects that one. |
+| See the shapes and models of an entity | Click the arrow before its name. A click on a shape or model selects that one. |
 | Close a section | Click its title. It stays closed while the project is open, until you select something in it elsewhere, such as with its mark. |
 | See what starts what | Click the button **By links**, the second beside the search. The button before it brings the sections back. |
 
 - An entity without a name is "unnamed", with a number.
 - "no place" means that the map says nowhere where the entity is, such as for a `relay`. The camera can't move to it, and no view shows it.
-- A red triangle marks an entity with a [problem](#problems-of-entities). Point at it to read what is wrong.
+- A red triangle marks an entity with a [problem](#problems-of-entities), and a model whose file is missing or broken. Point at it to read what is wrong.
 - By links, each entity has those under it that it names, such as a button its door. Something that several name is under each of them, but only the first one is open. If links go around in a circle, the circle ends with "loops back". What has no links comes last.
 
 ## Change an entity
 
-Select something in the list, by its [mark](#invisible-things), in a [2D view](#2d-views) or with **Select**. The panel **Properties** then shows a table of everything that you can choose for it. This works for entities, also of types from the scripts of the project, and for whatever else is a line of the map: shapes, water, ladders, lights, player starts and the [light of the world](#change-the-light). Above the table is what it is, with its line in the map.
+Select something in the list, by its [mark](#invisible-things), in a [2D view](#2d-views) or with **Select**. The panel **Properties** then shows a table of everything that you can choose for it. This works for entities, also of types from the scripts of the project, and for whatever else is a line of the map: shapes, models, water, ladders, lights, player starts and the [light of the world](#change-the-light). Above the table is what it is, with its line in the map.
 
 Point at a name to read what it means, what it can be and what happens if you leave it out. Gray values are not in the map, so the default counts. Some say in words what happens then, such as "made from color". Click a title such as **Look** to close or open its rows.
 
@@ -202,6 +202,7 @@ The 3D view shows a mark for everything in the map that players never see, also 
 | A purple speaker | An entity that makes a sound |
 | A blue box | An area, such as that of a `trigger` |
 | A turquoise box with an arrow | A `ladder`, and where someone looks who climbs it |
+| A red frame with a cross | A [model](maps.md#models) whose file is missing or broken, so that nothing else shows it. All other models have no mark: click the model itself. |
 | A blue square | Any other entity that has a place but no shapes |
 
 - Click a mark, or the outline of a blue or turquoise box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead.
@@ -213,22 +214,23 @@ The game and the command `screenshot` never show marks.
 
 ## 2D views
 
-Tick **View**, **2D views** to see the map from three more sides next to the 3D view: from above, from the front and from the right. They show the outlines of all shapes, also of those behind others.
+Tick **View**, **2D views** to see the map from three more sides next to the 3D view: from above, from the front and from the right. They show the outlines of all shapes and models, also of those behind others. The outline of a model is that of what players bump into, or of the box around it with `solid none`.
 
 | To | Do this |
 |---|---|
 | Move a view | Drag it |
 | Zoom | Turn the mouse wheel. What is under the pointer stays there. |
-| Select an entity | Click one of its shapes or its mark, as in the list. If several are there, the smallest comes first, and another click selects the next one. |
+| Select an entity | Click one of its shapes or models, or its mark, as in the list. If several are there, the smallest comes first, and another click selects the next one. |
 
 | Colour | What it is |
 |---|---|
-| Gray | Shapes of the world, and water |
-| Blue | Shapes of entities, and the areas of triggers. An entity without shapes has a square with its name, if it has a place: the property `origin`, or `min` and `max`. |
+| Gray | Shapes and models of the world, and water |
+| Blue | Shapes and models of entities, and the areas of triggers. An entity without shapes has a square with its name, if it has a place: the property `origin`, or `min` and `max`. |
 | Orange | The selected entity |
 | Green | Where players start, and where they look |
 | Purple | Entities that make a sound |
 | Turquoise | Ladders |
+| Red | A model whose file is missing or broken, with its name |
 | The colour of its light | A light |
 | Pink | The camera of the 3D view, and where it looks |
 
@@ -251,7 +253,7 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 
 ## Move, turn and scale with handles
 
-Choose **Select** and click something: a shape, water, a ladder, a light, a player start or an entity. Colored handles appear at its middle, in every view. Red goes along X, green along Y and blue along Z. They also work for [several things](#change-several-things-together) at once, around the middle of all of them.
+Choose **Select** and click something: a shape, a model, water, a ladder, a light, a player start or an entity. Colored handles appear at its middle, in every view. Red goes along X, green along Y and blue along Z. They also work for [several things](#change-several-things-together) at once, around the middle of all of them.
 
 | To | Do this |
 |---|---|
@@ -317,7 +319,7 @@ Each change is one step to undo, and leaves the comment and everything else in t
 
 ## Change several things together
 
-Choose **Select**, click the first thing, and then hold Shift and click others: shapes, water, ladders, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
+Choose **Select**, click the first thing, and then hold Shift and click others: shapes, models, water, ladders, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
 
 | To | Do this |
 |---|---|
@@ -369,6 +371,7 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
 | Resize it | Select it first, and then drag an edge or a corner. If a [handle](#move-turn-and-scale-with-handles) is in front of it, use another place of the edge, or press Q. |
+| Select a [model](maps.md#models) | Choose **Select** and click what you see of it. So a click between the legs of a chair selects what is behind it. In a 2D view, click anywhere in its outline. It has no edges to drag: drag it to move it along the ground, and use the [handles](#move-turn-and-scale-with-handles) for the rest. It gets larger or smaller only as a whole. |
 | Select several | [Hold Shift](#change-several-things-together) and click them |
 | Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
@@ -458,7 +461,7 @@ Turning also turns the `facing` of a ladder and the `current` of water. Doors an
 
 | To | Do this |
 |---|---|
-| Add shapes to an entity | Select one of its shapes, and the new ones with Shift. Then click **Make entity**, **Add to** and its name. |
+| Add shapes or models to an entity | Select one of its shapes, and the new ones with Shift. Then click **Make entity**, **Add to** and its name. |
 | Take shapes out of their entity | Select them and click **Make entity**, **Back to the world** |
 
 - The entity gets a name that is still free, such as `door-1`, and its line comes before that of its first shape.

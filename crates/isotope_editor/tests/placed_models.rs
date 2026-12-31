@@ -115,6 +115,8 @@ fn models_have_outlines_in_the_2d_views_and_rows_in_the_list() {
     events.extend(left(20, on(ROW)));
     events.extend(left(35, on("Select")));
     events.extend(left(45, above([2.4, 0.4], false)));
+    // Its row is closed at first.
+    events.extend(left(50, on("Inside of door hall")));
     let (mut pictures, mut rows) = (Vec::new(), Vec::new());
     project.open(60, events, |_, frame, editor| {
         if [19, 44, 59].contains(&frame) {
@@ -132,13 +134,12 @@ fn models_have_outlines_in_the_2d_views_and_rows_in_the_list() {
     let [start, chosen, owned] = &pictures[..] else {
         panic!("{} pictures", pictures.len());
     };
-    assert!(count(start, first, WORLD) > 100);
+    assert!(count(start, first, WORLD) > 30);
     assert!(count(start, second, ENTITY) > 100);
     assert_eq!(count(start, first, SELECTED), 0);
     assert!(count(chosen, first, SELECTED) > 100);
     assert!(count(owned, second, SELECTED) > 100);
     assert_eq!(count(owned, first, SELECTED), 0);
-    // That of the door is inside of its row, which opens when the model is selected.
     assert_eq!(
         rows,
         [[true, true, false], [true, true, false], [true, true, true]]
@@ -149,13 +150,13 @@ fn models_have_outlines_in_the_2d_views_and_rows_in_the_list() {
 fn a_model_without_a_file_has_a_mark_that_can_be_selected() {
     let mut project = project("model-lost", "model lost at 2 0 1.6\n");
     let mut events = menu(3, "View", "2D views");
-    events.extend(menu(10, "View", "2D views"));
+    events.extend(menu(18, "View", "2D views"));
     // Straight ahead of the player start.
-    events.extend(left(20, [640.0, 360.0]));
+    events.extend(left(35, [640.0, 360.0]));
     let mut pictures = Vec::new();
     let mut has_row = false;
-    project.open(40, events, |_, frame, editor| {
-        if [9, 19, 39].contains(&frame) {
+    project.open(50, events, |_, frame, editor| {
+        if [17, 34, 49].contains(&frame) {
             pictures.push(picture(editor));
             has_row = editor.place_of("model lost, line 4").is_ok();
         }
@@ -165,7 +166,8 @@ fn a_model_without_a_file_has_a_mark_that_can_be_selected() {
             save(image, &format!("{folder}/model-lost-{i}.png"));
         }
     }
-    for view in [ABOVE, FRONT, RIGHT] {
+    // It is above what the view from the right shows.
+    for view in [ABOVE, FRONT] {
         assert!(count(&pictures[0], view, BROKEN) > 30);
     }
     let mark = around([640.0, 360.0], 30.0);

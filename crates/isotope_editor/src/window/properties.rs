@@ -680,6 +680,30 @@ mod tests {
     }
 
     #[test]
+    fn a_model_that_moves_keeps_its_shape_until_its_file_is_read_again() {
+        let models = |lines: &str| {
+            let text = format!("isotope-map 1\nspawn at 0 0 0\n{lines}");
+            map_text::parse(text.as_bytes()).unwrap().models
+        };
+        let mut old = models("model a at 0 0 0\nmodel lost at 0 0 0");
+        let shape = map_api::ModelShape {
+            min: glam::Vec3::NEG_ONE,
+            max: glam::Vec3::ONE,
+            opaque: Vec::new(),
+        };
+        old[0].shape = Some(shape.into());
+        let mut new = models("model lost at 1 0 0\nmodel a at 5 0 0\nmodel b at 2 0 0");
+        keep_models(&old, &mut new);
+        let have_shapes = [0, 1, 2].map(|i| new[i].shape.is_some());
+        assert_eq!(have_shapes, [false, true, false]);
+        let (min, _) = new[1].brushes[0].bounds();
+        assert!(
+            min.distance(glam::Vec3::new(4.0, -1.0, -1.0)) < 1e-5,
+            "{min}"
+        );
+    }
+
+    #[test]
     fn an_entity_is_found_again_only_if_it_is_clear_which_one_it_is() {
         for (old, i, new, expected) in [
             ("door a, lift b", 1, "door a, lift b", Some(1)),
