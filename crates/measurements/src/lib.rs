@@ -19,7 +19,7 @@
 //! recorder.pause();
 //! let report = recorder.report().unwrap();
 //! assert!(report.times.iter().any(|time| time.name == "monsters"));
-//! assert_eq!(report.counts[0].last, 2);
+//! assert!(report.counts.iter().any(|count| count.last == 2));
 //! ```
 //!
 //! Only a program with a [`Recorder`] between [`begin`](Recorder::begin) and

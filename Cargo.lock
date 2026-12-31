@@ -1262,6 +1262,7 @@ dependencies = [
  "map_build",
  "map_text",
  "map_visibility",
+ "measurements",
  "menus",
  "modules",
  "net_api",

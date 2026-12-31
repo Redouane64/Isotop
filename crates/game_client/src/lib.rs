@@ -49,6 +49,7 @@ use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
+use measurements::Recorder;
 use menus::{Did, Menu, Save, State};
 use net_api::Transport;
 use physics_api::Command;
@@ -181,6 +182,8 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
+    recorder: Recorder,
+    is_measured: bool,
     camera: Chosen,
     keys: Keys,
     screens: Screens,
@@ -255,6 +258,8 @@ impl Client {
             ui,
             font,
             debug_view: DebugView::default(),
+            recorder: Recorder::default(),
+            is_measured: false,
             camera: Chosen::new(&config.cameras),
             looking: false,
             is_away: false,
@@ -383,6 +388,18 @@ impl Client {
 
     pub fn settings_mut(&mut self) -> &mut Settings {
         &mut self.chosen.settings
+    }
+
+    /// Measures all frames from the next one on, or none. What was measured stays.
+    pub fn measure(&mut self, is_measured: bool) {
+        self.is_measured = is_measured;
+        if !is_measured {
+            self.recorder.pause();
+        }
+    }
+
+    pub fn measurements(&self) -> &Recorder {
+        &self.recorder
     }
 
     /// What the window is called.
@@ -1100,6 +1117,9 @@ impl App for Client {
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        if self.is_measured {
+            self.recorder.begin("game_client");
+        }
         self.announce(window);
         // What had to wait for the program.
         self.carry_out()?;
@@ -1121,6 +1141,7 @@ impl App for Client {
         self.act(did, now)?;
         self.carry_out()?;
         self.follow_menus(window);
+        self.recorder.end();
         Ok(Flow::Continue)
     }
 
