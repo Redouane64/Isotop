@@ -28,7 +28,6 @@ pub mod view;
 pub mod views;
 mod water;
 
-use animations::Look;
 use assets::Assets;
 use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
@@ -148,13 +147,13 @@ impl Client {
         let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
+        // What the players look like is known once the scene is there.
         let mut session = Session::new(
             config.transport,
             config.server,
             config.physics,
             config.load_map,
         )?;
-        session.set_animations(Look::load(&config.assets).animations);
         session.set_weapons(config.weapons);
         Ok(Self {
             sounds: Sounds::new(config.audio, config.music, &config.assets)?,
@@ -419,13 +418,15 @@ impl App for Client {
             self.clicked = false;
         }
         self.load(window)?;
+        if let (Some(scene), Some(renderer)) = (&mut self.scene, &mut self.renderer) {
+            scene.refresh(renderer.as_mut(), &self.assets)?;
+            // Both have to mean the same by the number of an action.
+            self.session.set_animations(scene.animations());
+        }
         let seen = self.see(now);
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
-        if let Some(scene) = &mut self.scene {
-            scene.refresh(renderer.as_mut(), &self.assets)?;
-        }
         self.sounds.refresh()?;
         if self.font.refresh() {
             self.ui.set_font(self.font.get().clone());

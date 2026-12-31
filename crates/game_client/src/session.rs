@@ -237,9 +237,15 @@ impl Session {
         self.weapons = Arc::new(weapons);
     }
 
-    /// Says how the model of the players moves. The server has to use the same. Call
-    /// this before the first update.
+    /// Says how the model of the players moves. The server has to use the same. While
+    /// that stays the same, this does nothing.
     pub fn set_animations(&mut self, animations: Arc<AnimationSet>) {
+        if Arc::ptr_eq(&self.animations, &animations) {
+            return;
+        }
+        if let Some(world) = &mut self.world {
+            world.use_set(&animations);
+        }
         self.animations = animations;
     }
 
@@ -714,6 +720,27 @@ fn bounds(position: Vec3, ducked: bool) -> Bounds {
 }
 
 impl World {
+    /// The server repeats what players do, so that is heard again with the next snapshot.
+    fn use_set(&mut self, set: &Arc<AnimationSet>) {
+        self.set = Arc::clone(set);
+        self.acts.clear();
+        for seen in self
+            .others
+            .values_mut()
+            .filter_map(|track| track.back_mut())
+        {
+            seen.animations.use_set(set);
+        }
+        if let Some(player) = &mut self.player {
+            player.gait.use_set(set);
+            player.acts = Doings {
+                told: player.times.1,
+                ..Doings::default()
+            };
+            player.foretold = None;
+        }
+    }
+
     fn item(&self, player: u8) -> Option<Item> {
         let found = self.items.1.iter().find(|(id, _)| *id == player)?;
         Some(found.1.clone())

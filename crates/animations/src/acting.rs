@@ -51,6 +51,18 @@ impl Acts {
         }
     }
 
+    /// Nothing is done any more, because from now on the numbers mean other actions.
+    /// What begins next still differs from what did before.
+    pub fn forget(&mut self) {
+        if let Some((Act { number, .. }, begun)) = self.last() {
+            let stop = Act {
+                action: 0,
+                number: number.wrapping_add(1),
+            };
+            self.0 = vec![(stop, begun)];
+        }
+    }
+
     pub fn last(&self) -> Option<(Act, f64)> {
         self.0.last().copied()
     }
