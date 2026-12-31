@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::definition::{Definition, NEVER, TIMER, USE};
-use crate::functions::{Host, Log, functions};
+use crate::functions::{Host, Log, functions, to_script};
 use crate::turns::Turns;
 use crate::{File, Times, failed};
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use world::{EntityId, EntityType, PlayerId, World};
+use world::{Detail, EntityId, EntityType, PlayerId, World};
 
 /// A script that reaches a limit rests before it starts again, and twice as long
 /// each time. It is never stopped for good, because the computer may just have
@@ -131,11 +131,18 @@ impl Scripted {
             self.call(call, world, &mut state, &mut running)?;
         }
         for (function, happened) in EVENTS {
+            if !(running.script.as_ref()).is_some_and(|script| script.defines(function)) {
+                continue;
+            }
             // An earlier call may have removed the entity.
-            while (running.script.as_ref()).is_some_and(|script| script.defines(function))
-                && world.contains(id)
-                && state.turns.has_time()
-            {
+            let Ok(waiting) = waiting(world, id, function) else {
+                break;
+            };
+            for _ in 0..waiting {
+                let can_run = running.script.is_some() && world.contains(id);
+                if !can_run || !state.turns.has_time() {
+                    break;
+                }
                 // To find out can take long too, such as who stands on it.
                 let start = Instant::now();
                 let inputs = happened(world, id);
@@ -148,9 +155,6 @@ impl Scripted {
                     tries: 0,
                 };
                 self.call(call, world, &mut state, &mut running)?;
-                if ![SHOT, PLAYER_HIT].contains(&function) {
-                    break;
-                }
             }
         }
         Ok(())
@@ -225,17 +229,31 @@ impl Scripted {
 }
 
 const TICK: &str = "tick";
-/// Weapons can hit more often than there are steps, so all hits of a step are told at
-/// once.
+/// These can happen more often than there are steps, so all of a step are told at once.
 const SHOT: &str = "shot";
 const PLAYER_HIT: &str = "player_hit";
+const STRUCK: &str = "struck";
+const TOLD: &str = "told";
+
+/// How often to ask in one step whether this happened. A script can strike its own entity
+/// when that is struck, or tell something when it is told something. That waits for the
+/// next step, or this one would never end.
+fn waiting(world: &World, id: EntityId, function: &str) -> Result<usize, world::Error> {
+    match function {
+        SHOT => world.shots_waiting(id),
+        STRUCK => world.strikes_waiting(id),
+        TOLD => world.messages_waiting(id),
+        PLAYER_HIT => Ok(usize::MAX),
+        _ => Ok(1),
+    }
+}
 
 /// `None` if it did not happen, or else what the function gets after the entity.
 type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Error>;
 
 /// The functions that a script can define, and when they are called. Of several
 /// players who touch something in one step, each gets a step of their own.
-const EVENTS: [(&str, Happened); 13] = [
+const EVENTS: [(&str, Happened); 15] = [
     ("started", |world, id| Ok(alone(world.take_start(id)?))),
     ("changed", |world, id| Ok(alone(world.take_change(id)?))),
     ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
@@ -249,6 +267,11 @@ const EVENTS: [(&str, Happened); 13] = [
         let shot = world.take_shot(id)?;
         Ok(shot.map(|(player, damage)| vec![or_nothing(player), Value::Number(damage.into())]))
     }),
+    (STRUCK, |world, id| {
+        let strike = world.take_strike(id)?;
+        Ok(strike
+            .map(|(player, strength)| vec![or_nothing(player), Value::Number(strength.into())]))
+    }),
     (PLAYER_HIT, |world, id| {
         let hit = world.take_player_hit(id)?;
         Ok(hit.map(|hit| {
@@ -258,6 +281,17 @@ const EVENTS: [(&str, Happened); 13] = [
                 Value::Number(hit.damage.into()),
                 Value::Text(hit.part.into()),
             ]
+        }))
+    }),
+    (TOLD, |world, id| {
+        let message = world.take_message(id)?;
+        Ok(message.map(|message| {
+            let values = message.values().iter().map(|value| match value {
+                Detail::Value(value) => to_script(value),
+                Detail::Player(player) => Value::Player(*player),
+            });
+            let name = Value::Text(message.name().into());
+            [name].into_iter().chain(values).collect()
         }))
     }),
     ("used", |world, id| {

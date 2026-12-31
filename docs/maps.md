@@ -298,6 +298,7 @@ Properties of `train`, `stop` and `breakable`:
 | `target` of a breakable | none | Names of what it activates when it breaks |
 | `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
 | `shot` of a breakable | `true` | Whether weapons break it |
+| `struck` of a breakable | `true` | Whether a blow breaks it, such as one from a [script](script-functions.md#strike). None does if this or `shot` is `false`. |
 | `pieces` of a breakable | as its materials say | `wood`, `glass`, `metal` or `stone`: what it breaks into, and how that sounds |
 
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.

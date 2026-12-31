@@ -116,7 +116,7 @@ pub fn short(text: &str) -> Result<(), String> {
     }
 }
 
-fn to_world(value: &Value) -> Result<world::Value, String> {
+pub(crate) fn to_world(value: &Value) -> Result<world::Value, String> {
     Ok(match value {
         Value::Nothing => world::Value::Entity(None),
         Value::Entity(id) => (*id).into(),
@@ -133,7 +133,7 @@ fn to_world(value: &Value) -> Result<world::Value, String> {
     })
 }
 
-fn to_script(value: &world::Value) -> Value {
+pub(crate) fn to_script(value: &world::Value) -> Value {
     match value {
         world::Value::Bool(value) => Value::Bool(*value),
         world::Value::Number(number) => Value::Number(*number),

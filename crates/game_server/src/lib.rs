@@ -8,6 +8,7 @@ mod arms;
 mod effects;
 mod flights;
 mod movers;
+mod sight;
 mod sounds;
 mod told;
 
@@ -18,20 +19,21 @@ use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::seen::{Seen, between};
+use game_shared::seen::Seen;
 use game_shared::{
     Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
 use map_api::{Map, Spawn};
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, PlayerState};
+use sight::{Target, figure, targets, trace_targets};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -181,7 +183,7 @@ struct Player {
     playing: bool,
     inputs: Allowance,
     /// How others saw this player in the last snapshots, oldest first.
-    track: VecDeque<Seen>,
+    track: Rc<VecDeque<Seen>>,
     /// `None` until the first snapshot.
     gait: Option<Gait>,
     /// As in `Other`.
@@ -207,22 +209,6 @@ pub struct PlayerHit {
     pub hit: Hit,
 }
 
-/// Someone whom several lines can hit. Their pose is only calculated once.
-struct Target {
-    player: PlayerId,
-    figure: Figure,
-    places: OnceCell<Vec<Mat4>>,
-}
-
-fn targets(figures: impl Iterator<Item = (PlayerId, Figure)>) -> Vec<Target> {
-    let target = |(player, figure)| Target {
-        player,
-        figure,
-        places: OnceCell::new(),
-    };
-    figures.map(target).collect()
-}
-
 pub struct Server {
     transport: Box<dyn Transport>,
     /// The world only looks around in it.
@@ -234,7 +220,7 @@ pub struct Server {
     arms: Arms,
     flights: Flights,
     /// What shots at players can hit.
-    body: PlayerBody,
+    body: Rc<PlayerBody>,
     spawns: Vec<Spawn>,
     next_spawn: usize,
     map_name: String,
@@ -292,7 +278,7 @@ impl Server {
             transport,
             physics: shared,
             world,
-            body: PlayerBody::default(),
+            body: Rc::default(),
             spawns: config.map.spawns.clone(),
             next_spawn: 0,
             map_name: config.map_name,
@@ -313,7 +299,7 @@ impl Server {
 
     /// Says what the players look like. Until then, they are simple figures.
     pub fn set_player_body(&mut self, body: PlayerBody) {
-        self.body = body;
+        self.body = Rc::new(body);
     }
 
     /// Lets the first player look from here, or stand on the floor if that is less than
@@ -354,11 +340,9 @@ impl Server {
         carried: impl Fn(&Seen) -> Vec3,
     ) -> impl Iterator<Item = (PlayerId, Figure)> {
         self.players.iter().flatten().filter_map(move |player| {
-            let figure = Figure {
-                acting: player.acts.at(self.body.animations(), time),
-                item: self.world.held(player.id).cloned(),
-                ..between(&player.track, time, &carried)?
-            };
+            let held = self.world.held(player.id);
+            let (track, acts) = (&player.track, &player.acts);
+            let figure = figure(&self.body, track, acts, held, time, &carried)?;
             Some((player.id, figure))
         })
     }
@@ -372,7 +356,7 @@ impl Server {
         except: Option<PlayerId>,
     ) -> Option<PlayerHit> {
         let others = self.figures().filter(|(id, _)| Some(*id) != except);
-        self.trace_targets(&targets(others), from, to)
+        trace_targets(&self.body, &targets(others), from, to)
     }
 
     /// The same, but with the others where this player saw them at the last command
@@ -386,7 +370,7 @@ impl Server {
     ) -> Option<PlayerHit> {
         let mut players = self.players.iter().flatten();
         let view = players.find(|p| p.id == player)?.view;
-        self.trace_targets(&self.targets_as_seen(player, view), from, to)
+        trace_targets(&self.body, &self.targets_as_seen(player, view), from, to)
     }
 
     /// The others where this player saw them at `view`.
@@ -396,16 +380,6 @@ impl Server {
         let place = |mover| self.movers.place(mover).unwrap_or_default();
         let figures = self.figures_at(view, |seen| seen.carried(place));
         targets(figures.filter(|(id, _)| *id != player))
-    }
-
-    fn trace_targets(&self, targets: &[Target], from: Vec3, to: Vec3) -> Option<PlayerHit> {
-        let hits = targets.iter().filter_map(|target| {
-            let body = &self.body;
-            let hit = body.trace_again(&target.figure, &target.places, from, to)?;
-            let player = target.player;
-            Some(PlayerHit { player, hit })
-        });
-        hits.min_by(|a, b| a.hit.share.total_cmp(&b.hit.share))
     }
 
     pub fn world(&self) -> &World {
@@ -622,7 +596,7 @@ impl Server {
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
-            track: VecDeque::new(),
+            track: Rc::default(),
             gait: None,
             // Others may still remember who had this place before.
             jumps: (self.joined % 4) as u8,
@@ -702,10 +676,14 @@ impl Server {
     }
 
     fn run_tick(&mut self) {
+        let sight = self.sight();
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
+        self.world.set_sight(Some(sight));
         self.world.step();
+        // It shares what this tick will change.
+        self.world.set_sight(None);
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
@@ -935,10 +913,11 @@ impl Server {
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
-            if player.track.len() == REMEMBERED {
-                player.track.pop_front();
+            let track = Rc::make_mut(&mut player.track);
+            if track.len() == REMEMBERED {
+                track.pop_front();
             }
-            player.track.push_back(Seen {
+            track.push_back(Seen {
                 time,
                 player: Other {
                     id: index as u8,

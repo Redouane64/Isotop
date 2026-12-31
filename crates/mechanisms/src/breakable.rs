@@ -11,6 +11,7 @@ pub fn breakable() -> EntityType {
     )
     .property("touch", false, "Players break it by touching it")
     .property("shot", true, "Weapons and explosions break it")
+    .property("struck", true, "A blow breaks it")
     .property(
         "pieces",
         "",
@@ -27,9 +28,11 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
     // Whoever hit it counts as its user.
-    while world.take_shot(id)?.is_some() {}
+    while world.take_strike(id)?.is_some() {}
     let blow = world.take_blow(id)?;
-    let damaged = blow.is_some_and(|blow| blow.damage > 0.0) && world.get(id, "shot")?;
+    let damaged = blow.is_some_and(|blow| blow.damage > 0.0)
+        && world.get(id, "shot")?
+        && world.get(id, "struck")?;
     if world.take_activation(id)? || touched || damaged {
         world.activate_linked(id, "target")?;
         world.shatter(id)?;

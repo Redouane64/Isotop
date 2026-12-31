@@ -61,7 +61,7 @@ pub struct Exploded {
 
 impl World {
     /// Hits an entity. Its logic can ask with [`take_blow`](Self::take_blow), or with
-    /// [`take_shot`](Self::take_shot) for who did it.
+    /// [`take_strike`](Self::take_strike) for who did it.
     pub fn strike(&mut self, id: EntityId, damage: f32, push: Vec3, by: Option<PlayerId>) {
         if self.hits.len() >= MAX_HITS {
             return;
@@ -72,13 +72,15 @@ impl World {
         entity.blow.damage = (entity.blow.damage + damage).min(f32::MAX);
         entity.blow.push = (entity.blow.push + push).clamp_length_max(crate::MAX_PUSH);
         // What the same one did before, and logic has not asked for, is added.
-        match entity.shots.iter_mut().find(|(other, _)| *other == by) {
-            Some((_, before)) => *before += damage,
-            None => {
-                if entity.shots.len() == MAX_SHOOTERS {
-                    entity.shots.remove(0);
+        for list in [&mut entity.shots, &mut entity.strikes] {
+            match list.iter_mut().find(|(other, _)| *other == by) {
+                Some((_, before)) => *before = (*before + damage).min(f32::MAX),
+                None => {
+                    if list.len() == MAX_SHOOTERS {
+                        list.remove(0);
+                    }
+                    list.push((by, damage));
                 }
-                entity.shots.push((by, damage));
             }
         }
         let target = Target::Entity(id);
@@ -100,6 +102,25 @@ impl World {
     /// Whom and what something hit since the last step began.
     pub fn hits(&self) -> &[Hit] {
         &self.hits
+    }
+
+    /// The next player who struck this entity since its logic asked, and how strongly in
+    /// all. They then count as its user. `None` instead of a player is for everything
+    /// that nobody is behind.
+    pub fn take_strike(&mut self, id: EntityId) -> Result<Option<(Option<PlayerId>, f32)>, Error> {
+        let entity = self.entity_mut(id)?;
+        if entity.strikes.is_empty() {
+            return Ok(None);
+        }
+        let strike = entity.strikes.remove(0);
+        entity.user = strike.0.or(entity.user);
+        Ok(Some(strike))
+    }
+
+    /// How many players [`take_strike`](Self::take_strike) can still tell about. Logic
+    /// that may strike its own entity must take no more than this in one step.
+    pub fn strikes_waiting(&self, id: EntityId) -> Result<usize, Error> {
+        Ok(self.entity(id)?.strikes.len())
     }
 
     /// What hits have done to this entity since the last call. `None` if there were none.

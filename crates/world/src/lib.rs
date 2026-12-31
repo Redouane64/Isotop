@@ -17,7 +17,8 @@
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //! [`World::write`] leaves a text on their screens, such as a score. [`World::arm`]
 //! gives them a weapon. [`World::launch`] lets something fly, such as a rocket, and
-//! [`World::hits`] tells whom it hit.
+//! [`World::hits`] tells whom it hit. Entities of any type can [`World::tell`] each
+//! other something.
 //!
 //! ```
 //! use std::time::Duration;
@@ -50,6 +51,7 @@ mod explosion;
 mod held;
 mod links;
 mod map;
+mod messages;
 mod music;
 mod noticing;
 mod players;
@@ -71,12 +73,13 @@ pub use glam::Vec3;
 pub use held::Item;
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
+pub use messages::{Detail, Message};
 pub use music::Track;
 pub use players::{Player, PlayerId};
 pub use projectile::{Explosion, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};
-pub use trace::{SharedPhysics, Trace};
+pub use trace::{SharedPhysics, Sight, Sighted, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role};
 pub use value::{EntityId, Value};
 pub use weapons::PlayerHit;

@@ -416,6 +416,25 @@ end"#,
         |after| after.says("nothing to load"),
     ),
     example(
+        "player_trace",
+        r#"function used(self)
+	-- What the player points at, if it is close.
+	local player = user(self)
+	if player then
+		local hit, surface, entity, other, part = player_trace(player, player_look(player), 3)
+		if other then
+			show_message(`You can reach their {part}`, 2, player)
+		elseif entity == self then
+			show_message("You can reach it", 2, player)
+		end
+	end
+end"#,
+        |after| {
+            let text = EffectKind::Message("You can reach it".into());
+            after.effects == [(text, true)]
+        },
+    ),
+    example(
         "push",
         r#"function used(self)
 	local player = user(self)
@@ -529,6 +548,40 @@ end"#,
         |after| {
             let ready: f64 = after.world.get(after.find("sample"), "ready_at").unwrap();
             after.says("it works") && ready >= 5.0
+        },
+    ),
+    example(
+        "strike",
+        r#"state("left", 3, "How much it can still take")
+
+function used(self)
+	strike(self, 2, vector.zero, user(self))
+	strike(self, 1)
+end
+
+function struck(self, player, strength)
+	set(self, "left", get(self, "left") - strength)
+	if get(self, "left") <= 0 then
+		shatter(self)
+	end
+end"#,
+        |after| after.broken == 1,
+    ),
+    example(
+        "tell",
+        r#"function used(self)
+	tell("goal", user(self), 3)
+end
+
+-- Every script can have this function, also in other files.
+function told(self, message, player, points)
+	if message == "goal" and player then
+		show_message(`{points} points for you`, 4, player)
+	end
+end"#,
+        |after| {
+            let text = EffectKind::Message("3 points for you".into());
+            after.effects == [(text, true)]
         },
     ),
     example(

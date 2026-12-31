@@ -76,6 +76,11 @@ impl World {
         Ok(Some(shot))
     }
 
+    /// How many players [`take_shot`](Self::take_shot) can still tell about.
+    pub fn shots_waiting(&self, id: EntityId) -> Result<usize, Error> {
+        Ok(self.entity(id)?.shots.len())
+    }
+
     /// Tells every entity whose logic asks.
     pub fn hit_player(&mut self, hit: PlayerHit) {
         if self.hits.len() >= MAX_HITS {
@@ -150,6 +155,12 @@ mod tests {
         assert_eq!(world.take_shot(id), Ok(Some((None, 4.0))));
         assert_eq!(world.take_shot(id), Ok(Some((Some(B), 5.0))));
         assert_eq!(world.take_shot(id), Ok(None));
+        // Whoever asks for strikes hears the same, whether or not someone took the shots.
+        assert_eq!(world.strikes_waiting(id), Ok(3));
+        assert_eq!(world.take_strike(id), Ok(Some((Some(A), 3.0))));
+        assert_eq!(world.take_strike(id), Ok(Some((None, 4.0))));
+        assert_eq!(world.take_strike(id), Ok(Some((Some(B), 5.0))));
+        assert_eq!(world.take_strike(id), Ok(None));
     }
 
     #[test]

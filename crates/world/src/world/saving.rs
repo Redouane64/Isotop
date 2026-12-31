@@ -27,7 +27,7 @@ impl World {
     /// Everything that the world needs to go on later, for [`restore`](Self::restore).
     /// Call it between steps.
     ///
-    /// Left out is what only counts for one step, such as sounds, and everything
+    /// Left out is what only counts for one step, such as sounds and messages, and everything
     /// about players, who get other ids when they come back. To the entities they
     /// have left: they let go of what they used and carried.
     pub fn save(&self) -> Vec<u8> {

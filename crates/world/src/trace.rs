@@ -20,12 +20,36 @@ pub struct Trace {
     /// entity that was removed in this step.
     pub entity: Option<EntityId>,
     pub player: Option<PlayerId>,
+    /// Of the body of the player, such as `head`, if that is known.
+    pub part: Option<&'static str>,
+}
+
+/// What the program that runs the world remembers of what players saw.
+pub trait Sight {
+    /// The first other player on the straight line `by` from `from`, where this player
+    /// saw them. Shapes are not in the way.
+    fn trace(&self, world: &World, player: PlayerId, from: Vec3, by: Vec3) -> Option<Sighted>;
+}
+
+/// Someone whom a [`Sight`] found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sighted {
+    pub player: PlayerId,
+    pub part: &'static str,
+    /// How much of the line is before them, from 0 to 1.
+    pub share: f32,
 }
 
 impl World {
     /// Without one, lines only hit players.
     pub fn set_physics(&mut self, physics: SharedPhysics) {
         self.physics = Some(physics);
+    }
+
+    /// The program that runs the world gives it before each step. Without one,
+    /// [`trace_as_seen_by`](Self::trace_as_seen_by) finds no players.
+    pub fn set_sight(&mut self, sight: Option<Box<dyn Sight>>) {
+        self.sight = sight;
     }
 
     /// How a player is in water. Without physics, nobody is.
@@ -49,18 +73,7 @@ impl World {
     /// last step.
     pub fn trace(&self, from: Vec3, to: Vec3) -> Option<Trace> {
         let by = to - from;
-        let physics = self.physics.as_ref();
-        let contact = physics.and_then(|physics| physics.borrow().trace(from, by));
-        let mut first = contact.map(|contact| {
-            let entity = contact.mover.and_then(|mover| self.by_mover.get(&mover));
-            let trace = Trace {
-                place: from + by * contact.share,
-                normal: contact.normal,
-                entity: entity.copied().filter(|id| self.contains(*id)),
-                player: None,
-            };
-            (contact.share, trace)
-        });
+        let mut first = self.trace_shapes(from, by);
         for player in self.players() {
             let Some((share, normal)) = enter(&player.state.bounds(), from, by) else {
                 continue;
@@ -71,11 +84,44 @@ impl World {
                     normal,
                     entity: None,
                     player: Some(player.id),
+                    part: None,
                 };
                 first = Some((share, trace));
             }
         }
         first.map(|(_, trace)| trace)
+    }
+
+    /// Follows a straight line from the eyes of a player, who is never hit. The others
+    /// are where this player saw them, and shapes where they were after the last step.
+    pub fn trace_as_seen_by(&self, player: PlayerId, by: Vec3) -> Option<Trace> {
+        let from = self.player(player)?.state.eye();
+        let shapes = self.trace_shapes(from, by);
+        let free = shapes.map_or(1.0, |(share, _)| share);
+        let sight = self.sight.as_ref();
+        let seen = sight.and_then(|sight| sight.trace(self, player, from, by));
+        let seen = seen.filter(|seen| seen.share < free).map(|seen| Trace {
+            place: from + by * seen.share,
+            // The boxes that stand for a body say little about its surface.
+            normal: -by.normalize_or_zero(),
+            entity: None,
+            player: Some(seen.player),
+            part: Some(seen.part),
+        });
+        seen.or(shapes.map(|(_, trace)| trace))
+    }
+
+    /// How much of the line is before the first shape, and what is there.
+    fn trace_shapes(&self, from: Vec3, by: Vec3) -> Option<(f32, Trace)> {
+        let contact = self.physics()?.trace(from, by)?;
+        let trace = Trace {
+            place: from + by * contact.share,
+            normal: contact.normal,
+            entity: contact.mover.and_then(|mover| self.entity_of(mover)),
+            player: None,
+            part: None,
+        };
+        Some((contact.share, trace))
     }
 }
 
