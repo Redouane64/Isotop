@@ -269,11 +269,6 @@ impl Client {
         self.is_trial = true;
     }
 
-    /// How far up the player looks, in radians.
-    pub fn look_up(&mut self, pitch: f32) {
-        self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
-    }
-
     /// What the player chose. The next frame applies what changes.
     pub fn settings(&self) -> &Settings {
         &self.chosen.settings
@@ -432,9 +427,10 @@ impl Client {
         };
         if game.scene.is_none()
             && game.loading.is_none()
-            && let (Some((map, yaw)), Some(name)) = (game.session.map(), game.session.map_name())
+            && let (Some((map, [yaw, pitch])), Some(name)) =
+                (game.session.map(), game.session.map_name())
         {
-            self.yaw = yaw;
+            (self.yaw, self.pitch) = (yaw, pitch.clamp(-MAX_PITCH, MAX_PITCH));
             game.view_scripts = (self.load_view_scripts)(name);
             self.keys.controls = (self.load_controls)(Some(name));
             let loading = Loading::start(map.clone(), self.assets.clone());
@@ -582,7 +578,7 @@ impl App for Client {
                     // Wrapping keeps the angle precise after many turns.
                     let [turn, tilt] = self.chosen.mouse_speed;
                     self.yaw = (self.yaw - dx * turn).rem_euclid(TAU);
-                    self.look_up(self.pitch - dy * tilt);
+                    self.pitch = (self.pitch - dy * tilt).clamp(-MAX_PITCH, MAX_PITCH);
                 }
             }
             Event::FocusLost => {

@@ -4,7 +4,7 @@
 //! What scripts on the server can call.
 
 use crate::definition::{Definition, NEVER, TIMER};
-use crate::surroundings;
+use crate::{saving, surroundings};
 use physics_api::Motion;
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
@@ -116,7 +116,7 @@ pub fn short(text: &str) -> Result<(), String> {
     }
 }
 
-fn to_world(value: &Value) -> Result<world::Value, String> {
+pub(crate) fn to_world(value: &Value) -> Result<world::Value, String> {
     Ok(match value {
         Value::Nothing => world::Value::Entity(None),
         Value::Entity(id) => (*id).into(),
@@ -133,7 +133,7 @@ fn to_world(value: &Value) -> Result<world::Value, String> {
     })
 }
 
-fn to_script(value: &world::Value) -> Value {
+pub(crate) fn to_script(value: &world::Value) -> Value {
     match value {
         world::Value::Bool(value) => Value::Bool(*value),
         world::Value::Number(number) => Value::Number(*number),
@@ -160,6 +160,7 @@ pub fn functions() -> Functions<Host> {
     hiding(&mut list);
     engine(&mut list);
     surroundings::define(&mut list);
+    saving::define(&mut list);
     list.0
 }
 

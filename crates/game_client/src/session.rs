@@ -110,7 +110,7 @@ struct World {
     /// Of the map.
     name: String,
     map: Arc<Map>,
-    yaw: f32,
+    first_look: [f32; 2],
     physics: Box<dyn Physics>,
     /// When the server last confirmed what this player sent.
     confirmed: Duration,
@@ -249,9 +249,9 @@ impl Session {
         self.animations = animations;
     }
 
-    /// The map to show and which way to look at first, once joined.
-    pub fn map(&self) -> Option<(&Arc<Map>, f32)> {
-        self.world.as_ref().map(|w| (&w.map, w.yaw))
+    /// The map to show, and the yaw and pitch to look at first, once joined.
+    pub fn map(&self) -> Option<(&Arc<Map>, [f32; 2])> {
+        self.world.as_ref().map(|w| (&w.map, w.first_look))
     }
 
     /// What the server calls the map, once joined.
@@ -368,6 +368,7 @@ impl Session {
                     map: name,
                     checksum,
                     yaw,
+                    pitch,
                 },
                 None,
             ) if nonce == self.nonce => {
@@ -380,7 +381,7 @@ impl Session {
                 self.world = Some(World {
                     session,
                     name,
-                    yaw,
+                    first_look: [yaw, pitch],
                     physics: (self.physics.create)(&map),
                     map: Arc::new(map),
                     confirmed: now,

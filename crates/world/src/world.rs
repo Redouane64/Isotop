@@ -9,7 +9,7 @@ use crate::projectile::Projectiles;
 use crate::screen::Screens;
 use crate::weapons::Hits;
 use crate::{
-    Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
+    Ask, Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value,
 };
 use glam::Vec3;
@@ -140,6 +140,8 @@ pub struct World {
     pub(crate) hits: Vec<Hit>,
     /// What explosions have followed during this step.
     pub(crate) lines: usize,
+    pub(crate) asks: Vec<Ask>,
+    pub(crate) kept: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -183,6 +185,8 @@ impl World {
             explosions: Vec::new(),
             hits: Vec::new(),
             lines: 0,
+            asks: Vec::new(),
+            kept: BTreeMap::new(),
             broken: HashSet::new(),
             ridden: None,
             activations: 0,

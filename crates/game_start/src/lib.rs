@@ -241,14 +241,11 @@ impl Games {
             max_players: 1,
         };
         let loaded = (self.map_format, self.physics, client.assets());
-        let (mut server, address, pitch) =
-            serve(types, network.as_ref(), &self.maps, loaded, game)?;
+        let (mut server, address) = serve(types, network.as_ref(), &self.maps, loaded, game)?;
         let companion: Companion = Box::new(move |now| {
             server.update(now);
         });
-        self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))?;
-        client.look_up(pitch);
-        Ok(())
+        self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))
     }
 
     /// Joins a server, perhaps with `#` and the fingerprint of its key. Whether it
@@ -305,13 +302,13 @@ pub struct Hosted<'a> {
 }
 
 /// A server for players on this computer, with everything that the modules and the
-/// project add. Also returns its address, and how far up the first player looks.
+/// project add. Also returns its address.
 pub fn host(
     registry: &mut Registry,
     network: &dyn Network,
     maps: &Maps,
     game: Hosted,
-) -> Result<(Server, SocketAddr, f32), Box<dyn Error>> {
+) -> Result<(Server, SocketAddr), Box<dyn Error>> {
     let (format, physics) = (registry.take()?, registry.take()?);
     let assets = maps.assets(registry.take().unwrap_or_default());
     let (types, _) = maps.entity_types(registry);
@@ -324,16 +321,17 @@ fn serve(
     maps: &Maps,
     (format, physics, assets): (Format, physics_api::Backend, &Assets),
     game: Hosted,
-) -> Result<(Server, SocketAddr, f32), Box<dyn Error>> {
+) -> Result<(Server, SocketAddr), Box<dyn Error>> {
     let map = game.map.unwrap_or(maps.start());
     let loaded = maps.load(format, physics, map)?;
     let players = game.max_players;
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
     server.set_player_body(Body::load(assets));
     server.set_weapons(maps.weapons().0);
-    let place = game.place;
-    let place = place.filter(|place| server.start_first(place.eye, place.yaw));
-    Ok((server, address, place.map_or(0.0, |place| place.pitch)))
+    if let Some(place) = game.place {
+        server.start_first(place.eye, place.yaw, place.pitch);
+    }
+    Ok((server, address))
 }
 
 /// Those that the project allows. That is first person only unless it says

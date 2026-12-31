@@ -226,7 +226,7 @@ The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test languag
 
 - **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
 - **Plain data only:** scripts and the engine exchange numbers, text, positions, ids of entities and players, and lists of these, never Luau objects.
-- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. Players and what only counts for one step, such as sounds, are left out. `saves` keeps such bytes in [files](saves.md), but no program uses it yet.
+- **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. What only counts for one step, such as sounds, is left out. `Server::save` adds the player, if one plays alone. `saves` keeps such bytes in [files](saves.md), but no program uses it yet.
 - **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
 
 The file ending decides which module runs a script, so one game can mix languages while it moves from one to another.

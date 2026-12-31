@@ -8,6 +8,7 @@ mod arms;
 mod effects;
 mod flights;
 mod movers;
+mod saving;
 mod sounds;
 mod told;
 
@@ -24,15 +25,17 @@ use game_shared::{
 };
 use glam::{Mat4, Vec3};
 use hitboxes::{Body as PlayerBody, Hit};
-use map_api::{Map, Spawn};
+use map_api::Map;
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, PlayerState};
+use saving::Newcomer;
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
+use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
@@ -41,9 +44,11 @@ use std::sync::Arc;
 use std::time::Duration;
 use told::Told;
 use world::{
-    Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings, PlayerId,
+    Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings, PlayerId,
     ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
+
+pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -147,6 +152,14 @@ impl fmt::Display for SetupError {
 
 impl std::error::Error for SetupError {}
 
+/// Where a player can begin, and how they look then.
+#[derive(Clone, Copy)]
+struct Start {
+    position: Vec3,
+    yaw: f32,
+    pitch: f32,
+}
+
 struct Player {
     /// For the logic of the world, which never sees an address.
     id: PlayerId,
@@ -235,8 +248,10 @@ pub struct Server {
     flights: Flights,
     /// What shots at players can hit.
     body: PlayerBody,
-    spawns: Vec<Spawn>,
+    spawns: Vec<Start>,
     next_spawn: usize,
+    /// Whoever joins next goes on as this player. The world waits for them.
+    expected: Option<Newcomer>,
     map_name: String,
     map_checksum: u64,
     /// Makes tokens that nobody else can.
@@ -277,6 +292,11 @@ impl Server {
         create_entities(&mut world, config.map);
         let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
         world.set_physics(shared.clone());
+        let spawns = config.map.spawns.iter().map(|spawn| Start {
+            position: spawn.position,
+            yaw: spawn.yaw,
+            pitch: 0.0,
+        });
         tracing::info!(
             map = config.map_name,
             max_players = config.max_players,
@@ -293,8 +313,9 @@ impl Server {
             physics: shared,
             world,
             body: PlayerBody::default(),
-            spawns: config.map.spawns.clone(),
+            spawns: spawns.collect(),
             next_spawn: 0,
+            expected: None,
             map_name: config.map_name,
             map_checksum: config.map_checksum,
             secret,
@@ -318,9 +339,9 @@ impl Server {
 
     /// Lets the first player look from here, or stand on the floor if that is less than
     /// their height below. Returns whether there is room; if not, nothing changes.
-    pub fn start_first(&mut self, eye: Vec3, yaw: f32) -> bool {
+    pub fn start_first(&mut self, eye: Vec3, yaw: f32, pitch: f32) -> bool {
         let is_in_map = eye.abs().max_element() <= map_api::MAX_COORDINATE;
-        if !is_in_map || eye.is_nan() || !yaw.is_finite() {
+        if !is_in_map || eye.is_nan() || !yaw.is_finite() || !pitch.is_finite() {
             return false;
         }
         let physics = self.physics.borrow();
@@ -330,12 +351,12 @@ impl Server {
         let has_room = physics.check_start(position).is_ok();
         drop(physics);
         if has_room {
-            let spawn = Spawn {
-                line: None,
+            let start = Start {
                 position,
                 yaw,
+                pitch: pitch.clamp(-FRAC_PI_2, FRAC_PI_2),
             };
-            self.spawns.insert(0, spawn);
+            self.spawns.insert(0, start);
         }
         has_room
     }
@@ -423,7 +444,8 @@ impl Server {
 
     /// Handles what has arrived and runs the ticks that are due. `now` counts
     /// from any fixed moment. Returns how long to wait before the next call, which
-    /// is until the next tick, or less during a flood.
+    /// is until the next tick, or less during a flood and after logic has asked the
+    /// program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
         self.now = now;
         if self.receive() > FLOOD {
@@ -436,15 +458,29 @@ impl Server {
             tracing::warn!(late = ?(now - next), "the server cannot keep up");
             next = now;
         }
+        if self.expected.is_some() {
+            next = now + TICK;
+        }
         while next <= now {
+            let asked = self.world.asks().len();
             self.run_tick();
             next += TICK;
+            if self.world.asks().len() > asked {
+                // Before anything else happens. The next call makes up for it.
+                break;
+            }
         }
         self.next_tick = Some(next);
         match now < self.flood_until {
-            true => (next - now).min(FLOOD_WAIT),
-            false => next - now,
+            true => next.saturating_sub(now).min(FLOOD_WAIT),
+            false => next.saturating_sub(now),
         }
+    }
+
+    /// What logic asks the program to do, such as saving the game. Call it after each
+    /// [`update`](Self::update), which ends right after the step that asked.
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        self.world.take_asks()
     }
 
     /// Tells everyone that the server is closing.
@@ -569,7 +605,7 @@ impl Server {
         let same = same_address.and_then(|index| self.players[index].as_ref());
         let waiting = same.filter(|p| p.nonce == nonce && !p.playing);
         // Our welcome was lost.
-        let welcome_again = waiting.map(|p| (p.session, p.yaw));
+        let welcome_again = waiting.map(|p| (p.session, [p.yaw, p.pitch]));
         let active = |p: &Player| self.now.saturating_sub(p.last_heard) < ACTIVE;
         if welcome_again.is_none() && same.is_some_and(|p| p.nonce == nonce || active(p)) {
             return Err(Dropped::Unknown); // An old packet, repeated.
@@ -578,8 +614,8 @@ impl Server {
         if !self.joins.take(from.ip(), self.now) {
             return Err(Dropped::Excessive);
         }
-        if let Some((session, yaw)) = welcome_again {
-            self.welcome(from, nonce, session, yaw);
+        if let Some((session, look)) = welcome_again {
+            self.welcome(from, nonce, session, look);
             return Ok(());
         }
         if let Some(index) = same_address {
@@ -597,23 +633,25 @@ impl Server {
             return Ok(());
         }
         let session = u64::from_le_bytes(session);
-        let spawn = self.choose_spawn();
-        self.joined += 1;
+        let newcomer = self.expected.take().unwrap_or_else(|| {
+            self.joined += 1;
+            Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
+        });
         self.players[index] = Some(Player {
-            id: PlayerId::from_bits(self.joined),
+            id: newcomer.id,
             number: index as u8,
             address: from,
             nonce,
             session,
-            state: PlayerState::at(spawn.position),
-            yaw: spawn.yaw,
-            pitch: 0.0,
-            walk: [0; 2],
-            fire: false,
-            fire_held: false,
+            state: newcomer.state,
+            yaw: newcomer.yaw,
+            pitch: newcomer.pitch,
+            walk: newcomer.walk,
+            fire: newcomer.fire,
+            fire_held: newcomer.fire_held,
             acts: Acts::default(),
-            use_held: false,
-            using: None,
+            use_held: newcomer.use_held,
+            using: newcomer.using,
             queue: VecDeque::new(),
             last_received: 0,
             last_run: 0,
@@ -633,7 +671,7 @@ impl Server {
             armings: 0,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
-        self.welcome(from, nonce, session, spawn.yaw);
+        self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
         Ok(())
     }
 
@@ -647,21 +685,22 @@ impl Server {
         !address.ip().to_canonical().is_loopback() && taken.count() >= allowed
     }
 
-    fn welcome(&mut self, to: SocketAddr, nonce: u64, session: u64, yaw: f32) {
+    fn welcome(&mut self, to: SocketAddr, nonce: u64, session: u64, [yaw, pitch]: [f32; 2]) {
         let message = ToClient::Welcome {
             nonce,
             session,
             map: self.map_name.clone(),
             checksum: self.map_checksum,
             yaw,
+            pitch,
         };
         self.send(to, &message);
     }
 
     /// The next spawn that nothing is in the way of, or just the next one.
-    fn choose_spawn(&mut self) -> Spawn {
+    fn choose_spawn(&mut self) -> Start {
         let count = self.spawns.len();
-        let is_free = |spawn: &Spawn| {
+        let is_free = |spawn: &Start| {
             let bounds = PlayerState::at(spawn.position).bounds();
             let mut players = self.players.iter().flatten();
             // A door or lift may have moved there.
