@@ -54,7 +54,9 @@ impl Game {
             let load_map = move |_: &str| Ok((parsed(), 1));
             let transport = Box::new(game.network.endpoint());
             let session = Session::new(transport, address, physics, Box::new(load_map));
-            game.players.push(session.unwrap());
+            let mut session = session.unwrap();
+            session.set_weapons(maps.weapons().0);
+            game.players.push(session);
             for _ in 0..10 {
                 game.step(|_, _| Command::default());
             }
@@ -511,9 +513,18 @@ fn the_racks_give_weapons_and_take_them_back() {
     }
 }
 
+/// Alone, and with 100 ms there and back.
+fn networks() -> [Network; 2] {
+    [0, 50].map(|delay| Network::with_faults(Duration::from_millis(delay), 0))
+}
+
 #[test]
 fn guns_break_things_on_the_range_and_the_target_tells_the_damage() {
-    let mut game = on_range("pistol", Network::default(), 1);
+    networks().into_iter().for_each(try_guns);
+}
+
+fn try_guns(network: Network) {
+    let mut game = on_range("pistol", network.clone(), 1);
     assert!(!game.is_broken("range-glass"));
     game.fire(vec3(-5.4, 7.5, 0.9));
     game.stand(0.5);
@@ -522,7 +533,7 @@ fn guns_break_things_on_the_range_and_the_target_tells_the_damage() {
     game.stand(0.5);
     assert_eq!(game.messages(0), ["Target: 8"]);
 
-    let mut game = on_range("shotgun", Network::default(), 1);
+    let mut game = on_range("shotgun", network, 1);
     assert!(!game.is_broken("range-stone"));
     game.fire(vec3(-5.0, 6.0, 0.5));
     game.stand(1.0);
@@ -540,7 +551,11 @@ fn guns_break_things_on_the_range_and_the_target_tells_the_damage() {
 
 #[test]
 fn a_crowbar_breaks_what_is_close() {
-    let mut game = on_range("crowbar", Network::default(), 1);
+    networks().into_iter().for_each(try_crowbar);
+}
+
+fn try_crowbar(network: Network) {
+    let mut game = on_range("crowbar", network, 1);
     game.walk(vec3(-4.4, 6.8, 0.0));
     game.walk(vec3(-4.7, 7.6, 0.0));
     game.stand(0.5);
@@ -552,7 +567,11 @@ fn a_crowbar_breaks_what_is_close() {
 
 #[test]
 fn a_grenade_breaks_things_on_the_range_and_hits_the_target() {
-    let mut game = on_range("grenade", Network::default(), 1);
+    networks().into_iter().for_each(try_grenade);
+}
+
+fn try_grenade(network: Network) {
+    let mut game = on_range("grenade", network, 1);
     game.fire(TARGET);
     game.stand(2.0);
     let names = ["range-wood", "range-glass", "range-metal", "range-stone"];
@@ -567,6 +586,31 @@ fn a_grenade_breaks_things_on_the_range_and_hits_the_target() {
     };
     let damage = message.strip_prefix("Target: ").unwrap();
     assert!((1..=100).contains(&damage.parse::<u32>().unwrap()));
+}
+
+#[test]
+fn every_weapon_fires_with_the_click_on_a_slow_connection() {
+    let [_, slow] = networks();
+    for (weapon, left) in [
+        ("pistol", 16),
+        ("shotgun", 7),
+        ("crowbar", 0),
+        ("grenade", 4),
+    ] {
+        let mut game = on_range(weapon, slow.clone(), 1);
+        let gun = |game: &Game| game.players[0].gun().unwrap().gun;
+        let ready = gun(&game).ready;
+        game.step_first(Command {
+            fire: true,
+            ..Command::default()
+        });
+        assert_ne!(gun(&game).ready, ready, "{weapon}");
+        assert_eq!(gun(&game).magazine, left, "{weapon}");
+        game.stand(0.3);
+        // The server agrees.
+        assert_ne!(gun(&game).ready, ready, "{weapon}");
+        assert_eq!(gun(&game).magazine, left, "{weapon}");
+    }
 }
 
 #[test]

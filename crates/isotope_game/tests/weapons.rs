@@ -434,9 +434,9 @@ fn heard(game: &mut Game, i: usize, seconds: f32, command: Command) -> Vec<Vec<S
 #[test]
 fn a_player_hears_their_own_weapon_at_once_and_once() {
     let silence = vec![Vec::<String>::new(); 11];
-    // 100 ms there and back, without and with lost packets.
-    for loss in [0, 5, 20] {
-        let network = Network::with_faults(Duration::from_millis(50), loss);
+    // 100 ms there and back, without and with lost packets, and then in each direction.
+    for (delay, loss) in [(50, 0), (50, 5), (50, 20), (100, 0)] {
+        let network = Network::with_faults(Duration::from_millis(delay), loss);
         let mut game = Game::with_players(network, "pistol", 1, TWO);
         let shots = [
             "shot", "shot", "shot", "pump", "shot", "shot", "click", "click",

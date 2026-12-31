@@ -85,7 +85,7 @@ function touched(self, player)
 end
 ```
 
-A player has one weapon at a time. [`player_arm`](script-functions.md#player_arm) replaces the one from before, and its ammunition is gone. The server reads the files when it starts. One with a mistake is left out. The log says why, and so does `isotope-editor compile-map`.
+A player has one weapon at a time. [`player_arm`](script-functions.md#player_arm) replaces the one from before, and its ammunition is gone. The new one is full and can fire at once, so a script that hands out weapons without a limit also hands out ammunition without a limit. The server reads the files when it starts. One with a mistake is left out. The log says why, and so does `isotope-editor compile-map`.
 
 While players carry something, they can't fire or reload. The left mouse button throws it.
 
