@@ -22,14 +22,18 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
 | `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
+| `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
+| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm` |
+| `undo-file`, `redo-file` | Take back what these three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
-| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts` or `view-scripts`, or all `script-functions` or `view-functions` |
+| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `view-scripts`, `menus`, `controls`, `settings`, `saves`, `weapons` or `projects`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
+| `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected in the window, not on the command line. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
@@ -56,6 +60,36 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
+
+## Change menus, settings and scripts
+
+    isotope-editor write-file --folder my-game --file menus/main.toml --lines '[
+        "[[panels]]", "[[panels.parts]]", "kind = \"button\"", "text = \"Play\"", "does = \"play\""
+    ]'
+    isotope-editor read-file --folder my-game --file menus/main.toml
+    isotope-editor edit-file --folder my-game --file menus/main.toml --revision 5f0c21d3a9b4e876 --edits '[
+        { "line": 4, "remove": 1, "insert": ["text = \"New game\""] }
+    ]'
+    isotope-editor undo-file --folder my-game --file menus/main.toml
+
+These work as the commands for [maps](#change-a-map) do, with revisions and with the same kept versions.
+
+- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts`, `weapons` and `materials`, and the files directly in `scripts` and `view-scripts`. They change nothing else, and no links.
+- `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
+- What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
+- `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.
+- `isotope.toml` can't be deleted, and a change after which the project would not open is refused. If someone broke it in a text editor, these commands still work, so that they can repair it.
+- `delete-file` needs `--confirm`. `undo-file` brings the file back. Making a new file is not a step that can be undone.
+
+## Pictures of a menu
+
+    isotope-editor screenshot-menu --folder my-game --menu main --output my-game/main.png --size '[800, 600]' --focus 2
+
+- `--focus` says which of the things that people can choose has the focus, counted as the Tab key goes through them.
+- Behind the menu is a plain color. It has three example saved games, and settings and keys have the values that the game chose, whatever you changed for yourself.
+- [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
+
+`run-game` and `screenshot` can't use menus.
 
 ## Find unused and missing files
 
@@ -158,8 +192,8 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `place-group`, `undo-map` and `redo-map` replace a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. For all others: if a file exists, choose another name or delete it yourself.
-- A command that can't be undone, or that may break something, needs `--confirm`. So far, that is only `remove-package`, if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
+- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. For all others: if a file exists, choose another name or delete it yourself.
+- A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command
 

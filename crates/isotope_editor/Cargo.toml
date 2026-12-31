@@ -36,6 +36,7 @@ editor_api.workspace = true
 egui_tiles.workspace = true
 entity_tools.workspace = true
 game_client.workspace = true
+game_scripts.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
 game_start.workspace = true
@@ -69,6 +70,7 @@ render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 saves.workspace = true
+requests.workspace = true
 schemars.workspace = true
 script_api.workspace = true
 script_luau = { workspace = true, optional = true }

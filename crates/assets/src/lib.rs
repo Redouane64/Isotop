@@ -57,7 +57,9 @@ pub use playback::{Clip, Playback, Playing};
 pub use pose::Pose;
 pub use skeleton::{Animation, Attachment, Bone, Skeleton, Skin, Track, Transform, Values};
 pub use sound::Sound;
-pub use source::{Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file};
+pub use source::{
+    Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file, too_large,
+};
 pub use texture::Texture;
 
 use std::fmt;

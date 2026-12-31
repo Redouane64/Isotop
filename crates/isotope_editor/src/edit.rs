@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Commands that read and change maps, line by line, so that all that nobody
-//! asked to change stays as it was written.
+//! asked to change stays as it was written. `files` does the same for other texts.
 
 use crate::command_line::wrong;
 use crate::maps::maps_of;
 use commands::{Command, Context, Error};
 use map_api::MAX_FILE_BYTES;
-use project::{Step, Workspace, revision};
+use project::{FileKind, Step, Workspace, revision};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -97,11 +97,17 @@ struct ReadMap {
     /// The map, such as maps/start.map. The one that opens first unless given.
     #[serde(default)]
     map: Option<String>,
+    #[serde(flatten)]
+    which: WhichLines,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct WhichLines {
     /// The first line to show.
     #[serde(default = "one")]
     #[schemars(range(min = 1))]
     from: usize,
-    /// The last line to show. The end of the map unless given.
+    /// The last line to show. The end of the file unless given.
     #[serde(default)]
     #[schemars(range(min = 1))]
     to: Option<usize>,
@@ -118,9 +124,15 @@ fn one() -> usize {
 struct MapLines {
     /// The map.
     map: String,
-    /// Names this version of the map, for edit-map.
+    #[serde(flatten)]
+    lines: Lines,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Lines {
+    /// Names this version of the file, for the command that edits it.
     revision: String,
-    /// How many lines the whole map has.
+    /// How many lines the whole file has.
     line_count: usize,
     /// The lines that were asked for.
     lines: Vec<Line>,
@@ -144,29 +156,33 @@ fn read_map(context: &Context, input: ReadMap) -> Result<MapLines, Error> {
         Some(folder) => error.inside(folder),
         None => error,
     })?;
-    let text = as_text(&file, &bytes)?;
-    let to = input.to.unwrap_or(usize::MAX);
+    let lines = lines(&file, &bytes, &input.which)?;
+    Ok(MapLines { map: file, lines })
+}
+
+pub fn lines(file: &str, bytes: &[u8], which: &WhichLines) -> Result<Lines, Error> {
+    let text = as_text(file, bytes)?;
+    let to = which.to.unwrap_or(usize::MAX);
     let mut found = text.lines().enumerate().map(|(i, text)| Line {
         line: i + 1,
         text: text.into(),
     });
     let wanted =
-        |line: &Line| (input.from..=to).contains(&line.line) && line.text.contains(&input.contains);
+        |line: &Line| (which.from..=to).contains(&line.line) && line.text.contains(&which.contains);
     let mut found = found.by_ref().filter(wanted);
     let lines = found.by_ref().take(MAX_LINES).collect();
-    Ok(MapLines {
+    Ok(Lines {
         lines,
         next: found.next().map(|line| line.line),
-        revision: revision(&bytes),
+        revision: revision(bytes),
         line_count: text.lines().count(),
-        map: file,
     })
 }
 
-fn in_folder(folder: Option<&str>, map: &str) -> String {
+fn in_folder(folder: Option<&str>, file: &str) -> String {
     match folder {
-        Some(folder) => format!("{folder}/{map}"),
-        None => map.into(),
+        Some(folder) => format!("{folder}/{file}"),
+        None => file.into(),
     }
 }
 
@@ -195,25 +211,46 @@ struct CreateMap {
 pub struct Changed {
     /// The map.
     map: String,
-    /// Names its new version, for the next edit-map.
-    revision: String,
-    /// How many lines it has now.
-    line_count: usize,
-    /// How many changes undo-map can take back.
-    can_undo: usize,
-    /// How many changes redo-map can make again.
-    can_redo: usize,
+    #[serde(flatten)]
+    version: Version,
 }
 
 fn changed(workspace: &Workspace, folder: &str, map: &str, text: &[u8]) -> Result<Changed, Error> {
-    let (can_undo, can_redo) = workspace.map_steps(folder, map)?;
     Ok(Changed {
         map: in_folder(Some(folder), map),
-        revision: revision(text),
-        line_count: String::from_utf8_lossy(text).lines().count(),
-        can_undo,
-        can_redo,
+        version: Version::new(workspace, FileKind::Map, folder, map, text)?,
     })
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Version {
+    /// Names the new version, for the next change.
+    revision: String,
+    /// How many lines it has now.
+    line_count: usize,
+    /// How many changes can be taken back.
+    can_undo: usize,
+    /// How many changes can be made again.
+    can_redo: usize,
+}
+
+impl Version {
+    /// `text` is what the file says now.
+    pub fn new(
+        workspace: &Workspace,
+        kind: FileKind,
+        folder: &str,
+        name: &str,
+        text: &[u8],
+    ) -> Result<Self, Error> {
+        let (can_undo, can_redo) = workspace.steps(kind, folder, name)?;
+        Ok(Self {
+            revision: revision(text),
+            line_count: String::from_utf8_lossy(text).lines().count(),
+            can_undo,
+            can_redo,
+        })
+    }
 }
 
 fn create_map(context: &mut Context, input: CreateMap) -> Result<Changed, Error> {
@@ -223,7 +260,7 @@ fn create_map(context: &mut Context, input: CreateMap) -> Result<Changed, Error>
     single_lines("lines", &lines)?;
     let text = lines.join("\n") + "\n";
     check(&folder, &map, &text)?;
-    workspace.create_map(&folder, &map, text.as_bytes())?;
+    workspace.create(FileKind::Map, &folder, &map, text.as_bytes())?;
     changed(workspace, &folder, &map, text.as_bytes())
 }
 
@@ -257,27 +294,34 @@ pub struct Edit {
 }
 
 fn edit_map(context: &mut Context, input: EditMap) -> Result<Changed, Error> {
-    let old = read_version(context, &input.folder, &input.map, &input.revision)?;
+    let old = read_version(
+        context,
+        FileKind::Map,
+        &input.folder,
+        &input.map,
+        &input.revision,
+    )?;
     change(context, &input.folder, &input.map, &old, input.edits)
 }
 
-/// The text of a map, if it still has this revision. The numbers of lines of another
+/// The text of a file, if it still has this revision. The numbers of lines of another
 /// version could fit by chance.
 pub fn read_version(
     context: &Context,
+    kind: FileKind,
     folder: &str,
-    map: &str,
+    name: &str,
     wanted: &str,
 ) -> Result<String, Error> {
-    let maps = maps_of(context, Some(folder))?;
-    let old = maps.read(map).map_err(|error| error.inside(folder))?;
-    let file = in_folder(Some(folder), map);
+    let old = context.get::<Workspace>()?.read(kind, folder, name)?;
+    let file = in_folder(Some(folder), name);
+    let kind = kind.name();
     if revision(&old) != wanted {
         return Err(Error::Failed {
-            message: "the map has changed since this revision".into(),
+            message: format!("the {kind} has changed since this revision"),
             file: Some(file),
             line: None,
-            fix: Some("read it again with read-map".into()),
+            fix: Some(format!("read it again with read-{kind}")),
         });
     }
     Ok(as_text(&file, &old)?.into())
@@ -294,17 +338,15 @@ pub fn change(
     let text = apply(old, edits)?;
     check(folder, map, &text)?;
     let workspace = context.get::<Workspace>()?;
-    workspace.change_map(folder, map, &revision(old.as_bytes()), text.as_bytes())?;
+    let old = revision(old.as_bytes());
+    workspace.change(FileKind::Map, folder, map, &old, text.as_bytes())?;
     changed(workspace, folder, map, text.as_bytes())
 }
 
 /// Leaves every other line as it is, with its end.
-fn apply(text: &str, edits: Vec<Edit>) -> Result<String, Error> {
+pub fn apply(text: &str, edits: Vec<Edit>) -> Result<String, Error> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let end = match lines.first() {
-        Some(first) if first.ends_with("\r\n") => "\r\n",
-        _ => "\n",
-    };
+    let end = line_end(text);
     if edits.len() > MAX_EDITS {
         let expected = format!("at most {MAX_EDITS} edits");
         return Err(wrong("edits", &expected, &edits.len().to_string()));
@@ -319,7 +361,7 @@ fn apply(text: &str, edits: Vec<Edit>) -> Result<String, Error> {
         let start = edit.line.saturating_sub(1);
         let stop = start.saturating_add(edit.remove);
         if start > lines.len() || stop > lines.len() {
-            let expected = format!("lines of the map, which has {}", lines.len());
+            let expected = format!("lines of the file, which has {}", lines.len());
             let found = format!("line {} and {} to remove", edit.line, edit.remove);
             return Err(wrong(&format!("edits[{i}]"), &expected, &found));
         }
@@ -349,7 +391,15 @@ fn apply(text: &str, edits: Vec<Edit>) -> Result<String, Error> {
     Ok(new)
 }
 
-fn single_lines(field: &str, lines: &[String]) -> Result<(), Error> {
+/// How the first line ends.
+pub fn line_end(text: &str) -> &'static str {
+    match text.split_inclusive('\n').next() {
+        Some(first) if first.ends_with("\r\n") => "\r\n",
+        _ => "\n",
+    }
+}
+
+pub fn single_lines(field: &str, lines: &[String]) -> Result<(), Error> {
     match lines.iter().position(|line| line.contains(['\n', '\r'])) {
         Some(i) => {
             let field = format!("{field}[{i}]");
@@ -369,18 +419,22 @@ fn check(folder: &str, map: &str, text: &str) -> Result<(), Error> {
     let physics = registry.take().map_err(Error::failed)?;
     let checked = content::parse(format, physics, map, text.as_bytes());
     checked.map(|_| ()).map_err(|mut error| {
-        // The line is in the changed map, which nobody can read.
-        let line = error
-            .line
-            .take()
-            .and_then(|line| text.lines().nth(line - 1));
-        if let Some(line) = line {
-            let shown: String = line.chars().take(MAX_SHOWN).collect();
-            error.message += &format!(", in the line: {shown}");
-        }
-        error.message = format!("nothing was changed: {}", error.message);
+        error = refused(error, text);
+        // It is a line of the changed map, which nobody can read.
+        error.line = None;
         error.inside(folder).into()
     })
+}
+
+/// Says why a file would not work with this text.
+pub fn refused(mut error: project::Error, text: &str) -> project::Error {
+    let line = error.line.and_then(|line| text.lines().nth(line - 1));
+    if let Some(line) = line {
+        let shown: String = line.chars().take(MAX_SHOWN).collect();
+        error.message += &format!(", in the line: {shown}");
+    }
+    error.message = format!("nothing was changed: {}", error.message);
+    error
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -394,7 +448,7 @@ struct WhichMap {
 fn step(context: &mut Context, input: WhichMap, step: Step) -> Result<Changed, Error> {
     let WhichMap { folder, map } = input;
     let workspace = context.get::<Workspace>()?;
-    let text = workspace.step_map(&folder, &map, step)?;
+    let text = workspace.step(FileKind::Map, &folder, &map, step)?;
     changed(workspace, &folder, &map, &text)
 }
 

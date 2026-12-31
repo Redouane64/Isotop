@@ -192,6 +192,28 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies lines as they are",
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
+    ("isotope_editor::edit::lines", "copies lines as they are"),
+    (
+        "isotope_editor::edit::Version::new",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_editor::files::read_file",
+        "copies lines as they are",
+    ),
+    (
+        "isotope_editor::files::write_file",
+        "leaves the text to the reader that the game has for it",
+    ),
+    (
+        "content::maps::weapon",
+        "leaves the file to weapons::Weapon::read",
+    ),
+    ("project::history::Kept::read", "copies files as they are"),
+    (
+        "project::history::Workspace::replace",
+        "copies files as they are",
+    ),
     (
         "isotope_editor::names::in_lines",
         "takes the map of a file that was read, and only looks for names",
@@ -205,15 +227,19 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
-        "project::maps::Workspace::change_map",
+        "project::history::Workspace::change",
         "copies files as they are",
     ),
     (
-        "project::maps::Workspace::create_map",
+        "project::history::Workspace::create",
         "copies files as they are",
     ),
     (
-        "project::maps::Workspace::map_steps",
+        "project::history::Workspace::read",
+        "copies files as they are",
+    ),
+    (
+        "project::history::Workspace::steps",
         "adds up bytes, whatever they mean",
     ),
     ("project::private::Writer::write", "writes our own files"),
@@ -238,11 +264,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("saves::folder::Folder::write", "writes our own files"),
     ("saves::folder::read_up_to", "copies files as they are"),
     (
-        "project::maps::Workspace::step_map",
+        "project::history::Workspace::step",
         "copies files as they are",
     ),
     (
-        "project::maps::revision",
+        "project::history::revision",
         "adds up bytes, whatever they mean",
     ),
     (

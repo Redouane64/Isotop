@@ -6,6 +6,7 @@
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move, Place, check_actions};
+use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
 use content::Found;
@@ -209,10 +210,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         false => None,
     };
 
-    let mut ui = Ui::new();
-    let own_font = (*Font::built_in()).clone();
-    let font = Found::new(&loaded.assets, Font::NAME.into(), Some(own_font));
-    ui.set_font(font.get().clone());
+    let mut ui = ui_of(&loaded.assets);
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     now.view_scripts = mem::take(&mut loaded.view_scripts);
@@ -320,6 +318,15 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         last: last.ok_or_else(|| Error::failed("nothing was drawn"))?,
         also,
     })
+}
+
+/// With the font of the project.
+pub fn ui_of(assets: &Assets) -> Ui {
+    let mut ui = Ui::new();
+    let own_font = (*Font::built_in()).clone();
+    let font = Found::new(assets, Font::NAME.into(), Some(own_font));
+    ui.set_font(font.get().clone());
+    ui
 }
 
 /// A moment of the game.
