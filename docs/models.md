@@ -205,7 +205,7 @@ In code, `Pose::attachment` finds a point by its name.
 
 The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. One with only [shape keys](#shape-keys) works too. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
 
-Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and an [item script](item-scripts.md) can move it with `kick` and `tilt`. The light on it is that on the player, and it never goes into a wall.
+Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and the [script of the item](item-functions.md#kick) can turn it for a moment or until it says otherwise. The light on it is that on the player, and it never goes into a wall.
 
 `models/wrench.item.toml` says where `models/wrench.glb` is in first person. Both lines can be left out, and these are the values without the file, which suit a tool that is held upright:
 

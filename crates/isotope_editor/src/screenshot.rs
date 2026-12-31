@@ -282,8 +282,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
                 let (kick, tilt) = session.take_item_turns();
                 now.hands.use_item(kick, tilt);
-                now.hands
-                    .follow(item, session.armed(), command.yaw, command.pitch, time);
+                now.hands.follow(item, command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
                 if now.view_scripts.is_due(time) {
                     let actions = views::actions(&loaded.controls, |name, _| {
@@ -480,7 +479,7 @@ fn take(
             if let (Some(key), Some(is_held)) = (now.use_key, now.usable) {
                 views::use_hint(ui, screen, &translation.translate(key.name()), is_held);
             }
-            views::texts(ui, screen, &now.texts, translation, 0.0);
+            views::texts(ui, screen, &now.texts, translation);
             views::shapes(ui, screen, now.view_scripts.shapes(), translation);
             if shot.camera.is_some() {
                 crosshair(ui, screen);

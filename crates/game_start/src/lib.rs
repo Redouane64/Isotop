@@ -338,7 +338,6 @@ impl Games {
             transport,
             server,
             companion,
-            weapons: Default::default(),
             // The server says which actions there are.
             item_scripts: self.maps.item_scripts(&self.languages, &[]).0,
         })

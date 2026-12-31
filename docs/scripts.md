@@ -130,9 +130,22 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near a place. `burst` shows glowing pieces that fly apart. They change neither the aim nor the way anyone walks.
 
-[`launch`](script-functions.md#launch) lets something fly, such as a ball. By itself, that does nothing to what it hits. The entity given as `owner` hears of each hit and of the end, and its script decides what they mean. [`reach`](script-functions.md#reach) finds who and what is near a place and not behind a wall, for example to push everyone around it.
+[`reach`](script-functions.md#reach) finds who and what is near a place and not behind a wall, for example to push everyone around it.
 
 `show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.
+
+## Things that fly
+
+[`launch`](script-functions.md#launch) lets something fly, such as a ball. By itself, that does nothing to what it hits. The entity given as `owner` hears of each hit with `flight_hit` and of the end with `flight_ended`, and its script decides what they mean.
+
+- It flies with its front ahead, or tumbles if it bounces. The model is one from the folder `models`, without a skeleton, and gets the light of the place where it is. For hits, it is a box of 10 centimetres, whatever the model looks like.
+- It hits walls, everything in the map that has shapes, and players. It passes through the `player` who launched it for the first quarter of a second. Later, it can hit them too.
+- One that bounces loses speed each time until it lies on the floor. A lift takes it along, and it falls when what it lies on is gone.
+- Water does not slow it down.
+- It disappears outside the map, after a minute, or when 64 newer ones fly.
+- A [saved game](saves.md) keeps it, but not who launched it.
+
+The server does not send where things are, but the path of each from its last bounce on. The game of each player calculates the rest and shows it a tenth of a second late, as other players, so that it knows of most bounces before it shows them. In the engine, this is `World::launch` in the crate `world`, with `World::take_flight_hit` and `World::take_flight_end` for the logic of the owner.
 
 ## Game modes
 

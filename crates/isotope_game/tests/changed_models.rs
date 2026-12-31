@@ -526,7 +526,7 @@ fn what_players_hold_changes_with_its_files() {
     let mut hands = Hands::default();
     let item = Item::new("wrench").unwrap();
     for second in 0..2 {
-        hands.follow(Some(&item), None, 0.0, 0.0, Duration::from_secs(second));
+        hands.follow(Some(&item), 0.0, 0.0, Duration::from_secs(second));
     }
     let eye = vec3(0.0, 0.0, 1.7);
     // How far to the right it is in first person, for each metre ahead.

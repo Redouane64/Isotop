@@ -108,6 +108,8 @@ end
 
 `tell("shot", 8, 80)` calls `told(self, "shot", player, 8, 80)` in the scripts on the server. What 8 and 80 mean, and whether anyone gets hurt, is up to them.
 
+[Build weapons for a game](weapons.md) shows the other side of this, with four finished weapons to copy.
+
 ## Keys
 
 `held` says whether the player holds the key of an action, and `pressed` whether they have just begun to. For something that goes on while the key is held, use `held`.
@@ -134,3 +136,11 @@ A changed script is read when the game starts again.
 - **Sounds and messages:** 4 sounds and 8 messages in a call. More are a mistake.
 
 What else a script [can use](scripts.md#what-a-script-can-use) is the same as on the server.
+
+## For programs
+
+The crate `item_scripts` runs these scripts. `ItemScripts::step` goes on by one command of a player: it changes the `ItemState` that it gets, and returns what the script did, such as sounds and messages. Server and client call it with the same scripts, and get the same results from the same input.
+
+The server gets the scripts with `Server::set_item_scripts`, and the client with `Session::set_item_scripts` or in the `Connection` for `Client::join`. A client without the script of an item hears and sees what it does a little later, when the server says so.
+
+With every snapshot, the client gets the state of its own player's item. It starts from there and runs the commands again that the server has not confirmed. `Session::own_item` has the result. The server says which command of the player caused a sound, so that the client can leave out what it has already played. If the server decided something else, the player hears that too, when the client learns of it.
