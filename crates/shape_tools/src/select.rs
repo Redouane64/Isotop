@@ -78,10 +78,16 @@ impl Selected {
         if open.revision == self.revision {
             return lines.nth(self.line - 1);
         }
-        let same = lines.clone().filter(|(_, text)| *text == self.text);
+        let old = self.map_text.lines();
+        let is_in_place = lines.clone().count() == old.clone().count();
+        let is_other = |((i, new), old): ((usize, &str), &str)| i != self.line && new != old;
+        // Then another one that says the same is not it.
+        let is_alone = is_in_place && !lines.clone().zip(old).any(is_other);
+        let same = lines.clone();
+        let same =
+            same.filter(|(line, text)| *text == self.text && (!is_alone || *line == self.line));
         let moved = same.min_by_key(|(line, _)| line.abs_diff(self.line));
         // Or someone changed it in its place, such as with undo.
-        let is_in_place = lines.clone().count() == self.map_text.lines().count();
         let found = match moved {
             None if is_in_place => lines
                 .nth(self.line - 1)
@@ -784,6 +790,19 @@ mod tests {
         let (from, to) = (Vec3::from(from), Vec3::from(to));
         let direction = (to - from).normalize();
         At::Ray { from, direction }
+    }
+
+    #[test]
+    fn the_twin_of_a_line_that_changes_is_not_selected_instead() {
+        let lamp = "light at 5 1 5 radius 4\n";
+        let tool = tool();
+        with(&format!("{MAP}{lamp}{lamp}"), |open| {
+            tool.shared.borrow_mut().select([10], open);
+        });
+        // Such as in Properties.
+        with(&format!("{MAP}light at 5 1 5 radius 3\n{lamp}"), |open| {
+            assert_eq!(tool.selected(open), Some(10));
+        });
     }
 
     #[test]

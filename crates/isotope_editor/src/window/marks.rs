@@ -272,12 +272,18 @@ pub fn follow_line(line: usize, old: &str, new: &str) -> Option<usize> {
     let text = old.get(i)?;
     // Most changes are in one place, and everything around that is the same.
     let is_same = |(a, b): &(&&str, &&str)| a == b;
-    if old.iter().zip(&new).take_while(is_same).count() > i {
+    let start = old.iter().zip(&new).take_while(is_same).count();
+    if start > i {
         return Some(line);
     }
     let ends = old.iter().rev().zip(new.iter().rev());
-    if ends.take_while(is_same).count() >= old.len() - i {
+    let end = ends.take_while(is_same).count();
+    if end >= old.len() - i {
         return Some(line + new.len() - old.len());
+    }
+    // Only this line changed, even if another one still says the same.
+    if old.len() == new.len() && start == i && end == old.len() - line {
+        return Some(line);
     }
     let same = (1..=new.len()).filter(|other| new[other - 1] == *text);
     // Or someone changed it in its place.
@@ -467,6 +473,8 @@ mod tests {
         assert_eq!(find(4, "new\na\nlight 1\nb\nlight 1\nc"), Some(5));
         assert_eq!(find(2, "a\nlight 2\nb\nlight 2\nc"), Some(2));
         assert_eq!(find(4, "light 1\nx\ny"), Some(1));
+        // Its twin stays as it was.
+        assert_eq!(find(2, "a\nlight 2\nb\nlight 1\nc"), Some(2));
         assert_eq!(find(2, "a\nb\nc"), None);
     }
 }
