@@ -209,7 +209,7 @@ fn scripts_hear_of_own_actions_and_displays_can_ask_the_program() {
     );
     let display = "function draw()
         if was_pressed('flare') then
-            request('open map')
+            request('save map')
             log(`{key_of('flare')} at volume {setting('volume')}`)
         end
     end";
@@ -224,9 +224,9 @@ fn scripts_hear_of_own_actions_and_displays_can_ask_the_program() {
     let mut client = play(&temp.0, None, &events, |_| {});
     let texts = client.session().unwrap().texts();
     assert_eq!(texts[0].1.as_str(), "2");
-    let open = "open map".parse().unwrap();
-    let again = "open map".parse().unwrap();
-    assert_eq!(client.take_requests(), [open, again]);
+    let save = "save map".parse().unwrap();
+    let again = "save map".parse().unwrap();
+    assert_eq!(client.take_requests(), [save, again]);
 }
 
 #[test]

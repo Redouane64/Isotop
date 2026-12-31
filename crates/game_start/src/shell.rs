@@ -386,11 +386,14 @@ fn ago(time: SystemTime) -> String {
 }
 
 fn to_image(picture: &saves::Picture) -> Image {
-    let pixels = picture.pixels.chunks_exact(3);
+    let (pixels, _) = picture.pixels.as_chunks::<3>();
     Image {
         width: picture.width,
         height: picture.height,
-        rgba: pixels.flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        rgba: pixels
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
+            .collect(),
     }
 }
 
