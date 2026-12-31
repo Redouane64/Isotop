@@ -7,6 +7,7 @@
 //! Scripts come from strangers. All of them together get a certain time in each
 //! step of the world, and what does not fit waits for a later step.
 
+mod allowed;
 mod definition;
 mod functions;
 mod saving;
@@ -86,7 +87,7 @@ pub fn register(
             is_replaceable: file.is_replaceable,
         };
         let entity_type = match Scripted::load(shared.clone(), file, left) {
-            Ok(entity_type) => entity_type,
+            Ok(entity_type) => entity_type.with_script(&own.file),
             Err(error) => {
                 errors.push(error);
                 continue;

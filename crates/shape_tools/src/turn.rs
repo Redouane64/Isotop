@@ -44,7 +44,7 @@ impl ShapeLine<'_> {
         }
     }
 
-    fn along(&self) -> &str {
+    pub fn along(&self) -> &str {
         self.value("along").unwrap_or("z")
     }
 
@@ -58,7 +58,7 @@ impl ShapeLine<'_> {
     }
 
     /// Whether other numbers, and other directions, can say the same.
-    fn can_swap(&self, to_left: bool) -> Option<bool> {
+    pub fn can_swap(&self, to_left: bool) -> Option<bool> {
         let sides = self.number("sides", 12.0)?;
         Some(match self.kind {
             "sphere" => sides % 4.0 == 0.0,
@@ -101,7 +101,7 @@ impl ShapeLine<'_> {
     }
 
     /// Which way it rises or lies, and where a curve starts and ends.
-    fn with_other_directions(&self, to_left: bool) -> Option<Vec<Edit>> {
+    pub fn with_other_directions(&self, to_left: bool) -> Option<Vec<Edit>> {
         let next = |way: &str| {
             const WAYS: [&str; 4] = ["+x", "+y", "-x", "-y"];
             if let [x, y, z] = way.split(',').collect::<Vec<_>>()[..] {
@@ -171,7 +171,7 @@ fn negated(number: &str) -> Option<String> {
 }
 
 /// The same angles, which a map can have only from -360 to 360.
-fn within_a_circle<const N: usize>(angles: [f64; N]) -> [f64; N] {
+pub fn within_a_circle<const N: usize>(angles: [f64; N]) -> [f64; N] {
     let by = if angles.iter().any(|angle| *angle >= 360.0) {
         -360.0
     } else if angles.iter().any(|angle| *angle <= -360.0) {

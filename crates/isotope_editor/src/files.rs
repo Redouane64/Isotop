@@ -11,7 +11,8 @@ use controls::Controls;
 use menus::Menu;
 use modules::Registry;
 use project::{
-    FileKind, Project, ProjectSettings, SettingsFile, ShortName, Step, Warning, Workspace,
+    FileKind, FilePath, GroupPath, MapPath, Project, ProjectSettings, SettingsFile, ShortName,
+    Step, Warning, Workspace,
 };
 use schemars::JsonSchema;
 use script_api::Languages;
@@ -20,6 +21,7 @@ use settings::GameSettings;
 use view_scripts::ViewScripts;
 use world::EntityTypes;
 
+use crate::command_line::wrong;
 use crate::edit::{
     Edit, Lines, Version, WhichLines, apply, line_end, lines, read_version, refused, single_lines,
 };
@@ -39,8 +41,9 @@ pub fn commands() -> [Command; 7] {
         ),
         Command::read_only(
             "read-file",
-            "Shows the lines of one of the files that list-files lists, with their numbers: all, \
-             a range, or only those that contain a text. show-guide explains what they mean.",
+            "Shows the lines of one of the files that list-files or list-groups lists, with their \
+             numbers: all, a range, or only those that contain a text. Also shows files of \
+             packages, which can't be changed. show-guide explains what they mean.",
             read_file,
         ),
         Command::changes_project(
@@ -60,7 +63,8 @@ pub fn commands() -> [Command; 7] {
         ),
         Command::needs_confirmation(
             "delete-file",
-            "Deletes a file that list-files lists. What still names it stops working. undo-file \
+            "Deletes a map, a group or a file that list-files lists, but not the map that opens \
+             first. What still names it stops working. undo-file, or undo-map for a map, \
              brings it back as long as the folder .isotope of the project is kept.",
             delete_file,
         ),
@@ -116,7 +120,7 @@ fn list_files(context: &Context, input: ListFiles) -> Result<FileList, Error> {
 struct ReadFile {
     /// Name of the project's folder.
     folder: String,
-    /// The file, such as menus/main.toml or isotope.toml.
+    /// The file, such as menus/main.toml, groups/table.group or isotope.toml.
     file: String,
     #[serde(flatten)]
     which: WhichLines,
@@ -126,6 +130,10 @@ struct ReadFile {
 struct FileLines {
     /// The file.
     file: String,
+    /// The package that it comes from. Then it can't be changed, but one of the project
+    /// with the same name takes its place, or a script with the same type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    package: Option<String>,
     #[serde(flatten)]
     lines: Lines,
 }
@@ -136,10 +144,18 @@ fn read_file(context: &Context, input: ReadFile) -> Result<FileLines, Error> {
         file,
         which,
     } = input;
-    let bytes = (context.get::<Workspace>()?).read(FileKind::File, &folder, &file)?;
+    let workspace = context.get::<Workspace>()?;
+    let (bytes, package) = match kind_of(&file) {
+        FileKind::File => workspace.read_file(&folder, &file)?,
+        kind => (workspace.read(kind, &folder, &file)?, None),
+    };
     let file = format!("{folder}/{file}");
     let lines = lines(&file, &bytes, &which)?;
-    Ok(FileLines { file, lines })
+    Ok(FileLines {
+        file,
+        package: package.map(|package| package.to_string()),
+        lines,
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -230,7 +246,7 @@ fn edit_file(context: &mut Context, input: EditFile) -> Result<Changed, Error> {
         edits,
     } = input;
     let old = read_version(context, FileKind::File, &folder, &file, &revision)?;
-    let text = apply(&old, edits)?;
+    let text = apply(&old, edits)?.text;
     let workspace = context.get::<Workspace>()?;
     change(workspace, &folder, &file, &text, || {
         workspace.change(FileKind::File, &folder, &file, &revision, text.as_bytes())
@@ -241,9 +257,9 @@ fn edit_file(context: &mut Context, input: EditFile) -> Result<Changed, Error> {
 struct DeleteFile {
     /// Name of the project's folder.
     folder: String,
-    /// The file, such as menus/main.toml.
+    /// The file, such as menus/main.toml, maps/cellar.map or groups/table.group.
     file: String,
-    /// The version to delete, as read-file or the last change gave it. Refused if the
+    /// The version to delete, as read-file, read-map or the last change gave it. Refused if the
     /// file has changed since.
     revision: String,
 }
@@ -262,14 +278,59 @@ fn delete_file(context: &mut Context, input: DeleteFile) -> Result<Deleted, Erro
         file,
         revision,
     } = input;
+    let kind = any_kind("file", &file)?;
     let workspace = context.get::<Workspace>()?;
+    if kind == FileKind::Map && **workspace.open(&folder)?.settings.start_map.get_ref() == *file {
+        return Err(Error::Failed {
+            message: "can't be deleted, because it is the map that opens first".into(),
+            file: Some(format!("{folder}/{file}")),
+            line: None,
+            fix: Some("name another start_map in isotope.toml first".into()),
+        });
+    }
     let before = mistakes(workspace, &folder, workspace.open(&folder))?;
-    workspace.delete(&folder, &file, &revision)?;
+    workspace.delete(kind, &folder, &file, &revision)?;
     let after = mistakes(workspace, &folder, workspace.open(&folder))?;
     Ok(Deleted {
         warnings: warnings(&folder, &file, &before, after),
         file: format!("{folder}/{file}"),
     })
+}
+
+/// Maps have commands of their own to read and undo them.
+fn kind_of(file: &str) -> FileKind {
+    match file.starts_with("groups/") {
+        true => FileKind::Group,
+        false => FileKind::File,
+    }
+}
+
+/// For the commands that also take maps. `input` is the name of the one that holds `file`.
+pub fn any_kind(input: &str, file: &str) -> Result<FileKind, Error> {
+    let (kind, is_right, expected) = match file.split_once('/') {
+        Some(("maps", _)) => (
+            FileKind::Map,
+            MapPath::new(file).is_some(),
+            MapPath::EXPECTED,
+        ),
+        Some(("groups", _)) => (
+            FileKind::Group,
+            GroupPath::new(file).is_some(),
+            GroupPath::EXPECTED,
+        ),
+        _ => (
+            FileKind::File,
+            FilePath::new(file).is_some(),
+            "a map, a group or a file that list-files can list",
+        ),
+    };
+    match is_right {
+        true => Ok(kind),
+        false => {
+            let found: String = file.chars().take(60).collect();
+            Err(wrong(input, expected, &format!("{found:?}")))
+        }
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -284,7 +345,7 @@ fn step(context: &mut Context, input: WhichFile, step: Step) -> Result<Changed, 
     let WhichFile { folder, file } = input;
     let workspace = context.get::<Workspace>()?;
     let before = mistakes(workspace, &folder, workspace.open(&folder))?;
-    let text = workspace.step(FileKind::File, &folder, &file, step)?;
+    let text = workspace.step(kind_of(&file), &folder, &file, step)?;
     let after = mistakes(workspace, &folder, workspace.open(&folder))?;
     changed(workspace, &folder, &file, &text, &before, after)
 }
@@ -298,7 +359,7 @@ fn changed(
     after: Mistakes,
 ) -> Result<Changed, Error> {
     Ok(Changed {
-        version: Version::new(workspace, FileKind::File, folder, file, text)?,
+        version: Version::new(workspace, kind_of(file), folder, file, text)?,
         warnings: warnings(folder, file, before, after),
         file: format!("{folder}/{file}"),
     })
@@ -328,7 +389,7 @@ fn change(
 }
 
 /// Finds the mistakes that need no other file, with the readers of the game.
-fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error> {
+pub fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error> {
     let bytes = text.as_bytes();
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let (folder, name) = file.split_once('/').unwrap_or(("", file));
@@ -408,13 +469,13 @@ fn script(file: &str, text: &str, registry: &mut Registry) -> Result<(), project
 }
 
 /// What doesn't work in a project.
-struct Mistakes {
+pub struct Mistakes {
     /// If not, the only mistake is the reason.
     opens: bool,
     all: Vec<project::Error>,
 }
 
-fn mistakes(
+pub fn mistakes(
     workspace: &Workspace,
     folder: &str,
     project: Result<Project, Error>,
@@ -455,7 +516,7 @@ fn mistakes(
 }
 
 /// Those in this file, and those that are new in others.
-fn warnings(folder: &str, file: &str, before: &Mistakes, after: Mistakes) -> Vec<Warning> {
+pub fn warnings(folder: &str, file: &str, before: &Mistakes, after: Mistakes) -> Vec<Warning> {
     let is_here = |mistake: &project::Error| mistake.file == format!("{folder}/{file}");
     let mut found: Vec<project::Error> = Vec::new();
     for mistake in after.all {

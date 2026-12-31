@@ -3,18 +3,20 @@
 
 //! What players hear behind everything else.
 
-use world::{EntityType, Error, Track};
+use world::{EntityType, Error, Meaning, Track};
 
 pub fn music() -> EntityType {
     EntityType::new(
         "music",
         "Plays a file again and again for everyone. Activating it turns it on or off",
     )
+    .with_icon("music")
     .property(
         "track",
         "theme",
         "The file in the folder `music`, without its ending",
     )
+    .means(Meaning::Music)
     .property("on", true, "Whether it plays")
     .state("playing", "", "The track that it plays")
     .activatable()

@@ -1,75 +1,114 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Icons for buttons. They are letters of a font of their own, so that they are sharp in
-//! every size and have the color of the text. `fonts/README.md` says how to add one.
+//! Icons for buttons and lists. They are letters of a font of their own, so that they are
+//! sharp in every size and have the color of the text. `fonts/README.md` says how to add
+//! one.
 
 use egui::{FontFamily, FontId};
 
-/// `lucide.ttf` has only these.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Icon {
-    Box,
+macro_rules! icons {
+    ($($(#[$about:meta])* $icon:ident = $name:literal, $letter:literal;)*) => {
+        /// `lucide.ttf` has only these.
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum Icon {
+            $($(#[$about])* $icon,)*
+        }
+
+        impl Icon {
+            pub const ALL: &[Self] = &[$(Self::$icon),*];
+
+            /// What modules and scripts call it, such as `paint-roller`.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$icon => $name,)*
+                }
+            }
+
+            /// Draw it with [`Icon::font`].
+            pub fn letter(self) -> char {
+                match self {
+                    $(Self::$icon => $letter,)*
+                }
+            }
+        }
+    };
+}
+
+// The name, and the number in the font.
+icons! {
+    Area = "area", '\u{e257}';
+    Bomb = "bomb", '\u{e2ff}';
+    Box = "box", '\u{e061}';
     /// Building bricks, for whatever has no icon of its own.
     #[default]
-    Bricks,
-    Dots,
-    Eye,
+    Bricks = "bricks", '\u{e4fa}';
+    /// A round button to press.
+    Button = "button", '\u{e345}';
+    Camera = "camera", '\u{e064}';
+    ChevronDown = "chevron-down", '\u{e06d}';
+    ChevronRight = "chevron-right", '\u{e06f}';
+    Cloud = "cloud", '\u{e088}';
+    Crosshair = "crosshair", '\u{e0ac}';
+    Door = "door", '\u{e3d6}';
+    Dots = "dots", '\u{e0b6}';
+    Eye = "eye", '\u{e0ba}';
+    Flag = "flag", '\u{e0d1}';
     /// A frame around a point.
-    Focus,
-    Grid,
-    PaintRoller,
-    PinPlus,
-    Play,
-    Pointer,
-    Redo,
-    Robot,
-    Scissors,
-    Undo,
+    Focus = "focus", '\u{e29e}';
+    Gift = "gift", '\u{e0e1}';
+    Grid = "grid", '\u{e4ff}';
+    Hammer = "hammer", '\u{e0ec}';
+    Heart = "heart", '\u{e0f2}';
+    Key = "key", '\u{e0fd}';
+    Ladder = "ladder", '\u{e63b}';
+    /// Arrows up and down.
+    Lift = "lift", '\u{e37d}';
+    Light = "light", '\u{e1c2}';
+    /// A box that leads to another one.
+    Link = "link", '\u{e425}';
+    List = "list", '\u{e106}';
+    Move = "move", '\u{e2e5}';
+    Music = "music", '\u{e122}';
+    Package = "package", '\u{e129}';
+    PaintRoller = "paint-roller", '\u{e59e}';
+    PinPlus = "pin-plus", '\u{e613}';
+    Play = "play", '\u{e13c}';
+    Pointer = "pointer", '\u{e1c3}';
+    Redo = "redo", '\u{e2a0}';
+    Reset = "reset", '\u{e148}';
+    Robot = "robot", '\u{e1bb}';
+    Rotate = "rotate", '\u{e2ea}';
+    Scale = "scale", '\u{e2eb}';
+    Scissors = "scissors", '\u{e14e}';
+    Script = "script", '\u{e0c3}';
+    Search = "search", '\u{e151}';
+    Skull = "skull", '\u{e221}';
+    Sound = "sound", '\u{e1ab}';
+    Spotlight = "spotlight", '\u{e682}';
+    Star = "star", '\u{e176}';
+    Sun = "sun", '\u{e178}';
+    SunDim = "sun-dim", '\u{e299}';
+    Target = "target", '\u{e180}';
+    Train = "train", '\u{e506}';
+    Tree = "tree", '\u{e408}';
+    /// Footprints, for whatever notices players.
+    Trigger = "trigger", '\u{e3b9}';
+    Undo = "undo", '\u{e2a1}';
+    User = "user", '\u{e19f}';
     /// A square with a mark on each corner.
-    VectorSquare,
+    VectorSquare = "vector-square", '\u{e67c}';
+    Warning = "warning", '\u{e193}';
+    Water = "water", '\u{e283}';
+    Zap = "zap", '\u{e1b4}';
 }
 
 impl Icon {
     pub(crate) const FAMILY: &str = "icons";
 
-    pub const ALL: [Self; 15] = [
-        Self::Box,
-        Self::Bricks,
-        Self::Dots,
-        Self::Eye,
-        Self::Focus,
-        Self::Grid,
-        Self::PaintRoller,
-        Self::PinPlus,
-        Self::Play,
-        Self::Pointer,
-        Self::Redo,
-        Self::Robot,
-        Self::Scissors,
-        Self::Undo,
-        Self::VectorSquare,
-    ];
-
-    /// Draw it with [`Icon::font`].
-    pub fn letter(self) -> char {
-        match self {
-            Self::Box => '\u{e061}',
-            Self::Bricks => '\u{e4fa}',
-            Self::Dots => '\u{e0b6}',
-            Self::Eye => '\u{e0ba}',
-            Self::Focus => '\u{e29e}',
-            Self::Grid => '\u{e4ff}',
-            Self::PaintRoller => '\u{e59e}',
-            Self::PinPlus => '\u{e613}',
-            Self::Play => '\u{e13c}',
-            Self::Pointer => '\u{e1c3}',
-            Self::Redo => '\u{e2a0}',
-            Self::Robot => '\u{e1bb}',
-            Self::Scissors => '\u{e14e}',
-            Self::Undo => '\u{e2a1}',
-            Self::VectorSquare => '\u{e67c}',
-        }
+    /// The one that `name` returns this for.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|icon| icon.name() == name)
     }
 
     /// `size` is the side of the square around each icon, in points.

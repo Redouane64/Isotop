@@ -21,8 +21,6 @@ light at -1 0 2  toward 1.5 1 0  radius 2.5  cone 40  color 255 0 255  brightnes
 ";
 const LAMP: [f32; 2] = [-1.0, 0.0];
 const TOWARD: [f32; 2] = [1.5, 1.0];
-/// In the panel Properties.
-const RADIUS: [f32; 2] = [76.0, PROPERTIES + 148.0];
 
 /// The pixel of a point in the view from above. The wall makes this map a little longer
 /// than those of `above`.
@@ -158,8 +156,10 @@ fn a_ring_follows_the_form_while_someone_changes_the_radius() {
     let mut events = menu(2, "View", "2D views");
     events.extend(left(10, on("Select")));
     events.extend(left(20, at(LAMP)));
+    // Closes the group above.
+    events.extend(left(25, on("Place rows")));
     // Written, but not yet confirmed.
-    events.extend(write(30, RADIUS, "1.5"));
+    events.extend(write(30, on("radius: value"), "1.5"));
     let found = play(&mut project, &[29, 45], events, "guides-form");
     let ring = |radius: f32| at([LAMP[0], LAMP[1] - radius]);
     let [(before, _), (held, map)] = &found[..] else {

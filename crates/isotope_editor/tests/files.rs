@@ -228,6 +228,17 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
         let written = fs::read_to_string(game.path(file)).unwrap();
         assert_eq!(written, good.lines().collect::<Vec<_>>().join("\n") + "\n");
     }
+    // The picture of a material can come later.
+    let made = game.write("materials/b.toml", "texture = 'gone'");
+    assert_eq!(text(&made["warnings"][0], "file"), "game/materials/b.toml");
+    assert!(
+        text(&made["warnings"][0], "message").contains("textures/gone.png"),
+        "{made}"
+    );
+    assert_eq!(
+        game.write("materials/c.toml", material)["warnings"],
+        json!([])
+    );
     // Nothing can name these.
     game.refused("write-file", text_input("menus/A b.toml", MENU));
     game.refused("write-file", text_input("scripts/a.py", "print(1)"));

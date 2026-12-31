@@ -140,9 +140,10 @@ impl Shown {
         line: usize,
         read: impl Fn(&Map, &str) -> Option<Guides>,
     ) -> Option<Guides> {
-        let draft = self.light_draft().filter(|(other, _)| *other == line);
+        let drafts = self.light_drafts();
+        let draft = drafts.iter().find(|(other, _)| *other == line);
         let old = self.map_text.lines().nth(line - 1)?;
-        let texts = [draft.as_ref().map(|(_, new)| &new[..]), Some(old)];
+        let texts = [draft.map(|(_, new)| &new[..]), Some(old)];
         texts.into_iter().flatten().find_map(|text| {
             let alone = format!("isotope-map 1\nspawn at 0 0 0\n{text}");
             read(&map_text::parse(alone.as_bytes()).ok()?, text)

@@ -7,9 +7,12 @@
 mod acts;
 mod bars;
 mod docking;
+mod entities;
+mod entity_rows;
 mod files;
 mod flat;
 mod follow;
+mod gizmo;
 mod guides;
 mod light;
 mod links;
@@ -19,26 +22,32 @@ mod menus;
 mod models;
 mod pictures;
 mod play_menu;
+mod pointing;
 mod properties;
 mod question;
 mod ribbon;
+mod scripts;
 mod seen;
+mod sheet;
 mod tool;
 mod views;
 
 use crate::import::{Convert, convert};
 use crate::maps::{Quality, maps_of, other_problems};
+use crate::point::Point;
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
 use crate::trial::Trial;
-use crate::view::{Eyes, Wanted};
+use crate::view::{self, Eyes, Wanted};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
 use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
+use entities::EntityList;
 use files::ProjectFiles;
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
+use gizmo::InFront;
 use glam::Vec3;
 use light::Lights;
 use links::Known;
@@ -53,6 +62,7 @@ use physics_api::PlayerState;
 use pictures::Pictures;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
 use play_menu::PlayMenu;
+use pointing::Note;
 use project::{FileKind, LastView, MapPath, Project, WindowLayout, Workspace, revision};
 use properties::Properties;
 use question::Asked;
@@ -66,13 +76,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::MenuConfig;
 use ui_egui::egui::{
-    self, Align, Atoms, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea,
-    Sense, Stroke, TextEdit,
+    self, Align, CentralPanel, Layout, Panel, PopupCloseBehavior, RichText, ScrollArea, Sense,
+    Stroke, TextEdit,
 };
 use views::{ENTITY, LINE, REACH, SELECTED, Views};
 
@@ -85,6 +95,8 @@ const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
 /// Tries out the map.
 const PLAY_KEY: Key = Key::Function(5);
+/// Moves the camera to what is selected.
+const FOCUS_KEY: Key = Key::Letter('F');
 /// Opens the menus, as Alt does by itself.
 const MENU_KEY: Key = Key::Function(10);
 
@@ -163,7 +175,8 @@ struct Shown {
     lines: HashSet<String>,
     /// The numbers of those that changed.
     new: HashSet<usize>,
-    /// Names the version of the scripts, which bring types of entities.
+    /// Names the version of the scripts, which bring types of entities, and of the view
+    /// scripts with the choice of them.
     scripts: String,
     map: Option<Arc<Map>>,
     /// The version that `map` was read from.
@@ -172,15 +185,25 @@ struct Shown {
     entity: Option<usize>,
     /// The line of what is selected with the tool.
     line: Option<usize>,
+    /// The lines of all that is selected, in the order in which people selected them.
+    selection: Vec<usize>,
     /// The map is new, and `entity` was that of `line` before. The shapes there can
     /// now belong to another.
     follows_line: bool,
+    /// Properties shows the entity and not its shape at `line`, because that has just
+    /// become a part of it.
+    shows_owner: bool,
     /// About the entities of `map`.
     known: Known,
+    list: EntityList,
     properties: Properties,
     lights: Lights,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
+    /// What an agent shows, until the person goes on.
+    note: Option<Note>,
+    /// Whether agents may select things here and move the view.
+    may_point: bool,
     /// How many changes can be taken back, and made again.
     steps: (usize, usize),
     /// Why the newest version can't be shown.
@@ -220,9 +243,11 @@ struct Agents {
     news: Receiver<Result<(), Error>>,
     questions: Receiver<Question>,
     asked: Option<Asked>,
-    views: Receiver<Wanted>,
-    /// An agent waits to see the next frame.
-    wanted: Option<Wanted>,
+    requests: Receiver<view::Request>,
+    /// An agent waits to see the next frame, or to show something there.
+    wanted: Option<view::Request>,
+    /// When one showed something last.
+    pointed_at: Option<Duration>,
 }
 
 impl Drop for Agents {
@@ -242,6 +267,8 @@ enum Ask {
     /// The menu entry of a module, by its number.
     OfModule(usize),
     Open(String),
+    /// Shows a text of the project in the panel for it.
+    OpenFile(String),
     ListProjects,
     OpenProject(String),
     CreateProject,
@@ -255,6 +282,7 @@ enum Ask {
     /// Those of Blender files that wait for it.
     ImportModels,
     LetAgentsConnect(bool),
+    LetAgentsPoint(bool),
 }
 
 /// What the window needs of a project to start with it.
@@ -385,11 +413,16 @@ impl Editor {
                 map_text: String::new(),
                 entity: None,
                 line: None,
+                selection: Vec::new(),
                 follows_line: false,
+                shows_owner: false,
                 known: Known::default(),
+                list: EntityList::default(),
                 properties: Properties::default(),
                 lights: Lights::default(),
                 changed: None,
+                note: None,
+                may_point: true,
                 steps: (0, 0),
                 broken: None,
                 refused: None,
@@ -470,6 +503,16 @@ impl Editor {
     /// What went wrong last, as the bottom of the window says it.
     pub fn refused(&self) -> Option<&str> {
         self.shown.refused.as_deref()
+    }
+
+    /// What an agent did here, as the bottom of the window says it.
+    pub fn note(&self) -> Option<&str> {
+        Some(&self.shown.note.as_ref()?.text)
+    }
+
+    /// Where the camera is, for tests.
+    pub fn eye(&self) -> [f32; 3] {
+        self.look.eye.to_array()
     }
 
     /// What it is doing, as the bottom of the window says it.
@@ -565,7 +608,7 @@ impl Editor {
             // Also counts if the map can't be read below.
             self.is_outdated |= replace(&mut shown.maps, project.map_names()?);
             self.is_outdated |= replace(&mut shown.groups, project.group_names()?);
-            scripts = revision_of_scripts(project);
+            scripts = revision_of_scripts(project, &shown.name);
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
@@ -675,6 +718,7 @@ impl Editor {
                     changed,
                     mistakes,
                     known,
+                    view_scripts,
                 } => {
                     if let Some(last) = self.last.take() {
                         self.look = last;
@@ -686,7 +730,12 @@ impl Editor {
                     }
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.known = known;
+                    shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
+                    for line in std::mem::take(&mut shown.selection) {
+                        let line = marks::follow_line(line, &shown.map_text, &text);
+                        shown.selection.extend(line);
+                    }
                     self.take_map(map, revision, text);
                     let shown = &mut self.shown;
                     shown.changed = changed;
@@ -746,7 +795,7 @@ impl Editor {
             is_new = true;
         }
         if agents.wanted.is_none()
-            && let Ok(wanted) = agents.views.try_recv()
+            && let Ok(wanted) = agents.requests.try_recv()
         {
             agents.wanted = Some(wanted);
             // The agent may just have changed the map.
@@ -773,7 +822,7 @@ impl Editor {
         let goes_on = Arc::new(AtomicBool::new(true));
         let (sender, news) = channel();
         let (asker, questions) = channel();
-        let (eyes, views) = channel();
+        let (eyes, requests) = channel();
         let going_on = goes_on.clone();
         let session = Session {
             project,
@@ -799,8 +848,9 @@ impl Editor {
             news,
             questions,
             asked: None,
-            views,
+            requests,
             wanted: None,
+            pointed_at: None,
         });
         Ok(())
     }
@@ -844,6 +894,7 @@ impl Editor {
         self.docking = opened.docking;
         self.shown.marks = opened.marks;
         self.shown.models = opened.models;
+        self.shown.list = EntityList::default();
         (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.shown.maps.clear();
         self.shown.project = Some(project);
@@ -880,6 +931,21 @@ impl Editor {
         }
     }
 
+    /// Gives a key to the tool that is chosen, and returns whether it did something.
+    fn tool_uses(&mut self, window: &mut dyn Window, key: Key) -> AppResult<bool> {
+        let is_busy = self.look.is_on || self.egui.is_writing() || self.egui.has_menu();
+        let has_control = self.held.contains(&Key::Control) || self.held.contains(&Key::Alt);
+        let Some(i) = self.added.chosen.filter(|_| !is_busy && !has_control) else {
+            return Ok(false);
+        };
+        let mut requests = Vec::new();
+        let is_used = self.added.tools.0[i].key(key, &self.shown.open(), &mut requests);
+        for request in requests {
+            self.answer(window, Ask::RunWith(request))?;
+        }
+        Ok(is_used)
+    }
+
     fn answer(&mut self, window: &mut dyn Window, ask: Ask) -> AppResult<()> {
         self.is_outdated = true;
         // Nothing is over because someone takes a tool or looks at something else.
@@ -913,14 +979,18 @@ impl Editor {
                 shown.lines.clear();
                 shown.map = None;
                 (shown.entity, shown.line) = (None, None);
+                shown.selection.clear();
                 shown.known = Known::default();
-                shown.properties = Properties::default();
+                shown.files.view_scripts.clear();
+                shown.list.leave_map();
+                shown.properties.leave_map();
                 shown.lights = Lights::default();
-                shown.changed = None;
+                (shown.changed, shown.note) = (None, None);
                 shown.broken = None;
                 shown.warnings.clear();
                 self.checked_at = None;
             }
+            Ask::OpenFile(file) => self.open_file(&file),
             Ask::ListProjects => {
                 let workspace = crate::context(self.shown.workspace.clone());
                 match workspace.get::<Workspace>()?.projects() {
@@ -947,6 +1017,7 @@ impl Editor {
             Ask::ResetLayout => self.docking.reset(),
             Ask::ImportModels => self.shown.models.import_waiting(),
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
+            Ask::LetAgentsPoint(wanted) => self.shown.may_point = wanted,
         }
         Ok(())
     }
@@ -979,8 +1050,16 @@ impl App for Editor {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        self.notice(&event);
         let was_alt_alone = self.is_alt_alone;
         self.is_alt_alone &= matches!(event, Event::PointerMoved { .. } | Event::MouseMoved { .. });
+        if let Event::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        } = event
+        {
+            self.leave_properties(window.scale());
+        }
         match event {
             Event::Key {
                 key: Key::Alt,
@@ -1052,6 +1131,18 @@ impl App for Editor {
                 }
             }
             Event::Key {
+                key: FOCUS_KEY,
+                pressed: true,
+            } if !self.look.is_on
+                && !self.held.contains(&Key::Control)
+                && !self.egui.is_writing()
+                && !self.egui.has_menu() =>
+            {
+                if let Ok(place) = self.shown.place_of_selected() {
+                    self.answer(window, Ask::LookAt(place))?;
+                }
+            }
+            Event::Key {
                 key: PLAY_KEY,
                 pressed: true,
             } => {
@@ -1063,6 +1154,9 @@ impl App for Editor {
             }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
+                if self.tool_uses(window, key)? {
+                    return Ok(Flow::Continue);
+                }
             }
             Event::Shortcut(letter) if self.shown.project.is_some() => {
                 let ask = match (letter, self.held.contains(&Key::Shift)) {
@@ -1092,7 +1186,13 @@ impl App for Editor {
             self.look.fly(&self.held, passed);
         }
         // One that comes from now on waits for the next frame, after a check of the map.
-        let wanted = self.agents.as_mut().and_then(|a| a.wanted.take());
+        let request = self.agents.as_mut().and_then(|a| a.wanted.take());
+        let request = request.filter(|request| Instant::now() < request.until);
+        let (wanted, point) = match request.map(|request| (request.wanted, request.until)) {
+            Some((Wanted::Look(look), _)) => (Some(look), None),
+            Some((Wanted::Point(point), until)) => (None, Some((point, until))),
+            None => (None, None),
+        };
         let is_new = self.catch_up(now)?;
         self.settles = std::mem::take(&mut self.is_outdated) || is_new;
         let Some(renderer) = &mut self.renderer else {
@@ -1126,6 +1226,10 @@ impl App for Editor {
                     let panel = &mut added.panels.0[i];
                     let mut requests = Vec::new();
                     list.show(ui, |ui| panel.draw(ui, &shown.open(), &mut requests));
+                    if let Some(entity) = panel.take_entity() {
+                        shown.choose_entity(entity);
+                        ui.ctx().request_repaint();
+                    }
                     let requests = requests.into_iter();
                     asks.extend(requests.map(|request| Ask::RunFor(i, request)));
                 }
@@ -1194,6 +1298,7 @@ impl App for Editor {
             // The agent may be gone.
             let _ = wanted.answer.send(answer);
         }
+        window.set_pointer(self.egui.pointer_shape());
         renderer.render(&frame)?;
         renderer.present()?;
         // Before a click elsewhere counts, such as on Undo.
@@ -1204,6 +1309,10 @@ impl App for Editor {
         }
         if refused.is_some() {
             self.shown.refused = refused;
+        }
+        self.forget_note();
+        if let Some((point, until)) = point {
+            self.point(point, until, now);
         }
         Ok(Flow::Continue)
     }
@@ -1256,6 +1365,7 @@ impl Shown {
         asks: &mut Vec<Ask>,
     ) -> egui::Rect {
         let mut rest = ui.available_rect_before_wrap();
+        let everything = rest;
         let Some(map) = self.map.clone() else {
             return rest;
         };
@@ -1268,7 +1378,9 @@ impl Shown {
             let tool = added.chosen.map(|_| (&mut *hand, &mut mouse));
             let shown = views.show(ui, &map, look, self.entity, tool);
             if let Some(entity) = shown.clicked {
-                self.select(entity, &map, asks);
+                (self.entity, self.line, self.lights.world) = (Some(entity), None, None);
+                self.selection.clear();
+                ui.ctx().request_repaint();
             }
             (rest, whole, canvases) = (shown.rest, shown.rest, shown.canvases);
         }
@@ -1284,6 +1396,7 @@ impl Shown {
             None => Vec::new(),
         };
         let mut handles = Vec::new();
+        let mut in_front = InFront::default();
         let sight = Sight::new(camera, whole);
         let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
         if let Some(i) = added.chosen {
@@ -1298,17 +1411,36 @@ impl Shown {
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
             tool.handles(&open, &mut handles);
-            let line = tool.selected(&open);
-            self.lights.dragged = tool.dragged_light(&open);
+            in_front = InFront {
+                gizmo: tool.gizmo(&open),
+                label: tool.label(&open),
+            };
             let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
+            let is_clicked = mouse.iter().any(is_click);
+            let line = tool.selected(&open);
+            let dragged = tool.dragged_light(&open);
+            // What people chose in a list counts until they click in a view.
+            let holds = self.list.holds && !is_clicked;
+            let (line, selection) = if holds {
+                let chosen = self.selected_lines();
+                if tool.selection(&open) != chosen {
+                    tool.select(&chosen, &open);
+                }
+                (self.line, chosen)
+            } else {
+                (line, tool.selection(&open))
+            };
+            (self.lights.dragged, self.list.holds) = (dragged, holds);
             let follows = std::mem::take(&mut self.follows_line) && line.is_some();
-            if follows || mouse.iter().any(is_click) && before.or(line).is_some() {
-                self.entity = line.and_then(|line| entity_on(&map, line));
+            if follows || is_clicked && before.or(line).is_some() {
+                let entity = line.and_then(|line| entity_on(&map, line));
+                self.shows_owner = !is_clicked && (self.shows_owner || entity != self.entity);
+                self.entity = entity;
                 // The panels were perhaps drawn before.
                 ui.ctx().request_repaint();
             }
-            self.line = line;
-            if line.is_some() && mouse.iter().any(is_click) {
+            (self.line, self.selection) = (line, selection);
+            if line.is_some() && is_clicked {
                 self.lights.world = None;
             }
         } else {
@@ -1322,20 +1454,25 @@ impl Shown {
                     Thing::Sun => (None, None, Some(light::SUN)),
                     _ => (None, mark.line, None),
                 };
+                self.selection.clear();
                 ui.ctx().request_repaint();
             }
             if let Some(i) = self.entity {
-                self.line = map.entities[i].line;
+                // Or one of its shapes, which people chose in the list.
+                let own = self.line.filter(|line| entity_on(&map, *line) == Some(i));
+                self.line = own.or(map.entities[i].line);
             }
+            self.selection = self.selected_lines();
         }
         let painter = ui.painter().with_clip_rect(rest);
         let pointer = ui.input(|input| {
             let pointer = &input.pointer;
             pointer.hover_pos().filter(|_| !pointer.any_down())
         });
-        let pointer = pointer.filter(|_| ui.rect_contains_pointer(rest) && !look.is_on);
+        let pointer = pointer.filter(|_| ui.rect_contains_pointer(everything) && !look.is_on);
+        let in_3d = pointer.filter(|at| rest.contains(*at));
         self.marks
-            .draw(&painter, &sight, |mark| self.is_selected(mark), pointer);
+            .draw(&painter, &sight, |mark| self.is_selected(mark), in_3d);
         if let Some(guides) = self.guides(&map) {
             guides.draw(&painter, &sight, &canvases);
         }
@@ -1353,14 +1490,34 @@ impl Shown {
                 canvas.point(at, |painter, at| guides::handle(painter, at, color));
             }
         }
+        in_front.draw(ui, &painter, &sight, &canvases, pointer);
+        if let Some(note) = &self.note
+            && note.revision == self.map_revision
+        {
+            note.draw(&painter, &sight, &canvases);
+        }
         rest
+    }
+
+    /// The lines of all that is selected. A panel that chose something sets only `line`.
+    fn selected_lines(&self) -> Vec<usize> {
+        match self.selection.last() == self.line.as_ref() {
+            true => self.selection.clone(),
+            false => self.line.into_iter().collect(),
+        }
     }
 
     fn is_selected(&self, mark: &Mark) -> bool {
         match mark.thing {
             Thing::Entity(i) => self.entity == Some(i),
             Thing::Sun => self.lights.world == Some(light::SUN),
-            _ => mark.line.is_some() && mark.line == self.line,
+            _ => {
+                let is_one_of = |line| self.selection.contains(line);
+                let has_several = self.selection.last() == self.line.as_ref();
+                mark.line.is_some()
+                    && (mark.line == self.line
+                        || has_several && mark.line.as_ref().is_some_and(is_one_of))
+            }
         }
     }
 
@@ -1406,11 +1563,12 @@ impl Shown {
     /// What is inside of a panel that people can move.
     fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
         if pane == Pane::Entities {
-            if let Some(map) = self.map.clone() {
-                self.problems(ui, &map, asks);
-                self.entities(ui, &map, asks);
-            }
-            return;
+            return self.entities(ui, asks);
+        }
+        if pane == Pane::Properties {
+            // The bar must not cover the buttons at the end of the rows.
+            let scroll = &mut ui.spacing_mut().scroll;
+            scroll.floating_allocated_width = scroll.bar_width;
         }
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
         list.show(ui, |ui| match pane {
@@ -1418,6 +1576,7 @@ impl Shown {
             Pane::Maps => self.maps(ui, asks),
             Pane::Properties => self.properties(ui),
         });
+        asks.extend(self.properties.opens.take().map(Ask::OpenFile));
     }
 
     fn maps(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -1426,77 +1585,6 @@ impl Shown {
             if choice(ui, is_open, name, "Opens this map") && !is_open {
                 asks.push(Ask::Open(name.clone()));
             }
-        }
-    }
-
-    fn entities(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
-        let height = ui.text_style_height(&egui::TextStyle::Button);
-        // However little the problems leave for it.
-        let list = ScrollArea::vertical().auto_shrink([false; 2]);
-        let list = list.min_scrolled_height(0.0);
-        let count = map.entities.len();
-        list.show_rows(ui, height, count + light::ROWS, |ui, rows| {
-            for i in rows {
-                let Some(entity) = map.entities.get(i) else {
-                    self.world_light_row(ui, i - count);
-                    continue;
-                };
-                let is_open = self.entity == Some(i);
-                let has_shapes = map.movers.iter().any(|mover| mover.entity == i);
-                let has_place = has_shapes || place(entity).is_some();
-                let mut text = Atoms::new(title(entity));
-                if !has_place {
-                    text.push_right(RichText::new("no place").weak());
-                }
-                let hint = match (has_shapes, has_place) {
-                    (true, _) => "Shows its properties, and moves the camera to it",
-                    (_, true) => "Shows its properties",
-                    _ => "Shows its properties. The map gives it no place, so no view shows it.",
-                };
-                let row = ui.selectable_label(is_open, text).on_hover_text(hint);
-                if row.clicked() {
-                    if is_open {
-                        (self.entity, self.line) = (None, None);
-                    } else {
-                        self.select(i, map, asks);
-                    }
-                }
-            }
-        });
-    }
-
-    /// What is wrong with the entities, below their list.
-    fn problems(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
-        let count = self.known.problem_count;
-        if count == 0 {
-            return;
-        }
-        let mut clicked = None;
-        Panel::bottom("problems").show(ui, |ui| {
-            ui.strong(format!("Problems: {count}"));
-            let list = ScrollArea::vertical().max_height(120.0);
-            list.show(ui, |ui| {
-                for (entity, problem) in &self.known.problems {
-                    let text = format!("{}: {problem}", title(&map.entities[*entity]));
-                    let is_open = self.entity == Some(*entity);
-                    let line = ui.selectable_label(is_open, text);
-                    if line.on_hover_text("Click to select the entity").clicked() {
-                        clicked = Some(*entity);
-                    }
-                }
-            });
-        });
-        if let Some(entity) = clicked {
-            self.select(entity, map, asks);
-        }
-    }
-
-    fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
-        self.entity = Some(entity);
-        self.lights.world = None;
-        let mover = map.movers.iter().position(|mover| mover.entity == entity);
-        if let Some(bounds) = mover.and_then(|mover| map.mover_bounds(mover)) {
-            asks.push(Ask::LookAt(bounds));
         }
     }
 }
@@ -1512,10 +1600,13 @@ fn choice(ui: &mut egui::Ui, is_open: bool, name: &str, hint: &str) -> bool {
     line.clicked()
 }
 
-/// Any change of a script gives another one.
-fn revision_of_scripts(project: &Project) -> String {
+/// Any change of a script gives another one, and so does another choice of view scripts for
+/// this map.
+fn revision_of_scripts(project: &Project, map: &str) -> String {
     let (files, _) = project.read_scripts(MAX_SOURCE_BYTES);
-    revision(format!("{files:?}").as_bytes())
+    let (views, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
+    let chosen = project.settings.play(map).view_scripts;
+    revision(format!("{files:?}{views:?}{chosen:?}").as_bytes())
 }
 
 /// Returns whether that changes anything.
@@ -1528,6 +1619,9 @@ fn entity_on(map: &Map, line: usize) -> Option<usize> {
     let mut movers = map.movers.iter();
     let own = |mover: &&Mover| mover.brushes.iter().any(|b| b.line == Some(line));
     let with_shape = movers.find(own).map(|mover| mover.entity);
+    let mut models = map.models.iter();
+    let model = models.find(|model| model.line == Some(line));
+    let with_shape = with_shape.or_else(|| Some(map.movers[model?.mover?].entity));
     let mut entities = map.entities.iter();
     with_shape.or_else(|| entities.position(|entity| entity.line == Some(line)))
 }

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::makes_sound;
 use glam::Vec3;
 use map_api::{Entity, MAX_COORDINATE, Map, VolumeKind};
-use world::{EntityTypes, Value, parse_vector};
+use world::{EntityTypes, parse_vector};
 
 /// Something in a map that has a place but that players can't see. The views show a
 /// small mark there, and tools can select it if it has a line.
@@ -107,12 +108,10 @@ impl Mark {
             Thing::Entity(_) if self.has_size() => Kind::Area,
             Thing::Entity(i) => {
                 let known = types.get(&map.entities[i].type_name);
-                let mut properties = known.into_iter().flat_map(|known| known.properties());
-                let is_sound = properties.any(|property| {
-                    let is_text = matches!(property.default, Value::Text(_));
-                    is_text && ["sound", "track"].contains(&property.name.as_str())
-                });
-                if is_sound { Kind::Sound } else { Kind::Entity }
+                match known.is_some_and(makes_sound) {
+                    true => Kind::Sound,
+                    false => Kind::Entity,
+                }
             }
         }
     }

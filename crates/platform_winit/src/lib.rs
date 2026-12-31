@@ -15,7 +15,7 @@ use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, Window
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-use winit::window::{CursorGrabMode, Fullscreen, WindowId};
+use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, WindowId};
 
 #[cfg(target_os = "linux")]
 mod libraries;
@@ -97,6 +97,7 @@ fn icon(icon: Icon) -> Option<winit::window::Icon> {
 struct Desktop {
     window: Arc<winit::window::Window>,
     captured: bool,
+    pointer: PointerShape,
 }
 
 impl Window for Desktop {
@@ -132,6 +133,19 @@ impl Window for Desktop {
         }
         self.window.set_cursor_visible(!captured);
         self.captured = captured;
+    }
+
+    fn set_pointer(&mut self, shape: PointerShape) {
+        if std::mem::replace(&mut self.pointer, shape) != shape {
+            self.window.set_cursor(match shape {
+                PointerShape::Arrow => CursorIcon::Default,
+                PointerShape::Text => CursorIcon::Text,
+                PointerShape::Grab => CursorIcon::Grab,
+                PointerShape::Grabbing => CursorIcon::Grabbing,
+                PointerShape::ResizeHorizontal => CursorIcon::EwResize,
+                PointerShape::ResizeVertical => CursorIcon::NsResize,
+            });
+        }
     }
 
     fn set_full_screen(&mut self, is_on: bool) {
@@ -203,6 +217,7 @@ impl ApplicationHandler for Runner<'_> {
         let mut window = Desktop {
             window: Arc::new(window),
             captured: false,
+            pointer: PointerShape::default(),
         };
         let result = self.app.start(&mut window).map(|()| Flow::Continue);
         self.window = Some(window);

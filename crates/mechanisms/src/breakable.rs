@@ -9,13 +9,17 @@ pub fn breakable() -> EntityType {
         "breakable",
         "Breaks into pieces when something activates or damages it",
     )
+    .with_icon("hammer")
     .property("touch", false, "Players break it by touching it")
     .property("shot", true, "Weapons and explosions break it")
-    .property(
-        "pieces",
-        "",
-        "What it breaks into: wood, glass, metal or stone. Unless given, as its materials say, and stone for models",
-    )
+    .property("pieces", "", "What it breaks into, and how that sounds")
+    .choices(&[
+        ("", "As its materials say, and stone for models"),
+        ("wood", "Boards and splinters"),
+        ("glass", "Shards"),
+        ("metal", "Sheets of metal"),
+        ("stone", "Lumps of stone"),
+    ])
     .links("target", "What breaking it activates")
     .state("touched", false, "A player touches it")
     .needs_shapes()

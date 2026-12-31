@@ -132,8 +132,8 @@ pub(crate) fn lines(input: &Value) -> Vec<String> {
     };
     let line = |(name, value): (&String, &Value)| {
         // As JSON, text has quotes around it and stays on one line.
-        let value = shorten(&value.to_string(), MAX_VALUE);
-        format!("{}: {value}", shorten(name, MAX_NAME))
+        let value = harmless(&value.to_string(), MAX_VALUE);
+        format!("{}: {value}", harmless(name, MAX_NAME))
     };
     let mut lines: Vec<_> = fields.iter().take(MAX_INPUTS).map(line).collect();
     if fields.len() > MAX_INPUTS {
@@ -143,7 +143,9 @@ pub(crate) fn lines(input: &Value) -> Vec<String> {
     lines
 }
 
-fn shorten(text: &str, max: usize) -> String {
+/// Text of an agent that is safe to show: on one line, no longer than `max` characters,
+/// and with codes for those that can't be seen.
+pub fn harmless(text: &str, max: usize) -> String {
     let mut chars = text.chars();
     let mut out = String::new();
     for c in chars.by_ref().take(max) {

@@ -1,83 +1,241 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The panel with the properties of the selected entity. Each change becomes one
+//! The panel with the properties of whatever is selected: an entity, a shape, a light, or
+//! several things. `sheet.rs` says which rows there are. Each change becomes one
 //! `edit-map`, made on the newest version of the map, whoever changed that meanwhile.
 
 use super::marks::follow_line;
-use super::{Editor, Shown, entity_on, title};
-use crate::blocks::written;
+use super::sheet::{GROUPS, Heading, SIDES, Sheet, Source, changed, filled, read};
+use super::{Editor, Shown, entity_on};
 use crate::maps::maps_of;
 use commands::Call;
-use glam::Vec3;
-use map_api::{Entity, Map, Spawn, Volume, VolumeKind};
+use editor_api::fields::{self, Edit, Row, Table};
+use editor_api::{Icon, Open};
+use map_api::{Entity, Map};
 use project::revision;
 use serde_json::{Value as Json, json};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::sync::Arc;
-use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
-use ui_egui::egui::{
-    self, CursorIcon, Id, Key, Label, PopupCloseBehavior, Response, RichText, ScrollArea, Sense,
-    TextEdit,
-};
-use world::{EntityTypes, Error, Property, Role, Value};
+use std::sync::{Arc, Weak};
+use ui_egui::egui::{self, Align, Layout, Rect, RichText, Role, WidgetInfo};
+use world::Value;
 
 const COMMAND: &str = "edit-map";
 /// How often to start again because the map changes at the same moment.
 const TRIES: usize = 5;
-/// How much a number changes at each step while it is dragged, and how many steps
-/// come with each point.
-const DRAG_STEP: f64 = 0.1;
-const STEPS_PER_POINT: f32 = 0.25;
-/// Dragging leaves what a number has beyond these digits.
-const DIGITS: f64 = 1e6;
+const ICON: f32 = 16.0;
+const SMALL_ICON: f32 = 12.0;
 
-#[derive(Default)]
 pub struct Properties {
-    /// Whose properties `drafts` are, by its place in the map.
-    entity: usize,
-    /// What people are writing, by the name of the property.
-    drafts: BTreeMap<String, Draft>,
-    /// The fields with the cursor. egui says in two frames that a field lost it.
-    open: HashSet<Id>,
-    /// The number that is being dragged, as it was before.
-    dragged: Option<f64>,
+    table: Table,
+    /// The lines that `table` is about, and what they said before people began to write.
+    lines: Vec<usize>,
+    before: Vec<String>,
+    /// What the table shows, and of which version of the map.
+    sheet: Option<(Weak<Map>, Sheet)>,
     changes: Vec<Change>,
+    /// The script that someone wants to see.
+    pub opens: Option<String>,
     is_drawn: bool,
+    /// Where the panel is, in points.
+    place: Rect,
 }
 
-struct Draft {
-    /// The text of each field: three for a vector.
-    parts: Vec<String>,
-    /// What the map said before, if anything.
-    before: Option<String>,
-    /// Why this can't be written.
-    problem: Option<String>,
+impl Default for Properties {
+    fn default() -> Self {
+        let mut table = Table::default();
+        table.close(SIDES);
+        Self {
+            table,
+            lines: Vec::new(),
+            before: Vec::new(),
+            sheet: None,
+            changes: Vec::new(),
+            opens: None,
+            is_drawn: false,
+            place: Rect::NOTHING,
+        }
+    }
 }
 
 struct Change {
-    /// The version that people saw, and the place of the entity in it.
+    /// The version that people saw.
     map: Arc<Map>,
-    entity: usize,
-    property: String,
-    /// None removes it.
-    text: Option<String>,
-    /// What the map said, if anything.
-    before: Option<String>,
-    /// Whether the control is still there, to explain what is wrong.
+    text: String,
+    /// Lines of it, and what they said before people began to write.
+    lines: Vec<(usize, String)>,
+    /// What a message calls them.
+    title: String,
+    row: String,
+    default: Value,
+    /// None takes it out. Or why it can't be written.
+    value: Result<Option<String>, String>,
+    /// Whether the row is still there, to explain what is wrong.
     is_shown: bool,
 }
 
-/// What someone sees of an entity.
-struct Seen<'a> {
-    map: &'a Arc<Map>,
-    types: &'a EntityTypes,
-    entity: usize,
+/// What someone clicked, other than a value.
+enum Click {
+    Owner(usize),
+    RemoveUnknown(String),
+    RemoveWorldLight,
 }
 
-impl Seen<'_> {
-    fn entity(&self) -> &Entity {
-        &self.map.entities[self.entity]
+impl Properties {
+    /// What people are changing: the lines, and what they will say.
+    pub fn drafts(&self, map: &Map, text: &str) -> Vec<(usize, String)> {
+        let Some((_, sheet)) = self.sheet.as_ref().filter(|_| self.table.is_writing()) else {
+            return Vec::new();
+        };
+        let all: Vec<&str> = text.lines().collect();
+        let drafts = self.lines.iter().filter_map(|line| {
+            let old = *all.get(line.checked_sub(1)?)?;
+            let mut new = old.to_owned();
+            for (name, value) in self.table.unwritten() {
+                let property = &sheet.cell(name)?.property;
+                let value = filled(old, name, value, &property.default);
+                new = changed(map, &new, name, Some(&value)).ok()?;
+            }
+            (new != old).then_some((*line, new))
+        });
+        drafts.collect()
+    }
+
+    /// Before another map is opened. Groups that people closed stay so.
+    pub fn leave_map(&mut self) {
+        self.table.finish();
+        self.lines.clear();
+        self.sheet = None;
+        self.changes.clear();
+    }
+
+    /// Gets ready to show these lines. Returns whether there is something to show.
+    fn turn_to(&mut self, map: &Arc<Map>, source: &Source, lines: Vec<usize>) -> bool {
+        self.is_drawn = true;
+        if self.lines != lines {
+            self.finish(map, source.text);
+            (self.lines, self.sheet) = (lines, None);
+        }
+        let is_same = |(of, _): &(Weak<Map>, Sheet)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(map));
+        if !self.sheet.as_ref().is_some_and(is_same) {
+            let sheet = Sheet::new(source, &self.lines);
+            self.sheet = sheet.map(|sheet| (Arc::downgrade(map), sheet));
+        }
+        if !self.table.is_writing() && !self.lines.is_empty() {
+            let all: Vec<&str> = source.text.lines().collect();
+            let text = |line: &usize| all.get(line.wrapping_sub(1)).copied().unwrap_or_default();
+            self.before = self.lines.iter().map(|line| text(line).into()).collect();
+        }
+        self.sheet.is_some()
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, open: &Open) -> Vec<Edit> {
+        let Some((_, sheet)) = &self.sheet else {
+            return Vec::new();
+        };
+        let mut edits = Vec::new();
+        for title in GROUPS {
+            let cells = sheet.cells.iter().filter(|cell| cell.group == title);
+            let rows: Vec<Row> = cells.map(|cell| cell.row()).collect();
+            if !rows.is_empty() {
+                edits.extend(self.table.show(ui, open, "properties", title, &rows));
+            }
+        }
+        edits
+    }
+
+    fn unknown(&mut self, ui: &mut egui::Ui, open: &Open) -> Option<Click> {
+        let (_, sheet) = self.sheet.as_ref()?;
+        let mut click = None;
+        for unknown in &sheet.unknown {
+            let row = Row {
+                is_read_only: true,
+                problem: unknown.problem.clone(),
+                ..Row::new(&unknown.property, Some(&unknown.value))
+            };
+            self.table.show(ui, open, "unknown", "", &[row]);
+            if unknown.problem.is_some() {
+                let hint = "Takes this out of the map. The game does nothing with it.";
+                if ui.button("Remove").on_hover_text(hint).clicked() {
+                    click = Some(Click::RemoveUnknown(unknown.property.name.clone()));
+                }
+            }
+        }
+        click
+    }
+
+    /// Notes what has to be written. `edits` belong to what was drawn last.
+    fn note(&mut self, map: &Arc<Map>, text: &str, edits: Vec<Edit>, is_shown: bool) {
+        for Edit { name, change } in edits {
+            let Some((_, sheet)) = &self.sheet else {
+                return;
+            };
+            let cell = sheet.cell(&name);
+            let value = match change {
+                // The 3D view asks for these.
+                fields::Change::Try(_) | fields::Change::TakeBack => continue,
+                fields::Change::Reset => Ok(None),
+                fields::Change::Write(text) => match cell {
+                    Some(cell) => cell.text(&text),
+                    None => Ok(Some(text)),
+                },
+            };
+            let lines = self.lines.iter().copied().zip(self.before.iter().cloned());
+            self.changes.push(Change {
+                map: map.clone(),
+                text: text.into(),
+                lines: lines.collect(),
+                title: sheet.heading.called(),
+                default: cell.map_or(Value::Text(String::new()), |c| c.property.default.clone()),
+                row: name,
+                value,
+                is_shown,
+            });
+        }
+    }
+
+    /// Nobody can go on writing, so what is there counts.
+    fn finish(&mut self, map: &Arc<Map>, text: &str) {
+        let edits = self.table.finish();
+        self.note(map, text, edits, false);
+    }
+
+    /// Stays with the same lines in another version of the map. Returns what is lost if
+    /// one is gone.
+    fn follow(&mut self, old: (&Map, &str), new: (&Map, &str)) -> Option<String> {
+        let found = self.lines.iter().zip(std::mem::take(&mut self.before));
+        let found = found.map(|(line, before)| Some((find_line_again(*line, old, new)?, before)));
+        if let Some(found) = found.collect::<Option<Vec<_>>>() {
+            (self.lines, self.before) = found.into_iter().unzip();
+            return None;
+        }
+        self.lines.clear();
+        let (_, sheet) = self.sheet.take()?;
+        let lost = self.table.finish().into_iter().filter_map(|edit| {
+            let text = match edit.change {
+                fields::Change::Write(text) => text,
+                _ => return None,
+            };
+            Some(format!("{} {text}", edit.name))
+        });
+        let lost: Vec<String> = lost.collect();
+        (!lost.is_empty()).then(|| gone(&sheet.heading.called(), &lost.join(", ")))
+    }
+}
+
+fn gone(title: &str, lost: &str) -> String {
+    format!(
+        "{title} is no longer there, or can't be told from others. This was not written: {lost}"
+    )
+}
+
+/// Where a line is in another version of a map. None if it is gone, or if it can't be told
+/// which one it is.
+fn find_line_again(line: usize, old: (&Map, &str), new: (&Map, &str)) -> Option<usize> {
+    let ((old, old_text), (new, new_text)) = (old, new);
+    let entity = |entity: &Entity| entity.line == Some(line);
+    match old.entities.iter().position(entity) {
+        Some(i) => new.entities[find_again(&old.entities, i, &new.entities)?].line,
+        None => follow_line(line, old_text, new_text),
     }
 }
 
@@ -85,358 +243,6 @@ fn value<'a>(entity: &'a Entity, property: &str) -> Option<&'a str> {
     let mut all = entity.properties.iter();
     let found = all.find(|(name, _)| name == property);
     found.map(|(_, value)| value.as_str())
-}
-
-/// What a map can choose for an entity of this type.
-fn settings(types: &EntityTypes, type_name: &str) -> Vec<Property> {
-    let name = Property {
-        name: "name".into(),
-        description: "What shapes, links and scripts call it".into(),
-        default: "".into(),
-        role: Role::Setting,
-    };
-    let own = types.get(type_name).map_or(&[][..], |t| t.properties());
-    let own = own.iter().filter(|p| p.role != Role::State).cloned();
-    std::iter::once(name).chain(own).collect()
-}
-
-impl Properties {
-    fn draw(&mut self, ui: &mut egui::Ui, seen: &Seen) {
-        self.is_drawn = true;
-        if self.entity != seen.entity {
-            self.finish(seen.map);
-            self.entity = seen.entity;
-        }
-        let entity = seen.entity();
-        let known = seen.types.get(&entity.type_name);
-        let heading = ui.strong(&entity.type_name);
-        if let Some(known) = known {
-            heading.on_hover_text(known.description());
-        }
-        if let Some(line) = entity.line {
-            ui.weak(format!("line {line} of the map"));
-        }
-        if known.is_none() {
-            let message = "The game doesn't know this type.";
-            ui.colored_label(ui.visuals().warn_fg_color, message);
-        }
-        let settings = settings(seen.types, &entity.type_name);
-        for property in &settings {
-            self.property(ui, seen, property);
-        }
-        for (name, text) in &entity.properties {
-            if settings.iter().all(|property| property.name != *name) {
-                self.unknown(ui, seen, name, text, known.is_some());
-            }
-        }
-    }
-
-    /// One property with its control, and what is wrong with it.
-    fn property(&mut self, ui: &mut egui::Ui, seen: &Seen, property: &Property) {
-        let name = &property.name;
-        let text = value(seen.entity(), name);
-        let mut hint = property.description.clone();
-        let default = written(&property.default);
-        if !default.is_empty() {
-            hint += &format!("\nUnless you change it: {default}");
-        }
-        // Those with their default stand back.
-        let label = match text {
-            Some(_) => RichText::new(name),
-            None => RichText::new(name).weak(),
-        };
-        let shown = text.unwrap_or(&default);
-        match (&property.default, property.role) {
-            (_, Role::Links) | (Value::Entity(_), _) => {
-                ui.horizontal(|ui| {
-                    ui.label(label).on_hover_text(hint);
-                    let chosen = match property.role {
-                        Role::Links => links(ui, seen, name, shown),
-                        _ => reference(ui, seen, name, shown),
-                    };
-                    self.changes
-                        .extend(chosen.map(|new| change(seen, name, Some(new))));
-                });
-            }
-            (Value::Bool(_), _) => {
-                let mut on = property.value(shown) == Ok(Value::Bool(true));
-                let tick = ui.checkbox(&mut on, label).on_hover_text(hint);
-                if tick.changed() {
-                    self.changes.push(change(seen, name, Some(on.to_string())));
-                }
-            }
-            (Value::Number(_), _) => {
-                ui.horizontal(|ui| {
-                    let handle = handle(ui, label, &hint);
-                    let parts = vec![shown.trim().into()];
-                    self.field(ui, seen, name, (0, parts), Some(&handle));
-                });
-            }
-            (Value::Vector(_), _) => {
-                ui.label(label).on_hover_text(&hint);
-                let words = shown.split_whitespace().map(String::from);
-                let mut parts: Vec<String> = words.collect();
-                parts.resize(3, String::new());
-                ui.columns_const(|columns: &mut [egui::Ui; 3]| {
-                    for (i, ui) in columns.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            let handle = handle(ui, ["X", "Y", "Z"][i].into(), &hint);
-                            self.field(ui, seen, name, (i, parts.clone()), Some(&handle));
-                        });
-                    }
-                });
-            }
-            (Value::Text(_), _) => {
-                ui.horizontal(|ui| {
-                    ui.label(label).on_hover_text(hint);
-                    self.field(ui, seen, name, (0, vec![shown.into()]), None);
-                });
-            }
-        }
-        let refused = self.drafts.get(name).map(|draft| draft.problem.clone());
-        let problem = refused.unwrap_or_else(|| problem(seen, property, text?));
-        if let Some(problem) = problem {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
-        }
-    }
-
-    /// A field for one of the `parts` of a property, and what to drag to change it.
-    fn field(
-        &mut self,
-        ui: &mut egui::Ui,
-        seen: &Seen,
-        name: &str,
-        (i, mut parts): (usize, Vec<String>),
-        handle: Option<&Response>,
-    ) {
-        if let Some(draft) = self.drafts.get(name) {
-            parts = draft.parts.clone();
-        }
-        let id = Id::unique(("property", name, i));
-        let field = TextEdit::singleline(&mut parts[i]).id(id);
-        let field = ui.add(field.desired_width(f32::INFINITY));
-        let field = field.on_hover_text("Enter writes it, and Escape leaves it as it was");
-        let mut is_new = field.changed();
-        if field.has_focus() {
-            self.open.insert(id);
-        }
-        let mut is_done = field.lost_focus() && self.open.remove(&id);
-        if let Some(handle) = handle {
-            if handle.drag_started() {
-                self.dragged = parts[i].trim().parse().ok();
-            }
-            if let Some((before, way)) = self.dragged.zip(handle.total_drag_delta()) {
-                let steps = f64::from((way.x * STEPS_PER_POINT).round());
-                let number = before + steps * DRAG_STEP;
-                parts[i] = ((number * DIGITS).round() / DIGITS).to_string();
-                is_new = steps != 0.0 || self.drafts.contains_key(name);
-            }
-            if handle.drag_stopped() {
-                self.dragged = None;
-                is_done = true;
-            }
-        }
-        if is_new {
-            let before = value(seen.entity(), name).map(String::from);
-            let draft = self.drafts.entry(name.into()).or_insert(Draft {
-                parts: Vec::new(),
-                before,
-                problem: None,
-            });
-            (draft.parts, draft.problem) = (parts, None);
-        }
-        if !is_done {
-            return;
-        }
-        if ui.input(|input| input.key_pressed(Key::Escape)) {
-            self.drafts.remove(name);
-        } else if let Some(draft) = self.drafts.get(name) {
-            self.changes.push(Change {
-                before: draft.before.clone(),
-                ..change(seen, name, Some(draft.parts.join(" ")))
-            });
-        }
-    }
-
-    /// A property that the type doesn't have.
-    fn unknown(
-        &mut self,
-        ui: &mut egui::Ui,
-        seen: &Seen,
-        name: &str,
-        text: &str,
-        is_mistake: bool,
-    ) {
-        ui.horizontal_wrapped(|ui| {
-            ui.weak(name);
-            ui.label(text);
-            if is_mistake {
-                let hint = "Takes this out of the map. The game does nothing with it.";
-                if ui.button("Remove").on_hover_text(hint).clicked() {
-                    self.changes.push(change(seen, name, None));
-                }
-            }
-        });
-        let refused = self.drafts.get(name).and_then(|d| d.problem.clone());
-        let mistake = Error::UnknownProperty {
-            type_name: seen.entity().type_name.clone(),
-            property: name.into(),
-        };
-        if let Some(problem) = refused.or_else(|| is_mistake.then(|| mistake.to_string())) {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
-        }
-    }
-
-    /// Nobody can go on writing, so what is there counts.
-    fn finish(&mut self, map: &Arc<Map>) {
-        self.dragged = None;
-        self.open.clear();
-        for (property, draft) in std::mem::take(&mut self.drafts) {
-            // People saw why not.
-            if draft.problem.is_none() {
-                self.changes.push(Change {
-                    map: map.clone(),
-                    entity: self.entity,
-                    property,
-                    text: Some(draft.parts.join(" ")),
-                    before: draft.before,
-                    is_shown: false,
-                });
-            }
-        }
-    }
-
-    /// Stays with the entity in another version of the map. Returns what is lost if
-    /// there is none.
-    fn follow(&mut self, old: &Map, new: &Map) -> Option<String> {
-        if self.drafts.is_empty() {
-            return None;
-        }
-        if let Some(entity) = find_again(&old.entities, self.entity, &new.entities) {
-            self.entity = entity;
-            return None;
-        }
-        let written = std::mem::take(&mut self.drafts).into_iter();
-        let written = written.map(|(name, draft)| format!("{name} {}", draft.parts.join(" ")));
-        let written: Vec<String> = written.collect();
-        Some(format!(
-            "{} is no longer there, or can't be told from others. This was not written: {}",
-            title(&old.entities[self.entity]),
-            written.join(", ")
-        ))
-    }
-}
-
-fn change(seen: &Seen, property: &str, text: Option<String>) -> Change {
-    Change {
-        map: seen.map.clone(),
-        entity: seen.entity,
-        property: property.into(),
-        text,
-        before: value(seen.entity(), property).map(String::from),
-        is_shown: true,
-    }
-}
-
-/// What is wrong with a value in the map.
-fn problem(seen: &Seen, property: &Property, text: &str) -> Option<String> {
-    let names: Vec<&str> = match (&property.default, property.role) {
-        (_, Role::Links) => text.split_whitespace().collect(),
-        (Value::Entity(_), _) if !text.is_empty() => vec![text],
-        _ => return property.value(text).err().map(|error| error.to_string()),
-    };
-    let entities = &seen.map.entities;
-    let is_missing = |name: &&str| entities.iter().all(|e| value(e, "name") != Some(name));
-    let missing = names.into_iter().find(is_missing)?;
-    let error = Error::UnknownTarget {
-        property: property.name.clone(),
-        target: missing.into(),
-    };
-    Some(error.to_string())
-}
-
-/// A name to drag to the left or right.
-fn handle(ui: &mut egui::Ui, text: RichText, hint: &str) -> Response {
-    let label = Label::new(text).selectable(false).sense(Sense::drag());
-    ui.add(label)
-        .on_hover_text(format!("{hint}\nDrag it to the left or right to change it"))
-        .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal)
-}
-
-/// The names of the entities that `is_wanted`, without repeating any.
-fn names<'a>(seen: &'a Seen, is_wanted: impl Fn(&Entity) -> bool) -> BTreeSet<&'a str> {
-    let entities = seen.map.entities.iter().filter(|entity| is_wanted(entity));
-    let names = entities.filter_map(|entity| value(entity, "name"));
-    names.filter(|name| !name.is_empty()).collect()
-}
-
-/// A list to tick any number of names. Returns the new text, if it is changed.
-fn links(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<String> {
-    let mut linked: Vec<&str> = text.split_whitespace().collect();
-    let mut is_new = false;
-    let title = if linked.is_empty() { "None" } else { text };
-    menu(ui, id, (title, "Click to link to other entities"), |ui| {
-        let can_start = |entity: &Entity| {
-            let known = seen.types.get(&entity.type_name);
-            known.is_none_or(|known| known.is_activatable())
-        };
-        let mut names = names(seen, can_start);
-        // Links are separated by spaces.
-        names.retain(|name| !name.contains(char::is_whitespace));
-        // So that wrong ones can be removed.
-        names.extend(&linked);
-        if names.is_empty() {
-            ui.weak("Nothing that can be activated has a name.");
-        }
-        for name in names {
-            let mut is_linked = linked.contains(&name);
-            let line = ui.checkbox(&mut is_linked, name);
-            if line.on_hover_text("Tick it to link to this one").changed() {
-                is_new = true;
-                match is_linked {
-                    true => linked.push(name),
-                    false => linked.retain(|other| *other != name),
-                }
-            }
-        }
-    });
-    is_new.then(|| linked.join(" "))
-}
-
-/// A list to choose one name, or none. Returns the new text, if one is clicked.
-fn reference(ui: &mut egui::Ui, seen: &Seen, id: &str, text: &str) -> Option<String> {
-    let mut chosen = None;
-    let title = if text.is_empty() { "None" } else { text };
-    menu(ui, id, (title, "Click to choose an entity"), |ui| {
-        let all = std::iter::once("").chain(names(seen, |_| true));
-        for name in all {
-            let label = if name.is_empty() { "None" } else { name };
-            let line = ui.selectable_label(name == text, label);
-            if line.on_hover_text("Click to choose it").clicked() {
-                chosen = Some(name.into());
-                ui.close();
-            }
-        }
-    });
-    chosen
-}
-
-fn menu(
-    ui: &mut egui::Ui,
-    id: &str,
-    (title, hint): (&str, &str),
-    content: impl FnOnce(&mut egui::Ui),
-) {
-    let stays = PopupCloseBehavior::CloseOnClickOutside;
-    let button = MenuButton::new(title).config(MenuConfig::new().close_behavior(stays));
-    ui.push_id(id, |ui| {
-        let (button, _) = button.ui(ui, |ui| {
-            ScrollArea::vertical()
-                .max_height(300.0)
-                .show(ui, |ui| content(ui));
-        });
-        button.on_hover_text(hint);
-    });
 }
 
 /// Where an entity is in another version of a map. None if it is gone, or if it can't
@@ -469,51 +275,125 @@ fn find_again(old: &[Entity], i: usize, new: &[Entity]) -> Option<usize> {
         .or_else(|| only(&|other| is_alone && other.type_name == entity.type_name))
 }
 
-/// What the map says about a player start. It changes nothing.
-fn player_start(ui: &mut egui::Ui, line: usize, start: &Spawn) {
-    ui.strong("player start");
-    ui.weak(format!("line {line} of the map"));
-    let Vec3 { x, y, z } = start.position;
-    ui.label(format!("at {x} {y} {z}"));
-    ui.label(format!("facing {}°", start.yaw.to_degrees().round()));
-}
-
-/// The same about a ladder.
-fn ladder(ui: &mut egui::Ui, line: usize, ladder: &Volume, facing: Vec3) {
-    ui.strong("ladder");
-    ui.weak(format!("line {line} of the map"));
-    let point = |p: Vec3| format!("{} {} {}", p.x, p.y, p.z);
-    ui.label(format!("min {}", point(ladder.min)));
-    ui.label(format!("max {}", point(ladder.max)));
-    let facing = facing.y.atan2(facing.x).to_degrees().round();
-    ui.label(format!("facing {facing}°"));
-}
-
 impl Shown {
-    pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
-        if self.light(ui) {
-            return;
+    /// The lines whose values Properties shows.
+    fn lines_of_selected(&self, map: &Map) -> Vec<usize> {
+        if self.lights.world.is_some() {
+            return self.line_of_world_light().into_iter().collect();
         }
-        let Some((map, entity)) = self.map.as_ref().zip(self.entity) else {
-            let line = self.line.zip(self.map.as_ref());
-            if let Some((line, map)) = line {
-                let is_it = |other: Option<usize>| other == Some(line);
-                if let Some(start) = map.spawns.iter().find(|start| is_it(start.line)) {
-                    return player_start(ui, line, start);
-                }
-                let volume = map.volumes.iter().find(|volume| is_it(volume.line));
-                if let Some(volume) = volume
-                    && let VolumeKind::Ladder { facing } = volume.kind
-                {
-                    return ladder(ui, line, volume, facing);
-                }
+        if self.selection.len() > 1 && self.selection.last() == self.line.as_ref() {
+            let mut lines = self.selection.clone();
+            lines.sort_unstable();
+            lines.dedup();
+            return lines;
+        }
+        let line = match self.entity {
+            Some(i) => {
+                let own = self.line.filter(|_| !self.shows_owner);
+                let own = own.filter(|line| entity_on(map, *line) == Some(i));
+                own.or(map.entities[i].line)
             }
-            ui.weak("Click an entity or a light to see its properties.");
+            None => self.line,
+        };
+        line.into_iter().collect()
+    }
+
+    pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
+        let Some(map) = self.map.clone() else {
             return;
         };
-        let types = &self.known.types;
-        let seen = Seen { map, types, entity };
-        self.properties.draw(ui, &seen);
+        let lines = self.lines_of_selected(&map);
+        let mut properties = std::mem::take(&mut self.properties);
+        properties.place = ui.clip_rect();
+        let source = Source {
+            map: &map,
+            text: &self.map_text,
+            known: &self.known,
+        };
+        let mut click = None;
+        if properties.turn_to(&map, &source, lines)
+            && let Some((_, sheet)) = &properties.sheet
+        {
+            self.heading(ui, &sheet.heading);
+            click = click.or(self.owner(ui, sheet));
+            if let [line] = properties.lines[..]
+                && let Some(entity) = map.entities.iter().find(|e| e.line == Some(line))
+            {
+                let known = self.known.types.get(&entity.type_name);
+                super::scripts::open_script(ui, known, &mut properties.opens);
+            }
+            if let Some(warning) = sheet.warning {
+                ui.colored_label(ui.visuals().warn_fg_color, warning);
+            }
+            if sheet.cells.is_empty() {
+                ui.weak("They have no value in common.");
+            }
+            let edits = properties.draw(ui, &self.open());
+            click = click.or(properties.unknown(ui, &self.open()));
+            click = click.or(self.world_light(ui));
+            // What someone wrote just before no longer matters if its line goes.
+            if !matches!(click, Some(Click::RemoveWorldLight)) {
+                properties.note(&map, &self.map_text, edits, true);
+            }
+        } else if self.lights.world.is_some() {
+            ui.weak("The map has none.");
+        } else {
+            ui.weak("Click something in a view of the map or in Entities to see its properties.");
+        }
+        match click {
+            Some(Click::Owner(entity)) => self.choose_entity(entity),
+            Some(Click::RemoveUnknown(name)) => {
+                let change = fields::Change::Reset;
+                let edit = vec![Edit { name, change }];
+                properties.note(&map, &self.map_text, edit, true);
+            }
+            Some(Click::RemoveWorldLight) => {
+                properties.table.finish();
+                self.remove_world_light();
+            }
+            None => {}
+        }
+        self.properties = properties;
+    }
+
+    /// What is selected.
+    fn heading(&self, ui: &mut egui::Ui, heading: &Heading) {
+        let color = heading.color.unwrap_or(ui.visuals().strong_text_color());
+        ui.horizontal(|ui| {
+            let icon = RichText::new(heading.icon.letter()).font(Icon::font(ICON));
+            ui.label(icon.color(color)).on_hover_text(&heading.hint);
+            ui.strong(&heading.title).on_hover_text(&heading.hint);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.weak(&heading.note);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let name = egui::Label::new(&heading.name).truncate();
+                    ui.add(name).on_hover_text(&heading.hint);
+                });
+            });
+        });
+    }
+
+    /// The entity that a shape belongs to.
+    fn owner(&self, ui: &mut egui::Ui, sheet: &Sheet) -> Option<Click> {
+        let (entity, title) = sheet.owner.as_ref()?;
+        let clicked = ui.horizontal(|ui| {
+            ui.weak(format!("Part of {title}"));
+            let icon = RichText::new(Icon::Pointer.letter()).font(Icon::font(SMALL_ICON));
+            let hint = "Selects this entity, and shows its properties instead";
+            let button = ui.small_button(icon).on_hover_text(hint);
+            let called = || WidgetInfo::labeled(Role::Button, true, format!("Go to {title}"));
+            button.widget_info(called);
+            button.clicked()
+        });
+        clicked.inner.then_some(Click::Owner(*entity))
+    }
+
+    fn world_light(&self, ui: &mut egui::Ui) -> Option<Click> {
+        self.lights.world?;
+        let button = ui.button("Remove");
+        let hint = "Takes it out of the map. You can add it again in the list of entities.";
+        let is_clicked = button.on_hover_text(hint).clicked();
+        is_clicked.then_some(Click::RemoveWorldLight)
     }
 }
 
@@ -526,11 +406,18 @@ impl Editor {
             let on_line = |line| entity_on(old, line) == entity;
             shown.follows_line |= shown.line.is_some_and(on_line);
             shown.entity = entity.and_then(|i| find_again(&old.entities, i, &map.entities));
-            shown.line = match entity {
-                Some(_) => shown.entity.and_then(|i| map.entities[i].line),
-                None => (shown.line).and_then(|line| follow_line(line, &shown.map_text, &text)),
+            let versions = ((&**old, &*shown.map_text), (&*map, &*text));
+            let again = |line: usize| find_line_again(line, versions.0, versions.1);
+            let line = shown.line.and_then(again);
+            shown.selection = shown.selection.iter().copied().filter_map(again).collect();
+            shown.line = match shown.entity {
+                Some(i) => {
+                    let own = line.filter(|line| entity_on(&map, *line) == Some(i));
+                    own.or(map.entities[i].line)
+                }
+                None => line.filter(|_| entity.is_none()),
             };
-            if let Some(lost) = shown.properties.follow(old, &map) {
+            if let Some(lost) = shown.properties.follow(versions.0, versions.1) {
                 shown.refused = Some(lost);
             }
         }
@@ -544,8 +431,26 @@ impl Editor {
     /// Before the window closes or the game starts. Returns what could not be written.
     pub(super) fn finish_writing(&mut self) -> Option<String> {
         self.shown.properties.is_drawn = false;
-        self.shown.lights.is_drawn = false;
         self.write_properties()
+    }
+
+    /// Someone presses the mouse outside of the panel, such as to drag what they have just
+    /// changed. That must begin with what they wrote.
+    pub(super) fn leave_properties(&mut self, scale: f32) {
+        let properties = &mut self.shown.properties;
+        let is_outside = !properties.place.contains(self.pointer / scale);
+        if !is_outside || !properties.table.is_writing() || self.egui.has_menu() {
+            return;
+        }
+        if let Some(map) = &self.shown.map {
+            let edits = properties.table.leave();
+            properties.note(map, &self.shown.map_text, edits, true);
+        }
+        // The rows can go at once, so it isn't enough that they say what is wrong.
+        let refused = self.write_changes(true);
+        if refused.is_some() {
+            self.shown.refused = refused;
+        }
     }
 
     /// Runs after each frame. Returns what no control can explain any more.
@@ -553,86 +458,79 @@ impl Editor {
         let properties = &mut self.shown.properties;
         let was_drawn = std::mem::take(&mut properties.is_drawn);
         if let Some(map) = self.shown.map.as_ref().filter(|_| !was_drawn) {
-            properties.finish(map);
+            properties.finish(map, &self.shown.map_text);
+            properties.place = Rect::NOTHING;
         }
-        let changes = std::mem::take(&mut properties.changes);
-        let mut refused = None;
-        for change in changes {
-            self.is_outdated = true;
-            self.shown.refused = None;
-            let result = self.write(&change);
-            let drafts = &mut self.shown.properties.drafts;
-            let Err(problem) = result else {
-                if change.is_shown {
-                    drafts.remove(&change.property);
-                }
-                continue;
-            };
-            if !change.is_shown {
-                let entity = title(&change.map.entities[change.entity]);
-                refused = Some(format!("{entity}: {problem}"));
-                continue;
-            }
-            let draft = drafts.entry(change.property).or_insert(Draft {
-                parts: change.text.into_iter().collect(),
-                before: change.before,
-                problem: None,
-            });
-            draft.problem = Some(problem);
-        }
+        let refused = self.write_changes(false);
         let lost = self.write_lights();
         refused.or(lost)
     }
 
-    fn write(&mut self, change: &Change) -> Result<(), String> {
-        let property = &change.property;
-        let entity = &change.map.entities[change.entity];
-        let mut settings = settings(&self.shown.known.types, &entity.type_name).into_iter();
-        let setting = settings.find(|setting| setting.name == *property);
-        let text = match (&change.text, &setting) {
-            (Some(text), Some(setting)) => {
-                let is_default = match setting.default {
-                    // The list has only names that exist.
-                    Value::Entity(_) => text.is_empty(),
-                    _ => setting.value(text).map_err(|e| e.to_string())? == setting.default,
-                };
-                let is_same = change.before.as_ref() == Some(text);
-                if is_same || (is_default && change.before.is_none()) {
-                    return Ok(());
-                }
-                (!is_default).then_some(text.as_str())
+    /// Returns what no row explains, or everything that is refused.
+    fn write_changes(&mut self, wants_all: bool) -> Option<String> {
+        let mut refused = None;
+        for change in std::mem::take(&mut self.shown.properties.changes) {
+            self.is_outdated = true;
+            self.shown.refused = None;
+            let (problem, is_gone) = match self.write(&change) {
+                Ok(()) => continue,
+                Err(refused) => refused,
+            };
+            if !change.is_shown || is_gone || wants_all {
+                refused = Some(match is_gone {
+                    true => problem.clone(),
+                    false => format!("{}: {problem}", change.title),
+                });
             }
-            (text, _) => text.as_deref(),
-        };
-        self.edit_newest(|properties, file, map| {
-            let entity = find_again(&change.map.entities, change.entity, &map.entities);
-            let entity = entity.map(|i| &map.entities[i]).ok_or(
-                "someone changed the map, and this entity is no longer there, or can't be told \
-                 from others",
-            )?;
-            let now = value(entity, property);
-            if now != change.before.as_deref() {
-                if let Some(draft) = properties.drafts.get_mut(property) {
-                    draft.before = now.map(String::from);
-                }
-                let now = now.unwrap_or("its default");
-                return Err(format!(
-                    "Someone else changed this to {now} meanwhile. Do it again to replace that, \
-                     or press Escape in the field to keep it."
-                ));
+            if change.is_shown {
+                self.shown.properties.table.refused(&change.row, problem);
             }
-            let line = entity.line.unwrap_or_default();
-            let old = file.lines().nth(line.saturating_sub(1)).unwrap_or_default();
-            let new = map_text::with_property(old, property, text)?;
-            Ok(json!({ "line": line, "remove": 1, "insert": [new] }))
-        })
+        }
+        refused
+    }
+
+    /// Returns why it can't, and whether that is because a line is gone.
+    fn write(&mut self, change: &Change) -> Result<(), (String, bool)> {
+        let value = change.value.clone().map_err(|problem| (problem, false))?;
+        let mut is_gone = false;
+        let done = self.edit_newest(|file, map| {
+            let lines: Vec<&str> = file.lines().collect();
+            let mut edits = Vec::new();
+            for (line, before) in &change.lines {
+                let old = (&*change.map, change.text.as_str());
+                let line = find_line_again(*line, old, (map, file));
+                is_gone = line.is_none();
+                let line = line.ok_or_else(|| {
+                    let value = value.as_deref().unwrap_or("its default");
+                    gone(&change.title, &format!("{} {value}", change.row))
+                })?;
+                let old = *lines.get(line - 1).ok_or("the map is shorter now")?;
+                let now = read(old, &change.row);
+                let fill = |value: &String| filled(old, &change.row, value, &change.default);
+                let value = value.as_ref().map(fill);
+                if now == value {
+                    continue;
+                }
+                if now != read(before, &change.row) {
+                    let now = now.as_deref().unwrap_or("its default");
+                    return Err(format!(
+                        "Someone else changed this to {now} meanwhile. Do it again to replace \
+                         that, or press Escape in the field to keep it."
+                    ));
+                }
+                let new = changed(map, old, &change.row, value.as_deref())?;
+                edits.push(json!({ "line": line, "remove": 1, "insert": [new] }));
+            }
+            Ok(edits)
+        });
+        done.map_err(|problem| (problem, is_gone))
     }
 
     /// Changes the newest version of the map, in one step to undo. `edit` finds what to
     /// change there, again if someone else changes the map at the same moment.
     pub(super) fn edit_newest(
         &mut self,
-        mut edit: impl FnMut(&mut Properties, &str, &Map) -> Result<Json, String>,
+        mut edit: impl FnMut(&str, &Map) -> Result<Vec<Json>, String>,
     ) -> Result<(), String> {
         let mut tries = 0..TRIES;
         loop {
@@ -647,7 +545,7 @@ impl Editor {
 
     fn try_to_edit(
         &mut self,
-        edit: &mut impl FnMut(&mut Properties, &str, &Map) -> Result<Json, String>,
+        edit: &mut impl FnMut(&str, &Map) -> Result<Vec<Json>, String>,
     ) -> Result<(), Refused> {
         let shown = &self.shown;
         let project = shown.project.clone().unwrap_or_default();
@@ -659,12 +557,15 @@ impl Editor {
             Ok((revision(&file), String::from_utf8_lossy(&file).into(), map))
         };
         let (old_revision, file, map) = read(self)?;
-        let edit = edit(&mut self.shown.properties, &file, &map)?;
+        let edits = edit(&file, &map)?;
+        if edits.is_empty() {
+            return Ok(());
+        }
         let input = json!({
             "folder": project,
             "map": name,
             "revision": old_revision,
-            "edits": [edit],
+            "edits": edits,
         });
         let call = Call {
             command: COMMAND,

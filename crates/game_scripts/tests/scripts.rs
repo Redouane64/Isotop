@@ -81,6 +81,115 @@ fn a_type_looks_like_one_of_the_engine() {
 }
 
 #[test]
+fn a_map_can_only_write_what_a_script_allows() {
+    let script = "entity_type('crate', 'Breaks')
+        property('pieces', 'wood', 'What it breaks into')
+        choices('pieces', 'wood glass')
+        property('strength', 5, 'How much it takes')
+        range('strength', 1, 10)";
+    let mut world = world(&[("crate.luau", script)]);
+    let entity = |pieces, strength| MapEntity {
+        type_name: "crate",
+        properties: vec![("pieces", pieces), ("strength", strength)],
+        body: None,
+    };
+    let warnings = world.create_from_map(&[entity("glass", "20"), entity("stone", "2")]);
+    let messages: Vec<_> = warnings.first.iter().map(|w| w.to_string()).collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains(r#""wood", "glass""#), "{messages:?}");
+}
+
+#[test]
+fn mistakes_in_what_a_property_allows_are_named() {
+    let before = "entity_type('test', 'x')
+        property('text', 'a', 'x') property('number', 5, 'x') property('at', vector.zero, 'x')
+        property('on', true, 'x') links('target', 'x') state('count', 0, 'x')\n";
+    let many = "string.rep('b', 65)";
+    let checks = [
+        ("choices('gone', 'a')", "there is no property `gone` yet"),
+        ("choices('text', ' ')", "`names` needs 1 to 64 names"),
+        (
+            "local all = {} for i = 1, 65 do all[i] = 'a' .. i end
+            choices('text', table.concat(all, ' '))",
+            "`names` needs 1 to 64 names",
+        ),
+        ("choices('text', 'a b a')", "the choice `a` is there twice"),
+        (
+            &format!("choices('text', 'a ' .. {many})"),
+            "a choice can have 64 bytes",
+        ),
+        (
+            "choices('text', 'b c')",
+            "its default is none of its choices",
+        ),
+        ("choices('number', '5 6')", "only a text has choices"),
+        (
+            "choices('text', 'a b', {'First'})",
+            "`descriptions` needs one text for each choice: 2, not 1",
+        ),
+        (
+            "choices('text', 'a', {string.rep('a', 1025)})",
+            "a text can have 1024 bytes",
+        ),
+        ("choices('target', 'a')", "`target` has names of entities"),
+        ("range('count', 0, 1)", "maps can't set `count`"),
+        (
+            "range('number', 6, 9)",
+            "its default is outside of its range",
+        ),
+        ("range('at', 9, 6)", "`low` can't be above `high`"),
+        ("range('number', 0, 1 / 0)", "finite"),
+        ("range('on', 0, 1)", "only numbers have a range"),
+        (
+            "unit('number', '')",
+            "a unit needs a text of up to 16 bytes",
+        ),
+        (
+            &format!("unit('number', {many})"),
+            "a unit needs a text of up to 16 bytes",
+        ),
+        ("unit('number', 'm', 0)", "its step must be more than 0"),
+        ("unit('text', 'm')", "a text has no range"),
+        (
+            "means('text', 'colour')",
+            "one of `material`, `sound`, `music`, `color`, `place`, `way`, `facing`",
+        ),
+        (
+            "means('text', 'color')",
+            "`color`, `place` and `way` a vector",
+        ),
+        ("icon('Light bulb')", "an icon needs small letters"),
+        (&format!("icon({many})"), "at most 64"),
+    ];
+    for (code, why) in checks {
+        let source = format!("{before}{code}");
+        let (types, errors) = common::types(&[("test.luau", &source)], NO_HURRY);
+        assert!(types.get("test").is_none(), "{code}");
+        assert_eq!(errors.len(), 1, "{code}: {errors:?}");
+        let error = &errors[0];
+        assert!(error.contains(why), "{code}: {error}");
+        assert!(error.starts_with("test.luau:"), "{code}: {error}");
+    }
+    let late = mistake("range('number', 0, 1)");
+    assert!(late.contains("only works outside every function"), "{late}");
+}
+
+#[test]
+fn a_type_knows_the_file_of_its_script() {
+    let files = [
+        ("scripts/own.luau", "entity_type('own', 'x')"),
+        (
+            "packages/a.package/scripts/lamp.luau",
+            "entity_type('lamp', 'x')",
+        ),
+    ];
+    let (types, _) = common::types(&files, NO_HURRY);
+    let script = |name| types.get(name).unwrap().script();
+    assert_eq!([script("own"), script("lamp")], files.map(|(f, _)| Some(f)));
+    assert_eq!(script("door"), None);
+}
+
+#[test]
 fn maps_set_properties_and_links_are_checked() {
     let script = "entity_type('bell', 'Rings')
         property('tone', 1, 'How high')

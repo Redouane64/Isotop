@@ -4,7 +4,7 @@
 //! Commands that save parts of a map as groups, and place them again.
 
 use crate::command_line::wrong;
-use crate::edit::{Changed, Edit, change, read_version};
+use crate::edit::{Edit, Edited, change, read_version};
 use crate::maps::load_parts;
 use commands::{Command, Context, Error};
 use glam::Vec3;
@@ -31,7 +31,8 @@ pub fn commands() -> [Command; 3] {
         Command::changes_project(
             "place-group",
             "Adds the lines of a group to a map. Its entities get names that are still free, and \
-             the links between them follow. undo-map takes it back.",
+             the links between them follow. only_try changes nothing and shows what would \
+             happen. undo-map takes it back.",
             place_group,
         ),
     ]
@@ -109,9 +110,12 @@ struct PlaceGroup {
     group: String,
     /// Where the middle of its lower side goes, in metres.
     at: [f32; 3],
+    /// Changes nothing, and only says which lines the group would add.
+    #[serde(default)]
+    only_try: bool,
 }
 
-fn place_group(context: &mut Context, input: PlaceGroup) -> Result<Changed, Error> {
+fn place_group(context: &mut Context, input: PlaceGroup) -> Result<Edited, Error> {
     let (folder, map) = (&input.folder, &input.map);
     let name = GroupPath::new(&input.group)
         .ok_or_else(|| wrong("group", GroupPath::EXPECTED, &format!("{:?}", input.group)))?;
@@ -133,7 +137,7 @@ fn place_group(context: &mut Context, input: PlaceGroup) -> Result<Changed, Erro
         remove: 0,
         insert: group.placed(at, &into, &types),
     };
-    change(context, folder, map, &text, vec![end])
+    change(context, folder, map, &text, vec![end], input.only_try)
 }
 
 pub fn read_group(

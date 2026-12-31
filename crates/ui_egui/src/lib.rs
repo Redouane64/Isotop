@@ -8,11 +8,11 @@ mod icons;
 
 use egui::epaint::{ClippedShape, ImageData, Primitive};
 use egui::{
-    ClippedPrimitive, ColorImage, FontData, FontDefinitions, FontFamily, LayerId, Modifiers, Order,
-    PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta, ViewportId, pos2,
-    vec2,
+    ClippedPrimitive, ColorImage, CursorIcon, FontData, FontDefinitions, FontFamily, LayerId,
+    Modifiers, Order, PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta,
+    ViewportId, pos2, vec2,
 };
-use platform_api::{Event, Key, MouseButton};
+use platform_api::{Event, Key, MouseButton, PointerShape};
 use render_api::{
     Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureData, TextureId, Wrap,
 };
@@ -40,6 +40,7 @@ pub struct Egui {
     /// The pictures of egui, whole, because renderers can't change part of one.
     pictures: Pictures,
     overlay: Overlay,
+    pointer_shape: PointerShape,
     /// The texts of the last frame with their places in pixels, if someone watches them.
     places: Vec<(String, Rect)>,
 }
@@ -70,6 +71,7 @@ impl Default for Egui {
             due: None,
             pictures: HashMap::new(),
             overlay: Overlay::default(),
+            pointer_shape: PointerShape::default(),
             places: Vec::new(),
         }
     }
@@ -155,6 +157,11 @@ impl Egui {
         self.context.text_edit_focused()
     }
 
+    /// Whether a button of the mouse is held.
+    pub fn is_pressed(&self) -> bool {
+        self.context.input(|input| input.pointer.any_down())
+    }
+
     /// Whether a menu or a list of choices is open.
     pub fn has_menu(&self) -> bool {
         egui::Popup::is_any_open(&self.context)
@@ -223,6 +230,7 @@ impl Egui {
         let window = input.viewports.entry(ViewportId::ROOT).or_default();
         window.native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, content);
+        self.pointer_shape = pointer_shape(output.platform_output.cursor_icon);
         self.places =
             output
                 .platform_output
@@ -254,6 +262,11 @@ impl Egui {
             }
         }
         Ok(&self.overlay)
+    }
+
+    /// What the last frame wants the pointer to look like, for `Window::set_pointer`.
+    pub fn pointer_shape(&self) -> PointerShape {
+        self.pointer_shape
     }
 
     /// The last frame, as `show` returned it.
@@ -401,6 +414,17 @@ fn translated(key: Key) -> Option<egui::Key> {
     egui::Key::from_name(&name)
 }
 
+fn pointer_shape(icon: CursorIcon) -> PointerShape {
+    match icon {
+        CursorIcon::Text => PointerShape::Text,
+        CursorIcon::Grab => PointerShape::Grab,
+        CursorIcon::Grabbing => PointerShape::Grabbing,
+        CursorIcon::ResizeHorizontal | CursorIcon::ResizeColumn => PointerShape::ResizeHorizontal,
+        CursorIcon::ResizeVertical | CursorIcon::ResizeRow => PointerShape::ResizeVertical,
+        _ => PointerShape::Arrow,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,10 +456,13 @@ mod tests {
     fn every_icon_is_in_the_font() {
         let egui = Egui::default();
         let mut output = egui.context.run_ui(RawInput::default(), |ui| {
-            for icon in Icon::ALL {
+            for &icon in Icon::ALL {
                 let font = Icon::font(20.0);
                 let has = |c| ui.fonts_mut(|fonts| fonts.has_glyph(&font, c));
                 assert!(has(icon.letter()) && !has('a'), "{icon:?}");
+                assert_eq!(Icon::from_name(icon.name()), Some(icon));
+                let same = |other: &&Icon| other.letter() == icon.letter();
+                assert_eq!(Icon::ALL.iter().filter(same).count(), 1, "{icon:?}");
             }
         });
         // Nothing draws it, and egui insists that someone notices.

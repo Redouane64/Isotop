@@ -905,6 +905,7 @@ dependencies = [
  "egui",
  "glam",
  "map_api",
+ "platform_api",
  "serde_json",
  "ui_egui",
  "world",
@@ -1797,6 +1798,7 @@ dependencies = [
  "syn 2.0.119",
  "texts",
  "texture_png",
+ "toml_edit",
  "tracing",
  "ui",
  "ui_egui",
@@ -2163,6 +2165,7 @@ dependencies = [
  "libm",
  "map_api",
  "modules",
+ "world",
 ]
 
 [[package]]
@@ -3138,6 +3141,7 @@ dependencies = [
  "commands",
  "editor_api",
  "modules",
+ "project",
  "serde_json",
 ]
 

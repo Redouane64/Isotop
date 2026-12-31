@@ -33,10 +33,16 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
 - It can place [models](maps.md#models): `list-assets` with the kind `model` says how large each is, a line such as `model chair at 1 2 0` places one, and `compile-map` lists those whose file is missing, with their lines.
-- It can do the same with menus, controls, settings, translations, scripts, weapons, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like.
+- It can [ask what is in a map](commands.md#ask-what-is-in-a-map) without calculating anything: `list-things` finds things by what they are, with their size and their links, and `find-in-map` says what is at a point, along a line or in a box, and whether a player fits there.
+- It can [change things by name](commands.md#change-things-by-name) with `change-things`: "make the door `hall` half a metre wider" needs no line numbers and no corners. It uses the same code as the tools of the window, so both give the same map.
+- It can [try an edit of a map](commands.md#change-a-map) with `only_try`, also with `change-things`, which says what would change and which problems that would cause or solve, and writes nothing.
+- It can test a map: `run-game` says where the player got, and [which entities](commands.md#what-happened-in-a-game) were activated, moved, broke or failed, and when.
+- It can do the same with menus, controls, settings, translations, scripts, weapons, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like. `list-scripts` says which scripts a map uses.
+- It can [rename, copy and delete](commands.md#rename-copy-and-delete) maps, groups and these files. What names a renamed file in `isotope.toml` and the menus follows. Deleting needs your permission.
 - It can translate a game: [`list-texts`](translations.md#find-what-is-missing) says what is missing.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
-- It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor.
+- `list-materials` with `pictures`, such as `["crate", "tiles"]`, shows it up to 16 materials as small pictures, each after its name. Squares are behind what is see-through.
+- It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor, and [show you something](#let-an-agent-show-you-something) there.
 - Errors name the file, the line and the fix, as on the command line.
 - `import-models` makes models from Blender files with the Blender on your computer. It needs no permission: scripts in the files never run, and only models that it made itself are replaced.
 - Commands run one at a time.
@@ -53,12 +59,28 @@ If you connected the agent in [the window of the editor](editor.md), fly to a pl
 
 - the project, the map and its revision
 - where the camera is and where it looks, which `screenshot` takes as `position`, `facing` and `pitch`
-- what you selected, what is in the middle of the picture, and what is under the mouse pointer, each with its line in the map. What is met also has its point and its distance.
+- everything that you selected, with what you selected last at the end: at most 100 things, and how many there are
+- what is in the middle of the picture, and what is under the mouse pointer, also with the point and its distance
+- for each thing its kind, its line in the map, and the type and name of its entity
 - whether the picture shows the newest version of the map, and whether its light is final
 
 The surest way to say what you mean is to [select it](editor.md), or to have it in the middle: the pointer moves away when you go and write to the agent. With `with_2d_views`, the picture also has the 2D views, if they are on.
 
 The picture has what is drawn over the map, such as the selection. It never has panels, menus, questions, other windows or the rest of the screen. An agent sees nothing once **Let agents connect** is off, and nothing through `--mcp`, which has no window. If the window is minimised, or too small to show the map, the agent gets an error that says so.
+
+## Let an agent show you something
+
+An agent that is connected in the window can also point at things there. Ask "which door do you mean?", and it can use `show-in-view` to:
+
+- select things, by their lines with the revision of the map, or entities by their names
+- move the camera to them, or to an exact `position`, `facing` and `pitch`. With `look` as `false`, the camera stays.
+- say something in up to 200 characters, such as "this wall", which appears beside what it selected last
+
+What an agent shows has yellow outlines, and a yellow line at the bottom of the window says that an agent did it, with its words. Both go when you click or press a key. What was selected stays so. Characters that can't be seen, or that change the order of letters, are shown as codes.
+
+It changes no map and no file, so it needs no permission. It also never interrupts you: the agent gets an error while you fly, drag something, write in a field, have a menu open or are asked a question, and can show something at most once a second. It can't open another map either, and is told which one you have open.
+
+To stop this, untick **Agents**, **Let agents select and move the view**. It is ticked at first. Agents can still see the view then.
 
 ## Allow or refuse a command
 
@@ -95,4 +117,4 @@ It has no connection over standard input and output, where the agent starts the 
 
 To let agents see the pictures that a command makes, add them to `commands::Pictures` if that is in the context, in the order of the result.
 
-Agents of the window run on a thread of their own. `view.rs` in `crates/isotope_editor/src` has the command `show-view`, which sends the window a request and waits for a few seconds. The window answers in its next frame, with `window/seen.rs`.
+Agents of the window run on a thread of their own. `view.rs` in `crates/isotope_editor/src` has the command `show-view`, which sends the window a request and waits for a few seconds. The window answers in its next frame, with `window/seen.rs`. `point.rs` has `show-in-view`, which works the same way with `window/pointing.rs`. It waits until the window has read the newest version of the map.

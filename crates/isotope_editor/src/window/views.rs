@@ -245,6 +245,30 @@ impl Canvas {
         self.side.along()
     }
 
+    /// As in `Mouse`.
+    pub fn reach(&self) -> f32 {
+        REACH / self.place.scale
+    }
+
+    /// What is under a point of the screen.
+    pub fn at_pointer(&self, p: Pos2) -> At {
+        At::Flat {
+            point: self
+                .side
+                .deep(self.place.to_map(from_middle(self.painter.clip_rect(), p))),
+            along: self.along(),
+        }
+    }
+
+    /// Where a place is on the screen, also beside the view.
+    pub fn place(&self, p: Vec3) -> Pos2 {
+        self.at(self.side.flat(p))
+    }
+
+    pub fn painter(&self) -> &Painter {
+        &self.painter
+    }
+
     /// Draws something at a place, if that is in view.
     pub fn point(&self, place: Vec3, draw: impl FnOnce(&Painter, Pos2)) {
         if let Some(at) = self.visible(self.side.flat(place)) {

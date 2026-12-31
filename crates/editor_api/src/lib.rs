@@ -34,14 +34,21 @@
 //! ```
 
 mod choose;
+pub mod fields;
 mod files;
+mod gizmo;
+mod icon_of;
 mod library;
+mod map_scripts;
 mod marks;
 mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
+pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece};
+pub use icon_of::{icon_of, makes_sound};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
+pub use map_scripts::{MapScript, map_scripts};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
 
@@ -52,6 +59,7 @@ use serde_json::Value;
 use world::EntityTypes;
 
 pub use egui;
+pub use platform_api::Key;
 pub use ui_egui::Icon;
 
 /// Part of the window. It changes nothing by itself: it asks for commands, so
@@ -67,6 +75,19 @@ pub trait Panel {
     /// Runs after each command that the panel asked for, before the next frame, with what the
     /// command answered.
     fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
+
+    /// Shows this text of the project, such as `menus/main.toml`, because someone wants to
+    /// see it. Returns whether the panel can do that. The window then brings the first one
+    /// that can to the front. What people have not saved must stay.
+    fn open_file(&mut self, _file: &str, _open: &Open) -> bool {
+        false
+    }
+
+    /// The entity that someone clicked in the last `draw`, as an index into `Map::entities`.
+    /// The window then selects it.
+    fn take_entity(&mut self) -> Option<usize> {
+        None
+    }
 }
 
 /// Every panel that modules add, in the order of their registration.
@@ -127,6 +148,20 @@ pub trait Tool {
     /// always equally large. It runs after `draw`.
     fn handles(&self, _open: &Open, _handles: &mut Vec<Handle>) {}
 
+    /// Handles to move, rotate or scale what is selected, with the part that someone holds.
+    /// Every view shows them in front of everything else, equally large, with what is under
+    /// the pointer in yellow. In `mouse`, ask `Gizmo::pick` for a press before anything else,
+    /// and `Gizmo::motion` for what a drag means.
+    fn gizmo(&self, _open: &Open) -> Option<(Gizmo, Option<Part>)> {
+        None
+    }
+
+    /// A few words beside a place in the map, such as how far something has moved. Every
+    /// view shows them, and never under the gizmo.
+    fn label(&self, _open: &Open) -> Option<(Vec3, String)> {
+        None
+    }
+
     /// Draws what people can choose for the tool, in the row below the tool bar and as
     /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
     /// chosen, also before there is a map. The commands run after the frame, in order.
@@ -136,12 +171,28 @@ pub trait Tool {
     /// are writing somewhere.
     fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
 
+    /// Runs when someone presses a key while the tool is chosen, unless they are writing,
+    /// a menu is open or the camera flies. Returns whether the tool used it: then it does
+    /// nothing else. The keys of the window, such as F and F5, never get here.
+    fn key(&mut self, _key: Key, _open: &Open, _requests: &mut Vec<Request>) -> bool {
+        false
+    }
+
     /// The line of the map with what is selected. After a click, the window shows the
     /// properties of an entity or a light there. While it does, it also follows if the
     /// shape there gets to another entity.
     fn selected(&self, _open: &Open) -> Option<usize> {
         None
     }
+
+    /// The lines of everything that is selected. The last one was selected last.
+    fn selection(&self, open: &Open) -> Vec<usize> {
+        self.selected(open).into_iter().collect()
+    }
+
+    /// Selects these lines instead, because people chose them in a panel. A tool that
+    /// selects nothing ignores it.
+    fn select(&mut self, _lines: &[usize], _open: &Open) {}
 
     /// While someone drags a light: its line of the map, and what that would say if they
     /// let go now. The window shows this light already.
