@@ -1542,6 +1542,7 @@ dependencies = [
  "texture_png",
  "tracing",
  "ui",
+ "weapons",
  "world",
 ]
 
