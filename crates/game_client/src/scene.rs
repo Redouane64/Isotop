@@ -4,6 +4,8 @@
 //! What the player sees: the map, and the other players.
 
 use crate::air::{self, Lit};
+use crate::fire::Fire;
+use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
@@ -26,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
+use world::Item;
 
 pub struct Scene {
     surfaces: Vec<(Surface, TextureId)>,
@@ -36,12 +39,14 @@ pub struct Scene {
     air: Air,
     /// What broken pieces look like.
     shapes: Shapes,
+    /// What explosions look like.
+    fire: Fire,
     /// What every other player looks like.
     figure: Vec<Draw<'static>>,
     /// Moves `figure`, which is a simple one of boxes without it.
     model: Option<Arc<Model>>,
     animations: Arc<AnimationSet>,
-    /// What players have held so far. Nothing is drawn for one without a model.
+    /// What players have held and what has flown so far. Nothing is drawn for one without a model.
     items: HashMap<String, ShownItem>,
     /// What is behind everything else.
     pub sky: Option<Sky>,
@@ -210,6 +215,7 @@ impl Scene {
             pages,
             air: level.air,
             shapes: Shapes::new(renderer)?,
+            fire: Fire::new(renderer)?,
             figure,
             model,
             animations,
@@ -227,6 +233,8 @@ impl Scene {
         let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
         let mut meshes = self.shapes.meshes();
         textures.insert(self.shapes.shard);
+        meshes.push(self.fire.mesh);
+        textures.extend(self.fire.colors);
         textures.extend(self.pages);
         for part in &self.parts {
             meshes.extend(&part.meshes);
@@ -381,7 +389,29 @@ impl Scene {
         assets: &Assets,
         figures: &[Figure],
     ) -> Result<(), RenderError> {
-        for item in figures.iter().filter_map(|figure| figure.item.as_ref()) {
+        let items = figures.iter().filter_map(|figure| figure.item.as_ref());
+        self.load_models(renderer, assets, items)
+    }
+
+    /// The same for things that fly, before `flight_draws`.
+    pub fn load_projectiles(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        shown: &Shown,
+    ) -> Result<(), RenderError> {
+        let shown = shown.projectiles.iter();
+        let models = shown.map(|(projectile, _)| &projectile.model);
+        self.load_models(renderer, assets, models)
+    }
+
+    fn load_models<'a>(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        items: impl Iterator<Item = &'a Item>,
+    ) -> Result<(), RenderError> {
+        for item in items {
             if self.items.contains_key(item.name()) || self.items.len() == MAX_ITEMS {
                 continue;
             }
@@ -393,7 +423,10 @@ impl Scene {
             };
             if let Some(model) = animations::usable(&name, assets) {
                 if model.skeleton.is_some() {
-                    tracing::warn!(name, "what players hold can't have a skeleton yet");
+                    tracing::warn!(
+                        name,
+                        "what players hold and what flies can't have a skeleton yet"
+                    );
                 } else {
                     shown.draws = crate::model::draws(renderer, &model, STILL)?;
                     shown.bounds = model.bounds().map(Vec3::from);
@@ -558,6 +591,31 @@ impl Scene {
     /// The light on a model whose middle is at a place.
     fn light(&self, at: Vec3) -> ModelLight {
         air::model_light(self.air.light(at))
+    }
+
+    /// Things that fly and explosions, to draw together with `draws`, which describes
+    /// `view`.
+    pub fn flight_draws(&self, view: Option<&View>, shown: &Shown) -> Vec<Draw<'static>> {
+        let visible = view.and_then(|view| self.visible(view.eye));
+        let may_show = |at: Vec3, reach: f32| {
+            view.is_none_or(|view| self.may_show(view, visible, (at - reach, at + reach)))
+        };
+        let mut draws = Vec::new();
+        for (projectile, turned) in &shown.projectiles {
+            let at = projectile.position;
+            if let Some(model) = self.items.get(projectile.model.name())
+                && may_show(at, ITEM_REACH)
+            {
+                let place = Mat4::from_rotation_translation(*turned, at);
+                draws.extend(model.draws(place, self.light(at)));
+            }
+        }
+        for explosion in &shown.explosions {
+            if may_show(explosion.place, explosion.radius) {
+                draws.extend(self.fire.draws(explosion));
+            }
+        }
+        draws
     }
 
     /// The broken pieces, to draw together with `draws`, which describes `view`.
@@ -744,7 +802,7 @@ pub(crate) fn single_color(
 }
 
 /// One metre wide around the origin, each side in the shade for its axis.
-fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
+pub(crate) fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderError> {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
     let half = Vec3::splat(0.5);
     add_box(&mut vertices, &mut indices, -half, half);

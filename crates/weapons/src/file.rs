@@ -64,6 +64,7 @@ struct ExplosionEntry {
     after: Option<Fuse>,
     radius: Radius,
     damage: Damage,
+    sound: Option<Name>,
 }
 
 #[derive(Default, Deserialize)]
@@ -146,6 +147,7 @@ pub fn read(file: &[u8], ticks_per_second: u32) -> Result<Weapon, Error> {
             after_ticks: entry.after.as_ref().map(|n| ticks(n.0)),
             radius: entry.radius.0 as f32,
             damage: entry.damage.0 as f32,
+            sound: entry.sound.as_ref().map(|name| name.0.clone()),
         }),
     };
     let attack = match file.kind {

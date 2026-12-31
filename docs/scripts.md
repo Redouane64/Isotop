@@ -46,8 +46,8 @@ A script defines one type. The part outside its functions describes the type, an
 | `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
 | `touched(self, player)` | A player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
 | `stepped_on(self, player)` | A player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
-| `shot(self, player, damage)` | A player hit its shapes with a [weapon](weapons.md). The pellets of a shotgun count as one hit, with the damage of all that hit. |
-| `player_hit(self, victim, shooter, damage, part)` | A player hit another with a weapon, wherever this entity is. `part` is `head`, `chest`, `stomach`, `arms` or `legs`. The pellets that hit the same part count as one hit. |
+| `shot(self, player, damage)` | A player hit its shapes with a [weapon](weapons.md), or something that they launched did. The pellets of a shotgun count as one hit, with the damage of all that hit. |
+| `player_hit(self, victim, shooter, damage, part)` | A player hit another with a weapon, wherever this entity is. `part` is `head`, `chest`, `stomach`, `arms` or `legs`, or `body` for what flies or explodes. The pellets that hit the same part count as one hit. |
 | `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
 | `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |
@@ -95,7 +95,7 @@ Scripts get players from `players`, `trace` and `user`, which tells who used or 
 
 A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because these are gone when a saved game is loaded.
 
-`show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near an explosion. They change neither the aim nor the way anyone walks.
+`show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near an explosion. They change neither the aim nor the way anyone walks. [`launch`](script-functions.md#launch) lets a grenade or a rocket fly, with an explosion if you like.
 
 `show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.
 

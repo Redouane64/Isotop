@@ -387,10 +387,10 @@ fn wanted_kind(map: &Map, entity: usize) -> Option<Kind> {
 }
 
 /// The same numbers every time, so that pictures can be taken again.
-struct Dice(u32);
+pub(crate) struct Dice(u32);
 
 impl Dice {
-    fn new(seed: usize) -> Self {
+    pub fn new(seed: usize) -> Self {
         // Never 0, which would stay 0.
         Self((seed as u32).wrapping_mul(0x9E37_79B9) | 1)
     }
@@ -402,12 +402,12 @@ impl Dice {
         self.0
     }
 
-    fn between(&mut self, min: f32, max: f32) -> f32 {
+    pub fn between(&mut self, min: f32, max: f32) -> f32 {
         min + (max - min) * (self.roll() as f32 / u32::MAX as f32)
     }
 
     /// Up to this far from 0 on each axis.
-    fn within(&mut self, most: f32) -> Vec3 {
+    pub fn within(&mut self, most: f32) -> Vec3 {
         Vec3::from_array([0; 3].map(|_| self.between(-most, most)))
     }
 }

@@ -378,32 +378,25 @@ fn throwing_what_is_carried_does_not_fire() {
 }
 
 #[test]
-fn a_launcher_says_what_it_sends_flying() {
+fn a_launcher_sends_something_flying() {
     let mut game = Game::with_players(Network::default(), "launcher", 1, TWO);
-    let mut launches = Vec::new();
-    for _ in 0..60 {
-        game.run(1.0 / 60.0, |_, _| Command {
-            yaw: 1.0,
-            pitch: 0.5,
-            ..FIRE
-        });
-        launches.extend(game.server.launches().iter().cloned());
-    }
-    let [launch] = &launches[..] else {
-        panic!("{launches:?}")
-    };
-    assert_eq!(
-        (launch.shooter, &*launch.weapon),
-        (game.first(), "launcher")
-    );
     let look = Command {
         yaw: 1.0,
         pitch: 0.5,
         ..FIRE
     };
-    assert!(launch.direction.distance(look.direction()) < 1e-5);
-    let eye = game.server.world().players()[0].state.eye();
-    assert!(launch.from.distance(eye) < 0.01);
+    game.run(1.0, |_, _| look);
+    let world = game.server.world();
+    let [flying] = world.flying() else {
+        panic!("{:?}", world.flying())
+    };
+    let launch = flying.projectile();
+    assert_eq!(launch.by, Some(game.first()));
+    assert_eq!((launch.damage, launch.falls), (50.0, false));
+    let ahead = launch.velocity.normalize();
+    assert!(ahead.distance(look.direction()) < 1e-3);
+    let eye = world.players()[0].state.eye();
+    assert!(launch.position.distance(eye) < 0.01);
 }
 
 /// Speaks the protocol by hand.

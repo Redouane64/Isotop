@@ -13,7 +13,7 @@ pub struct PlayerHit {
     pub victim: PlayerId,
     pub shooter: PlayerId,
     pub damage: f32,
-    /// Of the body, such as `head`.
+    /// Of the body, such as `head`, or `body` if it was no single part.
     pub part: &'static str,
 }
 
@@ -64,17 +64,6 @@ impl World {
         &self.armings
     }
 
-    /// A player hits the shapes of an entity. What the same one did to it before, and
-    /// its logic has not asked for, is added.
-    pub fn shoot(&mut self, id: EntityId, player: PlayerId, damage: f32) -> Result<(), Error> {
-        let shots = &mut self.entity_mut(id)?.shots;
-        match shots.iter_mut().find(|(other, _)| *other == player) {
-            Some((_, before)) => *before += damage,
-            None => shots.push((player, damage)),
-        }
-        Ok(())
-    }
-
     /// The next player who hit this entity since its logic asked, and how much damage
     /// that did. They then count as its user.
     pub fn take_shot(&mut self, id: EntityId) -> Result<Option<(PlayerId, f32)>, Error> {
@@ -89,19 +78,19 @@ impl World {
 
     /// Tells every entity whose logic asks.
     pub fn hit_player(&mut self, hit: PlayerHit) {
-        if self.hits.last.len() == MAX_HITS {
-            self.hits.last.pop_front();
+        if self.player_hits.last.len() == MAX_HITS {
+            self.player_hits.last.pop_front();
         }
-        self.hits.last.push_back(hit);
-        self.hits.count += 1;
+        self.player_hits.last.push_back(hit);
+        self.player_hits.count += 1;
     }
 
     /// The next hit at any player that this entity has not heard of, among the last
     /// 256 since it was created.
     pub fn take_player_hit(&mut self, id: EntityId) -> Result<Option<PlayerHit>, Error> {
-        let first = self.hits.count - self.hits.last.len() as u64;
+        let first = self.player_hits.count - self.player_hits.last.len() as u64;
         let heard = self.entity(id)?.hits_heard.max(first);
-        let hit = self.hits.last.get((heard - first) as usize).copied();
+        let hit = self.player_hits.last.get((heard - first) as usize).copied();
         self.entity_mut(id)?.hits_heard = heard + u64::from(hit.is_some());
         Ok(hit)
     }
@@ -111,6 +100,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::{EntityType, EntityTypes};
+    use glam::Vec3;
     use std::time::Duration;
 
     const A: PlayerId = PlayerId::from_bits(1);
@@ -145,7 +135,7 @@ mod tests {
         let mut world = world();
         let id = world.create("target").unwrap();
         for (player, damage) in [(A, 1.0), (B, 5.0), (A, 2.0)] {
-            world.shoot(id, player, damage).unwrap();
+            world.strike(id, damage, Vec3::ZERO, Some(player));
         }
         assert_eq!(world.take_shot(id), Ok(Some((A, 3.0))));
         assert_eq!(world.take_shot(id), Ok(Some((B, 5.0))));

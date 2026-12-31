@@ -10,6 +10,7 @@ sounds.fire = "throw"
 actions.fire = "throw"
 
 [explosion]
+sound = "explosion"
 after = 3
 radius = 5
 damage = 100

@@ -69,6 +69,8 @@ pub struct Explosion {
     pub after_ticks: Option<u32>,
     pub radius: f32,
     pub damage: f32,
+    /// The name of a sound of the project.
+    pub sound: Option<String>,
 }
 
 /// Counted in shots.

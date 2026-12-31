@@ -8,7 +8,8 @@ use mechanisms::MechanismsModule;
 use physics_api::Motion;
 use std::time::Duration;
 use world::{
-    EntityType, EntityTypes, PlayerId, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+    EntityType, EntityTypes, Explosion, Item, PlayerId, Projectile, ScreenPlace, ScreenText, Track,
+    Value, Vec3, World,
 };
 
 const MAP: &[u8] = b"isotope-map 1
@@ -72,6 +73,23 @@ fn used_world() -> World {
     for _ in 0..30 {
         world.step();
     }
+    let grenade = Projectile {
+        model: Item::new("grenade").unwrap(),
+        position: Vec3::new(3.5, 0.5, 2.0),
+        velocity: Vec3::X,
+        by: None,
+        falls: true,
+        bounces: true,
+        damage: 1.0,
+        explosion: Some(Explosion {
+            after_ticks: Some(3),
+            radius: 4.0,
+            damage: 50.0,
+            sound: Some("bang".into()),
+        }),
+    };
+    world.launch(grenade).unwrap();
+    world.step();
     world
 }
 

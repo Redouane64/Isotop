@@ -877,8 +877,8 @@ fn scripts_hear_what_weapons_hit() {
         damage,
         part,
     };
-    world.shoot(ids[0], players[0].id, 5.0).unwrap();
-    world.shoot(ids[0], players[1].id, 2.5).unwrap();
+    world.strike(ids[0], 5.0, Vec3::ZERO, Some(players[0].id));
+    world.strike(ids[0], 2.5, Vec3::ZERO, Some(players[1].id));
     world.hit_player(hit(1, 0, 8.0, "head"));
     world.hit_player(hit(2, 1, 4.0, "legs"));
     world.step();

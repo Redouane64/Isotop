@@ -242,7 +242,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
 | `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
-| `breakable` | [Breaks into pieces](#things-that-break) when it is activated or a [weapon](weapons.md) hits it | yes | yes |
+| `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or a [weapon](weapons.md) or an explosion hits it | yes | yes |
 | `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |

@@ -118,7 +118,8 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         world.set(id, "pulled", pulls)?;
     }
     let pusher = wanted(world, id, &body)?;
-    let has_changed = world.take_change(id)?;
+    let blow = world.take_blow(id)?;
+    let has_changed = world.take_change(id)? || blow.is_some();
     let rest: f64 = world.get(id, "rest")?;
     let is_as_before =
         rest > 0.0 && !has_changed && pusher == Vec3::ZERO && lies_as_before(world, id, &body)?;
@@ -126,7 +127,11 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         return Ok(());
     }
     let floats = world.get(id, "floats")?;
-    let velocity = world.get(id, "velocity")?;
+    let velocity: Vec3 = world.get(id, "velocity")?;
+    let velocity = match blow {
+        Some(blow) => (velocity + blow.push).clamp_length_max(FASTEST),
+        None => velocity,
+    };
     let Some(step) = Step::new(world, &body).map(|step| step.run(velocity, pusher, floats)) else {
         return Ok(());
     };

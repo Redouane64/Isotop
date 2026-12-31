@@ -11,6 +11,7 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
+use crate::flights::{Explosion, Flights, Projectile};
 use crate::glide::Glide;
 use crate::movers::{Break, Movers};
 use crate::news::News;
@@ -145,6 +146,7 @@ struct World {
     gun: Option<OwnGun>,
     /// And what music plays.
     music: (u32, Option<world::Track>),
+    flights: Flights,
 }
 
 struct Sent {
@@ -385,6 +387,7 @@ impl Session {
                     weapon: None,
                     gun: None,
                     music: Default::default(),
+                    flights: Flights::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -439,6 +442,11 @@ impl Session {
                 Some(world),
             ) if session == world.session && tick >= world.music.0 => {
                 world.music = (tick, track);
+            }
+            (ToClient::Flights { session, flights }, Some(world)) if session == world.session => {
+                for (id, flight) in flights {
+                    world.flights.hear(world.snapshot_tick, id, flight);
+                }
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -530,6 +538,20 @@ impl Session {
     /// The music that plays now.
     pub fn music(&self) -> Option<&world::Track> {
         self.world.as_ref()?.music.1.as_ref()
+    }
+
+    /// Things that fly, where they should be drawn now.
+    pub fn projectiles(&self, now: Duration) -> Vec<Projectile> {
+        let world = self.world.as_ref();
+        world.map_or_else(Vec::new, |world| world.flights.at(world.view_time(now)))
+    }
+
+    /// The explosions that can be seen now.
+    pub fn explosions(&self, now: Duration) -> Vec<Explosion> {
+        let world = self.world.as_ref();
+        world.map_or_else(Vec::new, |world| {
+            world.flights.explosions(world.view_time(now))
+        })
     }
 
     /// What broke since the last call, and since this player joined.
@@ -784,6 +806,7 @@ impl World {
             return; // Overtaken by a newer one, or nonsense.
         }
         self.snapshot_tick = snapshot.tick;
+        self.flights.forget(snapshot.tick);
         self.usable = snapshot.usable.map(usize::from);
         self.gun = snapshot.gun;
         if let Some(last) = self.waited_after {

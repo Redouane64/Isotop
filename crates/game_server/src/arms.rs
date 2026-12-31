@@ -10,16 +10,17 @@ use hitboxes::BodyPart;
 use physics_api::Command;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use weapons::{Attack, Event, Gun, Weapon, directions};
-use world::{PlayerHit, PlayerId, Sound};
+use weapons::{Attack, Event, Flight, Gun, Weapon, directions};
+use world::{Explosion, PlayerHit, Projectile, Sound};
 
 /// How far away a shot is heard, and a click or a reload, in metres.
 const SHOT_RANGE: f32 = 80.0;
 const CLICK_RANGE: f32 = 15.0;
+/// The speed that a hit gives to things for each point of damage, in metres a second.
+const PUSH: f32 = 0.05;
 
 /// The weapon that a player has.
 pub struct Armed {
-    name: String,
     weapon: Rc<Weapon>,
     gun: Gun,
     /// The tick that the gun got last.
@@ -28,22 +29,10 @@ pub struct Armed {
     threw: bool,
 }
 
-/// Something that a weapon sends flying.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Launch {
-    pub shooter: PlayerId,
-    /// Its name.
-    pub weapon: String,
-    pub from: Vec3,
-    /// With a length of 1.
-    pub direction: Vec3,
-}
-
-/// The weapons that there are, and what they have launched.
+/// The weapons that there are.
 #[derive(Default)]
 pub struct Arms {
     weapons: BTreeMap<String, Rc<Weapon>>,
-    pub launches: Vec<Launch>,
 }
 
 impl Server {
@@ -55,11 +44,6 @@ impl Server {
         let weapons = weapons.into_iter();
         let weapons = weapons.map(|(name, weapon)| (name, Rc::new(weapon)));
         self.arms.weapons = weapons.collect();
-    }
-
-    /// What weapons of the kinds `projectile` and `thrown` launched in the last tick.
-    pub fn launches(&self) -> &[Launch] {
-        &self.arms.launches
     }
 
     /// Gives players the weapons that logic chose in the last step of the world.
@@ -76,7 +60,6 @@ impl Server {
                 let mut gun = Gun::new(&weapon, tick);
                 gun.released = !player.fire_held;
                 Some(Armed {
-                    name: name.into(),
                     weapon,
                     gun,
                     tick,
@@ -101,8 +84,7 @@ impl Server {
         let (weapon, tick) = (Rc::clone(&armed.weapon), armed.tick);
         let (sound, range, action) = match event {
             Some(Event::Fired) => {
-                let name = armed.name.clone();
-                self.fire(player, command, &name, &weapon, tick);
+                self.fire(player, command, &weapon, tick);
                 (&weapon.sounds.fire, SHOT_RANGE, &weapon.actions.fire)
             }
             Some(Event::Empty) => (&weapon.sounds.empty, CLICK_RANGE, &None),
@@ -123,27 +105,23 @@ impl Server {
         }
     }
 
-    fn fire(&mut self, player: &Player, command: &Command, name: &str, weapon: &Weapon, tick: u32) {
+    fn fire(&mut self, player: &Player, command: &Command, weapon: &Weapon, tick: u32) {
         let from = player.state.eye();
         let look = (command.yaw, command.pitch);
         let ways = |pellets, spread| directions(pellets, spread, look, tick, player.number.into());
-        let (damage, range, ways) = match weapon.attack {
+        let (damage, range, ways) = match &weapon.attack {
             Attack::Bullets {
                 damage,
                 range,
                 pellets,
                 spread,
-            } => (damage, range, ways(pellets, spread)),
-            Attack::Melee { damage, range } => (damage, range, ways(1, 0.0)),
-            Attack::Projectile(_) | Attack::Thrown(_) => {
-                let launches = ways(1, 0.0).map(|direction| Launch {
-                    shooter: player.id,
-                    weapon: name.into(),
-                    from,
-                    direction,
-                });
-                self.arms.launches.extend(launches);
-                return;
+            } => (*damage, *range, ways(*pellets, *spread)),
+            Attack::Melee { damage, range } => (*damage, *range, ways(1, 0.0)),
+            Attack::Projectile(flight) => {
+                return self.launch(player, weapon, flight, false, ways(1, 0.0));
+            }
+            Attack::Thrown(flight) => {
+                return self.launch(player, weapon, flight, true, ways(1, 0.0));
             }
         };
         // Of all pellets together.
@@ -165,12 +143,45 @@ impl Server {
                     }),
                 }
             } else if let Some(id) = wall.and_then(|wall| self.world.entity_of(wall.mover?)) {
-                // It is there, because the world knows its shapes.
-                let _ = self.world.shoot(id, player.id, damage);
+                let push = direction * damage * PUSH;
+                self.world.strike(id, damage, push, Some(player.id));
             }
         }
         for hit in hits {
             self.world.hit_player(hit);
+        }
+    }
+
+    /// `falls` is for what is thrown. The rest flies straight.
+    fn launch(
+        &mut self,
+        player: &Player,
+        weapon: &Weapon,
+        flight: &Flight,
+        falls: bool,
+        ways: impl Iterator<Item = Vec3>,
+    ) {
+        for direction in ways {
+            let explosion = flight.explosion.as_ref().map(|explosion| Explosion {
+                after_ticks: explosion.after_ticks,
+                radius: explosion.radius,
+                damage: explosion.damage,
+                sound: explosion.sound.clone(),
+            });
+            let launched = self.world.launch(Projectile {
+                model: weapon.model.clone(),
+                position: player.state.eye(),
+                velocity: direction * flight.speed,
+                by: Some(player.id),
+                falls,
+                bounces: flight.bounces,
+                damage: flight.damage,
+                explosion,
+            });
+            // Someone can fall out of the map while they throw.
+            if let Err(error) = launched {
+                tracing::debug!(%error, "nothing was launched");
+            }
         }
     }
 }

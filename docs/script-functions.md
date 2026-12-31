@@ -263,6 +263,37 @@ function tick(self)
 end
 ```
 
+## launch
+
+`launch(model, from, speed, damage, radius?, seconds?, bounces?, falls?, sound?, player?)`
+
+Lets something fly, such as a grenade or a rocket. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. 64 can fly at once, and then the oldest disappears.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `model` | text | `grenade` for the model `models/grenade.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies |
+| `from` | vector | Where it starts, outside all shapes |
+| `speed` | vector | In metres per second, at most 200 in all |
+| `damage` | number | What it does to whatever it hits, or in the middle of its explosion if it has a `radius`. Up to 1000 |
+| `radius` | number, optional | How far its explosion reaches in metres, up to 50. It does not explode unless given |
+| `seconds` | number, optional | When it explodes by itself. Only a hit sets it off unless given |
+| `bounces` | yes or no, optional | It bounces and comes to rest. Then it needs `seconds` to explode. No unless given |
+| `falls` | yes or no, optional | Yes unless given |
+| `sound` | text, optional | That of the explosion, as in `play_sound` |
+| `player` | player, optional | Who launches it. It passes through them for the first quarter of a second |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		-- A grenade that explodes after half a second.
+		local _, eyes = player_place(player)
+		local speed = player_speed(player) + player_look(player) * 12
+		launch("grenade", eyes, speed, 100, 5, 0.5, true, true, "explosion", player)
+	end
+end
+```
+
 ## links
 
 `links(property, description)`

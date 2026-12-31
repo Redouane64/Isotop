@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::explosion::{Blow, Exploded, Hit};
 use crate::held::Item;
 use crate::music::Track;
 use crate::noticing::Noticed;
+use crate::projectile::Projectiles;
 use crate::screen::Screens;
 use crate::weapons::Hits;
 use crate::{
@@ -53,6 +55,8 @@ pub(crate) struct Entity {
     pub(crate) shots: Vec<(PlayerId, f32)>,
     /// How many of the hits at players it has heard of.
     pub(crate) hits_heard: u64,
+    /// What hit it since its logic asked.
+    pub(crate) blow: Blow,
 }
 
 impl Entity {
@@ -76,6 +80,7 @@ impl Entity {
             noticed: Noticed::default(),
             shots: Vec::new(),
             hits_heard: 0,
+            blow: Blow::default(),
         }
     }
 
@@ -126,10 +131,13 @@ pub struct World {
     /// Who has which weapon.
     pub(crate) armed: BTreeMap<PlayerId, String>,
     pub(crate) armings: Vec<PlayerId>,
-    pub(crate) hits: Hits,
+    pub(crate) player_hits: Hits,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
+    pub(crate) projectiles: Projectiles,
+    pub(crate) explosions: Vec<Exploded>,
+    pub(crate) hits: Vec<Hit>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     /// The mover that each player stands on, once something has asked. Only during
@@ -166,9 +174,12 @@ impl World {
             weapons: BTreeMap::new(),
             armed: BTreeMap::new(),
             armings: Vec::new(),
-            hits: Hits::default(),
+            player_hits: Hits::default(),
             music: Vec::new(),
             doings: Vec::new(),
+            projectiles: Projectiles::default(),
+            explosions: Vec::new(),
+            hits: Vec::new(),
             broken: HashSet::new(),
             ridden: None,
             activations: 0,
@@ -203,7 +214,7 @@ impl World {
         };
         let entity_type = &self.types.list[type_index];
         slot.entity = Some(Entity {
-            hits_heard: self.hits.count,
+            hits_heard: self.player_hits.count,
             ..Entity::new(type_index, entity_type, self.next_order)
         });
         self.by_order.insert(self.next_order, id);
@@ -356,7 +367,7 @@ impl World {
     /// Logic may create and remove any entity, including its own. If it fails,
     /// the other entities still run. The first [`MAX_WARNINGS`] failures are
     /// logged, and then only how many more there were. Logic must not call
-    /// `step` itself, which would never end.
+    /// `step` itself, which would never end. What flies moves after the logic.
     pub fn step(&mut self) {
         self.activations = 0;
         self.sounds.clear();
@@ -364,6 +375,8 @@ impl World {
         self.doings.clear();
         self.armings.clear();
         self.broken.clear();
+        self.explosions.clear();
+        self.hits.clear();
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
@@ -392,6 +405,7 @@ impl World {
             }
         }
         self.ridden = None;
+        self.fly();
         self.steps += 1;
         // Ever more rarely, so that failing again and again can't fill the log.
         let left_out = self.failures.saturating_sub(MAX_WARNINGS);
