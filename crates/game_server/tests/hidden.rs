@@ -389,5 +389,5 @@ fn nothing_that_is_carried_in_sight_disappears() {
         .iter()
         .find(|(mover, _)| *mover == left_out);
     let (_, motion) = motion.expect("nobody was told where it is");
-    assert_ne!(motion.end(), Motion::gone().end());
+    assert_ne!(*motion, Motion::gone());
 }

@@ -8,7 +8,7 @@ use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::{Given, Moment, ToClient, ToServer};
 use net_api::{MAX_PACKET, Transport};
 use net_memory::Network;
-use physics_api::{Command, Motion};
+use physics_api::{Command, Motion, Pose};
 use std::time::Duration;
 use world::{EntityType, EntityTypes, Vec3};
 
@@ -39,7 +39,7 @@ fn told_after(answer: Option<usize>) -> Option<u32> {
     let coin = EntityType::new("coin", "").logic(|world, id| world.remove(id));
     let lift = EntityType::new("lift", "").logic(|world, id| {
         if world.tick() == START {
-            let motion = Motion::default().towards(START, Vec3::Z * 50.0, 0.01);
+            let motion = Motion::line(Pose::HOME, Vec3::Z * 50.0, START, 0.01);
             world.body_mut(id)?.motion = motion;
         }
         Ok(())

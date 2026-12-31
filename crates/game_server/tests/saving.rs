@@ -183,8 +183,7 @@ impl Game {
 
     fn height(&self, name: &str) -> f32 {
         let id = self.world().find(name).next().unwrap();
-        let motion = self.world().body(id).unwrap().motion;
-        motion.at(self.world().tick()).z
+        self.world().pose(id).unwrap().place().z
     }
 
     fn carries(&self) -> bool {

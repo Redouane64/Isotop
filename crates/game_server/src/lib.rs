@@ -41,6 +41,7 @@ use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use outbox::Outbox;
+use paths::Paths;
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState};
 use saving::Newcomer;
 use sharing::Sharing;
@@ -410,13 +411,15 @@ impl Server {
     /// between, so this is also what a look finds.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
-        self.figures_at(time, |_| Vec3::ZERO)
+        self.figures_at(time, |seen| {
+            (seen.player.position, seen.player.yaw.radians())
+        })
     }
 
     fn figures_at(
         &self,
         time: f64,
-        carried: impl Fn(&Seen) -> Vec3,
+        carried: impl Fn(&Seen) -> (Vec3, f32),
     ) -> impl Iterator<Item = (PlayerId, Figure)> {
         self.players.iter().flatten().filter_map(move |player| {
             let held = self.world.held(player.id);
@@ -456,8 +459,8 @@ impl Server {
     fn targets_as_seen(&self, player: PlayerId, view: f64) -> Vec<Target> {
         // Clients show movers where they are when the command runs, and those on
         // them there too.
-        let place = |mover| self.movers.place(mover).unwrap_or_default();
-        let figures = self.figures_at(view, |seen| seen.carried(place));
+        let pose = |mover| self.movers.pose(mover).unwrap_or_default();
+        let figures = self.figures_at(view, |seen| seen.carried(pose));
         targets(figures.filter(|(id, _)| *id != player))
     }
 
@@ -1056,14 +1059,15 @@ impl Server {
                 .collect();
             let footing = Footing::find(physics.as_ref(), state, &others);
             let riding = find_ridden(physics.as_ref(), state, &all);
-            let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
+            let riding = riding.and_then(|mover| Some((mover, self.movers.pose(mover)?)));
             let gait = match (&player.gait, player.track.back()) {
                 (Some(gait), Some(last)) => {
+                    let before = last.player.position;
                     let carried = match (last.riding, riding) {
-                        (Some((a, from)), Some((b, to))) if a == b => to - from,
+                        (Some((a, from)), Some((b, to))) if a == b => from.carry_by(to, before),
                         _ => Vec3::ZERO,
                     };
-                    let by = state.position - last.player.position - carried;
+                    let by = state.position - before - carried;
                     gait.next(footing, state.ducked, by, player.yaw, time)
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
@@ -1106,12 +1110,8 @@ impl Server {
         let carried = self.movers.carried(&self.world);
         let carried = carried.filter_map(|(mover, by)| {
             let body = self.world.body(self.movers.entity(mover.into())?).ok()?;
-            let place = body.motion.end();
-            let bounds = Bounds {
-                min: body.bounds.min + place,
-                max: body.bounds.max + place,
-            };
-            Some((by, bounds))
+            let pose = body.motion.end(self.world.paths());
+            Some((by, pose.bounds(body.bounds)))
         });
         let carried: Vec<(PlayerId, Bounds)> = carried.collect();
         let someone = |player: &Player| {
@@ -1226,7 +1226,7 @@ impl Server {
             let mut news = player.shared_news(&self.sharing, self.tick);
             // Neither these nor the movers can keep the others from being sent.
             player.add_shared(&mut snapshot, &mut news, 4);
-            player.add_motions(&mut snapshot, &moved, &hidden);
+            player.add_motions(&mut snapshot, &moved, &hidden, self.world.paths());
             player.add_shared(&mut snapshot, &mut news, 1);
             let known = others.iter().fold(0, |known, other| known | 1 << other.id);
             player.known.send(Sent {
@@ -1383,6 +1383,7 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
         let body = bounds.map(|(min, max)| Body::new(i, Bounds { min, max }));
         entities[mover.entity].body = body;
     }
+    world.set_paths(map.numbered_paths());
     let warnings = world.create_from_map(&entities);
     for warning in &warnings.first {
         let line = map.entities[warning.entity].line;
@@ -1417,7 +1418,13 @@ impl Player {
     /// nearest first. The longer ago they were sent, the nearer they count, so that each has
     /// its turn even if the client never says what arrived. `hidden` are carried by someone
     /// whom the player doesn't see.
-    fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved], hidden: &[u16]) {
+    fn add_motions(
+        &mut self,
+        snapshot: &mut Snapshot,
+        moved: &[Moved],
+        hidden: &[u16],
+        paths: &Paths,
+    ) {
         let tick = snapshot.tick;
         let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
         let mut news: Vec<(f32, u16, Motion)> = Vec::new();
@@ -1448,7 +1455,7 @@ impl Player {
         news.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut room = room_in(snapshot);
         for (_, index, motion) in news.into_iter().take(MAX_MOTIONS) {
-            let told = motion.since(tick);
+            let told = motion.since(tick, paths);
             let Some(left) = room.checked_sub(motion_size(told)) else {
                 break;
             };
