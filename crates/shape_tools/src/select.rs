@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Selects shapes, moves them, resizes, copies, turns, hollows and deletes them. What
+//! Selects shapes, water and ladders, moves them, resizes, copies, turns, hollows and deletes them. What
 //! has only a mark, such as a light, can be moved, copied and deleted, and so can several
 //! things at once.
 
@@ -11,6 +11,7 @@ use crate::light::Turning;
 use crate::line::{ShapeLine, without_comment};
 use crate::owner::{Owner, given, owners};
 use crate::split::hollowed;
+use crate::volume::{is_volume, ladder, water};
 use crate::{COLOR, GROUP, Shared, edit, edits, numbers, size};
 use editor_api::egui::{Button, ScrollArea, TextEdit, Ui};
 use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, marks};
@@ -96,6 +97,7 @@ impl Selected {
         };
         let (map, line) = (open.map?, Some(found.0));
         let is_there = brushes(map).any(|brush| brush.line == line)
+            || map.volumes.iter().any(|volume| volume.line == line)
             || marks(map).iter().any(|mark| mark.line == line);
         is_there.then_some(found)
     }
@@ -159,7 +161,7 @@ impl Shared {
         self.select(lines.into_keys().chain(new), open);
     }
 
-    /// Adds every shape with the same texture as the one that was selected last.
+    /// Adds everything with the same texture as the one that was selected last.
     pub fn add_same_texture(&mut self, open: &Open) {
         let (Some(map), Some((last, text))) = (open.map, self.found(open)) else {
             return;
@@ -168,6 +170,7 @@ impl Shared {
         let wanted = texture(text);
         let all: Vec<&str> = open.text.lines().collect();
         let mut lines: BTreeSet<usize> = brushes(map).filter_map(|brush| brush.line).collect();
+        lines.extend(map.volumes.iter().filter_map(|volume| volume.line));
         lines.retain(|line| texture(all[line - 1]) == wanted);
         lines.extend(self.all_found(open).into_keys());
         lines.remove(&last);
@@ -387,7 +390,7 @@ impl Tool for SelectTool {
     }
 
     fn hint(&self) -> &str {
-        "Selects shapes, lights and entities. Click one, and drag it to move it. Shift and a \
+        "Selects shapes, water, lights and entities. Click one, and drag it to move it. Shift and a \
          click selects several, and Delete removes them."
     }
 
@@ -556,11 +559,10 @@ impl Tool for SelectTool {
             requests.extend(shared.copy(open));
         }
         let one = found.first_key_value().filter(|_| found.len() == 1);
-        if let Some((line, text)) = one
-            && let Some(shape) = ShapeLine::new(text)
-            && !["light", "spawn", "entity"].contains(&shape.kind)
-        {
-            change_shape(ui, &mut shared, open, (*line, &shape), requests);
+        let shape = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
+        let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
+        if let Some((line, shape)) = &shape {
+            change_shape(ui, &mut shared, open, (*line, shape), requests);
         }
         ui.add(
             TextEdit::singleline(&mut self.group)
@@ -585,6 +587,9 @@ impl Tool for SelectTool {
             });
         }
         choose_owner(ui, &mut shared, open, &found, requests);
+        if let Some((line, shape)) = &shape {
+            make_volume(ui, &mut shared, open, (*line, shape), requests);
+        }
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
             None => format!("{} selected", found.len()),
@@ -622,6 +627,8 @@ impl Tool for SelectTool {
     }
 }
 
+const MAKE_ENTITY: &str = "Makes a door, a button or something else of the selected shapes";
+
 /// The menu that makes an entity of the shapes among what is selected.
 fn choose_owner(
     ui: &mut Ui,
@@ -637,6 +644,14 @@ fn choose_owner(
     let shapes = shapes.filter_map(|line| Some((line, *found.get(&line)?)));
     let shapes: Shapes = shapes.collect();
     if shapes.is_empty() {
+        let mut others = found.values().filter_map(|text| ShapeLine::new(text));
+        if others.any(|other| is_volume(&other)) {
+            ui.add_enabled(false, Button::new("Make entity"))
+                .on_hover_text(MAKE_ENTITY)
+                .on_disabled_hover_text(
+                    "Water and ladders can't belong to an entity, because they never move",
+                );
+        }
         return;
     }
     let menu = ui.menu_button("Make entity", |ui| {
@@ -672,8 +687,7 @@ fn choose_owner(
             ui.close();
         }
     });
-    let hint = "Makes a door, a button or something else of the selected shapes";
-    menu.response.on_hover_text(hint);
+    menu.response.on_hover_text(MAKE_ENTITY);
 }
 
 /// The buttons for a single shape.
@@ -700,6 +714,37 @@ fn change_shape(
         Ok(room) if button.clicked() => requests.push(shared.replace(open, line, &room)),
         Ok(_) => {}
         Err(why) => drop(button.on_disabled_hover_text(why)),
+    }
+}
+
+/// The buttons that make something else of a single box, which is no shape any more.
+fn make_volume(
+    ui: &mut Ui,
+    shared: &mut Shared,
+    open: &Open,
+    (line, shape): (usize, &ShapeLine),
+    requests: &mut Vec<Request>,
+) {
+    for (name, new, hint) in [
+        (
+            "Make water",
+            water(shape),
+            "Fills the place of the box with water that has the same texture",
+        ),
+        (
+            "Make ladder",
+            ladder(shape),
+            "Makes the box a place where players climb, along its thinnest side. Nobody sees it, \
+             so build its rungs from boxes.",
+        ),
+    ] {
+        let button = ui.add_enabled(new.is_ok(), Button::new(name));
+        let button = button.on_hover_text(hint);
+        match new {
+            Ok(new) if button.clicked() => requests.push(shared.replace(open, line, &[new])),
+            Ok(_) => {}
+            Err(why) => drop(button.on_disabled_hover_text(why)),
+        }
     }
 }
 
@@ -834,6 +879,126 @@ mod tests {
             // Also through a wall, but not behind the eye.
             assert_eq!(click(ray([1.0, 1.0, 1.5], [5.0, 1.0, 1.5])), Some(5));
             assert_eq!(click(ray([1.0, 1.0, 1.5], [-3.0, 1.0, 1.5])), None);
+        });
+    }
+
+    /// A pool with a bottom and a wall, and a ladder in front of the wall.
+    const POOL: &str = "isotope-map 1\nspawn at 9 9 0\n\
+        box min 0 0 -3 max 8 8 -2 texture a\nbox min 0 8 -2 max 8 9 4 texture a\n\
+        water min 0 0 -2 max 8 8 0 texture a # deep\n\
+        ladder min 3 7.5 -2 max 4 8 4 facing 90\n";
+
+    #[test]
+    fn clicks_reach_water_and_then_what_is_under_it() {
+        with(POOL, |open| {
+            let mut tool = tool();
+            let mut click = |at| {
+                assert_eq!(drag(&mut tool, open, at, at), [] as [serde_json::Value; 0]);
+                tool.selected(open)
+            };
+            let down = ray([4.0, 1.0, 3.0], [4.0, 3.0, -2.0]);
+            assert_eq!([(); 3].map(|()| click(down)), [5, 3, 5].map(Some));
+            // From below, its surface is in front of the sky.
+            let up = ray([4.0, 1.0, -1.0], [4.0, 2.0, 3.0]);
+            assert_eq!(click(up), Some(5));
+            // Its other sides can't be seen.
+            let beside = ray([-3.0, 4.0, -1.0], [4.0, 4.0, -1.9]);
+            assert_eq!(click(beside), Some(3));
+            // From above, both are as large. The higher one comes first.
+            assert_eq!(
+                [(); 3].map(|()| click(above(1.0, 1.0))),
+                [5, 3, 5].map(Some)
+            );
+        });
+        // Where other water goes on above it, there is no surface.
+        let deeper = POOL.replace("spawn", "water min 0 0 -1 max 8 8 1 texture a\nspawn");
+        with(&deeper, |open| {
+            let mut tool = tool();
+            let down = ray([4.0, 1.0, 3.0], [4.0, 3.0, -2.0]);
+            for line in [2, 4, 2] {
+                drag(&mut tool, open, down, down);
+                assert_eq!(tool.selected(open), Some(line));
+            }
+        });
+    }
+
+    #[test]
+    fn clicks_reach_the_wall_before_the_ladder_in_front_of_it() {
+        with(POOL, |open| {
+            let mut tool = tool();
+            let mut click = |at| {
+                drag(&mut tool, open, at, at);
+                tool.selected(open)
+            };
+            let eye = [3.5, 2.0, 2.0];
+            let inside = ray(eye, [3.3, 7.5, 2.0]);
+            assert_eq!([(); 3].map(|()| click(inside)), [4, 6, 4].map(Some));
+            let (outline, middle) = (ray(eye, [3.0, 7.5, 2.0]), ray(eye, [3.5, 7.75, 1.0]));
+            assert_eq!([click(outline), click(outline)], [Some(6), Some(4)]);
+            assert_eq!([click(middle), click(middle)], [Some(6), Some(4)]);
+            // From above it is the smallest, wherever the click is on it.
+            assert_eq!(click(above(3.2, 7.7)), Some(6));
+        });
+    }
+
+    #[test]
+    fn water_and_ladders_change_as_boxes_do() {
+        with(POOL, |open| {
+            let drag = |start, from, to| {
+                let mut tool = tool();
+                drag(&mut tool, open, start, start);
+                let edits = drag(&mut tool, open, from, to);
+                edits[0]["insert"][0].as_str().unwrap().to_owned()
+            };
+            let ladder = |from, to| drag(above(3.5, 7.75), from, to);
+            assert_eq!(
+                ladder(above(3.5, 7.75), above(4.5, 6.75)),
+                "ladder min 4 6.5 -2 max 5 7 4 facing 90"
+            );
+            assert_eq!(
+                ladder(above(3.0, 7.75), above(2.0, 7.75)),
+                "ladder min 2 7.5 -2 max 4 8 4 facing 90"
+            );
+            // The corner of the surface.
+            let eye = [4.0, 4.0, 5.0];
+            let (middle, corner) = (ray(eye, [4.0, 4.0, 0.0]), ray(eye, [8.0, 0.0, 0.0]));
+            assert_eq!(
+                drag(middle, corner, ray(eye, [9.0, -1.0, 0.0])),
+                "water min 0 -1 -2 max 9 8 0 texture a # deep"
+            );
+        });
+    }
+
+    #[test]
+    fn water_and_ladders_are_copied_and_deleted_with_shapes() {
+        let mut tool = tool();
+        let copied = with(POOL, |open| {
+            let down = ray([1.0, 1.0, 3.0], [1.0, 1.0, 0.0]);
+            drag(&mut tool, open, down, down);
+            assert_eq!(
+                select(&mut tool, open, &[(3.5, 7.75), (4.0, 8.5)]),
+                [4, 5, 6]
+            );
+            let request = tool.shared.borrow_mut().copy(open).unwrap();
+            apply(open, &request)
+        });
+        let copy = "box min 8 8 -2 max 16 9 4 texture a\nwater min 8 0 -2 max 16 8 0 texture a\n\
+            ladder min 11 7.5 -2 max 12 8 4 facing 90\n";
+        assert_eq!(copied, POOL.to_owned() + copy);
+        with(&copied, |open| {
+            assert_eq!(select(&mut tool, open, &[]), [7, 8, 9]);
+            let mut requests = Vec::new();
+            tool.delete(open, &mut requests);
+            assert_eq!(apply(open, &requests[0]), POOL);
+        });
+        // Water alone is as wide as it says.
+        with(POOL, |open| {
+            tool.shared.borrow_mut().select([5], open);
+            let request = tool.shared.borrow_mut().copy(open).unwrap();
+            assert_eq!(
+                request.input["edits"][0]["insert"][0],
+                "water min 8 0 -2 max 16 8 0 texture a"
+            );
         });
     }
 
@@ -1162,6 +1327,18 @@ mod tests {
             assert_eq!(line(through, &()), Some(5));
             assert_ne!(line(through, &Hidden), Some(5));
             assert_eq!(line(above(5.0, 1.0), &Hidden), Some(5));
+        });
+        with(POOL, |open| {
+            let at = ray([3.5, 2.0, 2.0], [3.5, 7.75, 1.0]);
+            let mouse = Mouse {
+                action: Action::Press,
+                at,
+                reach: 0.05,
+                has_shift: false,
+            };
+            let found = targets(open.map.unwrap(), &mouse, &Hidden);
+            let lines: Vec<_> = found.iter().map(|target| target.line).collect();
+            assert_eq!(lines, [4]);
         });
     }
 }

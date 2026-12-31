@@ -169,10 +169,10 @@ The 3D view shows a mark for everything in the map that players never see, also 
 | A green person with an arrow | A player start, and where they look |
 | A purple speaker | An entity that makes a sound |
 | A blue box | An area, such as that of a `trigger` |
-| A turquoise box | A `ladder` |
+| A turquoise box with an arrow | A `ladder`, and where someone looks who climbs it |
 | A blue square | Any other entity that has a place but no shapes |
 
-- Click a mark, or the outline of a blue box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead. Ladders can't be selected.
+- Click a mark, or the outline of a blue or turquoise box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead.
 - **View**, **Invisible things** hides all marks, to see the map as players do, or only one kind. The 2D views still show them. The editor keeps that for each project.
 - An entity without a place, such as a `relay`, has no mark. The list of entities says "no place" beside its name.
 - New types of modules and scripts get their marks from their properties: `origin` is a place, `min` and `max` are an area, and a text called `sound` or `track` makes it a sound.
@@ -226,6 +226,7 @@ Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 | Select one | Click its mark. Marks come before shapes, and another click selects what is under it. |
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
+| Make water or a ladder of a box | Select it and click **Make water** or **Make ladder**: see [below](#water-and-ladders) |
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
@@ -238,7 +239,7 @@ Each change is one step to undo, and leaves the comment and everything else in t
 
 ## Change several things together
 
-Choose **Select**, click the first thing, and then hold Shift and click others: shapes, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
+Choose **Select**, click the first thing, and then hold Shift and click others: shapes, water, ladders, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
 
 | To | Do this |
 |---|---|
@@ -304,7 +305,7 @@ Sides of a `box`, `wedge` or `hull` can have [textures of their own](maps.md#tex
 
 **Size** is the `tile` of the [map format](maps.md#shapes), in metres, and **Shift** counts in copies of the texture, across and down. They and **Fit** count for all sides of the shape, also for those with a texture of their own, except where the text has a [`tile-on` or `shift-on`](maps.md#textures-of-single-sides). While **Fit** is on, the size does nothing. A `tile-v` or `wrap` in the text stays as it is.
 
-All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. Water and ladders can't be selected yet. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
+All shapes can be moved. Those with `min` and `max` can also be resized, unless they have a `turn`, `pitch` or `roll`. For lights and player starts, see [above](#move-lights-player-starts-and-entities).
 
 A change that would break the map is refused, such as taking away the floor under the only spawn. If someone else changes the map while you drag, both changes stay; if they changed the same shape, yours is dropped.
 
@@ -323,6 +324,25 @@ The cut goes along the line and straight into the view, through the whole shape,
 - The parts keep the texture and the entity. The new sides get the texture of the shape. A comment stays in the first line.
 - Textures go on across the cut without a jump, and sides with their own texture keep it. There are exceptions, because a `hull` can't say everything: `fit` stretches the texture over each part anew, and round sides and those of a shape with a `turn`, `pitch` or `roll` can get theirs straightened.
 - A cut that leaves an edge shorter than 5 mm is refused. Cut right through the corner, or further away from it.
+
+### Water and ladders
+
+The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
+
+- **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
+- **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
+
+In the 3D view, a click selects them in this order, and another click at the same place goes on to the next one:
+
+1. The mark in the middle of a ladder, and its outline, as with an area. Nothing of a ladder can be clicked while its mark is hidden.
+2. Shapes and the surface of water, the nearest first. So the bottom and what else is under water comes after the surface. The other sides of water can't be seen, so a click goes through them.
+3. The space of a ladder, after the wall behind it. Once the ladder is selected, you can drag it from anywhere in this space.
+
+In a 2D view, you can click them anywhere, and the smallest comes first, as with shapes. Use one to change how high or deep they are.
+
+Turning also turns the `facing` of a ladder and the `current` of water. They can't be saved in a [group](maps.md#groups) yet. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
+
+**Paint** gives water another texture when you click its surface, and **Size** changes its `tile`. To paint the bottom, fly below the surface.
 
 ## Build doors, lifts and buttons
 

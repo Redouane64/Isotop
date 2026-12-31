@@ -7,7 +7,7 @@ use crate::line::{ShapeLine, without_comment};
 use crate::solid::{Plane, Solid};
 use glam::Vec3;
 
-const NO_BOX: &str = "Only a box without turn, pitch or roll can do this";
+pub const NO_BOX: &str = "Only a box without turn, pitch or roll can do this";
 const BESIDE: &str = "The line doesn't go through the shape. Drag it across.";
 /// Lines in the place of one.
 const MAX_PARTS: usize = 20;

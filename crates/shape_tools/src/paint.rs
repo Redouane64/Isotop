@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Gives shapes, or single sides of them, another texture, and lines it up.
+//! Gives shapes, single sides of them, or water another texture, and lines it up.
 
-use crate::aim::{Hit, brushes, edges, face_edges, hits};
+use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_water};
 use crate::line::{ShapeLine, number};
+use crate::volume::is_volume;
 use crate::{COLOR, GROUP, Shared};
 use editor_api::egui::{DragValue, Ui};
 use editor_api::{Action, Icon, Line, Mouse, Open, Request, Tool};
@@ -46,14 +47,14 @@ impl PaintTool {
 
     /// The side that a click paints. None for the whole shape, also of those whose
     /// sides can't have a texture of their own.
-    fn side<'a>(&self, hit: &Hit<'a>) -> Option<&'a str> {
+    fn side<'a>(&self, hit: &'a Hit) -> Option<&'a str> {
         hit.face.side.as_deref().filter(|_| !self.is_whole)
     }
 
     /// Paints what is under the pointer, or with Shift only takes over its texture.
     /// Either way, that shape is the one to line up from now on.
     fn press(&mut self, map: &Map, mouse: &Mouse, open: &Open) -> Option<Request> {
-        let hits = hits(map, mouse);
+        let hits = hits_with_water(map, mouse);
         let mut shared = self.shared.borrow_mut();
         let Some(hit) = hits.first() else {
             let why = "Nothing is there. Click a shape.";
@@ -122,6 +123,9 @@ impl PaintTool {
         if let Some(size) = field.inner {
             new = Some(shape.replaced(shape.set("tile", &number(size))));
         }
+        if is_volume(shape) {
+            return new; // Water has nothing else.
+        }
         let fit = ui.checkbox(&mut is_fit, "Fit");
         let hint = "Stretches the texture over each side exactly once";
         if fit.on_hover_text(hint).changed() {
@@ -185,16 +189,20 @@ impl Tool for PaintTool {
         let (Some(map), Some(mouse)) = (open.map, &self.mouse) else {
             return;
         };
-        let hits = hits(map, mouse);
+        let hits = hits_with_water(map, mouse);
         let Some(hit) = hits.first() else {
             return;
         };
         let mut add = |ends: [Vec3; 2]| lines.push(Line { ends, color: COLOR });
         match self.side(hit) {
-            Some(_) => face_edges(hit.face).for_each(add),
+            Some(_) => face_edges(&hit.face).for_each(add),
             None => {
                 let same = brushes(map).filter(|brush| brush.line == Some(hit.line));
                 same.flat_map(edges).for_each(&mut add);
+                let volumes = map.volumes.iter().filter(|v| v.line == Some(hit.line));
+                volumes
+                    .flat_map(|v| box_edges((v.min, v.max)))
+                    .for_each(&mut add);
             }
         }
     }

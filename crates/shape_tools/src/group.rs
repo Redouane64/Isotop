@@ -264,7 +264,10 @@ fn name_of(properties: &[(String, String)]) -> Option<&str> {
 pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
     let shapes = brushes(map).filter(|brush| is_on(brush.line, lines));
     let marks = marks(map).into_iter().filter(|m| is_on(m.line, lines));
+    let volumes = map.volumes.iter().filter(|v| is_on(v.line, lines));
+    let volumes = volumes.map(|v| (v.min, v.max));
     let all = shapes.map(Brush::bounds).chain(marks.map(|m| m.bounds));
+    let all = all.chain(volumes);
     all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 

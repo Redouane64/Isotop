@@ -17,6 +17,7 @@ mod select;
 mod solid;
 mod split;
 mod turn;
+mod volume;
 
 pub use group::{Group, MAX_GROUP_BYTES};
 pub use line::ShapeLine;
