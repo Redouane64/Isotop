@@ -157,6 +157,23 @@ impl Player {
         assert_eq!(game.receive(), (vec![first.to_vec()], 0));
         Ok(vec![hello, cookie, start, reply, data])
     }
+
+    /// Tries to join, as a game does each time that it asks. A server that limits
+    /// this address does not answer.
+    fn try_to_join(&mut self, game: &mut Game, first: &[u8]) -> bool {
+        let mut leaving = self.send(first);
+        while let Some(packet) = leaving.pop() {
+            game.wire.deliver(self.address, &packet);
+            if game.receive().0 == [first] {
+                return true;
+            }
+            for (_, answer) in game.wire.intercept() {
+                self.receive(&answer).unwrap();
+            }
+            leaving = self.leaving();
+        }
+        false
+    }
 }
 
 fn game() -> Game {
@@ -359,6 +376,9 @@ fn handshakes_are_limited() {
 fn a_flood_of_handshakes_changes_nothing_for_others() {
     let (mut game, mut player) = (game(), player());
     player.join(&mut game, b"hello").unwrap();
+    // The flooder may share the player's place in the limits by chance, and
+    // needs all of it.
+    game.wait(SECOND);
     let flooder = 3;
     let mut starts = Vec::new();
     for port in 1..=32 {
@@ -397,8 +417,16 @@ fn a_flood_of_handshakes_changes_nothing_for_others() {
     assert!(answered < asked / 4, "{answered} of {asked} bytes");
     // The burst, and one for the second that passed.
     assert!((16..=17).contains(&replies.len()), "{}", replies.len());
-    let mut newcomer = Player::new(address(200, 1), None, None);
-    newcomer.join(&mut game, b"hello").unwrap();
+    // By chance, a newcomer may share the place of an address that used it up.
+    // Several never all do, so some join at once. The rest ask again.
+    let newcomers = (200..204).map(|host| Player::new(address(host, 1), None, None));
+    let mut waiting: Vec<Player> = newcomers.collect();
+    waiting.retain_mut(|newcomer| !newcomer.try_to_join(&mut game, b"hello"));
+    assert!(waiting.len() < 4, "nobody could join");
+    game.wait(SECOND);
+    for newcomer in &mut waiting {
+        assert!(newcomer.try_to_join(&mut game, b"hello"));
+    }
 }
 
 /// Someone who sees everything sends with the addresses of both sides.
