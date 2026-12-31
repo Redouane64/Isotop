@@ -6,7 +6,7 @@
 use assets::Texture;
 use content::Maps;
 use game_client::Client;
-use isotope_game::{MODULES, Options, start};
+use isotope_game::{MODULES, Options, Shell};
 use modules::Registry;
 use packages::Content;
 use platform_api::{Icon, Platform, WindowOptions};
@@ -146,17 +146,17 @@ fn run(
     let facts = diagnostics.clone();
     let project = options.maps.project.as_ref();
     let icon_name = project.and_then(|project| project.settings.icon.clone());
-    let mut client = start(&mut registry, options, move |renderer| {
+    let mut shell = Shell::new(&mut registry, options, move |renderer| {
         let name = format!("{} ({})", renderer.backend, renderer.device);
         facts.set_fact("renderer", name);
     })?;
     let window = WindowOptions {
-        title: client.title().into(),
+        title: shell.client().title().into(),
         width: 1280,
         height: 720,
-        icon: icon_name.and_then(|name| icon(&client, &name)),
+        icon: icon_name.and_then(|name| icon(shell.client(), &name)),
     };
-    platform.run(window, &mut client)?;
+    platform.run(window, &mut shell)?;
     Ok(())
 }
 

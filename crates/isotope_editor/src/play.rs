@@ -250,6 +250,9 @@ impl Game {
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.now += TICK;
             self.server.update(self.now);
+            for ask in self.server.take_asks() {
+                tracing::info!(?ask, "not done, because this game only runs for a moment");
+            }
             let updated = self.session.update(self.now, self.command);
             updated.map_err(Error::failed)?;
             after_tick(&mut self.session, &self.command, self.now);

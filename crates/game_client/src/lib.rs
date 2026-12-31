@@ -176,6 +176,8 @@ pub struct Client {
     screens: Screens,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
+    /// What the player saw of the game before a menu covered it.
+    seen_before_menus: Option<Image>,
     /// What the game asked for, in this order.
     asked: VecDeque<Request>,
     looking: bool,
@@ -189,7 +191,8 @@ pub struct Client {
 }
 
 /// The time of the games, which stands still during a pause. So nothing in them notices
-/// one.
+/// one. It also does while the map is loading, if the server is inside this program: the
+/// world then waits for whoever plays alone.
 #[derive(Default)]
 struct Clock {
     time: Duration,
@@ -198,9 +201,9 @@ struct Clock {
 }
 
 impl Clock {
-    fn follow(&mut self, now: Duration, is_paused: bool) -> Duration {
+    fn follow(&mut self, now: Duration, stands_still: bool) -> Duration {
         let passed = now.saturating_sub(std::mem::replace(&mut self.last, now));
-        if !is_paused {
+        if !stands_still {
             self.time += passed;
         }
         self.time
@@ -228,6 +231,7 @@ impl Client {
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
             has_menu: false,
+            seen_before_menus: None,
             asked: VecDeque::new(),
             game: None,
             clock: Clock::default(),
@@ -477,6 +481,10 @@ impl Client {
             return;
         }
         self.screens.start_anew(&mut self.ui);
+        self.seen_before_menus = match (is_open, self.placement()) {
+            (true, Some(_)) => self.capture().and_then(Result::ok),
+            _ => None,
+        };
         if is_open {
             self.keys.release_all();
         }
@@ -536,6 +544,21 @@ impl Client {
     /// The last picture, for tests and coding agents.
     pub fn capture(&mut self) -> Option<Result<Image, RenderError>> {
         self.renderer.as_mut().map(|r| r.capture())
+    }
+
+    /// What the player sees of the map, or saw before a menu opened. `None` as long as
+    /// that is nothing.
+    pub fn capture_game(&mut self) -> Option<Result<Image, RenderError>> {
+        self.placement()?;
+        match self.has_menu {
+            true => self.seen_before_menus.clone().map(Ok),
+            false => self.capture(),
+        }
+    }
+
+    /// Whether a menu is open.
+    pub fn has_menu(&self) -> bool {
+        self.screens.menus().is_open()
     }
 
     /// Places the camera for this moment. Returns the eyes of this player too,
@@ -715,7 +738,9 @@ impl Client {
         let is_paused = self.is_paused();
         self.sounds.pause(is_paused);
         let real_time = now;
-        let now = self.clock.follow(now, is_paused);
+        let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
+        let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
+        let now = self.clock.follow(now, stands_still);
         let command = self.command();
         if let Some(game) = &mut self.game
             && !is_paused

@@ -74,6 +74,7 @@ platform_test.workspace = true
 png.workspace = true
 render_api.workspace = true
 render_soft.workspace = true
+saves.workspace = true
 script_luau.workspace = true
 settings.workspace = true
 serde_json.workspace = true

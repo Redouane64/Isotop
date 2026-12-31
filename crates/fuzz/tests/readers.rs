@@ -304,6 +304,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the text to commands::parse",
     ),
     (
+        "game_start::saver::Saver::finish",
+        "only hears what became of saved games",
+    ),
+    (
+        "game_start::shell::Shell::start_saved",
+        "leaves the file to saves and the state to game_server",
+    ),
+    (
         "game_start::local_server",
         "leaves the map to game_server and physics_classic",
     ),

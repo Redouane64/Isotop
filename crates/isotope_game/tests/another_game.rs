@@ -335,7 +335,7 @@ fn one_window_plays_one_game_after_another() {
             assert_eq!(middle(&shown), GREEN);
             assert_eq!(ALIVE.get()[2], 0, "the music has ended");
             let error = games.play(client, Some("maps/none.map"), None);
-            assert!(error.unwrap_err().to_string().contains("none.map"));
+            assert!(error.err().unwrap().to_string().contains("none.map"));
         }
         190 => {
             let session = client.session().unwrap();

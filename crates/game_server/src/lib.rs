@@ -48,6 +48,7 @@ use world::{
     ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
+pub use arms::Luggage;
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -433,6 +434,11 @@ impl Server {
         &self.world
     }
 
+    /// The name of the map, and the checksum of its file.
+    pub fn map(&self) -> (&str, u64) {
+        (&self.map_name, self.map_checksum)
+    }
+
     pub fn player_count(&self) -> usize {
         self.players.iter().flatten().count()
     }
@@ -637,6 +643,8 @@ impl Server {
             self.joined += 1;
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
+        let luggage = newcomer.weapon.as_ref();
+        let armed = luggage.and_then(|luggage| self.unpack(luggage, index as u8));
         self.players[index] = Some(Player {
             id: newcomer.id,
             number: index as u8,
@@ -667,7 +675,7 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
-            armed: None,
+            armed,
             armings: 0,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");

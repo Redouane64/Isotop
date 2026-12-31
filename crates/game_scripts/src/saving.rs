@@ -61,7 +61,7 @@ pub(crate) fn define(list: &mut List) {
     list.while_running(
         "change_map",
         "Ends this map after this step and starts another. The player takes along what they hold, \
-         but not a weapon, and what `keep` keeps. Everything else on the new map is new. Only for \
+         their weapon, and what `keep` keeps. Everything else on the new map is new. Only for \
          someone who plays alone.",
         vec![
             input("map", Kind::Text, "Its file, such as `maps/next.map`"),
